@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _pendingReentrantReplacementCount;
 		bool _deliveringBackgroundChange;
 		bool _deliveringSelection;
+		(MarshalingObservableCollection Snapshot, object? Item, int From, int To, int Delivered)? _reorderAhead;
 		volatile bool _disposed;
 		internal event Action? Disposed;
 
@@ -41,6 +42,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal bool HasPendingMainThreadChanges => _pendingMainThreadChangeCount > 0;
 		internal bool HasPendingMainThreadChangesBeforeIndexScroll =>
 			_pendingMainThreadChangeCount > _pendingReentrantReplacementCount;
+		internal bool IsReorderingAhead => _reorderAhead is not null;
+
+		internal bool TryBeginReorderAhead(MarshalingObservableCollection snapshot, int from, int to)
+		{
+			if (IsReorderingAhead || _deliveringBackgroundChange || _deliveringSelection || _disposed ||
+				_dispatcher.IsDispatchRequired || _recyclerView?.IsComputingLayout == true ||
+				(uint)from >= (uint)snapshot.Count || (uint)to >= (uint)snapshot.Count)
+				return false;
+
+			var start = Math.Min(from, to);
+			var end = Math.Max(from, to) + 1;
+			lock (_pending)
+			{
+				foreach (var pending in _pending)
+				{
+					if (!ReferenceEquals(snapshot, pending.Snapshot) || pending.Change is not { } change ||
+						!IsDisjointReplacement(change, start, end))
+						return false;
+				}
+
+				_reorderAhead = (snapshot, snapshot[from], from, to, 0);
+			}
+			return true;
+		}
+
+		internal void EndReorderAhead() => _reorderAhead = null;
 
 		internal bool TryDispatchAfterPendingChanges(Action action, bool ordersSelection = false)
 		{
@@ -329,9 +356,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 
 				var kind = _dispatcher.IsDispatchRequired ? PendingKind.BackgroundChange : PendingKind.MainThreadChange;
-				deliverInline = kind == PendingKind.MainThreadChange && preservesIndices && _deliveringBackgroundChange &&
+				deliverInline = kind == PendingKind.MainThreadChange &&
 					_recyclerView?.IsComputingLayout != true && snapshot is not null && change is not null &&
-					CanDeliverReplacementInline(snapshot, change);
+					(TryAcceptReorderChange(snapshot, change) ||
+					 (preservesIndices && _deliveringBackgroundChange && CanDeliverReplacementInline(snapshot, change)));
 				if (!deliverInline)
 				{
 					// Publish pending work before enqueueing so the lock-free UI guard cannot miss it.
@@ -351,6 +379,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 					_scheduled = true;
 				}
+			}
+
+			bool TryAcceptReorderChange(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+			{
+				// Only the two notifications suppressed at the adapter by the native drag may overtake the queue.
+				if (_reorderAhead is not { } reorder || !ReferenceEquals(snapshot, reorder.Snapshot))
+					return false;
+
+				var items = reorder.Delivered switch
+				{
+					0 when change.Action == NotifyCollectionChangedAction.Remove && change.OldStartingIndex == reorder.From => change.OldItems,
+					1 when change.Action == NotifyCollectionChangedAction.Add && change.NewStartingIndex == reorder.To => change.NewItems,
+					_ => null,
+				};
+				// Value-type notifications may rebox the item; don't invoke producer equality while holding the queue lock.
+				if (items is not { Count: 1 } || !(ReferenceEquals(items[0], reorder.Item) || reorder.Item is ValueType))
+					return false;
+
+				reorder.Delivered++;
+				_reorderAhead = reorder;
+				return true;
 			}
 
 			if (deliverInline)
@@ -385,15 +434,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 				if (older.Action == NotifyCollectionChangedAction.Add && older.NewStartingIndex >= end)
 					continue;
-				if (older.Action == NotifyCollectionChangedAction.Replace &&
-					older.OldStartingIndex >= 0 && older.OldStartingIndex == older.NewStartingIndex &&
-					older.OldItems!.Count == older.NewItems!.Count &&
-					(older.OldStartingIndex >= end || older.OldStartingIndex + older.OldItems.Count <= start))
+				if (IsDisjointReplacement(older, start, end))
 					continue;
 				return false;
 			}
 			return true;
 		}
+
+		static bool IsDisjointReplacement(NotifyCollectionChangedEventArgs change, int start, int end) =>
+			change.Action == NotifyCollectionChangedAction.Replace &&
+			change.OldStartingIndex >= 0 && change.OldStartingIndex == change.NewStartingIndex &&
+			change.OldItems!.Count == change.NewItems!.Count &&
+			(change.OldStartingIndex >= end || change.OldStartingIndex + change.OldItems.Count <= start);
 
 		void ScheduleDrain()
 		{

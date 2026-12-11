@@ -17,14 +17,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public bool OnItemMove(int fromPosition, int toPosition)
 		{
-			// A native move must not overtake collection changes which have not reached the adapter yet.
-			if (CollectionChangedDispatcher.IsDispatchRequired)
-				return false;
-
 			var itemsSource = ItemsSource;
 			var itemsView = ItemsView;
 
-			if (itemsSource == null || itemsView == null)
+			if (itemsSource == null || itemsView == null || CollectionChangedDispatcher.IsReorderingAhead)
 			{
 				return false;
 			}
@@ -40,6 +36,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (itemsView.IsGrouped)
 			{
+				if (CollectionChangedDispatcher.IsDispatchRequired)
+					return false;
+
 				var (fromGroupIndex, fromIndex) = itemsSource.GetGroupAndIndex(fromPosition);
 				var fromList = itemsSource.GetGroup(fromGroupIndex) as IList;
 				var fromItemsSource = itemsSource.GetGroupItemsViewSource(fromGroupIndex);
@@ -109,13 +108,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var hasHeader = itemsSource.HasHeader;
 				var fromPositionInSource = hasHeader ? fromPosition - 1 : fromPosition;
 				var toPositionInSource = hasHeader ? toPosition - 1 : toPosition;
+				var reorderAhead = CollectionChangedDispatcher.IsDispatchRequired;
+				if (reorderAhead && (itemsSource is not UngroupedItemsSource { Snapshot: { } snapshot } ||
+					!CollectionChangedDispatcher.TryBeginReorderAhead(snapshot, fromPositionInSource, toPositionInSource)))
+					return false;
 
-				var fromItem = list[fromPositionInSource];
-				SetObserveChanges(itemsSource, false);
-				list.RemoveAt(fromPositionInSource);
-				list.Insert(toPositionInSource, fromItem);
-				NotifyItemMoved(fromPosition, toPosition);
-				SetObserveChanges(itemsSource, true);
+				try
+				{
+					var fromItem = list[fromPositionInSource];
+					SetObserveChanges(itemsSource, false);
+					list.RemoveAt(fromPositionInSource);
+					list.Insert(toPositionInSource, fromItem);
+					NotifyItemMoved(fromPosition, toPosition);
+				}
+				finally
+				{
+					SetObserveChanges(itemsSource, true);
+					if (reorderAhead)
+						CollectionChangedDispatcher.EndReorderAhead();
+				}
 				itemsView.SendReorderCompleted();
 				return true;
 			}

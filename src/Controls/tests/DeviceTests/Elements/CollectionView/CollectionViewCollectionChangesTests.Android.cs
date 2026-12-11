@@ -806,6 +806,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0, true)]
+		[InlineData(1, false)]
+		public Task NativeReorderOnlyOvertakesPendingReplacementOutsideDraggedRange(int replacedIndex, bool moved)
+		{
+			var items = new ObservableCollection<string> { "a", "b", "c" };
+			var view = CreateCollectionView(items);
+			view.CanReorderItems = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completed = 0;
+			view.ReorderCompleted += (_, _) => completed++;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, moved ? 2 : 1);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => items[replacedIndex] = "x").GetAwaiter().GetResult();
+					Assert.Empty(observer.Events);
+					Assert.Equal(moved, adapter.OnItemMove(1, 2));
+					Assert.Equal(moved ? new[] { "x", "c", "b" } : new[] { "a", "x", "c" }, items);
+					Assert.Equal(moved ? 1 : 0, completed);
+					Assert.Equal(moved ? new[] { "move:1:2:1|a,c,b" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					Assert.Equal(moved ? new[] { "move:1:2:1|a,c,b", "change:0:1|x,c,b" } :
+						new[] { "change:1:1|a,x,c" }, observer.Events);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task NativeReorderRejectsLayoutAndPendingChangesThenMovesSynchronouslyOnce()
 		{
