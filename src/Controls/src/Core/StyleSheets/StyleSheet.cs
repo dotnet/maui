@@ -176,7 +176,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			if (!(bindable is Element styleable))
 				return;
-			if (Rules != null)
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled && Rules != null)
 			{
 				CssCascade.Apply(styleable, new List<StyleSheet> { this });
 				return;

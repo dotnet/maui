@@ -483,6 +483,18 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 
 			Assert.Equal(legacy.BackgroundColor, enhanced.BackgroundColor);
 		}
+
+		[Fact]
+		public void PreviouslyParsedEnhancedSheetDoesNotApplyWithEnhancedCssOff()
+		{
+			IStyle sheet = StyleSheet.FromString("label { opacity: 0.5; }");
+			var label = new Label();
+			AppContext.SetSwitch(EnhancedSwitch, false);
+
+			sheet.Apply(label, new SetterSpecificity());
+
+			Assert.Equal(1, label.Opacity);
+		}
 	}
 
 	[Collection("EnhancedCss")]
