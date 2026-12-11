@@ -116,18 +116,20 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData("about:blank#second", false, false, "about:blank#second")]
-		[InlineData("index.html", true, false, MauiWebView.AssetBaseUrl + "index.html")]
-		[InlineData("https://example.test/second", true, false, "https://example.test/second")]
-		[InlineData("https://example.test/second", true, true, "https://example.test/second")]
-		public async Task SecondNativeManagedMauiWebViewLoadsPlainDelegateUrl(string url, bool withCookies, bool unrelatedCookie, string expectedUrl)
+		[InlineData("about:blank#second", false, null, "about:blank#second")]
+		[InlineData("index.html", true, null, MauiWebView.AssetBaseUrl + "index.html")]
+		[InlineData("https://example.test/second", true, null, "https://example.test/second")]
+		[InlineData("https://example.test/second", true, "https://other.example.test/", "https://example.test/second")]
+		[InlineData("https://example.test/second", true, "https://example.test/", "https://example.test/second")]
+		public async Task SecondNativeManagedMauiWebViewLoadsPlainDelegateUrl(string url, bool withCookies, string cookieUrl, string expectedUrl)
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
 				string navigatingUrl = null;
 				var webView = new Controls.WebView { Cookies = withCookies ? new CookieContainer() : null };
-				if (unrelatedCookie)
-					webView.Cookies!.Add(new Uri("https://other.example.test/"), new Cookie("MauiOther", "present", "/"));
+				var cookieName = $"MauiSecondary{Guid.NewGuid():N}";
+				if (cookieUrl is not null)
+					webView.Cookies!.Add(new Uri(cookieUrl), new Cookie(cookieName, "present", "/"));
 				webView.Navigating += (_, args) => navigatingUrl = args.Url;
 				var handler = CreateHandler<WebViewHandler>(webView);
 
@@ -141,6 +143,8 @@ namespace Microsoft.Maui.DeviceTests
 
 					Assert.Equal(url, navigatingUrl);
 					Assert.Equal(expectedUrl, view.RequestedUrl);
+					if (cookieUrl is not null && new Uri(cookieUrl).Host == new Uri(url).Host)
+						Assert.Contains($"{cookieName}=present", CookieManager.Instance!.GetCookie(url), StringComparison.Ordinal);
 				}
 				finally
 				{

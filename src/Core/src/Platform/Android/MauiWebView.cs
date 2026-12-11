@@ -175,17 +175,25 @@ namespace Microsoft.Maui.Platform
 			{
 				_approvedIndependentUrl = null;
 				if (headers is not { Count: > 0 } && view is IWebView nativeManagedView &&
-					platformView is WebView attachedView && attachedView.IsAlive() && !string.IsNullOrWhiteSpace(url) &&
-					(nativeManagedView.Cookies is null || WebViewHandler.CreateUriForCookies(url) is not { } uri ||
-						((uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
-							nativeManagedView.Cookies.GetCookies(uri).Count == 0)) &&
-					!nativeManagedView.Navigating(_handler.CurrentNavigationEvent, url) &&
-					ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
-					_handler.SourceVersion == version && attachedView.IsAlive() && this.IsAlive())
+					platformView is WebView attachedView && attachedView.IsAlive() && !string.IsNullOrWhiteSpace(url))
 				{
-					var requestUrl = ResolveUrl(url);
-					ApproveIndependentNavigation(requestUrl);
-					LoadUrl(requestUrl);
+					if (nativeManagedView.Cookies is { } cookies && WebViewHandler.CreateUriForCookies(url) is { } uri)
+					{
+						if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+							return;
+
+						if (cookies.GetCookies(uri).Count > 0)
+							_handler.SyncPlatformCookies(url);
+					}
+
+					if (!nativeManagedView.Navigating(_handler.CurrentNavigationEvent, url) &&
+						ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
+						_handler.SourceVersion == version && attachedView.IsAlive() && this.IsAlive())
+					{
+						var requestUrl = ResolveUrl(url);
+						ApproveIndependentNavigation(requestUrl);
+						LoadUrl(requestUrl);
+					}
 				}
 
 				return;

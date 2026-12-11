@@ -311,7 +311,7 @@ namespace Microsoft.Maui.Handlers
 			SyncPlatformCookies(url);
 		}
 
-		void SyncPlatformCookies(string url)
+		internal void SyncPlatformCookies(string url)
 		{
 			var uri = CreateUriForCookies(url);
 
