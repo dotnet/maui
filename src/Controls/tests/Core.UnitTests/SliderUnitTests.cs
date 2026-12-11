@@ -468,6 +468,67 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Fact]
+		public void DenseGridBindingEchoDoesNotSnapAgain()
+		{
+			const double min = 1_000_000_000;
+			const double max = min + 10;
+			var source = new EchoingSliderSource { Value = min };
+			var slider = new Slider(min, max, min) { StepSize = 0.000001 };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(source.Value), source: source));
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+			double first = steps.AtPosition(0.12345678);
+			double second = steps.AtPosition(0.76543212);
+
+			Measure(max, min);
+			Measure(first, second);
+			long endPointBytes = Measure(max, min);
+			long interiorBytes = Measure(first, second);
+
+			Assert.Equal(second, slider.Value);
+			Assert.Equal(second, source.Value);
+			Assert.True(interiorBytes <= endPointBytes + 1024,
+				$"Interior input allocated {interiorBytes} bytes compared with {endPointBytes} bytes for endpoints.");
+
+			long Measure(double firstStop, double secondStop)
+			{
+				long minimumBytes = long.MaxValue;
+				for (int attempt = 0; attempt < 3; attempt++)
+				{
+					int reads = source.Reads;
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < 100; i++)
+						steps.ApplyInput(null, i % 2 == 0 ? firstStop : secondStop);
+					minimumBytes = Math.Min(minimumBytes, GC.GetAllocatedBytesForCurrentThread() - before);
+					Assert.Equal(100, source.Reads - reads);
+				}
+				return minimumBytes;
+			}
+		}
+
+		sealed class EchoingSliderSource : INotifyPropertyChanged
+		{
+			static readonly PropertyChangedEventArgs s_valueChanged = new(nameof(Value));
+			double _value;
+
+			public int Reads { get; private set; }
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public double Value
+			{
+				get
+				{
+					Reads++;
+					return _value;
+				}
+				set
+				{
+					_value = value;
+					PropertyChanged?.Invoke(this, s_valueChanged);
+				}
+			}
+		}
+
 		[Theory]
 		[InlineData(8, 1, 10, 4, 9)]
 		[InlineData(10, 0, 16, 4, 12)]
@@ -503,6 +564,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			steps.ApplyInput(null, steps.Snap(min + 4 * unit));
 
+			Assert.Equal(min + 8 * unit, slider.Value);
+		}
+
+		[Fact]
+		public void NativeInputBindingEchoCoercesAfterReentrantGridChange()
+		{
+			const double min = 1_000_000_000;
+			double unit = Math.BitIncrement(min) - min;
+			var source = new EchoingSliderSource { Value = min };
+			var slider = new Slider(min, min + 10 * unit, min) { StepSize = 4 * unit };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(source.Value), source: source));
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Slider.Value) && slider.StepSize == 4 * unit)
+					slider.StepSize = 8 * unit;
+			};
+			var changes = new List<double>();
+			slider.ValueChanged += (_, e) => changes.Add(e.NewValue);
+
+			steps.ApplyInput(null, steps.Snap(min + 4 * unit));
+
+			Assert.Equal(new[] { min + 4 * unit, min + 8 * unit }, changes);
+			Assert.Equal(min + 8 * unit, source.Value);
 			Assert.Equal(min + 8 * unit, slider.Value);
 		}
 

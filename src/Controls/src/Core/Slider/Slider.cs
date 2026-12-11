@@ -47,6 +47,7 @@ namespace Microsoft.Maui.Controls
 		bool _skipNextValueRequest;
 		bool _hasStepped;
 		bool _skipNextStepSnap;
+		bool _canReuseNativeStop;
 
 		/// <summary>Bindable property for <see cref="Minimum"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty MinimumProperty = BindableProperty<double>.CreateCompatible(
@@ -88,12 +89,16 @@ namespace Microsoft.Maui.Controls
 
 		double CoerceSliderValue(double value, SetterSpecificity? specificity)
 		{
-			// Only the native input write may reuse its stop, not writes from its notifications.
 			bool alreadySnapped = _skipNextStepSnap;
 			_skipNextStepSnap = false;
+			bool handlerBindingWrite = IsApplyingBinding && specificity is { IsHandler: true };
+			bool equalBindingEcho = handlerBindingWrite && PreservesStepProjection && value == Value;
+			// An equal echo can reuse the native stop unless an intervening write or grid change invalidated it.
+			alreadySnapped |= _canReuseNativeStop && equalBindingEcho;
+			_canReuseNativeStop = alreadySnapped;
+
 			bool shadowed = IsShadowedValueWrite(specificity, out bool canDeferProjection);
-			// A clear projects the newly revealed setter. A queued write or animation release may become
-			// effective without going through a clear.
+			// A clear projects the newly revealed setter. Animation release can bypass a clear.
 			if (shadowed && canDeferProjection)
 				return value;
 
@@ -101,9 +106,7 @@ namespace Microsoft.Maui.Controls
 			if (_skipNextValueRequest)
 				_skipNextValueRequest = false;
 			// A synchronous binding echo must not replace the request that caused a range or step projection.
-			else if (!shadowed &&
-				!(IsApplyingBinding && specificity is { IsHandler: true } &&
-					(_isRecoercingContinuous || (PreservesStepProjection && value == Value))))
+			else if (!shadowed && !equalBindingEcho && !(handlerBindingWrite && _isRecoercingContinuous))
 			{
 				_requestedValue = value;
 				_userSetValue = true;
@@ -129,6 +132,7 @@ namespace Microsoft.Maui.Controls
 
 		void RecoerceValue(bool stepChanged = false)
 		{
+			_canReuseNativeStop = false;
 			bool stepped = StepSize.HasValue;
 			_hasStepped |= stepped;
 			if (GetContext(ValueProperty) is { } context &&
@@ -374,6 +378,7 @@ namespace Microsoft.Maui.Controls
 			finally
 			{
 				_skipNextStepSnap = false;
+				_canReuseNativeStop = false;
 			}
 		}
 
