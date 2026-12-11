@@ -281,7 +281,15 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			if (AsyncBindingExpression.FindUntrackedPattern(expression) is { } pattern)
 				return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.AsyncGetterUsesUnsupportedPattern(pattern.GetLocation()));
 
-			var result = isAsyncLambda ? AsyncBindingType.Get(lambdaSymbol.ReturnType).ResultType : lambdaSymbol.ReturnType;
+			ITypeSymbol? result = lambdaSymbol.ReturnType;
+			if (isAsyncLambda)
+			{
+				result = result is INamedTypeSymbol { Name: "AsyncBindingResult", Arity: 1 } bindingResult
+					&& SymbolEqualityComparer.Default.Equals(bindingResult.OriginalDefinition,
+						context.SemanticModel.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.AsyncBindingResult`1"))
+					? bindingResult.TypeArguments[0]
+					: AsyncBindingType.Get(result).ResultType;
+			}
 			if (result is null)
 				return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.LambdaResultCannotBeResolved(expression.GetLocation()));
 			var contextParameter = AsyncBindingExpression.ContextParameterName;

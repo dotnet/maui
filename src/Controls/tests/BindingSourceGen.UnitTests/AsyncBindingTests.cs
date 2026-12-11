@@ -841,14 +841,21 @@ public class AsyncBindingTests
 	[Theory]
 	[InlineData(false, "setter: static (vm, value) => vm.LastAssigned = value")]
 	[InlineData(true, "setter: static (vm, value) => vm.LastAssigned = value")]
+	[InlineData(false, "setter: static (vm, value) => vm.LastAssigned = value", false)]
+	[InlineData(true, "setter: static (vm, value) => vm.LastAssigned = value", false)]
+	[InlineData(false, "setter: VM.Assign", false)]
+	[InlineData(true, "setter: VM.Assign")]
 	[InlineData(false, "setter: static (vm, value, ct) => vm.LastAssigned = value")]
 	[InlineData(true, "setter: static (vm, value, ct) => vm.LastAssigned = value")]
 	[InlineData(false, "asyncSetter: static (vm, value) => vm.AssignAsync(value)")]
 	[InlineData(true, "asyncSetter: static (vm, value) => vm.AssignAsync(value)")]
 	[InlineData(false, "asyncSetter: static (vm, value, ct) => vm.AssignAsync(value)")]
 	[InlineData(true, "asyncSetter: static (vm, value, ct) => vm.AssignAsync(value)")]
-	public void CancellationAwareAsyncGetterSupportsBroadSetter(bool create, string setter)
+	public void AsyncGetterSupportsBroadSetter(bool create, string setter, bool cancellationAware = true)
 	{
+		var getter = cancellationAware
+			? "static async (VM vm, CancellationToken ct) => await vm.ReadAsync(ct)"
+			: "static async (VM vm) => await vm.ReadAsync(default)";
 		var source = $$"""
 			using System.Threading;
 			using System.Threading.Tasks;
@@ -857,6 +864,8 @@ public class AsyncBindingTests
 			{
 				public Task<string> ReadAsync(CancellationToken token) => Task.FromResult("ready");
 				public object LastAssigned { get; set; }
+				public static void Assign(VM vm, string value) => vm.LastAssigned = value;
+				public static void Assign(VM vm, object value) => vm.LastAssigned = "wrong overload";
 				public Task AssignAsync(object value) { LastAssigned = value; return Task.CompletedTask; }
 			}
 			public static class Scenario
@@ -866,7 +875,7 @@ public class AsyncBindingTests
 					var vm = new VM();
 					var target = new Entry { BindingContext = vm };
 					{{(create ? "target.SetBinding(Entry.TextProperty, Binding.Create(" : "target.SetBinding(Entry.TextProperty, ")}}
-						static async (VM vm, CancellationToken ct) => await vm.ReadAsync(ct),
+						{{getter}},
 						{{setter}},
 						mode: BindingMode.TwoWay{{(create ? ")" : "")}});
 					var read = target.Text;
@@ -876,6 +885,57 @@ public class AsyncBindingTests
 			}
 			""";
 		Assert.Equal(("ready", "edited"), Assert.IsType<(string, object)>(RunScenario(source)));
+	}
+
+	[Fact]
+	public void AsyncGetterWithPositionalDefaultDoesNotBindASetter()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { public Task<string> Value => Task.FromResult("ready"); }
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var target = new Entry { BindingContext = new VM() };
+					target.SetBinding(Entry.TextProperty, static async (VM vm) => await vm.Value, default);
+					return target.Text;
+				}
+			}
+			""";
+		Assert.Equal("ready", RunScenario(source));
+	}
+
+	[Fact]
+	public void AsyncGetterSupportsBroadSetterOnAGeneratedNamedTarget()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public Task<string> Value => Task.FromResult("ready");
+				public object LastAssigned { get; set; }
+			}
+			public partial class Scenario
+			{
+				public static object Run()
+				{
+					var vm = new VM();
+					var scenario = new Scenario();
+					scenario.Named.BindingContext = vm;
+					scenario.Named.SetBinding(Entry.TextProperty, static async (VM vm) => await vm.Value,
+						setter: static (vm, value) => vm.LastAssigned = value);
+					scenario.Named.Text = "edited";
+					return vm.LastAssigned;
+				}
+			}
+			""";
+		const string sibling = """
+			public partial class Scenario { private Microsoft.Maui.Controls.Entry Named = new(); }
+			""";
+		Assert.Equal("edited", RunScenario(source, sibling));
 	}
 
 	[Theory]
