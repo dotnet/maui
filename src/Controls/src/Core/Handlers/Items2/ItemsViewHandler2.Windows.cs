@@ -382,7 +382,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// but ItemsView cannot render them, resulting in an empty list.
 		if (itemsSource is not null &&
 			ItemsView is GroupableItemsView groupable && groupable.IsGrouped &&
-			IsItemsSourceGrouped(itemsSource))
+			(previousUntemplatedRows?.CanReuseOuterSnapshot(itemsSource) == true || IsItemsSourceGrouped(itemsSource)))
 		{
 			HasUntemplatedGroupedRows = true;
 			return new CollectionViewSource

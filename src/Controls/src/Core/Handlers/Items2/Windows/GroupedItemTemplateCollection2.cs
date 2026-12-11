@@ -178,6 +178,15 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		_groupSubscriptions.Clear();
 	}
 
+	internal bool CanReuseOuterSnapshot(IEnumerable source) =>
+		ReferenceEquals(source, _itemsSource) && source is not ICollection and not INotifyCollectionChanged;
+
+	IEnumerable GetDisplayedGroups()
+	{
+		foreach (var entry in _groupEntries)
+			yield return entry.Group;
+	}
+
 	Dictionary<object, int> RebuildFlatList(GroupedItemTemplateCollection2? previousUntemplatedRows = null)
 	{
 		Items.Clear();
@@ -188,7 +197,11 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		Dictionary<object, int>? valueOccurrences = null;
 		var previousRow = 0;
 
-		foreach (var group in _itemsSource)
+		// Changing tap observation must not regenerate the groups already displayed from a deferred source.
+		var groups = previousUntemplatedRows?.CanReuseOuterSnapshot(_itemsSource) == true
+			? previousUntemplatedRows.GetDisplayedGroups()
+			: _itemsSource;
+		foreach (var group in groups)
 		{
 			if (group is string || group is not IEnumerable itemsList)
 				continue;
