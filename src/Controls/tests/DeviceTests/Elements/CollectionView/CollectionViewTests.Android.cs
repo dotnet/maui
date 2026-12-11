@@ -1653,6 +1653,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(1, 0, 1, true)]
 		[InlineData(0, 1, 2, false)]
 		[InlineData(0, 1, 2, true)]
+		[InlineData(2, 0, 1, false)]
+		[InlineData(2, 0, 1, true)]
 		public async Task MovingGroupAfterUnobservedSizeChangeRefreshesAdapter(int changedGroupIndex, int oldIndex, int newIndex, bool grow)
 		{
 			SetupBuilder();
@@ -1725,7 +1727,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(0, 1)]
 		[InlineData(1, 0)]
-		public async Task MovingGroupPreservesUnrelatedMutatedGroupCount(int oldIndex, int newIndex)
+		public async Task MovingGroupRefreshesAfterUnobservedSuffixShrink(int oldIndex, int newIndex)
 		{
 			SetupBuilder();
 
@@ -1741,14 +1743,68 @@ namespace Microsoft.Maui.DeviceTests
 
 				last.Clear();
 				groups.Move(oldIndex, newIndex);
+				Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
+				Assert.Equal(2, source.Count);
 				Assert.Equal("Second", source.GetItem(0));
 				Assert.Equal("First", source.GetItem(1));
 
-				// The moved observable group must still send changes through its new offset.
+				notifier.Changes.Clear();
 				((ObservableCollection<string>)groups[newIndex]).Add("Added");
+				Assert.Equal(("Insert", newIndex + 1, 1), Assert.Single(notifier.Changes));
 				notifier.Changes.Clear();
 				groups.RemoveAt(2);
-				Assert.Equal(("Remove", 3, 1), Assert.Single(notifier.Changes));
+				Assert.Empty(notifier.Changes);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MovingGroupsLaysOutUnobservedSuffixSizeChange(bool grow)
+		{
+			SetupBuilder();
+
+			var last = new List<string> { "Last" };
+			var groups = new ObservableCollection<List<string>>
+			{
+				new() { "First" },
+				new() { "Second" },
+				last
+			};
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				HeightRequest = 300,
+				WidthRequest = 300
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				LayoutAndGetViewHolder(recyclerView);
+				Assert.Equal(3, recyclerView.GetLayoutManager().ItemCount);
+
+				if (grow)
+					last.Add("Added");
+				else
+					last.Clear();
+				groups.Move(0, 1);
+
+				// Exercise layout before a later removal could hide the missing notification.
+				LayoutAndGetViewHolder(recyclerView);
+				await WaitForUIUpdate(collectionView.Frame, collectionView);
+				var expectedCount = grow ? 4 : 2;
+				Assert.Equal(expectedCount, recyclerView.GetAdapter().ItemCount);
+				Assert.Equal(expectedCount, recyclerView.GetLayoutManager().ItemCount);
+				var source = Assert.IsAssignableFrom<IItemsViewAdapter>(recyclerView.GetAdapter()).ItemsSource;
+				Assert.Equal("Second", source.GetItem(0));
+				Assert.Equal("First", source.GetItem(1));
+				if (grow)
+				{
+					Assert.Equal("Last", source.GetItem(2));
+					Assert.Equal("Added", source.GetItem(3));
+				}
 			});
 		}
 

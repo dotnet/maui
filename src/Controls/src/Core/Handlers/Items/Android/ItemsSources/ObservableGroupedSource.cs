@@ -470,9 +470,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var end = lastStart + groupCount;
-			// A size change in the span or its prefix invalidates the range update.
-			for (int n = 0; n < end; n++)
+			// A range change cannot publish a size change anywhere in the adapter.
+			for (int n = 0; n < _groups.Count; n++)
 			{
 				if (_groups[n].Count != _groupCounts[n])
 				{
@@ -481,6 +480,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
+			var end = lastStart + groupCount;
 			var itemCount = CountItemsInGroups(start, end - start);
 			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
 
