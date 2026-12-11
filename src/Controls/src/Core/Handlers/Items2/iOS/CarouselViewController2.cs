@@ -39,6 +39,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _wasDetachedFromWindow = false;
 		int _gotoPosition = -1;
 		bool _gotoPositionIsSourceReset;
+		// Horizontal native callbacks still own selection completion, but explicit requests must cancel the reset target.
+		bool _gotoPositionIsHorizontalSourceReset;
 		bool _gotoPositionIsAnimated;
 		// Bounds of an in-flight animated ScrollTo. Non-looping carousels suppress transient
 		// page notifications between these bounds.
@@ -759,10 +761,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void CancelAnimatedSourceResetScroll()
 		{
-			if (_gotoPositionIsSourceReset)
+			if (_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset)
 			{
 				_gotoPosition = -1;
 				_gotoPositionIsSourceReset = false;
+				_gotoPositionIsHorizontalSourceReset = false;
 			}
 		}
 
@@ -1160,6 +1163,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_gotoPosition = position;
 			_gotoPositionIsAnimated = animate;
 			_gotoPositionIsSourceReset = animate && sourceReset && !IsHorizontal;
+			_gotoPositionIsHorizontalSourceReset = animate && sourceReset && IsHorizontal;
 			ClearScrollToRange();
 		}
 
@@ -1342,6 +1346,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				{
 					_gotoPosition = -1;
 					_gotoPositionIsSourceReset = false;
+					_gotoPositionIsHorizontalSourceReset = false;
 				}
 				else
 				{
@@ -1638,7 +1643,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var carouselPosition = carousel.Position;
 
 			int sourceResetOrigin = _sourceResetDebounceOrigin;
-			if (_gotoPositionIsSourceReset && _gotoPosition >= 0 && carouselPosition != _gotoPosition &&
+			if ((_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset) &&
+				_gotoPosition >= 0 && carouselPosition != _gotoPosition &&
 				carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount)
 			{
 				// The new request still needs to establish selection in the replacement source.

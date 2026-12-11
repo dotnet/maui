@@ -804,6 +804,78 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task PublicScrollToSupersedesAnimatedHorizontalSourceReset()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, ReplayTrackingCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 4,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IsScrollAnimated = true,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 4 && ReferenceEquals(carousel.CurrentItem, items[4]));
+				controller.SelectionScrolls.Clear();
+
+				carousel.CurrentItemChanged += (_, e) =>
+				{
+					if (e.CurrentItem is null)
+						carousel.CurrentItem = replacement[3];
+				};
+
+				carousel.ItemsSource = replacement;
+				Assert.NotEqual(3, carousel.Position);
+				carousel.ScrollTo(1, position: ScrollToPosition.Center, animate: false);
+
+				Assert.Contains(controller.SelectionScrolls,
+					scroll => scroll == (3, UICollectionViewScrollPosition.CenteredHorizontally, true));
+				await AssertPositionAndDisplayedItem(1);
+
+				carousel.Position = 4;
+				await AssertPositionAndDisplayedItem(4);
+
+				async Task AssertPositionAndDisplayedItem(int position)
+				{
+					await AssertEventually(() =>
+					{
+						if (carousel.Position != position ||
+							!ReferenceEquals(carousel.CurrentItem, replacement[position]))
+						{
+							return false;
+						}
+
+						var cell = controller.CollectionView.VisibleCells.OfType<TemplatedCell2>().FirstOrDefault(candidate =>
+							candidate.PlatformHandler?.VirtualView is View view &&
+							ReferenceEquals(view.BindingContext, replacement[position]));
+						if (cell is null || cell.Hidden || cell.Bounds.Width <= 0)
+							return false;
+
+						var frame = cell.ConvertRectToView(cell.Bounds, controller.CollectionView);
+						var bounds = controller.CollectionView.Bounds;
+						return Math.Abs((double)(frame.GetMidX() - bounds.GetMidX())) <= 1;
+					});
+				}
+			});
+		}
+
 		[Theory]
 		// Non-looping requests use the vertical collection, while looping requests use the horizontal paging axis.
 		[InlineData(false, ScrollToPosition.Center, false, 3, UICollectionViewScrollPosition.CenteredVertically)]
