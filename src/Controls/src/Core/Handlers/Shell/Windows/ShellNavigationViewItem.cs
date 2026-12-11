@@ -130,7 +130,8 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					ClearValue(ContentProperty);
 					ClearValue(IconProperty);
-					ClearValue(BackgroundProperty);
+					if (GetBindingExpression(BackgroundProperty) is null)
+						ClearValue(BackgroundProperty);
 					ClearValue(IsEnabledProperty);
 					ClearValue(IsSelectedProperty);
 					ClearValue(WAutomationProperties.AutomationIdProperty);
@@ -146,7 +147,8 @@ namespace Microsoft.Maui.Controls.Platform
 						Content = _viewModel.Content;
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Icon))
 						Icon = _viewModel.Icon;
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Background))
+					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.Background)) &&
+						GetBindingExpression(BackgroundProperty) is null)
 						Background = _viewModel.Background;
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsEnabled))
 						IsEnabled = _viewModel.IsEnabled;

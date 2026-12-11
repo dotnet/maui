@@ -63,6 +63,51 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task StockTabSelectionPreservesNativeBackgroundBinding() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel
+			{
+				IsEnabled = true,
+				SelectedBackground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue),
+				UnselectedBackground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Transparent)
+			};
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(item.Background, model.UnselectedBackground));
+				var brand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
+				var source = new UI.Xaml.Controls.Border { Background = brand };
+				var property = WNavigationViewItem.BackgroundProperty;
+				item.SetBinding(property, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Background)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+				await AssertEventually(() => ReferenceEquals(item.Background, brand));
+
+				item.IsSelected = true;
+				Assert.True(model.IsSelected);
+				Assert.Same(brand, item.Background);
+				item.IsSelected = false;
+				Assert.False(model.IsSelected);
+				Assert.NotNull(item.GetBindingExpression(property));
+				Assert.Same(brand, item.Background);
+
+				item.DataContext = null;
+				Assert.NotNull(item.GetBindingExpression(property));
+				Assert.Same(brand, item.Background);
+
+				var updatedBrand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+				source.Background = updatedBrand;
+				await AssertEventually(() => ReferenceEquals(item.Background, updatedBrand));
+			}, MauiContext);
+		});
+
+		[Fact]
 		public Task CustomFlyoutItemKeepsWrappedNativeContent() => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();
