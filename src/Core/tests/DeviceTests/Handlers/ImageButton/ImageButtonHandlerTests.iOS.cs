@@ -1828,6 +1828,9 @@ namespace Microsoft.Maui.DeviceTests
 				var boundsObservation = Assert.IsType<KeyValueObservation>(boundsField.GetValue(button));
 				Assert.NotNull(observerField.GetValue(radiusObservation));
 				Assert.NotNull(observerField.GetValue(boundsObservation));
+				var backgroundOwner = Assert.IsType<WeakReference<MauiImageButton>>(background.BackgroundOwner);
+				Assert.True(backgroundOwner.TryGetTarget(out var owner));
+				Assert.Same(button, owner);
 
 				background.Dispose();
 
@@ -1838,7 +1841,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(boundsField.GetValue(button));
 				Assert.Null(observerField.GetValue(radiusObservation));
 				Assert.Null(observerField.GetValue(boundsObservation));
-				Assert.Null(background.Detached);
+				Assert.Null(background.BackgroundOwner);
 				return true;
 			});
 		}

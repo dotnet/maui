@@ -174,7 +174,8 @@ internal sealed class MauiImageButton : UIButton
 		_backgroundRadiusObservation?.Dispose();
 		_backgroundBoundsObservation?.Dispose();
 		_backgroundBoundsObservation = null;
-		SetBackgroundRemovalCallback(_backgroundLayer, null);
+		if (_backgroundLayer is StaticCAGradientLayer previousGradient)
+			previousGradient.SetBackgroundOwner(null);
 		_backgroundLayer = layer;
 		_writingBackgroundRadius = false;
 		_expectingBackgroundRadiusNotification = false;
@@ -190,20 +191,15 @@ internal sealed class MauiImageButton : UIButton
 			if (requestedRadius >= 0)
 				EnsureBackgroundBoundsObservation(layer);
 
-			// A retained background layer must not keep its owning button alive.
-			var owner = new WeakReference<MauiImageButton>(this);
-			SetBackgroundRemovalCallback(layer, () =>
-			{
-				if (owner.TryGetTarget(out var button))
-					button.SetBackgroundLayer(null);
-			});
+			if (layer is StaticCAGradientLayer gradient)
+				gradient.SetBackgroundOwner(this);
 		}
 	}
 
-	static void SetBackgroundRemovalCallback(CALayer? layer, Action? callback)
+	internal void OnBackgroundLayerDetached(StaticCAGradientLayer layer)
 	{
-		if (layer is StaticCAGradientLayer gradient)
-			gradient.Detached = callback;
+		if (ReferenceEquals(_backgroundLayer, layer))
+			SetBackgroundLayer(null);
 	}
 
 	void UpdateCornerRadii()
