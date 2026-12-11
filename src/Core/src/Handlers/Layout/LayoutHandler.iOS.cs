@@ -86,6 +86,7 @@ namespace Microsoft.Maui.Handlers
 				&& targetIndex >= 0 && targetIndex == VirtualView.Count - 1
 				&& (index.HasValue ? targetIndex == index.Value : ReferenceEquals(VirtualView[targetIndex], child))
 				&& GetType() == typeof(LayoutHandler) && childPlatformView.Superview is null
+				&& PlatformView.GetType() == typeof(LayoutView)
 				&& IsStockShapeOrWrappedShape(child, childPlatformView);
 			PlatformView.InsertSubview(childPlatformView, targetIndex);
 
@@ -107,6 +108,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (child is ILayout layout
 				&& child.Handler is LayoutHandler layoutHandler && layoutHandler.GetType() == typeof(LayoutHandler)
+				&& LayoutHandler.PlatformViewFactory is null
 				&& layoutHandler.UsesOnlyFrameworkMappings && ReferenceEquals(layoutHandler.PlatformView, childPlatformView)
 				&& childPlatformView.GetType() == typeof(LayoutView))
 			{
@@ -124,7 +126,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (child is IContentView { PresentedContent: { } content }
 				&& child.Handler is ElementHandler contentHandler
-				&& (contentHandler.GetType() == typeof(ContentViewHandler)
+				&& ((contentHandler.GetType() == typeof(ContentViewHandler) && ContentViewHandler.PlatformViewFactory is null)
 					|| (contentHandler.GetType() == typeof(BorderHandler) && BorderHandler.PlatformViewFactory is null))
 				&& contentHandler.UsesOnlyFrameworkMappings && ReferenceEquals(contentHandler.PlatformView, childPlatformView)
 				&& childPlatformView.GetType() == typeof(Platform.ContentView)

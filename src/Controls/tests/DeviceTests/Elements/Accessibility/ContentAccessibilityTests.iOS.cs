@@ -1277,6 +1277,78 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Theory]
+	[InlineData(DecorationWrapper.None)]
+	[InlineData(DecorationWrapper.ContentView)]
+	[InlineData(DecorationWrapper.Grid)]
+	public Task DecorativeWrapperAppendRefreshesRoleAfterCustomPlatformViewFactory(DecorationWrapper wrapper) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+
+			var originalContentFactory = ContentViewHandler.PlatformViewFactory;
+			var originalLayoutFactory = LayoutHandler.PlatformViewFactory;
+			try
+			{
+				if (wrapper == DecorationWrapper.None)
+					LayoutHandler.PlatformViewFactory = _ => new SiblingRevealingLayoutView(nativeSibling);
+
+				var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+				Assert.True(nativeHost.IsAccessibilityElement);
+
+				if (wrapper == DecorationWrapper.ContentView)
+				{
+					ContentViewHandler.PlatformViewFactory = _ =>
+					{
+						nativeSibling.IsAccessibilityElement = true;
+						return new Microsoft.Maui.Platform.ContentView();
+					};
+				}
+				else if (wrapper == DecorationWrapper.Grid)
+				{
+					LayoutHandler.PlatformViewFactory = _ =>
+					{
+						nativeSibling.IsAccessibilityElement = true;
+						return new LayoutView();
+					};
+				}
+				else
+				{
+					LayoutHandler.PlatformViewFactory = originalLayoutFactory;
+					Assert.IsType<SiblingRevealingLayoutView>(layout.Handler!.PlatformView).RevealOnNextSubview = true;
+				}
+
+				layout.Add(WrapDecoration(new BoxView(), wrapper));
+				Assert.True(nativeSibling.IsAccessibilityElement);
+				Assert.False(nativeHost.IsAccessibilityElement);
+				Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				ContentViewHandler.PlatformViewFactory = originalContentFactory;
+				LayoutHandler.PlatformViewFactory = originalLayoutFactory;
+			}
+		});
+
+	sealed class SiblingRevealingLayoutView(UIView sibling) : LayoutView
+	{
+		public bool RevealOnNextSubview { get; set; }
+
+		public override void SubviewAdded(UIView uiview)
+		{
+			base.SubviewAdded(uiview);
+			if (RevealOnNextSubview)
+			{
+				RevealOnNextSubview = false;
+				sibling.IsAccessibilityElement = true;
+			}
+		}
+	}
+
 	[Fact]
 	public Task DecorativeLayoutAppendRefreshesRoleAfterCustomBoxViewHandler() =>
 		InvokeOnMainThreadAsync(() =>
