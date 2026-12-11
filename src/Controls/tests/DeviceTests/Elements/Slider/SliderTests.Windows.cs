@@ -86,6 +86,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ClearingWindowsStepSizeGuardsCustomValueMapping()
+		{
+			var slider = new Slider(0, 10, 4) { StepSize = 3 };
+			int writes = 0;
+			bool customize = false;
+			var mapper = slider.GetRendererOverrides<ISlider>();
+			mapper.Chained = [SliderHandler.Mapper];
+			mapper.AppendToMapping(nameof(ISlider.Value), (handler, _) =>
+			{
+				if (customize)
+					((SliderHandler)handler).PlatformView.Value = ++writes == 1 ? 4.01 : 4.02;
+			});
+
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+				Assert.Equal(3d, slider.Value);
+				customize = true;
+
+				slider.StepSize = null;
+				Assert.Equal(4d, slider.Value);
+				Assert.True(writes >= 2);
+				Assert.Equal(4.02, native.Value, 6);
+
+				customize = false;
+				native.Value = 5.25;
+				Assert.Equal(5.25, slider.Value);
+			});
+		}
+
+		[Fact]
 		public Task SteppedWindowsSliderSynchronizesNativeInputAndBinding()
 		{
 			var source = new Slider(0, 10, 3);

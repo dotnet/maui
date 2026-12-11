@@ -78,7 +78,10 @@ namespace Microsoft.Maui.Handlers
 		/// <inheritdoc />
 		public override void UpdateValue(string property)
 		{
-			if (property != nameof(ISlider.Value) || ((IElementHandler)this).VirtualView is not ISteppedSlider { StepSize: not null })
+			bool guardMapping = property == nameof(ISteppedSlider.StepSize) ||
+				(property == nameof(ISlider.Value) &&
+					(_wasStepped || ((IElementHandler)this).VirtualView is ISteppedSlider { StepSize: not null }));
+			if (!guardMapping)
 			{
 				base.UpdateValue(property);
 				return;
