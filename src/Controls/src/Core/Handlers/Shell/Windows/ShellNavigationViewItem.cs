@@ -128,7 +128,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 				if (_viewModel == null)
 				{
-					ClearValue(ContentProperty);
+					if (GetBindingExpression(ContentProperty) is null)
+						ClearValue(ContentProperty);
 					ClearValue(IconProperty);
 					if (GetBindingExpression(BackgroundProperty) is null)
 						ClearValue(BackgroundProperty);
@@ -143,7 +144,8 @@ namespace Microsoft.Maui.Controls.Platform
 						WAutomationProperties.SetAutomationId(this, _viewModel.AutomationId);
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.AccessibilityView))
 						WAutomationProperties.SetAccessibilityView(this, _viewModel.AccessibilityView);
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Content))
+					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.Content)) &&
+						GetBindingExpression(ContentProperty) is null)
 						Content = _viewModel.Content;
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Icon))
 						Icon = _viewModel.Icon;

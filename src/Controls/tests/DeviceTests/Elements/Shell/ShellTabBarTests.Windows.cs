@@ -108,6 +108,40 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task StockTabUpdatesPreserveNativeContentBinding() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { Content = "Initial tab", IsEnabled = true };
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => Equals(item.Content, "Initial tab"));
+				var source = new UI.Xaml.Controls.TextBlock { Text = "Brand tab" };
+				var property = WNavigationViewItem.ContentProperty;
+				item.SetBinding(property, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Text)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+				await AssertEventually(() => Equals(item.Content, "Brand tab"));
+
+				model.Content = "Renamed tab";
+				Assert.NotNull(item.GetBindingExpression(property));
+				Assert.Equal("Brand tab", item.Content);
+
+				item.DataContext = null;
+				Assert.NotNull(item.GetBindingExpression(property));
+				Assert.Equal("Brand tab", item.Content);
+
+				source.Text = "Updated brand tab";
+				await AssertEventually(() => Equals(item.Content, "Updated brand tab"));
+			}, MauiContext);
+		});
+
+		[Fact]
 		public Task CustomFlyoutItemKeepsWrappedNativeContent() => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();
