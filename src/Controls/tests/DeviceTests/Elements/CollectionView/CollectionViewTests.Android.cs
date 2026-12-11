@@ -648,13 +648,14 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false, false, null)]
 		[InlineData(true, false, null)]
+		[InlineData(true, false, null, true)]
 		[InlineData(true, false, typeof(FooterGrid))]
 		[InlineData(true, false, typeof(HorizontalStackLayout))]
 		[InlineData(false, true, null)]
 		[InlineData(false, false, typeof(VerticalStackLayout))]
 		[InlineData(false, false, typeof(FooterGrid))]
 		[InlineData(false, false, null, true)]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool bindDescendantHeight = false)
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -677,9 +678,16 @@ namespace Microsoft.Maui.DeviceTests
 						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
 						: footerType == typeof(FooterGrid) ? new FooterGrid()
 						: new Grid();
+					var sizingView = footer;
+					if (useDescendant)
+					{
+						sizingView = new Grid();
+						footer.Add(sizingView);
+					}
+
 					if (useVisualState)
 					{
-						VisualStateManager.SetVisualStateGroups(footer, new VisualStateGroupList
+						VisualStateManager.SetVisualStateGroups(sizingView, new VisualStateGroupList
 						{
 							new VisualStateGroup
 							{
@@ -696,6 +704,7 @@ namespace Microsoft.Maui.DeviceTests
 						});
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(nameof(FooterLayout.IsEnabled)) { FallbackValue = true });
 						Assert.True(footer.IsEnabled);
+						Assert.True(sizingView.IsEnabled);
 					}
 					else
 					{
@@ -704,13 +713,8 @@ namespace Microsoft.Maui.DeviceTests
 								source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(CollectionView)))
 							: new Binding(nameof(FooterLayout.Height));
 						binding.FallbackValue = 0d;
-						var sizingView = footer;
-						if (bindDescendantHeight)
-						{
+						if (useDescendant)
 							footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
-							sizingView = new Grid();
-							footer.Add(sizingView);
-						}
 						sizingView.SetBinding(VisualElement.HeightRequestProperty, binding);
 						Assert.Equal(0d, sizingView.HeightRequest);
 					}
