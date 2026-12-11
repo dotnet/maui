@@ -334,8 +334,7 @@ namespace Microsoft.Maui.Controls
 					return true;
 
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-				if (HasTwoInputOnlySelectionBindings &&
-					(itemsBinding is null || HasExplicitSource(itemsBinding) || HasAncestorElementSource(itemsBinding)))
+				if (HasTwoInputOnlySelectionBindings && (itemsBinding is null || HasOnlyIndependentSources(itemsBinding)))
 					return true;
 
 				bool inputOnlySelection = _itemBindingApplied && itemBinding == _reattachedItemBinding &&

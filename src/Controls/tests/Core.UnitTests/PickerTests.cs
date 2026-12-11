@@ -2963,7 +2963,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void InputOnlySelectionReconcilesCollectionBeforeLaterBindings(bool selfBoundItems)
+		[InlineData(true, true)]
+		public void InputOnlySelectionReconcilesCollectionBeforeLaterBindings(bool selfBoundItems, bool bindIndex = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = new SelfSelectionPicker { Options = items };
@@ -2972,14 +2973,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay,
 					source: RelativeBindingSource.Self));
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
 			if (!selfBoundItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
-			picker.BindingContext = new PickerSelectionContext(items, "B") { Caption = "First" };
+			picker.BindingContext = new PickerSelectionContext(items, "B", 1) { Caption = "First" };
 			Assert.Equal(1, picker.SelectedIndex);
+			var selectionAtTitle = new List<(int Index, object Item)>();
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					selectionAtTitle.Add((picker.SelectedIndex, picker.SelectedItem));
+			};
 			var observed = ObserveRemovalDuringContextChange(picker, items);
 
-			picker.BindingContext = new PickerSelectionContext(items, "B") { Caption = "Second" };
+			picker.BindingContext = new PickerSelectionContext(items, "B", 0) { Caption = "Second" };
 
+			Assert.Equal((1, (object)"B"), Assert.Single(selectionAtTitle));
 			Assert.Equal((0, "B"), Assert.Single(observed));
 		}
 
