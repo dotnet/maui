@@ -3176,20 +3176,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
-		public void ReattachedMultiBindingItemSurvivesCollectionRemoval(bool removeSelection, bool useIndependentSource = false)
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public void ReattachedSelectionMultiBindingSurvivesCollectionRemoval(bool removeSelection, bool useIndependentSource = false,
+			bool bindIndexInstead = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B", "C" };
 			var picker = new Picker();
-			var independent = useIndependentSource ? new PickerSelectionContext(null, "B") : null;
-			var itemBinding = new Binding(nameof(PickerSelectionContext.SelectedItem));
-			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			var independent = useIndependentSource ? new PickerSelectionContext(null, "B", 1) : null;
+			var path = bindIndexInstead ? nameof(PickerSelectionContext.SelectedIndex) : nameof(PickerSelectionContext.SelectedItem);
+			var childBinding = new Binding(path);
+			var multiBinding = new MultiBinding
 			{
 				Mode = BindingMode.TwoWay,
-				Bindings = independent is null ? [itemBinding] :
-					[itemBinding, new Binding(nameof(PickerSelectionContext.SelectedItem), source: independent)],
+				Bindings = independent is null ? [childBinding] :
+					[childBinding, new Binding(path, source: independent)],
 				Converter = new PickerItemConverter()
-			});
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			};
+			picker.SetBinding(Picker.SelectedItemProperty, bindIndexInstead
+				? new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay) : multiBinding);
+			picker.SetBinding(Picker.SelectedIndexProperty, bindIndexInstead
+				? multiBinding : new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.ItemsSource = items;
 			var previous = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
@@ -3213,7 +3222,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(expected, (next.SelectedIndex, (object)next.SelectedItem));
 			Assert.Equal(previousWrites, (previous.ItemWrites, previous.IndexWrites));
 			if (independent is not null)
-				Assert.Equal(expected.Item2, independent.SelectedItem);
+			{
+				if (bindIndexInstead)
+					Assert.Equal(expected.Item1, independent.SelectedIndex);
+				else
+					Assert.Equal(expected.Item2, independent.SelectedItem);
+			}
 		}
 
 		[Theory]

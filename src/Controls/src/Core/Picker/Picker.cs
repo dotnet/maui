@@ -655,13 +655,13 @@ namespace Microsoft.Maui.Controls
 		static bool IsImplicitBinding(BindingBase binding) => binding is
 			Binding { Source: null } or TypedBindingBase { Source: null };
 
-		bool HasReattachedItemSources(BindingBase binding, object source)
+		bool HasReattachedSelectionSources(BindingBase binding, object source)
 		{
 			bool hasImplicitSource = false;
-			return HasSafeReattachedItemSources(binding, source, ref hasImplicitSource) && hasImplicitSource;
+			return HasSafeReattachedSelectionSources(binding, source, ref hasImplicitSource) && hasImplicitSource;
 		}
 
-		bool HasSafeReattachedItemSources(BindingBase binding, object source, ref bool hasImplicitSource)
+		bool HasSafeReattachedSelectionSources(BindingBase binding, object source, ref bool hasImplicitSource)
 		{
 			if (binding is not MultiBinding multiBinding)
 			{
@@ -674,7 +674,7 @@ namespace Microsoft.Maui.Controls
 
 			var bindings = multiBinding.Bindings;
 			for (int i = 0; i < bindings.Count; i++)
-				if (!HasSafeReattachedItemSources(bindings[i], source, ref hasImplicitSource))
+				if (!HasSafeReattachedSelectionSources(bindings[i], source, ref hasImplicitSource))
 					return false;
 
 			return bindings.Count > 0;
@@ -1033,8 +1033,8 @@ namespace Microsoft.Maui.Controls
 					 (indexMode == BindingMode.TwoWay &&
 					  (itemsBinding is null || independentItems ||
 					   (IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext))) &&
-					  IsImplicitBinding(indexBinding) && indexBinding.HasAppliedSource(BindingContext) &&
-					  HasReattachedItemSources(_reattachedItemBinding, BindingContext))) &&
+					  HasReattachedSelectionSources(indexBinding, BindingContext) &&
+					  HasReattachedSelectionSources(_reattachedItemBinding, BindingContext))) &&
 					(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
 					 request.Binding == indexBinding && request.Index == SelectedIndex)) &&
 					((_itemBindingApplied && CanReconcileWithReattachedItem) || reattachedInputOnlyItem ||
