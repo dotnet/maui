@@ -15,60 +15,60 @@ namespace Microsoft.Maui.Controls.Compatibility
 	{
 		/// <summary>Bindable property for <see cref="Direction"/>.</summary>
 		public static readonly BindableProperty DirectionProperty =
-			BindableProperty<FlexDirection>.CreateCompatible(nameof(Direction), typeof(FlexLayout), FlexDirection.Row,
+			BindableProperty.Create(nameof(Direction), typeof(FlexDirection), typeof(FlexLayout), FlexDirection.Row,
 									propertyChanged: OnDirectionPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="JustifyContent"/>.</summary>
 		public static readonly BindableProperty JustifyContentProperty =
-			BindableProperty<FlexJustify>.CreateCompatible(nameof(JustifyContent), typeof(FlexLayout), FlexJustify.Start,
+			BindableProperty.Create(nameof(JustifyContent), typeof(FlexJustify), typeof(FlexLayout), FlexJustify.Start,
 									propertyChanged: OnJustifyContentPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="AlignContent"/>.</summary>
 		public static readonly BindableProperty AlignContentProperty =
-			BindableProperty<FlexAlignContent>.CreateCompatible(nameof(AlignContent), typeof(FlexLayout), FlexAlignContent.Stretch,
+			BindableProperty.Create(nameof(AlignContent), typeof(FlexAlignContent), typeof(FlexLayout), FlexAlignContent.Stretch,
 									propertyChanged: OnAlignContentPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="AlignItems"/>.</summary>
 		public static readonly BindableProperty AlignItemsProperty =
-			BindableProperty<FlexAlignItems>.CreateCompatible(nameof(AlignItems), typeof(FlexLayout), FlexAlignItems.Stretch,
+			BindableProperty.Create(nameof(AlignItems), typeof(FlexAlignItems), typeof(FlexLayout), FlexAlignItems.Stretch,
 									propertyChanged: OnAlignItemsPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="Position"/>.</summary>
 		public static readonly BindableProperty PositionProperty =
-			BindableProperty<FlexPosition>.CreateCompatible(nameof(Position), typeof(FlexLayout), FlexPosition.Relative,
+			BindableProperty.Create(nameof(Position), typeof(FlexPosition), typeof(FlexLayout), FlexPosition.Relative,
 									propertyChanged: OnPositionPropertyChanged);
 
 		/// <summary>Bindable property for <see cref="Wrap"/>.</summary>
 		public static readonly BindableProperty WrapProperty =
-			BindableProperty<FlexWrap>.CreateCompatible(nameof(Wrap), typeof(FlexLayout), FlexWrap.NoWrap,
+			BindableProperty.Create(nameof(Wrap), typeof(FlexWrap), typeof(FlexLayout), FlexWrap.NoWrap,
 									propertyChanged: OnWrapPropertyChanged);
 
 		static readonly BindableProperty FlexItemProperty =
-			BindableProperty<Flex.Item>.CreateCompatible("FlexItem", typeof(FlexLayout), null);
+			BindableProperty.CreateAttached("FlexItem", typeof(Flex.Item), typeof(FlexLayout), null);
 
 		/// <summary>Bindable property for attached property <c>Order</c>.</summary>
 		public static readonly BindableProperty OrderProperty =
-			BindableProperty<int>.CreateCompatible("Order", typeof(FlexLayout), default(int),
+			BindableProperty.CreateAttached("Order", typeof(int), typeof(FlexLayout), default(int),
 											propertyChanged: OnOrderPropertyChanged);
 
 		/// <summary>Bindable property for attached property <c>Grow</c>.</summary>
 		public static readonly BindableProperty GrowProperty =
-			BindableProperty<float>.CreateCompatible("Grow", typeof(FlexLayout), default(float),
-											propertyChanged: OnGrowPropertyChanged, validateValue: (bindable, value) => value >= 0);
+			BindableProperty.CreateAttached("Grow", typeof(float), typeof(FlexLayout), default(float),
+											propertyChanged: OnGrowPropertyChanged, validateValue: (bindable, value) => (float)value >= 0);
 
 		/// <summary>Bindable property for attached property <c>Shrink</c>.</summary>
 		public static readonly BindableProperty ShrinkProperty =
-			BindableProperty<float>.CreateCompatible("Shrink", typeof(FlexLayout), 1f,
-											propertyChanged: OnShrinkPropertyChanged, validateValue: (bindable, value) => value >= 0);
+			BindableProperty.CreateAttached("Shrink", typeof(float), typeof(FlexLayout), 1f,
+											propertyChanged: OnShrinkPropertyChanged, validateValue: (bindable, value) => (float)value >= 0);
 
 		/// <summary>Bindable property for attached property <c>AlignSelf</c>.</summary>
 		public static readonly BindableProperty AlignSelfProperty =
-			BindableProperty<FlexAlignSelf>.CreateCompatible("AlignSelf", typeof(FlexLayout), FlexAlignSelf.Auto,
+			BindableProperty.CreateAttached("AlignSelf", typeof(FlexAlignSelf), typeof(FlexLayout), FlexAlignSelf.Auto,
 											propertyChanged: OnAlignSelfPropertyChanged);
 
 		/// <summary>Bindable property for attached property <c>Basis</c>.</summary>
 		public static readonly BindableProperty BasisProperty =
-			BindableProperty<FlexBasis>.CreateCompatible("Basis", typeof(FlexLayout), FlexBasis.Auto,
+			BindableProperty.CreateAttached("Basis", typeof(FlexBasis), typeof(FlexLayout), FlexBasis.Auto,
 											propertyChanged: OnBasisPropertyChanged);
 
 		public FlexLayout() =>
@@ -76,168 +76,168 @@ namespace Microsoft.Maui.Controls.Compatibility
 
 		public FlexDirection Direction
 		{
-			get => GetValue((BindableProperty<FlexDirection>)DirectionProperty);
-			set => SetValue((BindableProperty<FlexDirection>)DirectionProperty, value);
+			get => (FlexDirection)GetValue(DirectionProperty);
+			set => SetValue(DirectionProperty, value);
 		}
 
 		public FlexJustify JustifyContent
 		{
-			get => GetValue((BindableProperty<FlexJustify>)JustifyContentProperty);
-			set => SetValue((BindableProperty<FlexJustify>)JustifyContentProperty, value);
+			get => (FlexJustify)GetValue(JustifyContentProperty);
+			set => SetValue(JustifyContentProperty, value);
 		}
 
 		public FlexAlignContent AlignContent
 		{
-			get => GetValue((BindableProperty<FlexAlignContent>)AlignContentProperty);
-			set => SetValue((BindableProperty<FlexAlignContent>)AlignContentProperty, value);
+			get => (FlexAlignContent)GetValue(AlignContentProperty);
+			set => SetValue(AlignContentProperty, value);
 		}
 
 		public FlexAlignItems AlignItems
 		{
-			get => GetValue((BindableProperty<FlexAlignItems>)AlignItemsProperty);
-			set => SetValue((BindableProperty<FlexAlignItems>)AlignItemsProperty, value);
+			get => (FlexAlignItems)GetValue(AlignItemsProperty);
+			set => SetValue(AlignItemsProperty, value);
 		}
 
 		public FlexPosition Position
 		{
-			get => GetValue((BindableProperty<FlexPosition>)PositionProperty);
-			set => SetValue((BindableProperty<FlexPosition>)PositionProperty, value);
+			get => (FlexPosition)GetValue(PositionProperty);
+			set => SetValue(PositionProperty, value);
 		}
 
 		public FlexWrap Wrap
 		{
-			get => GetValue((BindableProperty<FlexWrap>)WrapProperty);
-			set => SetValue((BindableProperty<FlexWrap>)WrapProperty, value);
+			get => (FlexWrap)GetValue(WrapProperty);
+			set => SetValue(WrapProperty, value);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static Flex.Item GetFlexItem(BindableObject bindable)
-			=> bindable.GetValue((BindableProperty<Flex.Item>)FlexItemProperty);
+			=> (Flex.Item)bindable.GetValue(FlexItemProperty);
 
 		static void SetFlexItem(BindableObject bindable, Flex.Item node)
-			=> bindable.SetValue((BindableProperty<Flex.Item>)FlexItemProperty, node);
+			=> bindable.SetValue(FlexItemProperty, node);
 
 		public static int GetOrder(BindableObject bindable)
-			=> bindable.GetValue((BindableProperty<int>)OrderProperty);
+			=> (int)bindable.GetValue(OrderProperty);
 
 		public static void SetOrder(BindableObject bindable, int value)
-			=> bindable.SetValue((BindableProperty<int>)OrderProperty, value);
+			=> bindable.SetValue(OrderProperty, value);
 
 		public static float GetGrow(BindableObject bindable)
-			=> bindable.GetValue((BindableProperty<float>)GrowProperty);
+			=> (float)bindable.GetValue(GrowProperty);
 
 		public static void SetGrow(BindableObject bindable, float value)
-			=> bindable.SetValue((BindableProperty<float>)GrowProperty, value);
+			=> bindable.SetValue(GrowProperty, value);
 
 		public static float GetShrink(BindableObject bindable)
-			=> bindable.GetValue((BindableProperty<float>)ShrinkProperty);
+			=> (float)bindable.GetValue(ShrinkProperty);
 
 		public static void SetShrink(BindableObject bindable, float value)
-			=> bindable.SetValue((BindableProperty<float>)ShrinkProperty, value);
+			=> bindable.SetValue(ShrinkProperty, value);
 
 		public static FlexAlignSelf GetAlignSelf(BindableObject bindable)
-			=> bindable.GetValue((BindableProperty<FlexAlignSelf>)AlignSelfProperty);
+			=> (FlexAlignSelf)bindable.GetValue(AlignSelfProperty);
 
 		public static void SetAlignSelf(BindableObject bindable, FlexAlignSelf value)
-			=> bindable.SetValue((BindableProperty<FlexAlignSelf>)AlignSelfProperty, value);
+			=> bindable.SetValue(AlignSelfProperty, value);
 
 		public static FlexBasis GetBasis(BindableObject bindable)
-			=> bindable.GetValue((BindableProperty<FlexBasis>)BasisProperty);
+			=> (FlexBasis)bindable.GetValue(BasisProperty);
 
 		public static void SetBasis(BindableObject bindable, FlexBasis value)
-			=> bindable.SetValue((BindableProperty<FlexBasis>)BasisProperty, value);
+			=> bindable.SetValue(BasisProperty, value);
 
-		static void OnOrderPropertyChanged(BindableObject bindable, int oldValue, int newValue)
+		static void OnOrderPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (!bindable.IsSet(FlexItemProperty))
 				return;
-			GetFlexItem(bindable).Order = newValue;
+			GetFlexItem(bindable).Order = (int)newValue;
 			((VisualElement)bindable).InvalidateMeasureInternal(InvalidationTrigger.Undefined);
 		}
 
-		static void OnGrowPropertyChanged(BindableObject bindable, float oldValue, float newValue)
+		static void OnGrowPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (!bindable.IsSet(FlexItemProperty))
 				return;
-			GetFlexItem(bindable).Grow = newValue;
+			GetFlexItem(bindable).Grow = (float)newValue;
 			((VisualElement)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
 		}
 
-		static void OnShrinkPropertyChanged(BindableObject bindable, float oldValue, float newValue)
+		static void OnShrinkPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (!bindable.IsSet(FlexItemProperty))
 				return;
-			GetFlexItem(bindable).Shrink = newValue;
+			GetFlexItem(bindable).Shrink = (float)newValue;
 			((VisualElement)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
 		}
 
-		static void OnAlignSelfPropertyChanged(BindableObject bindable, FlexAlignSelf oldValue, FlexAlignSelf newValue)
+		static void OnAlignSelfPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (!bindable.IsSet(FlexItemProperty))
 				return;
-			GetFlexItem(bindable).AlignSelf = (Flex.AlignSelf)newValue;
+			GetFlexItem(bindable).AlignSelf = (Flex.AlignSelf)(FlexAlignSelf)newValue;
 			((VisualElement)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
 		}
 
-		static void OnBasisPropertyChanged(BindableObject bindable, FlexBasis oldValue, FlexBasis newValue)
+		static void OnBasisPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (!bindable.IsSet(FlexItemProperty))
 				return;
-			GetFlexItem(bindable).Basis = newValue.ToFlexBasis();
+			GetFlexItem(bindable).Basis = ((FlexBasis)newValue).ToFlexBasis();
 			((VisualElement)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
 		}
 
-		static void OnDirectionPropertyChanged(BindableObject bindable, FlexDirection oldValue, FlexDirection newValue)
+		static void OnDirectionPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var flexLayout = bindable as FlexLayout;
 			if (flexLayout._root == null)
 				return;
-			flexLayout._root.Direction = (Flex.Direction)newValue;
+			flexLayout._root.Direction = (Flex.Direction)(FlexDirection)newValue;
 			flexLayout.InvalidateLayout();
 		}
 
-		static void OnJustifyContentPropertyChanged(BindableObject bindable, FlexJustify oldValue, FlexJustify newValue)
+		static void OnJustifyContentPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var flexLayout = bindable as FlexLayout;
 			if (flexLayout._root == null)
 				return;
-			flexLayout._root.JustifyContent = (Flex.Justify)newValue;
+			flexLayout._root.JustifyContent = (Flex.Justify)(FlexJustify)newValue;
 			flexLayout.InvalidateLayout();
 		}
 
-		static void OnAlignContentPropertyChanged(BindableObject bindable, FlexAlignContent oldValue, FlexAlignContent newValue)
+		static void OnAlignContentPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var flexLayout = bindable as FlexLayout;
 			if (flexLayout._root == null)
 				return;
-			flexLayout._root.AlignContent = (Flex.AlignContent)newValue;
+			flexLayout._root.AlignContent = (Flex.AlignContent)(FlexAlignContent)newValue;
 			flexLayout.InvalidateLayout();
 		}
 
-		static void OnAlignItemsPropertyChanged(BindableObject bindable, FlexAlignItems oldValue, FlexAlignItems newValue)
+		static void OnAlignItemsPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var flexLayout = (FlexLayout)bindable;
 			if (flexLayout._root == null)
 				return;
-			flexLayout._root.AlignItems = (Flex.AlignItems)newValue;
+			flexLayout._root.AlignItems = (Flex.AlignItems)(FlexAlignItems)newValue;
 			flexLayout.InvalidateLayout();
 		}
 
-		static void OnPositionPropertyChanged(BindableObject bindable, FlexPosition oldValue, FlexPosition newValue)
+		static void OnPositionPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var flexLayout = (FlexLayout)bindable;
 			if (flexLayout._root == null)
 				return;
-			flexLayout._root.Position = (Flex.Position)newValue;
+			flexLayout._root.Position = (Flex.Position)(FlexPosition)newValue;
 			flexLayout.InvalidateLayout();
 		}
 
-		static void OnWrapPropertyChanged(BindableObject bindable, FlexWrap oldValue, FlexWrap newValue)
+		static void OnWrapPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var flexLayout = bindable as FlexLayout;
 			if (flexLayout._root == null)
 				return;
-			flexLayout._root.Wrap = (Flex.Wrap)newValue;
+			flexLayout._root.Wrap = (Flex.Wrap)(FlexWrap)newValue;
 			flexLayout.InvalidateLayout();
 		}
 
@@ -270,11 +270,11 @@ namespace Microsoft.Maui.Controls.Compatibility
 
 		void InitLayoutProperties(Flex.Item item)
 		{
-			item.AlignContent = (Flex.AlignContent)GetValue((BindableProperty<FlexAlignContent>)AlignContentProperty);
-			item.AlignItems = (Flex.AlignItems)GetValue((BindableProperty<FlexAlignItems>)AlignItemsProperty);
-			item.Direction = (Flex.Direction)GetValue((BindableProperty<FlexDirection>)DirectionProperty);
-			item.JustifyContent = (Flex.Justify)GetValue((BindableProperty<FlexJustify>)JustifyContentProperty);
-			item.Wrap = (Flex.Wrap)GetValue((BindableProperty<FlexWrap>)WrapProperty);
+			item.AlignContent = (Flex.AlignContent)(FlexAlignContent)GetValue(AlignContentProperty);
+			item.AlignItems = (Flex.AlignItems)(FlexAlignItems)GetValue(AlignItemsProperty);
+			item.Direction = (Flex.Direction)(FlexDirection)GetValue(DirectionProperty);
+			item.JustifyContent = (Flex.Justify)(FlexJustify)GetValue(JustifyContentProperty);
+			item.Wrap = (Flex.Wrap)(FlexWrap)GetValue(WrapProperty);
 		}
 
 		void ClearLayout()
@@ -323,24 +323,24 @@ namespace Microsoft.Maui.Controls.Compatibility
 
 		void InitItemProperties(View view, Flex.Item item)
 		{
-			item.Order = view.GetValue((BindableProperty<int>)OrderProperty);
-			item.Grow = view.GetValue((BindableProperty<float>)GrowProperty);
-			item.Shrink = view.GetValue((BindableProperty<float>)ShrinkProperty);
-			item.Basis = view.GetValue((BindableProperty<FlexBasis>)BasisProperty).ToFlexBasis();
-			item.AlignSelf = (Flex.AlignSelf)view.GetValue((BindableProperty<FlexAlignSelf>)AlignSelfProperty);
-			var (mleft, mtop, mright, mbottom) = view.GetValue((BindableProperty<Thickness>)MarginProperty);
+			item.Order = (int)view.GetValue(OrderProperty);
+			item.Grow = (float)view.GetValue(GrowProperty);
+			item.Shrink = (float)view.GetValue(ShrinkProperty);
+			item.Basis = ((FlexBasis)view.GetValue(BasisProperty)).ToFlexBasis();
+			item.AlignSelf = (Flex.AlignSelf)(FlexAlignSelf)view.GetValue(AlignSelfProperty);
+			var (mleft, mtop, mright, mbottom) = (Thickness)view.GetValue(MarginProperty);
 			item.MarginLeft = (float)mleft;
 			item.MarginTop = (float)mtop;
 			item.MarginRight = (float)mright;
 			item.MarginBottom = (float)mbottom;
-			var width = view.GetValue((BindableProperty<double>)WidthRequestProperty);
+			var width = (double)view.GetValue(WidthRequestProperty);
 			item.Width = width < 0 ? float.NaN : (float)width;
-			var height = view.GetValue((BindableProperty<double>)HeightRequestProperty);
+			var height = (double)view.GetValue(HeightRequestProperty);
 			item.Height = height < 0 ? float.NaN : (float)height;
-			item.IsVisible = view.GetValue((BindableProperty<bool>)IsVisibleProperty);
+			item.IsVisible = (bool)view.GetValue(IsVisibleProperty);
 			if (view is FlexLayout)
 			{
-				var (pleft, ptop, pright, pbottom) = view.GetValue((BindableProperty<Thickness>)PaddingProperty);
+				var (pleft, ptop, pright, pbottom) = (Thickness)view.GetValue(PaddingProperty);
 				item.PaddingLeft = (float)pleft;
 				item.PaddingTop = (float)ptop;
 				item.PaddingRight = (float)pright;
@@ -376,7 +376,7 @@ namespace Microsoft.Maui.Controls.Compatibility
 				var item = (sender as FlexLayout)?._root ?? GetFlexItem((BindableObject)sender);
 				if (item == null)
 					return;
-				var margin = ((View)sender).GetValue((BindableProperty<Thickness>)MarginProperty);
+				var margin = (Thickness)((View)sender).GetValue(MarginProperty);
 				item.MarginLeft = (float)margin.Left;
 				item.MarginTop = (float)margin.Top;
 				item.MarginRight = (float)margin.Right;
@@ -390,7 +390,7 @@ namespace Microsoft.Maui.Controls.Compatibility
 				var item = (sender as FlexLayout)?._root ?? GetFlexItem((BindableObject)sender);
 				if (item == null)
 					return;
-				var padding = ((View)sender).GetValue((BindableProperty<Thickness>)PaddingProperty);
+				var padding = (Thickness)((View)sender).GetValue(PaddingProperty);
 				item.PaddingLeft = (float)padding.Left;
 				item.PaddingTop = (float)padding.Top;
 				item.PaddingRight = (float)padding.Right;
@@ -404,7 +404,7 @@ namespace Microsoft.Maui.Controls.Compatibility
 				var item = (sender as FlexLayout)?._root ?? GetFlexItem((BindableObject)sender);
 				if (item == null)
 					return;
-				item.IsVisible = ((View)sender).GetValue((BindableProperty<bool>)IsVisibleProperty);
+				item.IsVisible = (bool)((View)sender).GetValue(IsVisibleProperty);
 				InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
 				return;
 			}
@@ -475,8 +475,8 @@ namespace Microsoft.Maui.Controls.Compatibility
 			{
 				if (GetFlexItem(child) is Flex.Item item)
 				{
-					item.Shrink = child.GetValue((BindableProperty<float>)ShrinkProperty);
-					item.AlignSelf = (Flex.AlignSelf)child.GetValue((BindableProperty<FlexAlignSelf>)AlignSelfProperty);
+					item.Shrink = (float)child.GetValue(ShrinkProperty);
+					item.AlignSelf = (Flex.AlignSelf)(FlexAlignSelf)child.GetValue(AlignSelfProperty);
 				}
 			}
 			_measuring = false;

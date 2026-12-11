@@ -9,28 +9,27 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// Represents a menu item displayed in a <see cref="SwipeView"/> when the view is swiped.
 	/// </summary>
-	[ElementHandler(typeof(SwipeItemMenuItemHandler))]
 	public partial class SwipeItem : MenuItem, Controls.ISwipeItem, Maui.ISwipeItemMenuItem, Maui.ISwipeItemMenuItemIconColor
 	{
 		/// <summary>Bindable property for <see cref="BackgroundColor"/>.</summary>
-		public static readonly BindableProperty BackgroundColorProperty = BindableProperty<Color>.CreateCompatible(nameof(BackgroundColor), typeof(SwipeItem), null, propertyChanged: OnBackgroundColorChanged);
+		public static readonly BindableProperty BackgroundColorProperty = BindableProperty.Create(nameof(BackgroundColor), typeof(Color), typeof(SwipeItem), null, propertyChanged: OnBackgroundColorChanged);
 
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
-		public static readonly BindableProperty IsVisibleProperty = BindableProperty<bool>.CreateCompatible(nameof(IsVisible), typeof(SwipeItem), true, propertyChanged: OnIsVisibleChanged);
+		public static readonly BindableProperty IsVisibleProperty = BindableProperty.Create(nameof(IsVisible), typeof(bool), typeof(SwipeItem), BooleanBoxes.TrueBox, propertyChanged: OnIsVisibleChanged);
 
 		/// <summary>Bindable property for <see cref="IconColor"/>.</summary>
-		public static readonly BindableProperty IconColorProperty = BindableProperty<Color>.CreateCompatible(nameof(IconColor), typeof(SwipeItem), null);
+		public static readonly BindableProperty IconColorProperty = BindableProperty.Create(nameof(IconColor), typeof(Color), typeof(SwipeItem), null);
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
-		public static readonly BindableProperty TextColorProperty = BindableProperty<Color>.CreateCompatible(nameof(TextColor), typeof(SwipeItem), null);
+		public static readonly BindableProperty TextColorProperty = BindableProperty.Create(nameof(TextColor), typeof(Color), typeof(SwipeItem), null);
 
 		/// <summary>
 		/// Gets or sets the background color of the swipe item. This is a bindable property.
 		/// </summary>
 		public Color BackgroundColor
 		{
-			get { return GetValue((BindableProperty<Color>)BackgroundColorProperty); }
-			set { SetValue((BindableProperty<Color>)BackgroundColorProperty, value); }
+			get { return (Color)GetValue(BackgroundColorProperty); }
+			set { SetValue(BackgroundColorProperty, value); }
 		}
 
 		/// <summary>
@@ -38,8 +37,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public bool IsVisible
 		{
-			get { return GetValue((BindableProperty<bool>)IsVisibleProperty); }
-			set { SetValue((BindableProperty<bool>)IsVisibleProperty, value); }
+			get { return (bool)GetValue(IsVisibleProperty); }
+			set { SetValue(IsVisibleProperty, BooleanBoxes.Box(value)); }
 		}
 
 		public event EventHandler<EventArgs> Invoked;
@@ -58,8 +57,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public Color IconColor
 		{
-			get { return GetValue((BindableProperty<Color>)IconColorProperty); }
-			set { SetValue((BindableProperty<Color>)IconColorProperty, value); }
+			get { return (Color)GetValue(IconColorProperty); }
+			set { SetValue(IconColorProperty, value); }
 		}
 
 		/// <summary>
@@ -74,8 +73,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public Color TextColor
 		{
-			get { return GetValue((BindableProperty<Color>)TextColorProperty); }
-			set { SetValue((BindableProperty<Color>)TextColorProperty, value); }
+			get { return (Color)GetValue(TextColorProperty); }
+			set { SetValue(TextColorProperty, value); }
 		}
 
 		Paint ISwipeItemMenuItem.Background => new SolidPaint(BackgroundColor);
@@ -92,7 +91,7 @@ namespace Microsoft.Maui.Controls
 			swipeItem.Handler?.UpdateValue(nameof(ISwipeItemMenuItem.Background));
 		}
 
-		static void OnIsVisibleChanged(BindableObject bindable, bool oldValue, bool newValue)
+		static void OnIsVisibleChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var swipeItem = (SwipeItem)bindable;
 			swipeItem.Handler?.UpdateValue(nameof(ISwipeItemMenuItem.Visibility));
