@@ -686,7 +686,8 @@ namespace Microsoft.Maui.Controls
 
 		bool CanApplyItemBeforeExplicitIndex =>
 			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
-			GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null ||
+			 (HasExplicitItemsSourceBinding && !_itemsSourceChangedSinceBindingsCompleted)) &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
 			HasExplicitSource(GetContext(SelectedIndexProperty)?.Bindings.GetValue());
 

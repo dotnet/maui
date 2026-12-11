@@ -2101,8 +2101,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", source.SelectedItem);
 		}
 
-		[Fact]
-		public void ItemBindingUpdatesExplicitIndexSourceBeforeLaterTitleBinding()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ItemBindingUpdatesExplicitIndexSourceBeforeLaterTitleBinding(bool bindItems)
 		{
 			var source = new PickerSelectionContext(null, selectedIndex: 0);
 			var picker = new Picker();
@@ -2110,8 +2112,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.TitleProperty, "Caption");
 			picker.SetBinding(Picker.SelectedIndexProperty,
 				new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay, source: source));
-			picker.Items.Add("A");
-			picker.Items.Add("B");
+			if (bindItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: new PickerSelectionContext(new[] { "A", "B" })));
+			else
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
 			picker.BindingContext = new { Choice = "A", Caption = "First" };
 
 			var observed = new List<(string Notification, int Index, int SourceIndex)>();
