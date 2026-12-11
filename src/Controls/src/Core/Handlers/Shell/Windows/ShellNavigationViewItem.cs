@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
@@ -10,17 +11,38 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	public partial class ShellNavigationViewItem : NavigationViewItem
 	{
-		public ShellNavigationViewItem()
+		long _selectionCallback;
+		long _contentCallback;
+		bool _tracksFlyoutSelection;
+
+		internal void SetTrackFlyoutSelection(bool enabled)
 		{
-			RegisterPropertyChangedCallback(IsSelectedProperty, OnSelectionOrContentChanged);
-			RegisterPropertyChangedCallback(ContentProperty, OnSelectionOrContentChanged);
+			if (_tracksFlyoutSelection == enabled)
+				return;
+
+			_tracksFlyoutSelection = enabled;
+			if (enabled)
+			{
+				_selectionCallback = RegisterPropertyChangedCallback(IsSelectedProperty, OnSelectionOrContentChanged);
+				_contentCallback = RegisterPropertyChangedCallback(ContentProperty, OnSelectionOrContentChanged);
+				UpdateFlyoutSelection();
+			}
+			else
+			{
+				UnregisterPropertyChangedCallback(IsSelectedProperty, _selectionCallback);
+				UnregisterPropertyChangedCallback(ContentProperty, _contentCallback);
+				if (Content is ShellFlyoutItemView itemView)
+					TemplatePropertyValues.Clear(itemView, ShellFlyoutItemView.IsSelectedProperty);
+			}
 		}
 
-		static void OnSelectionOrContentChanged(DependencyObject sender, DependencyProperty dp)
+		static void OnSelectionOrContentChanged(DependencyObject sender, DependencyProperty dp) =>
+			((ShellNavigationViewItem)sender).UpdateFlyoutSelection();
+
+		void UpdateFlyoutSelection()
 		{
-			var item = (ShellNavigationViewItem)sender;
-			if (item.Content is ShellFlyoutItemView itemView)
-				itemView.IsSelected = item.IsSelected;
+			if (Content is ShellFlyoutItemView itemView)
+				TemplatePropertyValues.Set(itemView, ShellFlyoutItemView.IsSelectedProperty, IsSelected);
 		}
 
 		protected override AutomationPeer OnCreateAutomationPeer()

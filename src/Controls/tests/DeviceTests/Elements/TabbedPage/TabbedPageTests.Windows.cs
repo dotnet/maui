@@ -68,6 +68,27 @@ namespace Microsoft.Maui.DeviceTests
 					var newChild = new Controls.Platform.ShellFlyoutItemView();
 					item.Content = newChild;
 					Assert.True(newChild.IsSelected);
+
+					var selection = new UI.Xaml.Controls.ToggleSwitch { IsOn = true };
+					var isSelectedProperty = Controls.Platform.ShellFlyoutItemView.IsSelectedProperty;
+					newChild.SetBinding(isSelectedProperty, new UI.Xaml.Data.Binding
+					{
+						Source = selection,
+						Path = new UI.Xaml.PropertyPath(nameof(selection.IsOn))
+					});
+					item.IsSelected = false;
+					Assert.True(newChild.IsSelected);
+					Assert.NotNull(newChild.GetBindingExpression(isSelectedProperty));
+					selection.IsOn = false;
+					Assert.False(newChild.IsSelected);
+					item.IsSelected = true;
+					var literalChild = new Controls.Platform.ShellFlyoutItemView { IsSelected = false };
+					item.Content = literalChild;
+					Assert.False(literalChild.IsSelected);
+					item.Content = newChild;
+					Assert.False(newChild.IsSelected);
+					selection.IsOn = true;
+					Assert.True(newChild.IsSelected);
 				}
 				else
 				{
@@ -183,6 +204,35 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 		}
+
+		[Fact]
+		public Task CustomShellFlyoutItemKeepsAppOwnedSelection() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var item = new Controls.Platform.ShellNavigationViewItem();
+				var literalChild = new Controls.Platform.ShellFlyoutItemView { IsSelected = true };
+				item.Content = literalChild;
+				Assert.True(literalChild.IsSelected);
+
+				var source = new UI.Xaml.Controls.ToggleSwitch { IsOn = true };
+				var child = new Controls.Platform.ShellFlyoutItemView();
+				var property = Controls.Platform.ShellFlyoutItemView.IsSelectedProperty;
+				child.SetBinding(property, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.IsOn))
+				});
+				item.Content = child;
+				Assert.True(child.IsSelected);
+				Assert.NotNull(child.GetBindingExpression(property));
+
+				item.IsSelected = true;
+				source.IsOn = false;
+				Assert.False(child.IsSelected);
+				item.IsSelected = false;
+				source.IsOn = true;
+				Assert.True(child.IsSelected);
+			});
 
 		[Fact]
 		public async Task PageControlTitleViewUsesDefaultTemplateConverter()
