@@ -9,11 +9,14 @@ namespace Microsoft.Maui.Platform
 
 	public class MauiTextField : UITextField, IUIViewLifeCycleEvents
 	{
+		internal const string ReadOnlyEntryGesturesSwitch = "Microsoft.Maui.RuntimeFeature.EnableReadOnlyEntryGestures";
+
 		// UITextField's RoundedRect border uses an approximately 5pt corner radius.
 		const float roundedRectCornerRadius = 5f;
 
 		CGSize _lastFocusHaloBoundsSize;
 		UITextBorderStyle _lastFocusHaloBorderStyle;
+		WeakReference<IEntry>? _mauiGestureEntry;
 
 		public MauiTextField(CGRect frame)
 			: base(frame)
@@ -23,6 +26,33 @@ namespace Microsoft.Maui.Platform
 		public MauiTextField()
 		{
 		}
+
+		internal bool IsReadOnly { get; set; }
+
+		internal bool ReadOnlyEntryGesturesEnabled { get; } =
+			AppContext.TryGetSwitch(ReadOnlyEntryGesturesSwitch, out var enabled) && enabled;
+
+		internal bool RestrictsReadOnlyFocus => ReadOnlyEntryGesturesEnabled && IsReadOnly;
+
+		// The manager for the incoming Entry can install gestures before the outgoing one is disposed.
+		internal IEntry? MauiGestureEntry
+		{
+			get => _mauiGestureEntry?.TryGetTarget(out var entry) == true ? entry : null;
+			set
+			{
+				if (value is null)
+					_mauiGestureEntry = null;
+				else if (_mauiGestureEntry is null)
+					_mauiGestureEntry = new(value);
+				else
+					_mauiGestureEntry.SetTarget(value);
+			}
+		}
+
+		internal bool IsEntryInteractionEnabled(IEntry entry) =>
+			!entry.InputTransparent && (!entry.IsReadOnly || (entry.IsEnabled && ReferenceEquals(MauiGestureEntry, entry)));
+
+		public override bool CanBecomeFirstResponder => !RestrictsReadOnlyFocus && base.CanBecomeFirstResponder;
 
 		public override void WillMoveToWindow(UIWindow? window)
 		{

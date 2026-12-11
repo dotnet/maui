@@ -536,6 +536,32 @@ namespace Microsoft.Maui.Controls
 			ApplyBinding(bpcontext, fromBindingContextChanged: false);
 		}
 
+		internal void RefreshBindingFromContext(BindableProperty property)
+		{
+			var context = GetContext(property);
+			if (property == BindingContextProperty ||
+				context?.Bindings.GetValue() is not { } binding ||
+				binding is Binding { Source: not null } or TypedBindingBase { Source: not null } ||
+				binding.GetRealizedMode(property) is BindingMode.OneTime or BindingMode.OneWayToSource)
+			{
+				return;
+			}
+
+			var wasApplying = _applying;
+			_applying = true;
+			try
+			{
+				if (binding is MultiBinding multiBinding)
+					multiBinding.RefreshBindingsFromContext();
+				else
+					ApplyBinding(context, fromBindingContextChanged: false);
+			}
+			finally
+			{
+				_applying = wasApplying;
+			}
+		}
+
 		internal virtual bool OnRemoveDynamicResource(BindableProperty property, SetterSpecificity specificity)
 		{
 			return true;
@@ -544,6 +570,10 @@ namespace Microsoft.Maui.Controls
 		internal virtual void OnSetDynamicResource(BindableProperty property, string key, SetterSpecificity specificity)
 		{
 		}
+
+		internal virtual bool TracksDynamicResources => false;
+
+		internal virtual bool HasDynamicResourceSetterRegistration(BindableProperty property) => false;
 
 		internal void RemoveDynamicResource(BindableProperty property)
 			=> RemoveDynamicResource(property, SetterSpecificity.DynamicResourceSetter);
@@ -557,8 +587,11 @@ namespace Microsoft.Maui.Controls
 			// under a visual state's); only clear the flag once the last one is gone.
 			if (OnRemoveDynamicResource(property, specificity))
 			{
-				BindablePropertyContext context = GetOrCreateContext(property);
-				context.Attributes &= ~BindableContextAttributes.IsDynamicResource;
+				BindablePropertyContext context = TracksDynamicResources && property.DefaultValueCreator == null
+					? GetContext(property)
+					: GetOrCreateContext(property);
+				if (context != null)
+					context.Attributes &= ~BindableContextAttributes.IsDynamicResource;
 			}
 		}
 
@@ -577,8 +610,12 @@ namespace Microsoft.Maui.Controls
 
 			if (specificity == SetterSpecificity.DynamicResourceSetter)
 			{
-				BindablePropertyContext context = GetOrCreateContext(property);
-				context.Attributes |= BindableContextAttributes.IsDynamicResource;
+				// A default creator can update the resource. Registering it first would re-enter context creation.
+				BindablePropertyContext context = TracksDynamicResources && property.DefaultValueCreator == null
+					? GetContext(property)
+					: GetOrCreateContext(property);
+				if (context != null)
+					context.Attributes |= BindableContextAttributes.IsDynamicResource;
 			}
 			OnSetDynamicResource(property, key, specificity);
 		}
@@ -885,6 +922,8 @@ namespace Microsoft.Maui.Controls
 			// BindableProperties, resizing _properties and invalidating the returned ref.
 			// See dotnet/maui#36744.
 			context = CreateContext(property);
+			if (TracksDynamicResources && HasDynamicResourceSetterRegistration(property))
+				context.Attributes |= BindableContextAttributes.IsDynamicResource;
 			_properties[property.InternalId] = context;
 			return context;
 		}

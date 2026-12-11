@@ -22,12 +22,14 @@ namespace Microsoft.Maui.Controls.Platform
 	class GesturePlatformManager : IGesturePlatformManager
 	{
 		static readonly UIGesturesProbe _alwaysRecognizeSimultaneously = (g, o) => true;
+		static readonly List<UIGestureRecognizer?> _noNativeRecognizers = new();
 
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
 
 		readonly Dictionary<IGestureRecognizer, List<UIGestureRecognizer?>> _gestureRecognizers = new Dictionary<IGestureRecognizer, List<UIGestureRecognizer?>>();
 		readonly List<INativeObject> _interactions = new List<INativeObject>();
 		readonly IPlatformViewHandler _handler;
+		readonly View _view;
 
 		bool _disposed;
 		WeakReference<PlatformView>? _platformView;
@@ -56,11 +58,17 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_collectionChangedHandler = GestureRecognizersOnCollectionChanged;
 
-			// In XF this was called inside ViewDidLoad
-			if (_handler.VirtualView is View view)
-				OnElementChanged(this, new VisualElementChangedEventArgs(null, view));
-			else
+			if (_handler.VirtualView is not View view)
 				throw new ArgumentNullException(nameof(handler.VirtualView));
+
+			_view = view;
+			ElementGestureRecognizers = view.GetCompositeGestureRecognizers() as ObservableCollection<IGestureRecognizer>;
+			if (ElementGestureRecognizers is not null)
+			{
+				ElementGestureRecognizers.CollectionChanged += _collectionChangedHandler;
+				LoadRecognizers();
+				UpdateReadOnlyEntryInteraction();
+			}
 		}
 
 		protected virtual PlatformView? PlatformView
@@ -73,8 +81,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		ObservableCollection<IGestureRecognizer>? ElementGestureRecognizers =>
-			(_handler.VirtualView as Element)?.GetCompositeGestureRecognizers() as ObservableCollection<IGestureRecognizer>;
+		ObservableCollection<IGestureRecognizer>? ElementGestureRecognizers { get; }
 
 		internal void Disconnect()
 		{
@@ -130,6 +137,15 @@ namespace Microsoft.Maui.Controls.Platform
 
 			_interactions.Clear();
 			_gestureRecognizers.Clear();
+
+			if (_view is IEntry entry &&
+				_handler.PlatformView is Microsoft.Maui.Platform.MauiTextField textField &&
+				ReferenceEquals(textField.MauiGestureEntry, entry))
+			{
+				textField.MauiGestureEntry = null;
+				if (ReferenceEquals(_handler.VirtualView, entry))
+					_handler.UpdateValue(nameof(IView.InputTransparent));
+			}
 
 			ResetAccessibilityPromotionFlags();
 
@@ -839,10 +855,12 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				IGestureRecognizer recognizer = ElementGestureRecognizers[i];
 
-				if (_gestureRecognizers.ContainsKey(recognizer))
+				if (_gestureRecognizers.TryGetValue(recognizer, out var registered) &&
+					!ReferenceEquals(registered, _noNativeRecognizers))
 					continue;
 
-				if (TryGetTapGestureRecognizer(recognizer, out TapGestureRecognizer? tapGestureRecognizer) &&
+				if (registered is null &&
+					TryGetTapGestureRecognizer(recognizer, out TapGestureRecognizer? tapGestureRecognizer) &&
 					tapGestureRecognizer != null)
 				{
 					tapGestureRecognizer.PropertyChanged += OnTapGestureRecognizerPropertyChanged;
@@ -865,6 +883,8 @@ namespace Microsoft.Maui.Controls.Platform
 				// so that an additional tap gesture doesn't get added
 				if (AddFakeRightClickForMacCatalyst(recognizer) == ButtonsMask.Secondary)
 				{
+					// Track the property subscription even though there is no native gesture recognizer.
+					_gestureRecognizers[recognizer] = _noNativeRecognizers;
 					continue;
 				}
 
@@ -939,18 +959,18 @@ namespace Microsoft.Maui.Controls.Platform
 				var uiRecognizers = _gestureRecognizers[gestureRecognizer];
 				_gestureRecognizers.Remove(gestureRecognizer);
 
+				if (TryGetTapGestureRecognizer(gestureRecognizer, out TapGestureRecognizer? tapGestureRecognizer) &&
+					tapGestureRecognizer != null)
+				{
+					tapGestureRecognizer.PropertyChanged -= OnTapGestureRecognizerPropertyChanged;
+				}
+
 				foreach (var uiRecognizer in uiRecognizers)
 				{
 					if (uiRecognizer is null)
 						continue;
 
 					PlatformView?.RemoveGestureRecognizer(uiRecognizer);
-
-					if (TryGetTapGestureRecognizer(gestureRecognizer, out TapGestureRecognizer? tapGestureRecognizer) &&
-						tapGestureRecognizer != null)
-					{
-						gestureRecognizer.PropertyChanged -= OnTapGestureRecognizerPropertyChanged;
-					}
 
 					if (TryGetSwipeGestureRecognizer(gestureRecognizer, out SwipeGestureRecognizer? swipeGestureRecognizer) &&
 						swipeGestureRecognizer != null)
@@ -1228,6 +1248,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void GestureRecognizersOnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs notifyCollectionChangedEventArgs)
 		{
+			if (_disposed || !ReferenceEquals(_handler.VirtualView, _view))
+				return;
+
 			if (PlatformView != null)
 			{
 				PlatformView.AccessibilityTraits &= ~_addedFlags;
@@ -1244,6 +1267,21 @@ namespace Microsoft.Maui.Controls.Platform
 			_defaultAccessibilityRespondsToUserInteraction = null;
 			Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler);
 			LoadRecognizers();
+			UpdateReadOnlyEntryInteraction();
+		}
+
+		void UpdateReadOnlyEntryInteraction()
+		{
+			if (_view is IEntry entry && ReferenceEquals(_handler.VirtualView, entry) &&
+				_handler.PlatformView is Microsoft.Maui.Platform.MauiTextField { ReadOnlyEntryGesturesEnabled: true } textField)
+			{
+				bool hasGestures = _view.GestureRecognizers.Count > 0;
+				if (hasGestures != ReferenceEquals(textField.MauiGestureEntry, entry))
+				{
+					textField.MauiGestureEntry = hasGestures ? entry : null;
+					_handler.UpdateValue(nameof(IView.InputTransparent));
+				}
+			}
 		}
 
 		// Reverts any accessibility-related state this manager set on the platform view when a
@@ -1266,30 +1304,6 @@ namespace Microsoft.Maui.Controls.Platform
 			_accessibilityActivateTarget = null;
 			_accessibilityActivateCallback = null;
 			_defaultShouldGroupAccessibilityChildren = null;
-		}
-
-		void OnElementChanged(object sender, VisualElementChangedEventArgs e)
-		{
-			if (e.OldElement != null)
-			{
-				// unhook
-				var oldView = e.OldElement as View;
-				if (oldView != null)
-				{
-					var oldRecognizers = (ObservableCollection<IGestureRecognizer>)oldView.GestureRecognizers;
-					oldRecognizers.CollectionChanged -= _collectionChangedHandler;
-				}
-			}
-
-			if (e.NewElement != null)
-			{
-				// hook
-				if (ElementGestureRecognizers != null)
-				{
-					ElementGestureRecognizers.CollectionChanged += _collectionChangedHandler;
-					LoadRecognizers();
-				}
-			}
 		}
 
 		ButtonsMask AddFakeRightClickForMacCatalyst(IGestureRecognizer recognizer)

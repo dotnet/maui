@@ -1072,7 +1072,7 @@ static class SetPropertyHelpers
 			{
 				var handler = handlers[i];
 				var comma = i < handlers.Count - 1 ? "," : "";
-				writer.WriteLine($"new(static __source => {handler.ParentExpression}, \"{handler.PropertyName}\"){comma}");
+				writer.WriteLine($"new(static __source => {ExpressionAnalyzer.GetHandlerPartGetterBody(handler)}, \"{handler.PropertyName}\"){comma}");
 			}
 			writer.Indent--;
 			writer.WriteLine($"}}));");
@@ -1181,7 +1181,7 @@ static class SetPropertyHelpers
 					var handler = handlers[i];
 					var comma = i < handlers.Count - 1 ? "," : "";
 					// Lambda parameter is always __source, body is the parent expression
-					writer.WriteLine($"new(static __source => {handler.ParentExpression}, \"{handler.PropertyName}\"){comma}");
+					writer.WriteLine($"new(static __source => {ExpressionAnalyzer.GetHandlerPartGetterBody(handler)}, \"{handler.PropertyName}\"){comma}");
 				}
 				writer.Indent--;
 				writer.WriteLine($"}}));");
