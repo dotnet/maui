@@ -79,6 +79,7 @@ internal class TabbedViewManager
     TabLayoutMediator _tabLayoutMediator;
     IDisposable _pendingFragment;
     TabbedNavigationSidebar _sidebar;
+    HashSet<int> _deferredTabIconUpdates;
     AView _navigationLayout;
     bool _tabsVisible;
 
@@ -352,6 +353,7 @@ internal class TabbedViewManager
             }
         }
 
+        _deferredTabIconUpdates = null;
         Element = tabbedView;
 
         if (Element is not null)
@@ -540,6 +542,24 @@ internal class TabbedViewManager
         _sidebar?.Detach();
         _pendingFragment?.Dispose();
         _pendingFragment = null;
+
+        if (_deferredTabIconUpdates is { } deferred && Element is { } element)
+        {
+            _deferredTabIconUpdates = null;
+            foreach (int index in deferred)
+            {
+                UpdateTabIcon(index);
+                if (!ReferenceEquals(Element, element))
+                    return;
+                if (!_tabsVisible || IsSidebarVisible)
+                {
+                    if (_deferredTabIconUpdates is { } pending)
+                        deferred.UnionWith(pending);
+                    _deferredTabIconUpdates = deferred;
+                    return;
+                }
+            }
+        }
 
         if (IsBottomTabPlacement)
         {
@@ -800,15 +820,11 @@ internal class TabbedViewManager
         if (index >= tabs.Count)
             return;
 
-        if (_sidebar is { } sidebar)
+        if (_sidebar is { IsAttached: true } sidebar)
         {
+            (_deferredTabIconUpdates ??= new()).Add(index);
             sidebar.UpdateIcon(index);
-            if (!ReferenceEquals(Element, element))
-                return;
-
-            tabs = element.Tabs;
-            if (index >= tabs.Count)
-                return;
+            return;
         }
 
         var tab = tabs[index];

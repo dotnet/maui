@@ -129,6 +129,50 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SidebarIconUpdateDoesNotLoadForHiddenBottomTabs()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage(bottomTabs: true, pages: new[] { new ContentPage { Title = "First" } });
+			var started = new TaskCompletionSource<System.Threading.CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var iconGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int loads = 0;
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>() is not null);
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+
+				page.Children[0].IconImageSource = ImageSource.FromStream(async token =>
+				{
+					loads++;
+					started.TrySetResult(token);
+					await iconGate.Task.WaitAsync(token);
+					return GetType().Assembly.GetManifestResourceStream("red-embedded.png");
+				});
+				try
+				{
+					var firstLoad = await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+					var posted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(handler.PlatformView.Post(() => posted.TrySetResult()));
+					await posted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+					Assert.Equal(1, loads);
+					Assert.False(firstLoad.IsCancellationRequested);
+				}
+				finally
+				{
+					iconGate.TrySetResult();
+				}
+				await AssertEventually(() => sidebar.Menu.GetItem(0).Icon is not null);
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.GetItem(0).Icon is not null);
+				Assert.Equal(2, loads);
+			});
+		}
+
+		[Fact]
 		public async Task SidebarAppearanceReadsTabsOnceWhenRetintingIcons()
 		{
 			SetupBuilder();
