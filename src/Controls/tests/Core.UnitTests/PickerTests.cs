@@ -3283,13 +3283,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void InputOnlyIndexReconcilesIndependentBoundItemsBeforeCollectionObservers(bool templatedParent)
+		[InlineData(false, true)]
+		public void InputOnlyIndexReconcilesIndependentBoundItemsBeforeCollectionObservers(bool templatedParent, bool ancestorContext = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = new Picker();
 			if (templatedParent)
 				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			var mode = ancestorContext ? BindingMode.TwoWay : BindingMode.OneWay;
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), mode);
 			ItemsTemplateHost parent = null;
 			if (templatedParent)
 			{
@@ -3299,23 +3301,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			else
 			{
+				var owner = new PickerSelectionContext(items);
+				if (ancestorContext)
+					parent = new ItemsTemplateHost { BindingContext = owner, Content = picker };
 				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
 				{
 					Mode = BindingMode.OneWay,
-					Bindings = new[] { new Binding(nameof(PickerSelectionContext.Items), source: new PickerSelectionContext(items)) },
+					Bindings = [new Binding(nameof(PickerSelectionContext.Items), source: ancestorContext
+						? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+						: owner)],
 					Converter = new PickerItemConverter()
 				});
 			}
-			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			var previous = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			picker.BindingContext = previous;
 			Assert.Equal("B", picker.SelectedItem);
 			var observed = ObserveRemovalDuringContextChange(picker, items);
 
-			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+			var next = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+			picker.BindingContext = next;
 
 			Assert.Equal((0, "B"), Assert.Single(observed));
 			Assert.Equal(0, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal(1, previous.SelectedIndex);
+			Assert.Equal(mode == BindingMode.TwoWay ? 0 : 1, next.SelectedIndex);
 			GC.KeepAlive(parent);
 		}
 

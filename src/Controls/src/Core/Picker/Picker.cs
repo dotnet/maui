@@ -697,8 +697,8 @@ namespace Microsoft.Maui.Controls
 
 		bool HasAncestorItemsSourceBinding => HasAncestorElementSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
 
-		static bool IsIndependentItemsSourceMultiBinding(BindingBase binding) =>
-			binding is MultiBinding && HasOnlyIndependentSources(binding);
+		bool IsIndependentItemsSourceMultiBinding(BindingBase binding) =>
+			binding is MultiBinding && HasOnlyIndependentSources(binding, this);
 
 		bool CanApplyInputOnlySelectionInOrder =>
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding ||
