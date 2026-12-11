@@ -163,16 +163,18 @@ namespace Microsoft.Maui.DeviceTests
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3, fromNullCurrentItem: true);
 
 		[Theory]
-		[InlineData(3, false, false, false, false, true)]
-		[InlineData(4, true, false, false, false, true)]
-		[InlineData(4, true, true, false, false, true)]
-		[InlineData(4, true, false, true, false, true)]
-		[InlineData(4, true, false, true, true, true)]
-		[InlineData(4, true, true, true, false, true)]
-		[InlineData(4, true, false, true, false, false)]
-		[InlineData(4, true, false, false, false, false)]
+		[InlineData(3, false, false, false, false, true, 0)]
+		[InlineData(4, true, false, false, false, true, 0)]
+		[InlineData(4, true, true, false, false, true, 0)]
+		[InlineData(4, true, false, true, false, true, 0)]
+		[InlineData(4, true, false, true, true, true, 0)]
+		[InlineData(4, true, true, true, false, true, 0)]
+		[InlineData(4, true, false, true, false, false, 0)]
+		[InlineData(4, true, false, false, false, false, 0)]
+		[InlineData(4, true, false, true, false, false, 4)]
+		[InlineData(4, true, false, true, false, true, 4)]
 		public async Task ReplacementRedirectReachesNativeDestination(
-			int target, bool clampedEdge, bool superseded, bool redirectCurrentItem, bool resize, bool animate)
+			int target, bool clampedEdge, bool superseded, bool redirectCurrentItem, bool resize, bool animate, int initialPosition)
 		{
 			if ((!clampedEdge || superseded || resize) && !OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -193,6 +195,7 @@ namespace Microsoft.Maui.DeviceTests
 			var carousel = new CarouselView
 			{
 				Loop = false,
+				Position = initialPosition,
 				WidthRequest = 300,
 				HeightRequest = clampedEdge ? 300 : 200,
 				HorizontalOptions = LayoutOptions.Center,
@@ -208,11 +211,13 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
 			{
 				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
-				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]) &&
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[initialPosition]) &&
 					!controller.IsScrollInteractionActive());
 				controller.UpdateResizeState();
 				controller.SelectionScrolls.Clear();
 
+				var positions = new List<int>();
+				carousel.PositionChanged += (_, e) => positions.Add(e.CurrentPosition);
 				var changes = new List<object>();
 				carousel.CurrentItemChanged += (_, e) =>
 				{
@@ -288,9 +293,16 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.Equal(resize ? 2 : 1, controller.SelectionScrolls.Count);
 					Assert.All(controller.SelectionScrolls,
-						scroll => Assert.Equal((target, UICollectionViewScrollPosition.CenteredVertically, animate), scroll));
+						scroll =>
+						{
+							Assert.Equal((target, UICollectionViewScrollPosition.CenteredVertically), (scroll.Item, scroll.Alignment));
+							if (!animate || initialPosition != target)
+								Assert.Equal(animate, scroll.Animated);
+						});
 					if (redirectCurrentItem)
 						Assert.Equal(new object[] { null, replacement[target] }, changes);
+					if (initialPosition == target)
+						Assert.Empty(positions);
 				}
 
 				if (clampedEdge)

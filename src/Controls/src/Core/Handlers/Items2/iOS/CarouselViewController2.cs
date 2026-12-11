@@ -422,13 +422,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (InitialPositionSet && ItemsView is CarouselView carousel)
 			{
 				var resetSource = ItemsSource;
-				var previousPosition = carousel.Position;
 				var scrollTarget = NotifyReset(CarouselView.CurrentItemProperty, null);
 				// The null notification can synchronously start a scroll into the replacement source.
 				// Leave that request (or a selection already committed by UIKit) in control.
 				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
 					_gotoPosition >= 0 || _scrollToTarget >= 0 || _sourceResetDebounceOrigin >= 0 ||
-					(carousel.Position != previousPosition && carousel.CurrentItem is { } currentItem &&
+					(carousel.CurrentItem is { } currentItem &&
 						resetSource.ItemCount > 0 &&
 						GetIndexForItem(currentItem).Row == carousel.Position))
 				{
@@ -1601,8 +1600,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Keep a Position request mapped during CurrentItemChanged, or followed by a native selection update.
 			bool supersedesPositionDebounce = _scrollDebounce is not null &&
 				currentItemIndex.Row != _positionDebounceCurrentItem && currentItemIndex.Row != _lastSyncedPosition;
+			bool sourceReset = IsNotifyingSourceReset;
 			ScrollToPosition(currentItemIndex.Row, carousel.Position, carousel.AnimateCurrentItemChanges,
-				supersedePositionDebounce: supersedesPositionDebounce, sourceReset: IsNotifyingSourceReset);
+				forceScroll: sourceReset, supersedePositionDebounce: supersedesPositionDebounce, sourceReset: sourceReset);
 
 			UpdateVisualStates();
 		}
