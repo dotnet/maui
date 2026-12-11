@@ -4432,8 +4432,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true)]
 		[InlineData(false, false, true)]
 		[InlineData(false, true, true)]
+		[InlineData(false, false, true, true)]
+		[InlineData(false, true, true, true)]
+		[InlineData(true, false, false, true)]
+		[InlineData(true, false, false, true, "A")]
 		public void TypedAncestorInputItemWithImplicitItemsRefreshesBeforeNotificationOnlyWhenItemsChange(
-			bool replaceItems, bool bindItemFirst, bool equivalentReplacement = false)
+			bool replaceItems, bool bindItemFirst, bool equivalentReplacement = false, bool useMultiBinding = false, string firstReplacementItem = "C")
 		{
 			var items = new[] { "A", "B" };
 			var picker = new Picker();
@@ -4446,17 +4450,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			var observed = new List<(int Index, object Item)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
-			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+			BindingBase itemBinding = new TypedBinding<PickerSelectionContext, string>(
 				model => (model.SelectedItem, true), null, null)
 			{
 				Mode = BindingMode.OneWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
-			});
+			};
+			if (useMultiBinding)
+				itemBinding = new MultiBinding { Bindings = new[] { itemBinding }, Converter = new PickerItemConverter(), Mode = BindingMode.OneWay };
+			picker.SetBinding(Picker.SelectedItemProperty, itemBinding);
 			if (bindItemFirst)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			Assert.Equal("A", picker.SelectedItem);
 
-			var nextItems = replaceItems ? new[] { "C", "D" } : equivalentReplacement ? new[] { "A", "B" } : items;
+			var nextItems = replaceItems ? new[] { firstReplacementItem, "D" } : equivalentReplacement ? new[] { "A", "B" } : items;
 			var nextItem = replaceItems ? "D" : "B";
 			parent.BindingContext = new PickerSelectionContext(nextItems, nextItem);
 

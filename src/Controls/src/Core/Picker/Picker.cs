@@ -721,7 +721,7 @@ namespace Microsoft.Maui.Controls
 
 			if (property == SelectedItemProperty)
 			{
-				bool selectionNeedsRefresh = IsTypedAncestorItemBinding
+				bool selectionNeedsRefresh = HasTypedAncestorSource(GetContext(property)?.Bindings.GetValue())
 					? _itemsSourceReplacedSelection
 					: _itemsSourceChangedSinceBindingsCompleted;
 				return !IsInputOnlySelectionBinding(property) ||
@@ -745,8 +745,20 @@ namespace Microsoft.Maui.Controls
 			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
 		}
 
-		bool IsTypedAncestorItemBinding => GetContext(SelectedItemProperty)?.Bindings.GetValue() is TypedBindingBase
-			{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } };
+		static bool HasTypedAncestorSource(BindingBase binding)
+		{
+			if (binding is MultiBinding multiBinding)
+			{
+				for (var i = 0; i < multiBinding.Bindings.Count; i++)
+					if (HasTypedAncestorSource(multiBinding.Bindings[i]))
+						return true;
+
+				return false;
+			}
+
+			return binding is TypedBindingBase
+				{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } };
+		}
 
 		bool CanMapItemsSourceInBindingOrder =>
 			// A native index echo must not select a replacement while an item binding owns the selection.
@@ -952,12 +964,14 @@ namespace Microsoft.Maui.Controls
 			if (IsApplyingBindingContext && !ReferenceEquals(oldValue, newValue))
 			{
 				_itemsSourceChangedSinceBindingsCompleted = true;
-				if (!_itemsSourceReplacedSelection && IsTypedAncestorItemBinding &&
+				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+				if (!_itemsSourceReplacedSelection && HasTypedAncestorSource(itemBinding) &&
 					IsInputOnlySelectionBinding(SelectedItemProperty) && GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)
 				{
 					var index = SelectedIndex;
 					_itemsSourceReplacedSelection = index < 0 || newValue is null ||
-						index >= newValue.Count || !Equals(newValue[index], SelectedItem);
+						index >= newValue.Count || !Equals(newValue[index], SelectedItem) ||
+						(itemBinding is MultiBinding && !HaveEquivalentItems(oldValue, newValue));
 				}
 			}
 
@@ -982,6 +996,18 @@ namespace Microsoft.Maui.Controls
 				_itemsResetAfterIndexRequest = IsApplyingBindingContext;
 				_reconcileCollectionAfterAppliedIndex = false;
 			}
+		}
+
+		static bool HaveEquivalentItems(IList oldItems, IList newItems)
+		{
+			if (oldItems is null || newItems is null || oldItems.Count != newItems.Count)
+				return false;
+
+			for (int i = 0; i < oldItems.Count; i++)
+				if (!Equals(oldItems[i], newItems[i]))
+					return false;
+
+			return true;
 		}
 
 		readonly Queue<Action> _pendingIsOpenActions = new Queue<Action>();
