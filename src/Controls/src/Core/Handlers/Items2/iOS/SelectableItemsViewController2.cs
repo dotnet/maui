@@ -183,11 +183,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal void UpdateItemTapEnabled()
 		{
 			UpdateItemTapSelection();
-			if ((ItemsSource is Items.ObservableGroupedSource groups && groups.UpdateItemTapEnabled(ItemsView.IsItemTapEnabled)) ||
-				(ItemsSource is Items.ObservableItemsSource items && items.UpdateItemTapEnabled(ItemsView.IsItemTapEnabled)))
+			// A selected item can be an instance from the current deferred snapshot.
+			if ((ItemsView.IsItemTapEnabled || !HasSelection()) &&
+				((ItemsSource is Items.ObservableGroupedSource groups && groups.UpdateItemTapEnabled(ItemsView.IsItemTapEnabled)) ||
+				(ItemsSource is Items.ObservableItemsSource items && items.UpdateItemTapEnabled(ItemsView.IsItemTapEnabled))))
 				ReloadData();
 			CollectionView.UpdateAccessibilityTraits(ItemsView);
 		}
+
+		bool HasSelection() => ItemsView.SelectionMode switch
+		{
+			SelectionMode.Single => ItemsView.SelectedItem is not null,
+			SelectionMode.Multiple => ItemsView.SelectedItems.Count > 0,
+			_ => false
+		};
 
 		void UpdateItemTapSelection()
 		{

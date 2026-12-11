@@ -1945,13 +1945,16 @@ namespace Microsoft.Maui.DeviceTests
 
 		#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 		[Theory]
-		[InlineData(false, false, true)]
-		[InlineData(true, false, true)]
-		[InlineData(false, true, true)]
-		[InlineData(true, true, true)]
-		[InlineData(false, true, false)]
-		[InlineData(true, true, false)]
-		public async Task ProjectedItemSelectionSurvivesLayoutChanges(bool useItems2, bool notifyingSource, bool isGrouped)
+		[InlineData(false, false, true, SelectionMode.Multiple)]
+		[InlineData(true, false, true, SelectionMode.Multiple)]
+		[InlineData(false, true, true, SelectionMode.Multiple)]
+		[InlineData(true, true, true, SelectionMode.Multiple)]
+		[InlineData(false, true, false, SelectionMode.Multiple)]
+		[InlineData(true, true, false, SelectionMode.Multiple)]
+		[InlineData(false, false, true, SelectionMode.Single)]
+		[InlineData(true, true, false, SelectionMode.Single)]
+		public async Task ProjectedItemSelectionSurvivesLayoutAndTapObserverChanges(
+			bool useItems2, bool notifyingSource, bool isGrouped, SelectionMode selectionMode)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1966,10 +1969,11 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				IsGrouped = isGrouped,
 				ItemsSource = isGrouped ? new[] { items } : items,
-				SelectionMode = SelectionMode.Multiple
+				SelectionMode = selectionMode
 			};
 			var taps = new List<ItemTappedEventArgs>();
-			collectionView.ItemTapped += (_, args) => taps.Add(args);
+			EventHandler<ItemTappedEventArgs> observer = (_, args) => taps.Add(args);
+			collectionView.ItemTapped += observer;
 
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
@@ -1984,7 +1988,7 @@ namespace Microsoft.Maui.DeviceTests
 				var item = source[index];
 				Assert.True(selectionDelegate.ShouldSelectItem(platform, index));
 				selectionDelegate.ItemSelected(platform, index);
-				Assert.Same(item, Assert.Single(collectionView.SelectedItems));
+				Assert.Same(item, SelectedItem());
 
 				var drained = new TaskCompletionSource();
 				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => drained.SetResult());
@@ -1995,6 +1999,18 @@ namespace Microsoft.Maui.DeviceTests
 
 				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
 				Assert.Same(item, source[index]);
+
+				var selectionChanges = 0;
+				collectionView.SelectionChanged += (_, _) => selectionChanges++;
+				collectionView.ItemTapped -= observer;
+				Assert.Same(item, source[index]);
+				collectionView.ItemTapped += observer;
+				Assert.Same(item, source[index]);
+				Assert.Same(item, SelectedItem());
+				Assert.Equal(0, selectionChanges);
+				if (selectionMode == SelectionMode.Single)
+					return;
+
 				((UICollectionViewDelegate)platform.Delegate).ItemDeselected(platform, index);
 				Assert.Empty(collectionView.SelectedItems);
 
@@ -2007,6 +2023,10 @@ namespace Microsoft.Maui.DeviceTests
 					currentDelegate.ItemSelected(platform, index);
 					Assert.Empty(collectionView.SelectedItems);
 				}
+
+				object? SelectedItem() => selectionMode == SelectionMode.Single
+					? collectionView.SelectedItem
+					: Assert.Single(collectionView.SelectedItems);
 			});
 		}
 		#pragma warning restore CS0618
