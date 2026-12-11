@@ -806,13 +806,9 @@ namespace Microsoft.Maui.Controls
 			if (!adaptive || updateSelected)
 				navigationView.UpdateTopNavigationViewItemTextSelectedColor(selected?.AsPaint());
 			if (adaptive && (updateSelected || updateUnselected || updateIndicator))
-			{
-				var snapshot = _sidebarAppearanceBeforeOptIn;
 				navigationView.UpdateTabSidebarForeground(selected?.AsPaint(), unselected?.AsPaint(), SelectedTabColor?.AsPaint(),
-					updateSelected: updateSelected, updateUnselected: updateUnselected, updateIndicator: updateIndicator, appearance: snapshot);
-				if (ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
-					snapshot?.RecordAppliedForeground(updateSelected, updateUnselected, updateIndicator: false);
-			}
+					updateSelected: updateSelected, updateUnselected: updateUnselected, updateIndicator: updateIndicator,
+					appearance: _sidebarAppearanceBeforeOptIn);
 		}
 
 		internal static void MapBarTextColor(ITabbedViewHandler handler, TabbedPage view)

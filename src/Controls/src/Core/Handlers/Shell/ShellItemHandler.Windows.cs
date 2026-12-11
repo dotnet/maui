@@ -1059,9 +1059,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				if (_sidebarForeground != foreground)
 				{
 					_sidebarForeground = foreground;
-					mauiNavView.UpdateTabSidebarForeground(selectedColor, unselectedColor, indicatorColor, disabledColor);
-					if (ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
-						snapshot.RecordAppliedForeground();
+					mauiNavView.UpdateTabSidebarForeground(selectedColor, unselectedColor, indicatorColor, disabledColor, appearance: snapshot);
 				}
 			}
 			else

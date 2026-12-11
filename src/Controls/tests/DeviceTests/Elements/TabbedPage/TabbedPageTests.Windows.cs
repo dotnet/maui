@@ -338,6 +338,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingBarTextColorRestoresNativeSidebarForegrounds()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				const string selectedKey = "NavigationViewItemForegroundSelected";
+				const string unselectedKey = "NavigationViewItemForeground";
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var resources = nav.PaneContentGrid.Resources;
+				var selected = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+				var unselected = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				resources[selectedKey] = selected;
+				resources[unselectedKey] = unselected;
+
+				tabs.BarTextColor = Colors.Orange;
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[selectedKey]).Color);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[unselectedKey]).Color);
+
+				tabs.BarTextColor = null;
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				Assert.Same(selected, resources[selectedKey]);
+				Assert.Same(unselected, resources[unselectedKey]);
+			});
+		}
+
+		[Fact]
 		public async Task ReturningToDefaultPreservesLivePaneAndOriginalTopForeground()
 		{
 			SetupBuilder();

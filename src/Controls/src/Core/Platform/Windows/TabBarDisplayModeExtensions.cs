@@ -49,32 +49,30 @@ namespace Microsoft.Maui.Controls.Platform
 				navigationView.PaneContentGrid is not { } pane)
 				return;
 
+			var snapshot = appearance?.IsFor(pane) == true ? appearance : null;
 			if (updateUnselected)
 			{
 				for (int i = 0; i < 3; i++)
-					SetBrush(s_sidebarForegroundKeys[i], unselectedText);
-				SetBrush(s_sidebarForegroundKeys[6], disabledText ?? unselectedText);
+					SetBrush(i, unselectedText);
+				SetBrush(6, disabledText ?? unselectedText);
 			}
 			if (updateSelected)
 			{
 				for (int i = 3; i < 6; i++)
-					SetBrush(s_sidebarForegroundKeys[i], selectedText);
+					SetBrush(i, selectedText);
 			}
 			if (updateIndicator)
-			{
-				if (appearance?.IsFor(pane) == true)
-					appearance.UpdateIndicator(indicator);
-				else
-					SetBrush(s_sidebarForegroundKeys[SidebarIndicatorIndex], indicator);
-			}
+				SetBrush(SidebarIndicatorIndex, indicator);
 			pane.RefreshThemeResources();
 
-			void SetBrush(string key, Paint? paint)
+			void SetBrush(int index, Paint? paint)
 			{
-				if (paint is null)
-					pane.Resources.Remove(key);
+				if (snapshot is not null)
+					snapshot.UpdateForeground(index, paint);
+				else if (paint is null)
+					pane.Resources.Remove(s_sidebarForegroundKeys[index]);
 				else
-					pane.Resources[key] = paint.ToPlatform();
+					pane.Resources[s_sidebarForegroundKeys[index]] = paint.ToPlatform();
 			}
 		}
 
@@ -229,21 +227,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal void RecordAppliedBackground() => _background.RecordAppliedValue();
 
-			internal void UpdateIndicator(Paint? indicator) =>
-				_foreground.SetOverride(SidebarIndicatorIndex, indicator?.ToPlatform());
-
-			internal void RecordAppliedForeground(bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = true)
-			{
-				if (updateUnselected)
-				{
-					_foreground.RecordAppliedValues(0, 3);
-					_foreground.RecordAppliedValues(6, 1);
-				}
-				if (updateSelected)
-					_foreground.RecordAppliedValues(3, 3);
-				if (updateIndicator)
-					_foreground.RecordAppliedValues(SidebarIndicatorIndex, 1);
-			}
+			internal void UpdateForeground(int index, Paint? paint) =>
+				_foreground.SetOverride(index, paint?.ToPlatform());
 
 			internal void Restore()
 			{

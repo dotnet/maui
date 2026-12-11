@@ -351,6 +351,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingShellForegroundRestoresNativeSidebarIndicator()
+		{
+			await RunShellTabBarTests(_ => { }, async shell =>
+			{
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var resources = nav.PaneContentGrid.Resources;
+				var native = new UI.Xaml.Media.SolidColorBrush(Colors.Green.ToWindowsColor());
+				resources[key] = native;
+
+				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(resources[key]).Color);
+
+				shell.ClearValue(Shell.TabBarForegroundColorProperty);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				Assert.Same(native, resources[key]);
+			});
+		}
+
+		[Fact]
 		public async Task TabBarVisibilityRefreshUsesDisplayModeMapping()
 		{
 			SetupBuilder();
