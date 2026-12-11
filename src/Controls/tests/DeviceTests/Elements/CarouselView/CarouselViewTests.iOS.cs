@@ -79,6 +79,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, 2, true, 20)]
 		[InlineData(false, 1, false, 20)]
 		[InlineData(false, 1, true, 20)]
+		[InlineData(false, 2, false, 20)]
+		[InlineData(false, 2, true, 20)]
 		public async Task ReplacingSourceWithSingletonDefersSelection(bool loop, int initialItemCount, bool assignCurrentItem, int horizontalPeek)
 		{
 			SetupBuilder();

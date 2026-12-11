@@ -396,7 +396,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 			bool settledLoopReset = current?.Loop == true && !needsResetForSelection;
 			bool deferSingletonSelection = settledLoopReset ||
-				(!needsResetForSelection && resetNativeOffset && ItemsSource?.ItemCount == 1);
+				(!needsResetForSelection && resetNativeOffset);
 			bool wasResettingSourceOffset = _isResettingSourceOffset;
 			bool wasReloadingSettledSingleton = _isReloadingSettledSingleton;
 			_isResettingSourceOffset |= settledLoopReset && ItemsSource?.ItemCount == 1;
