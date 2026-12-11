@@ -3067,6 +3067,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void MixedSelectionReconcilesSelfBoundItemsBeforeCollectionObservers(bool hasFollowingItem)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			if (hasFollowingItem)
+				items.Add("C");
+			var picker = new SelfSelectionPicker { Options = items };
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay,
+				source: RelativeBindingSource.Self));
+			var previous = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var next = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("B", previous.SelectedItem);
+			Assert.Equal("B", next.SelectedItem);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		[InlineData(false, BindingMode.TwoWay)]
 		[InlineData(true, BindingMode.TwoWay)]
 		public void IndexReconcilesSelfBoundItemsBeforeCollectionObservers(bool typed, BindingMode mode = BindingMode.OneWay)
