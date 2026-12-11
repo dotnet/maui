@@ -39,6 +39,12 @@ namespace Microsoft.Maui.Controls.Platform
 
 		public Microsoft.UI.Xaml.Media.ImageSource Value => _value.Value;
 
+		public bool IsRunning
+		{
+			get => _value.IsRunning;
+			set => _value.IsRunning = value;
+		}
+
 		public event PropertyChangedEventHandler PropertyChanged;
 
 		void OnPropertyChanged(object sender, PropertyChangedEventArgs e) =>

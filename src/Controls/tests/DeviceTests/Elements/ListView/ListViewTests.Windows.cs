@@ -304,11 +304,19 @@ namespace Microsoft.Maui.DeviceTests
 			var context = new ImageSourceContext(completion.Task);
 			var image = new Microsoft.UI.Xaml.Controls.Image();
 			image.SetBinding(Microsoft.UI.Xaml.Controls.Image.SourceProperty, new WBinding { Source = context, Path = new PropertyPath("Value") });
+			var ring = new Microsoft.UI.Xaml.Controls.ProgressRing { IsActive = false };
+			ring.SetBinding(Microsoft.UI.Xaml.Controls.ProgressRing.IsActiveProperty, new WBinding { Source = context, Path = new PropertyPath("IsRunning") });
 			Assert.Null(image.Source);
+			Assert.True(ring.IsActive);
+
+			context.IsRunning = false;
+			Assert.False(ring.IsActive);
+			context.IsRunning = true;
+			Assert.True(ring.IsActive);
 
 			var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
 			completion.SetResult(bitmap);
-			await AssertEventually(() => ReferenceEquals(bitmap, image.Source));
+			await AssertEventually(() => ReferenceEquals(bitmap, image.Source) && !ring.IsActive);
 		});
 	}
 }
