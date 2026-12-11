@@ -343,11 +343,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task AdaptiveSidebarDoesNotReconcileDuringInteractivePop(bool useShellHandlerHierarchy)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task AdaptiveTabsDoNotReconcileDuringInteractivePop(bool useShellHandlerHierarchy, bool useMore)
 		{
-			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+			if (useMore
+				? !OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone
+				: !OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
 				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
 				return;
 
@@ -363,24 +367,35 @@ namespace Microsoft.Maui.DeviceTests
 				var tabs = new TabBar();
 				for (int i = 0; i < 6; i++)
 					tabs.Items.Add(new Tab { Title = $"Tab {i}", Items = { new ShellContent { Content = new ContentPage() } } });
-				tabs.Items.Add(new Tab { Title = root.Title, Items = { new ShellContent { Content = root } } });
+				var overflow = new Tab { Title = root.Title, Items = { new ShellContent { Content = root } } };
+				tabs.Items.Add(overflow);
 				shell.Items.Add(tabs);
-				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Shell.SetTabBarDisplayMode(shell, useMore ? TabBarDisplayMode.Automatic : TabBarDisplayMode.Sidebar);
+				if (useMore)
+					shell.CurrentItem = overflow;
 			});
 
 			await CreateHandlerAndAddToWindow(shell, async () =>
 			{
 				await OnNavigatedToAsync(shell.CurrentPage);
 				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
-				if (controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular)
+				if (!useMore && controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular)
 					return;
 
 				var section = shell.CurrentItem.Items[6];
-				shell.CurrentItem.CurrentItem = section;
+				if (!useMore)
+					shell.CurrentItem.CurrentItem = section;
 				await OnNavigatedToAsync(root);
-				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
-				Assert.NotSame(controller.MoreNavigationController, navigation);
+				var sectionNavigation = Assert.IsAssignableFrom<UINavigationController>(controller.ViewControllers[6]);
+				var navigation = useMore ? controller.MoreNavigationController : sectionNavigation;
+				if (useMore)
+					Assert.Equal(UIUserInterfaceSizeClass.Compact, controller.TraitCollection.HorizontalSizeClass);
+				else
+					Assert.Same(navigation, controller.SelectedViewController);
 				var nativeRoot = GetSectionRootController(root);
+				await AssertEventually(() => navigation.TopViewController == nativeRoot &&
+					nativeRoot.View.Window is not null);
+				var rootStack = navigation.ViewControllers;
 				var detail = new ContentPage();
 				Shell.SetNavBarIsVisible(detail, false);
 				await root.Navigation.PushAsync(detail, false);
@@ -399,12 +414,16 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.Same(nativeDetail, navigation.PopViewController(true));
 					await AssertEventually(() => navigation.GetTransitionCoordinator()?.IsInteractive == true);
+					if (useMore)
+						Assert.Null(sectionNavigation.GetTransitionCoordinator());
 					Assert.Same(detail, section.Stack[^1]);
-					Assert.Equal(new[] { nativeRoot }, navigation.ViewControllers);
+					Assert.Equal(rootStack, navigation.ViewControllers);
 
+					controller.View.SetNeedsLayout();
+					controller.View.LayoutIfNeeded();
 					Assert.False(Controls.Platform.TabBarDisplayModeExtensions.ReconcileMoreNavigationStack(
-						controller, navigation, nativeRoot, section.Stack, useMore: false));
-					Assert.Equal(new[] { nativeRoot }, navigation.ViewControllers);
+						controller, sectionNavigation, nativeRoot, section.Stack, useMore));
+					Assert.Equal(rootStack, navigation.ViewControllers);
 				}
 				finally
 				{
@@ -419,7 +438,9 @@ namespace Microsoft.Maui.DeviceTests
 					}
 				}
 
-				Assert.Equal(new[] { nativeRoot, nativeDetail }, navigation.ViewControllers);
+				UIViewController[] expectedStack = [.. rootStack, nativeDetail];
+				Assert.Equal(expectedStack, navigation.ViewControllers);
+				Assert.Same(navigation, nativeDetail.NavigationController);
 				Assert.Equal(new Page[] { null, detail }, section.Stack);
 				Assert.Same(detail, shell.CurrentPage);
 			});
