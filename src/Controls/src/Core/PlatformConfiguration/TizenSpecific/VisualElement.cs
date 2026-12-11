@@ -15,35 +15,35 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class VisualElement
 	{
 		/// <summary>Bindable property for <see cref="Style"/>.</summary>
-		public static readonly BindableProperty StyleProperty = BindableProperty.Create("ThemeStyle", typeof(string), typeof(VisualElement), default(string));
+		public static readonly BindableProperty StyleProperty = BindableProperty<string>.CreateCompatible("ThemeStyle", typeof(VisualElement), default(string));
 
 		/// <summary>Bindable property for attached property <c>IsFocusAllowed</c>.</summary>
-		public static readonly BindableProperty IsFocusAllowedProperty = BindableProperty.Create("IsFocusAllowed", typeof(bool?), typeof(VisualElement), null);
+		public static readonly BindableProperty IsFocusAllowedProperty = BindableProperty<bool?>.CreateCompatible("IsFocusAllowed", typeof(VisualElement), default);
 
 		/// <summary>Bindable property for attached property <c>NextFocusDirection</c>.</summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
-		public static readonly BindableProperty NextFocusDirectionProperty = BindableProperty.Create("NextFocusDirection", typeof(string), typeof(VisualElement), FocusDirection.None, propertyChanged: OnNextFocusDirectionPropertyChanged);
+		public static readonly BindableProperty NextFocusDirectionProperty = BindableProperty<string>.CreateCompatible("NextFocusDirection", typeof(VisualElement), FocusDirection.None, propertyChanged: OnNextFocusDirectionPropertyChanged);
 
 		/// <summary>Bindable property for attached property <c>NextFocusUpView</c>.</summary>
-		public static readonly BindableProperty NextFocusUpViewProperty = BindableProperty.Create("NextFocusUpView", typeof(View), typeof(VisualElement), default(View));
+		public static readonly BindableProperty NextFocusUpViewProperty = BindableProperty<View>.CreateCompatible("NextFocusUpView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for attached property <c>NextFocusDownView</c>.</summary>
-		public static readonly BindableProperty NextFocusDownViewProperty = BindableProperty.Create("NextFocusDownView", typeof(View), typeof(VisualElement), default(View));
+		public static readonly BindableProperty NextFocusDownViewProperty = BindableProperty<View>.CreateCompatible("NextFocusDownView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for attached property <c>NextFocusLeftView</c>.</summary>
-		public static readonly BindableProperty NextFocusLeftViewProperty = BindableProperty.Create("NextFocusLeftView", typeof(View), typeof(VisualElement), default(View));
+		public static readonly BindableProperty NextFocusLeftViewProperty = BindableProperty<View>.CreateCompatible("NextFocusLeftView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for attached property <c>NextFocusRightView</c>.</summary>
-		public static readonly BindableProperty NextFocusRightViewProperty = BindableProperty.Create("NextFocusRightView", typeof(View), typeof(VisualElement), default(View));
+		public static readonly BindableProperty NextFocusRightViewProperty = BindableProperty<View>.CreateCompatible("NextFocusRightView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for attached property <c>NextFocusBackView</c>.</summary>
-		public static readonly BindableProperty NextFocusBackViewProperty = BindableProperty.Create("NextFocusBackView", typeof(View), typeof(VisualElement), default(View));
+		public static readonly BindableProperty NextFocusBackViewProperty = BindableProperty<View>.CreateCompatible("NextFocusBackView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for attached property <c>NextFocusForwardView</c>.</summary>
-		public static readonly BindableProperty NextFocusForwardViewProperty = BindableProperty.Create("NextFocusForwardView", typeof(View), typeof(VisualElement), default(View));
+		public static readonly BindableProperty NextFocusForwardViewProperty = BindableProperty<View>.CreateCompatible("NextFocusForwardView", typeof(VisualElement), default(View));
 
 		/// <summary>Bindable property for <see cref="ToolTip"/>.</summary>
-		public static readonly BindableProperty ToolTipProperty = BindableProperty.Create("ToolTip", typeof(string), typeof(VisualElement), default(string));
+		public static readonly BindableProperty ToolTipProperty = BindableProperty<string>.CreateCompatible("ToolTip", typeof(VisualElement), default(string));
 
 		/// <summary>
 		/// Returns the style for the element.
@@ -52,7 +52,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <returns>The style for the element.</returns>
 		public static string GetStyle(BindableObject element)
 		{
-			return (string)element.GetValue(StyleProperty);
+			return element.GetValue((BindableProperty<string>)StyleProperty);
 		}
 
 		/// <summary>
@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value">The new style value.</param>
 		public static void SetStyle(BindableObject element, string value)
 		{
-			element.SetValue(StyleProperty, value);
+			element.SetValue((BindableProperty<string>)StyleProperty, value);
 		}
 
 		/// <summary>
@@ -94,7 +94,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <returns><see langword="true" /> if the element may be focused. Otherwise, <see langword="false" />.</returns>
 		public static bool? IsFocusAllowed(BindableObject element)
 		{
-			return (bool?)element.GetValue(IsFocusAllowedProperty);
+			return element.GetValue((BindableProperty<bool?>)IsFocusAllowedProperty);
 		}
 
 		/// <summary>
@@ -104,7 +104,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value">The new focus participation value.</param>
 		public static void SetFocusAllowed(BindableObject element, bool value)
 		{
-			element.SetValue(IsFocusAllowedProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool?>)IsFocusAllowedProperty, value);
 		}
 
 		/// <summary>
@@ -137,7 +137,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public static string GetNextFocusDirection(BindableObject element)
 		{
-			return (string)element.GetValue(NextFocusDirectionProperty);
+			return element.GetValue((BindableProperty<string>)NextFocusDirectionProperty);
 		}
 
 		/// <summary>
@@ -148,7 +148,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		public static void SetNextFocusDirection(BindableObject element, string value)
 		{
-			element.SetValue(NextFocusDirectionProperty, value);
+			element.SetValue((BindableProperty<string>)NextFocusDirectionProperty, value);
 		}
 
 		/// <summary>
@@ -248,7 +248,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <returns>The view that gets the focus when moving up.</returns>
 		public static View GetNextFocusUpView(BindableObject element)
 		{
-			return (View)element.GetValue(NextFocusUpViewProperty);
+			return element.GetValue((BindableProperty<View>)NextFocusUpViewProperty);
 		}
 
 		/// <summary>
@@ -258,7 +258,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value">The new up focus view.</param>
 		public static void SetNextFocusUpView(BindableObject element, View value)
 		{
-			element.SetValue(NextFocusUpViewProperty, value);
+			element.SetValue((BindableProperty<View>)NextFocusUpViewProperty, value);
 		}
 
 		/// <summary>
@@ -290,7 +290,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <returns>The view that gets the focus when moving down.</returns>
 		public static View GetNextFocusDownView(BindableObject element)
 		{
-			return (View)element.GetValue(NextFocusDownViewProperty);
+			return element.GetValue((BindableProperty<View>)NextFocusDownViewProperty);
 		}
 
 		/// <summary>
@@ -300,7 +300,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value">The new down focus view.</param>
 		public static void SetNextFocusDownView(BindableObject element, View value)
 		{
-			element.SetValue(NextFocusDownViewProperty, value);
+			element.SetValue((BindableProperty<View>)NextFocusDownViewProperty, value);
 		}
 
 		/// <summary>
@@ -332,7 +332,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <returns>The view that gets the focus when moving left.</returns>
 		public static View GetNextFocusLeftView(BindableObject element)
 		{
-			return (View)element.GetValue(NextFocusLeftViewProperty);
+			return element.GetValue((BindableProperty<View>)NextFocusLeftViewProperty);
 		}
 
 		/// <summary>
@@ -342,7 +342,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value">The new left focus view.</param>
 		public static void SetNextFocusLeftView(BindableObject element, View value)
 		{
-			element.SetValue(NextFocusLeftViewProperty, value);
+			element.SetValue((BindableProperty<View>)NextFocusLeftViewProperty, value);
 		}
 
 		/// <summary>
@@ -374,7 +374,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <returns>The view that gets the focus when moving right.</returns>
 		public static View GetNextFocusRightView(BindableObject element)
 		{
-			return (View)element.GetValue(NextFocusRightViewProperty);
+			return element.GetValue((BindableProperty<View>)NextFocusRightViewProperty);
 		}
 
 		/// <summary>
@@ -384,7 +384,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value">The new right focus view.</param>
 		public static void SetNextFocusRightView(BindableObject element, View value)
 		{
-			element.SetValue(NextFocusRightViewProperty, value);
+			element.SetValue((BindableProperty<View>)NextFocusRightViewProperty, value);
 		}
 
 		/// <summary>
@@ -416,7 +416,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <returns>The view that gets the focus when moving back.</returns>
 		public static View GetNextFocusBackView(BindableObject element)
 		{
-			return (View)element.GetValue(NextFocusBackViewProperty);
+			return element.GetValue((BindableProperty<View>)NextFocusBackViewProperty);
 		}
 
 		/// <summary>
@@ -426,7 +426,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value">The new back focus view.</param>
 		public static void SetNextFocusBackView(BindableObject element, View value)
 		{
-			element.SetValue(NextFocusBackViewProperty, value);
+			element.SetValue((BindableProperty<View>)NextFocusBackViewProperty, value);
 		}
 
 		/// <summary>
@@ -458,7 +458,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <returns>The view that gets the focus when moving forward.</returns>
 		public static View GetNextFocusForwardView(BindableObject element)
 		{
-			return (View)element.GetValue(NextFocusForwardViewProperty);
+			return element.GetValue((BindableProperty<View>)NextFocusForwardViewProperty);
 		}
 
 		/// <summary>
@@ -468,7 +468,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value">The new forward focus view.</param>
 		public static void SetNextFocusForwardView(BindableObject element, View value)
 		{
-			element.SetValue(NextFocusForwardViewProperty, value);
+			element.SetValue((BindableProperty<View>)NextFocusForwardViewProperty, value);
 		}
 
 		/// <summary>
@@ -495,7 +495,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 
 		static void OnNextFocusDirectionPropertyChanged(BindableObject bindable, object oldvalue, object newvalue)
 		{
-			bindable.SetValue(NextFocusDirectionProperty, FocusDirection.None);
+			bindable.SetValue((BindableProperty<string>)NextFocusDirectionProperty, FocusDirection.None);
 		}
 
 		/// <summary>
@@ -505,7 +505,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <returns>The tooltip text for the element.</returns>
 		public static string GetToolTip(BindableObject element)
 		{
-			return (string)element.GetValue(ToolTipProperty);
+			return element.GetValue((BindableProperty<string>)ToolTipProperty);
 		}
 
 		/// <summary>
@@ -515,7 +515,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="value">The new tooltip value.</param>
 		public static void SetToolTip(BindableObject element, string value)
 		{
-			element.SetValue(ToolTipProperty, value);
+			element.SetValue((BindableProperty<string>)ToolTipProperty, value);
 		}
 
 		/// <summary>

@@ -23,12 +23,12 @@ internal static class SourceGenHelpers
 
 	internal static List<string> StepsForComparison = [TrackingNames.Bindings, TrackingNames.BindingsWithDiagnostics];
 
-	internal static CSharpGeneratorDriver CreateDriver(IEnumerable<ISourceGenerator> generators)
+	internal static CSharpGeneratorDriver CreateDriver(IEnumerable<ISourceGenerator> generators, CSharpParseOptions? parseOptions = null)
 	{
 		return CSharpGeneratorDriver.Create(
 			generators: generators,
 			driverOptions: new GeneratorDriverOptions(disabledOutputs: IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true),
-			parseOptions: ParseOptions);
+			parseOptions: parseOptions ?? ParseOptions);
 	}
 
 	internal static CodeGeneratorResult Run(string source)
@@ -88,7 +88,7 @@ internal static class SourceGenHelpers
 
 	private static CodeGeneratorResult Run(Compilation inputCompilation, IEnumerable<IIncrementalGenerator> generators)
 	{
-		var driver = CreateDriver(generators.Select(g => g.AsSourceGenerator()));
+		var driver = CreateDriver(generators.Select(g => g.AsSourceGenerator()), (CSharpParseOptions?)inputCompilation.SyntaxTrees.FirstOrDefault()?.Options);
 
 		var result = driver.RunGeneratorsAndUpdateCompilation(inputCompilation, out Compilation compilation, out _).GetRunResult().Results.FirstOrDefault();
 		var generatedCode = result.GeneratedSources.FirstOrDefault().SourceText.ToString();
@@ -106,7 +106,20 @@ internal static class SourceGenHelpers
 			Binding: resultBinding);
 	}
 
-	private static Compilation CreateCompilationFromSyntaxTrees(List<SyntaxTree> syntaxTrees)
+	internal static CodeGeneratorResult RunWithMemorySafetyRules(string source, bool updatedMemorySafetyRules, bool allowUnsafe)
+	{
+		var parseOptions = updatedMemorySafetyRules
+			? ParseOptions.WithFeatures(ParseOptions.Features.Append(new KeyValuePair<string, string>("updated-memory-safety-rules", "")))
+			: ParseOptions;
+		var compilation = CreateCompilationFromSyntaxTrees([CSharpSyntaxTree.ParseText(source, parseOptions, path: @"Path\To\Program.cs")]);
+		compilation = compilation.WithOptions(((CSharpCompilationOptions)compilation.Options)
+			.WithOutputKind(OutputKind.DynamicallyLinkedLibrary)
+			.WithAllowUnsafe(allowUnsafe));
+
+		return Run(compilation, new[] { new BindingSourceGenerator() });
+	}
+
+	private static CSharpCompilation CreateCompilationFromSyntaxTrees(List<SyntaxTree> syntaxTrees)
 		=> CSharpCompilation.Create("compilation",
 			syntaxTrees,
 			[

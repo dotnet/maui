@@ -9,6 +9,11 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Picker)]
 	public partial class PickerHandlerTests : CoreHandlerTestBase<PickerHandler, PickerStub>
 	{
+		sealed class ClearablePickerStub : PickerStub, IPickerClearButton
+		{
+			public bool IsClearButtonVisible => true;
+		}
+
 		[Theory(DisplayName = "Background Initializes Correctly")]
 		[InlineData(0xFFFF0000)]
 		[InlineData(0xFF00FF00)]

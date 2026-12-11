@@ -77,8 +77,12 @@ namespace Microsoft.Maui.Handlers
 		public static void MapMaxLength(IEditorHandler handler, IEditor editor) =>
 			handler.PlatformView?.UpdateMaxLength(editor);
 
-		public static void MapIsReadOnly(IEditorHandler handler, IEditor editor) =>
+		public static void MapIsReadOnly(IEditorHandler handler, IEditor editor)
+		{
+			handler.UpdateValue(nameof(IEditor.Text));
+
 			handler.PlatformView?.UpdateIsReadOnly(editor);
+		}
 
 		public static void MapIsTextPredictionEnabled(IEditorHandler handler, IEditor editor) =>
 			handler.PlatformView?.UpdateIsTextPredictionEnabled(editor);
@@ -111,7 +115,10 @@ namespace Microsoft.Maui.Handlers
 		static void MapFocus(IEditorHandler handler, IEditor editor, object? args)
 		{
 			if (args is FocusRequest request)
+			{
+				ViewHandler.RememberForFocusTracking(handler);
 				handler.PlatformView.Focus(request);
+			}
 		}
 
 		void OnTextChanged(object? sender, TextChangedEventArgs e)
@@ -138,9 +145,16 @@ namespace Microsoft.Maui.Handlers
 
 		private void OnFocusChange(object? sender, FocusChangeEventArgs e)
 		{
+			// Synced before Completed, as handlers and listeners expect
+			VirtualView?.IsFocused = e.HasFocus;
+
 			if (!e.HasFocus)
 			{
 				VirtualView?.Completed();
+			}
+			else if (VirtualView is not null)
+			{
+				PlatformView.HideSoftInputIfReadOnly(VirtualView, e.HasFocus);
 			}
 		}
 

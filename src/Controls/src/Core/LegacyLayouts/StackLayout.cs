@@ -11,11 +11,11 @@ namespace Microsoft.Maui.Controls.Compatibility
 	public class StackLayout : Layout<View>, IElementConfiguration<StackLayout>, IView
 	{
 		/// <summary>Bindable property for <see cref="Orientation"/>.</summary>
-		public static readonly BindableProperty OrientationProperty = BindableProperty.Create(nameof(Orientation), typeof(StackOrientation), typeof(StackLayout), StackOrientation.Vertical,
+		public static readonly BindableProperty OrientationProperty = BindableProperty<StackOrientation>.CreateCompatible(nameof(Orientation), typeof(StackLayout), StackOrientation.Vertical,
 			propertyChanged: (bindable, oldvalue, newvalue) => ((StackLayout)bindable).InvalidateLayout());
 
 		/// <summary>Bindable property for <see cref="Spacing"/>.</summary>
-		public static readonly BindableProperty SpacingProperty = BindableProperty.Create(nameof(Spacing), typeof(double), typeof(StackLayout), 6d,
+		public static readonly BindableProperty SpacingProperty = BindableProperty<double>.CreateCompatible(nameof(Spacing), typeof(StackLayout), 6d,
 			propertyChanged: (bindable, oldvalue, newvalue) => ((StackLayout)bindable).InvalidateLayout());
 
 		LayoutInformation _layoutInformation = new LayoutInformation();
@@ -36,14 +36,14 @@ namespace Microsoft.Maui.Controls.Compatibility
 
 		public StackOrientation Orientation
 		{
-			get { return (StackOrientation)GetValue(OrientationProperty); }
-			set { SetValue(OrientationProperty, value); }
+			get { return GetValue((BindableProperty<StackOrientation>)OrientationProperty); }
+			set { SetValue((BindableProperty<StackOrientation>)OrientationProperty, value); }
 		}
 
 		public double Spacing
 		{
-			get { return (double)GetValue(SpacingProperty); }
-			set { SetValue(SpacingProperty, value); }
+			get { return GetValue((BindableProperty<double>)SpacingProperty); }
+			set { SetValue((BindableProperty<double>)SpacingProperty, value); }
 		}
 
 #pragma warning disable CS0672 // Member overrides obsolete member

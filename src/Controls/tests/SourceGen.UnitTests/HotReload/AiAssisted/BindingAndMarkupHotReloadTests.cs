@@ -4,7 +4,6 @@
 #nullable enable
 
 using System;
-using System.Collections;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
@@ -126,35 +125,55 @@ public partial class BindingAndMarkupHotReloadTests : IDisposable
 	static XamlHotReloadTestHarness CreateHarness([CallerMemberName] string scenarioName = "") =>
 		new(scenarioName, PageClass, PageStub, BindingAndMarkupSource);
 
+	[Fact]
+	public void TextRegistrationFindsBindingWithoutDependingOnPropertyStoreRepresentation()
+	{
+		var label = new Label { Text = "initial" };
+		Assert.Equal(new TextRegistration(null, 0, false), GetTextRegistration(label));
+
+		var binding = new Binding(nameof(Label.Text), source: new Label { Text = "bound" });
+		label.SetBinding(Label.TextProperty, binding);
+		Assert.Equal(new TextRegistration(binding, 1, false), GetTextRegistration(label));
+
+		label.RemoveBinding(Label.TextProperty);
+		Assert.Equal(new TextRegistration(null, 0, false), GetTextRegistration(label));
+	}
+
 	static TextRegistration GetTextRegistration(Label label)
 	{
-		var propertiesField = typeof(BindableObject).GetField("_properties", BindingFlags.Instance | BindingFlags.NonPublic);
-		Assert.NotNull(propertiesField);
+		var getContext = typeof(BindableObject).GetMethod("GetContext", BindingFlags.Instance | BindingFlags.NonPublic);
+		Assert.NotNull(getContext);
+		var context = getContext!.Invoke(label, [Label.TextProperty]);
+		Assert.NotNull(context);
 
-		var properties = Assert.IsAssignableFrom<IDictionary>(propertiesField!.GetValue(label));
-		foreach (DictionaryEntry entry in properties)
-		{
-			var context = entry.Value;
-			if (context is null)
-				continue;
+		var contextType = context!.GetType();
+		var attributes = contextType.GetField("Attributes")?.GetValue(context)?.ToString() ?? string.Empty;
+		var bindings = GetBindings(context);
+		if (bindings is null)
+			return new TextRegistration(null, 0, attributes.Contains("IsDynamicResource", StringComparison.Ordinal));
 
-			var contextType = context.GetType();
-			var property = contextType.GetField("Property")?.GetValue(context);
-			if (!ReferenceEquals(property, Label.TextProperty))
-				continue;
+		var bindingCount = (int)bindings.GetType().GetProperty("Count")!.GetValue(bindings)!;
+		var getValue = bindings.GetType().GetMethods()
+			.Single(method => method.Name == "GetValue" && !method.IsGenericMethod && method.GetParameters().Length == 0);
+		var binding = getValue.Invoke(bindings, null) as BindingBase;
+		return new TextRegistration(binding, bindingCount, attributes.Contains("IsDynamicResource", StringComparison.Ordinal));
+	}
 
-			var attributes = contextType.GetField("Attributes")?.GetValue(context)?.ToString() ?? string.Empty;
-			var bindings = contextType.GetField("Bindings")?.GetValue(context);
-			Assert.NotNull(bindings);
+	// Bindings live in the context's lazily allocated rare state; a context that never had a binding has none.
+	static object? GetBindings(object context)
+	{
+		FieldInfo? rareField = null;
+		for (var type = context.GetType(); type is not null && rareField is null; type = type.BaseType)
+			rareField = type.GetField("_rare", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+		Assert.NotNull(rareField);
 
-			var bindingCount = (int)bindings!.GetType().GetProperty("Count")!.GetValue(bindings)!;
-			var getValue = bindings.GetType().GetMethods()
-				.Single(method => method.Name == "GetValue" && !method.IsGenericMethod && method.GetParameters().Length == 0);
-			var binding = getValue.Invoke(bindings, null) as BindingBase;
-			return new TextRegistration(binding, bindingCount, attributes.Contains("IsDynamicResource", StringComparison.Ordinal));
-		}
+		var rare = rareField!.GetValue(context);
+		if (rare is null)
+			return null;
 
-		throw new Xunit.Sdk.XunitException("The Label.Text property had no bindable-property context.");
+		var bindingsField = rare.GetType().GetField("Bindings");
+		Assert.NotNull(bindingsField);
+		return bindingsField!.GetValue(rare);
 	}
 
 	readonly record struct TextRegistration(BindingBase? Binding, int BindingCount, bool IsDynamicResource);

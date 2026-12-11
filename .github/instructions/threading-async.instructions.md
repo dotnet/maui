@@ -28,7 +28,7 @@ applyTo:
 - Guard against stale callbacks — platform callbacks may fire after `DisconnectHandler`
 
 ## Platform-Specific Patterns
-- **Android**: API-level checks use `Build.VERSION.SdkInt` comparison, not version string parsing
+- **Android**: Use `System.OperatingSystem.IsAndroidVersionAtLeast()`, not `Build.VERSION.SdkInt` or version string parsing
 - **iOS**: Use `System.OperatingSystem.IsIOSVersionAtLeast()` for linker-friendly runtime checks
 - **Windows**: WinUI version checks may be needed for features in specific Windows App SDK versions
 - Use `System.OperatingSystem` APIs over `RuntimeInformation` — they are trimmer/AOT-friendly

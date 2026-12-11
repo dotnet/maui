@@ -75,9 +75,6 @@ grep "SANDBOX" CustomAgentLogsTmp/Sandbox/android-device.log  # or ios-device.lo
 
 # Step 5: Check screenshots were saved (if test captures them)
 ls -lh CustomAgentLogsTmp/Sandbox/*.png
-
-# Step 6: Check exit code
-echo $?  # Should be 0 for success
 ```
 
 **CRITICAL**: If Step 2 shows NO test actions, the test didn't actually run even if it "completed successfully". Update your Appium test and rerun.

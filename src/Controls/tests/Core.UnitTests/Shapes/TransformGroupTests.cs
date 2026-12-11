@@ -33,18 +33,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Shapes
 		public async Task ReplacingChildrenUnsubscribesFromOldChildPropertyChanged()
 		{
 			var sharedTransform = new ScaleTransform { ScaleX = 1.0, ScaleY = 1.0 };
-			WeakReference weakGroup;
-
-			{
-				var group = new TransformGroup();
-				group.Children.Add(sharedTransform);
-				group.Children = new TransformCollection();
-				weakGroup = new WeakReference(group);
-			}
+			var weakGroup = AddTransformAndReplaceChildren(sharedTransform);
 
 			Assert.False(await weakGroup.WaitForCollect(),
 				"TransformGroup should be collected after Children replacement. " +
 				"Shared child transform is keeping it alive via stale PropertyChanged subscription.");
+			GC.KeepAlive(sharedTransform);
 		}
 
 		[Fact]
@@ -70,14 +64,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Shapes
 			var sharedTransform = new ScaleTransform { ScaleX = 1.0, ScaleY = 1.0 };
 			var weakRefs = new WeakReference[10];
 
+			for (int i = 0; i < 10; i++)
 			{
-				for (int i = 0; i < 10; i++)
-				{
-					var group = new TransformGroup();
-					group.Children.Add(sharedTransform);
-					group.Children = new TransformCollection();
-					weakRefs[i] = new WeakReference(group);
-				}
+				weakRefs[i] = AddTransformAndReplaceChildren(sharedTransform);
 			}
 
 			for (int i = 0; i < weakRefs.Length; i++)
@@ -85,24 +74,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Shapes
 				Assert.False(await weakRefs[i].WaitForCollect(),
 					$"TransformGroup #{i} should be collected. Shared transform is retaining it.");
 			}
+
+			GC.KeepAlive(sharedTransform);
 		}
 
 		[Fact]
 		public async Task ClearingChildrenUnsubscribesAllTransforms()
 		{
 			var sharedTransform = new ScaleTransform { ScaleX = 1.0, ScaleY = 1.0 };
-			WeakReference weakGroup;
-
-			{
-				var group = new TransformGroup();
-				group.Children.Add(sharedTransform);
-				group.Children.Clear();
-				weakGroup = new WeakReference(group);
-			}
+			var weakGroup = AddTransformAndClearChildren(sharedTransform);
 
 			Assert.False(await weakGroup.WaitForCollect(),
 				"TransformGroup should be collected after Children.Clear(). " +
 				"Shared child transform is keeping it alive via stale PropertyChanged subscription.");
+			GC.KeepAlive(sharedTransform);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AddTransformAndReplaceChildren(Transform transform)
+		{
+			var group = new TransformGroup();
+			group.Children.Add(transform);
+			group.Children = new TransformCollection();
+			return new WeakReference(group);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference AddTransformAndClearChildren(Transform transform)
+		{
+			var group = new TransformGroup();
+			group.Children.Add(transform);
+			group.Children.Clear();
+			return new WeakReference(group);
 		}
 	}
 }

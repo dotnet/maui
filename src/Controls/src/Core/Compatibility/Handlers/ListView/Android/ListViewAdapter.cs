@@ -26,7 +26,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		static int s_dividerHorizontalDarkId = int.MinValue;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-		internal static readonly BindableProperty IsSelectedProperty = BindableProperty.CreateAttached("IsSelected", typeof(bool), typeof(Cell), BooleanBoxes.FalseBox);
+		internal static readonly BindableProperty IsSelectedProperty = BindableProperty<bool>.CreateCompatible("IsSelected", typeof(Cell), false);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 		readonly Context _context;
@@ -391,7 +391,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				layout.RemoveViewAt(1);
 			}
 
-			if ((bool)cell.GetValue(IsSelectedProperty))
+			if (cell.GetValue((BindableProperty<bool>)IsSelectedProperty))
 				Select(position, layout);
 			else
 				UnsetSelectedBackground(layout);
@@ -722,7 +722,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				Cell previousCell;
 #pragma warning restore CS0618 // Type or member is obsolete
 				if (_selectedCell.TryGetTarget(out previousCell))
-					previousCell.SetValue(IsSelectedProperty, BooleanBoxes.FalseBox);
+					previousCell.SetValue((BindableProperty<bool>)IsSelectedProperty, false);
 			}
 
 			_lastSelected = view;
@@ -733,7 +733,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 #pragma warning disable CS0618 // Type or member is obsolete
 			Cell cell = GetCellForPosition(index);
 #pragma warning restore CS0618 // Type or member is obsolete
-			cell.SetValue(IsSelectedProperty, BooleanBoxes.TrueBox);
+			cell.SetValue((BindableProperty<bool>)IsSelectedProperty, true);
 #pragma warning disable CS0618 // Type or member is obsolete
 			_selectedCell = new WeakReference<Cell>(cell);
 #pragma warning restore CS0618 // Type or member is obsolete

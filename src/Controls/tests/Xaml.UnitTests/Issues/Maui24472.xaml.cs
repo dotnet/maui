@@ -18,7 +18,7 @@ public partial class Maui24472 : ContentPage
 		[Theory]
 		[XamlInflatorData]
 		// https://github.com/dotnet/maui/issues/24472
-		// XamlC was throwing "Value cannot be null. (Parameter 'key')" when compiling
+		// The previous XAML compiler threw "Value cannot be null. (Parameter 'key')" when compiling
 		// XAML with x:Array containing custom objects in CollectionView.ItemsSource
 		internal void XArrayInCollectionViewItemsSourceDoesNotCrash(XamlInflator inflator)
 		{

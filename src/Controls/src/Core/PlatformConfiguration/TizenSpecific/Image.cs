@@ -8,17 +8,17 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class Image
 	{
 		/// <summary>Bindable property for attached property <c>BlendColor</c>.</summary>
-		public static readonly BindableProperty BlendColorProperty = BindableProperty.Create("BlendColor", typeof(Color), typeof(FormsElement), null);
+		public static readonly BindableProperty BlendColorProperty = BindableProperty<Color>.CreateCompatible("BlendColor", typeof(FormsElement), null);
 
 		/// <summary>Bindable property for attached property <c>File</c>.</summary>
-		public static readonly BindableProperty FileProperty = BindableProperty.Create("File", typeof(string), typeof(FormsElement), default(string));
+		public static readonly BindableProperty FileProperty = BindableProperty<string>.CreateCompatible("File", typeof(FormsElement), default(string));
 
 		/// <summary>Gets the blend color for the image.</summary>
 		/// <param name="element">The image element whose blend color to get.</param>
 		/// <returns>The blend color.</returns>
 		public static Color GetBlendColor(BindableObject element)
 		{
-			return (Color)element.GetValue(BlendColorProperty);
+			return element.GetValue((BindableProperty<Color>)BlendColorProperty);
 		}
 
 		/// <summary>Sets the blend color for the image.</summary>
@@ -26,7 +26,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="color">The blend color.</param>
 		public static void SetBlendColor(BindableObject element, Color color)
 		{
-			element.SetValue(BlendColorProperty, color);
+			element.SetValue((BindableProperty<Color>)BlendColorProperty, color);
 		}
 
 		/// <summary>Gets the blend color for the image.</summary>
@@ -52,7 +52,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <returns>The file path.</returns>
 		public static string GetFile(BindableObject element)
 		{
-			return (string)element.GetValue(FileProperty);
+			return element.GetValue((BindableProperty<string>)FileProperty);
 		}
 
 		/// <summary>Sets the file path for the image.</summary>
@@ -60,7 +60,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 		/// <param name="file">The file path.</param>
 		public static void SetFile(BindableObject element, string file)
 		{
-			element.SetValue(FileProperty, file);
+			element.SetValue((BindableProperty<string>)FileProperty, file);
 		}
 
 		/// <summary>Gets the file path for the image.</summary>

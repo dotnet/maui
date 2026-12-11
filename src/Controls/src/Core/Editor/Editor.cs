@@ -1,17 +1,38 @@
 #nullable disable
 using System;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using static Microsoft.Maui.Primitives.Dimension;
 
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A control that can edit multiple lines of text.</summary>
+#if ANDROID
+	[EditorHandler]
+#else
+	[ElementHandler(typeof(EditorHandler))]
+#endif
 	public partial class Editor : InputView, IEditorController, ITextAlignmentElement, IElementConfiguration<Editor>, IEditor
 	{
+#if ANDROID
+		internal sealed class EditorHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType()
+			{
+				if (RuntimeFeature.IsMaterial3Enabled)
+					return typeof(EditorHandler2);
+
+				return typeof(EditorHandler);
+			}
+		}
+#endif
+
 		/// <summary>Identifies the Text bindable property.</summary>
 		public new static readonly BindableProperty TextProperty = InputView.TextProperty;
 
@@ -49,17 +70,17 @@ namespace Microsoft.Maui.Controls
 		public new static readonly BindableProperty SelectionLengthProperty = InputView.SelectionLengthProperty;
 
 		/// <summary>Bindable property for <see cref="AutoSize"/>.</summary>
-		public static readonly BindableProperty AutoSizeProperty = BindableProperty.Create(nameof(AutoSize), typeof(EditorAutoSizeOption), typeof(Editor), defaultValue: EditorAutoSizeOption.Disabled, propertyChanged: (bindable, oldValue, newValue)
+		public static readonly BindableProperty AutoSizeProperty = BindableProperty<EditorAutoSizeOption>.CreateCompatible(nameof(AutoSize), typeof(Editor), defaultValue: EditorAutoSizeOption.Disabled, propertyChanged: (bindable, oldValue, newValue)
 			=> ((Editor)bindable)?.UpdateAutoSizeOption());
 
 		/// <summary>Bindable property for <see cref="HorizontalTextAlignment"/>.</summary>
 		public static readonly BindableProperty HorizontalTextAlignmentProperty = TextAlignmentElement.HorizontalTextAlignmentProperty;
 
 		/// <summary>Bindable property for <see cref="VerticalTextAlignment"/>.</summary>
-		public static readonly BindableProperty VerticalTextAlignmentProperty = BindableProperty.Create(nameof(VerticalTextAlignment), typeof(TextAlignment), typeof(Editor), TextAlignment.Start);
+		public static readonly BindableProperty VerticalTextAlignmentProperty = BindableProperty<TextAlignment>.CreateCompatible(nameof(VerticalTextAlignment), typeof(Editor), TextAlignment.Start);
 
 		/// <summary>Bindable property for <see cref="ReturnCommand"/>.</summary>
-		public static readonly BindableProperty ReturnCommandProperty = BindableProperty.Create(nameof(ReturnCommand), typeof(ICommand), typeof(Editor), default(ICommand));
+		public static readonly BindableProperty ReturnCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(ReturnCommand), typeof(Editor), default(ICommand));
 
 		/// <summary>Bindable property for <see cref="ReturnCommandParameter"/>.</summary>
 		public static readonly BindableProperty ReturnCommandParameterProperty = BindableProperty.Create(nameof(ReturnCommandParameter), typeof(object), typeof(Editor), default(object));
@@ -71,8 +92,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Automatic resizing is turned off by default.</remarks>
 		public EditorAutoSizeOption AutoSize
 		{
-			get { return (EditorAutoSizeOption)GetValue(AutoSizeProperty); }
-			set { SetValue(AutoSizeProperty, value); }
+			get { return GetValue((BindableProperty<EditorAutoSizeOption>)AutoSizeProperty); }
+			set { SetValue((BindableProperty<EditorAutoSizeOption>)AutoSizeProperty, value); }
 		}
 
 		/// <summary>
@@ -81,8 +102,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="TextAlignment"/> value. The default is <see cref="TextAlignment.Start"/>.</value>
 		public TextAlignment HorizontalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(HorizontalTextAlignmentProperty); }
-			set { SetValue(HorizontalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)HorizontalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)HorizontalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>
@@ -91,8 +112,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="TextAlignment"/> value. The default is <see cref="TextAlignment.Start"/>.</value>
 		public TextAlignment VerticalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(VerticalTextAlignmentProperty); }
-			set { SetValue(VerticalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)VerticalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)VerticalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>
@@ -101,8 +122,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand ReturnCommand
 		{
-			get => (ICommand)GetValue(ReturnCommandProperty);
-			set => SetValue(ReturnCommandProperty, value);
+			get => GetValue((BindableProperty<ICommand>)ReturnCommandProperty);
+			set => SetValue((BindableProperty<ICommand>)ReturnCommandProperty, value);
 		}
 
 		/// <summary>
@@ -244,6 +265,12 @@ namespace Microsoft.Maui.Controls
 				return width == otherWidth ||
 					(width - otherWidth) < double.Epsilon;
 			}
+		}
+
+		internal override bool TrySetValue(string text)
+		{
+			Text = text;
+			return true;
 		}
 	}
 }

@@ -7,14 +7,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.AppCompa
 	public static class NavigationPage
 	{
 		/// <summary>Bindable property for attached property <c>BarHeight</c>.</summary>
-		public static readonly BindableProperty BarHeightProperty = BindableProperty.Create("BarHeight", typeof(int), typeof(NavigationPage), default(int));
+		public static readonly BindableProperty BarHeightProperty = BindableProperty<int>.CreateCompatible("BarHeight", typeof(NavigationPage), default(int));
 
 		/// <summary>Returns the height of the navigation bar.</summary>
 		/// <param name="element">The platform specific element on which to perform the operation.</param>
 		/// <returns>The height of the navigation bar.</returns>
 		public static int GetBarHeight(BindableObject element)
 		{
-			return (int)element.GetValue(BarHeightProperty);
+			return element.GetValue((BindableProperty<int>)BarHeightProperty);
 		}
 
 		/// <summary>Sets the height of the navigation bar.</summary>
@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.AppCompa
 		/// <param name="value">The new navigation bar height value to assign.</param>
 		public static void SetBarHeight(BindableObject element, int value)
 		{
-			element.SetValue(BarHeightProperty, value);
+			element.SetValue((BindableProperty<int>)BarHeightProperty, value);
 		}
 
 		/// <summary>Returns the height of the navigation bar.</summary>

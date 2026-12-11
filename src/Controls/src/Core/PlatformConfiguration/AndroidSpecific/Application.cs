@@ -19,15 +19,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	{
 		/// <summary>Bindable property for <see cref="WindowSoftInputModeAdjust"/>.</summary>
 		public static readonly BindableProperty WindowSoftInputModeAdjustProperty =
-			BindableProperty.Create("WindowSoftInputModeAdjust", typeof(WindowSoftInputModeAdjust),
-			typeof(Application), WindowSoftInputModeAdjust.Pan);
+			BindableProperty<WindowSoftInputModeAdjust>.CreateCompatible("WindowSoftInputModeAdjust", typeof(Application), WindowSoftInputModeAdjust.Pan);
 
 		/// <summary>Gets a value that controls whether the soft input mode pans or resizes content to accommodate the on-screen keyboard.</summary>
 		/// <param name="element">The element to get the soft input mode for.</param>
 		/// <returns>The soft input mode adjustment behavior.</returns>
 		public static WindowSoftInputModeAdjust GetWindowSoftInputModeAdjust(BindableObject element)
 		{
-			return (WindowSoftInputModeAdjust)element.GetValue(WindowSoftInputModeAdjustProperty);
+			return element.GetValue((BindableProperty<WindowSoftInputModeAdjust>)WindowSoftInputModeAdjustProperty);
 		}
 
 		/// <summary>Sets a value that controls whether the soft input mode of the provided <paramref name="element"/> pans or resizes its content to allow the display of the on-screen input UI.</summary>
@@ -35,7 +34,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value">The new property value to assign.</param>
 		public static void SetWindowSoftInputModeAdjust(BindableObject element, WindowSoftInputModeAdjust value)
 		{
-			element.SetValue(WindowSoftInputModeAdjustProperty, value);
+			element.SetValue((BindableProperty<WindowSoftInputModeAdjust>)WindowSoftInputModeAdjustProperty, value);
 		}
 
 		/// <summary>Gets a value that controls whether the soft input mode pans or resizes content to accommodate the on-screen keyboard.</summary>

@@ -82,7 +82,7 @@ namespace UITest.Appium
 					if (!string.IsNullOrEmpty(buttonName) &&
 						buttonName.Equals("right", StringComparison.OrdinalIgnoreCase))
 					{
-						return RightClick(element.Id);
+						return RightClick(element);
 					}
 				}
 				return TapElement(element);
@@ -157,14 +157,20 @@ namespace UITest.Appium
 			return CommandResponse.SuccessEmptyResponse;
 		}
 
-		CommandResponse RightClick(string elementId)
+		CommandResponse RightClick(AppiumElement element)
 		{
 			// "ActionSequence" and "Actions" is not supported for right click on Windows
 			if (_appiumApp.GetTestDevice() == TestDevice.Windows)
 			{
+				// WinAppDriver reports the element relative to the app window, but x/y
+				// without an elementId in windows: click are virtual-screen coordinates.
+				var windowOrigin = _appiumApp.Driver.Manage().Window.Position;
+				var location = element.Location;
+				var size = element.Size;
 				_appiumApp.Driver.ExecuteScript("windows: click", new Dictionary<string, object>
 				{
-					{ "elementId", elementId },
+					{ "x", windowOrigin.X + location.X + size.Width / 2 },
+					{ "y", windowOrigin.Y + location.Y + size.Height / 2 },
 					{ "button", "right" },
 				});
 			}
@@ -172,7 +178,7 @@ namespace UITest.Appium
 			{
 				_appiumApp.Driver.ExecuteScript("macos: rightClick", new Dictionary<string, object>
 				{
-					{ "elementId", elementId }
+					{ "elementId", element.Id }
 				});
 			}
 

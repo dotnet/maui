@@ -80,8 +80,8 @@ namespace Microsoft.Maui.Controls.Platform
 			string separator;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			var name = (string)Element.GetValue(AutomationProperties.NameProperty);
-			var hint = (string)Element.GetValue(AutomationProperties.HelpTextProperty);
+			var name = Element.GetValue((BindableProperty<string>)AutomationProperties.NameProperty);
+			var hint = Element.GetValue((BindableProperty<string>)AutomationProperties.HelpTextProperty);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(hint))
@@ -153,8 +153,8 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			bool? isInAccessibleTree = (bool?)element.GetValue(AutomationProperties.IsInAccessibleTreeProperty);
-			bool? excludedWithChildren = (bool?)element.GetValue(AutomationProperties.ExcludedWithChildrenProperty);
+			bool? isInAccessibleTree = element.GetValue((BindableProperty<bool?>)AutomationProperties.IsInAccessibleTreeProperty);
+			bool? excludedWithChildren = element.GetValue((BindableProperty<bool?>)AutomationProperties.ExcludedWithChildrenProperty);
 			if (excludedWithChildren == true)
 				control.ImportantForAccessibility = ImportantForAccessibility.NoHideDescendants;
 			else if (isInAccessibleTree.HasValue)
@@ -169,7 +169,7 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 
 #pragma warning disable CS0618 // Type or member is obsolete
-			var elemValue = (VisualElement)element.GetValue(AutomationProperties.LabeledByProperty);
+			var elemValue = element.GetValue((BindableProperty<VisualElement>)AutomationProperties.LabeledByProperty);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			if (elemValue != null)
@@ -237,8 +237,8 @@ namespace Microsoft.Maui.Controls.Platform
 		internal static string ConcatenateNameAndHelpText(BindableObject Element)
 		{
 #pragma warning disable CS0618 // Type or member is obsolete
-			var name = (string)Element.GetValue(AutomationProperties.NameProperty);
-			var helpText = (string)Element.GetValue(AutomationProperties.HelpTextProperty);
+			var name = Element.GetValue((BindableProperty<string>)AutomationProperties.NameProperty);
+			var helpText = Element.GetValue((BindableProperty<string>)AutomationProperties.HelpTextProperty);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 			if (string.IsNullOrWhiteSpace(name))

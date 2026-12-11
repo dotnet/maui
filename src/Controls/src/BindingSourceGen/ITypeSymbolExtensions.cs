@@ -5,7 +5,7 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 
 public static class ITypeSymbolExtensions
 {
-	static readonly SymbolDisplayFormat FullyQualifiedNullableFormat =
+	internal static readonly SymbolDisplayFormat FullyQualifiedNullableFormat =
 		SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
 			SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions
 			| SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
@@ -24,7 +24,7 @@ public static class ITypeSymbolExtensions
 	/// Determines whether a value of this type can be <see langword="null"/> at runtime, ignoring
 	/// nullable reference type annotations. Reference types can always be null at runtime regardless
 	/// of their annotation, so intermediate members of a binding path must use null-conditional
-	/// access to remain null-tolerant (matching the behavior of runtime and XamlC compiled bindings).
+	/// access to remain null-tolerant, matching the behavior of runtime bindings.
 	/// </summary>
 	public static bool CanBeNullAtRuntime(this ITypeSymbol typeInfo) =>
 		typeInfo.IsTypeNullable(enabledNullable: false);
@@ -32,12 +32,64 @@ public static class ITypeSymbolExtensions
 	public static TypeDescription CreateTypeDescription(this ITypeSymbol typeSymbol, bool enabledNullable)
 	{
 		var isNullable = IsTypeNullable(typeSymbol, enabledNullable);
-		return new TypeDescription(
+		var description = new TypeDescription(
 			GlobalName: GetGlobalName(typeSymbol, isNullable, typeSymbol.IsValueType),
 			IsNullable: isNullable,
 			IsGenericParameter: typeSymbol.Kind == SymbolKind.TypeParameter, //TODO: Add support for generic parameters
 			IsValueType: typeSymbol.IsValueType);
+
+		var mayNotify = typeSymbol.MayNotifyPropertyChanged();
+		return mayNotify == description.MayNotifyPropertyChanged
+			? description
+			: description with { NotifiesPropertyChanged = mayNotify };
 	}
+
+	/// <summary>
+	/// Determines whether an object of this type may implement <c>INotifyPropertyChanged</c> at runtime.
+	/// </summary>
+	/// <remarks>
+	/// Only types that can't notify in any version of their assembly are excluded: strings, primitives, arrays,
+	/// delegates, enums, and the sealed types and value types of the core library. A type declared in the compilation can
+	/// get the interface from an IL weaver or another source generator, and a type from another assembly can implement it
+	/// in another version of that assembly.
+	/// </remarks>
+	public static bool MayNotifyPropertyChanged(this ITypeSymbol typeSymbol)
+	{
+		if (typeSymbol.IsNullableValueType())
+			typeSymbol = ((INamedTypeSymbol)typeSymbol).TypeArguments[0];
+
+		switch (typeSymbol.TypeKind)
+		{
+			case TypeKind.Array:
+			case TypeKind.Delegate:
+			case TypeKind.Enum:
+			case TypeKind.Pointer:
+			case TypeKind.FunctionPointer:
+				return false;
+			case TypeKind.Class:
+			case TypeKind.Struct:
+				break;
+			default:
+				return true;
+		}
+
+		if (typeSymbol.AllInterfaces.Any(static i => i.Name == "INotifyPropertyChanged" && i.ContainingNamespace.ToDisplayString() == "System.ComponentModel"))
+			return true;
+
+		// A subclass can notify.
+		if (!typeSymbol.IsValueType && !typeSymbol.IsSealed)
+			return !typeSymbol.IsStatic;
+
+		if (typeSymbol.SpecialType != SpecialType.None)
+			return false;
+
+		return typeSymbol.DeclaringSyntaxReferences.Length > 0 || !IsCoreLibrary(typeSymbol.ContainingAssembly);
+	}
+
+	// The core library declares System.Object.
+	static bool IsCoreLibrary(IAssemblySymbol? assembly) =>
+		assembly?.GetTypeByMetadataName("System.Object") is { } objectType
+			&& SymbolEqualityComparer.Default.Equals(objectType.ContainingAssembly, assembly);
 
 	private static bool IsNullableValueType(this ITypeSymbol typeInfo) =>
 		typeInfo is INamedTypeSymbol namedTypeSymbol
@@ -160,7 +212,7 @@ public static class ITypeSymbolExtensions
 		// So if methodName starts with "On", the base name would only match methods that generate
 		// a *different* command property (e.g., "OnLoad" method → "LoadCommand", not "OnLoadCommand").
 		// We skip these candidates to avoid false-positive diagnostic suppression.
-		if (!methodName.StartsWith("On", System.StringComparison.Ordinal))
+		if (!HasOnPrefix(methodName))
 		{
 			yield return methodName;
 			yield return methodName + "Async";
@@ -168,13 +220,17 @@ public static class ITypeSymbolExtensions
 
 		if (methodName.Length > 0
 			&& char.IsUpper(methodName[0])
-			&& !methodName.StartsWith("On", System.StringComparison.Ordinal))
+			&& !HasOnPrefix(methodName))
 		{
 			var onMethodName = "On" + methodName;
 			yield return onMethodName;
 			yield return onMethodName + "Async";
 		}
 	}
+
+	// CommunityToolkit only strips "On" when the next character isn't a lowercase letter: OnSave, but not OneOption
+	private static bool HasOnPrefix(string methodName)
+		=> methodName.Length > 2 && methodName.StartsWith("On", System.StringComparison.Ordinal) && !char.IsLower(methodName[2]);
 
 	/// <summary>
 	/// Checks if a property name could be generated by CommunityToolkit.Mvvm's [ObservableProperty] attribute,

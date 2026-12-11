@@ -10,14 +10,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	{
 		#region Shadow
 		/// <summary>Bindable property for attached property <c>IsShadowEnabled</c>.</summary>
-		public static readonly BindableProperty IsShadowEnabledProperty = BindableProperty.Create("IsShadowEnabled", typeof(bool), typeof(Maui.Controls.ImageButton), false);
+		public static readonly BindableProperty IsShadowEnabledProperty = BindableProperty<bool>.CreateCompatible("IsShadowEnabled", typeof(Maui.Controls.ImageButton), false);
 
 		/// <summary>Gets whether the shadow effect is enabled on Android.</summary>
 		/// <param name="element">The image button element.</param>
 		/// <returns><see langword="true"/> if shadow is enabled; otherwise, <see langword="false"/>.</returns>
 		public static bool GetIsShadowEnabled(BindableObject element)
 		{
-			return (bool)element.GetValue(IsShadowEnabledProperty);
+			return element.GetValue((BindableProperty<bool>)IsShadowEnabledProperty);
 		}
 
 		/// <summary>Sets whether the shadow effect is enabled on Android.</summary>
@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value"><see langword="true"/> to enable shadow; otherwise, <see langword="false"/>.</param>
 		public static void SetIsShadowEnabled(BindableObject element, bool value)
 		{
-			element.SetValue(IsShadowEnabledProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)IsShadowEnabledProperty, value);
 		}
 
 		/// <summary>Gets whether the shadow effect is enabled on Android.</summary>
@@ -47,14 +47,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ShadowColor</c>.</summary>
-		public static readonly BindableProperty ShadowColorProperty = BindableProperty.Create("ShadowColor", typeof(Color), typeof(ImageButton), null);
+		public static readonly BindableProperty ShadowColorProperty = BindableProperty<Color>.CreateCompatible("ShadowColor", typeof(ImageButton), null);
 
 		/// <summary>Gets the shadow color on Android.</summary>
 		/// <param name="element">The image button element.</param>
 		/// <returns>The shadow color.</returns>
 		public static Color GetShadowColor(BindableObject element)
 		{
-			return (Color)element.GetValue(ShadowColorProperty);
+			return element.GetValue((BindableProperty<Color>)ShadowColorProperty);
 		}
 
 		/// <summary>Sets the shadow color on Android.</summary>
@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value">The shadow color.</param>
 		public static void SetShadowColor(BindableObject element, Color value)
 		{
-			element.SetValue(ShadowColorProperty, value);
+			element.SetValue((BindableProperty<Color>)ShadowColorProperty, value);
 		}
 
 		/// <summary>Gets the shadow color on Android.</summary>
@@ -84,14 +84,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ShadowRadius</c>.</summary>
-		public static readonly BindableProperty ShadowRadiusProperty = BindableProperty.Create("ShadowRadius", typeof(double), typeof(ImageButton), 10.0);
+		public static readonly BindableProperty ShadowRadiusProperty = BindableProperty<double>.CreateCompatible("ShadowRadius", typeof(ImageButton), 10.0);
 
 		/// <summary>Gets the shadow blur radius on Android.</summary>
 		/// <param name="element">The image button element.</param>
 		/// <returns>The shadow radius.</returns>
 		public static double GetShadowRadius(BindableObject element)
 		{
-			return (double)element.GetValue(ShadowRadiusProperty);
+			return element.GetValue((BindableProperty<double>)ShadowRadiusProperty);
 		}
 
 		/// <summary>Sets the shadow blur radius on Android.</summary>
@@ -99,7 +99,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value">The shadow radius.</param>
 		public static void SetShadowRadius(BindableObject element, double value)
 		{
-			element.SetValue(ShadowRadiusProperty, value);
+			element.SetValue((BindableProperty<double>)ShadowRadiusProperty, value);
 		}
 
 		/// <summary>Gets the shadow blur radius on Android.</summary>
@@ -121,14 +121,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		}
 
 		/// <summary>Bindable property for attached property <c>ShadowOffset</c>.</summary>
-		public static readonly BindableProperty ShadowOffsetProperty = BindableProperty.Create("ShadowOffset", typeof(Size), typeof(VisualElement), Size.Zero);
+		public static readonly BindableProperty ShadowOffsetProperty = BindableProperty<Size>.CreateCompatible("ShadowOffset", typeof(VisualElement), Size.Zero);
 
 		/// <summary>Gets the shadow offset on Android.</summary>
 		/// <param name="element">The image button element.</param>
 		/// <returns>The shadow offset as a Size.</returns>
 		public static Size GetShadowOffset(BindableObject element)
 		{
-			return (Size)element.GetValue(ShadowOffsetProperty);
+			return element.GetValue((BindableProperty<Size>)ShadowOffsetProperty);
 		}
 
 		/// <summary>Sets the shadow offset on Android.</summary>
@@ -136,7 +136,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value">The shadow offset as a Size.</param>
 		public static void SetShadowOffset(BindableObject element, Size value)
 		{
-			element.SetValue(ShadowOffsetProperty, value);
+			element.SetValue((BindableProperty<Size>)ShadowOffsetProperty, value);
 		}
 
 		/// <summary>Gets the shadow offset on Android.</summary>
@@ -161,16 +161,16 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		#region RippleColor
 
 		/// <summary>Bindable property for attached property <c>RippleColor</c>.</summary>
-		public static readonly BindableProperty RippleColorProperty = BindableProperty.Create("RippleColor", typeof(Color), typeof(ImageButton), default);
+		public static readonly BindableProperty RippleColorProperty = BindableProperty<Color>.CreateCompatible("RippleColor", typeof(ImageButton), default);
 
 		public static Color GetRippleColor(BindableObject element)
 		{
-			return (Color)element.GetValue(RippleColorProperty);
+			return element.GetValue((BindableProperty<Color>)RippleColorProperty);
 		}
 
 		public static void SetRippleColor(BindableObject element, Color value)
 		{
-			element.SetValue(RippleColorProperty, value);
+			element.SetValue((BindableProperty<Color>)RippleColorProperty, value);
 		}
 
 		public static Color GetRippleColor(this IPlatformElementConfiguration<Android, FormsImageButton> config)

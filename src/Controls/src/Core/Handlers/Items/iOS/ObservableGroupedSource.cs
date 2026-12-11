@@ -13,6 +13,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly WeakReference<UICollectionViewController> _collectionViewController;
 		UICollectionView _collectionView => _collectionViewController.TryGetTarget(out var controller) ? controller.CollectionView : null;
 		readonly IList _groupSource;
+		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
+		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
+		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
 		List<ObservableItemsSource> _groups = new List<ObservableItemsSource>();
 
@@ -20,10 +23,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_collectionViewController = new(collectionViewController);
 			_groupSource = groupSource as IList ?? new ListSource(groupSource);
+			_collectionChangedHandler = CollectionChanged;
 
 			if (_groupSource is INotifyCollectionChanged incc)
 			{
-				incc.CollectionChanged += CollectionChanged;
+				_collectionChangedProxy.Subscribe(incc, _collectionChangedHandler);
+				WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _collectionChangedProxy);
 			}
 
 			_groupCount = GroupsCount();
@@ -108,10 +113,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (disposing)
 			{
 				ClearGroupTracking();
-				if (_groupSource is INotifyCollectionChanged incc)
-				{
-					incc.CollectionChanged -= CollectionChanged;
-				}
+				WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, _collectionChangedProxy);
+				_collectionChangedProxy.Unsubscribe();
 			}
 		}
 
@@ -166,8 +169,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Force UICollectionView to get the internal accounting straight
 			var collectionView = controller.CollectionView;
-			// For Remove, the source has already changed while UICollectionView still has its old sections.
-			if (args.Action != NotifyCollectionChangedAction.Remove)
+			// For Remove and Reset, the source has already changed while UICollectionView still has its old sections.
+			if (args.Action != NotifyCollectionChangedAction.Remove && args.Action != NotifyCollectionChangedAction.Reset)
 			{
 				UpdateSection(collectionView);
 			}
@@ -444,7 +447,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			update();
+			var observer = _collectionViewController.TryGetTarget(out var controller) ? controller as IItemsUpdateObserver : null;
+			observer?.ItemsUpdating();
+			try
+			{
+				update();
+			}
+			finally
+			{
+				observer?.ItemsUpdated();
+			}
 		}
 
 		int GroupsCount()

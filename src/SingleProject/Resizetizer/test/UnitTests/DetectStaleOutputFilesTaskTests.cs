@@ -4,7 +4,6 @@ using System.Linq;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.Maui.Resizetizer.Tests
 {
@@ -550,7 +549,7 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		}
 
 		[System.Runtime.InteropServices.DllImport("libc", EntryPoint = "chmod", SetLastError = true)]
-		static extern int Chmod(string path, int mode);
+		static safe extern int Chmod(string path, int mode);
 
 		static bool IsCaseSensitiveVolume(string directory)
 		{

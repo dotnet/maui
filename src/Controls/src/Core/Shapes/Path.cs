@@ -3,12 +3,14 @@ using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Controls.Handlers;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
 	/// <summary>
 	/// A shape that can draw complex geometries defined by a <see cref="PathGeometry"/>.
 	/// </summary>
+	[ElementHandler(typeof(PathHandler))]
 	public sealed partial class Path : Shape, IShape
 	{
 		WeakGeometryChangedProxy _dataProxy;
@@ -23,12 +25,6 @@ namespace Microsoft.Maui.Controls.Shapes
 		{
 		}
 
-		~Path()
-		{
-			_dataProxy?.Unsubscribe();
-			_transformProxy?.Unsubscribe();
-		}
-
 		public Path(Geometry data) : this()
 		{
 			Data = data;
@@ -36,7 +32,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Data"/>.</summary>
 		public static readonly BindableProperty DataProperty =
-			 BindableProperty.Create(nameof(Data), typeof(Geometry), typeof(Path), null,
+			 BindableProperty<Geometry>.CreateCompatible(nameof(Data), typeof(Path), null,
 				 propertyChanging: (bindable, oldValue, newValue) =>
 				 {
 					 if (oldValue != null)
@@ -50,7 +46,7 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="RenderTransform"/>.</summary>
 		public static readonly BindableProperty RenderTransformProperty =
-			BindableProperty.Create(nameof(RenderTransform), typeof(Transform), typeof(Path), null,
+			BindableProperty<Transform>.CreateCompatible(nameof(RenderTransform), typeof(Path), null,
 				propertyChanging: (bindable, oldValue, newValue) =>
 				{
 					if (oldValue != null)
@@ -68,8 +64,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		[System.ComponentModel.TypeConverter(typeof(PathGeometryConverter))]
 		public Geometry Data
 		{
-			set { SetValue(DataProperty, value); }
-			get { return (Geometry)GetValue(DataProperty); }
+			set { SetValue((BindableProperty<Geometry>)DataProperty, value); }
+			get { return GetValue((BindableProperty<Geometry>)DataProperty); }
 		}
 
 		/// <summary>
@@ -77,8 +73,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Transform RenderTransform
 		{
-			set { SetValue(RenderTransformProperty, value); }
-			get { return (Transform)GetValue(RenderTransformProperty); }
+			set { SetValue((BindableProperty<Transform>)RenderTransformProperty, value); }
+			get { return GetValue((BindableProperty<Transform>)RenderTransformProperty); }
 		}
 
 		void NotifyDataChanges()
@@ -89,6 +85,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				_dataChanged ??= (sender, e) => OnPropertyChanged(nameof(Data));
 				_dataProxy ??= new WeakGeometryChangedProxy();
+				TrackWeakEventProxy(_dataProxy);
 				_dataProxy.Subscribe(data, _dataChanged);
 			}
 		}
@@ -106,6 +103,7 @@ namespace Microsoft.Maui.Controls.Shapes
 			{
 				_transformChanged ??= OnTransformPropertyChanged;
 				_transformProxy ??= new WeakNotifyPropertyChangedProxy();
+				TrackWeakEventProxy(_transformProxy);
 				_transformProxy.Subscribe(renderTransform, _transformChanged);
 			}
 		}

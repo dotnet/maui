@@ -42,25 +42,25 @@ namespace Microsoft.Maui.Controls
 		public override bool IsEmpty => base.IsEmpty;
 
 		/// <summary>Bindable property for <see cref="Center"/>.</summary>
-		public static readonly BindableProperty CenterProperty = BindableProperty.Create(
-			nameof(Center), typeof(Point), typeof(RadialGradientBrush), new Point(0.5, 0.5));
+		public static readonly BindableProperty CenterProperty = BindableProperty<Point>.CreateCompatible(
+			nameof(Center), typeof(RadialGradientBrush), new Point(0.5, 0.5));
 
 		/// <summary>Gets or sets the center point of the gradient. This is a bindable property.</summary>
 		public Point Center
 		{
-			get => (Point)GetValue(CenterProperty);
-			set => SetValue(CenterProperty, value);
+			get => GetValue((BindableProperty<Point>)CenterProperty);
+			set => SetValue((BindableProperty<Point>)CenterProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="Radius"/>.</summary>
-		public static readonly BindableProperty RadiusProperty = BindableProperty.Create(
-			nameof(Radius), typeof(double), typeof(RadialGradientBrush), 0.5d);
+		public static readonly BindableProperty RadiusProperty = BindableProperty<double>.CreateCompatible(
+			nameof(Radius), typeof(RadialGradientBrush), 0.5d);
 
 		/// <summary>Gets or sets the radius of the gradient. This is a bindable property.</summary>
 		public double Radius
 		{
-			get => (double)GetValue(RadiusProperty);
-			set => SetValue(RadiusProperty, value);
+			get => GetValue((BindableProperty<double>)RadiusProperty);
+			set => SetValue((BindableProperty<double>)RadiusProperty, value);
 		}
 	}
 }

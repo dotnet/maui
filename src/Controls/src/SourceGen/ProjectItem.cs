@@ -11,20 +11,30 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 	public string Configuration
 		=> Options.GetValueOrDefault("build_property.Configuration", "Debug");
 
+	public bool EnablePreviewFeatures => Options.IsTrue("build_property.EnablePreviewFeatures");
+
+	public bool EnableHotReload => !Options.IsFalse("build_property.MauiEnableHotReload");
+
+	/// <summary>
+	/// Infers DataTemplate item types from ItemsSource. Set
+	/// <c>MauiXamlInferDataTemplateDataType=false</c> to retain inherited template annotations.
+	/// Explicit x:DataType annotations (including x:Null) always take precedence.
+	/// </summary>
+	public bool InferDataTemplateDataType => !Options.IsFalse("build_property.MauiXamlInferDataTemplateDataType");
+
 	public bool EnableLineInfo
 	{
 		get
 		{
-			if (Options.IsEnabled("build_metadata.additionalfiles.LineInfo"))
+			if (Options.IsEnabled("build_metadata.additionalfiles.LineInfo") || Options.IsTrue("build_metadata.additionalfiles.LineInfo"))
 				return true;
-			if (Options.IsDisabled("build_metadata.additionalfiles.LineInfo"))
+			if (Options.IsDisabled("build_metadata.additionalfiles.LineInfo") || Options.IsFalse("build_metadata.additionalfiles.LineInfo"))
 				return false;
-			if (Options.IsEnabled("build_property.MauiXamlLineInfo"))
+			if (Options.IsEnabled("build_property.MauiXamlLineInfo") || Options.IsTrue("build_property.MauiXamlLineInfo"))
 				return true;
-			if (Options.IsDisabled("build_property.MauiXamlLineInfo"))
+			if (Options.IsDisabled("build_property.MauiXamlLineInfo") || Options.IsFalse("build_property.MauiXamlLineInfo"))
 				return false;
-			//return Configuration.Equals("Debug", StringComparison.OrdinalIgnoreCase);
-			return false; //default to False due to roslyn issues with large pdbs https://github.com/dotnet/roslyn/issues/80952
+			return true;
 		}
 	}
 
@@ -54,6 +64,9 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 	{
 		get
 		{
+			if (!EnableHotReload || string.Equals(Options.GetValueOrNull("build_property.MauiXamlHotReload")?.Trim(), "Legacy", StringComparison.OrdinalIgnoreCase))
+				return false;
+
 			if (Options.IsTrue("build_metadata.additionalfiles.EnableIncrementalHotReload"))
 				return true;
 			if (Options.IsFalse("build_metadata.additionalfiles.EnableIncrementalHotReload"))
@@ -111,6 +124,23 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 				return false;
 			// Default to true for lazy resources (perf improvement)
 			return true;
+		}
+	}
+
+	/// <summary>
+	/// When true, styles with a compile-time TargetType are populated lazily so that NativeAOT can remove
+	/// their setters when the target type is never instantiated. MSBuild defaults <c>MauiXamlTrimmableStyles</c>
+	/// to <c>$(PublishAot)</c>; otherwise styles are created eagerly.
+	/// </summary>
+	public bool TrimmableStyles
+	{
+		get
+		{
+			if (Options.IsTrue("build_metadata.additionalfiles.TrimmableStyles"))
+				return true;
+			if (Options.IsFalse("build_metadata.additionalfiles.TrimmableStyles"))
+				return false;
+			return Options.IsTrue("build_property.MauiXamlTrimmableStyles");
 		}
 	}
 

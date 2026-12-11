@@ -17,12 +17,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	{
 		const string IncrementalHotReloadSwitch = "Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled";
 
+		[Fact]
+		public void DisabledHotReloadDoesNotTrackOrUpdateInstances()
+		{
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled";
+			var previous = !AppContext.TryGetSwitch(switchName, out var enabled) || enabled;
+			using var incremental = IncrementalHotReloadEnabled();
+			using var diagnostics = new DiagnosticsRecorder();
+			var registeredPage = RegisterLiveInstance<HotReloadablePage>();
+			var unregisteredPage = new HotReloadablePage();
+			try
+			{
+				AppContext.SetSwitch(switchName, false);
+
+				XamlIncrementalHotReloadHandler.Track(unregisteredPage);
+				XamlIncrementalHotReloadHandler.UpdateApplication(new[] { typeof(HotReloadablePage) });
+
+				Assert.DoesNotContain(unregisteredPage, XamlComponentRegistry.GetInstances(typeof(HotReloadablePage)));
+				Assert.Equal(0, registeredPage.UpdateComponentCalls);
+				Assert.Empty(diagnostics.Requested);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
+
 		readonly List<object> _registeredPages = new();
 
 		public XamlIncrementalHotReloadHandlerTests()
 		{
 			// The XIHR handler dispatches the UI-thread patch through MainThread.BeginInvokeOnMainThread.
-			// In the unit-test (netstandard Essentials) harness MainThread has no platform backend, so
+			// In the unit-test (platform-neutral Essentials) harness MainThread has no platform backend, so
 			// install a synchronous one that reports "on main thread" and runs callbacks inline.
 			MainThread.SetCustomImplementation(() => true, action => action());
 		}
@@ -51,6 +77,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			void UpdateComponent() => UpdateComponentCalls++;
 		}
+
+		// A generated page with the companion signal type nested in it.
+		sealed class SignaledHotReloadablePage
+		{
+			public int UpdateComponentCalls;
+
+			void UpdateComponent() => UpdateComponentCalls++;
+
+			static class __XamlHotReloadSignal
+			{
+				internal static string Fingerprint() => "patch";
+			}
+		}
+
+		static readonly Type SignalType = typeof(SignaledHotReloadablePage).GetNestedType("__XamlHotReloadSignal", System.Reflection.BindingFlags.NonPublic)!;
 
 		sealed class ThrowingHotReloadablePage
 		{
@@ -218,6 +259,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(versionBefore, applied.FromVersion);
 			Assert.Equal(versionBefore + 1, applied.ToVersion);
 			Assert.Contains(typeof(HotReloadablePage), applied.UpdatedTypes);
+		}
+
+		[Fact]
+		public void SignaledType_IsPatched_OnlyWhenItsSignalIsUpdated()
+		{
+			using var _ = IncrementalHotReloadEnabled();
+			var page = RegisterLiveInstance<SignaledHotReloadablePage>();
+			using var recorder = new DiagnosticsRecorder();
+
+			// C#-only delta: the root is listed, its companion isn't. The pending patch must not be re-applied.
+			XamlIncrementalHotReloadHandler.UpdateApplication(new[] { typeof(SignaledHotReloadablePage) });
+
+			Assert.Equal(0, page.UpdateComponentCalls);
+			Assert.Empty(Assert.Single(recorder.Requested).HandledTypes);
+
+			XamlIncrementalHotReloadHandler.UpdateApplication(new[] { typeof(SignaledHotReloadablePage), SignalType });
+
+			Assert.Equal(1, page.UpdateComponentCalls);
+			Assert.Equal(new[] { typeof(SignaledHotReloadablePage) }, recorder.Requested[1].HandledTypes.ToArray());
+		}
+
+		[Fact]
+		public void SignalTypeAlone_IsMappedToItsRoot()
+		{
+			using var _ = IncrementalHotReloadEnabled();
+			var page = RegisterLiveInstance<SignaledHotReloadablePage>();
+			using var recorder = new DiagnosticsRecorder();
+
+			XamlIncrementalHotReloadHandler.UpdateApplication(new[] { SignalType });
+
+			Assert.Equal(1, page.UpdateComponentCalls);
+			Assert.Equal(new[] { typeof(SignaledHotReloadablePage) }, Assert.Single(recorder.Requested).HandledTypes.ToArray());
 		}
 
 		[Fact]

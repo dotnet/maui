@@ -452,11 +452,12 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			return shown;
 		}
 
+		[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
+		[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
+		[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 		{
-#pragma warning disable CA1422 // Validate platform compatibility
 			base.TraitCollectionDidChange(previousTraitCollection);
-#pragma warning restore CA1422 // Validate platform compatibility
 			// Make sure the control adheres to changes in UI theme
 			if (OperatingSystem.IsIOSVersionAtLeast(13) && previousTraitCollection?.UserInterfaceStyle != TraitCollection.UserInterfaceStyle)
 				UpdateBackgroundColor();
@@ -1438,6 +1439,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			List<ToolbarItem> _trackedToolbarItems = new List<ToolbarItem>();
 			readonly NativeElementRegistrationSet _nativeToolbarRegistrations = new NativeElementRegistrationSet();
 			bool _toolbarUpdatePending = false;
+			bool _fullToolbarUpdatePending;
 
 			public ParentingViewController(NavigationRenderer navigation)
 			{
@@ -1813,6 +1815,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				}
 			}
 
+			[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
+			[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
+			[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 			public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 			{
 				base.TraitCollectionDidChange(previousTraitCollection);
@@ -1949,7 +1954,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			/// <summary>
 			/// Creates a Container with the appropriate configuration for the current iOS version.
-			/// For iOS 26+, uses autoresizing masks and sets frame from navigation bar to prevent layout issues.
+			/// For iOS 26+, uses autoresizing masks and the navigation bar width to prevent layout issues.
 			/// </summary>
 			Container CreateTitleViewContainer(View titleView, UINavigationBar navigationBar)
 			{
@@ -2037,7 +2042,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				foreach (var item in _tracker.ToolbarItems)
 				{
-					if (item.Order == ToolbarItemOrder.Secondary)
+					if (item.IsVisible && item.Order == ToolbarItemOrder.Secondary)
 						(secondaries ??= []).Add(CreateSecondaryPlatformAction(item));
 				}
 
@@ -2048,10 +2053,12 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			void OnToolbarItemPropertyChanged(object sender, PropertyChangedEventArgs e)
 			{
 				var item = sender as ToolbarItem;
-				var isRelevantProperty =
-					e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
-					e.PropertyName == MenuItem.TextProperty.PropertyName ||
-					e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName;
+				var visibilityChanged = e.PropertyName == ToolbarItem.IsVisibleProperty.PropertyName;
+				var isRelevantProperty = visibilityChanged ||
+					(item is { IsVisible: true } &&
+						(e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
+						 e.PropertyName == MenuItem.TextProperty.PropertyName ||
+						 e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName));
 
 				if (item is null || !isRelevantProperty)
 					return;
@@ -2062,19 +2069,26 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					return;
 				}
 
-				// Throttle updates to prevent excessive rebuilding when multiple properties change rapidly
+				// Visibility changes can add or remove the overflow button itself.
+				_fullToolbarUpdatePending |= visibilityChanged || item.Order != ToolbarItemOrder.Secondary;
 				if (!_toolbarUpdatePending)
 				{
 					_toolbarUpdatePending = true;
 					BeginInvokeOnMainThread(() =>
 					{
 						_toolbarUpdatePending = false;
-						if (!_disposed)
+						var fullUpdate = _fullToolbarUpdatePending;
+						_fullToolbarUpdatePending = false;
+						if (!_disposed && Child is not null)
 						{
-							if (item.Order == ToolbarItemOrder.Secondary)
-								UpdateSecondaryMenuOnly();
-							else
+							if (fullUpdate)
+							{
 								UpdateToolbarItems();
+							}
+							else
+							{
+								UpdateSecondaryMenuOnly();
+							}
 						}
 					});
 				}
@@ -2157,6 +2171,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				{
 					item.PropertyChanged += OnToolbarItemPropertyChanged;
 					_trackedToolbarItems.Add(item);
+					if (!item.IsVisible)
+					{
+						continue;
+					}
 
 					if (item.Order == ToolbarItemOrder.Secondary)
 					{
@@ -2311,12 +2329,12 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		public override UIViewController ChildViewControllerForStatusBarHidden()
 		{
-			return (Current.Handler as IPlatformViewHandler)?.ViewController;
+			return (Current?.Handler as IPlatformViewHandler)?.ViewController;
 		}
 
 #if !MACCATALYST
 		public override UIViewController ChildViewControllerForStatusBarStyle() =>
-			(Current.Handler as IPlatformViewHandler)?.ViewController;
+			(Current?.Handler as IPlatformViewHandler)?.ViewController;
 #endif
 
 		public override UIViewController ChildViewControllerForHomeIndicatorAutoHidden =>
@@ -2470,16 +2488,16 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			}
 
 			/// <summary>
-			/// Creates a Container with an explicitly set frame from the navigation bar.
+			/// Creates a Container with an explicitly set width from the navigation bar.
 			/// Used on iOS 26+ to ensure proper sizing when using autoresizing masks.
 			/// </summary>
 			/// <param name="view">The MAUI view to display in the title</param>
 			/// <param name="bar">The navigation bar</param>
-			/// <param name="navigationBarFrame">The navigation bar frame to use for sizing</param>
+			/// <param name="navigationBarFrame">The navigation bar frame to use for width and tracking bar layout changes</param>
 			internal Container(View view, UINavigationBar bar, CGRect navigationBarFrame) : base(CGRect.Empty)
 			{
-				// Set frame to match navigation bar dimensions, starting at origin (0,0)
-				Frame = new CGRect(0, 0, navigationBarFrame.Width, navigationBarFrame.Height);
+				// The bar can be taller than UIKit's title area; only use it for the initial width.
+				Frame = new CGRect(0, 0, navigationBarFrame.Width, ToolbarHeight);
 				InitializeContainer(view, bar, navigationBarFrame.Height);
 			}
 
@@ -2571,16 +2589,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			{
 				get
 				{
-					// For iOS 26+, use the actual navigation bar height if available
-					if (_navigationBarHeight.HasValue)
-						return _navigationBarHeight.Value;
-
 					if (Superview?.Bounds.Height > 0)
 						return Superview.Bounds.Height;
 
 					// Fallback to device-specific defaults
-					// Note: iOS 26+ uses taller navigation bars, but this fallback
-					// should rarely be hit as we prefer using the actual navigation bar frame
 					return (DeviceInfo.Idiom == DeviceIdiom.Phone && DeviceDisplay.MainDisplayInfo.Orientation.IsLandscape()) ? 32 : 44;
 				}
 			}
@@ -2669,7 +2681,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					owner is ParentingViewController controller &&
 					controller.NavigationItem.TitleView == this)
 				{
-					// Compare the sizing height, not Frame.Height, which can exclude title margins.
+					// Track bar height changes independently of the title area and its margins.
 					controller.UpdateTitleArea(controller.Child);
 					return;
 				}

@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Graphics
 	{
 		private readonly ICanvas _canvas;
 		private readonly IBlurrableCanvas _blurrableCanvas;
+		private readonly IScaledPathCanvas _scaledPathCanvas;
 		private readonly Stack<float> _scaleXStack = new Stack<float>();
 		private readonly Stack<float> _scaleYStack = new Stack<float>();
 		private float _scaleX = 1f;
@@ -27,6 +28,7 @@ namespace Microsoft.Maui.Graphics
 		{
 			_canvas = wrapped;
 			_blurrableCanvas = _canvas as IBlurrableCanvas;
+			_scaledPathCanvas = _canvas is IScaledPathCanvas { CanScalePaths: true } scaledPathCanvas ? scaledPathCanvas : null;
 		}
 
 		/// <inheritdoc/>
@@ -203,18 +205,36 @@ namespace Microsoft.Maui.Graphics
 
 		public void DrawPath(PathF path)
 		{
+			if (_scaledPathCanvas is not null)
+			{
+				_scaledPathCanvas.DrawPath(path, _scaleX, _scaleY);
+				return;
+			}
+
 			var scaledPath = path.AsScaledPath(_scaleX, _scaleY);
 			_canvas.DrawPath(scaledPath);
 		}
 
 		public void FillPath(PathF path, WindingMode windingMode)
 		{
+			if (_scaledPathCanvas is not null)
+			{
+				_scaledPathCanvas.FillPath(path, windingMode, _scaleX, _scaleY);
+				return;
+			}
+
 			var scaledPath = path.AsScaledPath(_scaleX, _scaleY);
 			_canvas.FillPath(scaledPath, windingMode);
 		}
 
 		public void ClipPath(PathF path, WindingMode windingMode = WindingMode.NonZero)
 		{
+			if (_scaledPathCanvas is not null)
+			{
+				_scaledPathCanvas.ClipPath(path, windingMode, _scaleX, _scaleY);
+				return;
+			}
+
 			var scaledPath = path.AsScaledPath(_scaleX, _scaleY);
 			_canvas.ClipPath(scaledPath, windingMode);
 		}

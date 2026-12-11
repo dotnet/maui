@@ -3,6 +3,7 @@ using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
 using OpenQA.Selenium.Appium.Interactions;
 using OpenQA.Selenium.Appium.Mac;
+using OpenQA.Selenium.Appium.Windows;
 using OpenQA.Selenium.Interactions;
 using OpenQA.Selenium.Support.UI;
 using UITest.Core;
@@ -95,11 +96,11 @@ namespace UITest.Appium
 
 		CommandResponse ClickElement(AppiumElement element)
 		{
-			string tagName = string.Empty;
+			string? identifier = null;
 
 			// If the click fails on catalyst we need to retrieve the element again
 			if (_appiumApp.Driver is MacDriver)
-				tagName = element.TagName;
+				identifier = element.GetAttribute("identifier");
 
 			try
 			{
@@ -121,19 +122,19 @@ namespace UITest.Appium
 			{
 				// Appium elements will sometimes become stale
 				// Which appears to happen if click fails, so, we retrieve it here
-				if (!String.IsNullOrWhiteSpace(tagName))
-					element = (AppiumElement)_appiumApp.FindElement(tagName);
-
-				if (element is null)
+				if (!String.IsNullOrWhiteSpace(identifier))
 				{
-					return CommandResponse.FailedEmptyResponse;
+					element = GetAppiumElement(_appiumApp.FindElement(identifier))
+						?? throw new NoSuchElementException($"Could not reacquire the click target '{identifier}'.");
 				}
 
 				// Some elements aren't "clickable" from an automation perspective (e.g., Frame renders as a Border
 				// with content in it; if the content is just a TextBlock, we'll end up here)
 
 				// All is not lost; we can figure out the location of the element in in the application window and Tap in that spot
-				PointF p = ElementToClickablePoint(element);
+				PointF p = _appiumApp.Driver is MacDriver
+					? new PointF(element.Location.X + element.Size.Width / 2f, element.Location.Y + element.Size.Height / 2f)
+					: ElementToClickablePoint(element);
 				ClickCoordinates(p.X, p.Y);
 				return CommandResponse.SuccessEmptyResponse;
 			}
@@ -141,6 +142,16 @@ namespace UITest.Appium
 
 		CommandResponse ClickCoordinates(float x, float y)
 		{
+			if (_appiumApp.Driver is WindowsDriver)
+			{
+				_appiumApp.Driver.ExecuteScript("windows: click", new Dictionary<string, object>
+				{
+					["x"] = (int)x,
+					["y"] = (int)y,
+				});
+				return CommandResponse.SuccessEmptyResponse;
+			}
+
 			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Mouse);
 			var sequence = new ActionSequence(touchDevice, 0);
 			sequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, (int)x, (int)y, TimeSpan.FromMilliseconds(5)));
@@ -160,6 +171,17 @@ namespace UITest.Appium
 				return CommandResponse.FailedEmptyResponse;
 			}
 
+			if (_appiumApp.Driver is WindowsDriver)
+			{
+				_appiumApp.Driver.ExecuteScript("windows: click", new Dictionary<string, object>
+				{
+					["elementId"] = element.Id,
+					["times"] = 2,
+					["interClickDelayMs"] = 250,
+				});
+				return CommandResponse.SuccessEmptyResponse;
+			}
+
 			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Mouse);
 			var sequence = new ActionSequence(touchDevice, 0);
 			sequence.AddAction(touchDevice.CreatePointerMove(element, 0, 0, TimeSpan.FromMilliseconds(5)));
@@ -176,6 +198,18 @@ namespace UITest.Appium
 
 		CommandResponse DoubleClickCoordinates(float x, float y)
 		{
+			if (_appiumApp.Driver is WindowsDriver)
+			{
+				_appiumApp.Driver.ExecuteScript("windows: click", new Dictionary<string, object>
+				{
+					["x"] = (int)x,
+					["y"] = (int)y,
+					["times"] = 2,
+					["interClickDelayMs"] = 250,
+				});
+				return CommandResponse.SuccessEmptyResponse;
+			}
+
 			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Mouse);
 			var sequence = new ActionSequence(touchDevice, 0);
 			sequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, (int)x, (int)y, TimeSpan.FromMilliseconds(5)));
@@ -197,6 +231,16 @@ namespace UITest.Appium
 			if (element == null)
 			{
 				return CommandResponse.FailedEmptyResponse;
+			}
+
+			if (_appiumApp.Driver is WindowsDriver)
+			{
+				_appiumApp.Driver.ExecuteScript("windows: click", new Dictionary<string, object>
+				{
+					["elementId"] = element.Id,
+					["durationMs"] = 2000,
+				});
+				return CommandResponse.SuccessEmptyResponse;
 			}
 
 			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Mouse);

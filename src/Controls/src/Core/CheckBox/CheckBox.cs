@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls
 	/// Use the <see cref="IsChecked"/> property to determine or set the state.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+	[ElementHandler(typeof(CheckBoxHandler))]
 	public partial class CheckBox : View, IElementConfiguration<CheckBox>, IBorderElement, IColorElement, ICheckBox, ICommandElement
 	{
 		readonly Lazy<PlatformConfigurationRegistry<CheckBox>> _platformConfigurationRegistry;
@@ -28,7 +29,7 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsChecked"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty IsCheckedProperty =
-			BindableProperty.Create(nameof(IsChecked), typeof(bool), typeof(CheckBox), BooleanBoxes.FalseBox,
+			BindableProperty<bool>.CreateCompatible(nameof(IsChecked), typeof(CheckBox), false,
 				propertyChanged: (bindable, oldValue, newValue) =>
 				{
 					if (bindable is not CheckBox checkBox)
@@ -37,7 +38,7 @@ namespace Microsoft.Maui.Controls
 					}
 
 					checkBox.Handler?.UpdateValue(nameof(ICheckBox.Foreground));
-					checkBox.CheckedChanged?.Invoke(bindable, new CheckedChangedEventArgs((bool)newValue));
+					checkBox.CheckedChanged?.Invoke(bindable, new CheckedChangedEventArgs(newValue));
 					if (checkBox.Command?.CanExecute(checkBox.CommandParameter) == true)
 					{
 						checkBox.Command.Execute(checkBox.CommandParameter);
@@ -47,7 +48,7 @@ namespace Microsoft.Maui.Controls
 				}, defaultBindingMode: BindingMode.TwoWay);
 
 		/// <summary>Bindable property for the <see cref="Command"/> property.</summary>
-		public static readonly BindableProperty CommandProperty = BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(CheckBox), null, propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
+		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(Command), typeof(CheckBox), null, propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
 
 		/// <summary>Bindable property for the <see cref="CommandParameter"/> property.</summary>
 		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(CheckBox), null, propertyChanged: CommandElement.OnCommandParameterChanged);
@@ -57,8 +58,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ICommand Command
 		{
-			get => (ICommand)GetValue(CommandProperty);
-			set => SetValue(CommandProperty, value);
+			get => GetValue((BindableProperty<ICommand>)CommandProperty);
+			set => SetValue((BindableProperty<ICommand>)CommandProperty, value);
 		}
 
 		/// <summary>
@@ -80,8 +81,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="Graphics.Color"/> of the checkbox. The default is platform-specific.</value>
 		public Color Color
 		{
-			get => (Color)GetValue(ColorProperty);
-			set => SetValue(ColorProperty, value);
+			get => GetValue((BindableProperty<Color>)ColorProperty);
+			set => SetValue((BindableProperty<Color>)ColorProperty, value);
 		}
 
 		/// <summary>
@@ -96,8 +97,8 @@ namespace Microsoft.Maui.Controls
 		/// <value><see langword="true"/> if the checkbox is checked; otherwise, <see langword="false"/>. The default is <see langword="false"/>.</value>
 		public bool IsChecked
 		{
-			get => (bool)GetValue(IsCheckedProperty);
-			set => SetValue(IsCheckedProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)IsCheckedProperty);
+			set => SetValue((BindableProperty<bool>)IsCheckedProperty, value);
 		}
 
 		protected internal override void ChangeVisualState()

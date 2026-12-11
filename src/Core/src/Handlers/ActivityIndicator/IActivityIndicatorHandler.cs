@@ -4,7 +4,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiActivityIndicator;
 using PlatformView = Android.Widget.ProgressBar;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.ProgressRing;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 

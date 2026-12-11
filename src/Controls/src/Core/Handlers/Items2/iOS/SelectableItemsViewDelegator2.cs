@@ -9,6 +9,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		where TItemsView : SelectableItemsView
 		where TViewController : SelectableItemsViewController2<TItemsView>
 	{
+		internal override bool CanSkipVisibleItems => GetType() == typeof(SelectableItemsViewDelegator2<TItemsView, TViewController>);
+
 		public SelectableItemsViewDelegator2(UICollectionViewLayout itemsViewLayout, TViewController ItemsViewController2)
 			: base(itemsViewLayout, ItemsViewController2)
 		{

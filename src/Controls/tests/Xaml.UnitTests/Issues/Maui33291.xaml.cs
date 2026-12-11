@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests;
 ///
 ///   The DataTemplate has x:DataType="local:Maui33291Item" (the item model type).
 ///
-/// Bug (regressed in .NET 10 with MauiEnableXamlCBindingWithSourceCompilation):
+/// Bug (regressed in .NET 10):
 ///   The source generator incorrectly compiled the Command binding using
 ///   x:DataType="Maui33291Item" as the source type, producing a TypedBinding
 ///   that could not find BindingContext.ItemTappedCommand on the item model.

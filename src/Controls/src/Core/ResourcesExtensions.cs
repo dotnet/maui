@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 
 namespace Microsoft.Maui.Controls
@@ -42,12 +43,12 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 				var app = element as Application;
-				if (app != null && app.SystemResources != null)
+				if (app != null && GetSystemResources(app, requestedKeys) is { } systemResources)
 				{
 					if (requestedKeys == null)
 						resources = resources ?? new Dictionary<string, object>(8, StringComparer.Ordinal);
 
-					foreach (KeyValuePair<string, object> res in app.SystemResources)
+					foreach (KeyValuePair<string, object> res in systemResources)
 					{
 						if (requestedKeys != null && !requestedKeys.Contains(res.Key))
 							continue;
@@ -72,6 +73,20 @@ namespace Microsoft.Maui.Controls
 				element = element.Parent;
 			}
 			return resources;
+		}
+
+		static Internals.IResourceDictionary GetSystemResources(Application app, HashSet<string> requestedKeys)
+		{
+			if (requestedKeys == null)
+				return app.SystemResources;
+
+			foreach (var key in requestedKeys)
+			{
+				if (app.TryGetSystemResources(key, out var systemResources))
+					return systemResources;
+			}
+
+			return null;
 		}
 
 		internal static IEnumerable<KeyValuePair<string, object>> GetMergedResourcesForKeys(this IElementDefinition element, IEnumerable<string> keys)
@@ -108,35 +123,168 @@ namespace Microsoft.Maui.Controls
 		/// Used for resource change propagation where values are looked up on-demand.
 		/// </summary>
 		public static IEnumerable<string> GetMergedResourceKeys(this IElementDefinition element)
+			=> GetMergedResourceKeySet(element);
+
+		internal static HashSet<string> GetMergedResourceKeySet(this IElementDefinition element)
 		{
-			HashSet<string> keys = null;
+			// Size the set up front so propagating to recycled children doesn't repeatedly grow it.
+			int capacity = 0;
+			bool hasKeys = false;
+			for (var current = element; current != null; current = current.Parent)
+			{
+				if (current is IResourcesProvider { IsResourcesCreated: true } provider)
+				{
+					hasKeys = true;
+					capacity += provider.Resources.GetMergedResourceKeyCountEstimate();
+				}
+				if (current is Application app)
+				{
+					hasKeys = true;
+					capacity += 1 + (app.SystemResourcesIfKeysUnknown is ResourceDictionary systemDictionary ? systemDictionary.Count : Application.SystemStyleKeys.Length);
+				}
+			}
+
+			if (!hasKeys)
+				return null;
+
+#if NETSTANDARD2_0
+			var keys = new HashSet<string>(StringComparer.Ordinal);
+#else
+			var keys = new HashSet<string>(capacity, StringComparer.Ordinal);
+#endif
 			while (element != null)
 			{
 				var ve = element as IResourcesProvider;
 				if (ve != null && ve.IsResourcesCreated)
+					ve.Resources.AddMergedResourceKeysTo(keys);
+
+				if (element is Application app)
 				{
-					keys = keys ?? new(StringComparer.Ordinal);
-					foreach (string key in ve.Resources.MergedResourcesKeys)
+					var systemResources = app.SystemResourcesIfKeysUnknown;
+					if (systemResources is ResourceDictionary systemDictionary)
+						systemDictionary.AddKeysTo(keys);
+					else if (systemResources != null)
 					{
-						keys.Add(key);
+						foreach (var kvp in systemResources)
+							keys.Add(kvp.Key);
 					}
-				}
-				var app = element as Application;
-				if (app != null && app.SystemResources != null)
-				{
-					keys = keys ?? new(StringComparer.Ordinal);
-					foreach (var kvp in app.SystemResources)
-						keys.Add(kvp.Key);
-				}
-				if (app != null)
-				{
-					keys = keys ?? new(StringComparer.Ordinal);
+					else
+					{
+						// Without creating the system resources, only these keys can be reached (see TryGetSystemResources).
+						foreach (var key in Application.SystemStyleKeys)
+							keys.Add(key);
+					}
+
 					keys.Add(AppThemeBinding.AppThemeResource);
 				}
 
 				element = element.Parent;
 			}
 			return keys;
+		}
+
+		/// <summary>
+		/// Returns whether any element from <paramref name="element"/> up has a resource dictionary or is the
+		/// application, i.e. whether <see cref="GetMergedResourceKeySet"/> returns a set.
+		/// </summary>
+		internal static bool HasResourceScope(this IElementDefinition element)
+		{
+			for (; element != null; element = element.Parent)
+			{
+				if (element is IResourcesProvider { IsResourcesCreated: true } || element is Application)
+					return true;
+			}
+
+			return false;
+		}
+
+		/// <summary>
+		/// Returns whether <see cref="GetMergedResourceKeySet"/> would contain <paramref name="key"/>,
+		/// without building the set or creating system resources for keys they cannot contain.
+		/// </summary>
+		internal static bool DefinesResourceKey(this IElementDefinition element, string key)
+		{
+			for (; element != null; element = element.Parent)
+			{
+				if (element is IResourcesProvider { IsResourcesCreated: true } provider && provider.Resources.ContainsMergedResourceKey(key))
+					return true;
+
+				if (element is Application app)
+				{
+					if (key == AppThemeBinding.AppThemeResource)
+						return true;
+					if (app.TryGetSystemResources(key, out var systemResources))
+					{
+						if (systemResources is ResourceDictionary systemDictionary ? systemDictionary.ContainsKey(key) : systemResources.TryGetValue(key, out _))
+							return true;
+					}
+				}
+			}
+
+			return false;
+		}
+
+		/// <summary>
+		/// Sorts newly discovered keys in the order <see cref="GetMergedResourceKeySet"/> enumerates them,
+		/// without building the set or changing the order of pending keys.
+		/// </summary>
+		internal static void SortInMergedResourceKeyOrder(this IElementDefinition element, string[] keys, int count, int pendingCount = 0)
+		{
+			if (count - pendingCount < 2)
+				return;
+
+			var ranks = ArrayPool<int>.Shared.Rent(count);
+			try
+			{
+				for (int i = 0; i < count; i++)
+					ranks[i] = -1;
+
+				int rank = 0;
+				int unranked = count;
+				for (; element != null; element = element.Parent)
+				{
+					if (element is IResourcesProvider { IsResourcesCreated: true } provider &&
+						provider.Resources.RankMergedResourceKeys(keys, ranks, count, ref rank, ref unranked))
+						break;
+
+					if (element is Application app)
+					{
+						// Uncreated system resources cannot hold any of the keys: looking one up would have created them.
+						var systemResources = app.SystemResourcesIfCreated;
+						if (systemResources is ResourceDictionary systemDictionary
+							? systemDictionary.RankOwnKeys(keys, ranks, count, ref rank, ref unranked)
+							: systemResources is not null && ResourceDictionary.RankKeys(GetKeys(systemResources), keys, ranks, count, ref rank, ref unranked))
+							break;
+
+						if (ResourceDictionary.RankKey(AppThemeBinding.AppThemeResource, keys, ranks, count, ref rank, ref unranked))
+							break;
+					}
+				}
+
+				for (int i = pendingCount + 1; i < count; i++)
+				{
+					var key = keys[i];
+					var keyRank = ranks[i] < 0 ? int.MaxValue : ranks[i];
+					int j = i - 1;
+					for (; j >= pendingCount && (ranks[j] < 0 ? int.MaxValue : ranks[j]) > keyRank; j--)
+					{
+						keys[j + 1] = keys[j];
+						ranks[j + 1] = ranks[j];
+					}
+					keys[j + 1] = key;
+					ranks[j + 1] = keyRank;
+				}
+			}
+			finally
+			{
+				ArrayPool<int>.Shared.Return(ranks);
+			}
+
+			static IEnumerable<string> GetKeys(Internals.IResourceDictionary resources)
+			{
+				foreach (var kvp in resources)
+					yield return kvp.Key;
+			}
 		}
 
 		public static bool TryGetResource(this IElementDefinition element, string key, out object value)
@@ -160,7 +308,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (element is IResourcesProvider ve && ve.IsResourcesCreated && ve.Resources.TryGetValue(key, out value))
 					return true;
-				if (element is Application app && app.SystemResources != null && app.SystemResources.TryGetValue(key, out value))
+				if (element is Application app && app.TryGetSystemResources(key, out var systemResources) && systemResources.TryGetValue(key, out value))
 					return true;
 				element = element.Parent;
 			}
@@ -187,7 +335,7 @@ namespace Microsoft.Maui.Controls
 					merged ??= new List<Style>();
 					merged.AddRange(styles);
 				}
-				if (element is Application app && app.SystemResources != null && app.SystemResources.TryGetValue(key, out var sysValue) && sysValue is IList<Style> sysStyles)
+				if (element is Application app && app.TryGetSystemResources(key, out var systemResources) && systemResources.TryGetValue(key, out var sysValue) && sysValue is IList<Style> sysStyles)
 				{
 					merged ??= new List<Style>();
 					merged.AddRange(sysStyles);

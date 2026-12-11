@@ -11,7 +11,7 @@
 // System.Threading.Tasks.Task
 // System.Net.Http.HttpClient
 
-// Opt out of this warning, because we actually *want* culture-aware string behavior in the AOT profile
+// Opt out of this warning, because we actually *want* culture-aware string behavior in the profiling scenario
 #pragma warning disable CA1307
 
 static class CommonMethods

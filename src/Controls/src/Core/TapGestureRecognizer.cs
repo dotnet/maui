@@ -9,16 +9,16 @@ namespace Microsoft.Maui.Controls
 	public sealed class TapGestureRecognizer : GestureRecognizer
 	{
 		/// <summary>Bindable property for <see cref="Command"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty CommandProperty = BindableProperty.Create(nameof(Command), typeof(ICommand), typeof(TapGestureRecognizer), null);
+		public static readonly BindableProperty CommandProperty = BindableProperty<ICommand?>.CreateCompatible(nameof(Command), typeof(TapGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="CommandParameter"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty CommandParameterProperty = BindableProperty.Create(nameof(CommandParameter), typeof(object), typeof(TapGestureRecognizer), null);
 
 		/// <summary>Bindable property for <see cref="NumberOfTapsRequired"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty NumberOfTapsRequiredProperty = BindableProperty.Create(nameof(NumberOfTapsRequired), typeof(int), typeof(TapGestureRecognizer), 1);
+		public static readonly BindableProperty NumberOfTapsRequiredProperty = BindableProperty<int>.CreateCompatible(nameof(NumberOfTapsRequired), typeof(TapGestureRecognizer), 1);
 
 		/// <summary>Bindable property for <see cref="Buttons"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty ButtonsProperty = BindableProperty.Create(nameof(Buttons), typeof(ButtonsMask), typeof(TapGestureRecognizer), ButtonsMask.Primary);
+		public static readonly BindableProperty ButtonsProperty = BindableProperty<ButtonsMask>.CreateCompatible(nameof(Buttons), typeof(TapGestureRecognizer), ButtonsMask.Primary);
 
 		/// <summary>Initializes a new instance of the <see cref="TapGestureRecognizer"/> class.</summary>
 		public TapGestureRecognizer()
@@ -28,8 +28,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the command to invoke when the gesture is recognized. This is a bindable property.</summary>
 		public ICommand? Command
 		{
-			get { return (ICommand?)GetValue(CommandProperty); }
-			set { SetValue(CommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand?>)CommandProperty); }
+			set { SetValue((BindableProperty<ICommand?>)CommandProperty, value); }
 		}
 
 		/// <summary>Gets or sets the parameter to pass to the <see cref="Command"/>. This is a bindable property.</summary>
@@ -42,15 +42,15 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the number of taps required to trigger the gesture. Default is 1. This is a bindable property.</summary>
 		public int NumberOfTapsRequired
 		{
-			get { return (int)GetValue(NumberOfTapsRequiredProperty); }
-			set { SetValue(NumberOfTapsRequiredProperty, value); }
+			get { return GetValue((BindableProperty<int>)NumberOfTapsRequiredProperty); }
+			set { SetValue((BindableProperty<int>)NumberOfTapsRequiredProperty, value); }
 		}
 
 		/// <summary>Gets or sets the button mask that triggers the gesture. This is a bindable property.</summary>
 		public ButtonsMask Buttons
 		{
-			get { return (ButtonsMask)GetValue(ButtonsProperty); }
-			set { SetValue(ButtonsProperty, value); }
+			get { return GetValue((BindableProperty<ButtonsMask>)ButtonsProperty); }
+			set { SetValue((BindableProperty<ButtonsMask>)ButtonsProperty, value); }
 		}
 
 		/// <summary>Occurs when a tap gesture is recognized on the element.</summary>

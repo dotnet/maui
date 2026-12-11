@@ -15,8 +15,7 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618 // Type or member is obsolete
 	{
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
-		public static BindableProperty ContentProperty = BindableProperty.Create(nameof(Content), typeof(View),
-			typeof(ContentPresenter), null, propertyChanged: OnContentChanged);
+		public static BindableProperty ContentProperty = BindableProperty<View>.CreateCompatible(nameof(Content), typeof(ContentPresenter), null, propertyChanged: OnContentChanged);
 
 		/// <summary>
 		/// Creates a new empty <see cref="ContentPresenter"/> with default values.
@@ -45,8 +44,8 @@ namespace Microsoft.Maui.Controls
 		/// </value>
 		public new bool CascadeInputTransparent
 		{
-			get => (bool)GetValue(InputTransparentContainerElement.CascadeInputTransparentProperty);
-			set => SetValue(InputTransparentContainerElement.CascadeInputTransparentProperty, value);
+			get => GetValue((BindableProperty<bool>)InputTransparentContainerElement.CascadeInputTransparentProperty);
+			set => SetValue((BindableProperty<bool>)InputTransparentContainerElement.CascadeInputTransparentProperty, value);
 		}
 
 		/// <summary>
@@ -54,15 +53,27 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public View Content
 		{
-			get { return (View)GetValue(ContentProperty); }
-			set { SetValue(ContentProperty, value); }
+			get
+			{
+				// The shipped field is writable and may contain a legacy BindableProperty.
+				var property = ContentProperty;
+				return property is BindableProperty<View> typedProperty ? GetValue(typedProperty) : (View)GetValue(property);
+			}
+			set
+			{
+				var property = ContentProperty;
+				if (property is BindableProperty<View> typedProperty)
+					SetValue(typedProperty, value);
+				else
+					SetValue(property, value);
+			}
 		}
 
 		object IContentView.Content => Content;
 
 		IView IContentView.PresentedContent => Content;
 
-		IReadOnlyList<Element> ILayoutController.Children => LogicalChildrenInternal;
+		IReadOnlyList<Element> ILayoutController.Children => LiveLogicalChildrenInternal;
 
 		/// <summary>Bindable property for <see cref="Padding"/>.</summary>
 		public new static readonly BindableProperty PaddingProperty = PaddingElement.PaddingProperty;
@@ -70,8 +81,8 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc cref="IPaddingElement.Padding"/>
 		public new Thickness Padding
 		{
-			get => (Thickness)GetValue(PaddingProperty);
-			set => SetValue(PaddingProperty, value);
+			get => GetValue((BindableProperty<Thickness>)PaddingProperty);
+			set => SetValue((BindableProperty<Thickness>)PaddingProperty, value);
 		}
 
 		Thickness IPaddingElement.PaddingDefaultValueCreator() => default(Thickness);

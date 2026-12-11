@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using NativeAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using NavigationView = Microsoft.UI.Xaml.Controls.NavigationView;
 using WButton = Microsoft.UI.Xaml.Controls.Button;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
@@ -22,23 +23,184 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
-		[Fact(DisplayName = "Shell TabBar visibility toggle")]
-		public async Task ShellTabBarVisibilityToggleWorks()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task InitialPageRedirectKeepsSelectedTab(bool hideTabs)
 		{
-			await RunShellTabBarTests(shell => { },
+			SetupBuilder();
+
+			var initialPage = new ContentPage { Content = new Label { Text = "Initial" } };
+			var destinationPage = new ContentPage { Content = new Label { Text = "Destination" } };
+			foreach (var page in new[] { initialPage, destinationPage })
+			{
+				Shell.SetFlyoutBehavior(page, FlyoutBehavior.Disabled);
+				Shell.SetNavBarIsVisible(page, false);
+				Shell.SetTabBarIsVisible(page, !hideTabs);
+			}
+
+			var initialNavigations = 0;
+			var destinationNavigations = 0;
+			Task redirect = null;
+			var shell = await CreateShellAsync(shell =>
+			{
+				initialPage.NavigatedTo += (_, _) =>
+				{
+					if (++initialNavigations == 1)
+						redirect = shell.GoToAsync("//destination");
+				};
+				destinationPage.NavigatedTo += (_, _) => destinationNavigations++;
+				shell.Items.Add(new TabBar
+				{
+					Items =
+					{
+						new ShellContent { Route = "initial", ContentTemplate = new DataTemplate(() => initialPage) },
+						new ShellContent { Route = "destination", ContentTemplate = new DataTemplate(() => destinationPage) }
+					}
+				});
+				shell.Items.Add(new ShellContent { Route = "items", ContentTemplate = new DataTemplate(() => new ContentPage()) });
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+			{
+				await AssertEventually(() => redirect is not null);
+				await redirect;
+				// WinUI can deliver an old SelectionChanged after the redirect has completed.
+				await Task.Delay(250);
+
+				Assert.Equal(1, initialNavigations);
+				Assert.Equal(1, destinationNavigations);
+				Assert.Same(destinationPage, shell.CurrentPage);
+				Assert.Equal("//destination", shell.CurrentState.Location.OriginalString);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TabBarSelectionKeepsDestinationIndicatorVisible(bool invokeTab)
+		{
+			await RunShellTabBarTests(_ => { }, async shell =>
+			{
+				var navView = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+				await Task.Delay(750);
+				var items = navView.GetChildren<WNavigationViewItem>()
+					.Where(item => item.DataContext is NavigationViewItemViewModel vm && vm.Data is ShellContent)
+					.ToArray();
+				Assert.True(items.Length >= 2);
+				var indicators = items.Select(item => item.GetDescendantByName<WFrameworkElement>("SelectionIndicator")).ToArray();
+				Assert.All(indicators, indicator => Assert.NotNull(indicator));
+				for (int round = 0; round < 2; round++)
+				{
+					int from = round % 2, to = 1 - from;
+					var timer = System.Diagnostics.Stopwatch.StartNew();
+					if (invokeTab)
+						ClickNavigationViewItem(items[to]);
+					else
+						shell.CurrentItem.CurrentItem = (ShellContent)((NavigationViewItemViewModel)items[to].DataContext).Data;
+
+					// A redundant PaneDisplayMode assignment hides the incoming indicator until the animation ends.
+					while (timer.ElapsedMilliseconds < 750)
+					{
+						Assert.Equal(1d, indicators[to].Opacity);
+						await Task.Delay(25);
+					}
+					Assert.True(items[to].IsSelected);
+					await AssertEventually(() => indicators[from].Opacity == 0d && indicators[to].Opacity == 1d,
+						message: "The tab selection indicator animation did not complete");
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TabBarDisabledColorCanBeAppliedChangedAndCleared(bool setTextColors)
+		{
+			await RunShellTabBarTests(shell =>
+			{
+				if (setTextColors)
+				{
+					Shell.SetTabBarUnselectedColor(shell, Colors.Red);
+					Shell.SetTabBarTitleColor(shell, Colors.Blue);
+				}
+			}, shell =>
+			{
+				var navigationView = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+				var resources = navigationView.TopNavArea.Resources;
+				var resourceKeys = new[]
+				{
+					"TopNavigationViewItemForegroundDisabled",
+					"TopNavigationViewItemForegroundSelectedDisabled"
+				};
+				var originalResources = new Dictionary<string, object>();
+				foreach (var key in resourceKeys)
+				{
+					if (resources.TryGetValue(key, out var value))
+						originalResources.Add(key, value);
+				}
+				var items = ((IEnumerable<NavigationViewItemViewModel>)navigationView.MenuItemsSource).ToArray();
+				var originalDisabledForegrounds = items.Select(item => item.DisabledForeground).ToArray();
+
+				Shell.SetTabBarDisabledColor(shell, Colors.Green);
+				Assert.True(HasColor((UI.Xaml.Media.Brush)resources["TopNavigationViewItemForegroundDisabled"], Colors.Green));
+				Assert.True(HasColor((UI.Xaml.Media.Brush)resources["TopNavigationViewItemForegroundSelectedDisabled"], Colors.Green));
+
+				Shell.SetTabBarDisabledColor(shell, Colors.Purple);
+				Assert.True(HasColor((UI.Xaml.Media.Brush)resources["TopNavigationViewItemForegroundDisabled"], Colors.Purple));
+				Assert.True(HasColor((UI.Xaml.Media.Brush)resources["TopNavigationViewItemForegroundSelectedDisabled"], Colors.Purple));
+
+				Shell.SetTabBarDisabledColor(shell, null);
+				// Clearing the override restores the effective Shell appearance, which may
+				// include inherited DisabledColor or text colors rather than missing keys.
+				foreach (var key in resourceKeys)
+				{
+					var hadOriginal = originalResources.TryGetValue(key, out var original);
+					Assert.Equal(hadOriginal, resources.TryGetValue(key, out var restored));
+					if (hadOriginal)
+						AssertBrushRestored(original, restored);
+				}
+
+				for (var i = 0; i < items.Length; i++)
+					AssertBrushRestored(originalDisabledForegrounds[i], items[i].DisabledForeground);
+
+				return Task.CompletedTask;
+			});
+
+			static void AssertBrushRestored(object expected, object actual)
+			{
+				if (expected is UI.Xaml.Media.SolidColorBrush expectedBrush)
+					Assert.Equal(expectedBrush.Color, Assert.IsType<UI.Xaml.Media.SolidColorBrush>(actual).Color);
+				else
+					Assert.Equal(expected, actual);
+			}
+		}
+
+		[Theory(DisplayName = "Shell TabBar visibility toggle")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ShellTabBarVisibilityToggleWorks(bool initiallyVisible)
+		{
+			await RunShellTabBarTests(shell =>
+			{
+				shell.CurrentItem.AutomationId = "tab_bar";
+				Shell.SetTabBarIsVisible(shell.CurrentPage, initiallyVisible);
+			},
 			(shell) =>
 			{
-				var shellItemHandler = shell.CurrentItem.Handler as ShellItemHandler;
-				var navView = shellItemHandler.PlatformView as MauiNavigationView;
+				var navView = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				foreach (var visible in new[] { initiallyVisible, !initiallyVisible, initiallyVisible, !initiallyVisible })
+				{
+					Shell.SetTabBarIsVisible(shell.CurrentPage, visible);
+					Assert.Equal(visible
+						? UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top
+						: UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, navView.PaneDisplayMode);
+					if (visible)
+						Assert.True(navView.IsPaneVisible);
+					Assert.Equal(visible ? "tab_bar" : string.Empty, NativeAutomationProperties.GetAutomationId(navView) ?? string.Empty);
+				}
 
-				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
-				Assert.True(navView.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal);
-
-				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
-				Assert.True(navView.IsPaneVisible);
-				Assert.True(navView.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
-
-				return Task.FromResult(true);
+				return Task.CompletedTask;
 			});
 		}
 
@@ -88,7 +250,7 @@ namespace Microsoft.Maui.DeviceTests
 				var singleTab = shell.CurrentItem.Items[6];
 				var singleTabItem = await OpenOverflowMenuAndGetItem(navView, overflowButton, singleTab);
 				Assert.True(singleTabItem.SelectsOnInvoked);
-				ClickNavigationViewItem(singleTabItem);
+				await ClickOverflowMenuItemThatClosesMenu(overflowButton, singleTabItem);
 				await AssertEventually(() => shell.CurrentItem.CurrentItem == singleTab, message: "Did not navigate to \"Tab 7\"");
 
 				var nestedItem = await OpenOverflowMenuAndGetItem(navView, overflowButton, nestedTab);
@@ -106,7 +268,7 @@ namespace Microsoft.Maui.DeviceTests
 				WNavigationViewItem subTabBItem = null;
 				await AssertEventually(() => (subTabBItem = nestedItem.GetChildren<WNavigationViewItem>().FirstOrDefault(item => IsNavigationViewItemFor(item, subTabB))) is not null, message: "\"Sub B\" is not shown");
 
-				ClickNavigationViewItem(subTabBItem);
+				await ClickOverflowMenuItemThatClosesMenu(overflowButton, subTabBItem);
 				await AssertEventually(() => shell.CurrentItem.CurrentItem == nestedTab && nestedTab.CurrentItem == subTabB, message: "Did not navigate to \"Sub B\"");
 
 				// Opening and closing the overflow menu again keeps working
@@ -260,10 +422,49 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
+					// Invoking a nested tab queues WinUI's ShowHideChildren on CompositionTarget.Rendering.
+					// Navigation can finish synchronously, before that callback uses the tab's live template.
+					await WaitForCompositionRendering();
+
 					// The test can apply the template again, so look the button up again
-					navView.GetDescendantByName<WButton>("TopNavOverflowButton")?.Flyout.Hide();
+					var flyout = navView.GetDescendantByName<WButton>("TopNavOverflowButton")?.Flyout;
+					if (flyout?.IsOpen == true)
+					{
+						var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+						void OnClosed(object sender, object args) => closed.TrySetResult();
+
+						flyout.Closed += OnClosed;
+						try
+						{
+							flyout.Hide();
+							await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						}
+						finally
+						{
+							flyout.Closed -= OnClosed;
+						}
+					}
+
+					// Closing the flyout can queue more native rendering work; keep the window alive for it.
+					await WaitForCompositionRendering();
 				}
 			});
+		}
+
+		static async Task WaitForCompositionRendering()
+		{
+			var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			void OnRendering(object sender, object args) => rendered.TrySetResult();
+
+			UI.Xaml.Media.CompositionTarget.Rendering += OnRendering;
+			try
+			{
+				await rendered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			finally
+			{
+				UI.Xaml.Media.CompositionTarget.Rendering -= OnRendering;
+			}
 		}
 
 		static async Task<WNavigationViewItem> OpenOverflowMenuAndGetItem(NavigationView navView, WButton overflowButton, BaseShellItem shellItem)
@@ -285,6 +486,25 @@ namespace Microsoft.Maui.DeviceTests
 
 		static bool IsNavigationViewItemFor(WNavigationViewItem item, BaseShellItem shellItem) =>
 			(item?.DataContext as NavigationViewItemViewModel)?.Data == shellItem;
+
+		// Clicking such a tab hides the menu, which only closes its popup. WinUI ignores ShowAt for the same menu
+		// until the menu has unloaded and raised Closed, so wait for Closed before the menu is opened again.
+		static async Task ClickOverflowMenuItemThatClosesMenu(WButton overflowButton, WNavigationViewItem item)
+		{
+			var closed = false;
+			void OnClosed(object sender, object e) => closed = true;
+
+			overflowButton.Flyout.Closed += OnClosed;
+			try
+			{
+				ClickNavigationViewItem(item);
+				await AssertEventually(() => closed, message: "The overflow menu did not close");
+			}
+			finally
+			{
+				overflowButton.Flyout.Closed -= OnClosed;
+			}
+		}
 
 		// Same path as a mouse click. The automation peer doesn't report the Invoke pattern, but it implements it.
 		static void ClickNavigationViewItem(WNavigationViewItem item) =>

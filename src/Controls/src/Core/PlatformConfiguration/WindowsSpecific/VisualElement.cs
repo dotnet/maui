@@ -9,26 +9,26 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	{
 		/// <summary>Bindable property for attached property <c>AccessKey</c>.</summary>
 		public static readonly BindableProperty AccessKeyProperty =
-			BindableProperty.Create("AccessKey", typeof(string), typeof(VisualElement));
+			BindableProperty<string>.CreateCompatible("AccessKey", typeof(VisualElement));
 
 		/// <summary>Bindable property for <see cref="AccessKeyPlacement"/>.</summary>
 		public static readonly BindableProperty AccessKeyPlacementProperty =
-					BindableProperty.Create(nameof(AccessKeyPlacement), typeof(AccessKeyPlacement), typeof(VisualElement), AccessKeyPlacement.Auto);
+					BindableProperty<AccessKeyPlacement>.CreateCompatible(nameof(AccessKeyPlacement), typeof(VisualElement), AccessKeyPlacement.Auto);
 
 		/// <summary>Bindable property for attached property <c>AccessKeyHorizontalOffset</c>.</summary>
 		public static readonly BindableProperty AccessKeyHorizontalOffsetProperty =
-					BindableProperty.Create("AccessKeyHorizontalOffset", typeof(double), typeof(FormsElement), 0.0);
+					BindableProperty<double>.CreateCompatible("AccessKeyHorizontalOffset", typeof(FormsElement), 0.0);
 
 		/// <summary>Bindable property for attached property <c>AccessKeyVerticalOffset</c>.</summary>
 		public static readonly BindableProperty AccessKeyVerticalOffsetProperty =
-					BindableProperty.Create("AccessKeyVerticalOffset", typeof(double), typeof(FormsElement), 0.0);
+					BindableProperty<double>.CreateCompatible("AccessKeyVerticalOffset", typeof(FormsElement), 0.0);
 
 		/// <summary>Gets the keyboard access key for the element on Windows.</summary>
 		/// <param name="element">The element to query.</param>
 		/// <returns>The access key string.</returns>
 		public static string GetAccessKey(BindableObject element)
 		{
-			return (string)element.GetValue(AccessKeyProperty);
+			return element.GetValue((BindableProperty<string>)AccessKeyProperty);
 		}
 
 		/// <summary>Sets the keyboard access key for the element on Windows.</summary>
@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <param name="value">The access key string.</param>
 		public static void SetAccessKey(BindableObject element, string value)
 		{
-			element.SetValue(AccessKeyProperty, value);
+			element.SetValue((BindableProperty<string>)AccessKeyProperty, value);
 		}
 
 		/// <summary>Gets the keyboard access key for the element on Windows.</summary>
@@ -44,7 +44,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>The access key string.</returns>
 		public static string GetAccessKey(this IPlatformElementConfiguration<Windows, FormsElement> config)
 		{
-			return (string)config.Element.GetValue(AccessKeyProperty);
+			return config.Element.GetValue((BindableProperty<string>)AccessKeyProperty);
 		}
 
 		/// <summary>Sets the keyboard access key for the element on Windows.</summary>
@@ -54,7 +54,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static IPlatformElementConfiguration<Windows, FormsElement> SetAccessKey(
 			this IPlatformElementConfiguration<Windows, FormsElement> config, string value)
 		{
-			config.Element.SetValue(AccessKeyProperty, value);
+			config.Element.SetValue((BindableProperty<string>)AccessKeyProperty, value);
 			return config;
 		}
 
@@ -63,21 +63,21 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>The access key placement.</returns>
 		public static AccessKeyPlacement GetAccessKeyPlacement(BindableObject element)
 		{
-			return (AccessKeyPlacement)element.GetValue(AccessKeyPlacementProperty);
+			return element.GetValue((BindableProperty<AccessKeyPlacement>)AccessKeyPlacementProperty);
 		}
 		/// <summary>Sets the placement of the access key tooltip on Windows.</summary>
 		/// <param name="element">The element to configure.</param>
 		/// <param name="value">The access key placement.</param>
 		public static void SetAccessKeyPlacement(BindableObject element, AccessKeyPlacement value)
 		{
-			element.SetValue(AccessKeyPlacementProperty, value);
+			element.SetValue((BindableProperty<AccessKeyPlacement>)AccessKeyPlacementProperty, value);
 		}
 		/// <summary>Gets the placement of the access key tooltip on Windows.</summary>
 		/// <param name="config">The platform configuration.</param>
 		/// <returns>The access key placement.</returns>
 		public static AccessKeyPlacement GetAccessKeyPlacement(this IPlatformElementConfiguration<Windows, FormsElement> config)
 		{
-			return (AccessKeyPlacement)config.Element.GetValue(AccessKeyPlacementProperty);
+			return config.Element.GetValue((BindableProperty<AccessKeyPlacement>)AccessKeyPlacementProperty);
 		}
 
 		/// <summary>Sets the placement of the access key tooltip on Windows.</summary>
@@ -87,7 +87,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static IPlatformElementConfiguration<Windows, FormsElement> SetAccessKeyPlacement(
 			this IPlatformElementConfiguration<Windows, FormsElement> config, AccessKeyPlacement value)
 		{
-			config.Element.SetValue(AccessKeyPlacementProperty, value);
+			config.Element.SetValue((BindableProperty<AccessKeyPlacement>)AccessKeyPlacementProperty, value);
 			return config;
 		}
 		/// <summary>Gets the horizontal offset of the access key tooltip on Windows.</summary>
@@ -95,21 +95,21 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>The horizontal offset in device-independent units.</returns>
 		public static double GetAccessKeyHorizontalOffset(BindableObject element)
 		{
-			return (double)element.GetValue(AccessKeyHorizontalOffsetProperty);
+			return element.GetValue((BindableProperty<double>)AccessKeyHorizontalOffsetProperty);
 		}
 		/// <summary>Sets the horizontal offset of the access key tooltip on Windows.</summary>
 		/// <param name="element">The element to configure.</param>
 		/// <param name="value">The horizontal offset in device-independent units.</param>
 		public static void SetAccessKeyHorizontalOffset(BindableObject element, double value)
 		{
-			element.SetValue(AccessKeyHorizontalOffsetProperty, value);
+			element.SetValue((BindableProperty<double>)AccessKeyHorizontalOffsetProperty, value);
 		}
 		/// <summary>Gets the horizontal offset of the access key tooltip on Windows.</summary>
 		/// <param name="config">The platform configuration.</param>
 		/// <returns>The horizontal offset in device-independent units.</returns>
 		public static double GetAccessKeyHorizontalOffset(this IPlatformElementConfiguration<Windows, FormsElement> config)
 		{
-			return (double)config.Element.GetValue(AccessKeyHorizontalOffsetProperty);
+			return config.Element.GetValue((BindableProperty<double>)AccessKeyHorizontalOffsetProperty);
 		}
 		/// <summary>Sets the horizontal offset of the access key tooltip on Windows.</summary>
 		/// <param name="config">The platform configuration.</param>
@@ -118,7 +118,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static IPlatformElementConfiguration<Windows, FormsElement> SetAccessKeyHorizontalOffset(
 			this IPlatformElementConfiguration<Windows, FormsElement> config, double value)
 		{
-			config.Element.SetValue(AccessKeyHorizontalOffsetProperty, value);
+			config.Element.SetValue((BindableProperty<double>)AccessKeyHorizontalOffsetProperty, value);
 			return config;
 		}
 		/// <summary>Gets the vertical offset of the access key tooltip on Windows.</summary>
@@ -126,21 +126,21 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>The vertical offset in device-independent units.</returns>
 		public static double GetAccessKeyVerticalOffset(BindableObject element)
 		{
-			return (double)element.GetValue(AccessKeyVerticalOffsetProperty);
+			return element.GetValue((BindableProperty<double>)AccessKeyVerticalOffsetProperty);
 		}
 		/// <summary>Sets the vertical offset of the access key tooltip on Windows.</summary>
 		/// <param name="element">The element to configure.</param>
 		/// <param name="value">The vertical offset in device-independent units.</param>
 		public static void SetAccessKeyVerticalOffset(BindableObject element, double value)
 		{
-			element.SetValue(AccessKeyVerticalOffsetProperty, value);
+			element.SetValue((BindableProperty<double>)AccessKeyVerticalOffsetProperty, value);
 		}
 		/// <summary>Gets the vertical offset of the access key tooltip on Windows.</summary>
 		/// <param name="config">The platform configuration.</param>
 		/// <returns>The vertical offset in device-independent units.</returns>
 		public static double GetAccessKeyVerticalOffset(this IPlatformElementConfiguration<Windows, FormsElement> config)
 		{
-			return (double)config.Element.GetValue(AccessKeyVerticalOffsetProperty);
+			return config.Element.GetValue((BindableProperty<double>)AccessKeyVerticalOffsetProperty);
 		}
 		/// <summary>Sets the vertical offset of the access key tooltip on Windows.</summary>
 		/// <param name="config">The platform configuration.</param>
@@ -149,22 +149,21 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static IPlatformElementConfiguration<Windows, FormsElement> SetAccessKeyVerticalOffset(
 			this IPlatformElementConfiguration<Windows, FormsElement> config, double value)
 		{
-			config.Element.SetValue(AccessKeyVerticalOffsetProperty, value);
+			config.Element.SetValue((BindableProperty<double>)AccessKeyVerticalOffsetProperty, value);
 			return config;
 		}
 		#region IsLegacyColorModeEnabled
 
 		/// <summary>Bindable property for attached property <c>IsLegacyColorModeEnabled</c>.</summary>
 		public static readonly BindableProperty IsLegacyColorModeEnabledProperty =
-			BindableProperty.CreateAttached("IsLegacyColorModeEnabled", typeof(bool),
-				typeof(FormsElement), BooleanBoxes.TrueBox);
+			BindableProperty<bool>.CreateCompatible("IsLegacyColorModeEnabled", typeof(FormsElement), true);
 
 		/// <summary>Gets whether legacy color mode is enabled on Windows.</summary>
 		/// <param name="element">The element to query.</param>
 		/// <returns><see langword="true"/> if legacy color mode is enabled.</returns>
 		public static bool GetIsLegacyColorModeEnabled(BindableObject element)
 		{
-			return (bool)element.GetValue(IsLegacyColorModeEnabledProperty);
+			return element.GetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty);
 		}
 
 		/// <summary>Sets whether legacy color mode is enabled on Windows.</summary>
@@ -172,7 +171,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <param name="value"><see langword="true"/> to enable legacy color mode.</param>
 		public static void SetIsLegacyColorModeEnabled(BindableObject element, bool value)
 		{
-			element.SetValue(IsLegacyColorModeEnabledProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty, value);
 		}
 
 		/// <summary>Gets whether legacy color mode is enabled on Windows.</summary>
@@ -180,7 +179,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns><see langword="true"/> if legacy color mode is enabled.</returns>
 		public static bool GetIsLegacyColorModeEnabled(this IPlatformElementConfiguration<Windows, FormsElement> config)
 		{
-			return (bool)config.Element.GetValue(IsLegacyColorModeEnabledProperty);
+			return config.Element.GetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty);
 		}
 
 		/// <summary>Sets whether legacy color mode is enabled on Windows.</summary>
@@ -190,7 +189,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static IPlatformElementConfiguration<Windows, FormsElement> SetIsLegacyColorModeEnabled(
 			this IPlatformElementConfiguration<Windows, FormsElement> config, bool value)
 		{
-			config.Element.SetValue(IsLegacyColorModeEnabledProperty, BooleanBoxes.Box(value));
+			config.Element.SetValue((BindableProperty<bool>)IsLegacyColorModeEnabledProperty, value);
 			return config;
 		}
 

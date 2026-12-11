@@ -1,4 +1,5 @@
-﻿using System;
+#nullable enable annotations
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -255,6 +256,110 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 			Assert.True(result, $"Expected (but did not find) a {nameof(AppCompatEditText)} child of the {nameof(NestedScrollView)}.");
+		}
+
+		[Fact]
+		public async Task ContentReparentsWhenHandlerIsRecreated()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LayoutStub();
+				var contentHandler = CreateHandler<LayoutHandler>(content);
+				var scrollView = new ScrollViewStub { Content = content };
+				var originalHandler = CreateHandler(scrollView);
+				var originalInsetPanel = Assert.IsType<ContentViewGroup>(originalHandler.PlatformView.GetChildAt(0));
+
+				Assert.Equal(originalInsetPanel, contentHandler.PlatformView.Parent);
+
+				((IElementHandler)originalHandler).DisconnectHandler();
+
+				Assert.Equal(originalInsetPanel, contentHandler.PlatformView.Parent);
+
+				var newHandler = CreateHandler(scrollView);
+				var newInsetPanel = Assert.IsType<ContentViewGroup>(newHandler.PlatformView.GetChildAt(0));
+
+				Assert.NotSame(originalHandler, newHandler);
+				Assert.Equal(0, originalInsetPanel.ChildCount);
+				Assert.Equal(1, newInsetPanel.ChildCount);
+				Assert.Equal(contentHandler.PlatformView, newInsetPanel.GetChildAt(0));
+				Assert.Equal(newInsetPanel, contentHandler.PlatformView.Parent);
+			});
+		}
+
+		[Fact]
+		public async Task UpdatedContentReparentsIntoExistingInsetPanel()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LayoutStub();
+				var contentHandler = CreateHandler<LayoutHandler>(content);
+				var originalHandler = CreateHandler(new ScrollViewStub { Content = content });
+				var originalInsetPanel = Assert.IsType<ContentViewGroup>(originalHandler.PlatformView.GetChildAt(0));
+
+				var replacedContent = new LayoutStub();
+				var replacedContentHandler = CreateHandler<LayoutHandler>(replacedContent);
+				var scrollView = new ScrollViewStub { Content = replacedContent };
+				var handler = CreateHandler(scrollView);
+				var insetPanel = Assert.IsType<ContentViewGroup>(handler.PlatformView.GetChildAt(0));
+
+				Assert.Equal(originalInsetPanel, contentHandler.PlatformView.Parent);
+
+				scrollView.Content = content;
+				handler.UpdateValue(nameof(IScrollView.Content));
+
+				Assert.Equal(insetPanel, handler.PlatformView.GetChildAt(0));
+				Assert.Equal(0, originalInsetPanel.ChildCount);
+				Assert.Equal(1, insetPanel.ChildCount);
+				Assert.Equal(contentHandler.PlatformView, insetPanel.GetChildAt(0));
+				Assert.Equal(insetPanel, contentHandler.PlatformView.Parent);
+				Assert.Null(replacedContentHandler.PlatformView.Parent);
+			});
+		}
+
+		[Fact]
+		public async Task ContentIsReattachedAfterPlatformContentWasCleared()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LayoutStub();
+				var contentHandler = CreateHandler<LayoutHandler>(content);
+				var scrollView = new ScrollViewStub { Content = content };
+				var handler = CreateHandler(scrollView);
+				var originalInsetPanel = Assert.IsType<ContentViewGroup>(handler.PlatformView.GetChildAt(0));
+
+				// Detaches the inset panel through the public platform API
+				handler.PlatformView.UpdateContent(null, MauiContext);
+				Assert.Equal(0, handler.PlatformView.ChildCount);
+
+				handler.UpdateValue(nameof(IScrollView.Content));
+
+				var insetPanel = Assert.IsType<ContentViewGroup>(handler.PlatformView.GetChildAt(0));
+				Assert.NotSame(originalInsetPanel, insetPanel);
+				Assert.Equal(insetPanel, contentHandler.PlatformView.Parent);
+			});
+		}
+
+		[Fact]
+		public async Task HorizontalContentRemapsAfterPlatformSetContent()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var content = new LayoutStub();
+				var contentHandler = CreateHandler<LayoutHandler>(content);
+				var scrollView = new ScrollViewStub { Content = content, Orientation = ScrollOrientation.Horizontal };
+				var handler = CreateHandler(scrollView);
+				var hScrollView = Assert.IsType<MauiHorizontalScrollView>(handler.PlatformView.GetChildAt(0));
+				var insetPanel = Assert.IsType<ContentViewGroup>(hScrollView.GetChildAt(0));
+
+				handler.PlatformView.SetContent(new global::Android.Views.View(MauiContext.Context));
+
+				// Must update the panel still attached to the horizontal scroll view, not add a second child to it
+				handler.UpdateValue(nameof(IScrollView.Content));
+
+				Assert.Equal(1, hScrollView.ChildCount);
+				Assert.Equal(insetPanel, hScrollView.GetChildAt(0));
+				Assert.Equal(insetPanel, contentHandler.PlatformView.Parent);
+			});
 		}
 
 		[Theory]
@@ -644,6 +749,45 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(970, hsv.Right);
 				Assert.Equal(960, hsv.Bottom);
 				Assert.False(sv.CanScrollVertically(1));
+			});
+		}
+
+		[Fact]
+		[Category(TestCategory.ScrollView)]
+		public async Task AnimatedScrollToReachesTargetAndFinishesOnce()
+		{
+			int finishedCount = 0;
+			var finished = new TaskCompletionSource();
+			MauiScrollView sv = null;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				sv = new MauiScrollView(MauiContext.Context);
+				var content = new global::Android.Views.View(MauiContext.Context);
+				content.SetMinimumHeight(5000);
+				sv.SetContent(content);
+
+				sv.Measure(
+					MeasureSpec.MakeMeasureSpec(500, global::Android.Views.MeasureSpecMode.Exactly),
+					MeasureSpec.MakeMeasureSpec(500, global::Android.Views.MeasureSpecMode.Exactly));
+				sv.Layout(0, 0, 500, 500);
+
+				sv.ScrollTo(0, 300, instant: false, () =>
+				{
+					finishedCount++;
+					finished.TrySetResult();
+				});
+			});
+
+			await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+			// Let any further (erroneous) end callbacks run before checking the count
+			await Task.Delay(100);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal(300, sv.ScrollY);
+				Assert.Equal(1, finishedCount);
 			});
 		}
 	}

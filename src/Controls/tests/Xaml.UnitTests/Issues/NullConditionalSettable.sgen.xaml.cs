@@ -44,7 +44,7 @@ public partial class NullConditionalSettable : ContentPage
 		{
 			// This test verifies that null-conditional access (?.) works in two-way bindings.
 			// In C# 14+ (default for .NET 10+), expressions like "user?.Name = value" are valid.
-			// C# Expressions only work with SourceGen, not Runtime or XamlC.
+			// C# expressions only work with SourceGen, not Runtime.
 			var viewModel = new NullConditionalViewModel
 			{
 				User = new NullConditionalUser { Name = "Initial" }

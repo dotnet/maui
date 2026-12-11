@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using Android.Text;
+using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
@@ -29,6 +30,7 @@ namespace Microsoft.Maui.Controls
 				case MauiTextView textView:
 					_mauiTextView = textView;
 					_mauiTextView.LayoutChanged += OnLayoutChanged;
+					UpdatePlatformWidthFixed();
 					break;
 				case MauiMaterialTextView materialTextView:
 					_mauiMaterialTextView = materialTextView;
@@ -37,10 +39,51 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+		/// <summary>
+		/// Native-driven parents can rely on the platform view requesting layout when text height changes.
+		/// Managed layouts and external measure subscribers still need managed invalidation.
+		/// </summary>
+		bool PlatformViewGuardsTextSize
+		{
+			get
+			{
+				if (_mauiTextView is null || !IsHorizontallyFixed)
+				{
+					return false;
+				}
+
+				if (Parent is Layout)
+				{
+					return !HasMeasureInvalidatedSubscribers();
+				}
+
+				if (Parent is StructuredItemsView
+					&& GetValue((BindableProperty<bool>)StructuredItemsView.IsItemTemplateRootProperty))
+				{
+					var platformView = (Handler as IPlatformViewHandler)?.ContainerView ?? _mauiTextView;
+					return platformView.Parent is ItemContentView itemContentView
+						&& itemContentView.CanSkipMeasureInvalidation(this);
+				}
+
+				return false;
+			}
+		}
+
+		bool IsHorizontallyFixed => (Constraint & LayoutConstraint.HorizontallyFixed) != 0;
+
+		internal override void OnConstraintChanged(LayoutConstraint oldConstraint, LayoutConstraint newConstraint)
+		{
+			base.OnConstraintChanged(oldConstraint, newConstraint);
+			UpdatePlatformWidthFixed();
+		}
+
+		void UpdatePlatformWidthFixed() => _mauiTextView?.SetWidthFixedByParent(IsHorizontallyFixed);
+
 		void DetachLayoutChanged()
 		{
 			if (_mauiTextView is not null)
 			{
+				_mauiTextView.SetWidthFixedByParent(false);
 				_mauiTextView.LayoutChanged -= OnLayoutChanged;
 				_mauiTextView = null;
 			}
@@ -49,6 +92,15 @@ namespace Microsoft.Maui.Controls
 			{
 				_mauiMaterialTextView.LayoutChanged -= OnLayoutChanged;
 				_mauiMaterialTextView = null;
+			}
+		}
+
+		partial void OnSpanGestureRecognizersChanged()
+		{
+			// Span regions are skipped while no span has gesture recognizers, so calculate them now
+			if (Handler is ILabelHandler { PlatformView: { } platformView } && HasFormattedTextSpans)
+			{
+				platformView.RequestLayout();
 			}
 		}
 
@@ -63,6 +115,17 @@ namespace Microsoft.Maui.Controls
 		public static void MapLineBreakMode(ILabelHandler handler, Label label)
 		{
 			handler.PlatformView?.UpdateLineBreakMode(label);
+		}
+
+		static void MapIsTextSelectableFocusable(ILabelHandler handler, Label label)
+		{
+			// With a wrapper (shadow, clip) the gesture manager makes the wrapper focusable, which selection never touches.
+			if (!label.IsConnectingHandler() && !label.IsTextSelectable && handler.ContainerView is null &&
+				(label.HasAccessibleTapGesture() || label.HasAccessibleLongPressGesture()))
+			{
+				handler.PlatformView.Focusable = true;
+				ViewHandler.RememberFocusableForFocusTracking(handler);
+			}
 		}
 
 		public static void MapMaxLines(ILabelHandler handler, Label label)
@@ -89,6 +152,12 @@ namespace Microsoft.Maui.Controls
 
 			// don't attempt to layout if this is not a formatted text WITH some text
 			if (virtualView.TextType != TextType.Text || text?.Spans == null || text.Spans.Count == 0)
+			{
+				return;
+			}
+
+			// Span regions are only used to hit test span gesture recognizers
+			if (!virtualView.HasSpanGestureRecognizers())
 			{
 				return;
 			}

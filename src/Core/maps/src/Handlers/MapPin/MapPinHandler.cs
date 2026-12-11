@@ -4,7 +4,7 @@ using PlatformView = MapKit.IMKAnnotation;
 using PlatformView = Android.Gms.Maps.Model.MarkerOptions;
 #elif WINDOWS
 using PlatformView = System.Object;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0 && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 using Microsoft.Maui.Handlers;

@@ -43,8 +43,8 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="ItemSpacing"/>.</summary>
 		public static readonly BindableProperty ItemSpacingProperty =
-			BindableProperty.Create(nameof(ItemSpacing), typeof(double), typeof(LinearItemsLayout), default(double),
-				validateValue: (bindable, value) => (double)value >= 0);
+			BindableProperty<double>.CreateCompatible(nameof(ItemSpacing), typeof(LinearItemsLayout), default(double),
+				validateValue: (bindable, value) => value >= 0);
 
 		/// <summary>
 		/// Gets or sets the spacing between consecutive items in the layout.
@@ -52,8 +52,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The spacing between items in platform-specific units. Must be 0 or greater. The default is 0.</value>
 		public double ItemSpacing
 		{
-			get => (double)GetValue(ItemSpacingProperty);
-			set => SetValue(ItemSpacingProperty, value);
+			get => GetValue((BindableProperty<double>)ItemSpacingProperty);
+			set => SetValue((BindableProperty<double>)ItemSpacingProperty, value);
 		}
 
 		internal static LinearItemsLayout CreateVerticalDefault()

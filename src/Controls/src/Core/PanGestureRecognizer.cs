@@ -12,13 +12,13 @@ namespace Microsoft.Maui.Controls
 		public static AutoId CurrentId { get; } = new();
 
 		/// <summary>Bindable property for <see cref="TouchPoints"/>.</summary>
-		public static readonly BindableProperty TouchPointsProperty = BindableProperty.Create(nameof(TouchPoints), typeof(int), typeof(PanGestureRecognizer), 1);
+		public static readonly BindableProperty TouchPointsProperty = BindableProperty<int>.CreateCompatible(nameof(TouchPoints), typeof(PanGestureRecognizer), 1);
 
 		/// <summary>Gets or sets the number of touch points in the gesture. This is a bindable property.</summary>
 		public int TouchPoints
 		{
-			get { return (int)GetValue(TouchPointsProperty); }
-			set { SetValue(TouchPointsProperty, value); }
+			get { return GetValue((BindableProperty<int>)TouchPointsProperty); }
+			set { SetValue((BindableProperty<int>)TouchPointsProperty, value); }
 		}
 
 		void IPanGestureController.SendPan(Element sender, double totalX, double totalY, int gestureId)

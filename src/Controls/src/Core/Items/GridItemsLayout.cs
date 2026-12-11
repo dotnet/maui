@@ -14,8 +14,8 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for <see cref="Span"/>.</summary>
 		public static readonly BindableProperty SpanProperty =
-			BindableProperty.Create(nameof(Span), typeof(int), typeof(GridItemsLayout), 1,
-				validateValue: (bindable, value) => (int)value >= 1);
+			BindableProperty<int>.CreateCompatible(nameof(Span), typeof(GridItemsLayout), 1,
+				validateValue: (bindable, value) => value >= 1);
 
 		/// <summary>
 		/// Gets or sets the number of columns (for vertical orientation) or rows (for horizontal orientation) in the grid.
@@ -27,8 +27,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public int Span
 		{
-			get => (int)GetValue(SpanProperty);
-			set => SetValue(SpanProperty, value);
+			get => GetValue((BindableProperty<int>)SpanProperty);
+			set => SetValue((BindableProperty<int>)SpanProperty, value);
 		}
 
 		/// <summary>
@@ -52,8 +52,8 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="VerticalItemSpacing"/>.</summary>
 		public static readonly BindableProperty VerticalItemSpacingProperty =
-			BindableProperty.Create(nameof(VerticalItemSpacing), typeof(double), typeof(GridItemsLayout), default(double),
-				validateValue: (bindable, value) => (double)value >= 0);
+			BindableProperty<double>.CreateCompatible(nameof(VerticalItemSpacing), typeof(GridItemsLayout), default(double),
+				validateValue: (bindable, value) => value >= 0);
 
 		/// <summary>
 		/// Gets or sets the vertical spacing between items in the grid.
@@ -61,14 +61,14 @@ namespace Microsoft.Maui.Controls
 		/// <value>The vertical spacing in platform-specific units. Must be 0 or greater. The default is 0.</value>
 		public double VerticalItemSpacing
 		{
-			get => (double)GetValue(VerticalItemSpacingProperty);
-			set => SetValue(VerticalItemSpacingProperty, value);
+			get => GetValue((BindableProperty<double>)VerticalItemSpacingProperty);
+			set => SetValue((BindableProperty<double>)VerticalItemSpacingProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="HorizontalItemSpacing"/>.</summary>
 		public static readonly BindableProperty HorizontalItemSpacingProperty =
-			BindableProperty.Create(nameof(HorizontalItemSpacing), typeof(double), typeof(GridItemsLayout), default(double),
-				validateValue: (bindable, value) => (double)value >= 0);
+			BindableProperty<double>.CreateCompatible(nameof(HorizontalItemSpacing), typeof(GridItemsLayout), default(double),
+				validateValue: (bindable, value) => value >= 0);
 
 		/// <summary>
 		/// Gets or sets the horizontal spacing between items in the grid.
@@ -76,8 +76,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The horizontal spacing in platform-specific units. Must be 0 or greater. The default is 0.</value>
 		public double HorizontalItemSpacing
 		{
-			get => (double)GetValue(HorizontalItemSpacingProperty);
-			set => SetValue(HorizontalItemSpacingProperty, value);
+			get => GetValue((BindableProperty<double>)HorizontalItemSpacingProperty);
+			set => SetValue((BindableProperty<double>)HorizontalItemSpacingProperty, value);
 		}
 	}
 }

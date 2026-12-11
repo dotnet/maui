@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.MauiTextView;
 using PlatformView = AndroidX.AppCompat.Widget.AppCompatEditText;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.TextBox;
-#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#elif !PLATFORM || (!IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -34,14 +34,14 @@ namespace Microsoft.Maui.Handlers
 #if IOS
 			[nameof(IEditor.IsEnabled)] = MapIsEnabled,
 #endif
-		};
+		}.WithFrameworkMappingsSealed();
 
-		public static CommandMapper<IEditor, IEditorHandler> CommandMapper = new(ViewCommandMapper)
+		public static CommandMapper<IEditor, IEditorHandler> CommandMapper = new CommandMapper<IEditor, IEditorHandler>(ViewCommandMapper)
 		{
 #if ANDROID
 			[nameof(IEditor.Focus)] = MapFocus
 #endif
-		};
+		}.WithFrameworkMappingsSealed();
 
 		public EditorHandler() : this(Mapper)
 		{

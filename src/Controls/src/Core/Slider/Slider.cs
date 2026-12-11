@@ -1,8 +1,10 @@
 #nullable disable
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Windows.Input;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -15,8 +17,27 @@ namespace Microsoft.Maui.Controls
 	/// and the <see cref="Value"/> property to get or set the current selection.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+#if ANDROID
+	[SliderHandler]
+#else
+	[ElementHandler(typeof(SliderHandler))]
+#endif
 	public partial class Slider : View, ISliderController, IElementConfiguration<Slider>, ISlider
 	{
+#if ANDROID
+		internal sealed class SliderHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType()
+			{
+				if (RuntimeFeature.IsMaterial3Enabled)
+					return typeof(SliderHandler2);
+
+				return typeof(SliderHandler);
+			}
+		}
+#endif
+
 		// Stores the value that was requested by the user, before clamping
 		double _requestedValue = 0d;
 		// Tracks if the user explicitly set Value (vs it being set by recoercion)
@@ -24,8 +45,8 @@ namespace Microsoft.Maui.Controls
 		bool _isRecoercing = false;
 
 		/// <summary>Bindable property for <see cref="Minimum"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty MinimumProperty = BindableProperty.Create(
-			nameof(Minimum), typeof(double), typeof(Slider), 0d,
+		public static readonly BindableProperty MinimumProperty = BindableProperty<double>.CreateCompatible(
+			nameof(Minimum), typeof(Slider), 0d,
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
 				var slider = (Slider)bindable;
@@ -33,8 +54,8 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="Maximum"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty MaximumProperty = BindableProperty.Create(
-			nameof(Maximum), typeof(double), typeof(Slider), 1d,
+		public static readonly BindableProperty MaximumProperty = BindableProperty<double>.CreateCompatible(
+			nameof(Maximum), typeof(Slider), 1d,
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
 				var slider = (Slider)bindable;
@@ -42,10 +63,10 @@ namespace Microsoft.Maui.Controls
 			});
 
 		/// <summary>Bindable property for <see cref="Value"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty ValueProperty = BindableProperty.Create(nameof(Value), typeof(double), typeof(Slider), 0d, BindingMode.TwoWay, coerceValue: (bindable, value) =>
+		public static readonly BindableProperty ValueProperty = BindableProperty<double>.CreateCompatible(nameof(Value), typeof(Slider), 0d, BindingMode.TwoWay, coerceValue: (bindable, value) =>
 		{
 			var slider = (Slider)bindable;
-			var original = (double)value;
+			var original = value;
 			// Only store the requested value if the user is setting it (not during recoercion)
 			if (!slider._isRecoercing)
 			{
@@ -53,11 +74,11 @@ namespace Microsoft.Maui.Controls
 				slider._userSetValue = true;
 			}
 			var coerced = original.Clamp(slider.Minimum, slider.Maximum);
-			return coerced == original ? value : (object)coerced;
+			return coerced == original ? value : coerced;
 		}, propertyChanged: (bindable, oldValue, newValue) =>
 		{
 			var slider = (Slider)bindable;
-			slider.ValueChanged?.Invoke(slider, new ValueChangedEventArgs((double)oldValue, (double)newValue));
+			slider.ValueChanged?.Invoke(slider, new ValueChangedEventArgs(oldValue, newValue));
 		});
 
 		void RecoerceValue()
@@ -78,22 +99,22 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="MinimumTrackColor"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty MinimumTrackColorProperty = BindableProperty.Create(nameof(MinimumTrackColor), typeof(Color), typeof(Slider), null);
+		public static readonly BindableProperty MinimumTrackColorProperty = BindableProperty<Color>.CreateCompatible(nameof(MinimumTrackColor), typeof(Slider), null);
 
 		/// <summary>Bindable property for <see cref="MaximumTrackColor"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty MaximumTrackColorProperty = BindableProperty.Create(nameof(MaximumTrackColor), typeof(Color), typeof(Slider), null);
+		public static readonly BindableProperty MaximumTrackColorProperty = BindableProperty<Color>.CreateCompatible(nameof(MaximumTrackColor), typeof(Slider), null);
 
 		/// <summary>Bindable property for <see cref="ThumbColor"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty ThumbColorProperty = BindableProperty.Create(nameof(ThumbColor), typeof(Color), typeof(Slider), null);
+		public static readonly BindableProperty ThumbColorProperty = BindableProperty<Color>.CreateCompatible(nameof(ThumbColor), typeof(Slider), null);
 
 		/// <summary>Bindable property for <see cref="ThumbImageSource"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty ThumbImageSourceProperty = BindableProperty.Create(nameof(ThumbImageSource), typeof(ImageSource), typeof(Slider), default(ImageSource));
+		public static readonly BindableProperty ThumbImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(ThumbImageSource), typeof(Slider), default(ImageSource));
 
 		/// <summary>Bindable property for <see cref="DragStartedCommand"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty DragStartedCommandProperty = BindableProperty.Create(nameof(DragStartedCommand), typeof(ICommand), typeof(Slider), default(ICommand));
+		public static readonly BindableProperty DragStartedCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(DragStartedCommand), typeof(Slider), default(ICommand));
 
 		/// <summary>Bindable property for <see cref="DragCompletedCommand"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty DragCompletedCommandProperty = BindableProperty.Create(nameof(DragCompletedCommand), typeof(ICommand), typeof(Slider), default(ICommand));
+		public static readonly BindableProperty DragCompletedCommandProperty = BindableProperty<ICommand>.CreateCompatible(nameof(DragCompletedCommand), typeof(Slider), default(ICommand));
 
 		readonly Lazy<PlatformConfigurationRegistry<Slider>> _platformConfigurationRegistry;
 
@@ -137,8 +158,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="Color"/> of the minimum track. The default is <see langword="null"/>, which uses the platform default.</value>
 		public Color MinimumTrackColor
 		{
-			get { return (Color)GetValue(MinimumTrackColorProperty); }
-			set { SetValue(MinimumTrackColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)MinimumTrackColorProperty); }
+			set { SetValue((BindableProperty<Color>)MinimumTrackColorProperty, value); }
 		}
 
 		/// <summary>
@@ -148,8 +169,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="Color"/> of the maximum track. The default is <see langword="null"/>, which uses the platform default.</value>
 		public Color MaximumTrackColor
 		{
-			get { return (Color)GetValue(MaximumTrackColorProperty); }
-			set { SetValue(MaximumTrackColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)MaximumTrackColorProperty); }
+			set { SetValue((BindableProperty<Color>)MaximumTrackColorProperty, value); }
 		}
 
 		/// <summary>
@@ -159,8 +180,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="Color"/> of the thumb. The default is <see langword="null"/>, which uses the platform default.</value>
 		public Color ThumbColor
 		{
-			get { return (Color)GetValue(ThumbColorProperty); }
-			set { SetValue(ThumbColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)ThumbColorProperty); }
+			set { SetValue((BindableProperty<Color>)ThumbColorProperty, value); }
 		}
 
 		/// <summary>
@@ -170,8 +191,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="ImageSource"/> for the thumb. The default is <see langword="null"/>.</value>
 		public ImageSource ThumbImageSource
 		{
-			get { return (ImageSource)GetValue(ThumbImageSourceProperty); }
-			set { SetValue(ThumbImageSourceProperty, value); }
+			get { return GetValue((BindableProperty<ImageSource>)ThumbImageSourceProperty); }
+			set { SetValue((BindableProperty<ImageSource>)ThumbImageSourceProperty, value); }
 		}
 
 		/// <summary>
@@ -181,8 +202,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="ICommand"/> to execute. The default is <see langword="null"/>.</value>
 		public ICommand DragStartedCommand
 		{
-			get { return (ICommand)GetValue(DragStartedCommandProperty); }
-			set { SetValue(DragStartedCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)DragStartedCommandProperty); }
+			set { SetValue((BindableProperty<ICommand>)DragStartedCommandProperty, value); }
 		}
 
 		/// <summary>
@@ -192,8 +213,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="ICommand"/> to execute. The default is <see langword="null"/>.</value>
 		public ICommand DragCompletedCommand
 		{
-			get { return (ICommand)GetValue(DragCompletedCommandProperty); }
-			set { SetValue(DragCompletedCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)DragCompletedCommandProperty); }
+			set { SetValue((BindableProperty<ICommand>)DragCompletedCommandProperty, value); }
 		}
 
 		/// <summary>
@@ -204,8 +225,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Changing this value will automatically clamp the <see cref="Value"/> to be within the new range.</remarks>
 		public double Maximum
 		{
-			get { return (double)GetValue(MaximumProperty); }
-			set { SetValue(MaximumProperty, value); }
+			get { return GetValue((BindableProperty<double>)MaximumProperty); }
+			set { SetValue((BindableProperty<double>)MaximumProperty, value); }
 		}
 
 		/// <summary>
@@ -216,8 +237,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Changing this value will automatically clamp the <see cref="Value"/> to be within the new range.</remarks>
 		public double Minimum
 		{
-			get { return (double)GetValue(MinimumProperty); }
-			set { SetValue(MinimumProperty, value); }
+			get { return GetValue((BindableProperty<double>)MinimumProperty); }
+			set { SetValue((BindableProperty<double>)MinimumProperty, value); }
 		}
 
 		/// <summary>
@@ -227,8 +248,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The current value, clamped between <see cref="Minimum"/> and <see cref="Maximum"/>. The default is 0.</value>
 		public double Value
 		{
-			get { return (double)GetValue(ValueProperty); }
-			set { SetValue(ValueProperty, value); }
+			get { return GetValue((BindableProperty<double>)ValueProperty); }
+			set { SetValue((BindableProperty<double>)ValueProperty, value); }
 		}
 
 		/// <summary>

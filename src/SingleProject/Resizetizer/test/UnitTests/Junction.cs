@@ -63,24 +63,31 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			substituteBytes.CopyTo(buffer, 16);
 			printBytes.CopyTo(buffer, 16 + substituteBytes.Length + 2);
 
-			using var handle = CreateFile(
+			// SAFETY: Optional security and template pointers are null; the marshaler owns the path.
+			using var handle = unsafe (CreateFile(
 				junction,
 				GenericWrite,
 				FileShareAll,
 				IntPtr.Zero,
 				OpenExisting,
 				FileFlagBackupSemantics | FileFlagOpenReparsePoint,
-				IntPtr.Zero);
-
+				IntPtr.Zero));
 			if (handle.IsInvalid)
 				throw new Win32Exception(Marshal.GetLastWin32Error());
 
-			if (!DeviceIoControl(handle, FsctlSetReparsePoint, buffer, buffer.Length, IntPtr.Zero, 0, out _, IntPtr.Zero))
+			// SAFETY: The input size matches the array; there is no output buffer or asynchronous operation.
+			var success = unsafe (DeviceIoControl(handle, FsctlSetReparsePoint, buffer, buffer.Length, IntPtr.Zero, 0, out _, IntPtr.Zero));
+
+			if (!success)
 				throw new Win32Exception(Marshal.GetLastWin32Error());
 		}
 
+		/// <safety>
+		/// Optional security attributes must be null or point to a live SECURITY_ATTRIBUTES structure.
+		/// The template must be null or a live file handle.
+		/// </safety>
 		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-		static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(
+		static unsafe extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(
 			string lpFileName,
 			uint dwDesiredAccess,
 			uint dwShareMode,
@@ -89,9 +96,14 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			uint dwFlagsAndAttributes,
 			IntPtr hTemplateFile);
 
+		/// <safety>
+		/// The input size must not exceed the array length, and its contents must match the control code.
+		/// The output pointer must be null with zero size or reference writable storage of that size.
+		/// Use a null overlapped pointer for synchronous operation.
+		/// </safety>
 		[DllImport("kernel32.dll", SetLastError = true)]
 		[return: MarshalAs(UnmanagedType.Bool)]
-		static extern bool DeviceIoControl(
+		static unsafe extern bool DeviceIoControl(
 			Microsoft.Win32.SafeHandles.SafeFileHandle hDevice,
 			uint dwIoControlCode,
 			byte[] lpInBuffer,

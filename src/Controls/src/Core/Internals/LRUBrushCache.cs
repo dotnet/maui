@@ -25,7 +25,11 @@ sealed class LRUBrushCache : ICache<Color, ImmutableBrush>
 	/// </remarks>
 	/// <param name="capacity">The maximum number of cached brushes to keep.</param>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="capacity"/> is zero or negative.</exception>
-	public LRUBrushCache(int capacity)
+	public LRUBrushCache(int capacity) : this(comparer: null, capacity)
+	{
+	}
+
+	internal LRUBrushCache(IEqualityComparer<Color>? comparer, int capacity)
 	{
 		if (capacity <= 0)
 		{
@@ -33,7 +37,7 @@ sealed class LRUBrushCache : ICache<Color, ImmutableBrush>
 		}
 
 		_capacity = capacity;
-		_cache = new Dictionary<Color, LinkedListNode<ImmutableBrush>>(capacity);
+		_cache = new Dictionary<Color, LinkedListNode<ImmutableBrush>>(capacity, comparer);
 		_lru = [];
 	}
 

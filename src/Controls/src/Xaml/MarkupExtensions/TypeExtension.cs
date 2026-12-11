@@ -6,8 +6,7 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// Provides a XAML markup extension that returns a <see cref="Type"/> object for a specified type name.
 	/// </summary>
 	[ContentProperty(nameof(TypeName))]
-	[ProvideCompiled("Microsoft.Maui.Controls.Build.Tasks.TypeExtension")]
-	[RequireService([typeof(IXamlTypeResolver), typeof(IXmlLineInfoProvider)])]
+	[RequireService([typeof(IXamlTypeResolver), typeof(XamlLineInfo)])]
 	public class TypeExtension : IMarkupExtension<Type>
 	{
 		/// <summary>
@@ -23,7 +22,7 @@ namespace Microsoft.Maui.Controls.Xaml
 				throw new ArgumentException("No IXamlTypeResolver in IServiceProvider");
 			if (string.IsNullOrEmpty(TypeName))
 			{
-				var li = (serviceProvider.GetService(typeof(IXmlLineInfoProvider)) is IXmlLineInfoProvider lip) ? lip.XmlLineInfo : new XmlLineInfo();
+				var li = XamlLineInfo.FromServiceProvider(serviceProvider);
 				throw new XamlParseException("TypeName isn't set.", li);
 			}
 

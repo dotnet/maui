@@ -64,7 +64,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				bottomView,
 				RuntimeFeature.IsMaterial3Enabled && _originalAppearanceCaptured
 					? null
-					: new SolidColorBrush(ShellRenderer.DefaultBottomNavigationViewBackgroundColor));
+					: ShellAppearance.GetTabBarColorBrush(ShellRenderer.DefaultBottomNavigationViewBackgroundColor));
 		}
 
 		public virtual void SetAppearance(BottomNavigationView bottomView, IShellAppearanceElement appearance)
@@ -73,7 +73,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			var background = (appearance as ShellAppearance)?.EffectiveTabBarBackground;
 			if (background is null && appearance.EffectiveTabBarBackgroundColor is Color backgroundColor)
 			{
-				background = new SolidColorBrush(backgroundColor);
+				background = ShellAppearance.GetTabBarColorBrush(backgroundColor);
 			}
 
 			var foregroundColor = controller.EffectiveTabBarForegroundColor;
@@ -101,7 +101,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				bottomView,
 				background is null && RuntimeFeature.IsMaterial3Enabled && _originalAppearanceCaptured
 					? null
-					: background ?? new SolidColorBrush(ShellRenderer.DefaultBottomNavigationViewBackgroundColor));
+					: background ?? ShellAppearance.GetTabBarColorBrush(ShellRenderer.DefaultBottomNavigationViewBackgroundColor));
 		}
 
 		void SetBackground(BottomNavigationView bottomView, Brush brush)

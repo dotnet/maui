@@ -5,6 +5,7 @@ using System.ComponentModel;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Platform;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WApp = Microsoft.UI.Xaml.Application;
@@ -19,6 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				{
 					[nameof(ShellItem.Title)] = MapTitle,
 					[nameof(ShellItem.CurrentItem)] = MapCurrentItem,
+					[nameof(Element.AutomationId)] = MapAutomationId,
 					[Shell.TabBarIsVisibleProperty.PropertyName] = MapTabBarIsVisible
 				};
 
@@ -44,6 +46,15 @@ namespace Microsoft.Maui.Controls.Handlers
 			return new MauiNavigationView();
 		}
 
+		internal static void MapAutomationId(ShellItemHandler handler, ShellItem shellItem)
+		{
+			if (handler.PlatformView is NavigationView navigationView)
+				navigationView.SetAutomationPropertiesAutomationId(
+					shellItem is TabBar && ((IShellItemController)shellItem).ShowTabs
+						? shellItem.AutomationId
+						: null);
+		}
+
 		void OnNavigationViewLoaded(object sender, RoutedEventArgs e)
 		{
 			PlatformView?.Loaded -= OnNavigationViewLoaded;
@@ -58,6 +69,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			if (mauiNavView is not null)
 			{
+				mauiNavView.SetAutomationProperties(VirtualView, MauiContext);
 				mauiNavView.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
 				mauiNavView.IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed;
 				mauiNavView.IsSettingsVisible = false;
@@ -188,7 +200,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
 		private void OnNavigationTabChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
 		{
-			if (args.SelectedItem == null)
+			// A reentrant navigation can change the selection before WinUI delivers an earlier event.
+			if (args.SelectedItem == null || !ReferenceEquals(args.SelectedItem, sender.SelectedItem))
 				return;
 
 			var selectedItem = (NavigationViewItemViewModel)args.SelectedItem;
@@ -375,6 +388,13 @@ namespace Microsoft.Maui.Controls.Handlers
 
 				void SetValues(BaseShellItem bsi, NavigationViewItemViewModel vm)
 				{
+					vm.AutomationId = VirtualView is TabBar &&
+						((IShellItemController)VirtualView).ShowTabs
+						? bsi is ShellSection shellSection
+							? shellSection.AutomationId ?? shellSection.CurrentItem?.AutomationId
+							: bsi.AutomationId
+						: null;
+					vm.AccessibilityView = (bool?)bsi.GetValue(AutomationProperties.IsInAccessibleTreeProperty) == false ? AccessibilityView.Raw : AccessibilityView.Content;
 					vm.Content = bsi.Title;
 
 					vm.IsEnabled = bsi.IsEnabled;
@@ -403,8 +423,11 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			UpdateOverflowMenuItems();
 
-			if (PlatformView is NavigationView navView && navView.SelectedItem != selectedItem)
-				navView.SelectedItem = selectedItem;
+			if (PlatformView is NavigationView navView)
+			{
+				if (navView.SelectedItem != selectedItem)
+					navView.SelectedItem = selectedItem;
+			}
 
 			if (_shellAppearanceElement is not null)
 			{
@@ -697,6 +720,12 @@ namespace Microsoft.Maui.Controls.Handlers
 					case nameof(BaseShellItem.Title):
 						_mainLevelTabs[i].Content = shellItem.Title;
 						break;
+					case var propertyName when propertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName:
+						_mainLevelTabs[i].AccessibilityView =
+							(bool?)shellItem.GetValue(AutomationProperties.IsInAccessibleTreeProperty) == false
+								? AccessibilityView.Raw
+								: AccessibilityView.Content;
+						break;
 				}
 				return;
 			}
@@ -876,6 +905,7 @@ namespace Microsoft.Maui.Controls.Handlers
 		public static void MapTabBarIsVisible(ShellItemHandler handler, ShellItem item)
 		{
 			handler.UpdateTabBarVisibility(item);
+			handler.UpdateValue(nameof(Element.AutomationId));
 		}
 
 		NavigationViewPaneDisplayMode GetNavigationViewPaneDisplayMode(IShellItemController shellItemController)
@@ -926,9 +956,8 @@ namespace Microsoft.Maui.Controls.Handlers
 
 			mauiNavView.UpdateTopNavAreaBackground(backgroundColor);
 			mauiNavView.UpdateTopNavigationViewItemUnselectedColor(unselectedColor);
-			// Update the fallback resources before overriding them with the disabled color.
-			mauiNavView.UpdateTopNavigationViewItemTextSelectedColor(titleColor ?? foregroundColor);
-			mauiNavView.UpdateTopNavigationViewItemTextColor(unselectedColor);
+			mauiNavView.UpdateTopNavigationViewItemTextSelectedColor(titleColor ?? foregroundColor, disabledColor);
+			mauiNavView.UpdateTopNavigationViewItemTextColor(unselectedColor, disabledColor);
 			mauiNavView.UpdateTopNavigationViewItemSelectedColor(foregroundColor ?? titleColor);
 			mauiNavView.UpdateTopNavigationViewItemDisabledColor(disabledColor);
 		}

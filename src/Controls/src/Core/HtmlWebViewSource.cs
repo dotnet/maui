@@ -7,25 +7,25 @@ namespace Microsoft.Maui.Controls
 	public class HtmlWebViewSource : WebViewSource
 	{
 		/// <summary>Bindable property for <see cref="Html"/>.</summary>
-		public static readonly BindableProperty HtmlProperty = BindableProperty.Create(nameof(Html), typeof(string), typeof(HtmlWebViewSource), default(string),
+		public static readonly BindableProperty HtmlProperty = BindableProperty<string>.CreateCompatible(nameof(Html), typeof(HtmlWebViewSource), default(string),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((HtmlWebViewSource)bindable).OnSourceChanged());
 
 		/// <summary>Bindable property for <see cref="BaseUrl"/>.</summary>
-		public static readonly BindableProperty BaseUrlProperty = BindableProperty.Create(nameof(BaseUrl), typeof(string), typeof(HtmlWebViewSource), default(string),
+		public static readonly BindableProperty BaseUrlProperty = BindableProperty<string>.CreateCompatible(nameof(BaseUrl), typeof(HtmlWebViewSource), default(string),
 			propertyChanged: (bindable, oldvalue, newvalue) => ((HtmlWebViewSource)bindable).OnSourceChanged());
 
 		/// <summary>The base URL for the source HTML document. This is a bindable property.</summary>
 		public string BaseUrl
 		{
-			get { return (string)GetValue(BaseUrlProperty); }
-			set { SetValue(BaseUrlProperty, value); }
+			get { return GetValue((BindableProperty<string>)BaseUrlProperty); }
+			set { SetValue((BindableProperty<string>)BaseUrlProperty, value); }
 		}
 
 		/// <summary>The HTML content. This is a bindable property.</summary>
 		public string Html
 		{
-			get { return (string)GetValue(HtmlProperty); }
-			set { SetValue(HtmlProperty, value); }
+			get { return GetValue((BindableProperty<string>)HtmlProperty); }
+			set { SetValue((BindableProperty<string>)HtmlProperty, value); }
 		}
 
 		/// <summary>Loads the specified <paramref name="renderer"/> with the current base URL and HTML.</summary>

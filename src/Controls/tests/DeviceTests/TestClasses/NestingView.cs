@@ -31,7 +31,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			if (Handler is NestingViewHandler sh)
 			{
-				foreach (var element in this.LogicalChildrenInternalBackingStore)
+				foreach (var element in this.LogicalChildrenInternal)
 				{
 					sh.PlatformView.AddChild(element.ToPlatform(Handler.MauiContext));
 				}

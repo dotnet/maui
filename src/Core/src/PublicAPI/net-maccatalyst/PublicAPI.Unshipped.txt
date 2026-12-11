@@ -1,91 +1,89 @@
 #nullable enable
-Microsoft.Maui.Animations.PlatformTicker.Dispose() -> void
-Microsoft.Maui.FontManager.Dispose() -> void
-Microsoft.Maui.HybridWebViewInvoker
-Microsoft.Maui.HybridWebViewInvoker.HybridWebViewInvoker(object? invokeJavaScriptTarget, System.Type? invokeJavaScriptType) -> void
-Microsoft.Maui.IHybridWebView.Invoker.get -> Microsoft.Maui.HybridWebViewInvoker!
-Microsoft.Maui.IHybridWebView.Invoker.set -> void
-Microsoft.Maui.IHybridWebView.SetInvokeJavaScriptTarget<T>(T! target, System.Text.Json.Serialization.JsonSerializerContext! jsonSerializerContext) -> void
-Microsoft.Maui.ISafeAreaElement
-Microsoft.Maui.ISafeAreaElement.SafeAreaEdges.get -> Microsoft.Maui.SafeAreaEdges
-Microsoft.Maui.SafeAreaElementExtensions
-static Microsoft.Maui.SafeAreaElementExtensions.GetEffectiveSafeAreaEdges(this Microsoft.Maui.ISafeAreaElement! safeAreaElement) -> Microsoft.Maui.SafeAreaEdges
-Microsoft.Maui.ITab
-Microsoft.Maui.ITab.Icon.get -> Microsoft.Maui.IImageSource?
-Microsoft.Maui.ITab.IsEnabled.get -> bool
-Microsoft.Maui.ITab.Title.get -> string!
-Microsoft.Maui.IWindow.StatusBarTheme.get -> Microsoft.Maui.StatusBarTheme
-Microsoft.Maui.StatusBarTheme
-Microsoft.Maui.StatusBarTheme.Dark = 2 -> Microsoft.Maui.StatusBarTheme
-Microsoft.Maui.StatusBarTheme.Default = 0 -> Microsoft.Maui.StatusBarTheme
-Microsoft.Maui.StatusBarTheme.Light = 1 -> Microsoft.Maui.StatusBarTheme
-Microsoft.Maui.TabBarPlacement
-Microsoft.Maui.TabBarPlacement.Bottom = 1 -> Microsoft.Maui.TabBarPlacement
-Microsoft.Maui.TabBarPlacement.Top = 0 -> Microsoft.Maui.TabBarPlacement
-abstract Microsoft.Maui.HybridWebViewInvoker.InvokeMethodAsync(string! methodName, string![]? paramJsonValues) -> System.Threading.Tasks.Task<string?>!
-override Microsoft.Maui.Handlers.EditorHandler.PlatformArrange(Microsoft.Maui.Graphics.Rect rect) -> void
-override Microsoft.Maui.Handlers.FlyoutViewHandler.ConnectHandler(UIKit.UIView! platformView) -> void
-override Microsoft.Maui.Handlers.FlyoutViewHandler.DisconnectHandler(UIKit.UIView! platformView) -> void
-override Microsoft.Maui.Handlers.LabelHandler.GetDesiredSize(double widthConstraint, double heightConstraint) -> Microsoft.Maui.Graphics.Size
-override Microsoft.Maui.Handlers.NavigationViewHandler.ConnectHandler(UIKit.UIView! platformView) -> void
-override Microsoft.Maui.Handlers.ScrollViewHandler.PlatformArrange(Microsoft.Maui.Graphics.Rect rect) -> void
-override Microsoft.Maui.Handlers.ShapeViewHandler.GetDesiredSize(double widthConstraint, double heightConstraint) -> Microsoft.Maui.Graphics.Size
-override Microsoft.Maui.Handlers.StepperHandler.GetDesiredSize(double widthConstraint, double heightConstraint) -> Microsoft.Maui.Graphics.Size
-override Microsoft.Maui.MauiUIApplicationDelegate.ValidateCommand(UIKit.UICommand! command) -> void
-override Microsoft.Maui.Platform.MauiTextField.LayoutSubviews() -> void
-override Microsoft.Maui.Platform.MauiTextView.TextAlignment.get -> UIKit.UITextAlignment
-override Microsoft.Maui.Platform.MauiTextView.TextAlignment.set -> void
-override Microsoft.Maui.Platform.MauiView.AccessibilityActivate() -> bool
-override Microsoft.Maui.Platform.MauiView.AccessibilityLabel.get -> string?
-override Microsoft.Maui.Platform.MauiView.AccessibilityLabel.set -> void
-override Microsoft.Maui.Platform.MauiView.DidUpdateFocus(UIKit.UIFocusUpdateContext! context, UIKit.UIFocusAnimationCoordinator! coordinator) -> void
-override Microsoft.Maui.Platform.NoCaretField.LayoutSubviews() -> void
-static Microsoft.Maui.GridLength.implicit operator Microsoft.Maui.GridLength(string! value) -> Microsoft.Maui.GridLength
-static Microsoft.Maui.Handlers.DatePickerHandler.MapFlowDirection(Microsoft.Maui.Handlers.IDatePickerHandler! handler, Microsoft.Maui.IDatePicker! datePicker) -> void
-static Microsoft.Maui.Handlers.EditorHandler.MapBackground(Microsoft.Maui.Handlers.IEditorHandler! handler, Microsoft.Maui.IEditor! editor) -> void
-static Microsoft.Maui.Handlers.EntryHandler.MapBackground(Microsoft.Maui.Handlers.IEntryHandler! handler, Microsoft.Maui.IEntry! entry) -> void
-static Microsoft.Maui.Handlers.FlyoutViewHandler.MapDetail(Microsoft.Maui.Handlers.IFlyoutViewHandler! handler, Microsoft.Maui.IFlyoutView! flyoutView) -> void
-static Microsoft.Maui.Handlers.FlyoutViewHandler.MapFlyout(Microsoft.Maui.Handlers.IFlyoutViewHandler! handler, Microsoft.Maui.IFlyoutView! flyoutView) -> void
-static Microsoft.Maui.Handlers.FlyoutViewHandler.MapFlyoutBehavior(Microsoft.Maui.Handlers.IFlyoutViewHandler! handler, Microsoft.Maui.IFlyoutView! flyoutView) -> void
-static Microsoft.Maui.Handlers.FlyoutViewHandler.MapFlyoutWidth(Microsoft.Maui.Handlers.IFlyoutViewHandler! handler, Microsoft.Maui.IFlyoutView! flyoutView) -> void
-static Microsoft.Maui.Handlers.FlyoutViewHandler.MapIsGestureEnabled(Microsoft.Maui.Handlers.IFlyoutViewHandler! handler, Microsoft.Maui.IFlyoutView! flyoutView) -> void
-static Microsoft.Maui.Handlers.FlyoutViewHandler.MapIsPresented(Microsoft.Maui.Handlers.IFlyoutViewHandler! handler, Microsoft.Maui.IFlyoutView! flyoutView) -> void
-static Microsoft.Maui.Handlers.RadioButtonHandler.MapBackground(Microsoft.Maui.Handlers.IRadioButtonHandler! handler, Microsoft.Maui.IRadioButton! radioButton) -> void
-static Microsoft.Maui.Handlers.SearchBarHandler.MapCursorPosition(Microsoft.Maui.Handlers.ISearchBarHandler! handler, Microsoft.Maui.ISearchBar! searchBar) -> void
-static Microsoft.Maui.Handlers.SearchBarHandler.MapSelectionLength(Microsoft.Maui.Handlers.ISearchBarHandler! handler, Microsoft.Maui.ISearchBar! searchBar) -> void
-static Microsoft.Maui.Handlers.ShapeViewHandler.MapFlowDirection(Microsoft.Maui.Handlers.IShapeViewHandler! handler, Microsoft.Maui.IShapeView! shapeView) -> void
-static Microsoft.Maui.Handlers.StepperHandler.MapFlowDirection(Microsoft.Maui.Handlers.IStepperHandler! handler, Microsoft.Maui.IStepper! stepper) -> void
-static Microsoft.Maui.Handlers.WindowHandler.MapStatusBarTheme(Microsoft.Maui.Handlers.IWindowHandler! handler, Microsoft.Maui.IWindow! window) -> void
-static Microsoft.Maui.Platform.ButtonExtensions.UpdateBackground(this UIKit.UIButton! platformButton, Microsoft.Maui.Graphics.Paint? paint) -> void
-static Microsoft.Maui.Platform.CollectionViewExtensions.UpdateIsEnabled(this UIKit.UICollectionView! collectionView, Microsoft.Maui.IView! view) -> void
-static Microsoft.Maui.Platform.SemanticExtensions.PostAccessibilityFocusNotification(this UIKit.UIView! platformView) -> void
-static Microsoft.Maui.Platform.SemanticExtensions.PostAccessibilityFocusNotification(this UIKit.UIView! platformView, UIKit.UIView? inputView) -> void
-static Microsoft.Maui.SafeAreaEdges.Container.get -> Microsoft.Maui.SafeAreaEdges
-virtual Microsoft.Maui.Animations.PlatformTicker.Dispose(bool disposing) -> void
-virtual Microsoft.Maui.MauiUISceneDelegate.PerformAction(UIKit.UIWindowScene! windowScene, UIKit.UIApplicationShortcutItem! shortcutItem, System.Action<bool>! completionHandler) -> void
-~override Microsoft.Maui.Handlers.TabbedViewHandler.ConnectHandler(UIKit.UIView platformView) -> void
-~override Microsoft.Maui.Handlers.TabbedViewHandler.DisconnectHandler(UIKit.UIView platformView) -> void
-Microsoft.Maui.ISwipeItemMenuItemIconColor
-Microsoft.Maui.ISwipeItemMenuItemIconColor.IconColor.get -> Microsoft.Maui.Graphics.Color?
-static Microsoft.Maui.Handlers.SwipeItemMenuItemHandler.MapIconColor(Microsoft.Maui.Handlers.ISwipeItemMenuItemHandler! handler, Microsoft.Maui.ISwipeItemMenuItem! view) -> void
-Microsoft.Maui.IElementHandler<TVirtualView, TPlatformView>
-Microsoft.Maui.IElementHandler<TVirtualView, TPlatformView>.PlatformView.get -> TPlatformView!
-Microsoft.Maui.IElementHandler<TVirtualView, TPlatformView>.VirtualView.get -> TVirtualView
-Microsoft.Maui.IViewHandler<TVirtualView, TPlatformView>
-Microsoft.Maui.IViewHandler<TVirtualView, TPlatformView>.VirtualView.get -> TVirtualView
-Microsoft.Maui.ILayoutHandler<TPlatformView>
-Microsoft.Maui.ILayoutHandler<TPlatformView>.Add(Microsoft.Maui.IView! view) -> void
-Microsoft.Maui.ILayoutHandler<TPlatformView>.Clear() -> void
-Microsoft.Maui.ILayoutHandler<TPlatformView>.Insert(int index, Microsoft.Maui.IView! view) -> void
-Microsoft.Maui.ILayoutHandler<TPlatformView>.Remove(Microsoft.Maui.IView! view) -> void
-Microsoft.Maui.ILayoutHandler<TPlatformView>.Update(int index, Microsoft.Maui.IView! view) -> void
-Microsoft.Maui.ILayoutHandler<TPlatformView>.UpdateZIndex(Microsoft.Maui.IView! view) -> void
-Microsoft.Maui.IToolbarDrawerToggleVisible
-Microsoft.Maui.IToolbarDrawerToggleVisible.DrawerToggleVisible.get -> bool
-Microsoft.Maui.IImageSourcePaint
-Microsoft.Maui.IImageSourcePaint.ImageSource.get -> Microsoft.Maui.IImageSource?
-Microsoft.Maui.Handlers.ViewHandler.SetContainerView(UIKit.UIView? containerView) -> void
-virtual Microsoft.Maui.Handlers.ViewHandler.ValidateContainerView(UIKit.UIView! containerView) -> void
-override Microsoft.Maui.Handlers.ViewHandler<TVirtualView, TPlatformView>.ValidateContainerView(UIKit.UIView! containerView) -> void
-override Microsoft.Maui.Platform.MauiPageControl.SizeThatFits(CoreGraphics.CGSize size) -> CoreGraphics.CGSize
-override Microsoft.Maui.Platform.PlatformTouchGraphicsView.MovedToWindow() -> void
+Microsoft.Maui.IContentButton
+Microsoft.Maui.IButton.Menu.get -> Microsoft.Maui.IMenuFlyout?
+static Microsoft.Maui.Handlers.ButtonHandler.MapMenu(Microsoft.Maui.Handlers.IButtonHandler! handler, Microsoft.Maui.IButton! button) -> void
+static Microsoft.Maui.Handlers.ImageButtonHandler.MapMenu(Microsoft.Maui.Handlers.IImageButtonHandler! handler, Microsoft.Maui.IImageButton! button) -> void
+Microsoft.Maui.Handlers.IContentButtonHandler
+Microsoft.Maui.Handlers.IContentButtonHandler.VirtualView.get -> Microsoft.Maui.IContentButton!
+Microsoft.Maui.Handlers.IContentButtonHandler.PlatformView.get -> UIKit.UIButton!
+Microsoft.Maui.Handlers.ContentButtonHandler
+Microsoft.Maui.Handlers.ContentButtonHandler.ContentButtonHandler() -> void
+Microsoft.Maui.Handlers.ContentButtonHandler.ContentButtonHandler(Microsoft.Maui.IPropertyMapper? mapper) -> void
+Microsoft.Maui.Handlers.ContentButtonHandler.ContentButtonHandler(Microsoft.Maui.IPropertyMapper? mapper, Microsoft.Maui.CommandMapper? commandMapper) -> void
+override Microsoft.Maui.Handlers.ContentButtonHandler.CreatePlatformView() -> UIKit.UIButton!
+override Microsoft.Maui.Handlers.ContentButtonHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
+override Microsoft.Maui.Handlers.ContentButtonHandler.ConnectHandler(UIKit.UIButton! platformView) -> void
+override Microsoft.Maui.Handlers.ContentButtonHandler.DisconnectHandler(UIKit.UIButton! platformView) -> void
+override Microsoft.Maui.Handlers.MenuFlyoutItemHandler.SetVirtualView(Microsoft.Maui.IElement! view) -> void
+override Microsoft.Maui.Handlers.MenuFlyoutItemHandler.UpdateValue(string! property) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.CommandMapper -> Microsoft.Maui.CommandMapper<Microsoft.Maui.IContentButton!, Microsoft.Maui.Handlers.IContentButtonHandler!>!
+static Microsoft.Maui.Handlers.ContentButtonHandler.Mapper -> Microsoft.Maui.IPropertyMapper<Microsoft.Maui.IContentButton!, Microsoft.Maui.Handlers.IContentButtonHandler!>!
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapBackground(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapContent(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapCornerRadius(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapIsEnabled(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapPadding(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapStrokeColor(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.ContentButtonHandler.MapStrokeThickness(Microsoft.Maui.Handlers.IContentButtonHandler! handler, Microsoft.Maui.IContentButton! button) -> void
+static Microsoft.Maui.Handlers.MenuFlyoutItemHandler.MapSource(Microsoft.Maui.Handlers.IMenuFlyoutItemHandler! handler, Microsoft.Maui.IMenuFlyoutItem! view) -> void
+static Microsoft.Maui.Easing.CubicBezier(double x1, double y1, double x2, double y2) -> Microsoft.Maui.Easing!
+static Microsoft.Maui.Easing.Spring(double bounce = 0.2) -> Microsoft.Maui.Easing!
+static Microsoft.Maui.Easing.Steps(int count, bool jumpAtStart = false) -> Microsoft.Maui.Easing!
+static readonly Microsoft.Maui.Easing.Hold -> Microsoft.Maui.Easing!
+Microsoft.Maui.ILabel.IsTextSelectable.get -> bool
+~override Microsoft.Maui.Platform.MauiLabel.HitTest(CoreGraphics.CGPoint point, UIKit.UIEvent uievent) -> UIKit.UIView
+override Microsoft.Maui.Platform.MauiLabel.LayoutSubviews() -> void
+static Microsoft.Maui.Handlers.LabelHandler.MapIsTextSelectable(Microsoft.Maui.Handlers.ILabelHandler! handler, Microsoft.Maui.ILabel! label) -> void
+static Microsoft.Maui.Platform.LabelExtensions.UpdateIsTextSelectable(this Microsoft.Maui.Platform.MauiLabel! platformLabel, Microsoft.Maui.ILabel! label) -> void
+~override Microsoft.Maui.Platform.MauiLabel.Text.get -> string
+~override Microsoft.Maui.Platform.MauiLabel.Text.set -> void
+~override Microsoft.Maui.Platform.MauiLabel.AttributedText.get -> Foundation.NSAttributedString
+~override Microsoft.Maui.Platform.MauiLabel.AttributedText.set -> void
+Microsoft.Maui.IImageCache
+Microsoft.Maui.IImageCache.ClearAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Microsoft.Maui.IImageCache.RemoveAsync(System.Uri! uri, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Microsoft.Maui.IImageSourcePartFallbacks
+Microsoft.Maui.IImageSourcePartFallbacks.ErrorSource.get -> Microsoft.Maui.IImageSource?
+Microsoft.Maui.IImageSourcePartFallbacks.KeepPreviousImageWhileLoading.get -> bool
+Microsoft.Maui.IImageSourcePartFallbacks.PlaceholderSource.get -> Microsoft.Maui.IImageSource?
+Microsoft.Maui.ImageLoadingOptions
+Microsoft.Maui.ImageLoadingOptions.CacheDirectory.get -> string?
+Microsoft.Maui.ImageLoadingOptions.CacheDirectory.set -> void
+Microsoft.Maui.ImageLoadingOptions.ConfigureHttpClient.get -> System.Action<System.Net.Http.HttpClient!>?
+Microsoft.Maui.ImageLoadingOptions.ConfigureHttpClient.set -> void
+Microsoft.Maui.ImageLoadingOptions.DiskCacheSizeLimit.get -> long
+Microsoft.Maui.ImageLoadingOptions.DiskCacheSizeLimit.set -> void
+Microsoft.Maui.ImageLoadingOptions.HttpMessageHandlerFactory.get -> System.Func<System.Net.Http.HttpMessageHandler!>?
+Microsoft.Maui.ImageLoadingOptions.HttpMessageHandlerFactory.set -> void
+Microsoft.Maui.ImageLoadingOptions.ImageLoadingOptions() -> void
+Microsoft.Maui.ImageLoadingOptions.MaxConcurrentDownloads.get -> int
+Microsoft.Maui.ImageLoadingOptions.MaxConcurrentDownloads.set -> void
+Microsoft.Maui.ImageLoadingOptions.MaxDownloadSize.get -> long?
+Microsoft.Maui.ImageLoadingOptions.MaxDownloadSize.set -> void
+Microsoft.Maui.ImageLoadingOptions.MaxRetryCount.get -> int
+Microsoft.Maui.ImageLoadingOptions.MaxRetryCount.set -> void
+Microsoft.Maui.ImageLoadingOptions.MemoryCacheSizeLimit.get -> long
+Microsoft.Maui.ImageLoadingOptions.MemoryCacheSizeLimit.set -> void
+Microsoft.Maui.ImageLoadingOptions.RequestTimeout.get -> System.TimeSpan
+Microsoft.Maui.ImageLoadingOptions.RequestTimeout.set -> void
+Microsoft.Maui.ImageLoadingOptions.RetryDelay.get -> System.TimeSpan
+Microsoft.Maui.ImageLoadingOptions.RetryDelay.set -> void
+override Microsoft.Maui.Platform.MauiImageView.LayoutSubviews() -> void
+static Microsoft.Maui.Handlers.ImageHandler.MapReload(Microsoft.Maui.Handlers.IImageHandler! handler, Microsoft.Maui.IImage! image, object? args) -> void
+static Microsoft.Maui.Hosting.ImageSourcesMauiAppBuilderExtensions.ConfigureImageLoading(this Microsoft.Maui.Hosting.MauiAppBuilder! builder, System.Action<Microsoft.Maui.ImageLoadingOptions!>! configureDelegate) -> Microsoft.Maui.Hosting.MauiAppBuilder!
+*REMOVED*override Microsoft.Maui.Platform.MauiCheckBox.Enabled.get -> bool
+override Microsoft.Maui.Platform.MauiView.Hidden.get -> bool
+override Microsoft.Maui.Platform.MauiView.Hidden.set -> void
+Microsoft.Maui.GridLength.Equals(Microsoft.Maui.GridLength other) -> bool
+Microsoft.Maui.Thickness.Equals(Microsoft.Maui.Thickness other) -> bool
+Microsoft.Maui.IPicker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode.Default = 0 -> Microsoft.Maui.PickerPresentationMode
+Microsoft.Maui.PickerPresentationMode.Menu = 1 -> Microsoft.Maui.PickerPresentationMode
+static Microsoft.Maui.Handlers.PickerHandler.MapPresentationMode(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+override Microsoft.Maui.Platform.MauiTextField.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
+override Microsoft.Maui.Platform.MauiTextView.GetEditMenu(UIKit.UITextRange! textRange, UIKit.UIMenuElement![]! suggestedActions) -> UIKit.UIMenu?
+static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void
+Microsoft.Maui.IPickerClearButton
+Microsoft.Maui.IPickerClearButton.IsClearButtonVisible.get -> bool
+static Microsoft.Maui.Handlers.PickerHandler.MapIsClearButtonVisible(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void

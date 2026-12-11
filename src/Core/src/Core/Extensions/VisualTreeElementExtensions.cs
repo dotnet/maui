@@ -11,7 +11,7 @@ using WinPoint = Windows.Foundation.Point;
 using WinRect = Windows.Foundation.Rect;
 #endif
 
-#if (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
+#if !PLATFORM || (!IOS && !ANDROID)
 using IPlatformViewHandler = Microsoft.Maui.IViewHandler;
 #endif
 #if IOS || MACCATALYST
@@ -270,12 +270,11 @@ namespace Microsoft.Maui
 						return childVTE;
 					}
 
-					// We only want to check children with platform components that have been realized
 					if (childVTE is IElement element &&
-						element.Handler is IPlatformViewHandler pvh &&
-						pvh.PlatformView is not null)
+						element.Handler is IElementHandler handler &&
+						handler.PlatformView is PlatformView childPlatformView)
 					{
-						var indexOfPlatformView = platformParentPath.IndexOf(pvh.PlatformView);
+						var indexOfPlatformView = platformParentPath.IndexOf(childPlatformView);
 
 						if (indexOfPlatformView < 0)
 							continue;
@@ -284,6 +283,11 @@ namespace Microsoft.Maui
 						platformParentPath.RemoveRange(0, indexOfPlatformView + 1);
 						break;
 					}
+
+					// Structural visual-tree nodes (for example TableRoot and TableSection) have no platform view.
+					var descendantMatch = FindNextChild(childVTE, platformView, platformParentPath);
+					if (!ReferenceEquals(descendantMatch, childVTE))
+						return descendantMatch;
 				}
 
 				// If I've ran out of children then we just return the parent 

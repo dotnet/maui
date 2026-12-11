@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls
@@ -10,76 +11,61 @@ namespace Microsoft.Maui.Controls
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public class ShellAppearance : IShellAppearanceElement
 	{
-		static readonly BindableProperty[] s_ingestArray = new[]
-		{
-			Shell.BackgroundColorProperty,
-			Shell.DisabledColorProperty,
-			Shell.ForegroundColorProperty,
-			Shell.TabBarBackgroundColorProperty,
-			Shell.TabBarDisabledColorProperty,
-			Shell.TabBarForegroundColorProperty,
-			Shell.TabBarTitleColorProperty,
-			Shell.TabBarUnselectedColorProperty,
-			Shell.TitleColorProperty,
-			Shell.UnselectedColorProperty
-		};
-
-		static readonly BindableProperty[] s_ingestBrushArray = new[]
-		{
-			Shell.FlyoutBackdropProperty,
-			Shell.BackgroundProperty
-		};
-
-		static readonly BindableProperty[] s_ingestDoubleArray = new[]
-		{
-			Shell.FlyoutWidthProperty,
-			Shell.FlyoutHeightProperty
-		};
-
-		Color[] _colorArray = new Color[s_ingestArray.Length];
-		Brush[] _brushArray = new Brush[s_ingestBrushArray.Length];
-		double[] _doubleArray = new double[s_ingestDoubleArray.Length];
+		Color _backgroundColor;
+		Color _disabledColor;
+		Color _foregroundColor;
+		Color _tabBarBackgroundColor;
+		Color _tabBarDisabledColor;
+		Color _tabBarForegroundColor;
+		Color _tabBarTitleColor;
+		Color _tabBarUnselectedColor;
+		Color _titleColor;
+		Color _unselectedColor;
+		Brush _flyoutBackdrop = Brush.Default;
+		Brush _background = Brush.Default;
+		double _flyoutWidth = -1;
+		double _flyoutHeight = -1;
 		List<Brush> _backgroundBrushes;
 
 		internal IReadOnlyList<Brush> BackgroundBrushes => _backgroundBrushes;
 
 		/// <summary>Gets the background color of the Shell.</summary>
-		public Color BackgroundColor => _colorArray[0];
+		public Color BackgroundColor => _backgroundColor;
 
 		/// <summary>Gets the color for disabled items in the Shell.</summary>
-		public Color DisabledColor => _colorArray[1];
+		public Color DisabledColor => _disabledColor;
 
 		/// <summary>Gets the foreground color of the Shell.</summary>
-		public Color ForegroundColor => _colorArray[2];
+		public Color ForegroundColor => _foregroundColor;
 
 		/// <summary>Gets the background color of the tab bar.</summary>
-		public Color TabBarBackgroundColor => _colorArray[3];
+		public Color TabBarBackgroundColor => _tabBarBackgroundColor;
 
 		/// <summary>Gets the color for disabled items in the tab bar.</summary>
-		public Color TabBarDisabledColor => _colorArray[4];
+		public Color TabBarDisabledColor => _tabBarDisabledColor;
 
 		/// <summary>Gets the foreground color of the tab bar.</summary>
-		public Color TabBarForegroundColor => _colorArray[5];
+		public Color TabBarForegroundColor => _tabBarForegroundColor;
 
 		/// <summary>Gets the title color of the tab bar.</summary>
-		public Color TabBarTitleColor => _colorArray[6];
+		public Color TabBarTitleColor => _tabBarTitleColor;
 
 		/// <summary>Gets the color for unselected items in the tab bar.</summary>
-		public Color TabBarUnselectedColor => _colorArray[7];
+		public Color TabBarUnselectedColor => _tabBarUnselectedColor;
 
 		/// <summary>Gets the title color of the Shell.</summary>
-		public Color TitleColor => _colorArray[8];
+		public Color TitleColor => _titleColor;
 
 		/// <summary>Gets the color for unselected items in the Shell.</summary>
-		public Color UnselectedColor => _colorArray[9];
+		public Color UnselectedColor => _unselectedColor;
 
 		/// <summary>Gets the backdrop brush for the Shell flyout.</summary>
-		public Brush FlyoutBackdrop => _brushArray[0];
+		public Brush FlyoutBackdrop => _flyoutBackdrop;
 
 		/// <summary>Gets the background brush of the Shell.</summary>
-		public Brush Background => _brushArray[1];
-		public double FlyoutWidth => _doubleArray[0];
-		public double FlyoutHeight => _doubleArray[1];
+		public Brush Background => _background;
+		public double FlyoutWidth => _flyoutWidth;
+		public double FlyoutHeight => _flyoutHeight;
 
 		// Color-only fallback for platforms that don't consume the raw brush ladder (Windows, Tizen, iOS < 15).
 		Color IShellAppearanceElement.EffectiveTabBarBackgroundColor =>
@@ -88,12 +74,42 @@ namespace Microsoft.Maui.Controls
 		// TabBarBackgroundColor > supported Shell.Background brush > Shell.BackgroundColor.
 		internal Brush EffectiveTabBarBackground =>
 			TabBarBackgroundColor is not null
-				? new SolidColorBrush(TabBarBackgroundColor)
-				: Background is SolidColorBrush or LinearGradientBrush or RadialGradientBrush && !Brush.IsNullOrEmpty(Background)
+				? GetTabBarColorBrush(TabBarBackgroundColor)
+				: UsesBackgroundForTabBar
 					? Background
 					: BackgroundColor is not null
-						? new SolidColorBrush(BackgroundColor)
+						? GetTabBarColorBrush(BackgroundColor)
 						: null;
+
+		internal static Brush GetTabBarColorBrush(Color color)
+		{
+			lock (TabBarColorCache.Sync)
+				return TabBarColorCache.Brushes.Get(color);
+		}
+
+		// Color.Equals compares packed bytes, but tab bar renderers can observe individual float components.
+		static class TabBarColorCache
+		{
+			internal static readonly System.Threading.Lock Sync = new();
+			internal static readonly LRUBrushCache Brushes = new(new ComponentComparer(), 64);
+
+			sealed class ComponentComparer : IEqualityComparer<Color>
+			{
+				public bool Equals(Color x, Color y) => GetComponents(x) == GetComponents(y);
+
+				public int GetHashCode(Color color) => GetComponents(color).GetHashCode();
+
+				static (int, int, int, int) GetComponents(Color color) =>
+					(BitConverter.SingleToInt32Bits(color.Red), BitConverter.SingleToInt32Bits(color.Green),
+					 BitConverter.SingleToInt32Bits(color.Blue), BitConverter.SingleToInt32Bits(color.Alpha));
+			}
+		}
+
+		// True when EffectiveTabBarBackground is the Shell.Background brush rather than a color fallback.
+		internal bool UsesBackgroundForTabBar =>
+			TabBarBackgroundColor is null &&
+			Background is SolidColorBrush or LinearGradientBrush or RadialGradientBrush &&
+			!Brush.IsNullOrEmpty(Background);
 
 		Color IShellAppearanceElement.EffectiveTabBarDisabledColor =>
 			TabBarDisabledColor ?? DisabledColor;
@@ -109,11 +125,6 @@ namespace Microsoft.Maui.Controls
 
 		internal ShellAppearance()
 		{
-			for (int i = 0; i < _brushArray.Length; i++)
-				_brushArray[i] = Brush.Default;
-
-			for (int i = 0; i < _doubleArray.Length; i++)
-				_doubleArray[i] = -1;
 		}
 
 		// Explicit crefs replace legacy unqualified inheritdoc entries during mdoc import.
@@ -126,25 +137,22 @@ namespace Microsoft.Maui.Controls
 			if (!(obj is ShellAppearance appearance))
 				return false;
 
-			for (int i = 0; i < _colorArray.Length; i++)
-			{
-				if (!EqualityComparer<Color>.Default.Equals(_colorArray[i], appearance._colorArray[i]))
-					return false;
-			}
-
-			for (int i = 0; i < _brushArray.Length; i++)
-			{
-				if (!EqualityComparer<Brush>.Default.Equals(_brushArray[i], appearance._brushArray[i]))
-					return false;
-			}
-
-			for (int i = 0; i < _doubleArray.Length; i++)
-			{
-				if (!EqualityComparer<double>.Default.Equals(_doubleArray[i], appearance._doubleArray[i]))
-					return false;
-			}
-
-			return true;
+			var colors = EqualityComparer<Color>.Default;
+			var brushes = EqualityComparer<Brush>.Default;
+			return colors.Equals(_backgroundColor, appearance._backgroundColor) &&
+				colors.Equals(_disabledColor, appearance._disabledColor) &&
+				colors.Equals(_foregroundColor, appearance._foregroundColor) &&
+				colors.Equals(_tabBarBackgroundColor, appearance._tabBarBackgroundColor) &&
+				colors.Equals(_tabBarDisabledColor, appearance._tabBarDisabledColor) &&
+				colors.Equals(_tabBarForegroundColor, appearance._tabBarForegroundColor) &&
+				colors.Equals(_tabBarTitleColor, appearance._tabBarTitleColor) &&
+				colors.Equals(_tabBarUnselectedColor, appearance._tabBarUnselectedColor) &&
+				colors.Equals(_titleColor, appearance._titleColor) &&
+				colors.Equals(_unselectedColor, appearance._unselectedColor) &&
+				brushes.Equals(_flyoutBackdrop, appearance._flyoutBackdrop) &&
+				brushes.Equals(_background, appearance._background) &&
+				_flyoutWidth.Equals(appearance._flyoutWidth) &&
+				_flyoutHeight.Equals(appearance._flyoutHeight);
 		}
 
 		/// <inheritdoc cref="object.GetHashCode"/>
@@ -153,16 +161,24 @@ namespace Microsoft.Maui.Controls
 		public override int GetHashCode()
 		{
 			var hashCode = -1988429770;
-			for (int i = 0; i < _colorArray.Length; i++)
-				hashCode = hashCode * -1521134295 + EqualityComparer<Color>.Default.GetHashCode(_colorArray[i]);
-
-			for (int i = 0; i < _brushArray.Length; i++)
-				hashCode = hashCode * -1521134295 + EqualityComparer<Brush>.Default.GetHashCode(_brushArray[i]);
-
-			for (int i = 0; i < _doubleArray.Length; i++)
-				hashCode = hashCode * -1521134295 + EqualityComparer<double>.Default.GetHashCode(_doubleArray[i]);
-
+			hashCode = Combine(hashCode, _backgroundColor);
+			hashCode = Combine(hashCode, _disabledColor);
+			hashCode = Combine(hashCode, _foregroundColor);
+			hashCode = Combine(hashCode, _tabBarBackgroundColor);
+			hashCode = Combine(hashCode, _tabBarDisabledColor);
+			hashCode = Combine(hashCode, _tabBarForegroundColor);
+			hashCode = Combine(hashCode, _tabBarTitleColor);
+			hashCode = Combine(hashCode, _tabBarUnselectedColor);
+			hashCode = Combine(hashCode, _titleColor);
+			hashCode = Combine(hashCode, _unselectedColor);
+			hashCode = hashCode * -1521134295 + EqualityComparer<Brush>.Default.GetHashCode(_flyoutBackdrop);
+			hashCode = hashCode * -1521134295 + EqualityComparer<Brush>.Default.GetHashCode(_background);
+			hashCode = hashCode * -1521134295 + _flyoutWidth.GetHashCode();
+			hashCode = hashCode * -1521134295 + _flyoutHeight.GetHashCode();
 			return hashCode;
+
+			static int Combine(int hashCode, Color color) =>
+				hashCode * -1521134295 + EqualityComparer<Color>.Default.GetHashCode(color);
 		}
 
 		/// <summary>Ingests appearance values from the specified element into this instance.</summary>
@@ -172,39 +188,62 @@ namespace Microsoft.Maui.Controls
 		{
 			bool anySet = false;
 
-			var dataSet = pivot.GetValues<Color>(s_ingestArray);
-			for (int i = 0; i < s_ingestArray.Length; i++)
+			anySet |= IngestColor(pivot, Shell.BackgroundColorProperty, ref _backgroundColor);
+			anySet |= IngestColor(pivot, Shell.DisabledColorProperty, ref _disabledColor);
+			anySet |= IngestColor(pivot, Shell.ForegroundColorProperty, ref _foregroundColor);
+			anySet |= IngestColor(pivot, Shell.TabBarBackgroundColorProperty, ref _tabBarBackgroundColor);
+			anySet |= IngestColor(pivot, Shell.TabBarDisabledColorProperty, ref _tabBarDisabledColor);
+			anySet |= IngestColor(pivot, Shell.TabBarForegroundColorProperty, ref _tabBarForegroundColor);
+			anySet |= IngestColor(pivot, Shell.TabBarTitleColorProperty, ref _tabBarTitleColor);
+			anySet |= IngestColor(pivot, Shell.TabBarUnselectedColorProperty, ref _tabBarUnselectedColor);
+			anySet |= IngestColor(pivot, Shell.TitleColorProperty, ref _titleColor);
+			anySet |= IngestColor(pivot, Shell.UnselectedColorProperty, ref _unselectedColor);
+
+			anySet |= IngestBrush(pivot, Shell.FlyoutBackdropProperty, ref _flyoutBackdrop);
+			if (IngestBrush(pivot, Shell.BackgroundProperty, ref _background))
 			{
-				if (_colorArray[i] == null && dataSet[i].IsSet)
-				{
-					anySet = true;
-					_colorArray[i] = dataSet[i].Value;
-				}
+				anySet = true;
+				if (_background is not null && _background is not ImmutableBrush)
+					AddBackgroundBrush(_background);
 			}
 
-			var brushDataSet = pivot.GetValues<Brush>(s_ingestBrushArray);
-			for (int i = 0; i < s_ingestBrushArray.Length; i++)
-			{
-				if (Brush.IsNullOrEmpty(_brushArray[i]) && brushDataSet[i].IsSet)
-				{
-					anySet = true;
-					_brushArray[i] = brushDataSet[i].Value;
-					if (i == 1 && brushDataSet[i].Value is Brush brush && brush is not ImmutableBrush)
-						AddBackgroundBrush(brush);
-				}
-			}
-
-			var doubleDataSet = pivot.GetValues<double>(s_ingestDoubleArray);
-			for (int i = 0; i < s_ingestDoubleArray.Length; i++)
-			{
-				if (_doubleArray[i] == -1 && doubleDataSet[i].IsSet)
-				{
-					anySet = true;
-					_doubleArray[i] = doubleDataSet[i].Value;
-				}
-			}
+			anySet |= IngestDouble(pivot, Shell.FlyoutWidthProperty, ref _flyoutWidth);
+			anySet |= IngestDouble(pivot, Shell.FlyoutHeightProperty, ref _flyoutHeight);
 
 			return anySet;
+		}
+
+		static bool IngestColor(Element pivot, BindableProperty property, ref Color field)
+		{
+			if (field is null && pivot.TryGetNonDefaultValue(property, out Color color))
+			{
+				field = color;
+				return true;
+			}
+
+			return false;
+		}
+
+		static bool IngestBrush(Element pivot, BindableProperty property, ref Brush field)
+		{
+			if (Brush.IsNullOrEmpty(field) && pivot.TryGetNonDefaultValue(property, out Brush brush))
+			{
+				field = brush;
+				return true;
+			}
+
+			return false;
+		}
+
+		static bool IngestDouble(Element pivot, BindableProperty property, ref double field)
+		{
+			if (field == -1 && pivot.TryGetNonDefaultValue(property, out double value))
+			{
+				field = value;
+				return true;
+			}
+
+			return false;
 		}
 
 		void AddBackgroundBrush(Brush brush)
@@ -225,11 +264,6 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Marks the appearance as complete by filling any remaining null values.</summary>
 		public void MakeComplete()
 		{
-			for (int i = 0; i < s_ingestArray.Length; i++)
-			{
-				if (_colorArray[i] == null)
-					_colorArray[i] = null;
-			}
 		}
 
 		public static bool operator ==(ShellAppearance appearance1, ShellAppearance appearance2)

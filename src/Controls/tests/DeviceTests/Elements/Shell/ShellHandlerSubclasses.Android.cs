@@ -1,8 +1,12 @@
+using System.Collections;
+using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Android.Graphics.Drawables;
 using AndroidX.AppCompat.Graphics.Drawable;
 using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.DrawerLayout.Widget;
+using AndroidX.RecyclerView.Widget;
 using Google.Android.Material.AppBar;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
@@ -15,6 +19,7 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AView = Android.Views.View;
 using AViewStates = Android.Views.ViewStates;
 using NativeShellHandler = Microsoft.Maui.Controls.Handlers.ShellHandler;
@@ -45,6 +50,92 @@ namespace Microsoft.Maui.DeviceTests
 	[Trait(RendererHandlerVariant.TraitName, RendererHandlerVariant.AndroidShellHandler)] // See RendererHandlerVariant.cs
 	public partial class ShellHandlerTests_Shell : ShellTests
 	{
+		[Fact]
+		public async Task SwitchingShellItemsReplacesAppearanceObserver()
+		{
+			SetupBuilder();
+
+			var colors = new[] { Colors.Red, Colors.Green, Colors.Blue };
+			var pages = colors.Select((_, index) => new ContentPage { Title = $"Page {index}" }).ToArray();
+			var items = pages.Select(page => new TabBar
+			{
+				Items =
+				{
+					new ShellSection { Items = { new ShellContent { Content = page } } },
+					new ShellSection { Items = { new ShellContent { Content = new ContentPage() } } }
+				}
+			}).ToArray();
+			var shell = await CreateShellAsync(shell =>
+			{
+				for (int i = 0; i < items.Length; i++)
+				{
+					Shell.SetTabBarBackgroundColor(items[i], colors[i]);
+					shell.Items.Add(items[i]);
+				}
+				shell.CurrentItem = items[0];
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(pages[0]);
+				var itemHandler = Assert.IsType<ShellItemHandler>(items[0].Handler);
+
+				for (int walk = 0; walk < 3; walk++)
+				{
+					for (int i = 0; i < items.Length; i++)
+					{
+						shell.CurrentItem = items[i];
+						await OnLoadedAsync(pages[i]);
+
+						Assert.Same(itemHandler, items[i].Handler);
+						AssertSingleAppearanceObserver(shell, itemHandler, items[i]);
+						await AssertEventually(() => itemHandler._toolbar.Title == pages[i].Title);
+						var background = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
+						Assert.Equal(colors[i].ToPlatform(), background.EndColor);
+					}
+				}
+
+				Shell.SetTabBarBackgroundColor(items[2], Colors.Purple);
+				var updatedBackground = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
+				Assert.Equal(Colors.Purple.ToPlatform(), updatedBackground.EndColor);
+
+				((IElementHandler)itemHandler).DisconnectHandler();
+				Assert.False(((IShellController)shell).RemoveAppearanceObserver(itemHandler));
+			});
+		}
+
+		[Fact]
+		public async Task RegisteringShellItemAppearanceObserverIsIdempotent()
+		{
+			SetupBuilder();
+
+			var page = new ContentPage();
+			var shell = await CreateShellAsync(shell => shell.Items.Add(page));
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+				var item = shell.CurrentItem;
+				var itemHandler = Assert.IsType<ShellItemHandler>(item.Handler);
+
+				itemHandler.RegisterAppearanceObserver();
+				itemHandler.RegisterAppearanceObserver();
+
+				AssertSingleAppearanceObserver(shell, itemHandler, item);
+				((IElementHandler)itemHandler).DisconnectHandler();
+				Assert.False(((IShellController)shell).RemoveAppearanceObserver(itemHandler));
+			});
+		}
+
+		static void AssertSingleAppearanceObserver(Shell shell, ShellItemHandler handler, ShellItem pivot)
+		{
+			var field = typeof(Shell).GetField("_appearanceObservers", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(field);
+			var registrations = Assert.IsAssignableFrom<IList>(field.GetValue(shell));
+			var registration = Assert.Single(registrations.Cast<object>().Where(registration =>
+				ReferenceEquals(registration.GetType().GetField("Observer").GetValue(registration), handler)));
+			Assert.Same(pivot, registration.GetType().GetField("Pivot").GetValue(registration));
+		}
+
 		[Fact]
 		public async Task SinglePageShellCreatesTabInfrastructureOnlyWhenNeeded()
 		{
@@ -271,6 +362,66 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(2, shellHandler.BottomNavAppearanceTrackerCreationCount);
 				var background = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
 				Assert.Equal(expectedTabBackground.ToPlatform(), background.EndColor);
+			});
+		}
+
+		[Fact]
+		public async Task SwitchingShellItemsDoesNotAnimateSectionPager()
+		{
+			SetupBuilder();
+
+			var firstPage = new ContentPage();
+			var secondPage = new ContentPage();
+			var firstItem = new FlyoutItem { Items = { new ShellContent { Content = firstPage } } };
+			var secondItem = new FlyoutItem { Items = { new ShellContent { Content = secondPage } } };
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.Items.Add(firstItem);
+				shell.Items.Add(secondItem);
+				shell.CurrentItem = firstItem;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(firstPage);
+
+				shell.CurrentItem = secondItem;
+				await OnLoadedAsync(secondPage);
+
+				// A fade-out/fade-in between the old and new section shows the window background (#39831).
+				var itemHandler = Assert.IsType<ShellItemHandler>(secondItem.Handler);
+				var recyclerView = Assert.IsAssignableFrom<RecyclerView>(itemHandler._viewPager.GetChildAt(0));
+				Assert.False(recyclerView.IsAnimating, "The section pager animated the ShellItem switch");
+				Assert.Null(recyclerView.GetItemAnimator());
+			});
+		}
+
+		[Fact]
+		public async Task ResumingFragmentOfRemovedShellSectionDoesNotThrow()
+		{
+			SetupBuilder();
+
+			var firstPage = new ContentPage();
+			var removedSection = new ShellSection
+			{
+				Items = { new ShellContent { Content = new ContentPage() } }
+			};
+			var shell = await CreateShellAsync(shell =>
+			{
+				shell.Items.Add(new ShellContent { Content = firstPage });
+				shell.Items.Add(new FlyoutItem { Items = { removedSection } });
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(firstPage);
+
+				// Removing a section disposes its renderer (see ShellItemHandler.UpdateSections).
+				var renderer = ((IShellContext)shell.Handler).CreateShellSectionRenderer(removedSection);
+				var fragment = Assert.IsType<ShellSectionWrapperFragment>(renderer.Fragment);
+				renderer.Dispose();
+
+				Assert.Null(Record.Exception(fragment.OnResume));
 			});
 		}
 

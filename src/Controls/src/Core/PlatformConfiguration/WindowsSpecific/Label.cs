@@ -10,14 +10,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	public static class Label
 	{
 		/// <summary>Bindable property for attached property <c>DetectReadingOrderFromContent</c>.</summary>
-		public static readonly BindableProperty DetectReadingOrderFromContentProperty = BindableProperty.Create("DetectReadingOrderFromContent", typeof(bool), typeof(FormsElement), false);
+		public static readonly BindableProperty DetectReadingOrderFromContentProperty = BindableProperty<bool>.CreateCompatible("DetectReadingOrderFromContent", typeof(FormsElement), false);
 
 		/// <summary>Sets whether reading order (LTR/RTL) is detected from label content on Windows.</summary>
 		/// <param name="element">The element to configure.</param>
 		/// <param name="value"><see langword="true"/> to detect reading order from content.</param>
 		public static void SetDetectReadingOrderFromContent(BindableObject element, bool value)
 		{
-			element.SetValue(DetectReadingOrderFromContentProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)DetectReadingOrderFromContentProperty, value);
 		}
 
 		/// <summary>Gets whether reading order (LTR/RTL) is detected from label content on Windows.</summary>
@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns><see langword="true"/> if reading order detection is enabled.</returns>
 		public static bool GetDetectReadingOrderFromContent(this IPlatformElementConfiguration<Windows, FormsElement> config)
 		{
-			return (bool)config.Element.GetValue(DetectReadingOrderFromContentProperty);
+			return config.Element.GetValue((BindableProperty<bool>)DetectReadingOrderFromContentProperty);
 		}
 
 		/// <summary>Gets whether reading order (LTR/RTL) is detected from label content on Windows.</summary>
@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns><see langword="true"/> if reading order detection is enabled.</returns>
 		public static bool GetDetectReadingOrderFromContent(BindableObject element)
 		{
-			return (bool)element.GetValue(DetectReadingOrderFromContentProperty);
+			return element.GetValue((BindableProperty<bool>)DetectReadingOrderFromContentProperty);
 		}
 
 		/// <summary>Sets whether reading order (LTR/RTL) is detected from label content on Windows.</summary>
@@ -43,7 +43,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		public static IPlatformElementConfiguration<Windows, FormsElement> SetDetectReadingOrderFromContent(
 			this IPlatformElementConfiguration<Windows, FormsElement> config, bool value)
 		{
-			config.Element.SetValue(DetectReadingOrderFromContentProperty, BooleanBoxes.Box(value));
+			config.Element.SetValue((BindableProperty<bool>)DetectReadingOrderFromContentProperty, value);
 			return config;
 		}
 	}

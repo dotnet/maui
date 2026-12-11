@@ -1,22 +1,120 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Devices;
 
-// NOTE: warning disabled for netstandard projects
-#pragma warning disable 0436
 using MaybeNullWhenAttribute = System.Diagnostics.CodeAnalysis.MaybeNullWhenAttribute;
-#pragma warning restore 0436
 
 namespace Microsoft.Maui.Controls
 {
+	/// <summary>A weak event subscription that can be detached from its source.</summary>
+	interface IWeakEventProxy
+	{
+		void Unsubscribe();
+	}
+
+	/// <summary>
+	/// Unsubscribes weak event proxies from their sources once their owner has been collected.
+	/// </summary>
+	/// <remarks>
+	/// A proxy is rooted by the event of the source it subscribes to, so it outlives its owner until the source next
+	/// raises the event. A long-lived source that rarely raises it, such as a shared brush, would otherwise collect a
+	/// dead proxy for every owner it has ever had. Cleaning up from the owner's finalizer made every owner
+	/// finalizable, even though most never create a proxy, and a finalizable owner keeps its whole subtree alive for
+	/// an extra collection. This object is finalizable instead: the owner creates it on its first subscription, and it
+	/// must reference only the proxies, never the owner, so the owner can be collected immediately.
+	/// </remarks>
+	sealed class WeakEventProxyFinalizer
+	{
+		IWeakEventProxy? _first;
+		List<IWeakEventProxy>? _more;
+
+		/// <summary>Tracks <paramref name="proxy"/> in <paramref name="finalizer"/>, creating it on first use.</summary>
+		public static void Track(ref WeakEventProxyFinalizer? finalizer, IWeakEventProxy proxy)
+			=> (finalizer ??= new WeakEventProxyFinalizer()).Add(proxy);
+
+		/// <summary>Tracks <paramref name="proxy"/>; tracking the same proxy again has no effect.</summary>
+		public void Add(IWeakEventProxy proxy)
+		{
+			if (_first is null)
+			{
+				_first = proxy;
+			}
+			else if (!ReferenceEquals(_first, proxy))
+			{
+				var more = _more ??= new List<IWeakEventProxy>(2);
+				for (int i = 0; i < more.Count; i++)
+				{
+					if (ReferenceEquals(more[i], proxy))
+					{
+						return;
+					}
+				}
+
+				more.Add(proxy);
+			}
+		}
+
+		/// <summary>Stops tracking <paramref name="finalizer"/>'s <paramref name="proxy"/>, if it is tracked.</summary>
+		/// <remarks>
+		/// Untrack proxies an owner discards, so this object does not keep them, or anything an owner keys them by, alive.
+		/// </remarks>
+		public static void Untrack(WeakEventProxyFinalizer? finalizer, IWeakEventProxy proxy)
+			=> finalizer?.Remove(proxy);
+
+		void Remove(IWeakEventProxy proxy)
+		{
+			if (ReferenceEquals(_first, proxy))
+			{
+				if (_more is { Count: > 0 } more)
+				{
+					_first = more[more.Count - 1];
+					more.RemoveAt(more.Count - 1);
+				}
+				else
+				{
+					_first = null;
+				}
+
+				return;
+			}
+
+			if (_more is { } list)
+			{
+				for (int i = 0; i < list.Count; i++)
+				{
+					if (ReferenceEquals(list[i], proxy))
+					{
+						list.RemoveAt(i);
+						return;
+					}
+				}
+			}
+		}
+
+		~WeakEventProxyFinalizer()
+		{
+			_first?.Unsubscribe();
+
+			if (_more is { } more)
+			{
+				for (int i = 0; i < more.Count; i++)
+				{
+					more[i].Unsubscribe();
+				}
+			}
+		}
+	}
+
 	/// <summary>
 	/// An abstract base class for subscribing to an event via WeakReference.
 	/// See WeakNotifyCollectionChangedProxy below for sublcass usage.
 	/// </summary>
 	/// <typeparam name="TSource">The object type that has the event</typeparam>
 	/// <typeparam name="TEventHandler">The event handler type of the event</typeparam>
-	abstract class WeakEventProxy<TSource, TEventHandler>
+	abstract class WeakEventProxy<TSource, TEventHandler> : IWeakEventProxy
 		where TSource : class
 		where TEventHandler : Delegate
 	{
@@ -49,12 +147,13 @@ namespace Microsoft.Maui.Controls
 
 		public virtual void Subscribe(TSource source, TEventHandler handler)
 		{
-			_source = new WeakReference<TSource>(source);
-			_handler = new WeakReference<TEventHandler>(handler);
+			WeakReferenceExtensions.SetWeakTarget(ref _source, source);
+			WeakReferenceExtensions.SetWeakTarget(ref _handler, handler);
 		}
 
 		public virtual void Unsubscribe()
 		{
+			// This can run from an owner's finalizer after the weak-reference handles have been finalized.
 			_source = null;
 			_handler = null;
 		}
@@ -63,7 +162,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// A "proxy" class for subscribing INotifyCollectionChanged via WeakReference.
 	/// General usage is to store this in a member variable and call Subscribe()/Unsubscribe() appropriately.
-	/// Your class should have a finalizer that calls Unsubscribe() to prevent WeakNotifyCollectionChangedProxy objects from leaking.
+	/// Register it with Element.TrackWeakEventProxy (or a WeakEventProxyFinalizer) so its owner being collected unsubscribes it, preventing WeakNotifyCollectionChangedProxy objects from leaking.
 	/// </summary>
 	class WeakNotifyCollectionChangedProxy : WeakEventProxy<INotifyCollectionChanged, NotifyCollectionChangedEventHandler>
 	{
@@ -110,7 +209,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// A "proxy" class for subscribing BindableObject.PropertyChanging via WeakReference.
 	/// General usage is to store this in a member variable and call Subscribe()/Unsubscribe() appropriately.
-	/// Your class should have a finalizer that calls Unsubscribe() to prevent WeakNotifyPropertyChangingProxy objects from leaking.
+	/// Register it with Element.TrackWeakEventProxy (or a WeakEventProxyFinalizer) so its owner being collected unsubscribes it, preventing WeakNotifyPropertyChangingProxy objects from leaking.
 	/// </summary>
 	class WeakNotifyPropertyChangingProxy : WeakEventProxy<BindableObject, PropertyChangingEventHandler>
 	{
@@ -157,7 +256,7 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// A "proxy" class for subscribing INotifyPropertyChanged via WeakReference.
 	/// General usage is to store this in a member variable and call Subscribe()/Unsubscribe() appropriately.
-	/// Your class should have a finalizer that calls Unsubscribe() to prevent WeakNotifyPropertyChangedProxy objects from leaking.
+	/// Register it with Element.TrackWeakEventProxy (or a WeakEventProxyFinalizer) so its owner being collected unsubscribes it, preventing WeakNotifyPropertyChangedProxy objects from leaking.
 	/// </summary>
 	class WeakNotifyPropertyChangedProxy : WeakEventProxy<INotifyPropertyChanged, PropertyChangedEventHandler>
 	{
@@ -204,9 +303,24 @@ namespace Microsoft.Maui.Controls
 	}
 
 	/// <summary>
+	/// A <see cref="WeakNotifyPropertyChangedProxy"/> that also tracks how many times the same source was subscribed.
+	/// Keeping the count on the proxy lets callers use a reference-typed dictionary value instead of a
+	/// value tuple, which avoids a separate generic instantiation under Native AOT.
+	/// </summary>
+	sealed class RefCountedNotifyPropertyChangedProxy : WeakNotifyPropertyChangedProxy
+	{
+		public RefCountedNotifyPropertyChangedProxy(INotifyPropertyChanged source, PropertyChangedEventHandler handler)
+			: base(source, handler)
+		{
+		}
+
+		public int Count { get; set; } = 1;
+	}
+
+	/// <summary>
 	/// A "proxy" class for subscribing Geometry and PathGeometry invalidation via WeakReference.
 	/// General usage is to store this in a member variable and call Subscribe()/Unsubscribe() appropriately.
-	/// Your class should have a finalizer that calls Unsubscribe() to prevent WeakGeometryChangedProxy objects from leaking.
+	/// Register it with Element.TrackWeakEventProxy (or a WeakEventProxyFinalizer) so its owner being collected unsubscribes it, preventing WeakGeometryChangedProxy objects from leaking.
 	/// </summary>
 	class WeakGeometryChangedProxy : WeakEventProxy<Geometry, EventHandler>
 	{
@@ -261,8 +375,53 @@ namespace Microsoft.Maui.Controls
 		}
 	}
 
+	/// <summary>
+	/// A "proxy" class for subscribing IDeviceDisplay.MainDisplayInfoChanged via WeakReference.
+	/// Don't call Unsubscribe() from a finalizer: removing the last handler stops the platform display listeners.
+	/// A proxy whose handler was collected unsubscribes on the next display change.
+	/// </summary>
+	class WeakDisplayInfoChangedProxy : WeakEventProxy<IDeviceDisplay, EventHandler<DisplayInfoChangedEventArgs>>
+	{
+		void OnMainDisplayInfoChanged(object? sender, DisplayInfoChangedEventArgs e)
+		{
+			if (TryGetHandler(out var handler))
+			{
+				handler(sender, e);
+			}
+			else
+			{
+				Unsubscribe();
+			}
+		}
+
+		public override void Subscribe(IDeviceDisplay source, EventHandler<DisplayInfoChangedEventArgs> handler)
+		{
+			if (TryGetSource(out var s))
+			{
+				s.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
+			}
+
+			source.MainDisplayInfoChanged += OnMainDisplayInfoChanged;
+			base.Subscribe(source, handler);
+		}
+
+		public override void Unsubscribe()
+		{
+			if (TryGetSource(out var s))
+			{
+				s.MainDisplayInfoChanged -= OnMainDisplayInfoChanged;
+			}
+			base.Unsubscribe();
+		}
+	}
+
 	class WeakBrushChangedProxy : WeakEventProxy<Brush, EventHandler>
 	{
+		readonly PropertyChangedEventHandler _propertyChangedHandler;
+		EventHandler? _gradientChangedHandler;
+
+		public WeakBrushChangedProxy() => _propertyChangedHandler = OnBrushChanged;
+
 		void OnBrushChanged(object? sender, EventArgs e)
 		{
 			if (TryGetHandler(out var handler))
@@ -279,15 +438,15 @@ namespace Microsoft.Maui.Controls
 		{
 			if (TryGetSource(out var s))
 			{
-				s.PropertyChanged -= OnBrushChanged;
+				s.PropertyChanged -= _propertyChangedHandler;
 
 				if (s is GradientBrush g)
-					g.InvalidateGradientBrushRequested -= OnBrushChanged;
+					g.InvalidateGradientBrushRequested -= _gradientChangedHandler;
 			}
 
-			source.PropertyChanged += OnBrushChanged;
+			source.PropertyChanged += _propertyChangedHandler;
 			if (source is GradientBrush gradientBrush)
-				gradientBrush.InvalidateGradientBrushRequested += OnBrushChanged;
+				gradientBrush.InvalidateGradientBrushRequested += _gradientChangedHandler ??= OnBrushChanged;
 
 			base.Subscribe(source, handler);
 		}
@@ -296,10 +455,10 @@ namespace Microsoft.Maui.Controls
 		{
 			if (TryGetSource(out var s))
 			{
-				s.PropertyChanged -= OnBrushChanged;
+				s.PropertyChanged -= _propertyChangedHandler;
 
 				if (s is GradientBrush g)
-					g.InvalidateGradientBrushRequested -= OnBrushChanged;
+					g.InvalidateGradientBrushRequested -= _gradientChangedHandler;
 			}
 
 			base.Unsubscribe();

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
     <OutputType>Exe</OutputType>
     <TargetFramework>$(_MauiDotNetTfm)</TargetFramework>
   </PropertyGroup>
@@ -11,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Graphics\Graphics.csproj" />
+    <ProjectReference Include="..\..\src\Text.Markdig\Graphics.Text.Markdig.csproj" />
   </ItemGroup>
 
 </Project>

@@ -9,7 +9,7 @@ using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Platform.Compatibility
 {
-	public class ContainerView : ViewGroup
+	public class ContainerView : ViewGroup, IVisualTreeElementProvidable
 	{
 		int _parentTopPadding;
 		View _view;
@@ -18,6 +18,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		internal AView PlatformView => _view?.Handler?.PlatformView as AView;
 		internal Graphics.Size DesiredSize { get; private set; }
 		internal Graphics.Size MinimumSize { get; private set; }
+
+		IVisualTreeElement IVisualTreeElementProvidable.GetElement() => _view;
 
 		public ContainerView(Context context, View view, IMauiContext mauiContext) : base(context)
 		{

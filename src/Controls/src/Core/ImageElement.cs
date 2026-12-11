@@ -9,20 +9,20 @@ namespace Microsoft.Maui.Controls
 	static class ImageElement
 	{
 		/// <summary>Bindable property for <c>ImageSource</c>.</summary>
-		public static readonly BindableProperty ImageSourceProperty = BindableProperty.Create("ImageSource", typeof(ImageSource), typeof(IImageElement), default(ImageSource),
+		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible("ImageSource", typeof(IImageElement), default(ImageSource),
 			propertyChanging: OnImageSourceChanging, propertyChanged: OnImageSourceChanged);
 
 		/// <summary>Bindable property for <see cref="IImageElement.Source"/>.</summary>
-		public static readonly BindableProperty SourceProperty = BindableProperty.Create(nameof(IImageElement.Source), typeof(ImageSource), typeof(IImageElement), default(ImageSource),
+		public static readonly BindableProperty SourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(IImageElement.Source), typeof(IImageElement), default(ImageSource),
 			propertyChanging: OnImageSourceChanging, propertyChanged: OnImageSourceChanged);
 
 		/// <summary>Bindable property for <see cref="IImageElement.Aspect"/>.</summary>
-		public static readonly BindableProperty AspectProperty = BindableProperty.Create(nameof(IImageElement.Aspect), typeof(Aspect), typeof(IImageElement), Aspect.AspectFit);
+		public static readonly BindableProperty AspectProperty = BindableProperty<Aspect>.CreateCompatible(nameof(IImageElement.Aspect), typeof(IImageElement), Aspect.AspectFit);
 
 		/// <summary>Bindable property for <see cref="IImageElement.IsOpaque"/>.</summary>
-		public static readonly BindableProperty IsOpaqueProperty = BindableProperty.Create(nameof(IImageElement.IsOpaque), typeof(bool), typeof(IImageElement), false);
+		public static readonly BindableProperty IsOpaqueProperty = BindableProperty<bool>.CreateCompatible(nameof(IImageElement.IsOpaque), typeof(IImageElement), false);
 
-		internal static readonly BindableProperty IsAnimationPlayingProperty = BindableProperty.Create(nameof(IImageElement.IsAnimationPlaying), typeof(bool), typeof(IImageElement), false);
+		internal static readonly BindableProperty IsAnimationPlayingProperty = BindableProperty<bool>.CreateCompatible(nameof(IImageElement.IsAnimationPlaying), typeof(IImageElement), false);
 
 		static void OnImageSourceChanged(BindableObject bindable, object oldValue, object newValue)
 		{

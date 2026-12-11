@@ -7,16 +7,16 @@ using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
 {
+	[ElementHandler(typeof(MenuBarHandler))]
 	public partial class MenuBar : Element, IMenuBar
 	{
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
-		public static readonly BindableProperty IsEnabledProperty = BindableProperty.Create(nameof(IsEnabled), typeof(bool),
-			typeof(MenuBar), BooleanBoxes.TrueBox);
+		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsEnabled), typeof(MenuBar), true);
 
 		public bool IsEnabled
 		{
-			get { return (bool)GetValue(IsEnabledProperty); }
-			set { SetValue(IsEnabledProperty, BooleanBoxes.Box(value)); }
+			get { return GetValue((BindableProperty<bool>)IsEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsEnabledProperty, value); }
 		}
 
 		readonly ObservableCollection<IMenuBarItem> _menus = new ObservableCollection<IMenuBarItem>();
@@ -126,6 +126,14 @@ namespace Microsoft.Maui.Controls
 		void NotifyHandler(string action, int index, IMenuBarItem view)
 		{
 			Handler?.Invoke(action, new Maui.Handlers.MenuBarHandlerUpdate(index, view));
+		}
+
+		// iOS and Mac Catalyst build the platform menu bar once from the current values,
+		// so changing the title of an item in it has to rebuild it.
+		internal static void UpdateWindowMenuBar(Element element)
+		{
+			if (element.FindParentOfType<MenuBarItem>(includeThis: true) is not null)
+				element.FindParentOfType<Window>()?.Handler?.UpdateValue(nameof(IMenuBarElement.MenuBar));
 		}
 	}
 }

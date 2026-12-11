@@ -14,9 +14,10 @@ using ALayoutDirection = Android.Views.LayoutDirection;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiScrollView : NestedScrollView, IScrollBarView, NestedScrollView.IOnScrollChangeListener, ICrossPlatformLayoutBacking, IHandleWindowInsets
+	public class MauiScrollView : NestedScrollView, IScrollBarView, NestedScrollView.IOnScrollChangeListener, ICrossPlatformLayoutBacking, IHandleWindowInsets, IVisualTreeElementProvidable
 	{
 		View? _content;
+		ContentViewGroup? _insetPanel;
 		readonly Context _context;
 		MauiHorizontalScrollView? _hScrollView;
 		bool _isBidirectional;
@@ -70,6 +71,8 @@ namespace Microsoft.Maui.Platform
 		{
 			get; set;
 		}
+
+		IVisualTreeElement? IVisualTreeElementProvidable.GetElement() => CrossPlatformLayout as IVisualTreeElement;
 
 		public override void OnAttachedToWindow()
 		{
@@ -229,6 +232,36 @@ namespace Microsoft.Maui.Platform
 		{
 			_content = content;
 			SetOrientation(_scrollOrientation);
+		}
+
+		/// <summary>
+		/// The panel that ScrollViewHandler inserts between this view and the cross-platform content
+		/// to apply the content's padding and margin, while it is attached to this view (directly, or
+		/// through the horizontal scroll view).
+		/// </summary>
+		internal ContentViewGroup? InsetPanel
+		{
+			get
+			{
+				// The panel can be detached by the public content APIs (RemoveAllViews, SetContent),
+				// so check where it is now, as the tag lookup this replaces did.
+				if (_insetPanel?.Parent is not { } parent)
+					return null;
+
+				if (ReferenceEquals(parent, this))
+					return _insetPanel;
+
+				if (ReferenceEquals(parent, _hScrollView) && ReferenceEquals(_hScrollView?.Parent, this))
+					return _insetPanel;
+
+				return null;
+			}
+		}
+
+		internal void SetInsetPanel(ContentViewGroup insetPanel)
+		{
+			SetContent(insetPanel);
+			_insetPanel = insetPanel;
 		}
 
 		public void SetOrientation(ScrollOrientation orientation)
@@ -493,36 +526,88 @@ namespace Microsoft.Maui.Platform
 			int currentX = _scrollOrientation == ScrollOrientation.Horizontal || _scrollOrientation == ScrollOrientation.Both ? _hScrollView!.ScrollX : ScrollX;
 			int currentY = _scrollOrientation == ScrollOrientation.Vertical || _scrollOrientation == ScrollOrientation.Both ? ScrollY : _hScrollView!.ScrollY;
 
-			ValueAnimator? animator = ValueAnimator.OfFloat(0f, 1f);
-			animator!.SetDuration(1000);
+			new SmoothScrollAnimation(this, currentX, currentY, x, y, finished).Start();
+		}
 
-			animator.Update += (o, animatorUpdateEventArgs) =>
+		void SmoothScrollStep(int startX, int startY, int x, int y, double fraction)
+		{
+			int distX = GetDistance(startX, x, fraction);
+			int distY = GetDistance(startY, y, fraction);
+
+			switch (_scrollOrientation)
 			{
-				var v = (double)(animatorUpdateEventArgs.Animation!.AnimatedValue!);
-				int distX = GetDistance(currentX, x, v);
-				int distY = GetDistance(currentY, y, v);
+				case ScrollOrientation.Horizontal:
+					_hScrollView?.ScrollTo(distX, distY);
+					break;
+				case ScrollOrientation.Vertical:
+					ScrollTo(distX, distY);
+					break;
+				default:
+					_hScrollView?.ScrollTo(distX, distY);
+					ScrollTo(distX, distY);
+					break;
+			}
+		}
 
-				switch (_scrollOrientation)
-				{
-					case ScrollOrientation.Horizontal:
-						_hScrollView?.ScrollTo(distX, distY);
-						break;
-					case ScrollOrientation.Vertical:
-						ScrollTo(distX, distY);
-						break;
-					default:
-						_hScrollView?.ScrollTo(distX, distY);
-						ScrollTo(distX, distY);
-						break;
-				}
-			};
+		// One listener for both the frame updates and the end of a smooth scroll. The update and end events
+		// would each create their own Java listener, and reading ValueAnimator.AnimatedValue would create a
+		// java.lang.Float peer on every frame; AnimatedFraction is a primitive (the same value, as the
+		// animator runs from 0 to 1). Overlapping scrolls keep their own animations and callbacks, as before.
+		sealed class SmoothScrollAnimation : Java.Lang.Object, ValueAnimator.IAnimatorUpdateListener, Animator.IAnimatorListener
+		{
+			readonly MauiScrollView _scrollView;
+			readonly ValueAnimator _animator;
+			readonly int _startX, _startY, _x, _y;
+			Action? _finished;
 
-			animator.AnimationEnd += delegate
+			public SmoothScrollAnimation(MauiScrollView scrollView, int startX, int startY, int x, int y, Action finished)
 			{
+				_scrollView = scrollView;
+				_startX = startX;
+				_startY = startY;
+				_x = x;
+				_y = y;
+				_finished = finished;
+
+				_animator = ValueAnimator.OfFloat(0f, 1f)!;
+				_animator.SetDuration(1000);
+				_animator.AddUpdateListener(this);
+				_animator.AddListener(this);
+			}
+
+			public void Start() => _animator.Start();
+
+			public void OnAnimationUpdate(ValueAnimator animation) =>
+				_scrollView.SmoothScrollStep(_startX, _startY, _x, _y, animation.AnimatedFraction);
+
+			public void OnAnimationEnd(Animator animation)
+			{
+				var finished = _finished;
+				if (finished is null)
+					return;
+
+				_finished = null;
+
+				// The animator calls nothing after the end, so its peers can go now rather than after the next GCs.
+				_animator.RemoveAllUpdateListeners();
+				_animator.RemoveAllListeners();
+				_animator.Dispose();
+				Dispose();
+
 				finished();
-			};
+			}
 
-			animator.Start();
+			public void OnAnimationCancel(Animator animation)
+			{
+			}
+
+			public void OnAnimationRepeat(Animator animation)
+			{
+			}
+
+			public void OnAnimationStart(Animator animation)
+			{
+			}
 		}
 
 #pragma warning disable CA1822 // DO NOT REMOVE! Needed because dotnet format will else try to make this static and break things

@@ -1,5 +1,3 @@
-#if NET6_0_OR_GREATER
-
 namespace Microsoft.Maui.Controls.Core.UnitTests;
 
 using System;
@@ -70,4 +68,3 @@ public class DateOnlyTypeConverterTests : BaseTestFixture
 		public DateOnly SelectedDate { get; set; }
 	}
 }
-#endif

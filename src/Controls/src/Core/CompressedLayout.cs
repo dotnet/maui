@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <c>IsHeadless</c>.</summary>
 		[Obsolete("CompressedLayout does not provide meaningful functionality and may be removed in a future release. Please remove usage of this API.")]
 		public static readonly BindableProperty IsHeadlessProperty =
-			BindableProperty.Create("IsHeadless", typeof(bool), typeof(CompressedLayout), default(bool),
+			BindableProperty<bool>.CreateCompatible("IsHeadless", typeof(CompressedLayout), default(bool),
 				propertyChanged: OnIsHeadlessPropertyChanged);
 
 		/// <summary>Gets a Boolean value that tells whether layout compression is enabled for the specified bindable object.</summary>
@@ -21,16 +21,16 @@ namespace Microsoft.Maui.Controls
 		/// <returns><see langword="true" /> if layout compression is enabled for <paramref name="bindable" />. Otherwise, returns <see langword="false" />.</returns>
 		[Obsolete("CompressedLayout does not provide meaningful functionality and may be removed in a future release. Please remove usage of this API.")]
 		public static bool GetIsHeadless(BindableObject bindable)
-			=> (bool)bindable.GetValue(IsHeadlessProperty);
+			=> bindable.GetValue((BindableProperty<bool>)IsHeadlessProperty);
 
 		/// <summary>Turns layout compression on or off for the specified bindable object.</summary>
 		/// <param name="bindable">The <see cref="BindableObject" /> on which to enable or disable layout compression</param>
 		/// <param name="value">The new layout compression value. <see langword="true" /> to enable layout compression</param>
 		[Obsolete("CompressedLayout does not provide meaningful functionality and may be removed in a future release. Please remove usage of this API.")]
 		public static void SetIsHeadless(BindableObject bindable, bool value)
-			=> bindable.SetValue(IsHeadlessProperty, BooleanBoxes.Box(value));
+			=> bindable.SetValue((BindableProperty<bool>)IsHeadlessProperty, value);
 
-		static void OnIsHeadlessPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+		static void OnIsHeadlessPropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
 		{
 			var ve = bindable as IVisualElementController;
 			if (ve == null)
@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		static readonly BindablePropertyKey HeadlessOffsetPropertyKey =
-			BindableProperty.CreateReadOnly("HeadlessOffset", typeof(Point), typeof(CompressedLayout), default(Point));
+			BindableProperty<Point>.CreateReadOnlyCompatible("HeadlessOffset", typeof(CompressedLayout), default(Point));
 
 		/// <summary>Bindable property for <c>HeadlessOffset</c>.</summary>
 		[EditorBrowsable(EditorBrowsableState.Never)]
@@ -53,9 +53,9 @@ namespace Microsoft.Maui.Controls
 		[EditorBrowsable(EditorBrowsableState.Never)]
 		[Obsolete("CompressedLayout does not provide meaningful functionality and may be removed in a future release. Please remove usage of this API.")]
 		public static Point GetHeadlessOffset(BindableObject bindable)
-			=> (Point)bindable.GetValue(HeadlessOffsetProperty);
+			=> bindable.GetValue((BindableProperty<Point>)HeadlessOffsetProperty);
 
 		internal static void SetHeadlessOffset(BindableObject bindable, Point value)
-			=> bindable.SetValue(HeadlessOffsetPropertyKey, value);
+			=> bindable.SetValueTyped<Point>(HeadlessOffsetPropertyKey, value);
 	}
 }

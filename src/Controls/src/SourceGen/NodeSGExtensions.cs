@@ -29,6 +29,7 @@ static class NodeSGExtensions
 
 	static readonly ConcurrentDictionary<Type, ISGTypeConverter> lazyConverters = new();
 	static readonly ConcurrentDictionary<string, ISGTypeConverter> lazyRegistryConverters = new();
+	static readonly ConverterDelegate typeTypeConverter = CreateLazyConverter<TypeTypeConverter>();
 
 	// Lazy registry-based converter function (for non-source-gen converters)
 	static ConverterDelegate CreateLazyRegistryConverter(string typeName) =>
@@ -75,10 +76,32 @@ static class NodeSGExtensions
 		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.TypeTypeConverter")!, (CreateLazyConverter<TypeTypeConverter>(), context.Compilation.GetTypeByMetadataName("System.Type")!) },
 		{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Compatibility.ConstraintTypeConverter")!, (CreateLazyRegistryConverter("Microsoft.Maui.Controls.Compatibility.Constraint"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Compatibility.Constraint")!) },
 		// TODO: PathFigureCollectionConverter (used for PathGeometry and StrokeShape) is very complex, skipping for now, apart from that one all other shapes work though.
-		// Add StrokeShapeConverter's numeric RoundRectangle fallback before registering it here.
+		// StrokeShapeTypeConverter, BrushTypeConverter and VisibilityConverter values are compiled by GetKnownSGTryTypeConverters when possible.
 			//{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.PathGeometryConverter")!, (CreateRegistryConverter("Microsoft.Maui.Controls.Shapes.Geometry"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.Geometry")!) },
 			//{ context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.StrokeShapeTypeConverter")!, (CreateRegistryConverter("Microsoft.Maui.Controls.Shapes.Shape"), context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Shapes.Shape")!) },
 		};
+
+	/// <summary>
+	/// Converters that compile only the values they can convert exactly like the runtime type converter.
+	/// Other values keep using the runtime type converter. They are not used for <c>OnIdiom</c> type inference.
+	/// </summary>
+	public static Dictionary<ITypeSymbol, ISGTryTypeConverter> GetKnownSGTryTypeConverters(SourceGenContext context)
+	{
+		if (context.knownSGTryTypeConverters is { } converters)
+			return converters;
+
+		converters = new(SymbolEqualityComparer.Default);
+		Add("Microsoft.Maui.Controls.Shapes.StrokeShapeTypeConverter", new StrokeShapeLiteralConverter());
+		Add("Microsoft.Maui.Controls.BrushTypeConverter", new BrushConverter());
+		Add("Microsoft.Maui.Controls.VisualElement+VisibilityConverter", new VisibilityConverter());
+		return context.knownSGTryTypeConverters = converters;
+
+		void Add(string converterTypeName, ISGTryTypeConverter converter)
+		{
+			if (context.Compilation.GetTypeByMetadataName(converterTypeName) is { } converterType)
+				converters[converterType] = converter;
+		}
+	}
 
 	public static Dictionary<ITypeSymbol, IKnownMarkupValueProvider> GetKnownValueProviders(SourceGenContext context)
 		=> context.knownSGValueProviders ??= new(SymbolEqualityComparer.Default)
@@ -138,14 +161,58 @@ static class NodeSGExtensions
 		=> context.Variables.TryGetValue(node, out var variable) && variable.Type.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary")!, context);
 
 	/// <summary>
+	/// Empty elements of a ResourceDictionary subtype (typically an x:Class dictionary) added to
+	/// MergedDictionaries are created when they are merged rather than up front, so their
+	/// {StaticResource} can resolve resources from the preceding merged dictionaries (#29589).
+	/// </summary>
+	public static bool IsDeferredMergedDictionary(this ElementNode node, INode parentNode, ITypeSymbol? type, SourceGenContext context, out ElementNode? mergeTargetNode)
+	{
+		mergeTargetNode = null;
+		if (node.Properties.Count != 0 || node.CollectionItems.Count != 0)
+			return false;
+
+		var rdType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.ResourceDictionary")!;
+		if (type is not INamedTypeSymbol namedType
+			|| namedType.IsAbstract
+			|| namedType.IsUnboundGenericType
+			|| namedType.Equals(rdType, SymbolEqualityComparer.Default)
+			|| !namedType.InheritsFrom(rdType, context)
+			|| !namedType.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public))
+			return false;
+
+		XmlName propertyName;
+		if (parentNode is ListNode listNode)
+		{
+			mergeTargetNode = listNode.Parent as ElementNode;
+			if (mergeTargetNode is null || !listNode.TryGetPropertyName(mergeTargetNode, out propertyName))
+				return false;
+		}
+		else if (parentNode is ElementNode parentElement && node.TryGetPropertyName(parentNode, out propertyName))
+			mergeTargetNode = parentElement;
+		else
+			return false;
+
+		if (mergeTargetNode is null || propertyName.LocalName is null
+			|| (propertyName.LocalName != "MergedDictionaries"
+				&& !propertyName.LocalName.EndsWith(".MergedDictionaries", StringComparison.Ordinal)))
+		{
+			mergeTargetNode = null;
+			return false;
+		}
+		return true;
+	}
+
+	/// <summary>
 	/// Determines if a node should be treated as a lazy resource in ResourceDictionary.
 	/// Lazy resources are created via factory functions for on-demand instantiation.
 	/// </summary>
 	/// <param name="node">The element node to check.</param>
 	/// <param name="parentNode">The parent node.</param>
 	/// <param name="context">The source generation context.</param>
+	/// <param name="preserveLegacyKey">Whether a hot addition can use the cold-load factory key.</param>
+	/// <param name="includeEagerVariants">Whether to include resources that a previous edit could have made lazy.</param>
 	/// <returns>True if the node should be a lazy resource; false otherwise.</returns>
-	public static bool IsLazyResource(this ElementNode node, INode parentNode, SourceGenContext context)
+	public static bool IsLazyResource(this ElementNode node, INode parentNode, SourceGenContext context, bool preserveLegacyKey = false, bool includeEagerVariants = false)
 	{
 		// Feature flag must be enabled
 		if (!context.ProjectItem.LazyRD)
@@ -156,13 +223,16 @@ static class NodeSGExtensions
 		if (context.ParentContext != null)
 			return false;
 
+		if (!IsInResourceDictionaryContext(node, parentNode, context))
+			return false;
+
 		// Check if node has x:Key or is an implicit style (Style without x:Key)
 		bool hasKey = node.Properties.ContainsKey(XmlName.xKey);
 		bool isImplicitStyle = !hasKey && node.XmlType.Name == "Style";
 
 		// Styles with Class attribute need special handling - can't be lazy
 		// The Add method processes the Class property to add to class styles list
-		if (node.XmlType.Name == "Style" && node.Properties.ContainsKey(new XmlName("", "Class")))
+		if (!includeEagerVariants && node.XmlType.Name == "Style" && node.Properties.ContainsKey(new XmlName("", "Class")))
 			return false;
 
 		// Must have x:Key OR be an implicit style to be considered lazy
@@ -170,8 +240,20 @@ static class NodeSGExtensions
 			return false;
 
 		// Items with x:Name need a variable for field assignment - can't be lazy
-		if (node.Properties.ContainsKey(XmlName.xName))
+		if (!includeEagerVariants && node.Properties.ContainsKey(XmlName.xName))
 			return false;
+
+		// A runtime-valued TargetType must be evaluated before its implicit resource key is known.
+		if (!includeEagerVariants && isImplicitStyle && SetPropertyHelpers.GetStyleTargetType(node, context, reportDiagnostics: false) is null)
+		{
+			var hasLegacyKey = SetPropertyHelpers.GetLegacyLazyStyleTargetType(node, context) is not null;
+			var shared = SetPropertyHelpers.IsSharedResource(node);
+			// Hot additions without a preserved key probe for the actual key. Keep
+			// x:Shared=False deferred even if a cold load must initialize it eagerly.
+			if ((shared || (context.ProjectItem.TrimmableStyles && !context.UseLocalResourceFactories))
+				&& (!hasLegacyKey || (context.UseLocalResourceFactories && !preserveLegacyKey)))
+				return false;
+		}
 
 		// ResourceDictionary elements themselves are containers, not resources
 		if (node.XmlType.Name == "ResourceDictionary")
@@ -191,8 +273,7 @@ static class NodeSGExtensions
 		if (typeSymbol.SpecialType == SpecialType.System_String)
 			return false;
 
-		// Check if in ResourceDictionary context
-		return IsInResourceDictionaryContext(node, parentNode, context);
+		return true;
 	}
 
 	/// <summary>
@@ -242,6 +323,14 @@ static class NodeSGExtensions
 		return false;
 	}
 
+	public static bool IsStyle(this ElementNode node, SourceGenContext context)
+	{
+		if (!node.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var type) || type is null)
+			return false;
+		var styleType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Style");
+		return styleType != null && type.InheritsFrom(styleType, context);
+	}
+
 	public static bool CanConvertTo(this ValueNode valueNode, IFieldSymbol bpFieldSymbol, SourceGenContext context, out ITypeSymbol? converter)
 	{
 		var typeandconverter = bpFieldSymbol.GetBPTypeAndConverter(context);
@@ -267,6 +356,12 @@ static class NodeSGExtensions
 	public static bool CanConvertTo(this ValueNode valueNode, IPropertySymbol property, SourceGenContext context)
 			=> CanConvertTo(valueNode, property, context, out _);
 
+	public static bool CanConvertTo(this ValueNode valueNode, ITypeSymbol toType, SourceGenContext context)
+	{
+		var typeConverter = toType.GetAttributes().FirstOrDefault(ad => ad.AttributeClass?.ToFQDisplayString() == "global::System.ComponentModel.TypeConverterAttribute")?.ConstructorArguments[0].Value as ITypeSymbol;
+		return CanConvertTo(valueNode, toType, typeConverter, context);
+	}
+
 	public static bool CanConvertTo(this ValueNode valueNode, ITypeSymbol toType, ITypeSymbol? converter, SourceGenContext context)
 	{
 		// C# expressions can be assigned to any type - trust the user's code
@@ -277,6 +372,9 @@ static class NodeSGExtensions
 
 		//if there's a typeconverter, assume we can convert
 		if (converter is not null && stringValue is not null)
+			return true;
+
+		if (toType.Equals(context.Compilation.GetTypeByMetadataName("System.Type"), SymbolEqualityComparer.Default))
 			return true;
 
 		if (toType.NullableAnnotation == NullableAnnotation.Annotated
@@ -357,7 +455,7 @@ static class NodeSGExtensions
 		return valueNode.ConvertTo(toType, typeConverter, writer, context, parentVar);
 	}
 
-	public static string ConvertTo(this ValueNode valueNode, ITypeSymbol toType, ITypeSymbol? typeConverter, IndentedTextWriter writer, SourceGenContext context, ILocalValue? parentVar = null)
+	public static string ConvertTo(this ValueNode valueNode, ITypeSymbol toType, ITypeSymbol? typeConverter, IndentedTextWriter writer, SourceGenContext context, ILocalValue? parentVar = null, INode? serviceProviderNode = null)
 	{
 		// C# expressions are emitted directly without conversion, but need quote transformation
 		if (valueNode.Value is Expression expression)
@@ -379,8 +477,18 @@ static class NodeSGExtensions
 			return converterAndReturnType.converter.Invoke(valueString, valueNode, toType, writer, context, parentVar);
 		}
 
+		if (typeConverter is not null
+			&& GetKnownSGTryTypeConverters(context).TryGetValue(typeConverter, out var tryConverter)
+			&& tryConverter.TryConvert(valueString, toType, context, out var convertedValue))
+			return convertedValue;
+
 		if (typeConverter is not null)
-			return valueNode.ConvertWithConverter(typeConverter, toType, writer, context, parentVar);
+			return serviceProviderNode is not null
+				? serviceProviderNode.ConvertWithConverter(SymbolDisplay.FormatLiteral(valueString, true), typeConverter, toType, writer, context)
+				: valueNode.ConvertWithConverter(typeConverter, toType, writer, context, parentVar);
+
+		if (toType.Equals(context.Compilation.GetTypeByMetadataName("System.Type"), SymbolEqualityComparer.Default))
+			return typeTypeConverter(valueString, valueNode, toType, writer, context, parentVar);
 
 		return ValueForLanguagePrimitive(valueString, toType, context, valueNode);
 	}
@@ -440,7 +548,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (int.TryParse(valueString, NumberStyles.Number, CultureInfo.InvariantCulture, out var intValue))
-				return SymbolDisplay.FormatPrimitive(intValue, true, false);
+				return SymbolDisplay.FormatPrimitive(intValue, true, false)!;
 			else
 				reportDiagnostic();
 		}
@@ -514,7 +622,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (bool.TryParse(valueString, out var boolValue))
-				return SymbolDisplay.FormatPrimitive(boolValue, true, false);
+				return SymbolDisplay.FormatPrimitive(boolValue, true, false)!;
 			else
 				reportDiagnostic();
 		}
@@ -523,7 +631,7 @@ static class NodeSGExtensions
 			if (string.IsNullOrEmpty(valueString))
 				return "default";
 			if (char.TryParse(valueString, out var charValue))
-				return SymbolDisplay.FormatPrimitive(charValue, true, false);
+				return SymbolDisplay.FormatPrimitive(charValue, true, false)!;
 			else
 				reportDiagnostic();
 		}
@@ -575,6 +683,11 @@ static class NodeSGExtensions
 	public static string ConvertWithConverter(this ValueNode valueNode, ITypeSymbol typeConverter, ITypeSymbol targetType, IndentedTextWriter writer, SourceGenContext context, ILocalValue? parentVar = null)
 	{
 		var valueString = valueNode.Value as string ?? string.Empty;
+		return valueNode.ConvertWithConverter(SymbolDisplay.FormatLiteral(valueString, true), typeConverter, targetType, writer, context);
+	}
+
+	public static string ConvertWithConverter(this INode node, string valueExpression, ITypeSymbol typeConverter, ITypeSymbol targetType, IndentedTextWriter writer, SourceGenContext context)
+	{
 		//TODO check if there's a SourceGen version of the converter
 		if (typeConverter.Implements(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.IExtendedTypeConverter")!))
 		{
@@ -582,20 +695,20 @@ static class NodeSGExtensions
 			var (acceptEmptyServiceProvider, requiredServices) = typeConverter.GetServiceProviderAttributes(context);
 			if (!acceptEmptyServiceProvider)
 			{
-				var serviceProvider = valueNode.GetOrCreateServiceProvider(writer, context, requiredServices);
+				var serviceProvider = node.GetOrCreateServiceProvider(writer, context, requiredServices);
 				if (targetType.IsReferenceType || targetType.NullableAnnotation == NullableAnnotation.Annotated)
-					return $"((global::Microsoft.Maui.Controls.IExtendedTypeConverter)new {typeConverter.ToFQDisplayString()}()).ConvertFromInvariantString(\"{valueString}\", {serviceProvider.ValueAccessor}) as {targetType.ToFQDisplayString()}";
+					return $"((global::Microsoft.Maui.Controls.IExtendedTypeConverter)new {typeConverter.ToFQDisplayString()}()).ConvertFromInvariantString({valueExpression}, {serviceProvider.ValueAccessor}) as {targetType.ToFQDisplayString()}";
 				else
-					return $"({targetType.ToFQDisplayString()})((global::Microsoft.Maui.Controls.IExtendedTypeConverter)new {typeConverter.ToFQDisplayString()}()).ConvertFromInvariantString(\"{valueString}\", {serviceProvider.ValueAccessor})!";
+					return $"({targetType.ToFQDisplayString()})((global::Microsoft.Maui.Controls.IExtendedTypeConverter)new {typeConverter.ToFQDisplayString()}()).ConvertFromInvariantString({valueExpression}, {serviceProvider.ValueAccessor})!";
 			}
 			else //should never happen. there's no point to implement IExtendedTypeConverter AND accept empty service provider
-				return $"((global::Microsoft.Maui.Controls.IExtendedTypeConverter)new {typeConverter.ToFQDisplayString()}()).ConvertFromInvariantString(\"{valueString}\", null) as {targetType.ToFQDisplayString()}";
+				return $"((global::Microsoft.Maui.Controls.IExtendedTypeConverter)new {typeConverter.ToFQDisplayString()}()).ConvertFromInvariantString({valueExpression}, null) as {targetType.ToFQDisplayString()}";
 		}
 		//TypeConverter returns an object, so we need to cast it to the target type
 		if (targetType.IsReferenceType || targetType.NullableAnnotation == NullableAnnotation.Annotated)
-			return $"((global::System.ComponentModel.TypeConverter)new {typeConverter.ToFQDisplayString()}()).ConvertFromInvariantString(\"{valueString}\") as {targetType.ToFQDisplayString()}";
+			return $"((global::System.ComponentModel.TypeConverter)new {typeConverter.ToFQDisplayString()}()).ConvertFromInvariantString({valueExpression}) as {targetType.ToFQDisplayString()}";
 		else
-			return $"({targetType.ToFQDisplayString()})new {typeConverter.ToFQDisplayString()}().ConvertFromInvariantString(\"{valueString}\")!";
+			return $"({targetType.ToFQDisplayString()})new {typeConverter.ToFQDisplayString()}().ConvertFromInvariantString({valueExpression})!";
 	}
 
 	public static bool IsValueProvider(this INode node, SourceGenContext context,
@@ -690,12 +803,17 @@ static class NodeSGExtensions
 		return true;
 	}
 
+	internal const string SourceInfoUriFieldName = "__xamlSourceInfoUri";
+
 	public static void RegisterSourceInfo(this INode node, SourceGenContext context, IndentedTextWriter writer, bool update = true)
 	{
 		if (!context.ProjectItem.EnableDiagnostics)
 			return;
 
 		if (!context.Variables.TryGetValue(node, out var variable))
+			return;
+
+		if (variable.Type?.IsValueType == true)
 			return;
 
 		var assembly = context.Compilation.Assembly.Name;
@@ -709,7 +827,8 @@ static class NodeSGExtensions
 		}
 		// on other inflators, we do not replace path separator, so keep the bug for compat
 		// filePath = new UriBuilder() { Path = filePath }.Path; // ensure the file use the right separator
-		writer.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({variable.ValueAccessor}!, new global::System.Uri(@\"{filePath};assembly={assembly}\", global::System.UriKind.Relative), {lineInfo?.LineNumber ?? -1}, {lineInfo?.LinePosition ?? -1});");
+		// The Uri is shared by every object of this XAML file (and every instance of the page).
+		writer.WriteLine($"global::Microsoft.Maui.VisualDiagnostics.RegisterSourceInfo({variable.ValueAccessor}!, {SourceInfoUriFieldName} ??= new global::System.Uri(@\"{filePath};assembly={assembly}\", global::System.UriKind.Relative), {lineInfo?.LineNumber ?? -1}, {lineInfo?.LinePosition ?? -1});");
 		if (!update)
 			writer.Indent--;
 	}

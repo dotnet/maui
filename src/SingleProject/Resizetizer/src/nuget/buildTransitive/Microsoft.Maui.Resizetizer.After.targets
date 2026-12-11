@@ -57,6 +57,17 @@
         AssemblyFile="$(_ResizetizerTaskAssemblyName)"
         TaskName="Microsoft.Maui.Resizetizer.GeneratePackageAppxManifest" />
 
+    <!-- The tasks implement IMultiThreadableTask and use TaskEnvironment, which older MSBuild hosts cannot load. -->
+    <PropertyGroup>
+        <_ResizetizerMinimumMSBuildVersion>18.6</_ResizetizerMinimumMSBuildVersion>
+    </PropertyGroup>
+
+    <Target Name="_ResizetizerCheckMSBuildVersion"
+        Condition="'$(DisableResizetizer)' != 'true' And '$(MSBuildVersion)' != '' And $([MSBuild]::VersionLessThan('$(MSBuildVersion)', '$(_ResizetizerMinimumMSBuildVersion)'))"
+        BeforeTargets="ProcessMauiAssets;ProcessMauiSplashScreens;ProcessMauiFonts;ResizetizeImages;MauiGeneratePackageAppxManifest">
+        <Error Text="Microsoft.Maui.Resizetizer requires MSBuild $(_ResizetizerMinimumMSBuildVersion) or later, but this build is running MSBuild $(MSBuildVersion). Update Visual Studio or the .NET SDK." />
+    </Target>
+
     <PropertyGroup>
         <CleanDependsOn>
             $(CleanDependsOn);
@@ -207,6 +218,8 @@
     <!-- Android -->
     <PropertyGroup Condition="'$(_ResizetizerIsAndroidApp)' == 'True'">
         <ResizetizerPlatformType>android</ResizetizerPlatformType>
+        <!-- Write rasterized MauiImage drawables as lossless WebP, which is usually smaller than PNG. -->
+        <MauiImageUseLosslessWebP Condition="'$(MauiImageUseLosslessWebP)' == ''">True</MauiImageUseLosslessWebP>
 
         <ResizetizeCollectItemsBeforeTargets>
             $(ResizetizeCollectItemsBeforeTargets);
@@ -383,7 +396,7 @@
         <!-- This allows us to invalidate the build based on not just input image files changing but project item metadata as well -->
         <WriteLinesToFile
             File="$(_ResizetizerInputsFile)"
-            Lines="PlatformType=$(ResizetizerPlatformType);@(MauiImage->'File=%(Identity);Link=%(Link);BaseSize=%(BaseSize);Resize=%(Resize);TintColor=%(TintColor);Color=%(Color);IsAppIcon=%(IsAppIcon);ForegroundScale=%(ForegroundScale);ForegroundFile=%(ForegroundFile);MonochromeFile=%(MonochromeFile);ResizeQuality=%(ResizeQuality)')"
+            Lines="PlatformType=$(ResizetizerPlatformType);UseLosslessWebP=$(MauiImageUseLosslessWebP);@(MauiImage->'File=%(Identity);Link=%(Link);BaseSize=%(BaseSize);Resize=%(Resize);TintColor=%(TintColor);Color=%(Color);IsAppIcon=%(IsAppIcon);ForegroundScale=%(ForegroundScale);ForegroundFile=%(ForegroundFile);MonochromeFile=%(MonochromeFile);ResizeQuality=%(ResizeQuality)')"
             Overwrite="true"
             WriteOnlyWhenDifferent="true" />
 
@@ -656,7 +669,7 @@
         <ItemGroup Condition="'$(_ResizetizerIsAndroidApp)' == 'True' and '$(_MauiHasSplashScreens)' == 'true'">
             <_MauiSplashAssets Include="$(_MauiIntermediateSplashScreen)**\*" />
             <LibraryResourceDirectories Condition="Exists('$(_MauiIntermediateSplashScreen)')" Include="$(_MauiIntermediateSplashScreen)">
-                <StampFile>$(_ResizetizerStampFile)</StampFile>
+                <StampFile>$(_MauiSplashOutputsFile)</StampFile>
             </LibraryResourceDirectories>
         </ItemGroup>
 
@@ -960,12 +973,18 @@
         <ReadLinesFromFile File="$(_ResizetizerOutputsFile)" Condition="Exists ('$(_ResizetizerOutputsFile)')">
             <Output TaskParameter="Lines" ItemName="_ResizetizerOutputs" />
         </ReadLinesFromFile>
+        <ItemGroup>
+            <_MauiMissingResizetizerOutput Include="@(_ResizetizerOutputs)" Condition="!Exists('%(_ResizetizerOutputs.Identity)')" />
+        </ItemGroup>
+        <Delete
+            Files="$(_ResizetizerOutputsFile)"
+            Condition="'@(_MauiMissingResizetizerOutput)' != '' Or !Exists('$(_ResizetizerStampFile)')" />
     </Target>
 
     <Target Name="ResizetizeImages"
         Condition="'$(EnableMauiImageProcessing)' == 'true'"
         Inputs="$(MSBuildThisFileFullPath);$(_ResizetizerTaskAssemblyName);$(_ResizetizerInputsFile);@(MauiImage)"
-        Outputs="$(_ResizetizerStampFile);$(_ResizetizerOutputsFile);@(_ResizetizerOutputs)"
+        Outputs="$(_ResizetizerOutputsFile)"
         AfterTargets="$(ResizetizeAfterTargets)"
         BeforeTargets="$(ResizetizeBeforeTargets)"
         DependsOnTargets="$(ResizetizeDependsOnTargets)">
@@ -987,8 +1006,10 @@
             PlatformType="$(ResizetizerPlatformType)"
             IntermediateOutputPath="$(_MauiIntermediateImagesFullPath)"
             InputsFile="$(_ResizetizerInputsFile)"
+            UseLosslessWebP="$(MauiImageUseLosslessWebP)"
             Images="@(_MauiImageToProcess)">
               <Output TaskParameter="CopiedResources" ItemName="_CopiedResources" />
+              <Output TaskParameter="OutputsUpdated" PropertyName="_ResizetizerOutputsUpdated" />
         </ResizetizeImages>
 
         <ItemGroup>
@@ -1005,24 +1026,29 @@
              moves it to a quarantine outside the resource tree, which _CleanResizetizer removes. -->
         <DeleteStaleOutputFilesTask
             Root="$(_MauiIntermediateImagesFullPath)"
-            KnownOutputs="@(_ResizetizerCollectedImages)" />
+            KnownOutputs="@(_ResizetizerCollectedImages)">
+            <Output TaskParameter="DeletedFiles" PropertyName="_ResizetizerDeletedFiles" />
+        </DeleteStaleOutputFilesTask>
 
         <ItemGroup>
             <MauiProcessedImage Include="@(_ResizetizerCollectedImages)" />
         </ItemGroup>
 
-        <!-- Touch/create our stamp file for outputs -->
-        <Touch Files="$(_ResizetizerStampFile)" AlwaysCreate="True" />
-        <!-- NOTE: do NOT set WriteOnlyWhenDifferent="true" here. This file is listed in the
-             target's Outputs (line ~671), so its mtime is the target's up-to-date signal.
-             The file's content is only the SET of output filenames, so editing an existing
-             MauiImage's pixels leaves the set (and thus the file) unchanged — with
-             WriteOnlyWhenDifferent the file wouldn't be rewritten, its mtime would stay behind
-             the edited (newer) source image, and MSBuild would judge ResizetizeImages
-             perpetually out of date, re-running it (and cascading aapt/asset-catalog work) on
-             every subsequent no-change build. Always rewriting advances the mtime when the
-             target runs; the Exists() recovery path (line ~663) still forces a rebuild if the
-             file is deleted. -->
+        <PropertyGroup>
+            <_ResizetizerOutputSetChanged>false</_ResizetizerOutputSetChanged>
+            <_ResizetizerOutputSetChanged Condition="'@(_ResizetizerOutputs)' != '@(_ResizetizerCollectedImages->'%(Identity)')'">true</_ResizetizerOutputSetChanged>
+        </PropertyGroup>
+
+        <!-- The manifest is the target's build-state output and always advances when this target
+             runs. The compatibility stamp is for downstream resource consumers and advances only
+             when the generated resource tree changed. -->
+        <Touch
+            Files="$(_ResizetizerStampFile)"
+            AlwaysCreate="True"
+            Condition="'$(_ResizetizerOutputsUpdated)' == 'true' Or '$(_ResizetizerDeletedFiles)' == 'true' Or '$(_ResizetizerOutputSetChanged)' == 'true' Or !Exists('$(_ResizetizerStampFile)')" />
+
+        <!-- This manifest is the target's sole output. _ReadResizetizeImagesOutputs validates every
+             listed file and invalidates the manifest when an output or stamp is missing. -->
         <WriteLinesToFile
             File="$(_ResizetizerOutputsFile)"
             Lines="@(_ResizetizerCollectedImages->'%(Identity)')"

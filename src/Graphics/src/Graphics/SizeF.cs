@@ -140,10 +140,11 @@ namespace Microsoft.Maui.Graphics
 		{
 			if (!string.IsNullOrEmpty(value))
 			{
-				string[] wh = value.Split(',');
-				if (wh.Length == 2
-					&& double.TryParse(wh[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double w)
-					&& double.TryParse(wh[1], NumberStyles.Number, CultureInfo.InvariantCulture, out double h))
+				var span = value.AsSpan();
+				Span<Range> wh = stackalloc Range[3];
+				if (span.Split(wh, ',') == 2
+					&& double.TryParse(span[wh[0]], NumberStyles.Number, CultureInfo.InvariantCulture, out double w)
+					&& double.TryParse(span[wh[1]], NumberStyles.Number, CultureInfo.InvariantCulture, out double h))
 				{
 					sizeF = new Size(w, h);
 					return true;

@@ -7,25 +7,25 @@ namespace Microsoft.Maui.Controls
 	public class GradientStop : Element
 	{
 		/// <summary>Bindable property for <see cref="Color"/>.</summary>
-		public static readonly BindableProperty ColorProperty = BindableProperty.Create(
-			nameof(Color), typeof(Color), typeof(GradientStop), null);
+		public static readonly BindableProperty ColorProperty = BindableProperty<Color>.CreateCompatible(
+			nameof(Color), typeof(GradientStop), null);
 
 		/// <summary>Gets or sets the color of this gradient stop. This is a bindable property.</summary>
 		public Color Color
 		{
-			get => (Color)GetValue(ColorProperty);
-			set => SetValue(ColorProperty, value);
+			get => GetValue((BindableProperty<Color>)ColorProperty);
+			set => SetValue((BindableProperty<Color>)ColorProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="Offset"/>.</summary>
-		public static readonly BindableProperty OffsetProperty = BindableProperty.Create(
-			nameof(Offset), typeof(float), typeof(GradientStop), 0f);
+		public static readonly BindableProperty OffsetProperty = BindableProperty<float>.CreateCompatible(
+			nameof(Offset), typeof(GradientStop), 0f);
 
 		/// <summary>Gets or sets the position of this gradient stop (0.0 to 1.0). This is a bindable property.</summary>
 		public float Offset
 		{
-			get => (float)GetValue(OffsetProperty);
-			set => SetValue(OffsetProperty, value);
+			get => GetValue((BindableProperty<float>)OffsetProperty);
+			set => SetValue((BindableProperty<float>)OffsetProperty, value);
 		}
 
 		/// <summary>Initializes a new instance of the <see cref="GradientStop"/> class.</summary>

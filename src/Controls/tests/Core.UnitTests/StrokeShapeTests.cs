@@ -422,6 +422,174 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			AssertPathBounds(((IRoundRectangle)roundRectangle).InnerPathForBounds(new Rect(0, 0, 20, 10), 1, includeShapeStroke: true), 0.5, 0.5, 19, 9);
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void CustomShapeReimplementingIShapePathForBoundsIsHonored(bool includeStroke)
+		{
+			var shape = new CustomPathForBoundsShape();
+			var bounds = new Rect(0, 0, 20, 10);
+
+			var path = ((IShapeWithStroke)shape).PathForBounds(bounds, includeStroke);
+
+			Assert.Equal(1, shape.PathForBoundsCallCount);
+			Assert.Equal(bounds, shape.LastBounds);
+			AssertPathBounds(path, 2, 3, 4, 5);
+		}
+
+		[Fact]
+		public void CustomShapeReimplementingIShapeIsHonoredWhenUsedAsBorderShape()
+		{
+			var shape = new CustomPathForBoundsShape();
+			var border = new Border
+			{
+				Stroke = Colors.Black,
+				StrokeShape = shape
+			};
+
+			AssertPathBounds(GetBorderPath(border), 2, 3, 4, 5);
+			Assert.Equal(1, shape.PathForBoundsCallCount);
+		}
+
+		[Fact]
+		public void BuiltInShapeStrokeAwarePathDoesNotLeakIntoIShapePath()
+		{
+			var rectangle = new Rectangle { StrokeThickness = 2 };
+			var bounds = new Rect(0, 0, 20, 10);
+
+			AssertPathBounds(((IShapeWithStroke)rectangle).PathForBounds(bounds, includeStroke: true), 1, 1, 18, 8);
+			AssertPathBounds(((IShape)rectangle).PathForBounds(bounds), 0, 0, 20, 10);
+			AssertPathBounds(((IShapeWithStroke)rectangle).PathForBounds(bounds, includeStroke: false), 0, 0, 20, 10);
+		}
+
+		class CustomPathForBoundsShape : Shape, IShape
+		{
+			public int PathForBoundsCallCount { get; private set; }
+
+			public Rect LastBounds { get; private set; }
+
+			public override PathF GetPath()
+			{
+				var path = new PathF();
+				path.AppendRectangle(0, 0, 1, 1);
+				return path;
+			}
+
+			public PathF PathForBounds(Rect bounds)
+			{
+				PathForBoundsCallCount++;
+				LastBounds = bounds;
+
+				var path = new PathF();
+				path.AppendRectangle(2, 3, 4, 5);
+				return path;
+			}
+		}
+
+		[Theory]
+		[InlineData(1.0, false)]
+		[InlineData(0.0, true)]
+		[InlineData(4.0, false)]
+		public void BorderDrawsDefaultStrokeShapeWithoutCreatingIt(double strokeThickness, bool shapeHasNoStrokeThickness)
+		{
+			var border = new Border { Stroke = Colors.Black, StrokeThickness = strokeThickness };
+			var expected = new Rectangle();
+			if (shapeHasNoStrokeThickness)
+				expected.StrokeThickness = 0;
+
+			var shape = ((IBorderStroke)border).Shape;
+
+			Assert.IsNotType<Rectangle>(shape);
+			Assert.False(border.HasContext(Border.StrokeShapeProperty));
+			AssertSameGeometry(expected, shape);
+		}
+
+		[Fact]
+		public void DefaultStrokeShapeCreatedAfterDrawingMatchesTheDrawnGeometry()
+		{
+			var border = new Border { StrokeThickness = 0 };
+			var drawnShape = ((IBorderStroke)border).Shape;
+
+			border.StrokeThickness = 2;
+			var rectangle = Assert.IsType<Rectangle>(border.StrokeShape);
+
+			Assert.Equal(0, rectangle.StrokeThickness);
+			Assert.Null(rectangle.Parent);
+			Assert.Same(rectangle, ((IBorderStroke)border).Shape);
+			AssertSameGeometry(rectangle, drawnShape);
+		}
+
+		[Fact]
+		public void StrokeShapeAssignedAfterDrawingTheDefaultReplacesIt()
+		{
+			var border = new Border();
+			var handler = Substitute.For<IViewHandler>();
+			IShape renderedShape = null;
+			handler.When(static handler => handler.UpdateValue(nameof(IBorderStroke.Shape)))
+				.Do(_ => renderedShape = ((IBorderStroke)border).Shape);
+			border.Handler = handler;
+			var roundRectangle = new RoundRectangle { CornerRadius = 4 };
+
+			border.StrokeShape = roundRectangle;
+
+			Assert.Same(roundRectangle, renderedShape);
+			Assert.Same(border, roundRectangle.Parent);
+		}
+
+		[Fact]
+		public void StrokeShapeIsStyledAndBoundLikeAnyChildElement()
+		{
+			var page = new ContentPage();
+			page.Resources.Add(new Style(typeof(RoundRectangle))
+			{
+				Setters = { new Setter { Property = RoundRectangle.CornerRadiusProperty, Value = new CornerRadius(7) } }
+			});
+			page.Resources["Radius"] = new CornerRadius(9);
+			var styled = new RoundRectangle();
+			var dynamic = new RoundRectangle();
+			dynamic.SetDynamicResource(RoundRectangle.CornerRadiusProperty, "Radius");
+			var bound = new RoundRectangle();
+			bound.SetBinding(RoundRectangle.CornerRadiusProperty, "Radius");
+
+			page.Content = new VerticalStackLayout
+			{
+				new Border { StrokeShape = styled },
+				new Border { StrokeShape = dynamic },
+				new Border { StrokeShape = bound },
+			};
+			page.BindingContext = new { Radius = new CornerRadius(11) };
+
+			Assert.Equal(new CornerRadius(7), styled.CornerRadius);
+			Assert.Equal(new CornerRadius(9), dynamic.CornerRadius);
+			Assert.Equal(new CornerRadius(11), bound.CornerRadius);
+		}
+
+		static void AssertSameGeometry(Rectangle expected, IShape actual)
+		{
+			foreach (var bounds in new[] { new Rect(0, 0, 20, 10), new Rect(3, 4, 20, 10), new Rect(0, 0, 1, 1), new Rect(0, 0, 0, 0) })
+			{
+				AssertSamePath(((IShape)expected).PathForBounds(bounds), actual.PathForBounds(bounds));
+				foreach (var includeStroke in new[] { true, false })
+				{
+					AssertSamePath(
+						((IShapeWithStroke)expected).PathForBounds(bounds, includeStroke),
+						Assert.IsAssignableFrom<IShapeWithStroke>(actual).PathForBounds(bounds, includeStroke));
+				}
+			}
+
+			Assert.Equal(
+				((INativeShape)expected).TryGetNativeShape(out var expectedKind, out var expectedRadius, out var expectedThickness),
+				Assert.IsAssignableFrom<INativeShape>(actual).TryGetNativeShape(out var kind, out var radius, out var thickness));
+			Assert.Equal((expectedKind, expectedRadius, expectedThickness), (kind, radius, thickness));
+		}
+
+		static void AssertSamePath(PathF expected, PathF actual)
+		{
+			Assert.Equal(expected.Count, actual.Count);
+			for (int i = 0; i < expected.Count; i++)
+				Assert.Equal(expected[i], actual[i]);
+		}
+
 		static PathF GetBorderPath(Border border)
 		{
 			var shape = Assert.IsAssignableFrom<IShapeWithStroke>(((IBorderStroke)border).Shape);

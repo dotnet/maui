@@ -22,7 +22,9 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(ShapeableImageView platformView)
 		{
-			platformView.FocusChange -= OnFocusChange;
+			_menu?.Dispose();
+			_menu = null;
+
 			platformView.Click -= OnClick;
 			platformView.Touch -= OnTouch;
 			platformView.ViewAttachedToWindow -= OnPlatformViewAttachedToWindow;
@@ -30,12 +32,14 @@ namespace Microsoft.Maui.Handlers
 
 			base.DisconnectHandler(platformView);
 
+			// A load into the view that has not finished (or has not started yet) must not show its image anymore.
+			if (platformView.IsAlive())
+				PlatformInterop.StopUnfinishedImageViewLoad(platformView);
 			SourceLoader.Reset();
 		}
 
 		protected override void ConnectHandler(ShapeableImageView platformView)
 		{
-			platformView.FocusChange += OnFocusChange;
 			platformView.Click += OnClick;
 			platformView.Touch += OnTouch;
 			platformView.ViewAttachedToWindow += OnPlatformViewAttachedToWindow;
@@ -76,12 +80,6 @@ namespace Microsoft.Maui.Handlers
 			handler.PlatformView?.UpdatePadding(imageButton);
 		}
 
-		void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
-		{
-			if (VirtualView != null)
-				VirtualView.IsFocused = e.HasFocus;
-		}
-
 		void OnPlatformViewLayoutChange(object? sender, View.LayoutChangeEventArgs e)
 		{
 			if (sender is ShapeableImageView platformView && VirtualView is not null)
@@ -113,7 +111,10 @@ namespace Microsoft.Maui.Handlers
 
 		void OnClick(object? sender, EventArgs e)
 		{
-			VirtualView?.Clicked();
+			if (_menu is { } menu)
+				menu.Show();
+			else
+				VirtualView?.Clicked();
 		}
 
 		void OnPlatformViewAttachedToWindow(object? sender, View.ViewAttachedToWindowEventArgs e)

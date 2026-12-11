@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
@@ -72,7 +73,7 @@ internal class InvocationParser
 				|| methodSymbol.Name != "SetBinding"
 				|| !methodSymbol.IsGenericMethod
 				|| methodSymbol.TypeParameters.Length != 2
-				|| methodSymbol.Parameters.Length != 9
+				|| (methodSymbol.Parameters.Length != 9 && !(methodSymbol.Parameters.Length == 10 && methodSymbol.Parameters[2].Name == SetterParameterName))
 				|| methodSymbol.ContainingType?.Name != "BindableObjectExtensions"
 				|| methodSymbol.ContainingType?.ContainingNamespace.ToDisplayString() is not "Microsoft.Maui.Controls")
 			{
@@ -106,5 +107,110 @@ internal class InvocationParser
 		}
 
 		return Result<InterceptedMethodType>.Success(InterceptedMethodType.SetBinding);
+	}
+
+	internal const string SetterParameterName = "setter";
+
+	/// <summary>
+	/// Whether the invocation calls the overload with a <c>setter</c> delegate after the getter.
+	/// </summary>
+	internal bool HasBindBack(InvocationExpressionSyntax invocation, InterceptedMethodType methodType, CancellationToken t)
+	{
+		if (_context.SemanticModel.GetSymbolInfo(invocation.Expression, t).Symbol is IMethodSymbol methodSymbol)
+		{
+			return methodSymbol.Parameters.Any(p => p.Name == SetterParameterName);
+		}
+
+		// Without the method symbol (see VerifyCorrectOverloadSetBinding), recognize the overload from the syntax: either a
+		// named setter argument, or an expression in the position right after the getter that selects the delegate
+		// overload rather than the BindingMode overload.
+		var argument = GetBindBackArgument(invocation, methodType);
+		return argument is not null && (argument.NameColon is not null || IsBindBackDelegate(argument.Expression, t));
+	}
+
+	internal ITypeSymbol? GetBindBackValueType(InvocationExpressionSyntax invocation, InterceptedMethodType methodType, CancellationToken t)
+	{
+		var semanticModel = _context.SemanticModel;
+		if (semanticModel.GetSymbolInfo(invocation.Expression, t).Symbol is IMethodSymbol { TypeArguments.Length: 2 } bindingMethod)
+		{
+			return bindingMethod.TypeArguments[1] is IErrorTypeSymbol ? null : bindingMethod.TypeArguments[1];
+		}
+
+		var explicitType = BindingSourceGenerator.GetInvokedMethodName(invocation.Expression) is GenericNameSyntax { TypeArgumentList.Arguments.Count: 2 } name
+			? name.TypeArgumentList.Arguments[1]
+			: null;
+		if (explicitType is null && GetBindBackArgument(invocation, methodType) is { Expression: var expression })
+		{
+			// Explicit lambda parameter types contribute exact inference bounds even when the x:Name receiver is missing.
+			explicitType = UnwrapBindBackArgument(expression) switch
+			{
+				ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters.Count: 2 } lambda => lambda.ParameterList.Parameters[1].Type,
+				AnonymousMethodExpressionSyntax { ParameterList.Parameters.Count: 2 } method => method.ParameterList.Parameters[1].Type,
+				_ => null
+			};
+
+			// A typed Action supplies the value-type bound even without a resolved receiver.
+			if (explicitType is null
+				&& semanticModel.GetTypeInfo(UnwrapBindBackArgument(expression), t).Type is INamedTypeSymbol actionType
+				&& SymbolEqualityComparer.Default.Equals(actionType.OriginalDefinition, semanticModel.Compilation.GetTypeByMetadataName("System.Action`2"))
+				&& actionType.TypeArguments[1] is not IErrorTypeSymbol)
+			{
+				return actionType.TypeArguments[1];
+			}
+		}
+
+		return explicitType is not null && semanticModel.GetTypeInfo(explicitType, t).Type is { } valueType && valueType is not IErrorTypeSymbol
+			? valueType
+			: null;
+	}
+
+	private static ArgumentSyntax? GetBindBackArgument(InvocationExpressionSyntax invocation, InterceptedMethodType methodType)
+	{
+		var arguments = invocation.ArgumentList.Arguments;
+		foreach (var argument in arguments)
+		{
+			if (argument.NameColon?.Name.Identifier.ValueText == SetterParameterName)
+				return argument;
+		}
+
+		var setterIndex = methodType == InterceptedMethodType.SetBinding ? 2 : 1;
+		return arguments.Count > setterIndex && arguments[setterIndex].NameColon is null
+			? arguments[setterIndex]
+			: null;
+	}
+
+	private static ExpressionSyntax UnwrapBindBackArgument(ExpressionSyntax expression)
+	{
+		while (true)
+		{
+			if (expression is ParenthesizedExpressionSyntax parenthesized)
+				expression = parenthesized.Expression;
+			else if (expression is PostfixUnaryExpressionSyntax suppression && suppression.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+				expression = suppression.Operand;
+			else
+				return expression;
+		}
+	}
+
+	private bool IsBindBackDelegate(ExpressionSyntax expression, CancellationToken t)
+	{
+		expression = UnwrapBindBackArgument(expression);
+
+		// Null can select the delegate overload but cannot convert to BindingMode. A bare default
+		// can convert to either and must keep selecting the existing BindingMode overload.
+		if (expression is AnonymousFunctionExpressionSyntax || expression.IsKind(SyntaxKind.NullLiteralExpression))
+		{
+			return true;
+		}
+
+		// In the absence of a target type the branches may not have a type of their own.
+		if (expression is ConditionalExpressionSyntax conditional)
+			return IsBindBackDelegate(conditional.WhenTrue, t) || IsBindBackDelegate(conditional.WhenFalse, t);
+		if (expression is SwitchExpressionSyntax switchExpression)
+			return switchExpression.Arms.Any(arm => IsBindBackDelegate(arm.Expression, t));
+
+		var symbolInfo = _context.SemanticModel.GetSymbolInfo(expression, t);
+		return (expression is not InvocationExpressionSyntax && (symbolInfo.Symbol is IMethodSymbol || symbolInfo.CandidateSymbols.Any(s => s is IMethodSymbol)))
+			|| _context.SemanticModel.GetTypeInfo(expression, t).Type?.TypeKind == TypeKind.Delegate;
 	}
 }

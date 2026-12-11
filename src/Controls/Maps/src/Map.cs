@@ -17,55 +17,57 @@ namespace Microsoft.Maui.Controls.Maps
 	public partial class Map : View
 	{
 		/// <summary>Bindable property for <see cref="MapType"/>.</summary>
-		public static readonly BindableProperty MapTypeProperty = BindableProperty.Create(nameof(MapType), typeof(MapType), typeof(Map), default(MapType));
+		public static readonly BindableProperty MapTypeProperty = BindableProperty<MapType>.CreateCompatible(nameof(MapType), typeof(Map), default(MapType));
 
 		/// <summary>Bindable property for <see cref="IsShowingUser"/>.</summary>
-		public static readonly BindableProperty IsShowingUserProperty = BindableProperty.Create(nameof(IsShowingUser), typeof(bool), typeof(Map), default(bool));
+		public static readonly BindableProperty IsShowingUserProperty = BindableProperty<bool>.CreateCompatible(nameof(IsShowingUser), typeof(Map), default(bool));
 
 		/// <summary>Bindable property for <see cref="IsTrafficEnabled"/>.</summary>
-		public static readonly BindableProperty IsTrafficEnabledProperty = BindableProperty.Create(nameof(IsTrafficEnabled), typeof(bool), typeof(Map), default(bool));
+		public static readonly BindableProperty IsTrafficEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsTrafficEnabled), typeof(Map), default(bool));
 
 		/// <summary>Bindable property for <see cref="IsScrollEnabled"/>.</summary>
-		public static readonly BindableProperty IsScrollEnabledProperty = BindableProperty.Create(nameof(IsScrollEnabled), typeof(bool), typeof(Map), true);
+		public static readonly BindableProperty IsScrollEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsScrollEnabled), typeof(Map), true);
 
 		/// <summary>Bindable property for <see cref="IsZoomEnabled"/>.</summary>
-		public static readonly BindableProperty IsZoomEnabledProperty = BindableProperty.Create(nameof(IsZoomEnabled), typeof(bool), typeof(Map), true);
+		public static readonly BindableProperty IsZoomEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsZoomEnabled), typeof(Map), true);
 
 		/// <summary>Bindable property for <see cref="IsClusteringEnabled"/>.</summary>
-		public static readonly BindableProperty IsClusteringEnabledProperty = BindableProperty.Create(nameof(IsClusteringEnabled), typeof(bool), typeof(Map), default(bool));
+		public static readonly BindableProperty IsClusteringEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsClusteringEnabled), typeof(Map), default(bool));
 
 		/// <summary>Bindable property for <see cref="ClusterImageSource"/>.</summary>
-		public static readonly BindableProperty ClusterImageSourceProperty = BindableProperty.Create(nameof(ClusterImageSource), typeof(ImageSource), typeof(Map), default(ImageSource),
-			propertyChanging: (b, o, n) => ((Map)b).OnClusterImageSourceChanging((ImageSource?)o),
-			propertyChanged: (b, o, n) => ((Map)b).OnClusterImageSourceChanged((ImageSource?)n));
+		public static readonly BindableProperty ClusterImageSourceProperty = BindableProperty<ImageSource?>.CreateCompatible(nameof(ClusterImageSource), typeof(Map), default(ImageSource),
+			propertyChanging: (b, o, n) => ((Map)b).OnClusterImageSourceChanging(o),
+			propertyChanged: (b, o, n) => ((Map)b).OnClusterImageSourceChanged(n));
 
 		/// <summary>Bindable property for <see cref="MapStyle"/>.</summary>
-		public static readonly BindableProperty MapStyleProperty = BindableProperty.Create(nameof(MapStyle), typeof(string), typeof(Map), default(string));
+		public static readonly BindableProperty MapStyleProperty = BindableProperty<string?>.CreateCompatible(nameof(MapStyle), typeof(Map), default(string));
 
 		/// <summary>Bindable property for <see cref="ItemsSource"/>.</summary>
-		public static readonly BindableProperty ItemsSourceProperty = BindableProperty.Create(nameof(ItemsSource), typeof(IEnumerable), typeof(Map), default(IEnumerable),
-			propertyChanged: (b, o, n) => ((Map)b).OnItemsSourcePropertyChanged((IEnumerable)o, (IEnumerable)n));
+		public static readonly BindableProperty ItemsSourceProperty = BindableProperty<IEnumerable?>.CreateCompatible(nameof(ItemsSource), typeof(Map), default(IEnumerable),
+			propertyChanged: (b, o, n) => ((Map)b).OnItemsSourcePropertyChanged(o, n));
 
 		/// <summary>Bindable property for <see cref="ItemTemplate"/>.</summary>
-		public static readonly BindableProperty ItemTemplateProperty = BindableProperty.Create(nameof(ItemTemplate), typeof(DataTemplate), typeof(Map), default(DataTemplate),
-			propertyChanged: (b, o, n) => ((Map)b).OnItemTemplatePropertyChanged((DataTemplate)o, (DataTemplate)n));
+		public static readonly BindableProperty ItemTemplateProperty = BindableProperty<DataTemplate?>.CreateCompatible(nameof(ItemTemplate), typeof(Map), default(DataTemplate),
+			propertyChanged: (b, o, n) => ((Map)b).OnItemTemplatePropertyChanged(o, n));
 
 		/// <summary>Bindable property for <see cref="ItemTemplateSelector"/>.</summary>
-		public static readonly BindableProperty ItemTemplateSelectorProperty = BindableProperty.Create(nameof(ItemTemplateSelector), typeof(DataTemplateSelector), typeof(Map), default(DataTemplateSelector),
+		public static readonly BindableProperty ItemTemplateSelectorProperty = BindableProperty<DataTemplateSelector?>.CreateCompatible(nameof(ItemTemplateSelector), typeof(Map), default(DataTemplateSelector),
 			propertyChanged: (b, o, n) => ((Map)b).OnItemTemplateSelectorPropertyChanged());
 
 		/// <summary>Bindable property for <see cref="Region"/>.</summary>
-		public static readonly BindableProperty RegionProperty = BindableProperty.Create(nameof(Region), typeof(MapSpan), typeof(Map), null,
-			propertyChanged: (b, o, n) => ((Map)b).OnRegionPropertyChanged((MapSpan?)n));
+		public static readonly BindableProperty RegionProperty = BindableProperty<MapSpan?>.CreateCompatible(nameof(Region), typeof(Map), null,
+			propertyChanged: (b, o, n) => ((Map)b).OnRegionPropertyChanged(n));
 
 		readonly ObservableCollection<Pin> _pins = new();
 		int _pinsBatchDepth;
-		readonly ObservableCollection<MapElement> _mapElements = new();
+		readonly ObservableCollection<MapElement> _mapElements;
 		MapSpan? _visibleRegion;
 		MapSpan? _lastMoveToRegion;
 		Location? _lastUserLocation;
 		Func<ClusterInfo, ImageSource?>? _clusterImageProvider;
 		int _clusterImageVersion;
+		WeakNotifyCollectionChangedProxy? _itemsSourceProxy;
+		NotifyCollectionChangedEventHandler? _itemsSourceChanged;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="Map"/> class with a region.
@@ -73,6 +75,7 @@ namespace Microsoft.Maui.Controls.Maps
 		/// <param name="region">The region that should be initially shown by the map.</param>
 		public Map(MapSpan region)
 		{
+			_mapElements = new MapElementCollection(this);
 			MoveToRegion(region);
 #pragma warning disable CS0618 // Type or member is obsolete
 			VerticalOptions = HorizontalOptions = LayoutOptions.FillAndExpand;
@@ -104,8 +107,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public bool IsScrollEnabled
 		{
-			get { return (bool)GetValue(IsScrollEnabledProperty); }
-			set { SetValue(IsScrollEnabledProperty, value); }
+			get { return GetValue((BindableProperty<bool>)IsScrollEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsScrollEnabledProperty, value); }
 		}
 
 		/// <summary>
@@ -114,8 +117,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public bool IsZoomEnabled
 		{
-			get { return (bool)GetValue(IsZoomEnabledProperty); }
-			set { SetValue(IsZoomEnabledProperty, value); }
+			get { return GetValue((BindableProperty<bool>)IsZoomEnabledProperty); }
+			set { SetValue((BindableProperty<bool>)IsZoomEnabledProperty, value); }
 		}
 
 		/// <summary>
@@ -125,8 +128,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// <remarks>Depending on the platform it is likely that runtime permission(s) need to be requested to determine the current location of the device.</remarks>
 		public bool IsShowingUser
 		{
-			get { return (bool)GetValue(IsShowingUserProperty); }
-			set { SetValue(IsShowingUserProperty, value); }
+			get { return GetValue((BindableProperty<bool>)IsShowingUserProperty); }
+			set { SetValue((BindableProperty<bool>)IsShowingUserProperty, value); }
 		}
 
 		/// <summary>
@@ -135,8 +138,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public bool IsTrafficEnabled
 		{
-			get => (bool)GetValue(IsTrafficEnabledProperty);
-			set => SetValue(IsTrafficEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)IsTrafficEnabledProperty);
+			set => SetValue((BindableProperty<bool>)IsTrafficEnabledProperty, value);
 		}
 
 		/// <summary>
@@ -150,8 +153,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </remarks>
 		public bool IsClusteringEnabled
 		{
-			get => (bool)GetValue(IsClusteringEnabledProperty);
-			set => SetValue(IsClusteringEnabledProperty, value);
+			get => GetValue((BindableProperty<bool>)IsClusteringEnabledProperty);
+			set => SetValue((BindableProperty<bool>)IsClusteringEnabledProperty, value);
 		}
 
 		/// <summary>
@@ -167,8 +170,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </remarks>
 		public ImageSource? ClusterImageSource
 		{
-			get => (ImageSource?)GetValue(ClusterImageSourceProperty);
-			set => SetValue(ClusterImageSourceProperty, value);
+			get => GetValue((BindableProperty<ImageSource?>)ClusterImageSourceProperty);
+			set => SetValue((BindableProperty<ImageSource?>)ClusterImageSourceProperty, value);
 		}
 
 		/// <summary>
@@ -203,8 +206,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public MapType MapType
 		{
-			get { return (MapType)GetValue(MapTypeProperty); }
-			set { SetValue(MapTypeProperty, value); }
+			get { return GetValue((BindableProperty<MapType>)MapTypeProperty); }
+			set { SetValue((BindableProperty<MapType>)MapTypeProperty, value); }
 		}
 
 		/// <summary>
@@ -218,15 +221,13 @@ namespace Microsoft.Maui.Controls.Maps
 		/// do not support custom JSON styling.
 		/// Set to <see langword="null"/> to revert to the default map style.
 		/// </remarks>
-#if !NETSTANDARD
 		[System.Runtime.Versioning.UnsupportedOSPlatform("ios")]
 		[System.Runtime.Versioning.UnsupportedOSPlatform("maccatalyst")]
 		[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-#endif
 		public string? MapStyle
 		{
-			get { return (string?)GetValue(MapStyleProperty); }
-			set { SetValue(MapStyleProperty, value); }
+			get { return GetValue((BindableProperty<string?>)MapStyleProperty); }
+			set { SetValue((BindableProperty<string?>)MapStyleProperty, value); }
 		}
 
 		/// <summary>
@@ -243,8 +244,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public IEnumerable ItemsSource
 		{
-			get { return (IEnumerable)GetValue(ItemsSourceProperty); }
-			set { SetValue(ItemsSourceProperty, value); }
+			get { return GetValue((BindableProperty<IEnumerable>)ItemsSourceProperty); }
+			set { SetValue((BindableProperty<IEnumerable?>)ItemsSourceProperty, value); }
 		}
 
 		/// <summary>
@@ -253,8 +254,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public DataTemplate ItemTemplate
 		{
-			get { return (DataTemplate)GetValue(ItemTemplateProperty); }
-			set { SetValue(ItemTemplateProperty, value); }
+			get { return GetValue((BindableProperty<DataTemplate>)ItemTemplateProperty); }
+			set { SetValue((BindableProperty<DataTemplate?>)ItemTemplateProperty, value); }
 		}
 
 		/// <summary>
@@ -263,8 +264,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public DataTemplateSelector ItemTemplateSelector
 		{
-			get { return (DataTemplateSelector)GetValue(ItemTemplateSelectorProperty); }
-			set { SetValue(ItemTemplateSelectorProperty, value); }
+			get { return GetValue((BindableProperty<DataTemplateSelector>)ItemTemplateSelectorProperty); }
+			set { SetValue((BindableProperty<DataTemplateSelector?>)ItemTemplateSelectorProperty, value); }
 		}
 
 		/// <summary>
@@ -273,8 +274,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public MapSpan? Region
 		{
-			get { return (MapSpan?)GetValue(RegionProperty); }
-			set { SetValue(RegionProperty, value); }
+			get { return GetValue((BindableProperty<MapSpan?>)RegionProperty); }
+			set { SetValue((BindableProperty<MapSpan?>)RegionProperty, value); }
 		}
 
 		/// <summary>
@@ -515,6 +516,19 @@ namespace Microsoft.Maui.Controls.Maps
 			}
 		}
 
+		sealed class MapElementCollection(Map owner) : ObservableCollection<MapElement>
+		{
+			protected override void ClearItems()
+			{
+				CheckReentrancy();
+				// Reset does not include OldItems, so detach while the elements are still available.
+				foreach (var item in this)
+					item.PropertyChanged -= owner.MapElementPropertyChanged;
+
+				base.ClearItems();
+			}
+		}
+
 		void MapElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
 			if (sender is MapElement mapElement)
@@ -525,22 +539,25 @@ namespace Microsoft.Maui.Controls.Maps
 			}
 		}
 
-		void OnItemsSourcePropertyChanged(IEnumerable oldItemsSource, IEnumerable newItemsSource)
+		void OnItemsSourcePropertyChanged(IEnumerable? oldItemsSource, IEnumerable? newItemsSource)
 		{
-			if (oldItemsSource is INotifyCollectionChanged ncc)
-			{
-				ncc.CollectionChanged -= OnItemsSourceCollectionChanged;
-			}
+			_itemsSourceProxy?.Unsubscribe();
 
-			if (newItemsSource is INotifyCollectionChanged ncc1)
+			if (newItemsSource is INotifyCollectionChanged observable)
 			{
-				ncc1.CollectionChanged += OnItemsSourceCollectionChanged;
+				if (_itemsSourceProxy is null)
+				{
+					_itemsSourceProxy = new WeakNotifyCollectionChangedProxy();
+					TrackWeakEventProxy(_itemsSourceProxy);
+				}
+				_itemsSourceChanged ??= OnItemsSourceCollectionChanged;
+				_itemsSourceProxy.Subscribe(observable, _itemsSourceChanged);
 			}
 
 			RecreatePinItems();
 		}
 
-		void OnItemTemplatePropertyChanged(DataTemplate oldItemTemplate, DataTemplate newItemTemplate)
+		void OnItemTemplatePropertyChanged(DataTemplate? oldItemTemplate, DataTemplate? newItemTemplate)
 		{
 			if (newItemTemplate is DataTemplateSelector)
 			{

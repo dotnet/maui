@@ -4,10 +4,11 @@ using System;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>Defines the height of a row in a <see cref="Grid"/>.</summary>
-	public sealed class RowDefinition : BindableObject, IDefinition, IGridRowDefinition
+	public sealed class RowDefinition : BindableObject, IDefinition, IDefinitionSizeChangedSource, IGridRowDefinition
 	{
+
 		/// <summary>Bindable property for <see cref="Height"/>.</summary>
-		public static readonly BindableProperty HeightProperty = BindableProperty.Create(nameof(Height), typeof(GridLength), typeof(RowDefinition), GridLength.Star,
+		public static readonly BindableProperty HeightProperty = BindableProperty<GridLength>.CreateCompatible(nameof(Height), typeof(RowDefinition), GridLength.Star,
 			propertyChanged: (bindable, oldValue, newValue) => ((RowDefinition)bindable).OnSizeChanged());
 
 		/// <summary>Initializes a new <see cref="RowDefinition"/> with default height (<see cref="GridLength.Star"/>).</summary>
@@ -17,15 +18,15 @@ namespace Microsoft.Maui.Controls
 
 		public RowDefinition(GridLength height)
 		{
-			SetValue(HeightProperty, height);
+			SetValue((BindableProperty<GridLength>)HeightProperty, height);
 		}
 
 		/// <summary>Gets or sets the height of the row. This is a bindable property.</summary>
 		[System.ComponentModel.TypeConverter(typeof(Converters.GridLengthTypeConverter))]
 		public GridLength Height
 		{
-			get { return (GridLength)GetValue(HeightProperty); }
-			set { SetValue(HeightProperty, value); }
+			get { return GetValue((BindableProperty<GridLength>)HeightProperty); }
+			set { SetValue((BindableProperty<GridLength>)HeightProperty, value); }
 		}
 
 		internal double ActualHeight { get; set; }
@@ -33,6 +34,11 @@ namespace Microsoft.Maui.Controls
 		internal double MinimumHeight { get; set; } = -1;
 
 		public event EventHandler SizeChanged;
+
+		EventHandler IDefinitionSizeChangedSource.SizeChangedHandlers => SizeChanged;
+
+		bool IDefinitionSizeChangedSource.TryRemoveSizeChangedHandler(EventHandler handler)
+			=> DefinitionSizeChangedSource.TryRemove(ref SizeChanged, handler);
 
 		void OnSizeChanged() => SizeChanged?.Invoke(this, EventArgs.Empty);
 	}

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Dispatching;
@@ -47,6 +47,19 @@ namespace Microsoft.Maui.Controls
 			throw new InvalidOperationException("BindableObject was not instantiated on a thread with a dispatcher nor does the current application have a dispatcher.");
 		}
 
+		/// <summary>Like <see cref="FindDispatcher"/>, but returns <see langword="null"/> instead of throwing.</summary>
+		public static IDispatcher? TryFindDispatcher(this BindableObject? bindableObject)
+		{
+			try
+			{
+				return bindableObject.FindDispatcher();
+			}
+			catch (InvalidOperationException)
+			{
+				return null;
+			}
+		}
+
 		public static void DispatchIfRequired(this IDispatcher? dispatcher, Action action)
 		{
 			dispatcher = EnsureDispatcher(dispatcher);
@@ -57,6 +70,19 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				action();
+			}
+		}
+
+		public static void DispatchIfRequired<TState>(this IDispatcher? dispatcher, TState state, Action<TState> action)
+		{
+			dispatcher = EnsureDispatcher(dispatcher);
+			if (dispatcher.IsDispatchRequired)
+			{
+				dispatcher.Dispatch(() => action(state));
+			}
+			else
+			{
+				action(state);
 			}
 		}
 

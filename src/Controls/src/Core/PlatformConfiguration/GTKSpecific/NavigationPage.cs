@@ -8,15 +8,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.GTKSpecific
 	{
 		/// <summary>Bindable property for attached property <c>BackButtonIcon</c>.</summary>
 		public static readonly BindableProperty BackButtonIconProperty =
-			BindableProperty.Create("BackButtonIcon", typeof(string),
-				typeof(NavigationPage), default(string));
+			BindableProperty<string>.CreateCompatible("BackButtonIcon", typeof(NavigationPage), default(string));
 
 		/// <summary>Gets the icon used for the back button.</summary>
 		/// <param name="element">The platform-specific element.</param>
 		/// <returns>The icon used for the back button.</returns>
 		public static string GetBackButtonIcon(BindableObject element)
 		{
-			return (string)element.GetValue(BackButtonIconProperty);
+			return element.GetValue((BindableProperty<string>)BackButtonIconProperty);
 		}
 
 		/// <summary>Sets the icon used for the back button.</summary>
@@ -24,7 +23,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.GTKSpecific
 		/// <param name="backButtonIcon">The new back button icon value.</param>
 		public static void SetBackButtonIcon(BindableObject element, string backButtonIcon)
 		{
-			element.SetValue(BackButtonIconProperty, backButtonIcon);
+			element.SetValue((BindableProperty<string>)BackButtonIconProperty, backButtonIcon);
 		}
 
 		/// <summary>Gets the icon used for the back button.</summary>

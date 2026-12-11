@@ -15,7 +15,7 @@ internal static class BindablePropertyDiagnostics
 		if (context == null)
 			return new ValueSource(BaseValueSource.Unknown);
 
-		var specificity = context.Values.GetSpecificityAndValue().Key;
+		var specificity = context.Values.GetSpecificity();
 		if (specificity == SetterSpecificity.DefaultValue)
 			return new ValueSource(BaseValueSource.Default);
 		if (specificity == SetterSpecificity.FromBinding)

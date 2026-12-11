@@ -20,15 +20,15 @@ namespace Microsoft.Maui.Controls
 		internal const string CannotConvertTypeErrorMessage = "'{0}' cannot be converted to type '{1}'";
 		internal const string ParseIndexErrorMessage = "'{0}' could not be parsed as an index for a '{1}'";
 		internal const string ApplyingRelativeSourceBindingErrorMessage = "Applying relative source binding ('{0}') failed due to {1}";
-		static readonly char[] ExpressionSplit = new[] { '.' };
 
 		readonly List<BindingExpressionPart> _parts = new List<BindingExpressionPart>();
 
 		BindableProperty _targetProperty;
 		WeakReference<object> _weakSource;
 		WeakReference<BindableObject> _weakTarget;
-		List<WeakReference<Element>> _ancestryChain;
-		bool _isBindingContextRelativeSource;
+		// Cleared wrappers are retained, so their presence no longer indicates an active binding.
+		bool _isApplied;
+		RelativeSourceAncestryChain _ancestryChain;
 		SetterSpecificity _specificity;
 
 		internal BindingExpression(BindingBase binding, string path)
@@ -48,16 +48,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal void Apply(bool fromTarget = false)
 		{
-			if (_weakSource == null || _weakTarget == null)
+			if (!_isApplied)
 				return;
 
-			if (!_weakTarget.TryGetTarget(out BindableObject target))
+			if (_weakTarget?.TryGetTarget(out BindableObject target) != true)
 			{
 				Unapply();
 				return;
 			}
 
-			if (_weakSource.TryGetTarget(out var source) && _targetProperty != null)
+			if (_weakSource?.TryGetTarget(out var source) == true && _targetProperty != null)
 				ApplyCore(source, target, _targetProperty, fromTarget, _specificity);
 		}
 
@@ -69,17 +69,14 @@ namespace Microsoft.Maui.Controls
 			if (Binding is Binding { Source: var source, DataType: Type dataType })
 			{
 				// Skip the type-mismatch check when an explicit concrete Source is provided (e.g. Source={x:Reference}).
-  				// In a DataTemplate, x:DataType describes the item context - not the type of the referenced element.
-   				// RelativeBindingSource is excluded: a mismatch against its source type must still be reported.
-				bool skipTypeMismatchCheck = (source is not null && source is not RelativeBindingSource)
-					|| !RuntimeFeature.IsXamlCBindingWithSourceCompilationEnabled;
-				if (!skipTypeMismatchCheck)
+				// In a DataTemplate, x:DataType describes the item context - not the type of the referenced element.
+				// RelativeBindingSource is excluded: a mismatch against its source type must still be reported.
+				bool skipTypeMismatchCheck = source is not null && source is not RelativeBindingSource;
+				if (!skipTypeMismatchCheck && sourceObject != null && !dataType.IsAssignableFrom(sourceObject.GetType()))
 				{
-					if (sourceObject != null && !dataType.IsAssignableFrom(sourceObject.GetType()))
-					{
+					if (RuntimeFeature.EnableMauiDiagnostics)
 						BindingDiagnostics.SendBindingFailure(Binding, "Binding", $"Mismatch between the specified x:DataType ({dataType}) and the current binding context ({sourceObject.GetType()}).");
-						sourceObject = null;
-					}
+					sourceObject = null;
 				}
 			}
 
@@ -92,31 +89,27 @@ namespace Microsoft.Maui.Controls
 			if (_weakSource != null && _weakSource.TryGetTarget(out var previousSource) && !ReferenceEquals(previousSource, sourceObject))
 				throw new InvalidOperationException("Binding instances cannot be reused");
 
-			_weakSource = new WeakReference<object>(sourceObject);
-			_weakTarget = new WeakReference<BindableObject>(target);
+			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, sourceObject);
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, target);
+			_isApplied = true;
 
 			ApplyCore(sourceObject, target, property, false, specificity);
 		}
 
 		internal void Unapply()
 		{
-			if (_weakSource != null && _weakSource.TryGetTarget(out var sourceObject))
-			{
-				for (var i = 0; i < _parts.Count - 1; i++)
-				{
-					BindingExpressionPart part = _parts[i];
-
-					if (!part.IsSelf)
-						part.TryGetValue(sourceObject, out sourceObject);
-
-					part.Unsubscribe();
-				}
-			}
-
-			_weakSource = null;
-			_weakTarget = null;
+			DisconnectSource();
+			WeakReferenceExtensions.SetWeakTarget(ref _weakTarget, null);
+			_isApplied = false;
 
 			ClearAncestryChangeSubscriptions();
+		}
+
+		void DisconnectSource()
+		{
+			WeakReferenceExtensions.SetWeakTarget(ref _weakSource, null);
+			for (var i = 0; i < _parts.Count - 1; i++)
+				_parts[i].Unsubscribe();
 		}
 
 		/// <summary>
@@ -154,7 +147,8 @@ namespace Microsoft.Maui.Controls
 					&& ((needsGetter && part.LastGetter == null)
 						|| (needsSetter && part.NextPart == null && part.LastSetter == null)))
 				{
-					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", PropertyNotFoundErrorMessage, part.Content, current, target.GetType(), property.PropertyName);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", PropertyNotFoundErrorMessage, part.Content, current, target.GetType(), property.PropertyName);
 					break;
 				}
 
@@ -174,9 +168,14 @@ namespace Microsoft.Maui.Controls
 				else
 					value = Binding.FallbackValue ?? property.GetDefaultValue(target);
 
+				// The converter returned Binding.DoNothing: don't update the target
+				if (ReferenceEquals(value, MultiBinding.DoNothing))
+					return;
+
 				if (!BindingExpressionHelper.TryConvert(ref value, property, property.ReturnType, true))
 				{
-					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, property.ReturnType);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;
 				}
 
@@ -186,9 +185,14 @@ namespace Microsoft.Maui.Controls
 			{
 				object value = Binding.GetTargetValue(target.GetValue(property), part.SetterType);
 
+				// The converter returned Binding.DoNothing: don't update the source
+				if (ReferenceEquals(value, MultiBinding.DoNothing))
+					return;
+
 				if (!BindingExpressionHelper.TryConvert(ref value, property, part.SetterType, false))
 				{
-					BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, part.SetterType);
+					if (RuntimeFeature.EnableMauiDiagnostics)
+						BindingDiagnostics.SendBindingFailure(Binding, current, target, property, "Binding", CannotConvertTypeErrorMessage, value, part.SetterType);
 					return;
 				}
 
@@ -214,7 +218,7 @@ namespace Microsoft.Maui.Controls
 
 		void ParsePath()
 		{
-			string p = Path.Trim();
+			ReadOnlySpan<char> p = Path.AsSpan().Trim();
 
 			var last = new BindingExpressionPart(this, ".");
 			_parts.Add(last);
@@ -224,19 +228,18 @@ namespace Microsoft.Maui.Controls
 				if (p.Length == 1)
 					return;
 
-				p = p.Substring(1);
+				p = p.Slice(1);
 			}
 
-			string[] pathParts = p.Split(ExpressionSplit);
-			for (var i = 0; i < pathParts.Length; i++)
+			foreach (Range range in p.Split('.'))
 			{
-				string part = pathParts[i].Trim();
-				if (part == string.Empty)
+				ReadOnlySpan<char> part = p[range].Trim();
+				if (part.IsEmpty)
 					throw new FormatException("Path contains an empty part");
 
 				BindingExpressionPart indexer = null;
 
-				int lbIndex = part.IndexOf("[", StringComparison.Ordinal);
+				int lbIndex = part.IndexOf('[');
 				if (lbIndex != -1)
 				{
 					int rbIndex = part.Length - 1;
@@ -247,15 +250,15 @@ namespace Microsoft.Maui.Controls
 					if (argLength == 0)
 						throw new FormatException("Indexer did not contain arguments");
 
-					string argString = part.Substring(lbIndex + 1, argLength);
+					string argString = part.Slice(lbIndex + 1, argLength).ToString();
 					indexer = new BindingExpressionPart(this, argString, true);
 
-					part = part.Substring(0, lbIndex);
-					part = part.Trim();
+					part = part.Slice(0, lbIndex).Trim();
 				}
 				if (part.Length > 0)
 				{
-					var next = new BindingExpressionPart(this, part);
+					// A single-part path without surrounding whitespace can reuse the original string
+					var next = new BindingExpressionPart(this, part.Length == Path.Length ? Path : part.ToString());
 					last.NextPart = next;
 					_parts.Add(next);
 					last = next;
@@ -367,7 +370,8 @@ namespace Microsoft.Maui.Controls
 				{
 					if (!int.TryParse(part.Content, out var index))
 					{
-						BindingDiagnostics.SendBindingFailure(Binding, "Binding", ParseIndexErrorMessage, part.Content, sourceType);
+						if (RuntimeFeature.EnableMauiDiagnostics)
+							BindingDiagnostics.SendBindingFailure(Binding, "Binding", ParseIndexErrorMessage, part.Content, sourceType);
 					}
 					else
 						part.Arguments = new object[] { index };
@@ -449,7 +453,7 @@ namespace Microsoft.Maui.Controls
 					if (Binding.AllowChaining)
 					{
 						FieldInfo bindablePropertyField = sourceType.GetDeclaredField(part.Content + "Property");
-						if (bindablePropertyField != null && bindablePropertyField.FieldType == typeof(BindableProperty) && sourceType.ImplementedInterfaces.Contains(typeof(IElementController)))
+						if (bindablePropertyField != null && typeof(BindableProperty).IsAssignableFrom(bindablePropertyField.FieldType) && sourceType.ImplementedInterfaces.Contains(typeof(IElementController)))
 						{
 							MethodInfo setValueMethod = typeof(IElementController).GetMethod(nameof(IElementController.SetValueFromRenderer), new[] { typeof(BindableProperty), typeof(object) });
 							if (setValueMethod != null)
@@ -495,57 +499,17 @@ namespace Microsoft.Maui.Controls
 		// re-applications especially during visual tree building.
 		internal void SubscribeToAncestryChanges(List<Element> chain, bool includeBindingContext, bool rootIsSource)
 		{
-			ClearAncestryChangeSubscriptions();
-			if (chain == null)
-				return;
-			_isBindingContextRelativeSource = includeBindingContext;
-			_ancestryChain = new List<WeakReference<Element>>();
-			for (int i = 0; i < chain.Count; i++)
-			{
-				var elem = chain[i];
-				if (i != chain.Count - 1 || !rootIsSource)
-					// don't care about a successfully resolved source's parents
-					elem.ParentSet += OnElementParentSet;
-				if (_isBindingContextRelativeSource)
-					elem.BindingContextChanged += OnElementBindingContextChanged;
-				_ancestryChain.Add(new WeakReference<Element>(elem));
-			}
+			_ancestryChain ??= new RelativeSourceAncestryChain(OnElementParentSet, OnElementBindingContextChanged);
+			_ancestryChain.Subscribe(chain, includeBindingContext, rootIsSource);
 		}
 
 		void ClearAncestryChangeSubscriptions(int beginningWith = 0)
-		{
-			if (_ancestryChain == null || _ancestryChain.Count == 0)
-				return;
-			int count = _ancestryChain.Count;
-			for (int i = beginningWith; i < count; i++)
-			{
-				Element elem;
-				var weakElement = _ancestryChain.Last();
-				if (weakElement.TryGetTarget(out elem))
-				{
-					elem.ParentSet -= OnElementParentSet;
-					if (_isBindingContextRelativeSource)
-						elem.BindingContextChanged -= OnElementBindingContextChanged;
-				}
-				_ancestryChain.RemoveAt(_ancestryChain.Count - 1);
-			}
-		}
+			=> _ancestryChain?.Clear(beginningWith);
 
 		// Returns -1 if the member is not in the chain or the
 		// chain is no longer valid.
 		int FindAncestryIndex(Element elem)
-		{
-			for (int i = 0; i < _ancestryChain.Count; i++)
-			{
-				WeakReference<Element> weak = _ancestryChain[i];
-				Element chainMember = null;
-				if (!weak.TryGetTarget(out chainMember))
-					return -1;
-				else if (object.Equals(elem, chainMember))
-					return i;
-			}
-			return -1;
-		}
+			=> _ancestryChain?.IndexOf(elem) ?? -1;
 
 		void OnElementBindingContextChanged(object sender, EventArgs e)
 		{
@@ -581,7 +545,7 @@ namespace Microsoft.Maui.Controls
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;
 
-			if (elem.Parent == null)
+			if (elem.RealParent == null)
 			{
 				// Remove anything further up in the chain
 				// than the element with the null parent
@@ -597,7 +561,12 @@ namespace Microsoft.Maui.Controls
 				// Force the binding expression to resolve to null
 				// for now, until someone in the chain gets a new
 				// non-null parent.
-				this.ApplyCore(null, target, _targetProperty, false, _specificity);
+				DisconnectSource();
+				ApplyCore(null, target, _targetProperty, false, _specificity);
+			}
+			else if (binding.Source is RelativeBindingSource relativeSource && _ancestryChain.TryExtend(elem, relativeSource))
+			{
+				binding.ApplyRelativeSourceBinding(relativeSource, elem, target, _targetProperty, _specificity, ancestryAlreadyUpdated: true);
 			}
 			else
 			{

@@ -128,7 +128,7 @@ namespace Microsoft.Maui.Handlers
 		void UpdateFlyout()
 		{
 			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
-			_ = VirtualView.Flyout.ToPlatform(MauiContext);
+			_ = VirtualView.Flyout.ToPlatformForHandler(MauiContext);
 
 			var newFlyoutView = VirtualView.Flyout.ToPlatform();
 			if (_flyoutView == newFlyoutView)
@@ -189,18 +189,18 @@ namespace Microsoft.Maui.Handlers
 		void UpdateFlyoutBehavior()
 		{
 			var behavior = VirtualView.FlyoutBehavior;
+			var isPresented = VirtualView.IsPresented;
 
 			// Important to create the layout views before setting the lock mode
 			LayoutViews();
 
-			// Use MauiDrawerLayout's SetBehavior method for consistent behavior handling
-			MauiDrawerLayout.SetBehavior(behavior);
-
-			// Also set gesture enabled state
 			if (behavior == FlyoutBehavior.Flyout)
 			{
 				MauiDrawerLayout.SetGestureEnabled(VirtualView.IsGestureEnabled);
 			}
+
+			// Reparenting the split pane as a drawer must retain the requested presentation state.
+			MauiDrawerLayout.SetBehavior(behavior, isPresented);
 		}
 
 		protected override void ConnectHandler(MauiDrawerLayout platformView)

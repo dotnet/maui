@@ -13,30 +13,26 @@ namespace Microsoft.Maui.Controls.Maps
 	public partial class MapElement : Element
 	{
 		/// <summary>Bindable property for <see cref="StrokeColor"/>.</summary>
-		public static readonly BindableProperty StrokeColorProperty = BindableProperty.Create(
+		public static readonly BindableProperty StrokeColorProperty = BindableProperty<Color?>.CreateCompatible(
 			nameof(StrokeColor),
-			typeof(Color),
 			typeof(MapElement),
 			null);
 
 		/// <summary>Bindable property for <see cref="StrokeWidth"/>.</summary>
-		public static readonly BindableProperty StrokeWidthProperty = BindableProperty.Create(
+		public static readonly BindableProperty StrokeWidthProperty = BindableProperty<float>.CreateCompatible(
 			nameof(StrokeWidth),
-			typeof(float),
 			typeof(MapElement),
 			5f);
 
 		/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
-		public static readonly BindableProperty IsVisibleProperty = BindableProperty.Create(
+		public static readonly BindableProperty IsVisibleProperty = BindableProperty<bool>.CreateCompatible(
 			nameof(IsVisible),
-			typeof(bool),
 			typeof(MapElement),
 			true);
 
 		/// <summary>Bindable property for <see cref="ZIndex"/>.</summary>
-		public static readonly BindableProperty ZIndexProperty = BindableProperty.Create(
+		public static readonly BindableProperty ZIndexProperty = BindableProperty<int>.CreateCompatible(
 			nameof(ZIndex),
-			typeof(int),
 			typeof(MapElement),
 			0);
 
@@ -45,8 +41,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public Color StrokeColor
 		{
-			get => (Color)GetValue(StrokeColorProperty);
-			set => SetValue(StrokeColorProperty, value);
+			get => GetValue((BindableProperty<Color>)StrokeColorProperty);
+			set => SetValue((BindableProperty<Color?>)StrokeColorProperty, value);
 		}
 
 		/// <summary>
@@ -55,8 +51,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public float StrokeWidth
 		{
-			get => (float)GetValue(StrokeWidthProperty);
-			set => SetValue(StrokeWidthProperty, value);
+			get => GetValue((BindableProperty<float>)StrokeWidthProperty);
+			set => SetValue((BindableProperty<float>)StrokeWidthProperty, value);
 		}
 
 		/// <summary>
@@ -66,8 +62,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public bool IsVisible
 		{
-			get => (bool)GetValue(IsVisibleProperty);
-			set => SetValue(IsVisibleProperty, value);
+			get => GetValue((BindableProperty<bool>)IsVisibleProperty);
+			set => SetValue((BindableProperty<bool>)IsVisibleProperty, value);
 		}
 
 		/// <summary>
@@ -77,8 +73,8 @@ namespace Microsoft.Maui.Controls.Maps
 		/// </summary>
 		public int ZIndex
 		{
-			get => (int)GetValue(ZIndexProperty);
-			set => SetValue(ZIndexProperty, value);
+			get => GetValue((BindableProperty<int>)ZIndexProperty);
+			set => SetValue((BindableProperty<int>)ZIndexProperty, value);
 		}
 
 		/// <summary>

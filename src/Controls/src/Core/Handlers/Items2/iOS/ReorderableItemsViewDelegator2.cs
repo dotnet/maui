@@ -11,6 +11,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		where TItemsView : ReorderableItemsView
 		where TViewController : ReorderableItemsViewController2<TItemsView>
 	{
+		internal override bool CanSkipVisibleItems => GetType() == typeof(ReorderableItemsViewDelegator2<TItemsView, TViewController>);
+
 		public ReorderableItemsViewDelegator2(UICollectionViewLayout itemsViewLayout, TViewController ItemsViewController2)
 			: base(itemsViewLayout, ItemsViewController2)
 		{

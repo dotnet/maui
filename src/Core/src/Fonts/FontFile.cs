@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using System.Collections.Generic;
 
 namespace Microsoft.Maui
 {
@@ -51,7 +50,7 @@ namespace Microsoft.Maui
 		/// Gets the font PostScript name as read from the font file, including any spaces if it had any.
 		/// </summary>
 		/// <returns>The font PostScript name including spaces.</returns>
-		public string GetPostScriptNameWithSpaces() => string.Join(" ", GetFontName(PostScriptName!));
+		public string GetPostScriptNameWithSpaces() => GetFontName(PostScriptName!);
 
 		/// <summary>
 		/// Creates a new instance of a <see cref="FontFile"/> object based on the value in <paramref name="input"/>.
@@ -65,15 +64,16 @@ namespace Microsoft.Maui
 
 			var hashIndex = input.IndexOfChar('#');
 			//UWP names require Spaces. Sometimes people may use those, "CuteFont-Regular#Cute Font" should be "CuteFont-Regular#CuteFont"
-			var postScriptName = hashIndex > 0 ? input.Substring(hashIndex + 1)
-#if NETSTANDARD2_0
-				.Replace(" ", "")
-#else
-				.Replace(" ", "", StringComparison.Ordinal)
-#endif
-				: input;
+			string postScriptName = input;
+			if (hashIndex > 0)
+			{
+				postScriptName = input.Substring(hashIndex + 1);
+				if (postScriptName.ContainsChar(' '))
+					postScriptName = postScriptName.Replace(" ", "", StringComparison.Ordinal);
+			}
+
 			//Get the fontFamily name;
-			var fontFamilyName = hashIndex > 0 ? input.Substring(0, hashIndex) : input;
+			ReadOnlySpan<char> fontFamilyName = hashIndex > 0 ? input.AsSpan(0, hashIndex) : input.AsSpan();
 
 			string? foundExtension = null;
 			foreach (var extension in Extensions)
@@ -81,45 +81,49 @@ namespace Microsoft.Maui
 				if (fontFamilyName.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
 				{
 					foundExtension = extension;
-					fontFamilyName = fontFamilyName.Substring(0, fontFamilyName.Length - foundExtension.Length);
+					fontFamilyName = fontFamilyName.Slice(0, fontFamilyName.Length - foundExtension.Length);
 					break;
 				}
 			}
 
 			return new FontFile
 			{
-				FileName = fontFamilyName,
+				// fontFamilyName is a prefix of input, so equal lengths means it is the whole input
+				FileName = fontFamilyName.Length == input.Length ? input : fontFamilyName.ToString(),
 				Extension = foundExtension,
 				PostScriptName = postScriptName,
 			};
 		}
 
-		static IEnumerable<string> GetFontName(string fontFamily)
+		static string GetFontName(string fontFamily)
 		{
 			_ = fontFamily ?? throw new ArgumentNullException(nameof(fontFamily));
 
 			if (fontFamily.ContainsChar(' '))
 			{
-				yield return fontFamily;
 				//We are done, they have spaces, they have it handled.
-				yield break;
+				return fontFamily;
 			}
 
-			string currentString = "";
+			var index = fontFamily.AsSpan().LastIndexOf('-');
+			var cleansedString = index > 0 ? fontFamily.AsSpan(0, index) : fontFamily.AsSpan();
+
+			// Every character adds at most one separator, so the result is never more than twice as long
+			Span<char> result = cleansedString.Length <= 256
+				? stackalloc char[cleansedString.Length * 2]
+				: new char[cleansedString.Length * 2];
+			int length = 0;
+			int segmentStart = 0;
 			char lastCharacter = ' ';
-#pragma warning disable CA1865 // Use 'string.LastIndexOf(char)' - CA1307 requires StringComparison
-			var index = fontFamily.LastIndexOf("-", StringComparison.Ordinal);
-#pragma warning restore CA1865
 			bool multipleCaps = false;
-			var cleansedString = index > 0 ? fontFamily.Substring(0, index) : fontFamily;
+
 			foreach (var c in cleansedString)
 			{
 				//Always break on these characters
 				if (c == '_' || c == '-')
 				{
-					yield return currentString;
+					StartNewSegment(result, ref length, ref segmentStart);
 					//Reset everything,
-					currentString = "";
 					lastCharacter = ' ';
 					multipleCaps = false;
 				}
@@ -130,8 +134,7 @@ namespace Microsoft.Maui
 						//If the last character is lowercase, we are in a new CamelCase font
 						if (char.IsLower(lastCharacter))
 						{
-							yield return currentString;
-							currentString = "";
+							StartNewSegment(result, ref length, ref segmentStart);
 							lastCharacter = ' ';
 						}
 						else if (char.IsUpper(lastCharacter))
@@ -141,24 +144,42 @@ namespace Microsoft.Maui
 					}
 
 					//Detect multiple UpperCase letters so we can separate things like PTSansNarrow into "PT Sans Narrow"
-					else if (multipleCaps && currentString.Length > 1)
+					else if (multipleCaps && length - segmentStart > 1)
 					{
-						var last = currentString[currentString.Length - 1];
-						yield return currentString.Substring(0, currentString.Length - 1);
+						// Move the last character of the current segment into a new segment
+						result[length] = result[length - 1];
+						result[length - 1] = ' ';
+						segmentStart = length;
+						length++;
 						//Reset everything so it doesnt do a space
 						multipleCaps = false;
 						lastCharacter = ' ';
-						currentString = last.ToString();
 					}
 
-					currentString += c;
+					result[length++] = c;
 					lastCharacter = c;
 				}
 			}
 
-			//Send what is left!
-			if (!string.IsNullOrWhiteSpace(currentString))
-				yield return currentString.Trim();
+			//Send what is left, unless it is only whitespace (which also drops the separator before it)
+			var lastSegment = result.Slice(segmentStart, length - segmentStart).Trim();
+			if (lastSegment.IsEmpty)
+			{
+				length = segmentStart > 0 ? segmentStart - 1 : 0;
+			}
+			else
+			{
+				lastSegment.CopyTo(result.Slice(segmentStart));
+				length = segmentStart + lastSegment.Length;
+			}
+
+			return result.Slice(0, length).ToString();
+
+			static void StartNewSegment(Span<char> result, ref int length, ref int segmentStart)
+			{
+				result[length++] = ' ';
+				segmentStart = length;
+			}
 		}
 	}
 }

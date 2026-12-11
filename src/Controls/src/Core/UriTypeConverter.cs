@@ -7,7 +7,6 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// Converts a string representation of a URI into a <see cref="Uri"/> object.
 	/// </summary>
-	[Xaml.ProvideCompiled("Microsoft.Maui.Controls.XamlC.UriTypeConverter")]
 	public class UriTypeConverter : TypeConverter
 	{
 		public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)

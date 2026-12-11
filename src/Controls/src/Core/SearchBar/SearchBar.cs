@@ -2,11 +2,13 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Windows.Input;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Internals;
 
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -18,14 +20,33 @@ namespace Microsoft.Maui.Controls
 	/// placeholder text, and optionally a cancel button. Use the <see cref="SearchCommand"/> to respond to search requests.
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
+#if ANDROID
+	[SearchBarHandler]
+#else
+	[ElementHandler(typeof(SearchBarHandler))]
+#endif
 	public partial class SearchBar : InputView, ITextAlignmentElement, ISearchBarController, IElementConfiguration<SearchBar>, ICommandElement, ISearchBar
 	{
+#if ANDROID
+		internal sealed class SearchBarHandlerAttribute : ElementHandlerAttribute
+		{
+			[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]
+			public override Type GetHandlerType()
+			{
+				if (RuntimeFeature.IsMaterial3Enabled)
+					return typeof(SearchBarHandler2);
+
+				return typeof(SearchBarHandler);
+			}
+		}
+#endif
+
 		/// <summary>Bindable property for <see cref="ReturnType"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty ReturnTypeProperty = BindableProperty.Create(nameof(ReturnType), typeof(ReturnType), typeof(SearchBar), ReturnType.Search);
+		public static readonly BindableProperty ReturnTypeProperty = BindableProperty<ReturnType>.CreateCompatible(nameof(ReturnType), typeof(SearchBar), ReturnType.Search);
 
 		/// <summary>Bindable property for <see cref="SearchCommand"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty SearchCommandProperty = BindableProperty.Create(
-			nameof(SearchCommand), typeof(ICommand), typeof(SearchBar), null,
+		public static readonly BindableProperty SearchCommandProperty = BindableProperty<ICommand>.CreateCompatible(
+			nameof(SearchCommand), typeof(SearchBar), null,
 			propertyChanging: CommandElement.OnCommandChanging, propertyChanged: CommandElement.OnCommandChanged);
 
 		/// <summary>Bindable property for <see cref="SearchCommandParameter"/>. This is a bindable property.</summary>
@@ -40,10 +61,10 @@ namespace Microsoft.Maui.Controls
 		public new static readonly BindableProperty TextProperty = InputView.TextProperty;
 
 		/// <summary>Bindable property for <see cref="CancelButtonColor"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty CancelButtonColorProperty = BindableProperty.Create(nameof(CancelButtonColor), typeof(Color), typeof(SearchBar), default(Color));
+		public static readonly BindableProperty CancelButtonColorProperty = BindableProperty<Color>.CreateCompatible(nameof(CancelButtonColor), typeof(SearchBar), default(Color));
 
 		/// <summary>Bindable property for <see cref="SearchIconColor"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty SearchIconColorProperty = BindableProperty.Create(nameof(SearchIconColor), typeof(Color), typeof(SearchBar), default(Color));
+		public static readonly BindableProperty SearchIconColorProperty = BindableProperty<Color>.CreateCompatible(nameof(SearchIconColor), typeof(SearchBar), default(Color));
 
 		/// <summary>
 		/// Bindable property for the placeholder text displayed when the search bar is empty.
@@ -105,8 +126,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public ReturnType ReturnType
 		{
-			get => (ReturnType)GetValue(ReturnTypeProperty);
-			set => SetValue(ReturnTypeProperty, value);
+			get => GetValue((BindableProperty<ReturnType>)ReturnTypeProperty);
+			set => SetValue((BindableProperty<ReturnType>)ReturnTypeProperty, value);
 		}
 
 		/// <summary>
@@ -116,8 +137,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="Color"/> of the cancel button. The default is <see langword="null"/>, which uses the platform default.</value>
 		public Color CancelButtonColor
 		{
-			get { return (Color)GetValue(CancelButtonColorProperty); }
-			set { SetValue(CancelButtonColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)CancelButtonColorProperty); }
+			set { SetValue((BindableProperty<Color>)CancelButtonColorProperty, value); }
 		}
 		/// <summary>
 		/// Gets or sets the color of the search icon in the <see cref="SearchBar"/>.
@@ -126,8 +147,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The <see cref="Color"/> of the search icon. The default is <see langword="null"/>, which uses the platform default.</value>
 		public Color SearchIconColor
 		{
-			get { return (Color)GetValue(SearchIconColorProperty); }
-			set { SetValue(SearchIconColorProperty, value); }
+			get { return GetValue((BindableProperty<Color>)SearchIconColorProperty); }
+			set { SetValue((BindableProperty<Color>)SearchIconColorProperty, value); }
 		}
 
 		/// <summary>
@@ -137,8 +158,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="TextAlignment"/> value. The default is <see cref="TextAlignment.Start"/>.</value>
 		public TextAlignment HorizontalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(TextAlignmentElement.HorizontalTextAlignmentProperty); }
-			set { SetValue(TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)TextAlignmentElement.HorizontalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>
@@ -148,8 +169,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="TextAlignment"/> value. The default is <see cref="TextAlignment.Start"/>.</value>
 		public TextAlignment VerticalTextAlignment
 		{
-			get { return (TextAlignment)GetValue(TextAlignmentElement.VerticalTextAlignmentProperty); }
-			set { SetValue(TextAlignmentElement.VerticalTextAlignmentProperty, value); }
+			get { return GetValue((BindableProperty<TextAlignment>)TextAlignmentElement.VerticalTextAlignmentProperty); }
+			set { SetValue((BindableProperty<TextAlignment>)TextAlignmentElement.VerticalTextAlignmentProperty, value); }
 		}
 
 		/// <summary>
@@ -163,8 +184,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public ICommand SearchCommand
 		{
-			get { return (ICommand)GetValue(SearchCommandProperty); }
-			set { SetValue(SearchCommandProperty, value); }
+			get { return GetValue((BindableProperty<ICommand>)SearchCommandProperty); }
+			set { SetValue((BindableProperty<ICommand>)SearchCommandProperty, value); }
 		}
 
 		/// <summary>

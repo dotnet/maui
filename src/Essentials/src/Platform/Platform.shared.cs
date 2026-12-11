@@ -78,14 +78,14 @@ namespace Microsoft.Maui.ApplicationModel
 		/// </summary>
 		/// <param name="intent">The <see cref="Intent"/> that is created.</param>
 		public static void OnNewIntent(global::Android.Content.Intent? intent) =>
-			AppActions.Current.OnNewIntent(intent);
+			AppActions.CurrentIfCreated?.OnNewIntent(intent);
 
 		/// <summary>
 		/// Called when a <see cref="Activity"/> is resumed as part of invoking an app action.
 		/// </summary>
 		/// <param name="activity">The <see cref="Activity"/> that is resumed.</param>
 		public static void OnResume(Activity? activity = null) =>
-			AppActions.Current.OnResume(activity?.Intent);
+			AppActions.CurrentIfCreated?.OnResume(activity?.Intent);
 
 #elif IOS || MACCATALYST
 		/// <summary>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Encodings.Web;
+using System.Threading.Tasks;
 using CoreFoundation;
 using Foundation;
 using Microsoft.AspNetCore.Components.Web;
@@ -27,6 +28,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		private readonly ILogger _logger;
 		private readonly WKWebView _webview;
 		private readonly string _contentRootRelativeToAppRoot;
+		private readonly WebContentProcessReloader _webContentProcessReloader;
 
 		/// <summary>
 		/// Initializes a new instance of <see cref="IOSWebViewManager"/>
@@ -58,8 +60,16 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			_blazorMauiWebViewHandler = blazorMauiWebViewHandler;
 			_webview = webview;
 			_contentRootRelativeToAppRoot = contentRootRelativeToAppRoot;
+			_webContentProcessReloader = new WebContentProcessReloader(blazorMauiWebViewHandler, webview);
 
 			InitializeWebView();
+		}
+
+		/// <inheritdoc />
+		protected override ValueTask DisposeAsyncCore()
+		{
+			_webContentProcessReloader.Dispose();
+			return base.DisposeAsyncCore();
 		}
 
 		/// <inheritdoc />
@@ -68,6 +78,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 			_logger.NavigatingToUri(absoluteUri);
 			using var nsUrl = new NSUrl(absoluteUri.ToString());
 			using var request = new NSUrlRequest(nsUrl);
+			_webContentProcessReloader.PageRequested(nsUrl);
 			_webview.LoadRequest(request);
 		}
 
@@ -109,7 +120,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		private void InitializeWebView()
 		{
-			_webview.NavigationDelegate = new WebViewNavigationDelegate(_blazorMauiWebViewHandler);
+			_webview.NavigationDelegate = new WebViewNavigationDelegate(_blazorMauiWebViewHandler, _webContentProcessReloader);
 			_webview.UIDelegate = new WebViewUIDelegate(_blazorMauiWebViewHandler);
 		}
 
@@ -152,7 +163,10 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				WKFrameInfo frame,
 				IntPtr completionHandlerBlock)
 			{
-				var completionHandler = ActionStringTrampolineBlock.Create(completionHandlerBlock);
+				// SAFETY: WebKit supplies a live Objective-C block with signature void (^)(NSString *).
+				// Create reuses a managed delegate or copies the block through TrampolineBlockBase
+				// before this callback returns, so the alert does not retain borrowed block storage.
+				var completionHandler = unsafe (ActionStringTrampolineBlock.Create(completionHandlerBlock));
 				PresentAlertController(
 					webView,
 					prompt,
@@ -235,12 +249,24 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 				Invoker invoker;
 
+				/// <safety>
+				/// block must be a live Objective-C block with the Invoker ABI for this call.
+				/// TrampolineBlockBase copies it and owns the copy until the wrapper is finalized.
+				/// </safety>
 				public unsafe ActionStringTrampolineBlock(BlockLiteral* block)
 					: base(block)
 				{
-					invoker = block->GetDelegateForBlock<Invoker>();
+					unsafe
+					{
+						invoker = block->GetDelegateForBlock<Invoker>();
+					}
 				}
 
+				/// <safety>
+				/// A nonzero block must be a live Objective-C block taking one nullable NSString
+				/// and returning void. Its storage must remain valid until this method returns.
+				/// The returned delegate either reuses the managed target or owns a wrapper for a copy.
+				/// </safety>
 				[Preserve(Conditional = true)]
 				public unsafe static Action<string?>? Create(IntPtr block)
 				{
@@ -249,8 +275,15 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 						return null;
 					}
 
-					var del = GetExistingManagedDelegate(block) as Action<string?>;
-					return del ?? new ActionStringTrampolineBlock((BlockLiteral*)block).Invoke;
+					if (GetExistingManagedDelegate(block) is Action<string?> del)
+					{
+						return del;
+					}
+
+					unsafe
+					{
+						return new ActionStringTrampolineBlock((BlockLiteral*)block).Invoke;
+					}
 				}
 
 				void Invoke(string? obj)
@@ -265,18 +298,21 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		internal class WebViewNavigationDelegate : WKNavigationDelegate
 		{
 			private readonly BlazorWebViewHandler _webView;
+			private readonly WebContentProcessReloader _webContentProcessReloader;
 
 			private WKNavigation? _currentNavigation;
 			private Uri? _currentUri;
 
-			public WebViewNavigationDelegate(BlazorWebViewHandler webView)
+			public WebViewNavigationDelegate(BlazorWebViewHandler webView, WebContentProcessReloader webContentProcessReloader)
 			{
 				_webView = webView ?? throw new ArgumentNullException(nameof(webView));
+				_webContentProcessReloader = webContentProcessReloader;
 			}
 
 			public override void DidStartProvisionalNavigation(WKWebView webView, WKNavigation navigation)
 			{
 				_currentNavigation = navigation;
+				_webContentProcessReloader.NavigationStarted();
 			}
 
 			public override void DecidePolicy(WKWebView webView, WKNavigationAction navigationAction, Action<WKNavigationActionPolicy> decisionHandler)
@@ -354,6 +390,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					if (uri is not null)
 					{
 						var request = new NSUrlRequest(new NSUrl(uri.AbsoluteUri));
+						_webContentProcessReloader.PageRequested(request.Url);
 						webView.LoadRequest(request);
 					}
 				}
@@ -382,6 +419,8 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 			public override void DidFinishNavigation(WKWebView webView, WKNavigation navigation)
 			{
+				_webContentProcessReloader.NavigationFinished();
+
 				if (_currentUri != null && _currentNavigation == navigation)
 				{
 					// TODO: Determine whether this is needed
@@ -389,6 +428,20 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 					_currentUri = null;
 					_currentNavigation = null;
 				}
+			}
+
+			// Implementing this tells WebKit that the app handles the termination, so WebKit no longer reloads the
+			// page by itself. That silent reload restarted the Blazor app without the app ever knowing
+			// (https://github.com/dotnet/maui/issues/24669). The app is now told first, then the page is reloaded here.
+			public override void ContentProcessDidTerminate(WKWebView webView)
+			{
+				if (((IViewHandler)_webView).VirtualView is null)
+				{
+					return;
+				}
+
+				_webView.ProcessTerminated(new WebProcessTerminatedEventArgs(webView));
+				_webContentProcessReloader.ProcessTerminated();
 			}
 		}
 	}

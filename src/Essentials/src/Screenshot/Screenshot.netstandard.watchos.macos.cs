@@ -24,8 +24,5 @@ namespace Microsoft.Maui.Media
 
 		Task PlatformCopyToAsync(Stream destination, ScreenshotFormat format, int quality) =>
 			throw ExceptionUtils.NotSupportedOrImplementedException;
-
-		Task<byte[]> PlatformToPixelBufferAsync() =>
-			throw ExceptionUtils.NotSupportedOrImplementedException;
 	}
 }

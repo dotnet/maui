@@ -25,15 +25,15 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="Points"/>.</summary>
 		public static readonly BindableProperty PointsProperty =
-			BindableProperty.Create(nameof(Points), typeof(PointCollection), typeof(PolyLineSegment), null);
+			BindableProperty<PointCollection>.CreateCompatible(nameof(Points), typeof(PolyLineSegment), null);
 
 		/// <summary>
 		/// Gets or sets the endpoints of the line segments. This is a bindable property.
 		/// </summary>
 		public PointCollection Points
 		{
-			set { SetValue(PointsProperty, value); }
-			get { return (PointCollection)GetValue(PointsProperty); }
+			set { SetValue((BindableProperty<PointCollection>)PointsProperty, value); }
+			get { return GetValue((BindableProperty<PointCollection>)PointsProperty); }
 		}
 	}
 }

@@ -18,16 +18,19 @@ namespace Microsoft.Maui.Controls.Platform
 			_viewGetter = viewGetter ?? throw new ArgumentNullException(nameof(viewGetter));
 		}
 
+		internal bool IsPlatformViewClickable =>
+			(_handlerGetter()?.PlatformView as global::Android.Views.View)?.Clickable ?? false;
+
 		public bool HasAnyGestures()
 		{
 			var view = _viewGetter();
-			return view?.GestureRecognizers.OfType<LongPressGestureRecognizer>().Any() ?? false;
+			return view?.GestureRecognizersOrEmpty.OfType<LongPressGestureRecognizer>().Any() ?? false;
 		}
 
 		public IEnumerable<LongPressGestureRecognizer> LongPressGestureRecognizers()
 		{
 			var view = _viewGetter();
-			return view?.GestureRecognizers.OfType<LongPressGestureRecognizer>() ?? Enumerable.Empty<LongPressGestureRecognizer>();
+			return view?.GestureRecognizersOrEmpty.OfType<LongPressGestureRecognizer>() ?? Enumerable.Empty<LongPressGestureRecognizer>();
 		}
 
 		public void OnLongPress(MotionEvent e)

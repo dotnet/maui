@@ -127,5 +127,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(font3.Extension);
 
 		}
+
+		[Theory]
+		[InlineData("Font.OTF#Cute Font", "Font", ".otf", "CuteFont")]
+		[InlineData("Font.ttf", "Font", ".ttf", "Font.ttf")]
+		[InlineData("#Font.ttf", "#Font", ".ttf", "#Font.ttf")]
+		[InlineData("Font.woff", "Font.woff", null, "Font.woff")]
+		public void TestFontParsingEdgeCases(string input, string fileName, string extension, string postScriptName)
+		{
+			var font = FontFile.FromString(input);
+
+			Assert.Equal(fileName, font.FileName);
+			Assert.Equal(extension, font.Extension);
+			Assert.Equal(postScriptName, font.PostScriptName);
+		}
+
+		[Theory]
+		[InlineData("OpenSans-Regular", "Open Sans")]
+		[InlineData("PTSansNarrow-Bold", "PT Sans Narrow")]
+		[InlineData("CuteFont", "Cute Font")]
+		[InlineData("Font_Awesome-Solid", "Font Awesome")]
+		[InlineData("My__Font", "My  Font")]
+		[InlineData("Font_", "Font")]
+		[InlineData("-Bold", " Bold")]
+		[InlineData("ABC", "ABC")]
+		[InlineData("ABCdef", "AB Cdef")]
+		[InlineData("Font Name-Regular", "Font Name-Regular")]
+		[InlineData("Roboto-Medium-Italic", "Roboto Medium")]
+		[InlineData("a_B", "a B")]
+		[InlineData("_x", " x")]
+		[InlineData("FontAwesome5Free-Solid", "Font Awesome5Free")]
+		[InlineData("PTSans_Narrow-Regular", "PT Sans Narrow")]
+		[InlineData("", "")]
+		public void TestPostScriptNameWithSpaces(string postScriptName, string expected)
+		{
+			var font = new FontFile { PostScriptName = postScriptName };
+
+			Assert.Equal(expected, font.GetPostScriptNameWithSpaces());
+		}
 	}
 }

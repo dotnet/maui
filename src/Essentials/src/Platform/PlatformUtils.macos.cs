@@ -131,6 +131,9 @@ namespace Microsoft.Maui.ApplicationModel
 		[DllImport(Constants.CoreFoundationLibrary)]
 		static extern void CFRelease(IntPtr obj);
 
+		[DllImport(Constants.CoreFoundationLibrary)]
+		static extern void CFRunLoopSourceInvalidate(IntPtr source);
+
 		static bool TryGet<T>(this NSDictionary dic, string key, out T value)
 			where T : NSObject
 		{
@@ -319,14 +322,69 @@ namespace Microsoft.Maui.ApplicationModel
 			}
 		}
 
-		internal static CFRunLoopSource CreatePowerSourceNotification(Action callback)
+		internal static PowerSourceNotification CreatePowerSourceNotification(Action callback)
+			=> new PowerSourceNotification(callback);
+
+		internal sealed class PowerSourceNotification : SafeHandle
 		{
-			var sourceRef = IOPSNotificationCreateRunLoopSource(new IOPowerSourceCallback(_ => callback()), IntPtr.Zero);
+			IOPowerSourceCallback callback;
 
-			if (sourceRef == default)
-				return null;
+			internal PowerSourceNotification(Action action)
+				: base(IntPtr.Zero, true)
+			{
+				callback = _ => action();
 
-			return new CFRunLoopSource(sourceRef, true);
+				unsafe
+				{
+					// SAFETY: This owner roots the delegate. ReleaseHandle transfers that root
+					// to main-loop cleanup before releasing the native source, even on finalization.
+					SetHandle(IOPSNotificationCreateRunLoopSource(callback, IntPtr.Zero));
+				}
+
+				if (IsInvalid)
+					throw new InvalidOperationException("Could not create power source notification.");
+
+				try
+				{
+					// The temporary wrapper retains its own reference; this SafeHandle owns
+					// the create reference and is responsible for invalidating it.
+					using var source = Runtime.GetINativeObject<CFRunLoopSource>(handle, false);
+					using var runLoop = CFRunLoop.Main;
+					runLoop.AddSource(source, CFRunLoop.ModeDefault);
+					GC.KeepAlive(this);
+				}
+				catch
+				{
+					Dispose();
+					throw;
+				}
+			}
+
+			public override bool IsInvalid => handle == IntPtr.Zero;
+
+			protected override bool ReleaseHandle()
+			{
+				var source = handle;
+				var retainedCallback = callback;
+				callback = null;
+				// Always queue teardown, including when disposed from inside a callback.
+				// The queued action owns the create reference and delegate until cleanup
+				// on the callback's run loop finishes, even after finalization.
+				DispatchQueue.MainQueue.DispatchAsync(() =>
+				{
+					unsafe
+					{
+						// SAFETY: No callback on this run loop is in flight. Invalidate to unschedule
+						// before releasing the create reference, keeping the delegate alive throughout.
+						CFRunLoopSourceInvalidate(source);
+						CFRelease(source);
+					}
+
+					GC.KeepAlive(retainedCallback);
+				});
+
+				return true;
+			}
 		}
 
 		delegate void IOPowerSourceCallback(IntPtr context);

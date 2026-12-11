@@ -6,17 +6,17 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.TizenSpecific
 	public static class ItemsView
 	{
 		/// <summary>Bindable property for attached property <c>FocusedItemScrollPosition</c>.</summary>
-		public static readonly BindableProperty FocusedItemScrollPositionProperty = BindableProperty.Create("FocusedItemScrollPosition", typeof(ScrollToPosition), typeof(FormsElement), ScrollToPosition.MakeVisible);
+		public static readonly BindableProperty FocusedItemScrollPositionProperty = BindableProperty<ScrollToPosition>.CreateCompatible("FocusedItemScrollPosition", typeof(FormsElement), ScrollToPosition.MakeVisible);
 
 
 		public static ScrollToPosition GetFocusedItemScrollPosition(BindableObject element)
 		{
-			return (ScrollToPosition)element.GetValue(FocusedItemScrollPositionProperty);
+			return element.GetValue((BindableProperty<ScrollToPosition>)FocusedItemScrollPositionProperty);
 		}
 
 		public static void SetFocusedItemScrollPosition(BindableObject element, ScrollToPosition position)
 		{
-			element.SetValue(FocusedItemScrollPositionProperty, position);
+			element.SetValue((BindableProperty<ScrollToPosition>)FocusedItemScrollPositionProperty, position);
 		}
 
 		public static ScrollToPosition GetFocusedItemScrollPosition(this IPlatformElementConfiguration<Tizen, FormsElement> config)

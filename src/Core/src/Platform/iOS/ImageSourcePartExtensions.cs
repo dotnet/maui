@@ -13,9 +13,17 @@ namespace Microsoft.Maui.Platform
 			IImageSourceServiceProvider services,
 			Action<UIImage?> setImage,
 			float imageScale = 1.0f,
-			CancellationToken cancellationToken = default)
+			CancellationToken cancellationToken = default,
+			Action<Exception>? onFailed = null,
+			ImageDecodeOptions? decodeOptions = null,
+			Action<IImageSourceServiceResult>? onImageShown = null,
+			Action? onCancelled = null)
 		{
 			image.UpdateIsLoading(false);
+
+			// Updating IsLoading runs app code, which may have changed the source; that started its own load.
+			if (cancellationToken.IsCancellationRequested)
+				return null;
 
 			var imageSource = image.Source;
 			if (imageSource == null)
@@ -24,14 +32,28 @@ namespace Microsoft.Maui.Platform
 			var events = image as IImageSourcePartEvents;
 
 			events?.LoadingStarted();
+
+			// Reporting the start runs app code, which may have changed (or cleared) the source; that started its own load.
+			if (cancellationToken.IsCancellationRequested || imageSource != image.Source)
+				return null;
+
 			image.UpdateIsLoading(true);
 
 			try
 			{
 				var service = services.GetRequiredImageSourceService(imageSource);
 
-				var result = await service.GetImageAsync(imageSource, imageScale, cancellationToken);
+				var result = decodeOptions is not null && service is IImageSourceServiceWithDecodeOptions decodingService
+					? await decodingService.GetImageAsync(imageSource, imageScale, decodeOptions, cancellationToken)
+					: await service.GetImageAsync(imageSource, imageScale, cancellationToken);
 				var uiImage = result?.Value;
+
+				// Like Android: a source that is not empty but did not produce an image (for example a missing or corrupt file) failed.
+				if (uiImage is null && !imageSource.IsEmpty)
+				{
+					result?.Dispose();
+					throw new InvalidOperationException($"Unable to load image '{imageSource}'.");
+				}
 
 				var applied = !cancellationToken.IsCancellationRequested && imageSource == image.Source;
 
@@ -43,13 +65,36 @@ namespace Microsoft.Maui.Platform
 						imageView.UpdateIsAnimationPlaying(image);
 				}
 
+				// Setting the image runs mappers (such as IsAnimationPlaying), which may have started a newer load.
+				applied = applied && !cancellationToken.IsCancellationRequested && imageSource == image.Source;
+
+				// The image is shown before that is reported (which may start another load).
+				if (applied && result is not null)
+					onImageShown?.Invoke(result);
+
 				events?.LoadingCompleted(applied);
+
+				if (!applied)
+				{
+					// The image was never shown.
+					result?.Dispose();
+					return null;
+				}
 
 				return result;
 			}
 			catch (OperationCanceledException)
 			{
-				// no-op
+				// Cancelled by the image source itself (for example UriImageSource.Cancel()), not replaced by a newer load.
+				if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
+				{
+					onCancelled?.Invoke();
+
+					// Removing the image runs mappers, which may have started a newer load.
+					if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
+						(image as IImageSourcePartLoadingCancelled)?.LoadingCancelled();
+				}
+
 				events?.LoadingCompleted(false);
 			}
 			catch (Exception) when (cancellationToken.IsCancellationRequested)
@@ -58,15 +103,30 @@ namespace Microsoft.Maui.Platform
 				// image source service reported it as a failure; treat it as a cancellation
 				events?.LoadingCompleted(false);
 			}
+			catch (Exception) when (imageSource != image.Source)
+			{
+				// A newer source is loading; this failure is no longer relevant.
+				events?.LoadingCompleted(false);
+			}
 			catch (Exception ex)
 			{
-				setImage?.Invoke(null);
-				events?.LoadingFailed(ex);
+				if (onFailed is not null)
+					onFailed(ex);
+				else
+					setImage?.Invoke(null);
+
+				// Showing the error image (or removing the image) runs mappers, which may have started a newer load;
+				// that load reports its own state.
+				if (!cancellationToken.IsCancellationRequested && imageSource == image.Source)
+					events?.LoadingFailed(ex);
+				else
+					events?.LoadingCompleted(false);
 			}
 			finally
 			{
-				// only mark as finished if we are still working on the same image
-				if (imageSource == image.Source)
+				// only mark as finished if we are still working on the same image (a newer load,
+				// including a reload of the same source, cancels this one and reports its own state)
+				if (imageSource == image.Source && !cancellationToken.IsCancellationRequested)
 				{
 					image.UpdateIsLoading(false);
 				}

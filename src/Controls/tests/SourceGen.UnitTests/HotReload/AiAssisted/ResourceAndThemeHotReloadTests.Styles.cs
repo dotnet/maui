@@ -66,12 +66,11 @@ public partial class ResourceAndThemeHotReloadTests
 	}
 	// Wave2 · Resources · P0-05 · RT-06
 	// Provenance: MAUI §3.2/3.3; public-app T15
-	// Faithfulness: reaches the generic complex-property skip path (UpdateComponentCodeWriter
-	// ~L1194) for an inline Label.Style replacement; fails (i.e. reclassify to GREEN) if the
-	// writer ever starts emitting real inline-Style patch code.
-	// Expected: DOC-SKIP-GUARD
-	[Fact]
-	public void TriggeredStyle_ComplexProperty_EmitsSkipMarker()
+	// Faithfulness: an inline Label.Style edit is rebuilt and reassigned on the existing Label
+	// (UpdateComponentCodeWriter.TryEmitExistingElementComplexProperty, #19075).
+	// Expected: GREEN
+	[MetadataUpdateFact]
+	public void TriggeredStyle_ComplexProperty_IsReassigned()
 	{
 		const string xamlV1 = """
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -108,11 +107,21 @@ public partial class ResourceAndThemeHotReloadTests
 			</ContentPage>
 			""";
 
-		using var harness = CreateHarness(nameof(TriggeredStyle_ComplexProperty_EmitsSkipMarker));
+		using var harness = CreateHarness(nameof(TriggeredStyle_ComplexProperty_IsReassigned));
 		var generation = harness.Generate(xamlV1, xamlV2);
-		var updateComponentSource = generation[1].UpdateComponentSource;
+		Assert.DoesNotContain("skipped (not yet supported)", generation[1].UpdateComponentSource!, StringComparison.Ordinal);
 
-		Assert.NotNull(updateComponentSource);
-		Assert.Contains("// Complex property 'Style' (ElementNode) \u2014 skipped (not yet supported)", updateComponentSource!, StringComparison.Ordinal);
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var label = Assert.IsType<Label>(page.Content);
+			Assert.Equal("V1Active", label.Text);
+			var oldStyle = label.Style;
+
+			live.ApplyUpdate<ContentPage>(1);
+
+			Assert.NotSame(oldStyle, label.Style);
+			Assert.Equal("V3Active", label.Text);
+		});
 	}
 }

@@ -72,9 +72,8 @@ public class TestModel
 		// When x:DataType is on the Binding element itself and Path is specified,
 		// GetBindingPath should extract "Id" and "Name" correctly (not return ".")
 		
-		// Verify Path properties are being set correctly (not falling back to ".")
-		Assert.Contains("bindingExtension.Path = \"Id\";", generated, StringComparison.Ordinal);
-		Assert.Contains("bindingExtension1.Path = \"Name\";", generated, StringComparison.Ordinal);
+		// The binding extensions are not instantiated; their values are read at compile time.
+		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.Xaml.BindingExtension()", generated, StringComparison.Ordinal);
 		
 		// Verify the bindings access the correct properties
 		Assert.Contains("source.Id", generated, StringComparison.Ordinal);

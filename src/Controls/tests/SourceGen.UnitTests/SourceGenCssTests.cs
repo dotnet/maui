@@ -17,6 +17,65 @@ public class SourceGenCssTests : SourceGenTestsBase
 	private record AdditionalCssFile(string Path, string Content, string? RelativePath = null, string? TargetPath = null, string? ManifestResourceName = null, string? TargetFramework = null)
 		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Css", RelativePath: RelativePath ?? Path, TargetPath: TargetPath, ManifestResourceName: ManifestResourceName ?? Path, TargetFramework: TargetFramework, NoWarn: "");
 
+	private record AdditionalXamlFile(string Path, string Content, string? RelativePath = null, string? TargetPath = null, string? ManifestResourceName = null, string? TargetFramework = null)
+		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: RelativePath ?? Path, TargetPath: TargetPath, ManifestResourceName: ManifestResourceName ?? Path, TargetFramework: TargetFramework, NoWarn: "");
+
+	[Fact]
+	public void TestStyleSheetSource_RootedPathCompilesWithoutInternalApiCalls()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="Test.MainPage">
+    <ContentPage.Resources>
+        <StyleSheet Source="/Resources/Styles/Styles.css" />
+    </ContentPage.Resources>
+</ContentPage>
+""";
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation();
+		var xamlFile = new AdditionalXamlFile("Views/MainPage.xaml", xaml, RelativePath: @"Views\MainPage.xaml");
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, xamlFile, assertNoCompilationErrors: true);
+
+		Assert.Empty(result.Diagnostics);
+
+		var generated = result.Results.Single().GeneratedSources.Single(gs => gs.HintName.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
+
+		Assert.Contains("global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(\"Resources/Styles/Styles.css\", typeof(global::Test.MainPage).Assembly,", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("RDSourceTypeConverter.GetResourcePath", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("XamlResourceIdAttribute.GetPathForType", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void TestStyleSheetSource_RelativePathResolvesAgainstXamlPath()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="Test.SubPage">
+    <ContentPage.Resources>
+        <StyleSheet Source="../Resources/Styles/Styles.css" />
+        <StyleSheet Source="Local.css" />
+    </ContentPage.Resources>
+</ContentPage>
+""";
+		var compilation = SourceGeneratorDriver.CreateMauiCompilation();
+		var xamlFile = new AdditionalXamlFile("Views/SubPage.xaml", xaml, RelativePath: @"Views\SubPage.xaml");
+		var result = SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, xamlFile, assertNoCompilationErrors: true);
+
+		Assert.Empty(result.Diagnostics);
+
+		var generated = result.Results.Single().GeneratedSources.Single(gs => gs.HintName.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
+
+		Assert.Contains("global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(\"Resources/Styles/Styles.css\", typeof(global::Test.SubPage).Assembly,", generated, StringComparison.Ordinal);
+		Assert.Contains("global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(\"Views/Local.css\", typeof(global::Test.SubPage).Assembly,", generated, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void TestCodeBehindGenerator_BasicCss()
 	{
@@ -314,7 +373,7 @@ label { font: italic bold 16 Arial; }
 		Assert.Empty(result.Diagnostics);
 		var updated = compilation.AddSyntaxTrees(result.GeneratedTrees);
 		using var stream = new MemoryStream();
-		var emit = updated.Emit(stream);
+		var emit = updated.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
 		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
 
 		var assembly = System.Reflection.Assembly.Load(stream.ToArray());
@@ -342,7 +401,7 @@ label { font: italic bold 16 Arial; }
 		Assert.Empty(result.Diagnostics);
 		var updated = compilation.AddSyntaxTrees(result.GeneratedTrees);
 		using var stream = new MemoryStream();
-		var emit = updated.Emit(stream);
+		var emit = updated.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
 		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
 
 		var assembly = System.Reflection.Assembly.Load(stream.ToArray());
@@ -380,12 +439,12 @@ label { font: italic bold 16 Arial; }
 		const string path = "CascadePage.xaml";
 		var xamlFile = new AdditionalFile(ToAdditionalText(path, xaml), "Xaml", path, path, path, null, null);
 		var compilation = CreateMauiCompilation(nameof(InlineXamlCss_DeclaresImportancePerOccurrence))
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code));
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
 		var result = RunGenerator<XamlGenerator>(compilation, xamlFile);
 		Assert.Empty(result.Diagnostics);
 		Assert.Contains(result.GeneratedTrees, tree => tree.ToString().Contains("StyleSheet.CreateCompiled", StringComparison.Ordinal));
 		using var stream = new MemoryStream();
-		var emit = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream);
+		var emit = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
 		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
 		var assembly = System.Reflection.Assembly.Load(stream.ToArray());
 		var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("Test.CascadePage", throwOnError: true)!));
@@ -539,7 +598,7 @@ button { color: blue; }
 		var cssFile = new AdditionalCssFile("CommentValue.css", css, ManifestResourceName: "MyApp.CommentValue.css", TargetPath: "CommentValue.css");
 
 		var run = System.Threading.Tasks.Task.Run(() => SourceGeneratorDriver.RunGenerator<XamlGenerator>(compilation, cssFile));
-		var completed = await System.Threading.Tasks.Task.WhenAny(run, System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(30)));
+		var completed = await System.Threading.Tasks.Task.WhenAny(run, System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
 		Assert.True(completed == run, "Generator did not complete");
 
 		var compiledSource = (await run).Results.Single().GeneratedSources
@@ -619,7 +678,7 @@ button { color: blue; }
 		var (_, updated, output, _) = RunGeneratorWithChangesAndUpdateCompilation<XamlGenerator>(compilation,
 			(driver, input) => (driver.ReplaceAdditionalText(css.Text, edited.Text), input), css);
 		Assert.Contains("\"blue\"", updated.GeneratedTrees.Single(t => t.FilePath.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal)).ToString(), StringComparison.Ordinal);
-		Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error
+		Assert.DoesNotContain(output.GetDiagnostics(TestContext.Current.CancellationToken), d => d.Severity == DiagnosticSeverity.Error
 			&& d.Location.SourceTree?.FilePath.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal) == true);
 	}
 }

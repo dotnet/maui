@@ -8,14 +8,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	public static class Slider
 	{
 		/// <summary>Bindable property for attached property <c>UpdateOnTap</c>.</summary>
-		public static readonly BindableProperty UpdateOnTapProperty = BindableProperty.Create("UpdateOnTap", typeof(bool), typeof(Slider), false);
+		public static readonly BindableProperty UpdateOnTapProperty = BindableProperty<bool>.CreateCompatible("UpdateOnTap", typeof(Slider), false);
 
 		/// <summary>Gets whether the slider value updates when the user taps on the track on iOS.</summary>
 		/// <param name="element">The element to get the value from.</param>
 		/// <returns><see langword="true"/> if tap updates value; otherwise, <see langword="false"/>.</returns>
 		public static bool GetUpdateOnTap(BindableObject element)
 		{
-			return (bool)element.GetValue(UpdateOnTapProperty);
+			return element.GetValue((BindableProperty<bool>)UpdateOnTapProperty);
 		}
 
 		/// <summary>Sets whether the slider value updates when the user taps on the track on iOS.</summary>
@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value"><see langword="true"/> to update on tap; otherwise, <see langword="false"/>.</param>
 		public static void SetUpdateOnTap(BindableObject element, bool value)
 		{
-			element.SetValue(UpdateOnTapProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)UpdateOnTapProperty, value);
 		}
 
 		/// <summary>Gets whether the slider value updates when the user taps on the track on iOS.</summary>

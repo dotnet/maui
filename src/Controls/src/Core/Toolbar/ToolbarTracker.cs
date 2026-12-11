@@ -11,6 +11,15 @@ namespace Microsoft.Maui.Controls
 	internal class ToolbarTracker : MenuItemTracker<ToolbarItem>
 	{
 		ToolBarItemComparer _toolBarItemComparer;
+
+		// Installed by the ToolbarItem constructor: a page cannot have toolbar items before one exists.
+		internal static Func<ToolbarTracker, IList<ToolbarItem>> ItemsCollector { get; set; }
+
+		public override IList<ToolbarItem> ToolbarItems =>
+			ItemsCollector is { } collector ? collector(this) : Array.Empty<ToolbarItem>();
+
+		internal IList<ToolbarItem> CollectToolbarItems() => base.ToolbarItems;
+
 		protected override IList<ToolbarItem> GetMenuItems(Page page) =>
 			page.ToolbarItems;
 

@@ -11,11 +11,20 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	/// </summary>
 	public static class Page
 	{
+#if !IOS && !MACCATALYST
+		static Page()
+		{
+#pragma warning disable CS0618 // Type or member is obsolete
+			FormsElement.UsingSafeArea = GetUseSafeArea;
+#pragma warning restore CS0618 // Type or member is obsolete
+		}
+#endif
+
 		/// <summary>
 		/// Sets a value that controls whether it is preferred that the status bar is shown, hidden, or relies on the system default.
 		/// </summary>
 		public static readonly BindableProperty PrefersStatusBarHiddenProperty =
-			BindableProperty.Create("PrefersStatusBarHidden", typeof(StatusBarHiddenMode), typeof(Page), StatusBarHiddenMode.Default);
+			BindableProperty<StatusBarHiddenMode>.CreateCompatible("PrefersStatusBarHidden", typeof(Page), StatusBarHiddenMode.Default);
 
 		/// <summary>
 		/// Returns a value that tells whether it is preferred that the status bar is shown, hidden, or relies on the system default.
@@ -24,7 +33,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>A value that tells whether it is preferred that the status bar is shown, hidden, or relies on the system default.</returns>
 		public static StatusBarHiddenMode GetPrefersStatusBarHidden(BindableObject element)
 		{
-			return (StatusBarHiddenMode)element.GetValue(PrefersStatusBarHiddenProperty);
+			return element.GetValue((BindableProperty<StatusBarHiddenMode>)PrefersStatusBarHiddenProperty);
 		}
 
 		/// <summary>
@@ -34,7 +43,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The new property value to assign.</param>
 		public static void SetPrefersStatusBarHidden(BindableObject element, StatusBarHiddenMode value)
 		{
-			element.SetValue(PrefersStatusBarHiddenProperty, value);
+			element.SetValue((BindableProperty<StatusBarHiddenMode>)PrefersStatusBarHiddenProperty, value);
 		}
 
 		/// <summary>
@@ -63,7 +72,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// Backing store for the attached property that controls whether the preferred animation style to use when updating the status bar is <c>None</c>, <c>Slide</c>, or <c>Fade</c>.
 		/// </summary>
 		public static readonly BindableProperty PreferredStatusBarUpdateAnimationProperty =
-			BindableProperty.Create("PreferredStatusBarUpdateAnimation", typeof(UIStatusBarAnimation), typeof(Page), UIStatusBarAnimation.None);
+			BindableProperty<UIStatusBarAnimation>.CreateCompatible("PreferredStatusBarUpdateAnimation", typeof(Page), UIStatusBarAnimation.None);
 
 		/// <summary>
 		/// Returns a value that tells whether the preferred animation style to use when updating the status bar is <c>None</c>, <c>Slide</c>, or <c>Fade</c>.
@@ -72,7 +81,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>A value that tells whether the preferred animation style to use when updating the status bar is <c>None</c>, <c>Slide</c>, or <c>Fade</c>.</returns>
 		public static UIStatusBarAnimation GetPreferredStatusBarUpdateAnimation(BindableObject element)
 		{
-			return (UIStatusBarAnimation)element.GetValue(PreferredStatusBarUpdateAnimationProperty);
+			return element.GetValue((BindableProperty<UIStatusBarAnimation>)PreferredStatusBarUpdateAnimationProperty);
 		}
 
 		/// <summary>
@@ -83,11 +92,11 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		public static void SetPreferredStatusBarUpdateAnimation(BindableObject element, UIStatusBarAnimation value)
 		{
 			if (value == UIStatusBarAnimation.Fade)
-				element.SetValue(PreferredStatusBarUpdateAnimationProperty, value);
+				element.SetValue((BindableProperty<UIStatusBarAnimation>)PreferredStatusBarUpdateAnimationProperty, value);
 			else if (value == UIStatusBarAnimation.Slide)
-				element.SetValue(PreferredStatusBarUpdateAnimationProperty, value);
+				element.SetValue((BindableProperty<UIStatusBarAnimation>)PreferredStatusBarUpdateAnimationProperty, value);
 			else
-				element.SetValue(PreferredStatusBarUpdateAnimationProperty, value);
+				element.SetValue((BindableProperty<UIStatusBarAnimation>)PreferredStatusBarUpdateAnimationProperty, value);
 		}
 
 		/// <summary>
@@ -120,9 +129,9 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// </remarks>
 		[System.Obsolete("Use SafeAreaEdges attached property instead for per-edge safe area control.")]
 #if MACCATALYST
-		public static readonly BindableProperty UseSafeAreaProperty = BindableProperty.Create("UseSafeArea", typeof(bool), typeof(Page), true);
+		public static readonly BindableProperty UseSafeAreaProperty = BindableProperty<bool>.CreateCompatible("UseSafeArea", typeof(Page), true);
 #else
-		public static readonly BindableProperty UseSafeAreaProperty = BindableProperty.Create("UseSafeArea", typeof(bool), typeof(Page), false);
+		public static readonly BindableProperty UseSafeAreaProperty = BindableProperty<bool>.CreateCompatible("UseSafeArea", typeof(Page), false);
 #endif
 
 		/// <summary>
@@ -136,7 +145,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		[System.Obsolete("Use SafeAreaEdges attached property instead for per-edge safe area control.")]
 		public static bool GetUseSafeArea(BindableObject element)
 		{
-			return (bool)element.GetValue(UseSafeAreaProperty);
+			return element.GetValue((BindableProperty<bool>)UseSafeAreaProperty);
 		}
 
 		/// <summary>
@@ -150,7 +159,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		[System.Obsolete("Use SafeAreaEdges attached property instead for per-edge safe area control.")]
 		public static void SetUseSafeArea(BindableObject element, bool value)
 		{
-			element.SetValue(UseSafeAreaProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)UseSafeAreaProperty, value);
 		}
 
 		/// <summary>
@@ -184,7 +193,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		}
 
 		/// <summary>Bindable property for <see cref="LargeTitleDisplay"/>.</summary>
-		public static readonly BindableProperty LargeTitleDisplayProperty = BindableProperty.Create(nameof(LargeTitleDisplay), typeof(LargeTitleDisplayMode), typeof(Page), LargeTitleDisplayMode.Automatic);
+		public static readonly BindableProperty LargeTitleDisplayProperty = BindableProperty<LargeTitleDisplayMode>.CreateCompatible(nameof(LargeTitleDisplay), typeof(Page), LargeTitleDisplayMode.Automatic);
 
 		/// <summary>
 		/// Returns the large title display preferences for <paramref name="element" />.
@@ -193,7 +202,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>The large title display preferences for <paramref name="element" />.</returns>
 		public static LargeTitleDisplayMode GetLargeTitleDisplay(BindableObject element)
 		{
-			return (LargeTitleDisplayMode)element.GetValue(LargeTitleDisplayProperty);
+			return element.GetValue((BindableProperty<LargeTitleDisplayMode>)LargeTitleDisplayProperty);
 		}
 
 		/// <summary>
@@ -203,7 +212,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The new large title display preferences.</param>
 		public static void SetLargeTitleDisplay(BindableObject element, LargeTitleDisplayMode value)
 		{
-			element.SetValue(LargeTitleDisplayProperty, value);
+			element.SetValue((BindableProperty<LargeTitleDisplayMode>)LargeTitleDisplayProperty, value);
 		}
 
 		/// <summary>
@@ -228,7 +237,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 			return config;
 		}
 
-		static readonly BindablePropertyKey SafeAreaInsetsPropertyKey = BindableProperty.CreateReadOnly(nameof(SafeAreaInsets), typeof(Thickness), typeof(Page), default(Thickness));
+		static readonly BindablePropertyKey SafeAreaInsetsPropertyKey = BindableProperty<Thickness>.CreateReadOnlyCompatible(nameof(SafeAreaInsets), typeof(Page), default(Thickness));
 
 		/// <summary>
 		/// Backing store for the attached property that represents the safe area insets.
@@ -242,12 +251,12 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>The safe area insets for <paramref name="element" />.</returns>
 		public static Thickness GetSafeAreaInsets(BindableObject element)
 		{
-			return (Thickness)element.GetValue(SafeAreaInsetsProperty);
+			return element.GetValue((BindableProperty<Thickness>)SafeAreaInsetsProperty);
 		}
 
 		static void SetSafeAreaInsets(BindableObject element, Thickness value)
 		{
-			element.SetValue(SafeAreaInsetsPropertyKey, value);
+			element.SetValueTyped<Thickness>(SafeAreaInsetsPropertyKey, value);
 		}
 
 		/// <summary>
@@ -277,19 +286,19 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// Defines the modal presentation style of the <see cref="Page"/>.
 		/// </summary>
 		public static readonly BindableProperty ModalPresentationStyleProperty =
-			BindableProperty.Create(nameof(ModalPresentationStyle), typeof(UIModalPresentationStyle), typeof(Page), UIModalPresentationStyle.FullScreen);
+			BindableProperty<UIModalPresentationStyle>.CreateCompatible(nameof(ModalPresentationStyle), typeof(Page), UIModalPresentationStyle.FullScreen);
 
 		/// <summary>
 		/// Defines the popover source of the modal <see cref="Page"/>.
 		/// </summary>
 		public static readonly BindableProperty ModalPopoverSourceViewProperty =
-			BindableProperty.Create(nameof(ModalPopoverSourceView), typeof(View), typeof(Page), null);
+			BindableProperty<View>.CreateCompatible(nameof(ModalPopoverSourceView), typeof(Page), null);
 
 		/// <summary>
 		/// Defines the rect within the popover source of the modal <see cref="Page"/>.
 		/// </summary>
 		public static readonly BindableProperty ModalPopoverRectProperty =
-			BindableProperty.Create(nameof(ModalPopoverRect), typeof(System.Drawing.Rectangle), typeof(Page), System.Drawing.Rectangle.Empty);
+			BindableProperty<System.Drawing.Rectangle>.CreateCompatible(nameof(ModalPopoverRect), typeof(Page), System.Drawing.Rectangle.Empty);
 
 
 		/// <summary>
@@ -364,7 +373,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>The current value of the <see cref="UIModalPresentationStyle" /> enumeration that's applied to the <paramref name="element" />.</returns>
 		public static UIModalPresentationStyle GetModalPresentationStyle(BindableObject element)
 		{
-			return (UIModalPresentationStyle)element.GetValue(ModalPresentationStyleProperty);
+			return element.GetValue((BindableProperty<UIModalPresentationStyle>)ModalPresentationStyleProperty);
 		}
 
 		/// <summary>
@@ -374,7 +383,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>The current value of the <see cref="UIModalPresentationStyle" /> enumeration that's applied to the <paramref name="element" />.</returns>
 		public static View GetPopoverSourceView(BindableObject element)
 		{
-			return (View)element.GetValue(ModalPopoverSourceViewProperty);
+			return element.GetValue((BindableProperty<View>)ModalPopoverSourceViewProperty);
 		}
 
 		/// <summary>
@@ -384,7 +393,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>The current value of the <see cref="UIModalPresentationStyle" /> enumeration that's applied to the <paramref name="element" />.</returns>
 		public static System.Drawing.Rectangle GetPopoverRect(BindableObject element)
 		{
-			return (System.Drawing.Rectangle)element.GetValue(ModalPopoverRectProperty);
+			return element.GetValue((BindableProperty<System.Drawing.Rectangle>)ModalPopoverRectProperty);
 		}
 
 		/// <summary>
@@ -394,7 +403,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The modal presentation style.</param>
 		static void SetModalPresentationStyle(BindableObject element, UIModalPresentationStyle value)
 		{
-			element.SetValue(ModalPresentationStyleProperty, value);
+			element.SetValue((BindableProperty<UIModalPresentationStyle>)ModalPresentationStyleProperty, value);
 		}
 
 		/// <summary>
@@ -404,7 +413,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The view from which the popover originates.</param>
 		static void SetModalPopoverView(BindableObject element, View value)
 		{
-			element.SetValue(ModalPopoverSourceViewProperty, value);
+			element.SetValue((BindableProperty<View>)ModalPopoverSourceViewProperty, value);
 		}
 
 		/// <summary>
@@ -414,12 +423,12 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The rectangle within the view from which the popover originates.</param>
 		static void SetModalPopoverRect(BindableObject element, System.Drawing.Rectangle value)
 		{
-			element.SetValue(ModalPopoverRectProperty, value);
+			element.SetValue((BindableProperty<System.Drawing.Rectangle>)ModalPopoverRectProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="PrefersHomeIndicatorAutoHidden"/>.</summary>
 		public static readonly BindableProperty PrefersHomeIndicatorAutoHiddenProperty =
-			BindableProperty.Create(nameof(PrefersHomeIndicatorAutoHidden), typeof(bool), typeof(Page), BooleanBoxes.FalseBox);
+			BindableProperty<bool>.CreateCompatible(nameof(PrefersHomeIndicatorAutoHidden), typeof(Page), false);
 
 		/// <summary>
 		/// Gets a value that indicates whether the visual indicator should hide upon returning to the home screen.
@@ -428,7 +437,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns><see langword="true"/> if the home visual indicator is hidden; otherwise, <see langword="false"/>.</returns>
 		public static bool GetPrefersHomeIndicatorAutoHidden(BindableObject element)
 		{
-			return (bool)element.GetValue(PrefersHomeIndicatorAutoHiddenProperty);
+			return element.GetValue((BindableProperty<bool>)PrefersHomeIndicatorAutoHiddenProperty);
 		}
 
 		/// <summary>
@@ -438,7 +447,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value"><see langword="true"/> if hide the home indicator; otherwise, <see langword="false"/>.</param>
 		public static void SetPrefersHomeIndicatorAutoHidden(BindableObject element, bool value)
 		{
-			element.SetValue(PrefersHomeIndicatorAutoHiddenProperty, BooleanBoxes.Box(value));
+			element.SetValue((BindableProperty<bool>)PrefersHomeIndicatorAutoHiddenProperty, value);
 		}
 
 		/// <summary>

@@ -18,11 +18,11 @@ namespace Microsoft.Maui.Graphics.Text.Renderer
 				var styleIndex = tag.IndexOf("style", StringComparison.Ordinal);
 				if (styleIndex >= 0)
 				{
-					var firstQuote = tag.IndexOf('"', styleIndex);
+					var firstQuote = tag.IndexOf("\"", styleIndex, StringComparison.Ordinal);
 					if (firstQuote > styleIndex)
 					{
 						firstQuote += 1;
-						var secondQuote = tag.IndexOf('"', firstQuote);
+						var secondQuote = tag.IndexOf("\"", firstQuote, StringComparison.Ordinal);
 						if (secondQuote > firstQuote)
 						{
 							var style = tag.Substring(firstQuote, secondQuote - firstQuote);

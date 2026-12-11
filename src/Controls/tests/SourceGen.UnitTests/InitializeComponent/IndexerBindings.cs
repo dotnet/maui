@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
@@ -307,9 +308,11 @@ public class TestViewModel
 		// Verify the getter uses array indexer with null-conditional access (the array can be null at runtime)
 		Assert.Contains("source.Names?[1]", generated, StringComparison.Ordinal);
 
-		// For arrays, the handler should use empty string for indexer name (no property to listen to on the array itself)
-		// The array itself can't notify about element changes - only the containing property can
-		Assert.Contains("new(static source => source, \"Names\")", generated, StringComparison.Ordinal);
+		// The array itself can't notify about element changes - only the containing property can.
+		// The array is still read for each of the legacy indexer handlers, but it is never subscribed to.
+		Assert.Contains("listenerCount: 3,", generated, StringComparison.Ordinal);
+		Assert.Contains("listeners.Listen(source, \"Names\");", generated, StringComparison.Ordinal);
+		Assert.Single(Regex.Matches(generated, @"listeners\.Listen\("));
 	}
 
 	[Fact]

@@ -14,9 +14,16 @@ namespace Microsoft.Maui.Handlers
 	public partial class PickerHandler : ViewHandler<IPicker, MauiPicker>
 	{
 		protected AppCompatAlertDialog? _dialog;
+		ColorStateList? _defaultHintTextColors;
+		PickerMenuPopup? _menuPopup;
+		PickerClearButtonManager? _clearButtonManager;
 
-		protected override MauiPicker CreatePlatformView() =>
-			new MauiPicker(Context);
+		protected override MauiPicker CreatePlatformView()
+		{
+			var platformView = new MauiPicker(Context);
+			_defaultHintTextColors = platformView.HintTextColors;
+			return platformView;
+		}
 
 		protected override void ConnectHandler(MauiPicker platformView)
 		{
@@ -28,6 +35,11 @@ namespace Microsoft.Maui.Handlers
 		protected override void DisconnectHandler(MauiPicker platformView)
 		{
 			platformView.Click -= OnClick;
+			platformView.ClearButtonManager = null;
+			_clearButtonManager?.Dispose();
+			_clearButtonManager = null;
+			_menuPopup?.Dispose();
+			_menuPopup = null;
 
 			if (_dialog != null)
 			{
@@ -51,6 +63,12 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapItems(IPickerHandler handler, IPicker picker) => Reload(handler);
 
+		public static void MapPresentationMode(IPickerHandler handler, IPicker picker)
+		{
+			if (handler is PickerHandler pickerHandler)
+				pickerHandler.DismissDialog();
+		}
+
 		public static void MapTitle(IPickerHandler handler, IPicker picker)
 		{
 			handler.PlatformView?.UpdateTitle(picker);
@@ -58,12 +76,22 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapTitleColor(IPickerHandler handler, IPicker picker)
 		{
-			handler.PlatformView?.UpdateTitleColor(picker);
+			if (picker.TitleColor is null && handler is PickerHandler pickerHandler)
+			{
+				handler.PlatformView?.SetHintTextColor(pickerHandler._defaultHintTextColors);
+			}
+			else
+			{
+				handler.PlatformView?.UpdateTitleColor(picker);
+			}
 		}
 
 		public static void MapSelectedIndex(IPickerHandler handler, IPicker picker)
 		{
 			handler.PlatformView?.UpdateSelectedIndex(picker);
+			if (handler is PickerHandler pickerHandler)
+				pickerHandler._menuPopup?.UpdateSelection(picker);
+			handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
 		}
 
 		public static void MapCharacterSpacing(IPickerHandler handler, IPicker picker)
@@ -76,6 +104,7 @@ namespace Microsoft.Maui.Handlers
 			var fontManager = handler.GetRequiredService<IFontManager>();
 
 			handler.PlatformView?.UpdateFont(picker, fontManager);
+			handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
 		}
 
 		public static void MapHorizontalTextAlignment(IPickerHandler handler, IPicker picker)
@@ -86,6 +115,7 @@ namespace Microsoft.Maui.Handlers
 		public static void MapTextColor(IPickerHandler handler, IPicker picker)
 		{
 			handler.PlatformView.UpdateTextColor(picker);
+			handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
 		}
 
 		public static void MapVerticalTextAlignment(IPickerHandler handler, IPicker picker)
@@ -97,7 +127,11 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (handler.IsConnected() && handler is PickerHandler pickerHandler)
 			{
-				if (picker.IsOpen)
+				bool isOpen = picker.IsOpen;
+				if (pickerHandler._menuPopup?.ShouldMapIsOpen(isOpen) == false)
+					return;
+
+				if (isOpen)
 					pickerHandler.ShowDialog();
 				else
 					pickerHandler.DismissDialog();
@@ -116,6 +150,31 @@ namespace Microsoft.Maui.Handlers
 			// Ensure touch events propagate to parent views when disabled
 			platformView.Clickable = picker.IsEnabled;
 			platformView.Focusable = picker.IsEnabled;
+			if (!picker.IsEnabled && handler is PickerHandler pickerHandler)
+				pickerHandler._menuPopup?.Dismiss();
+			handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
+		}
+
+		partial void UpdateClearButton()
+		{
+			if (VirtualView is not { } picker || PlatformView is not { } platformView)
+				return;
+
+			if (_clearButtonManager is null && picker is IPickerClearButton { IsClearButtonVisible: true })
+			{
+				_clearButtonManager = new PickerClearButtonManager(platformView, this);
+				platformView.ClearButtonManager = _clearButtonManager;
+				if (_dialog is { IsShowing: true })
+					_clearButtonManager.SetDialog(_dialog);
+			}
+
+			_clearButtonManager?.Update(picker);
+			if (_clearButtonManager is { } manager && picker is not IPickerClearButton { IsClearButtonVisible: true })
+			{
+				platformView.ClearButtonManager = null;
+				_clearButtonManager = null;
+				manager.Dispose();
+			}
 		}
 
 		internal static void MapFocus(IPickerHandler handler, IPicker picker, object? args)
@@ -146,11 +205,33 @@ namespace Microsoft.Maui.Handlers
 
 		void DismissDialog()
 		{
+			_menuPopup?.Dismiss();
 			_dialog?.Dismiss();
 		}
 
+		internal bool IsMenuPopupShowing => _menuPopup?.IsShowing == true;
+		internal PickerMenuPopup? MenuPopup => _menuPopup;
+
 		void OnClick(object? sender, EventArgs e)
 		{
+			if (VirtualView is not { } picker)
+				return;
+
+			if (picker.PresentationMode == PickerPresentationMode.Menu)
+			{
+				if (!picker.IsEnabled)
+				{
+					picker.IsOpen = false;
+					return;
+				}
+
+				(_menuPopup ??= new PickerMenuPopup(Context)).Show(picker, PlatformView);
+				return;
+			}
+
+			if (!picker.IsEnabled)
+				return;
+
 			if (_dialog == null && VirtualView != null)
 			{
 				using (var builder = new MaterialAlertDialogBuilder(Context))
@@ -177,14 +258,17 @@ namespace Microsoft.Maui.Handlers
 
 					builder.SetSingleChoiceItems(items, VirtualView.SelectedIndex, (s, e) =>
 					{
-						var selectedIndex = e.Which;
-						VirtualView.SelectedIndex = selectedIndex;
+						var picker = VirtualView;
+						var mappingVersion = picker.GetSelectedIndexMappingVersion();
+						picker.SelectedIndex = e.Which;
 						base.PlatformView?.UpdatePicker(VirtualView);
+						picker.UpdateClearButtonAfterNativeSelection(this, mappingVersion);
 
 						_dialog?.Dismiss();
 					});
 
 					builder.SetNegativeButton(AResource.String.Cancel, (o, args) => { });
+					builder.SetNeutralButton(Resource.String.maui_picker_clear_selection, (o, args) => { });
 
 					_dialog = builder.Create();
 				}
@@ -201,6 +285,9 @@ namespace Microsoft.Maui.Handlers
 				_dialog.DismissEvent += OnDialogDismiss;
 
 				_dialog.Show();
+				PickerClearButtonManager.ConnectDialog(_clearButtonManager, _dialog);
+				if (_clearButtonManager is not null)
+					UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
 
 				VirtualView.IsOpen = true;
 			}
@@ -214,6 +301,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			_dialog.DismissEvent -= OnDialogDismiss;
+			_clearButtonManager?.SetDialog(null);
 			VirtualView.IsFocused = false;
 			VirtualView.IsOpen = false;
 			_dialog = null;
@@ -232,7 +320,17 @@ namespace Microsoft.Maui.Handlers
 
 		static void Reload(IPickerHandler handler)
 		{
-			handler.PlatformView.UpdatePicker(handler.VirtualView);
+			if (((IElementHandler)handler).PlatformView is not MauiPicker platformView || handler.VirtualView is not { } picker)
+				return;
+
+			if (handler is PickerHandler pickerHandler)
+				pickerHandler._menuPopup?.DismissIfShowing();
+
+			if (ReferenceEquals(((IElementHandler)handler).PlatformView, platformView) && ReferenceEquals(handler.VirtualView, picker))
+			{
+				platformView.UpdatePicker(picker);
+				handler.UpdateValue(nameof(IPickerClearButton.IsClearButtonVisible));
+			}
 		}
 	}
 }

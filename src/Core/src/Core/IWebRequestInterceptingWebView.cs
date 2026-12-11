@@ -7,9 +7,5 @@ public interface IWebRequestInterceptingWebView : IView
 	/// </summary>
 	/// <param name="args">The event arguments containing the request details.</param>
 	/// <returns><c>true</c> if the request was handled; otherwise, <c>false</c>.</returns>
-#if NETSTANDARD
-	bool WebResourceRequested(WebResourceRequestedEventArgs args);
-#else
 	bool WebResourceRequested(WebResourceRequestedEventArgs args) => false;
-#endif
 }

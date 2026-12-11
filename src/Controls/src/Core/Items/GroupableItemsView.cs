@@ -14,7 +14,7 @@ namespace Microsoft.Maui.Controls
 	{
 		/// <summary>Bindable property for <see cref="IsGrouped"/>.</summary>
 		public static readonly BindableProperty IsGroupedProperty =
-			BindableProperty.Create(nameof(IsGrouped), typeof(bool), typeof(GroupableItemsView), BooleanBoxes.FalseBox);
+			BindableProperty<bool>.CreateCompatible(nameof(IsGrouped), typeof(GroupableItemsView), false);
 
 		/// <summary>
 		/// Gets or sets a value indicating whether items should be displayed in groups.
@@ -26,13 +26,13 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public bool IsGrouped
 		{
-			get => (bool)GetValue(IsGroupedProperty);
-			set => SetValue(IsGroupedProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)IsGroupedProperty);
+			set => SetValue((BindableProperty<bool>)IsGroupedProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="GroupHeaderTemplate"/>.</summary>
 		public static readonly BindableProperty GroupHeaderTemplateProperty =
-			BindableProperty.Create(nameof(GroupHeaderTemplate), typeof(DataTemplate), typeof(GroupableItemsView), default(DataTemplate));
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(GroupHeaderTemplate), typeof(GroupableItemsView), default(DataTemplate));
 
 		/// <summary>
 		/// Gets or sets the <see cref="DataTemplate"/> used to display the header for each group.
@@ -43,13 +43,13 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public DataTemplate GroupHeaderTemplate
 		{
-			get => (DataTemplate)GetValue(GroupHeaderTemplateProperty);
-			set => SetValue(GroupHeaderTemplateProperty, value);
+			get => GetValue((BindableProperty<DataTemplate>)GroupHeaderTemplateProperty);
+			set => SetValue((BindableProperty<DataTemplate>)GroupHeaderTemplateProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="GroupFooterTemplate"/>.</summary>
 		public static readonly BindableProperty GroupFooterTemplateProperty =
-			BindableProperty.Create(nameof(GroupFooterTemplate), typeof(DataTemplate), typeof(GroupableItemsView), default(DataTemplate));
+			BindableProperty<DataTemplate>.CreateCompatible(nameof(GroupFooterTemplate), typeof(GroupableItemsView), default(DataTemplate));
 
 		/// <summary>
 		/// Gets or sets the <see cref="DataTemplate"/> used to display the footer for each group.
@@ -60,8 +60,66 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public DataTemplate GroupFooterTemplate
 		{
-			get => (DataTemplate)GetValue(GroupFooterTemplateProperty);
-			set => SetValue(GroupFooterTemplateProperty, value);
+			get => GetValue((BindableProperty<DataTemplate>)GroupFooterTemplateProperty);
+			set => SetValue((BindableProperty<DataTemplate>)GroupFooterTemplateProperty, value);
+		}
+
+		internal override void ScrollToFirstItem(bool animate)
+		{
+			if (!IsGrouped)
+			{
+				base.ScrollToFirstItem(animate);
+				return;
+			}
+
+			// The first item of the first group that has any.
+			if (ItemsSource is System.Collections.IEnumerable groups)
+			{
+				var index = 0;
+				foreach (var group in groups)
+				{
+					if (CountItems(group as System.Collections.IEnumerable) > 0)
+					{
+						ScrollTo(0, index, ScrollToPosition.Start, animate);
+						return;
+					}
+
+					index++;
+				}
+			}
+		}
+
+		internal override void ScrollToLastItem(bool animate)
+		{
+			if (!IsGrouped)
+			{
+				base.ScrollToLastItem(animate);
+				return;
+			}
+
+			// The last item of the last group that has any.
+			var groupIndex = -1;
+			var itemIndex = -1;
+			var index = 0;
+			if (ItemsSource is System.Collections.IEnumerable groups)
+			{
+				foreach (var group in groups)
+				{
+					var count = CountItems(group as System.Collections.IEnumerable);
+					if (count > 0)
+					{
+						groupIndex = index;
+						itemIndex = count - 1;
+					}
+
+					index++;
+				}
+			}
+
+			if (groupIndex >= 0)
+			{
+				ScrollTo(itemIndex, groupIndex, ScrollToPosition.End, animate);
+			}
 		}
 	}
 }

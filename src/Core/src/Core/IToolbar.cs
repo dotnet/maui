@@ -27,8 +27,8 @@
 	/// </summary>
 	/// <remarks>
 	/// <para>This is a separate optional interface to preserve compatibility for existing
-	/// <see cref="IToolbar"/> implementations, including netstandard2.0 targets where adding the member
-	/// to the existing interface would require implementers to add it.</para>
+	/// <see cref="IToolbar"/> implementations, where adding the member to the existing interface would
+	/// require implementers to add it.</para>
 	/// <para>Consume it by pattern matching on an <see cref="IToolbar"/>:
 	/// <c>if (toolbar is IToolbarDrawerToggleVisible { DrawerToggleVisible: true })</c>. A toolbar that
 	/// does not implement this interface has no drawer toggle.</para>

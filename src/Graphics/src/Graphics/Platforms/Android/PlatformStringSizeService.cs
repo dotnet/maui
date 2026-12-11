@@ -1,31 +1,26 @@
-﻿using Android.Graphics;
+using System.Threading;
+using Android.Graphics;
 using Android.Text;
 
 namespace Microsoft.Maui.Graphics.Platform
 {
 	public class PlatformStringSizeService : IStringSizeService
 	{
+		// One measuring paint shared by all the services. A thread that finds it taken creates its own.
+		static TextPaint s_measuringPaint;
+
 		public SizeF GetStringSize(string value, IFont font, float fontSize)
 		{
 			if (value == null)
 				return new SizeF();
 
-			var textPaint = new TextPaint { TextSize = fontSize };
-			textPaint.SetTypeface(font?.ToTypeface() ?? Typeface.Default);
-
-			var staticLayout = TextLayoutUtils.CreateLayout(value, textPaint, null, Layout.Alignment.AlignNormal);
-			var size = staticLayout.GetTextSizeAsSizeF(false);
-			staticLayout.Dispose();
-			return size;
+			return GetStringSize(value, font, fontSize, Layout.Alignment.AlignNormal);
 		}
 
 		public SizeF GetStringSize(string aString, IFont font, float aFontSize, HorizontalAlignment aHorizontalAlignment, VerticalAlignment aVerticalAlignment)
 		{
 			if (aString == null)
 				return new SizeF();
-
-			var vTextPaint = new TextPaint { TextSize = aFontSize };
-			vTextPaint.SetTypeface(font?.ToTypeface() ?? Typeface.Default);
 
 			Layout.Alignment vAlignment;
 			switch (aHorizontalAlignment)
@@ -41,10 +36,28 @@ namespace Microsoft.Maui.Graphics.Platform
 					break;
 			}
 
-			StaticLayout vLayout = TextLayoutUtils.CreateLayout(aString, vTextPaint, null, vAlignment);
-			SizeF vSize = vLayout.GetTextSizeAsSizeF(false);
-			vLayout.Dispose();
-			return vSize;
+			return GetStringSize(aString, font, aFontSize, vAlignment);
+		}
+
+		static SizeF GetStringSize(string value, IFont font, float fontSize, Layout.Alignment alignment)
+		{
+			var textPaint = Interlocked.Exchange(ref s_measuringPaint, null) ?? new TextPaint();
+			try
+			{
+				// Only the text size and typeface are ever changed. Resetting also picks up the current locale,
+				// which a paint keeps from when it was created.
+				textPaint.Reset();
+				textPaint.TextSize = fontSize;
+				textPaint.SetTypeface(font?.ToTypeface() ?? Typeface.Default);
+
+				using var staticLayout = TextLayoutUtils.CreateLayout(value, textPaint, null, alignment);
+				return staticLayout.GetTextSizeAsSizeF(false);
+			}
+			finally
+			{
+				if (Interlocked.CompareExchange(ref s_measuringPaint, textPaint, null) is not null)
+					textPaint.Dispose();
+			}
 		}
 	}
 }

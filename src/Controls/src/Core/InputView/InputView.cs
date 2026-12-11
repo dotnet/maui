@@ -14,24 +14,24 @@ namespace Microsoft.Maui.Controls
 	public partial class InputView : View, IPlaceholderElement, ITextElement, ITextInput, IFontElement
 	{
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
-		public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(InputView), defaultBindingMode: BindingMode.TwoWay,
-			propertyChanged: (bindable, oldValue, newValue) => ((InputView)bindable).OnTextChanged((string)oldValue, (string)newValue));
+		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(InputView), defaultBindingMode: BindingMode.TwoWay,
+			propertyChanged: (bindable, oldValue, newValue) => ((InputView)bindable).OnTextChanged(oldValue, newValue));
 
 		/// <summary>Bindable property for <see cref="Keyboard"/>.</summary>
-		public static readonly BindableProperty KeyboardProperty = BindableProperty.Create(nameof(Keyboard), typeof(Keyboard), typeof(InputView), Keyboard.Default,
-			coerceValue: (o, v) => (Keyboard)v ?? Keyboard.Default);
+		public static readonly BindableProperty KeyboardProperty = BindableProperty<Keyboard>.CreateCompatible(nameof(Keyboard), typeof(InputView), Keyboard.Default,
+			coerceValue: (o, v) => v ?? Keyboard.Default);
 
 		/// <summary>Bindable property for <see cref="IsSpellCheckEnabled"/>.</summary>
-		public static readonly BindableProperty IsSpellCheckEnabledProperty = BindableProperty.Create(nameof(IsSpellCheckEnabled), typeof(bool), typeof(InputView), BooleanBoxes.TrueBox);
+		public static readonly BindableProperty IsSpellCheckEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsSpellCheckEnabled), typeof(InputView), true);
 
 		/// <summary>Bindable property for <see cref="IsTextPredictionEnabled"/>.</summary>
-		public static readonly BindableProperty IsTextPredictionEnabledProperty = BindableProperty.Create(nameof(IsTextPredictionEnabled), typeof(bool), typeof(InputView), BooleanBoxes.TrueBox);
+		public static readonly BindableProperty IsTextPredictionEnabledProperty = BindableProperty<bool>.CreateCompatible(nameof(IsTextPredictionEnabled), typeof(InputView), true);
 
 		/// <summary>Bindable property for <see cref="MaxLength"/>.</summary>
-		public static readonly BindableProperty MaxLengthProperty = BindableProperty.Create(nameof(MaxLength), typeof(int), typeof(InputView), int.MaxValue);
+		public static readonly BindableProperty MaxLengthProperty = BindableProperty<int>.CreateCompatible(nameof(MaxLength), typeof(InputView), int.MaxValue);
 
 		/// <summary>Bindable property for <see cref="IsReadOnly"/>.</summary>
-		public static readonly BindableProperty IsReadOnlyProperty = BindableProperty.Create(nameof(IsReadOnly), typeof(bool), typeof(InputView), BooleanBoxes.FalseBox);
+		public static readonly BindableProperty IsReadOnlyProperty = BindableProperty<bool>.CreateCompatible(nameof(IsReadOnly), typeof(InputView), false);
 
 		/// <summary>Bindable property for <see cref="Placeholder"/>.</summary>
 		public static readonly BindableProperty PlaceholderProperty = PlaceholderElement.PlaceholderProperty;
@@ -49,10 +49,10 @@ namespace Microsoft.Maui.Controls
 		public static readonly BindableProperty TextTransformProperty = TextElement.TextTransformProperty;
 
 		/// <summary>Bindable property for <see cref="CursorPosition"/>.</summary>
-		public static readonly BindableProperty CursorPositionProperty = BindableProperty.Create(nameof(CursorPosition), typeof(int), typeof(InputView), 0, validateValue: (b, v) => (int)v >= 0);
+		public static readonly BindableProperty CursorPositionProperty = BindableProperty<int>.CreateCompatible(nameof(CursorPosition), typeof(InputView), 0, validateValue: (b, v) => v >= 0);
 
 		/// <summary>Bindable property for <see cref="SelectionLength"/>.</summary>
-		public static readonly BindableProperty SelectionLengthProperty = BindableProperty.Create(nameof(SelectionLength), typeof(int), typeof(InputView), 0, validateValue: (b, v) => (int)v >= 0);
+		public static readonly BindableProperty SelectionLengthProperty = BindableProperty<int>.CreateCompatible(nameof(SelectionLength), typeof(InputView), 0, validateValue: (b, v) => v >= 0);
 
 		public static readonly BindableProperty FontFamilyProperty = FontElement.FontFamilyProperty;
 
@@ -66,8 +66,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The maximum number of characters. The default is <see cref="int.MaxValue"/>.</value>
 		public int MaxLength
 		{
-			get => (int)GetValue(MaxLengthProperty);
-			set => SetValue(MaxLengthProperty, value);
+			get => GetValue((BindableProperty<int>)MaxLengthProperty);
+			set => SetValue((BindableProperty<int>)MaxLengthProperty, value);
 		}
 
 		internal InputView()
@@ -102,8 +102,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>The text displayed in the input view.</value>
 		public string Text
 		{
-			get => (string)GetValue(TextProperty);
-			set => SetValue(TextProperty, value);
+			get => GetValue((BindableProperty<string>)TextProperty);
+			set => SetValue((BindableProperty<string>)TextProperty, value);
 		}
 
 		/// <summary>Gets or sets the keyboard type for the input view. This is a bindable property.</summary>
@@ -111,8 +111,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(Converters.KeyboardTypeConverter))]
 		public Keyboard Keyboard
 		{
-			get => (Keyboard)GetValue(KeyboardProperty);
-			set => SetValue(KeyboardProperty, value);
+			get => GetValue((BindableProperty<Keyboard>)KeyboardProperty);
+			set => SetValue((BindableProperty<Keyboard>)KeyboardProperty, value);
 		}
 
 		/// <summary>Gets or sets a value that controls whether spell checking is enabled.</summary>
@@ -120,8 +120,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>On Windows, spellchecking also turns on auto correction</remarks>
 		public bool IsSpellCheckEnabled
 		{
-			get => (bool)GetValue(IsSpellCheckEnabledProperty);
-			set => SetValue(IsSpellCheckEnabledProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)IsSpellCheckEnabledProperty);
+			set => SetValue((BindableProperty<bool>)IsSpellCheckEnabledProperty, value);
 		}
 
 		/// <summary>Gets or sets a value that controls whether text prediction and automatic text correction are enabled.</summary>
@@ -129,56 +129,56 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>On Windows, text prediction only affects touch keyboards and only affects keyboard word suggestions.</remarks>
 		public bool IsTextPredictionEnabled
 		{
-			get => (bool)GetValue(IsTextPredictionEnabledProperty);
-			set => SetValue(IsTextPredictionEnabledProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)IsTextPredictionEnabledProperty);
+			set => SetValue((BindableProperty<bool>)IsTextPredictionEnabledProperty, value);
 		}
 
 		/// <summary>Gets or sets a value indicating whether the user can edit text in this input view. This is a bindable property.</summary>
 		/// <value><see langword="true"/> if the text is read-only; otherwise, <see langword="false"/>.</value>
 		public bool IsReadOnly
 		{
-			get => (bool)GetValue(IsReadOnlyProperty);
-			set => SetValue(IsReadOnlyProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)IsReadOnlyProperty);
+			set => SetValue((BindableProperty<bool>)IsReadOnlyProperty, value);
 		}
 
 		/// <summary>Gets or sets the placeholder text shown when the input view is empty. This is a bindable property.</summary>
 		/// <value>The placeholder text.</value>
 		public string Placeholder
 		{
-			get => (string)GetValue(PlaceholderProperty);
-			set => SetValue(PlaceholderProperty, value);
+			get => GetValue((BindableProperty<string>)PlaceholderProperty);
+			set => SetValue((BindableProperty<string>)PlaceholderProperty, value);
 		}
 
 		/// <summary>Gets or sets the color of the placeholder text. This is a bindable property.</summary>
 		/// <value>The <see cref="Color"/> of the placeholder text.</value>
 		public Color PlaceholderColor
 		{
-			get => (Color)GetValue(PlaceholderColorProperty);
-			set => SetValue(PlaceholderColorProperty, value);
+			get => GetValue((BindableProperty<Color>)PlaceholderColorProperty);
+			set => SetValue((BindableProperty<Color>)PlaceholderColorProperty, value);
 		}
 
 		/// <summary>Gets or sets the color of the input text. This is a bindable property.</summary>
 		/// <value>The <see cref="Color"/> of the text.</value>
 		public Color TextColor
 		{
-			get => (Color)GetValue(TextColorProperty);
-			set => SetValue(TextColorProperty, value);
+			get => GetValue((BindableProperty<Color>)TextColorProperty);
+			set => SetValue((BindableProperty<Color>)TextColorProperty, value);
 		}
 
 		/// <summary>Gets or sets the spacing between characters in the input text. This is a bindable property.</summary>
 		/// <value>A <see cref="double"/> representing the character spacing.</value>
 		public double CharacterSpacing
 		{
-			get => (double)GetValue(CharacterSpacingProperty);
-			set => SetValue(CharacterSpacingProperty, value);
+			get => GetValue((BindableProperty<double>)CharacterSpacingProperty);
+			set => SetValue((BindableProperty<double>)CharacterSpacingProperty, value);
 		}
 
 		/// <summary>Gets or sets the text transformation applied to the input text. This is a bindable property.</summary>
 		/// <value>A <see cref="TextTransform"/> value.</value>
 		public TextTransform TextTransform
 		{
-			get => (TextTransform)GetValue(TextTransformProperty);
-			set => SetValue(TextTransformProperty, value);
+			get => GetValue((BindableProperty<TextTransform>)TextTransformProperty);
+			set => SetValue((BindableProperty<TextTransform>)TextTransformProperty, value);
 		}
 
 		public event EventHandler<TextChangedEventArgs> TextChanged;
@@ -220,8 +220,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public int CursorPosition
 		{
-			get { return (int)GetValue(CursorPositionProperty); }
-			set { SetValue(CursorPositionProperty, value); }
+			get { return GetValue((BindableProperty<int>)CursorPositionProperty); }
+			set { SetValue((BindableProperty<int>)CursorPositionProperty, value); }
 		}
 
 		/// <summary>
@@ -230,8 +230,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public int SelectionLength
 		{
-			get { return (int)GetValue(SelectionLengthProperty); }
-			set { SetValue(SelectionLengthProperty, value); }
+			get { return GetValue((BindableProperty<int>)SelectionLengthProperty); }
+			set { SetValue((BindableProperty<int>)SelectionLengthProperty, value); }
 		}
 
 		/// <summary>
@@ -240,8 +240,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public FontAttributes FontAttributes
 		{
-			get { return (FontAttributes)GetValue(FontAttributesProperty); }
-			set { SetValue(FontAttributesProperty, value); }
+			get { return GetValue((BindableProperty<FontAttributes>)FontAttributesProperty); }
+			set { SetValue((BindableProperty<FontAttributes>)FontAttributesProperty, value); }
 		}
 
 		/// <summary>
@@ -249,8 +249,8 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public string FontFamily
 		{
-			get { return (string)GetValue(FontFamilyProperty); }
-			set { SetValue(FontFamilyProperty, value); }
+			get { return GetValue((BindableProperty<string>)FontFamilyProperty); }
+			set { SetValue((BindableProperty<string>)FontFamilyProperty, value); }
 		}
 
 		/// <summary>
@@ -259,8 +259,8 @@ namespace Microsoft.Maui.Controls
 		[System.ComponentModel.TypeConverter(typeof(FontSizeConverter))]
 		public double FontSize
 		{
-			get { return (double)GetValue(FontSizeProperty); }
-			set { SetValue(FontSizeProperty, value); }
+			get { return GetValue((BindableProperty<double>)FontSizeProperty); }
+			set { SetValue((BindableProperty<double>)FontSizeProperty, value); }
 		}
 
 		/// <summary>
@@ -270,8 +270,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Typically this should always be enabled for accessibility reasons.</remarks>
 		public bool FontAutoScalingEnabled
 		{
-			get => (bool)GetValue(FontAutoScalingEnabledProperty);
-			set => SetValue(FontAutoScalingEnabledProperty, BooleanBoxes.Box(value));
+			get => GetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty);
+			set => SetValue((BindableProperty<bool>)FontAutoScalingEnabledProperty, value);
 		}
 
 		double IFontElement.FontSizeDefaultValueCreator() =>
@@ -315,9 +315,9 @@ namespace Microsoft.Maui.Controls
 			set => SetValue(TextProperty, value, SetterSpecificity.FromHandler);
 		}
 
-		private protected override void OnBindablePropertySet(BindableProperty property, object original, object value, bool changed, bool willFirePropertyChanged)
+		private protected override void OnBindablePropertySetCompleted(BindableProperty property, bool changed)
 		{
-			base.OnBindablePropertySet(property, original, value, changed, willFirePropertyChanged);
+			base.OnBindablePropertySetCompleted(property, changed);
 
 			// When the same CursorPosition or SelectionLength value is re-set, the bindable property
 			// system detects no change (changed=false) and does not fire PropertyChanged, so the

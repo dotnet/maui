@@ -10,11 +10,11 @@ namespace Microsoft.Maui.Controls.BindingSourceGen;
 public readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnumerable<T>
 	where T : IEquatable<T>
 {
-	private readonly T[]? array;
+	private readonly ImmutableArray<T> array;
 
 	private EquatableArray(ImmutableArray<T> array)
 	{
-		this.array = Unsafe.As<ImmutableArray<T>, T[]?>(ref array);
+		this.array = array;
 	}
 
 	public EquatableArray(T[] array) : this(array.ToImmutableArray())
@@ -24,17 +24,17 @@ public readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnume
 	public ref readonly T this[int index]
 	{
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		get => ref AsImmutableArray().ItemRef(index);
+		get => ref array.ItemRef(index);
 	}
 
 	public int Length
 	{
-		get => array?.Length ?? 0;
+		get => array.IsDefault ? 0 : array.Length;
 	}
 
 	public T Last()
 	{
-		if (array is null || array.Length == 0)
+		if (array.IsDefaultOrEmpty)
 		{
 			throw new InvalidOperationException("Array is empty.");
 		}
@@ -53,14 +53,14 @@ public readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnume
 
 	public override int GetHashCode()
 	{
-		if (this.array is not T[] array)
+		if (array.IsDefault)
 		{
 			return 0;
 		}
 
 		HashCode hashCode = default;
 
-		foreach (T item in array)
+		foreach (T item in array.AsSpan())
 		{
 			hashCode.Add(item);
 		}
@@ -71,7 +71,7 @@ public readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnume
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public ImmutableArray<T> AsImmutableArray()
 	{
-		return Unsafe.As<T[]?, ImmutableArray<T>>(ref Unsafe.AsRef(in this.array));
+		return array;
 	}
 
 	public ReadOnlySpan<T> AsSpan()

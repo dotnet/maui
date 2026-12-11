@@ -25,4 +25,12 @@ internal interface IDiagnosticInstrumentation : IDisposable
 	/// <param name="diagnostics">The <see cref="IDiagnosticsManager"/> instance.</param>
 	/// <param name="tagList">The tags associated with the instrumentation.</param>
 	void Stopped(IDiagnosticsManager diagnostics, in TagList tagList);
+
+	/// <summary>
+	/// Determines whether <see cref="Stopped"/> would record anything, so the caller can skip
+	/// collecting tags when no metric is being listened to.
+	/// </summary>
+	/// <param name="diagnostics">The <see cref="IDiagnosticsManager"/> instance.</param>
+	/// <returns><see langword="true"/> if the instrumentation should be stopped with tags; otherwise, <see langword="false"/>.</returns>
+	bool IsEnabled(IDiagnosticsManager diagnostics);
 }
