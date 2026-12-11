@@ -328,7 +328,7 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
-				if (CanReconcileReattachedSelectionOnAssignedSource)
+				if (CanReconcileReattachedSelectionOnItemsSource)
 					return true;
 
 				if (_itemsChangedWhileApplyingBindingContext || _indexRequest is { AppliedImmediately: false })
@@ -801,6 +801,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			bool canReconcileReattachedSelection = ItemsSource is null &&
+				GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
 				e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Reset &&
 				CanReconcileReattachedSelectionInOrder;
 			if (ShouldDeferItemsForBindingContext &&
@@ -851,7 +852,7 @@ namespace Microsoft.Maui.Controls
 				  _indexRequest is not { AppliedImmediately: false } && CanReconcileWithReattachedIndex(indexBinding);
 		}
 
-		bool CanReconcileReattachedSelectionOnAssignedSource =>
+		bool CanReconcileReattachedSelectionOnItemsSource =>
 			ItemsSource is not null && CanReconcileReattachedSelectionInOrder;
 
 		bool CanReconcileReattachedSelectionInOrder
@@ -861,8 +862,12 @@ namespace Microsoft.Maui.Controls
 				if (!IsApplyingBindingContext || _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext ||
 					_itemsResetWhileApplyingBindingContext || _itemsResetBeforeAbortedBindingContext ||
 					_selectedItemChangedWhileApplyingBindingContext || _selectedItemChangedBeforeAbortedBindingContext ||
-					_manualIndexAfterBindingRequest || _itemSelectedAfterIndexRequest ||
-					GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null)
+					_manualIndexAfterBindingRequest || _itemSelectedAfterIndexRequest)
+					return false;
+
+				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+				if (itemsBinding is not null && (!IsImplicitBinding(itemsBinding) ||
+					itemsBinding != _reattachedItemsSourceBinding || _itemsSourceChangedSinceBindingsCompleted))
 					return false;
 
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
@@ -1001,7 +1006,7 @@ namespace Microsoft.Maui.Controls
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
-			bool completeRequest = _indexRequest is not null && CanReconcileReattachedSelectionOnAssignedSource;
+			bool completeRequest = _indexRequest is not null && CanReconcileReattachedSelectionOnItemsSource;
 			var requestVersion = _indexRequestVersion;
 			var bindingContext = completeRequest ? BindingContext : null;
 			if (IsApplyingBindingContext)
