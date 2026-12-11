@@ -168,5 +168,25 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			// Try as plain number
 			return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
 		}
+
+		internal static ReadOnlySpan<char> ReadShorthandToken(ref ReadOnlySpan<char> value)
+		{
+			value = value.TrimStart();
+			int depth = 0;
+			int end = 0;
+			for (; end < value.Length; end++)
+			{
+				char c = value[end];
+				if (depth == 0 && char.IsWhiteSpace(c))
+					break;
+				if (c == '(')
+					depth++;
+				else if (c == ')' && depth > 0)
+					depth--;
+			}
+			var token = value.Slice(0, end);
+			value = value.Slice(end);
+			return token;
+		}
 	}
 }

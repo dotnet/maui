@@ -165,13 +165,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		// border: [width] [style] [color]  e.g. "1 solid red", "2 #ff0000"
 		static bool ExpandBorder(Style style, string value, bool important)
 		{
-			var parts = value.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-			if (parts.Length == 0)
+			var remaining = value.AsSpan().Trim();
+			if (remaining.IsEmpty)
 				return false;
 
-			foreach (var part in parts)
+			while (!remaining.IsEmpty)
 			{
-				var p = part.Trim();
+				var p = CssValueResolver.ReadShorthandToken(ref remaining).ToString();
 				// Skip CSS border-style keywords — MAUI has no border-style property
 				if (IsBorderStyle(p))
 					continue;

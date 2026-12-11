@@ -277,7 +277,7 @@ label { color: var(--defined-in-another-file); }
 	{
 		var css =
 """
-button { border: 2 solid red; }
+button { border: 2 solid rgb(255, 0, 0); }
 label { font: italic bold 16 Arial; }
 """;
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation();
@@ -293,6 +293,7 @@ label { font: italic bold 16 Arial; }
 		Assert.DoesNotContain("\"border\"", compiledSource, StringComparison.Ordinal);
 		Assert.Contains("border-width", compiledSource, StringComparison.Ordinal);
 		Assert.Contains("border-color", compiledSource, StringComparison.Ordinal);
+		Assert.Contains("\"rgb(255, 0, 0)\"", compiledSource, StringComparison.Ordinal);
 
 		// font shorthand should NOT appear — should be expanded
 		Assert.DoesNotContain("\"font\"", compiledSource, StringComparison.Ordinal);

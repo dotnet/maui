@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Microsoft.Maui.Controls.StyleSheets;
 
 namespace Microsoft.Maui.Controls.SourceGen.Css;
 
@@ -220,10 +221,10 @@ static class CssParser
 
 	static void ExpandBorderShorthand(List<(string Name, string Value, bool Important)> decls, string value, bool important)
 	{
-		var parts = value.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-		foreach (var part in parts)
+		var remaining = value.AsSpan().Trim();
+		while (!remaining.IsEmpty)
 		{
-			var p = part.Trim();
+			var p = CssValueResolver.ReadShorthandToken(ref remaining).ToString();
 			if (IsBorderStyle(p))
 				continue;
 			if (IsNumericOrUnit(p))
