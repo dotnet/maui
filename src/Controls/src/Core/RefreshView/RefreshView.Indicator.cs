@@ -44,6 +44,8 @@ namespace Microsoft.Maui.Controls
 
 		internal RefreshIndicatorContext? IndicatorContext => _indicatorContext;
 
+		// Preserve the context's public properties for string-based bindings in indicator templates.
+		[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(RefreshIndicatorContext))]
 		void UpdateIndicator()
 		{
 			RemoveIndicator();
