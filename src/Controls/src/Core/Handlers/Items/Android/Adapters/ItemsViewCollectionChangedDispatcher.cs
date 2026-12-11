@@ -559,7 +559,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					 CanDeliverAppendInline(snapshot, change) ||
 					 (!_deliveringSelection && (preservesIndices
 						? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
-							UsesSynchronousCompatibilityMode && HasOnlyBackgroundReplacements(snapshot))) &&
+							_collectionView is { IsGrouped: false } && UsesSynchronousCompatibilityMode &&
+							_pendingMainThreadChangeCount == 0)) &&
 							CanDeliverReplacementInline(snapshot, change)
 						: _deliveringBackgroundChange && CanDeliverObserverMoveInline(snapshot, change))));
 				if (!deliverInline)

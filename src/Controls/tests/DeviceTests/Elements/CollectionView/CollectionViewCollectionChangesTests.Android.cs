@@ -1655,7 +1655,9 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundReplacement(bool overlap)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundEdits(bool overlap, bool insert)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var view = CreateCollectionView(items);
@@ -1670,13 +1672,24 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Layout(recycler);
-					Task.Run(() => items[0] = "x").GetAwaiter().GetResult();
+					Task.Run(() =>
+					{
+						if (insert)
+							items.Insert(overlap ? 0 : 3, "x");
+						else
+							items[0] = "x";
+					}).GetAwaiter().GetResult();
 					items[index] = "y";
 					Assert.Equal(overlap ? -1 : index, adapter.GetPositionForItem("y"));
 					Assert.Equal(overlap ? Array.Empty<string>() : new[] { "change:1:1|a,y,c" }, observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(overlap ? new[] { "change:0:1|x,b,c", "change:0:1|y,b,c" } :
-						new[] { "change:1:1|a,y,c", "change:0:1|x,y,c" }, observer.Events);
+					Assert.Equal((overlap, insert) switch
+					{
+						(true, false) => new[] { "change:0:1|x,b,c", "change:0:1|y,b,c" },
+						(false, false) => new[] { "change:1:1|a,y,c", "change:0:1|x,y,c" },
+						(true, true) => new[] { "insert:0:1|x,a,b,c", "change:0:1|y,a,b,c" },
+						_ => new[] { "change:1:1|a,y,c", "insert:3:1|a,y,c,x" }
+					}, observer.Events);
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
 				}
