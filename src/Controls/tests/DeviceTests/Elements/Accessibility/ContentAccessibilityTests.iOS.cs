@@ -1041,8 +1041,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
-	[Fact]
-	public Task BindableLayoutHiddenStockButtonsDoNotRescanAncestorAndRecoverTheirRole() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task BindableLayoutHiddenStockItemsDoNotRescanAncestorAndRecoverTheirRole(bool useImage) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<bool>();
@@ -1051,9 +1053,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var boundLayout = new VerticalStackLayout();
 			BindableLayout.SetItemTemplate(boundLayout, new DataTemplate(() =>
 			{
-				var button = new Button { Text = "Action" };
-				button.SetBinding(VisualElement.IsVisibleProperty, new Binding("."));
-				return button;
+				VisualElement templateItem = useImage ? new Image() : new Button { Text = "Action" };
+				if (useImage)
+					SemanticProperties.SetDescription(templateItem, "Image item");
+				templateItem.SetBinding(VisualElement.IsVisibleProperty, new Binding("."));
+				return templateItem;
 			}));
 			BindableLayout.SetItemsSource(boundLayout, items);
 			var host = new ContentView { Content = new VerticalStackLayout { sentinel, boundLayout } };
@@ -1064,43 +1068,49 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			nativeSentinel.HiddenReads = 0;
 			int updates = handler.SemanticsUpdates;
 			for (int i = 0; i < 32; i++)
+			{
 				items.Add(false);
+				Assert.Equal(updates, handler.SemanticsUpdates);
+			}
 
 			Assert.Equal(32, boundLayout.Count);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
-			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			var button = Assert.IsType<Button>(boundLayout[0]);
-			var buttonHandler = Assert.IsType<ButtonHandler>(button.Handler);
-			var nativeButton = buttonHandler.PlatformView;
-			var nativeWrapper = Assert.IsType<WrapperView>(buttonHandler.ContainerView);
-			Assert.True(nativeButton.Hidden);
-			Assert.True(nativeWrapper.Hidden);
+			var item = boundLayout[0];
+			var itemHandler = Assert.IsAssignableFrom<IViewHandler>(item.Handler);
+			var nativeItem = useImage
+				? (UIView)Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView)
+				: Assert.IsType<ButtonHandler>(itemHandler).PlatformView;
+			var nativeRoot = useImage ? nativeItem : Assert.IsType<WrapperView>(itemHandler.ContainerView);
+			Assert.True(nativeItem.Hidden);
+			Assert.True(nativeRoot.Hidden);
 
 			items[0] = true;
-			Assert.Same(button, boundLayout[0]);
-			Assert.False(nativeButton.Hidden);
-			Assert.False(nativeWrapper.Hidden);
-			Assert.True(nativeButton.IsAccessibilityElement);
+			Assert.Same(item, boundLayout[0]);
+			Assert.False(nativeItem.Hidden);
+			Assert.False(nativeRoot.Hidden);
+			Assert.True(nativeItem.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 
 			items[0] = false;
-			Assert.Same(button, boundLayout[0]);
-			Assert.True(nativeButton.Hidden);
-			Assert.True(nativeWrapper.Hidden);
+			Assert.Same(item, boundLayout[0]);
+			Assert.True(nativeItem.Hidden);
+			Assert.True(nativeRoot.Hidden);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 
 			nativeSentinel.HiddenReads = 0;
 			updates = handler.SemanticsUpdates;
 			while (items.Count > 1)
+			{
 				items.RemoveAt(items.Count - 1);
+				Assert.Equal(updates, handler.SemanticsUpdates);
+			}
 
 			Assert.Single(boundLayout);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
-			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 

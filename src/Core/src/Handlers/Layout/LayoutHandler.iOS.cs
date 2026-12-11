@@ -165,6 +165,11 @@ namespace Microsoft.Maui.Handlers
 					&& ReferenceEquals(buttonHandler.ContainerView, childPlatformView)
 					&& buttonHandler.UsesOnlyFrameworkMappings
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+				|| (child.Handler is ImageHandler imageHandler && imageHandler.GetType() == typeof(ImageHandler)
+					&& ImageHandler.PlatformViewFactory is null && imageHandler.UsesOnlyFrameworkMappings
+					&& ReferenceEquals(imageHandler.PlatformView, childPlatformView)
+					&& childPlatformView.GetType() == typeof(Platform.MauiImageView)
+					&& childPlatformView.Hidden)
 				|| (child.Handler is LabelHandler labelHandler && labelHandler.GetType() == typeof(LabelHandler)
 					&& LabelHandler.PlatformViewFactory is null && labelHandler.UsesOnlyFrameworkMappings
 					&& ReferenceEquals(labelHandler.PlatformView, childPlatformView)
