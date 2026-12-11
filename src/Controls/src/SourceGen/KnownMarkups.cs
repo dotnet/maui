@@ -372,16 +372,20 @@ internal class KnownMarkups
 			var styleContent = (styleNode as ValueNode)!.Value as string ?? "";
 			if (Css.CssCodeGenerator.CanEmitCompiledCss(context.Compilation))
 			{
-				var (rules, mediaGroups, _) = Css.CssParser.Parse(styleContent);
-				if (rules.Count > 0 || mediaGroups.Count > 0)
+				var result = Css.CssParser.Parse(styleContent);
+				foreach (var diagnostic in result.Diagnostics)
+					context.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind),
+						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)styleNode, ""), diagnostic.Message));
+
+				if (result.Rules != null)
 				{
-					value = Css.CssInlineEmitter.EmitInline(rules, mediaGroups);
+					value = Css.CssCodeGenerator.EmitCreateCompiled(result.Rules);
 					return true;
 				}
 			}
 
-			var escaped = styleContent.Replace("\"", "\"\"");
-			value = $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString(@\"{escaped}\")";
+			// Escape quotes for verbatim string literal (@"") by doubling them
+			value = $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString(@\"{styleContent.Replace("\"", "\"\"")}\")";
 			return true;
 		}
 		else // sourceNode != null

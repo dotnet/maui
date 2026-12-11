@@ -342,10 +342,6 @@ namespace Microsoft.Maui.Controls
 
 				OnParentResourcesChanged([new KeyValuePair<string, object>(AppThemeBinding.AppThemeResource, newTheme)]);
 				_weakEventManager.HandleEvent(this, new AppThemeChangedEventArgs(newTheme), nameof(RequestedThemeChanged));
-
-				// Re-evaluate CSS @media (prefers-color-scheme) rules
-				foreach (var window in _windows.ToArray())
-					window.EvaluateMediaQueries();
 			}
 			finally
 			{

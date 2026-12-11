@@ -24,7 +24,6 @@ namespace Microsoft.Maui.Controls
 		const ulong VsmMask = 0x0100000000000000UL;
 		const ulong AnimationValue = 0x0200000000000000UL;
 		const ulong ImplicitVsmMask = 0x0000000004000000UL;
-		const ulong CssMask = 1UL << 43;
 
 		public const ushort ManualTriggerBaseline = 2;
 
@@ -57,18 +56,17 @@ namespace Microsoft.Maui.Controls
 		public bool IsHandler => _value == 0xFFFFFFFFFFFFFFFF;
 		public bool IsAnimation => _value == AnimationValue;
 		public bool IsVsm => (_value & VsmMask) != 0;
-		bool IsCss => !IsHandler && (_value & CssMask) != 0 && (_value >> 44) == StyleImplicit;
-		public bool IsVsmImplicit => !IsCss && (_value & ImplicitVsmMask) != 0;
-		public bool IsManual => !IsCss && ((_value >> 28) & 0xFFFF) == 1;
+		public bool IsVsmImplicit => (_value & ImplicitVsmMask) != 0;
+		public bool IsManual => ((_value >> 28) & 0xFFFF) == 1;
 		public ushort TriggerIndex => GetTriggerIndex();
-		public bool IsDynamicResource => !IsCss && ((_value >> 24) & 0x02) != 0;
-		public bool IsBinding => !IsCss && ((_value >> 24) & 0x01) != 0;
+		public bool IsDynamicResource => ((_value >> 24) & 0x02) != 0;
+		public bool IsBinding => ((_value >> 24) & 0x01) != 0;
 		public (ushort Style, byte Id, byte Class, byte Type) StyleInfo => GetStyleInfo();
 
 		ushort GetTriggerIndex()
 		{
 			var manual = (ushort)((_value >> 28) & 0xFFFF);
-			if (IsCss || manual <= 1)
+			if (manual <= 1)
 				return 0;
 			return (ushort)(manual - 2);
 		}
@@ -78,8 +76,6 @@ namespace Microsoft.Maui.Controls
 			var style = (ushort)((_value >> 44) & 0xFFF);
 			if (style == 0xFFF)
 				return default;
-			if (IsCss)
-				return (style, (byte)(_value >> 34), (byte)(_value >> 26), (byte)(_value >> 18));
 			return (style, (byte)((_value >> 16) & 0xFF), (byte)((_value >> 8) & 0xFF), (byte)(_value & 0xFF));
 		}
 
@@ -208,17 +204,6 @@ namespace Microsoft.Maui.Controls
 
 			var newValue = (_value & ~ImplicitVsmMask) | VsmMask;
 			return new SetterSpecificity(newValue);
-		}
-
-		internal static SetterSpecificity FromCss(int id, int @class, int type, bool important, int order)
-		{
-			// Interactive and ordinary CSS share the same cascade, below explicit VSM and local values.
-			return new SetterSpecificity(((ulong)StyleImplicit << 44) | CssMask
-				| (important ? 1UL << 42 : 0)
-				| (ulong)Math.Min(byte.MaxValue, id) << 34
-				| (ulong)Math.Min(byte.MaxValue, @class) << 26
-				| (ulong)Math.Min(byte.MaxValue, type) << 18
-				| (uint)Math.Min(0x3FFFF, order));
 		}
 
 		public SetterSpecificity CopyStyle(byte extras, ushort manual, byte isDynamicResource, byte isBinding)

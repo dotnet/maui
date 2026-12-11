@@ -72,8 +72,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					return 12;
 				case NamedSize.Large:
 					return 16;
-				case NamedSize.Title:
-					return targetElement == typeof(Button) ? 15 : 17;
 				default:
 					throw new ArgumentOutOfRangeException(nameof(size));
 			}

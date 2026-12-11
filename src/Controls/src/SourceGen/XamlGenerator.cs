@@ -861,37 +861,25 @@ $"""
 
 	static void GenerateCompiledCss(ProjectItem projItem, SourceProductionContext sourceProductionContext)
 	{
-		var cssText = projItem.AdditionalText.GetText()?.ToString();
-		if (string.IsNullOrEmpty(cssText))
+		var cssText = projItem.AdditionalText.GetText(sourceProductionContext.CancellationToken)?.ToString();
+		if (cssText == null || projItem.TargetPath == null)
 			return;
 
-		var (rules, mediaGroups, diagnostics) = Css.CssParser.Parse(cssText!);
-
-		// Report diagnostics
-		foreach (var diag in diagnostics)
+		var result = Css.CssParser.Parse(cssText);
+		var filePath = projItem.RelativePath ?? projItem.AdditionalText.Path;
+		foreach (var diagnostic in result.Diagnostics)
 		{
-			var severity = diag.Severity == Css.CssDiagnosticSeverity.Error
-				? DiagnosticSeverity.Error
-				: DiagnosticSeverity.Warning;
-
-			var location = Location.Create(
-				projItem.RelativePath ?? projItem.AdditionalText.Path,
-				Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(0, 0),
-				new Microsoft.CodeAnalysis.Text.LinePositionSpan(
-					new Microsoft.CodeAnalysis.Text.LinePosition(Math.Max(0, diag.Line - 1), Math.Max(0, diag.Column - 1)),
-					new Microsoft.CodeAnalysis.Text.LinePosition(Math.Max(0, diag.Line - 1), Math.Max(0, diag.Column))));
-
-			sourceProductionContext.ReportDiagnostic(Diagnostic.Create(
-				Descriptors.CssParserDiagnostic,
-				location,
-				severity == DiagnosticSeverity.Error ? "error" : "warning",
-				diag.Message));
+			var position = new LinePosition(Math.Max(0, diagnostic.Line - 1), Math.Max(0, diagnostic.Column - 1));
+			var location = Location.Create(filePath, new TextSpan(0, 0), new LinePositionSpan(position, position));
+			sourceProductionContext.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind), location, diagnostic.Message));
 		}
 
-		var source = Css.CssCodeGenerator.Generate(rules, mediaGroups, projItem.ManifestResourceName, projItem.TargetPath);
-		var hintName = $"{(string.IsNullOrEmpty(Path.GetDirectoryName(projItem.TargetPath)) ? "" : Path.GetDirectoryName(projItem.TargetPath) + Path.DirectorySeparatorChar)}{Path.GetFileNameWithoutExtension(projItem.TargetPath)}.compiled.css.sg.cs".Replace(Path.DirectorySeparatorChar, '_');
+		// When the runtime parser rejects the stylesheet, keep parsing (and failing) at runtime.
+		if (result.Rules == null)
+			return;
 
-		sourceProductionContext.AddSource(hintName, SourceText.From(source, Encoding.UTF8));
+		var hintName = $"{(string.IsNullOrEmpty(Path.GetDirectoryName(projItem.TargetPath)) ? "" : Path.GetDirectoryName(projItem.TargetPath) + Path.DirectorySeparatorChar)}{Path.GetFileNameWithoutExtension(projItem.TargetPath)}.compiled.css.sg.cs".Replace(Path.DirectorySeparatorChar, '_');
+		sourceProductionContext.AddSource(hintName, SourceText.From(Css.CssCodeGenerator.Generate(result.Rules, projItem.TargetPath), Encoding.UTF8));
 	}
 
 	static void ApplyTransforms(XmlNode node, string? targetFramework, XmlNamespaceManager nsmgr)

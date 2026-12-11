@@ -318,12 +318,20 @@ namespace Microsoft.Maui.Controls.SourceGen
 			isEnabledByDefault: true);
 
 		//CSS parsing
-		public static DiagnosticDescriptor CssParserDiagnostic = new DiagnosticDescriptor(
+		public static DiagnosticDescriptor CssFailsAtRuntime = new DiagnosticDescriptor(
 			id: "MAUIG1050",
-			title: "CSS parsing issue",
-			messageFormat: "CSS {0}: {1}",
+			title: "Stylesheet fails to load",
+			messageFormat: "This stylesheet throws when it is loaded at runtime: {0}",
 			category: "CssParsing",
 			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
+
+		public static DiagnosticDescriptor CssIgnored = new DiagnosticDescriptor(
+			id: "MAUIG1051",
+			title: "Stylesheet content is ignored",
+			messageFormat: "Part of this stylesheet is ignored at runtime: {0}",
+			category: "CssParsing",
+			defaultSeverity: DiagnosticSeverity.Info,
 			isEnabledByDefault: true);
 
 		public static DiagnosticDescriptor AsyncLambdaNotSupported = new DiagnosticDescriptor(

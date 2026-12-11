@@ -8,30 +8,27 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace Microsoft.Maui.Controls.SourceGen.Css;
 
 /// <summary>
-/// Generates C# source code for a compiled CSS stylesheet factory.
+/// Generates the C# that rebuilds a stylesheet from rules pre-parsed by <see cref="CssParser"/>.
 /// </summary>
 static class CssCodeGenerator
 {
+	const string StyleSheetsNamespace = "Microsoft.Maui.Controls.StyleSheets.";
+
+	/// <summary>Whether the referenced Controls.Core can create a stylesheet from compiled rules.</summary>
 	internal static bool CanEmitCompiledCss(Compilation compilation)
 	{
-		const string ns = "Microsoft.Maui.Controls.StyleSheets.";
-		var sheet = compilation.GetTypeByMetadataName(ns + "StyleSheet");
-		var rule = compilation.GetTypeByMetadataName(ns + "CompiledCssRule");
-		var group = compilation.GetTypeByMetadataName(ns + "CompiledCssMediaGroup");
-		return rule?.DeclaredAccessibility == Accessibility.Public
-			&& group?.DeclaredAccessibility == Accessibility.Public
-			&& sheet != null
-			&& sheet.GetMembers("CreateCompiled").OfType<IMethodSymbol>().Any(m => m.IsStatic
-				&& m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1
-				&& SymbolEqualityComparer.Default.Equals(m.ReturnType, sheet)
-				&& m.Parameters[0].Type is IArrayTypeSymbol rules && SymbolEqualityComparer.Default.Equals(rules.ElementType, rule))
-			&& sheet.GetMembers("CreateCompiled").OfType<IMethodSymbol>().Any(m => m.IsStatic
-				&& m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 2
-				&& SymbolEqualityComparer.Default.Equals(m.ReturnType, sheet)
-				&& m.Parameters[0].Type is IArrayTypeSymbol rules && SymbolEqualityComparer.Default.Equals(rules.ElementType, rule)
-				&& m.Parameters[1].Type is IArrayTypeSymbol groups && SymbolEqualityComparer.Default.Equals(groups.ElementType, group));
+		var sheet = compilation.GetTypeByMetadataName(StyleSheetsNamespace + "StyleSheet");
+		var rule = compilation.GetTypeByMetadataName(StyleSheetsNamespace + "CompiledCssRule");
+		if (sheet == null || rule?.DeclaredAccessibility != Accessibility.Public)
+			return false;
+
+		return sheet.GetMembers("CreateCompiled").OfType<IMethodSymbol>().Any(m => m.IsStatic
+			&& m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1
+			&& SymbolEqualityComparer.Default.Equals(m.ReturnType, sheet)
+			&& IsArrayOf(m.Parameters[0].Type, rule));
 	}
 
+	/// <summary>Whether compiled rules of CSS resources can be registered from a module initializer.</summary>
 	internal static bool CanRegisterCompiledCss(Compilation compilation)
 	{
 		if (!CanEmitCompiledCss(compilation) || compilation is not CSharpCompilation { LanguageVersion: >= LanguageVersion.CSharp9 }
@@ -39,86 +36,58 @@ static class CssCodeGenerator
 			|| !compilation.IsSymbolAccessibleWithin(attribute, compilation.Assembly))
 			return false;
 
-		var sheet = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.StyleSheets.StyleSheet")!;
-		var factory = compilation.GetTypeByMetadataName("System.Func`1")?.Construct(sheet);
-		return factory != null && sheet.GetMembers("RegisterCompiled").OfType<IMethodSymbol>().Any(m => m.IsStatic
+		var sheet = compilation.GetTypeByMetadataName(StyleSheetsNamespace + "StyleSheet")!;
+		var rule = compilation.GetTypeByMetadataName(StyleSheetsNamespace + "CompiledCssRule")!;
+		var func = compilation.GetTypeByMetadataName("System.Func`1");
+		return sheet.GetMembers("RegisterCompiled").OfType<IMethodSymbol>().Any(m => m.IsStatic
 			&& m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 2 && m.ReturnsVoid
 			&& m.Parameters[0].Type.SpecialType == SpecialType.System_String
-			&& SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, factory));
+			&& m.Parameters[1].Type is INamedTypeSymbol { Arity: 1 } factory
+			&& SymbolEqualityComparer.Default.Equals(factory.OriginalDefinition, func)
+			&& IsArrayOf(factory.TypeArguments[0], rule));
 	}
 
+	static bool IsArrayOf(ITypeSymbol type, ITypeSymbol elementType)
+		=> type is IArrayTypeSymbol array && SymbolEqualityComparer.Default.Equals(array.ElementType, elementType);
+
 	/// <summary>
-	/// Generates a C# source file that creates a pre-parsed <see cref="StyleSheet"/> for the given CSS rules.
+	/// Generates a class that registers the rules of a CSS resource, so that <c>StyleSheet.FromResource</c>
+	/// builds the stylesheet without reading and parsing the embedded resource.
 	/// </summary>
-	/// <remarks>
-	/// var() references are emitted verbatim and resolved at runtime, where custom properties from every
-	/// stylesheet in scope (and from active @media blocks) are known.
-	/// </remarks>
-	public static string Generate(IReadOnlyList<CssRule> rules, IReadOnlyList<CssMediaGroup> mediaGroups, string? manifestResourceName, string? targetPath)
+	public static string Generate(IReadOnlyList<CssRule> rules, string targetPath)
 	{
+		var resourcePath = targetPath.Replace('\\', '/');
+		var className = MakeSafeClassName(resourcePath);
+
 		var sb = new StringBuilder();
 		sb.AppendLine(GeneratorHelpers.AutoGeneratedHeaderText);
 		sb.AppendLine("#nullable enable");
 		sb.AppendLine();
-
-		// Keep the XamlResourceId attribute for backwards compat (FromResource still works)
-		if (manifestResourceName != null && targetPath != null)
-		{
-			sb.AppendLine($"[assembly: global::Microsoft.Maui.Controls.Xaml.XamlResourceId({Literal(manifestResourceName)}, {Literal(targetPath.Replace('\\', '/'))}, null)]");
-			sb.AppendLine();
-		}
-
-		// Generate the compiled stylesheet factory
-		string safeClassName = MakeSafeClassName(targetPath ?? manifestResourceName ?? "UnknownCss");
-		string registrationKey = targetPath?.Replace('\\', '/') ?? manifestResourceName ?? "";
-
 		sb.AppendLine("namespace Microsoft.Maui.Controls.StyleSheets");
 		sb.AppendLine("{");
-		sb.AppendLine($"    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-		sb.AppendLine($"    internal static class {safeClassName}");
+		sb.AppendLine("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
+		sb.AppendLine($"    internal static class {className}");
 		sb.AppendLine("    {");
 		sb.AppendLine("        [global::System.Runtime.CompilerServices.ModuleInitializer]");
 		sb.AppendLine("        internal static void Register()");
-		sb.AppendLine("        {");
 		// Keyed by assembly so same-path resources in different assemblies don't overwrite each other
-		sb.AppendLine($"            global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiled(typeof({safeClassName}).Assembly.GetName().Name + {Literal("|" + registrationKey)}, GetStyleSheet);");
-		sb.AppendLine("        }");
+		sb.AppendLine($"            => global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiled(typeof({className}).Assembly.GetName().Name + {Literal("|" + resourcePath)}, GetRules);");
 		sb.AppendLine();
-		// Return a new StyleSheet on each resource load.
-		sb.AppendLine("        internal static global::Microsoft.Maui.Controls.StyleSheets.StyleSheet GetStyleSheet()");
-		sb.AppendLine($"            => {EmitCreateCompiled(rules, mediaGroups, "            ")};");
+		sb.AppendLine("        internal static global::Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[] GetRules()");
+		sb.Append("            => ");
+		EmitRuleArray(sb, rules, "            ");
+		sb.AppendLine(";");
 		sb.AppendLine("    }");
 		sb.AppendLine("}");
-
 		return sb.ToString();
 	}
 
-	/// <summary>
-	/// Emits a <c>StyleSheet.CreateCompiled(...)</c> expression for the given rules and media groups.
-	/// </summary>
-	internal static string EmitCreateCompiled(IReadOnlyList<CssRule> rules, IReadOnlyList<CssMediaGroup>? mediaGroups, string indent)
+	/// <summary>Emits a <c>StyleSheet.CreateCompiled(...)</c> expression, used for CSS inlined in XAML.</summary>
+	internal static string EmitCreateCompiled(IReadOnlyList<CssRule> rules)
 	{
-		var sb = new StringBuilder();
-		sb.Append("global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiled(");
-		EmitRuleArray(sb, rules, indent);
-
-		if (mediaGroups != null && mediaGroups.Count > 0)
-		{
-			sb.AppendLine(",");
-			sb.AppendLine($"{indent}new global::Microsoft.Maui.Controls.StyleSheets.CompiledCssMediaGroup[]");
-			sb.AppendLine($"{indent}{{");
-			for (int m = 0; m < mediaGroups.Count; m++)
-			{
-				var mg = mediaGroups[m];
-				sb.Append($"{indent}    new global::Microsoft.Maui.Controls.StyleSheets.CompiledCssMediaGroup({Literal(mg.Condition)}, ");
-				EmitRuleArray(sb, mg.Rules, indent + "    ");
-				sb.Append(")");
-				sb.AppendLine(m < mediaGroups.Count - 1 ? "," : "");
-			}
-			sb.Append($"{indent}}}");
-		}
-
-		sb.Append(")");
+		var sb = new StringBuilder("global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiled(");
+		EmitRuleArray(sb, rules, "");
+		sb.Append(')');
 		return sb.ToString();
 	}
 
@@ -132,78 +101,39 @@ static class CssCodeGenerator
 
 		sb.AppendLine("new global::Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[]");
 		sb.AppendLine($"{indent}{{");
-		EmitRules(sb, rules, indent + "    ");
-		sb.Append($"{indent}}}");
-	}
-
-	static void EmitRules(StringBuilder sb, IReadOnlyList<CssRule> rules, string indent)
-	{
 		for (int i = 0; i < rules.Count; i++)
 		{
 			var rule = rules[i];
-			sb.Append($"{indent}new global::Microsoft.Maui.Controls.StyleSheets.CompiledCssRule({Literal(rule.Selector)}");
-
+			sb.Append($"{indent}    new global::Microsoft.Maui.Controls.StyleSheets.CompiledCssRule({Literal(rule.Selector)}, ");
 			if (rule.Declarations.Count == 0)
-			{
-				sb.Append(", global::System.Array.Empty<global::System.Collections.Generic.KeyValuePair<string, string>>()");
-			}
+				sb.Append("global::System.Array.Empty<global::System.Collections.Generic.KeyValuePair<string, string>>()");
 			else
 			{
-				sb.AppendLine(",");
-				sb.AppendLine($"{indent}    new global::System.Collections.Generic.KeyValuePair<string, string>[]");
+				sb.AppendLine("new global::System.Collections.Generic.KeyValuePair<string, string>[]");
 				sb.AppendLine($"{indent}    {{");
-
-				for (int j = 0; j < rule.Declarations.Count; j++)
-				{
-					var decl = rule.Declarations[j];
-					sb.Append($"{indent}        new global::System.Collections.Generic.KeyValuePair<string, string>({Literal(decl.Key)}, {Literal(decl.Value)})");
-					if (j < rule.Declarations.Count - 1)
-						sb.AppendLine(",");
-					else
-						sb.AppendLine();
-				}
-
+				foreach (var declaration in rule.Declarations)
+					sb.AppendLine($"{indent}        new global::System.Collections.Generic.KeyValuePair<string, string>({Literal(declaration.Key)}, {Literal(declaration.Value)}),");
 				sb.Append($"{indent}    }}");
 			}
-
-			// Emit ImportantProperties array if any
-			if (rule.ImportantProperties != null && rule.ImportantProperties.Count > 0)
-			{
-				sb.Append(", new string[] { ");
-				bool first = true;
-				foreach (var prop in rule.ImportantProperties)
-				{
-					if (!first)
-						sb.Append(", ");
-					sb.Append(Literal(prop));
-					first = false;
-				}
-				sb.Append(" }");
-			}
-
-			sb.Append(")");
-			if (i < rules.Count - 1)
-				sb.AppendLine(",");
-			else
-				sb.AppendLine();
+			sb.AppendLine("),");
 		}
+		sb.Append($"{indent}}}");
 	}
 
 	internal static string MakeSafeClassName(string path)
 	{
 		// Use the full path (not just the file name) plus a stable hash, so that e.g. Views/app.css and
 		// Styles/app.css don't produce the same class name.
-		var normalized = path.Replace('\\', '/');
 		var sb = new StringBuilder("__CompiledCss_");
-		var withoutExtension = normalized.EndsWith(".css", StringComparison.OrdinalIgnoreCase)
-			? normalized.Substring(0, normalized.Length - 4)
-			: normalized;
+		var withoutExtension = path.EndsWith(".css", StringComparison.OrdinalIgnoreCase)
+			? path.Substring(0, path.Length - 4)
+			: path;
 		foreach (var c in withoutExtension)
 			sb.Append(char.IsLetterOrDigit(c) && c < 128 ? c : '_');
 
 		// FNV-1a: stable across runs and platforms, unlike string.GetHashCode()
 		uint hash = 2166136261;
-		foreach (var c in normalized)
+		foreach (var c in path)
 		{
 			hash ^= c;
 			hash *= 16777619;
@@ -212,5 +142,5 @@ static class CssCodeGenerator
 		return sb.ToString();
 	}
 
-	internal static string Literal(string value) => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(value, quote: true);
+	internal static string Literal(string value) => SymbolDisplay.FormatLiteral(value, quote: true);
 }

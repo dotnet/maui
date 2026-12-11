@@ -6,48 +6,24 @@ using System.ComponentModel;
 namespace Microsoft.Maui.Controls.StyleSheets
 {
 	/// <summary>
-	/// Represents a pre-parsed CSS rule for use by the source generator.
+	/// A CSS rule pre-parsed by the source generator. Used by source-generated code; not intended to be used directly.
 	/// </summary>
 	[EditorBrowsable(EditorBrowsableState.Never)]
-	public readonly struct CompiledCssRule : IEquatable<CompiledCssRule>
+	public sealed class CompiledCssRule
 	{
-		/// <summary>The CSS selector text (e.g. ".primary", "label > .title").</summary>
-		public readonly string Selector;
-
-		/// <summary>The CSS declarations as key-value pairs.</summary>
-		public readonly KeyValuePair<string, string>[] Declarations;
-
-		/// <summary>Property names that were declared with !important.</summary>
-		public readonly string[] ImportantProperties;
-
-		/// <summary>Creates a new compiled CSS rule.</summary>
-		public CompiledCssRule(string selector, KeyValuePair<string, string>[] declarations, string[] importantProperties = null)
+		/// <summary>Creates a pre-parsed CSS rule.</summary>
+		/// <param name="selector">The selector text, as read before the rule's opening brace.</param>
+		/// <param name="declarations">The declarations, in source order.</param>
+		public CompiledCssRule(string selector, KeyValuePair<string, string>[] declarations)
 		{
-			Selector = selector;
-			Declarations = declarations;
-			ImportantProperties = importantProperties;
+			Selector = selector ?? throw new ArgumentNullException(nameof(selector));
+			Declarations = declarations ?? throw new ArgumentNullException(nameof(declarations));
 		}
 
-		/// <inheritdoc/>
-		public bool Equals(CompiledCssRule other) => string.Equals(Selector, other.Selector, StringComparison.Ordinal) && ReferenceEquals(Declarations, other.Declarations);
+		/// <summary>Gets the selector text.</summary>
+		public string Selector { get; }
 
-		/// <inheritdoc/>
-		public override bool Equals(object obj) => obj is CompiledCssRule other && Equals(other);
-
-		/// <inheritdoc/>
-		public override int GetHashCode()
-		{
-#if NETSTANDARD2_0
-			return Selector?.GetHashCode() ?? 0;
-#else
-			return Selector?.GetHashCode(StringComparison.Ordinal) ?? 0;
-#endif
-		}
-
-		/// <summary>Equality operator.</summary>
-		public static bool operator ==(CompiledCssRule left, CompiledCssRule right) => left.Equals(right);
-
-		/// <summary>Inequality operator.</summary>
-		public static bool operator !=(CompiledCssRule left, CompiledCssRule right) => !left.Equals(right);
+		/// <summary>Gets the declarations, in source order.</summary>
+		public KeyValuePair<string, string>[] Declarations { get; }
 	}
 }

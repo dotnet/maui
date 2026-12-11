@@ -27,7 +27,10 @@
     <Compile Include="..\Core\XmlLineInfo.cs" Link="XmlLineInfo.cs" />
     <Compile Include="..\Core\XmlnsDefinitionAttribute.cs" Link="XmlnsDefinitionAttribute.cs" />
     <Compile Include="..\Core\XmlnsPrefixAttribute.cs" Link="XmlnsPrefixAttribute.cs" />
-    <Compile Include="..\Core\StyleSheets\CssValueResolver.cs" Link="Css\CssValueResolver.cs" />
+    <Compile Include="..\Core\StyleSheets\CharExtensions.cs" Link="Css\CharExtensions.cs" />
+    <Compile Include="..\Core\StyleSheets\CssReader.cs" Link="Css\CssReader.cs" />
+    <Compile Include="..\Core\StyleSheets\Selector.cs" Link="Css\Selector.cs" />
+    <Compile Include="..\Core\StyleSheets\TextReaderExtensions.cs" Link="Css\TextReaderExtensions.cs" />
     <Compile Include="..\Core\AllowImplicitXmlnsDeclarationAttribute.cs" Link="AllowImplicitXmlnsDeclarationAttribute.cs" />
     <Compile Include="..\Xaml\IDictionaryExtensions.cs" Link="IDictionaryExtensions.cs" />
     <Compile Include="..\Xaml\IExpressionParser.cs" Link="IExpressionParser.cs" />

@@ -1885,11 +1885,6 @@ namespace Microsoft.Maui.Controls
 					VisualStateManager.GoToState(this,
 						IsFocused ? VisualStateManager.CommonStates.Focused : VisualStateManager.CommonStates.Unfocused);
 				}
-
-				if (RuntimeFeature.IsCssEnabled)
-					VisualStateManager.GoToState(this, IsEnabled && IsFocused
-						? StyleSheets.PseudoClassStyleHandler.FocusedStateName
-						: StyleSheets.PseudoClassStyleHandler.UnfocusedStateName);
 			}
 			catch (InvalidOperationException)
 			{

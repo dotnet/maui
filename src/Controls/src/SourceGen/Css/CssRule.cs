@@ -3,11 +3,28 @@ using System.Collections.Generic;
 namespace Microsoft.Maui.Controls.SourceGen.Css;
 
 /// <summary>
-/// Represents a parsed CSS rule (selector + declarations) for source generation.
+/// A CSS rule as the runtime stylesheet parser reads it: the selector text before the opening brace and the declarations it keeps.
 /// </summary>
-readonly record struct CssRule(string Selector, IReadOnlyList<KeyValuePair<string, string>> Declarations, HashSet<string>? ImportantProperties = null);
+sealed record CssRule(string Selector, IReadOnlyList<KeyValuePair<string, string>> Declarations);
+
+enum CssDiagnosticKind
+{
+	/// <summary>The runtime parser rejects the stylesheet, so it can't be compiled.</summary>
+	FailsAtRuntime,
+
+	/// <summary>The runtime parser silently drops part of the stylesheet.</summary>
+	Ignored,
+}
+
+sealed record CssDiagnostic(CssDiagnosticKind Kind, string Message, int Line, int Column);
 
 /// <summary>
-/// Represents a parsed @media group (condition + rules) for source generation.
+/// The rules of a stylesheet, or <see langword="null"/> rules when it can't be compiled and must be parsed at runtime.
 /// </summary>
-readonly record struct CssMediaGroup(string Condition, IReadOnlyList<CssRule> Rules);
+sealed record CssParseResult(IReadOnlyList<CssRule>? Rules, IReadOnlyList<CssDiagnostic> Diagnostics);
+
+static class CssDiagnostics
+{
+	public static Microsoft.CodeAnalysis.DiagnosticDescriptor GetDescriptor(CssDiagnosticKind kind)
+		=> kind == CssDiagnosticKind.FailsAtRuntime ? Descriptors.CssFailsAtRuntime : Descriptors.CssIgnored;
+}

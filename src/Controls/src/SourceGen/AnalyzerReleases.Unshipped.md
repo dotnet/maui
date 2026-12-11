@@ -49,4 +49,5 @@ MAUIX2028 | XamlParsing | Error | BindBackRequiresBinding
 MAUIX2029 | XamlParsing | Error | BindBackMethodNotFound
 MAUI1200 | QueryProperty | Error | QueryPropertyRequiresReflection
 MAUI1201 | QueryProperty | Warning | QueryPropertyConflictsWithIQueryAttributable
-MAUIG1050 | CssParsing | Warning | CssParserDiagnostic
+MAUIG1050 | CssParsing | Warning | CssFailsAtRuntime
+MAUIG1051 | CssParsing | Info | CssIgnored

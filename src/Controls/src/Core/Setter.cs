@@ -79,9 +79,7 @@ namespace Microsoft.Maui.Controls
 			if (Property == null)
 				return;
 
-			if (Value is StyleSheets.PseudoClassStyleHandler.CssStateValue css)
-				css.Apply(targetObject, Property);
-			else if (AppThemeSetterValues.CanApply(targetObject, Property, GetThemeSnapshot(), specificity, out var themedElement, out var themeValues))
+			if (AppThemeSetterValues.CanApply(targetObject, Property, GetThemeSnapshot(), specificity, out var themedElement, out var themeValues))
 				AppThemeSetterValues.Apply(themedElement, Property, themeValues, specificity);
 			else if (Value is BindingBase binding)
 				targetObject.SetBinding(Property, binding.Clone(), specificity);
@@ -132,11 +130,6 @@ namespace Microsoft.Maui.Controls
 
 			if (Property == null)
 				return;
-			if (Value is StyleSheets.PseudoClassStyleHandler.CssStateValue css)
-			{
-				css.Unapply(targetObject, Property);
-				return;
-			}
 			// Remove a themed entry even if Value has changed since Apply (e.g. Hot Reload).
 			if (targetObject is Element themedElement)
 				AppThemeSetterValues.Remove(themedElement, Property, specificity);
