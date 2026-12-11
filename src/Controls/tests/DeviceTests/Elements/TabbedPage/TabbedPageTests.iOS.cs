@@ -113,14 +113,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task SelectingNativeMoreRowRestoresSelectionAfterMoreStackIsPopped()
+		public async Task SelectingNativeMoreRowRestoresSelectionAfterMoreTopChanges()
 		{
 			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
 				return;
 
 			SetupBuilder();
 			var overflow = new ContentPage { Title = "Overflow" };
-			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" }).Append(overflow);
+			var otherOverflow = new ContentPage { Title = "Other overflow" };
+			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" })
+				.Append(overflow).Append(otherOverflow);
 			var tabbedPage = CreateBasicTabbedPage(pages: pages);
 			var initial = tabbedPage.Children[0];
 
@@ -130,28 +132,26 @@ namespace Microsoft.Maui.DeviceTests
 				var tabBar = Assert.IsAssignableFrom<UITabBarController>(
 					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
 				var overflowController = tabBar.ViewControllers[5];
+				var otherOverflowController = tabBar.ViewControllers[6];
 				var more = tabBar.MoreNavigationController;
 				Assert.Same(initial, tabbedPage.CurrentPage);
 
-				(UIViewController Selected, UIViewController Top) beforePop = default;
-				(UIViewController Selected, UIViewController Top, UIViewController Root) afterPop = default;
-				bool attemptedPop = false;
+				(UIViewController Selected, UIViewController Top) beforeChange = default;
+				(UIViewController Selected, UIViewController Top) afterChange = default;
+				bool changedTop = false;
 				initial.NavigatingFrom += (_, e) =>
 				{
-					if (e.DestinationPage != overflow || attemptedPop)
+					if (e.DestinationPage != overflow || changedTop)
 						return;
 
-					attemptedPop = true;
+					changedTop = true;
 					var root = more.ViewControllers[0];
-					beforePop = (tabBar.SelectedViewController, more.TopViewController);
-					// Selecting More can itself return to the list when UIKit reports the
-					// overflow controller as the selected tab.
+					beforeChange = (tabBar.SelectedViewController, more.TopViewController);
 					if (tabBar.SelectedViewController != more)
 						tabBar.SelectedViewController = more;
-					if (more.TopViewController != root)
-						more.SetViewControllers(new[] { root }, false);
+					more.SetViewControllers(new[] { root, otherOverflowController }, false);
 
-					afterPop = (tabBar.SelectedViewController, more.TopViewController, root);
+					afterChange = (tabBar.SelectedViewController, more.TopViewController);
 				};
 
 				// Capture selection before UIKit can process any later appearance callbacks.
@@ -166,12 +166,11 @@ namespace Microsoft.Maui.DeviceTests
 				await SelectNativeMoreRowAsync(tabBar, 1);
 				await AssertEventually(() => navigatedTo > 0);
 
-				Assert.True(attemptedPop, "NavigatingFrom should pop the More stack.");
-				Assert.True((beforePop.Selected == more || beforePop.Selected == overflowController) &&
-					beforePop.Top == overflowController, "The overflow controller should be selected before the pop.");
-				Assert.True(afterPop.Selected == more && afterPop.Top == afterPop.Root,
-					"The reentrant change should leave the native More list selected.");
-				Assert.NotSame(beforePop.Top, afterPop.Top);
+				Assert.True(changedTop, "NavigatingFrom should change the More stack's top controller.");
+				Assert.True((beforeChange.Selected == more || beforeChange.Selected == overflowController) &&
+					beforeChange.Top == overflowController, "The target overflow tab should initially be selected.");
+				Assert.True((afterChange.Selected == more || afterChange.Selected == otherOverflowController) &&
+					afterChange.Top == otherOverflowController, "The other overflow tab should be selected reentrantly.");
 				Assert.Same(overflow, tabbedPage.CurrentPage);
 				Assert.True(atNavigatedTo.Selected == overflowController ||
 					(atNavigatedTo.Selected == more && atNavigatedTo.Top == overflowController),
