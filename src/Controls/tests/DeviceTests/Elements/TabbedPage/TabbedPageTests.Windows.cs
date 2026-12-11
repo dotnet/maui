@@ -54,7 +54,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var first = new TabbedPage { Children = { new ContentPage() } };
-			var second = CreateBasicTabbedPage();
+			var second = new TabbedPage { Children = { new ContentPage(), new ContentPage() } };
 			var navigation = new NavigationPage(first);
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
 			{
