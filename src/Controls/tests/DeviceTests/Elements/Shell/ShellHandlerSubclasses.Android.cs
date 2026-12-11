@@ -23,6 +23,7 @@ using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AView = Android.Views.View;
 using AViewStates = Android.Views.ViewStates;
+using ImportantForAccessibility = Android.Views.ImportantForAccessibility;
 using NativeShellHandler = Microsoft.Maui.Controls.Handlers.ShellHandler;
 
 namespace Microsoft.Maui.DeviceTests
@@ -148,6 +149,10 @@ namespace Microsoft.Maui.DeviceTests
 				var shellHandler = Assert.IsType<StartupTrackingShellHandler>(shell.Handler);
 				var itemHandler = Assert.IsType<ShellItemHandler>(item.Handler);
 				var sectionHandler = Assert.IsType<ShellSectionHandler>(section.Handler);
+				var sectionPager = sectionHandler.ViewPager;
+				Assert.NotNull(sectionPager);
+				Assert.True(sectionPager.IsAttachedToWindow);
+				Assert.Equal(ImportantForAccessibility.No, sectionPager.ImportantForAccessibility);
 
 				Assert.Null(itemHandler._tabbedViewManager);
 				Assert.Null(itemHandler._shellItemAdapter);
@@ -162,6 +167,8 @@ namespace Microsoft.Maui.DeviceTests
 				item.Items.Add(secondSection);
 				section.Items.Add(secondContent);
 
+				Assert.Same(sectionPager, sectionHandler.ViewPager);
+				Assert.Equal(ImportantForAccessibility.Yes, sectionPager.ImportantForAccessibility);
 				Assert.NotNull(itemHandler._tabbedViewManager);
 				Assert.NotNull(sectionHandler.ContentTabLayout);
 				var bottomBackground = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
@@ -181,6 +188,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				item.Items.Remove(secondSection);
 				section.Items.Remove(secondContent);
+				Assert.Same(sectionPager, sectionHandler.ViewPager);
+				Assert.Equal(ImportantForAccessibility.No, sectionPager.ImportantForAccessibility);
 				Assert.Equal(AViewStates.Gone, topTabsContainer.Visibility);
 				item.Items.Add(secondSection);
 				section.Items.Add(secondContent);
