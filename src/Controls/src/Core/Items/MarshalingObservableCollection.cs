@@ -293,24 +293,40 @@ namespace Microsoft.Maui.Controls
 
 		NotifyCollectionChangedEventArgs RecoverReplace(IList items, NotifyCollectionChangedEventArgs change)
 		{
+			if (change.OldItems.Count != change.NewItems.Count)
+				return null;
+
 			var index = FindReplacementIndex(this, items, change);
 			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, change.NewItems, change.OldItems, index);
 		}
 
 		internal static int FindReplacementIndex(IList before, IList after, NotifyCollectionChangedEventArgs change)
 		{
-			var length = change.NewItems.Count;
-			if (change.OldItems.Count != length || length == 0 || after.Count != before.Count || length > before.Count)
+			var oldCount = change.OldItems.Count;
+			var newCount = change.NewItems.Count;
+			var delta = newCount - oldCount;
+			if (oldCount == 0 || newCount == 0 || after.Count - before.Count != delta || oldCount > before.Count)
 				return -1;
 
 			// Include any unchanged edge items from the original notification, which may need to rebind.
-			var lastStart = Math.Min(MatchingPrefix(before, after), before.Count - length);
-			var end = before.Count - 1;
-			while (end >= 0 && SameItem(before[end], after[end]))
-				end--;
+			var limit = before.Count - oldCount;
+			var lastStart = Math.Min(MatchingPrefix(before, after), limit);
+			var firstStart = limit;
+			while (firstStart > 0 && SameItem(before[firstStart + oldCount - 1], after[firstStart + newCount - 1]))
+				firstStart--;
 
-			return FindUniqueMatch(new MatchSequence(before, after), new MatchSequence(change.OldItems, change.NewItems),
-				Math.Max(0, end - length + 1), lastStart);
+			if (delta == 0)
+				return FindUniqueMatch(new MatchSequence(before, after), new MatchSequence(change.OldItems, change.NewItems),
+					firstStart, lastStart);
+			if (firstStart >= lastStart)
+				return firstStart == lastStart &&
+					MatchesAt(new MatchSequence(before), firstStart, new MatchSequence(change.OldItems)) &&
+					MatchesAt(new MatchSequence(after), firstStart, new MatchSequence(change.NewItems)) ? firstStart : -1;
+
+			// Different payload lengths require two independent matches at the same offset.
+			var oldMatches = new bool[lastStart - firstStart + 1];
+			FindUniqueMatch(new MatchSequence(before), new MatchSequence(change.OldItems), firstStart, lastStart, record: oldMatches);
+			return FindUniqueMatch(new MatchSequence(after), new MatchSequence(change.NewItems), firstStart, lastStart, filter: oldMatches);
 		}
 
 		NotifyCollectionChangedEventArgs RecoverAdd(IList items, IList added, bool preserveSynchronousInsert)
@@ -351,7 +367,8 @@ namespace Microsoft.Maui.Controls
 		internal static int FindUniqueRange(IList items, IList range) => range.Count == 0 ? -1 :
 			FindUniqueMatch(new MatchSequence(items), new MatchSequence(range), 0, items.Count - range.Count);
 
-		static int FindUniqueMatch(MatchSequence items, MatchSequence expected, int firstStart, int lastStart)
+		static int FindUniqueMatch(MatchSequence items, MatchSequence expected, int firstStart, int lastStart,
+			bool[] record = null, bool[] filter = null)
 		{
 			if (firstStart > lastStart)
 				return -1;
@@ -375,9 +392,15 @@ namespace Microsoft.Maui.Controls
 				matched = MatchNext(expected, prefixes, matched, items[i]);
 				if (matched == expected.Count)
 				{
-					if (index >= 0)
-						return -1;
-					index = i - matched + 1;
+					var candidate = i - matched + 1;
+					if (record != null)
+						record[candidate - firstStart] = true;
+					else if (filter == null || filter[candidate - firstStart])
+					{
+						if (index >= 0)
+							return -1;
+						index = candidate;
+					}
 					matched = prefixes[matched - 1];
 				}
 			}
@@ -400,7 +423,8 @@ namespace Microsoft.Maui.Controls
 		static int MatchingPrefix(IList before, IList after)
 		{
 			int index = 0;
-			while (index < before.Count && SameItem(before[index], after[index]))
+			int count = Math.Min(before.Count, after.Count);
+			while (index < count && SameItem(before[index], after[index]))
 				index++;
 			return index;
 		}

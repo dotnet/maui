@@ -1007,6 +1007,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("AmbiguousMoveWithoutOldIndex", 0, "B")]
 		[InlineData("ReplaceWithoutIndexKeepingTarget", 3, "D")]
 		[InlineData("ReplaceWithoutIndexKeepingDuplicateTarget", 3, "D")]
+		[InlineData("GrowReplacementWithoutIndexKeepingDuplicateTarget", 4, "D")]
 		[InlineData("ReorderWithinReplacement", 2, "D")]
 		[InlineData("RemoveSelectedDuplicate", 0, "replacement")]
 		public async Task LoopingRebuildRetainsTheRequestedOccurrence(string mutation, int expectedPosition, string expectedItem)
@@ -1020,7 +1021,8 @@ namespace Microsoft.Maui.DeviceTests
 			var queuedReplacement = mutation == "PrependRepeatedItemAfterQueuedReplacement";
 			var repeatedPrepend = queuedReplacement || mutation == "PrependRepeatedItemWithoutIndex";
 			var replaceKeepingDuplicate = mutation == "ReplaceWithoutIndexKeepingDuplicateTarget";
-			var repeatedTarget = repeatedPrepend || repeatedMove || removeOtherDuplicate || replaceKeepingDuplicate ||
+			var growReplacement = mutation == "GrowReplacementWithoutIndexKeepingDuplicateTarget";
+			var repeatedTarget = repeatedPrepend || repeatedMove || removeOtherDuplicate || replaceKeepingDuplicate || growReplacement ||
 				mutation is "IntroduceEarlierDuplicate" or "PrependWithoutIndexWithDuplicate";
 			var items = ambiguousMove
 				? new LoopingReplayItems { "A", "B", "C", "D" }
@@ -1028,7 +1030,7 @@ namespace Microsoft.Maui.DeviceTests
 				? new LoopingReplayItems { "A", "B", "D", "C" }
 				: repeatedPrepend
 				? new LoopingReplayItems { "A", queuedReplacement ? "B" : "X", "D", "C" }
-				: new LoopingReplayItems { "A", removeTarget || removeOtherDuplicate || replaceKeepingDuplicate ||
+				: new LoopingReplayItems { "A", removeTarget || removeOtherDuplicate || replaceKeepingDuplicate || growReplacement ||
 					mutation == "PrependWithoutIndexWithDuplicate" ? "D" : "B", "C" };
 			var carousel = new CarouselView
 			{
@@ -1097,6 +1099,8 @@ namespace Microsoft.Maui.DeviceTests
 							items.Insert(0, "X");
 						else if (repeatedPrepend || mutation is "PrependWithoutIndex" or "PrependWithoutIndexWithDuplicate")
 							items.PrependWithoutIndex("X");
+						else if (growReplacement)
+							items.GrowReplacementWithoutIndex(2, "X", "Y");
 						else if (replaceKeepingDuplicate || mutation == "ReplaceWithoutIndexKeepingTarget")
 							items.ReplaceFirstOfPairWithoutIndex(2, "X");
 						else if (mutation == "ReorderWithinReplacement")
@@ -1163,6 +1167,14 @@ namespace Microsoft.Maui.DeviceTests
 				var newItems = new[] { item, oldItems[1] };
 				Items[index] = item;
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newItems, oldItems));
+			}
+
+			public void GrowReplacementWithoutIndex(int index, string first, string second)
+			{
+				var oldItems = new[] { Items[index] };
+				Items[index] = first;
+				Items.Insert(index + 1, second);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, new[] { first, second }, oldItems));
 			}
 		}
 

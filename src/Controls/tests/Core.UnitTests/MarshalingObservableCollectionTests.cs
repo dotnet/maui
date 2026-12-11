@@ -428,6 +428,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		});
 
 		[Theory]
+		[InlineData("aa", "aba", "a", "ab", 0)]
+		[InlineData("aba", "aa", "ba", "a", 1)]
+		[InlineData("aa", "aaa", "a", "aa", -1)]
+		public void IndexlessUnequalReplacementRequiresOneOffsetMatchingBothPayloads(
+			string before, string after, string removed, string inserted, int expected)
+		{
+			var change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace,
+				inserted.ToCharArray(), removed.ToCharArray());
+
+			Assert.Equal(expected, MarshalingObservableCollection.FindReplacementIndex(before.ToCharArray(), after.ToCharArray(), change));
+		}
+
+		[Theory]
 		[InlineData(true, false, NotifyCollectionChangedAction.Add, 0)]
 		[InlineData(false, false, NotifyCollectionChangedAction.Reset, -1)]
 		[InlineData(true, true, NotifyCollectionChangedAction.Reset, -1)]
