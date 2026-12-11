@@ -696,6 +696,54 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		});
 	}
 
+	[MetadataUpdateFact]
+	public void RawConditionalSiblingGeneratedValueTaskPreservesNull()
+	{
+		const string expression = "{= (Child?.Deferred)}";
+		const string attribute = """
+			namespace CommunityToolkit.Mvvm.ComponentModel;
+			public sealed class ObservablePropertyAttribute : System.Attribute { }
+			""";
+		const string sibling = """
+			namespace Test;
+			public partial class User
+			{
+				public System.Threading.Tasks.ValueTask<string> Deferred => _deferred;
+			}
+			""";
+		var code = ModelCode.Replace("public class User :", "public partial class User :", StringComparison.Ordinal)
+			.Replace("public Task<string> NameTask", """
+				[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] ValueTask<string> _deferred = new("restored");
+				public Task<string> NameTask
+				""", StringComparison.Ordinal)
+			.Replace("typeof(object), typeof(ValueView));", "typeof(object), typeof(ValueView), \"fallback\");", StringComparison.Ordinal);
+		var (initialized, _, model) = Compile(expression, raw: true, modelCode: code, attribute: attribute, sibling: sibling);
+		AssertValue(initialized, model);
+
+		using var harness = new XamlHotReloadTestHarness(nameof(RawConditionalSiblingGeneratedValueTaskPreservesNull), "Test.TestPage", code, attribute)
+		{
+			SiblingGeneratedSource = sibling,
+		};
+		var generation = harness.Generate(PageXaml("literal", raw: true), PageXaml(expression, raw: true));
+		harness.RunLive(generation, live =>
+		{
+			var page = live.GetInstance<ContentPage>();
+			var liveModel = Activator.CreateInstance(page.GetType().Assembly.GetType("Test.VM")!)!;
+			page.BindingContext = liveModel;
+			live.ApplyUpdate<ContentPage>(1);
+			AssertValue(page, liveModel);
+		});
+
+		static void AssertValue(ContentPage page, object model)
+		{
+			var view = page.Content!;
+			var property = (BindableProperty)view.GetType().GetField("ValueProperty")!.GetValue(null)!;
+			Assert.Null(view.GetValue(property));
+			model.GetType().GetMethod("RestoreChild")!.Invoke(model, [false]);
+			Assert.Equal("restored", Assert.IsType<ValueTask<string>>(view.GetValue(property)).Result);
+		}
+	}
+
 	[Theory]
 	[InlineData("{Binding Path=await Child.NameTask, FallbackValue=pending}", "pending", "RestoreChild")]
 	[InlineData("{= await Child.NameTask}", null, "RestoreChild")]

@@ -2428,10 +2428,11 @@ static class SetPropertyHelpers
 
 			var memberType = ResolveExpressionType(chain.Substring(sourcePrefix.Length), dataType, context, compilation);
 			// Walking the chain doesn't account for lifting a value type through conditional access.
-			return isOperand && memberType is { IsValueType: true } &&
-				expression.DescendantNodesAndSelf().Any(node => node is ConditionalAccessExpressionSyntax)
-				? null
-				: memberType;
+			if (memberType is not { IsValueType: true } || IsNullableValueType(memberType)
+				|| expression is not ConditionalAccessExpressionSyntax)
+				return memberType;
+
+			return isOperand ? null : compilation.GetSpecialType(SpecialType.System_Nullable_T).Construct(memberType);
 		}
 	}
 
