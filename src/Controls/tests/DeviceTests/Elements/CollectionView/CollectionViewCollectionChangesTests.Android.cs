@@ -1207,6 +1207,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ObserverMoveOvertakesDisjointAppend()
+		{
+			var items = new ObservableCollection<string> { "a", "b" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, onFirstInsert: _ =>
+				{
+					Assert.False(recycler.IsComputingLayout);
+					items.Move(0, 1);
+					Assert.Equal(1, adapter.GetPositionForItem("a"));
+				});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						items.Add("c");
+						items.Add("d");
+					}).GetAwaiter().GetResult();
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "insert:2:1|a,b,c", "move:0:1:1|b,a,c", "insert:3:1|b,a,c,d" }, observer.Events);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public Task ObserverReplacementsAtDifferentIndicesStayInlineThroughAppendBacklog()
 		{
 			const int appendCount = 256;

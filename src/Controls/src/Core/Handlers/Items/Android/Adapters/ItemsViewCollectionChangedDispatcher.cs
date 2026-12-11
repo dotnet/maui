@@ -11,6 +11,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		readonly IDispatcher _dispatcher;
 		readonly Action _drain;
+		readonly bool _allowObserverMoves;
 		enum PendingKind { FollowUp, Selection, BackgroundChange, MainThreadChange, ReentrantReplacement }
 
 		readonly Queue<(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change, MarshalingObservableCollection? Snapshot)> _pending = new();
@@ -35,10 +36,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		volatile bool _disposed;
 		internal event Action? Disposed;
 
-		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher)
+		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher, bool allowObserverMoves = false)
 		{
 			_dispatcher = dispatcher;
 			_drain = Drain;
+			_allowObserverMoves = allowObserverMoves;
 		}
 
 		// A pending selection must see the snapshot before any younger observer-triggered change.
@@ -383,7 +385,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				deliverInline = kind == PendingKind.MainThreadChange &&
 					_recyclerView?.IsComputingLayout != true && snapshot is not null && change is not null &&
 					(TryAcceptReorderChange(snapshot, change) ||
-					 (preservesIndices && _deliveringBackgroundChange && CanDeliverReplacementInline(snapshot, change)));
+					 (_deliveringBackgroundChange && (preservesIndices
+						? CanDeliverReplacementInline(snapshot, change)
+						: CanDeliverObserverMoveInline(snapshot, change))));
 				if (!deliverInline)
 				{
 					// Publish pending work before enqueueing so the lock-free UI guard cannot miss it.
@@ -442,6 +446,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Dispose();
 				throw;
 			}
+		}
+
+		bool CanDeliverObserverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+		{
+			if (!_allowObserverMoves || snapshot.IsGroupedRoot || change.Action != NotifyCollectionChangedAction.Move ||
+				change.OldStartingIndex < 0 || change.NewStartingIndex < 0)
+				return false;
+
+			var start = Math.Min(change.NewStartingIndex, change.OldStartingIndex);
+			var count = change.NewItems!.Count;
+			var end = Math.Max(change.NewStartingIndex, change.OldStartingIndex) + count;
+			return count > 0 && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowTrailingRemoval: true);
 		}
 
 		void Enqueue(Action action, PendingKind kind, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)

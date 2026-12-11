@@ -60,6 +60,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		internal IEnumerable OriginalCollection => _internalCollection;
+		internal bool IsGroupedRoot => _isGroupedRoot;
 
 		internal interface ICollectionChangeDispatcher
 		{
