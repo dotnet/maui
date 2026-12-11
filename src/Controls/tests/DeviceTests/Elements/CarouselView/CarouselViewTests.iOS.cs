@@ -174,9 +174,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(4, true, false, false, false, false, false, 0)]
 		[InlineData(4, true, false, true, false, false, false, 4)]
 		[InlineData(4, true, false, true, false, false, true, 4)]
+		[InlineData(3, true, true, true, false, false, true, 0, true)]
 		public async Task ReplacementRedirectReachesNativeDestination(
 			int target, bool clampedEdge, bool superseded, bool redirectCurrentItem, bool resize,
-			bool resizePagingAxis, bool animate, int initialPosition)
+			bool resizePagingAxis, bool animate, int initialPosition, bool supersedingPositionAtClampedEdge = false)
 		{
 			if ((!clampedEdge || superseded || resize) && !OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -233,7 +234,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 				};
 
-				const int supersedingTarget = 2;
+				int supersedingTarget = supersedingPositionAtClampedEdge ? replacement.Length - 1 : 2;
 				bool completedFirstTarget = false;
 				if (superseded)
 				{
@@ -242,7 +243,7 @@ namespace Microsoft.Maui.DeviceTests
 					controller.SelectionScrollStarted = () =>
 					{
 						controller.SelectionScrollStarted = null;
-						if (redirectCurrentItem)
+						if (redirectCurrentItem && !supersedingPositionAtClampedEdge)
 							carousel.CurrentItem = replacement[supersedingTarget];
 						else
 							carousel.Position = supersedingTarget;
@@ -253,7 +254,9 @@ namespace Microsoft.Maui.DeviceTests
 				int expectedPosition = superseded ? supersedingTarget : target;
 				if (redirectCurrentItem)
 				{
-					Assert.Same(replacement[expectedPosition], carousel.CurrentItem);
+					Assert.Same(replacement[supersedingPositionAtClampedEdge ? target : expectedPosition], carousel.CurrentItem);
+					if (supersedingPositionAtClampedEdge)
+						Assert.Equal(expectedPosition, carousel.Position);
 				}
 				else
 				{
@@ -298,6 +301,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.False(completedFirstTarget);
 					else
 						Assert.DoesNotContain(replacement[target], changes);
+					if (supersedingPositionAtClampedEdge)
+						Assert.Equal(new object[] { null, replacement[target], replacement[supersedingTarget] }, changes);
 				}
 				else
 				{
@@ -327,7 +332,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var centerDelta = cell.ConvertRectToView(cell.Bounds, collectionView).GetMidY() -
 						collectionView.Bounds.GetMidY();
-					return clampedEdge && !superseded
+					return clampedEdge && expectedPosition == replacement.Length - 1
 						? centerDelta > 1 && Math.Abs((double)(collectionView.ContentOffset.Y -
 							(collectionView.ContentSize.Height - collectionView.Bounds.Height + collectionView.AdjustedContentInset.Bottom))) <= 1
 						: Math.Abs((double)centerDelta) <= 1;
