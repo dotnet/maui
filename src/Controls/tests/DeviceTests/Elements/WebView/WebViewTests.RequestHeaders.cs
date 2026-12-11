@@ -153,6 +153,46 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("replacement", Assert.Single(cookies, cookie => cookie.Name == cookieName).Value);
 			});
 		}
+
+		[Fact]
+		public async Task ReplacedWindowsLoadDoesNotSynchronizeAbandonedCookies()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
+			var abandoned = new Uri($"{server.Origin}/abandoned");
+			var replacement = new Uri($"{server.Origin}/replacement");
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			var cookieName = $"MauiAbandoned{Guid.NewGuid():N}";
+			webView.Cookies.Add(abandoned, new Cookie(cookieName, "obsolete", abandoned.AbsolutePath));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var platform = Assert.IsType<Platform.MauiWebView>(handler.PlatformView);
+				await platform.EnsureCoreWebView2Async();
+				var abandonedLoad = platform.LoadUrlAsync(abandoned.AbsoluteUri,
+					new Dictionary<string, string> { [RequestHeaderName] = "obsolete" });
+				Assert.False(abandonedLoad.IsCompleted, "The abandoned load must still be waiting for WebView2 cookies.");
+
+				var loaded = WaitForNavigatedAsync(webView, replacement.AbsoluteUri);
+				webView.Source = new UrlWebViewSource
+				{
+					Url = replacement.AbsoluteUri,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+				await abandonedLoad;
+				await loaded;
+
+				var reloaded = WaitForNavigatedAsync(webView, replacement.AbsoluteUri);
+				webView.Reload();
+				await reloaded;
+
+				Assert.Empty(server.RequestsFor(abandoned.AbsolutePath));
+				var cookies = await platform.CoreWebView2.CookieManager.GetCookiesAsync(abandoned.AbsoluteUri);
+				Assert.DoesNotContain(cookies, cookie => cookie.Name == cookieName);
+				AssertAllCarryHeader(server.RequestsFor(replacement.AbsolutePath), expectedCount: 2);
+			});
+		}
 #endif
 
 #if ANDROID
