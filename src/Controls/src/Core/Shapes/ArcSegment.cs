@@ -1,7 +1,6 @@
 #nullable disable
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Graphics.Converters;
 
 namespace Microsoft.Maui.Controls.Shapes
 {
@@ -67,7 +66,6 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// <summary>
 		/// Gets or sets the x- and y-radius of the arc. This is a bindable property.
 		/// </summary>
-		[System.ComponentModel.TypeConverter(typeof(SizeTypeConverter))]
 		public Size Size
 		{
 			set { SetValue((BindableProperty<Size>)SizeProperty, value); }

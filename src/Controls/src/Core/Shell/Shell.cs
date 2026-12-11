@@ -1637,7 +1637,6 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets or sets the flyout background image. Of type ImageSource, could be a file, embedded resource, URI, or stream.
 		/// </summary>
-		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource FlyoutBackgroundImage
 		{
 			get => GetValue((BindableProperty<ImageSource>)FlyoutBackgroundImageProperty);

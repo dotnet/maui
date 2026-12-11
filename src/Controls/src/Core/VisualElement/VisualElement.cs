@@ -195,7 +195,6 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets or sets a <see cref="IVisual"/> implementation that overrides the visual appearance of an element. This is a bindable property.
 		/// </summary>
-		[TypeConverter(typeof(VisualTypeConverter))]
 		public IVisual Visual
 		{
 			get { return GetValue((BindableProperty<IVisual>)VisualProperty); }
@@ -609,7 +608,6 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets or sets the <see cref="Brush"/> which will be used to fill the background of an element. This is a bindable property.
 		/// </summary>
-		[TypeConverter(typeof(BrushTypeConverter))]
 		public Brush Background
 		{
 			get { return GetValue((BindableProperty<Brush>)BackgroundProperty); }

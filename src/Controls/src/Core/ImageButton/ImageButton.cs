@@ -185,7 +185,6 @@ namespace Microsoft.Maui.Controls
 		/// This is a bindable property.
 		/// </summary>
 		/// <value>An <see cref="ImageSource"/> that represents the image. The default is <see langword="null"/>.</value>
-		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource Source
 		{
 			get { return GetValue((BindableProperty<ImageSource>)SourceProperty); }

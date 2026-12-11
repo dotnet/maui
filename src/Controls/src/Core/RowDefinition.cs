@@ -22,7 +22,6 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Gets or sets the height of the row. This is a bindable property.</summary>
-		[System.ComponentModel.TypeConverter(typeof(Converters.GridLengthTypeConverter))]
 		public GridLength Height
 		{
 			get { return GetValue((BindableProperty<GridLength>)HeightProperty); }

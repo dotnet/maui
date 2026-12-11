@@ -27,7 +27,6 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Gets or sets the ImageSource from which the Image is loaded. This is a bindable property.</summary>
-		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource ImageSource
 		{
 			get { return GetValue((BindableProperty<ImageSource>)ImageSourceProperty); }

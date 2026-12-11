@@ -50,7 +50,6 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Gets or sets the Keyboard to display while editing the EntryCell. This is a bindable property.</summary>
-		[System.ComponentModel.TypeConverter(typeof(Converters.KeyboardTypeConverter))]
 		public Keyboard Keyboard
 		{
 			get { return GetValue((BindableProperty<Keyboard>)KeyboardProperty); }

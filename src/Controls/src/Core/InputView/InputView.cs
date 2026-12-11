@@ -108,7 +108,6 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Gets or sets the keyboard type for the input view. This is a bindable property.</summary>
 		/// <value>The <see cref="Keyboard"/> to use. The default is <see cref="Keyboard.Default"/>.</value>
-		[System.ComponentModel.TypeConverter(typeof(Converters.KeyboardTypeConverter))]
 		public Keyboard Keyboard
 		{
 			get => GetValue((BindableProperty<Keyboard>)KeyboardProperty);

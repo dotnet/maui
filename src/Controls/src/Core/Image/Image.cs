@@ -113,7 +113,6 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Gets or sets the source of the image. This is a bindable property.</summary>
-		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource Source
 		{
 			get { return GetValue((BindableProperty<ImageSource>)SourceProperty); }
@@ -126,7 +125,6 @@ namespace Microsoft.Maui.Controls
 		/// The placeholder is only shown when <see cref="Source"/> is not available immediately, for example while it is downloaded.
 		/// It does not change <see cref="IsLoading"/> or <see cref="LoadingState"/>. Changes take effect the next time <see cref="Source"/> loads.
 		/// </remarks>
-		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource PlaceholderSource
 		{
 			get { return GetValue((BindableProperty<ImageSource>)PlaceholderSourceProperty); }
@@ -136,7 +134,6 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the image shown when <see cref="Source"/> fails to load. This is a bindable property.</summary>
 		/// <value>The error image, or <see langword="null"/> (the default) to show nothing when loading fails.</value>
 		/// <remarks>Changes take effect the next time <see cref="Source"/> fails to load.</remarks>
-		[System.ComponentModel.TypeConverter(typeof(ImageSourceConverter))]
 		public ImageSource ErrorSource
 		{
 			get { return GetValue((BindableProperty<ImageSource>)ErrorSourceProperty); }
