@@ -628,10 +628,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||
 						property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
 				// Only leaf layouts can ignore IsEnabled without checking inherited state on their children.
+				VerticalStackLayout { Count: 0 } when element.GetType() == typeof(VerticalStackLayout) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
+							property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
 				StackBase { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
 					(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
-				Grid => element.HasBindingsOtherThan(static (property, binding) =>
-					IsPresentationProperty(property) && HasExplicitSource(binding)),
+				Grid or VerticalStackLayout when element is Grid || element.GetType() == typeof(VerticalStackLayout) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						IsPresentationProperty(property) && HasExplicitSource(binding)),
 				_ => element.HasBindingsOtherThan(),
 			};
 			if (hasBindings)
