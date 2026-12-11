@@ -624,8 +624,10 @@ namespace Microsoft.Maui.Controls
 
 		internal bool NeedsEarlyAncestorSourceRefresh(BindableProperty property)
 		{
+			var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
-				(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding) &&
+				(itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
+				 (HasSelfSource(itemsSourceBinding) && !_itemsSourceChangedSinceBindingsCompleted)) &&
 				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 				HasTwoInputOnlySelectionBindings)
 				return false;
@@ -642,7 +644,7 @@ namespace Microsoft.Maui.Controls
 					if (item is not null)
 						return !IsInputOnlySelectionBinding(SelectedItemProperty) || !HasUnchangedSelectionForItemsReload;
 
-					return GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not TypedBindingBase;
+					return itemsSourceBinding is not TypedBindingBase;
 				}
 
 				return item is not null && !IsInputOnlySelectionBinding(SelectedItemProperty);
@@ -650,7 +652,6 @@ namespace Microsoft.Maui.Controls
 
 			if (property == SelectedItemProperty)
 			{
-				var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 				return !IsInputOnlySelectionBinding(property) ||
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null ||
 					(itemsSourceBinding is not null &&
@@ -665,8 +666,7 @@ namespace Microsoft.Maui.Controls
 			if (!IsInputOnlySelectionBinding(property))
 				return true;
 
-			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-			if (itemsBinding is not null && (_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext))
+			if (itemsSourceBinding is not null && (_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext))
 				return true;
 
 			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
