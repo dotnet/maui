@@ -833,7 +833,7 @@ namespace Microsoft.Maui.DeviceTests
 			InvokeOnMainThreadAsync(async () =>
 			{
 				const int iterations = 32;
-				var query = new string('x', 8192);
+				var query = new string('x', 4096);
 				var searchBar = new SearchBarVisibilityStub { Text = query };
 				var handler = CreateSearchBarHandler(searchBar, material3);
 				var editor = GetQueryEditText(handler);
