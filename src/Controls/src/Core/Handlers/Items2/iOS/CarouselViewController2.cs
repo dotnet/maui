@@ -1197,7 +1197,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			if (ItemsSource is null || ItemsSource.ItemCount == 0 || goToPosition >= ItemsSource.ItemCount)
+			var source = ItemsSource;
+			if (source is null || source.ItemCount == 0 || goToPosition >= source.ItemCount)
 			{
 				return;
 			}
@@ -1228,7 +1229,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (_gotoPosition == -1 && (goToPosition != carouselPosition || forceScroll))
 			{
 				UICollectionViewScrollPosition uICollectionViewScrollPosition = IsHorizontal ? UICollectionViewScrollPosition.CenteredHorizontally : UICollectionViewScrollPosition.CenteredVertically;
-				var goToIndexPath = GetScrollToIndexPath(goToPosition);
+				using var goToIndexPath = GetScrollToIndexPath(goToPosition);
 
 				if (!LayoutFactory2.IsIndexPathValid(goToIndexPath, CollectionView))
 				{
@@ -1240,6 +1241,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					CancelPositionDebounce();
 				}
 
+				// UIKit need not report an animation ending if the replacement target is already reached.
+				animate = animate && (!sourceReset || !IsAtNativeScrollDestination(goToPosition));
 				SetScrollTarget(goToPosition, animate, sourceReset);
 
 				// This scroll (Position/CurrentItem changes, loop toggles) bypasses ScrollToRequested,
@@ -1260,6 +1263,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					mauiCVAfter.SetPendingScrollRestore((int)goToIndexPath.Section, (int)goToIndexPath.Item, uICollectionViewScrollPosition);
 				}
 #endif
+
+				bool IsPendingSelection() =>
+					_gotoPosition == goToPosition && !_gotoPositionIsAnimated &&
+					ReferenceEquals(source, ItemsSource) && ReferenceEquals(carousel, ItemsView);
+
+				if (sourceReset && !animate && IsPendingSelection())
+				{
+					// A nonanimated jump to a clamped vertical edge need not produce a page callback.
+					if (!IsHorizontal)
+					{
+						CollectionView.LayoutIfNeeded();
+					}
+
+					if (IsPendingSelection() && IsCurrentSourceResetTarget(carousel, source, goToPosition) &&
+						(IsHorizontal || IsAtNativeScrollDestination(goToPosition)))
+					{
+						SetPosition(goToPosition, source);
+					}
+				}
 			}
 		}
 
@@ -1700,7 +1722,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 								return;
 							}
 
-							if (ItemsSource is not { ItemCount: > 0 } source)
+							if (ItemsSource is not { ItemCount: > 0 })
 							{
 								return;
 							}
@@ -1721,18 +1743,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 								return;
 							}
 
-							// Still repair the native offset, but complete an already-satisfied reset synchronously:
-							// an animated no-op need not emit an arrival callback.
-							bool animate = currentCarousel.AnimatePositionChanges &&
-								(sourceResetOrigin < 0 || !IsAtNativeScrollDestination(updatedCarouselPosition));
 							ScrollToPosition(updatedCarouselPosition, updatedCurrentItemPosition,
-								animate, forceScroll: sourceResetOrigin >= 0, sourceReset: sourceResetOrigin >= 0);
-							if (sourceResetOrigin >= 0 && !animate && _gotoPosition == updatedCarouselPosition &&
-								ReferenceEquals(source, ItemsSource) && ReferenceEquals(currentCarousel, ItemsView))
-							{
-								// No arrival callback is guaranteed if UIKit was already at the target.
-								SetPosition(updatedCarouselPosition, source);
-							}
+								currentCarousel.AnimatePositionChanges, forceScroll: sourceResetOrigin >= 0,
+								sourceReset: sourceResetOrigin >= 0);
 						});
 					}, token);
 				}

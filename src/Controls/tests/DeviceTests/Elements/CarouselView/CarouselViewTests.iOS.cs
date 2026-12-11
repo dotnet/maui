@@ -163,14 +163,15 @@ namespace Microsoft.Maui.DeviceTests
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3, fromNullCurrentItem: true);
 
 		[Theory]
-		[InlineData(3, false, false, false, false)]
-		[InlineData(4, true, false, false, false)]
-		[InlineData(4, true, true, false, false)]
-		[InlineData(4, true, false, true, false)]
-		[InlineData(4, true, false, true, true)]
-		[InlineData(4, true, true, true, false)]
-		public async Task AnimatedReplacementRedirectToOffCenterTargetPreservesAnimation(
-			int target, bool clampedEdge, bool superseded, bool redirectCurrentItem, bool resize)
+		[InlineData(3, false, false, false, false, true)]
+		[InlineData(4, true, false, false, false, true)]
+		[InlineData(4, true, true, false, false, true)]
+		[InlineData(4, true, false, true, false, true)]
+		[InlineData(4, true, false, true, true, true)]
+		[InlineData(4, true, true, true, false, true)]
+		[InlineData(4, true, false, true, false, false)]
+		public async Task ReplacementRedirectReachesNativeDestination(
+			int target, bool clampedEdge, bool superseded, bool redirectCurrentItem, bool resize, bool animate)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -198,7 +199,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
 				PeekAreaInsets = clampedEdge ? new Thickness(0, 20, 0, 20) : Thickness.Zero,
 				ItemsSource = items,
-				IsScrollAnimated = true,
+				IsScrollAnimated = animate,
 				IndicatorView = indicator,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
@@ -285,7 +286,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.Equal(resize ? 2 : 1, controller.SelectionScrolls.Count);
 					Assert.All(controller.SelectionScrolls,
-						scroll => Assert.Equal((target, UICollectionViewScrollPosition.CenteredVertically, true), scroll));
+						scroll => Assert.Equal((target, UICollectionViewScrollPosition.CenteredVertically, animate), scroll));
 					if (redirectCurrentItem)
 						Assert.Equal(new object[] { null, replacement[target] }, changes);
 				}
