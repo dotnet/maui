@@ -14,7 +14,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public static bool OnKeyDown(Dialog dialog, Keycode keyCode, KeyEvent e)
 		{
 			var handled = false;
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyDown>(del =>
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyDown>(nameof(AndroidLifecycle.OnKeyDown), del =>
 			{
 				handled = del(dialog, keyCode, e) || handled;
 			});
@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public static bool OnKeyLongPress(Dialog dialog, Keycode keyCode, KeyEvent e)
 		{
 			var handled = false;
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyLongPress>(del =>
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyLongPress>(nameof(AndroidLifecycle.OnKeyLongPress), del =>
 			{
 				handled = del(dialog, keyCode, e) || handled;
 			});
@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public static bool OnKeyMultiple(Dialog dialog, Keycode keyCode, int repeatCount, KeyEvent e)
 		{
 			var handled = false;
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyMultiple>(del =>
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyMultiple>(nameof(AndroidLifecycle.OnKeyMultiple), del =>
 			{
 				handled = del(dialog, keyCode, repeatCount, e) || handled;
 			});
@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public static bool OnKeyShortcut(Dialog dialog, Keycode keyCode, KeyEvent e)
 		{
 			var handled = false;
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyShortcut>(del =>
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyShortcut>(nameof(AndroidLifecycle.OnKeyShortcut), del =>
 			{
 				handled = del(dialog, keyCode, e) || handled;
 			});
@@ -58,7 +58,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public static bool OnKeyUp(Dialog dialog, Keycode keyCode, KeyEvent e)
 		{
 			var handled = false;
-			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyUp>(del =>
+			IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyUp>(nameof(AndroidLifecycle.OnKeyUp), del =>
 			{
 				handled = del(dialog, keyCode, e) || handled;
 			});

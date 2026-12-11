@@ -116,7 +116,7 @@ namespace Microsoft.Maui
 
 			// Early exit after the first match — avoids iterating all registered delegates unnecessarily.
 			bool hasAnyHandler = false;
-			foreach (var handler in services.GetLifecycleEventDelegates<AndroidLifecycle.OnBackPressed>())
+			foreach (var handler in services.GetNamedLifecycleEventDelegates<AndroidLifecycle.OnBackPressed>(nameof(AndroidLifecycle.OnBackPressed)))
 			{
 				hasAnyHandler = true;
 				break;
