@@ -4068,6 +4068,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(replaceBinding ? "C" : "E", picker.SelectedItem);
 		}
 
+		[Fact]
+		public void ReentrantTypedAncestorItemsRefreshKeepsReplacementItemBinding()
+		{
+			var picker = new Picker();
+			var parent = new ContentView { Content = picker };
+			picker.SetBinding(Picker.ItemsSourceProperty, new TypedBinding<PickerSelectionContext, IList<string>>(
+				model => (model.Items, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			// The callback runs before the display items are rebuilt, so index 1 must already be in range.
+			BindableObject.SetInheritedBindingContext(parent, new PickerSelectionContext(new[] { "A", "X" }, "A", 0));
+			Assert.Equal("A", picker.SelectedItem);
+			var next = new PickerSelectionContext(new[] { "B", "C" }, "B", 0);
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.ItemsSource) && ReferenceEquals(picker.ItemsSource, next.Items))
+					picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
+						BindingMode.OneWay, source: new PickerSelectionContext(null, "C")));
+			};
+
+			BindableObject.SetInheritedBindingContext(parent, next);
+
+			Assert.Same(next.Items, picker.ItemsSource);
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("C", picker.SelectedItem);
+		}
+
 		[Theory]
 		[InlineData(BindingMode.OneWayToSource, false)]
 		[InlineData(BindingMode.TwoWay, false)]
