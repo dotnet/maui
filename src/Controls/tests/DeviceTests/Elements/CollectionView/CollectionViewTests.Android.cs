@@ -23,6 +23,58 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisconnectingOwnerDuringBindRemovesUnwrappedNativeContent(bool rebind)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler>(collectionView);
+				var root = new Grid { Shadow = new Shadow { Brush = Brush.Black } };
+				using var content = new ItemContentView(ownerHandler.PlatformView.Context);
+				using var holder = new TemplatedItemViewHolder(content, new DataTemplate(() => root));
+				AView underlying = null;
+
+				void DisconnectOwner()
+				{
+					var handler = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler);
+					var wrapper = Assert.IsType<WrapperView>(handler.ContainerView);
+					underlying = handler.PlatformView;
+					Assert.Same(content, wrapper.Parent);
+					Assert.Same(wrapper, underlying.Parent);
+					((IElementHandler)ownerHandler).DisconnectHandler();
+					Assert.Same(content, underlying.Parent);
+				}
+
+				if (rebind)
+				{
+					holder.Bind("First", collectionView);
+					holder.Recycle(collectionView);
+					root.BindingContextChanged += (_, _) => DisconnectOwner();
+				}
+				else
+				{
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, root))
+							DisconnectOwner();
+					};
+				}
+
+				holder.Bind("Next", collectionView);
+
+				Assert.NotNull(underlying);
+				Assert.Null(underlying.Parent);
+				Assert.Equal(0, content.ChildCount);
+				Assert.Null(holder.View);
+				Assert.Null(root.Handler);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
 		[InlineData(false, false)]

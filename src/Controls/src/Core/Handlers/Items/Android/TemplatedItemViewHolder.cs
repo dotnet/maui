@@ -50,6 +50,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var template = _template.SelectDataTemplate(itemBindingContext, itemsView);
 
 			var templateChanging = template != _selectedTemplate;
+			(AView Container, AView Platform) nativeContent;
 
 			if (templateChanging)
 			{
@@ -76,17 +77,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 
 				// Actually create the native renderer
-				_itemContentView.RealizeContent(View, itemsView, ownerHandler);
-				if (AbortIfOwnerChanged())
+				nativeContent = _itemContentView.RealizeContent(View, itemsView, ownerHandler);
+				if (AbortIfOwnerChanged(nativeContent))
 					return;
 
 				itemsView.TrackTemplatedItemView(View);
 
 				_selectedTemplate = template;
 			}
+			else
+			{
+				nativeContent = _itemContentView.NativeContent;
+			}
 
-			// Keep the native view available for removal if a bind callback disconnects its handler.
-			var platformView = _itemContentView.PlatformView;
 			_itemContentView.HandleItemSizingStrategy(reportMeasure, size);
 
 			if (!templateChanging)
@@ -95,13 +98,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				View.BindingContext = itemBindingContext;
 			}
 
-			if (AbortIfOwnerChanged(platformView))
+			if (AbortIfOwnerChanged(nativeContent))
 				return;
 
 			itemsView.AddLogicalChild(View);
-			AbortIfOwnerChanged(platformView);
+			AbortIfOwnerChanged(nativeContent);
 
-			bool AbortIfOwnerChanged(AView abandonedPlatformView = null)
+			bool AbortIfOwnerChanged((AView Container, AView Platform) abandonedNativeContent = default)
 			{
 				if (ownerHandler is null || ReferenceEquals(itemsView.Handler, ownerHandler))
 					return false;
@@ -109,7 +112,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var abandoned = View;
 				View = null;
 				_selectedTemplate = null;
-				_itemContentView.Recycle(abandoned, abandonedPlatformView);
+				_itemContentView.Recycle(abandoned, abandonedNativeContent);
 				if (ReferenceEquals(abandoned.Parent, itemsView))
 					itemsView.RemoveLogicalChild(abandoned);
 				if (abandoned.Parent is null)
