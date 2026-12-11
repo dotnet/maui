@@ -1183,6 +1183,52 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ObserverReplacementsAtDifferentIndicesStayInlineThroughAppendBacklog()
+		{
+			const int appendCount = 256;
+			var items = new ObservableCollection<string> { "a", "b" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var inserts = 0;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, appendCount * 2,
+					recordItems: false, onInsert: recording =>
+					{
+						var row = inserts % 2;
+						var replacement = $"replacement {inserts++}";
+						items[row] = replacement;
+						Assert.Equal(replacement, adapter.ItemsSource.GetItem(row));
+						Assert.Equal(inserts * 2, recording.Events.Count);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						for (var i = 0; i < appendCount; i++)
+							items.Add($"append {i}");
+					}).GetAwaiter().GetResult();
+
+					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Equal(appendCount, inserts);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task MainThreadChangesOutsideLayoutAreSynchronous()
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
@@ -2594,12 +2640,14 @@ namespace Microsoft.Maui.DeviceTests
 			readonly bool _recordItems;
 			Action<RecordingObserver> _onFirstInsert;
 			Action<RecordingObserver> _onFirstReset;
+			readonly Action<RecordingObserver> _onInsert;
 			public List<string> Events { get; } = new();
 			public TaskCompletionSource<bool> Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 			public bool NotifiedDuringLayout { get; private set; }
 
 			public RecordingObserver(RecyclerView recyclerView, IItemsViewSource source, int expectedCount, bool recordItems = true,
-				Action<RecordingObserver> onFirstInsert = null, Action<RecordingObserver> onFirstReset = null)
+				Action<RecordingObserver> onFirstInsert = null, Action<RecordingObserver> onFirstReset = null,
+				Action<RecordingObserver> onInsert = null)
 			{
 				_recyclerView = recyclerView;
 				_source = source;
@@ -2607,6 +2655,7 @@ namespace Microsoft.Maui.DeviceTests
 				_recordItems = recordItems;
 				_onFirstInsert = onFirstInsert;
 				_onFirstReset = onFirstReset;
+				_onInsert = onInsert;
 			}
 
 			void Record(string change)
@@ -2630,6 +2679,7 @@ namespace Microsoft.Maui.DeviceTests
 				var callback = _onFirstInsert;
 				_onFirstInsert = null;
 				callback?.Invoke(this);
+				_onInsert?.Invoke(this);
 			}
 			public override void OnItemRangeRemoved(int positionStart, int itemCount) => Record($"remove:{positionStart}:{itemCount}");
 			public override void OnItemRangeChanged(int positionStart, int itemCount) => Record($"change:{positionStart}:{itemCount}");

@@ -14,6 +14,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		enum PendingKind { FollowUp, Selection, BackgroundChange, MainThreadChange, ReentrantReplacement }
 
 		readonly Queue<(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change, MarshalingObservableCollection? Snapshot)> _pending = new();
+		MarshalingObservableCollection? _orderedAddSnapshot;
+		int _orderedAddCount;
+		int _lastOrderedAddIndex;
 		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply)? _indexScroll;
 		RecyclerView? _recyclerView;
 		internal Action<RecyclerView.Adapter>? NotifyItemsInsertedWithReset { get; set; }
@@ -78,7 +81,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (ordersSelection)
 					_pendingSelectionCount++;
-				_pending.Enqueue((action, ordersSelection ? PendingKind.Selection : PendingKind.FollowUp, null, null));
+				Enqueue(action, ordersSelection ? PendingKind.Selection : PendingKind.FollowUp, null, null);
 				return true;
 			}
 		}
@@ -187,7 +190,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				var before = CaptureBeforeSnapshot(snapshot, changes, 0);
 				_pendingSelectionCount++;
-				_pending.Enqueue((() => apply(MapIndexThroughChanges(index, item, changes, 0, before)), PendingKind.Selection, null, null));
+				Enqueue(() => apply(MapIndexThroughChanges(index, item, changes, 0, before)), PendingKind.Selection, null, null);
 				return true;
 			}
 		}
@@ -389,7 +392,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							_pendingReentrantReplacementCount++;
 						}
 					}
-					_pending.Enqueue((action, kind, change, snapshot));
+					Enqueue(action, kind, change, snapshot);
 					if (_scheduled)
 						return true;
 
@@ -436,12 +439,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		void Enqueue(Action action, PendingKind kind, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
+		{
+			// Track the final run of nondecreasing indexed adds to a single snapshot. If it covers
+			// the queue, the first insertion bounds all positions that later insertions can shift.
+			if (snapshot is not null && change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 })
+			{
+				_orderedAddCount = ReferenceEquals(snapshot, _orderedAddSnapshot) && change.NewStartingIndex >= _lastOrderedAddIndex
+					? _orderedAddCount + 1 : 1;
+				_orderedAddSnapshot = snapshot;
+				_lastOrderedAddIndex = change.NewStartingIndex;
+			}
+			else
+			{
+				_orderedAddCount = 0;
+				_orderedAddSnapshot = null;
+			}
+
+			_pending.Enqueue((action, kind, change, snapshot));
+		}
+
 		bool CanDeliverReplacementInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{
 			var start = change.NewStartingIndex;
 			var end = start + change.NewItems!.Count;
 			if (end > snapshot.Count || end == start)
 				return false;
+
+			if (_orderedAddCount > 0 && _orderedAddCount == _pending.Count)
+				return ReferenceEquals(snapshot, _orderedAddSnapshot) && _pending.Peek().Change!.NewStartingIndex >= end;
 
 			// A replacement can precede disjoint changes in the same snapshot, but not a selection barrier.
 			foreach (var pending in _pending)
@@ -486,6 +512,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (_recyclerView?.IsComputingLayout == true)
 							break;
 
+						if (_orderedAddCount == _pending.Count && --_orderedAddCount == 0)
+							_orderedAddSnapshot = null;
 						pending = _pending.Dequeue();
 						if (pending.Kind == PendingKind.Selection)
 							_pendingSelectionCount--;
@@ -538,6 +566,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				_disposed = true;
 				_pending.Clear();
+				_orderedAddCount = 0;
+				_orderedAddSnapshot = null;
 				_indexScroll = null;
 				_pendingChangeCount = 0;
 				_pendingSelectionCount = 0;
