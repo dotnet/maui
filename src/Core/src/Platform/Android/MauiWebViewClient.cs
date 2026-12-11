@@ -24,8 +24,28 @@ namespace Microsoft.Maui.Platform
 				return true;
 
 			IElementHandler elementHandler = handler;
+			var platformView = elementHandler.PlatformView;
 			var virtualView = elementHandler.VirtualView;
 			var navigationVersion = handler.NavigationVersion;
+			if (view is MauiWebView independent && independent.IsIndependentView(handler))
+			{
+				bool isMainFrame = request?.IsForMainFrame == true;
+				if (isMainFrame)
+					independent.ApproveIndependentNavigation(null);
+				if (virtualView is not IWebView webView || string.IsNullOrWhiteSpace(url) ||
+					webView.Navigating(handler.CurrentNavigationEvent, url))
+					return true;
+
+				if (!ReferenceEquals(elementHandler.PlatformView, platformView) ||
+					!ReferenceEquals(elementHandler.VirtualView, virtualView) ||
+					navigationVersion != handler.NavigationVersion || !independent.IsIndependentView(handler))
+					return true;
+
+				if (isMainFrame)
+					independent.ApproveIndependentNavigation(url);
+				return false;
+			}
+
 			if (handler.NavigatingCanceled(url))
 				return true;
 
@@ -67,8 +87,30 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			IElementHandler elementHandler = handler;
-			if (elementHandler.VirtualView is not IWebView virtualView || !ReferenceEquals(elementHandler.PlatformView, view))
+			if (elementHandler.VirtualView is not IWebView virtualView)
 				return;
+
+			if (!ReferenceEquals(elementHandler.PlatformView, view))
+			{
+				if (view is not MauiWebView independent || !independent.IsIndependentView(handler))
+					return;
+
+				var platformView = elementHandler.PlatformView;
+				var version = handler.NavigationVersion;
+				bool canceled = !independent.TakeIndependentNavigationApproval(url) &&
+					(string.IsNullOrWhiteSpace(url) || virtualView.Navigating(handler.CurrentNavigationEvent, url));
+				if (!ReferenceEquals(elementHandler.PlatformView, platformView) ||
+					!ReferenceEquals(elementHandler.VirtualView, virtualView) ||
+					version != handler.NavigationVersion || !independent.IsIndependentView(handler))
+					return;
+
+				_navigationResult = canceled ? WebNavigationResult.Cancel : WebNavigationResult.Success;
+				if (canceled)
+					independent.StopLoading();
+				else
+					base.OnPageStarted(view, url, favicon);
+				return;
+			}
 
 			// A new top-level document was committed, after any redirect.
 			handler.RequestHeaders?.OnAndroidPageStarted(url);
@@ -104,10 +146,14 @@ namespace Microsoft.Maui.Platform
 
 		public override void OnPageFinished(WebView? view, string? url)
 		{
-			if (!_handler.TryGetTarget(out var handler) || handler.VirtualView == null || string.IsNullOrWhiteSpace(url))
+			if (!_handler.TryGetTarget(out var handler) || handler is null || handler.VirtualView == null || string.IsNullOrWhiteSpace(url))
 			{
 				return;
 			}
+
+			bool isIndependentView = view is MauiWebView independent && independent.IsIndependentView(handler);
+			if (!isIndependentView && !ReferenceEquals(((IElementHandler)handler).PlatformView, view))
+				return;
 
 			bool navigate = _navigationResult != WebNavigationResult.Failure || !GetValidUrl(url).Equals(_lastUrlNavigatedCancel, StringComparison.OrdinalIgnoreCase);
 			_lastUrlNavigatedCancel = _navigationResult == WebNavigationResult.Cancel ? url : null;
@@ -138,9 +184,11 @@ namespace Microsoft.Maui.Platform
 				mauiWebView!.IsLoadingForLayout = false;
 			}
 
-			handler.SyncPlatformCookiesToVirtualView(url);
-
-			handler?.PlatformView?.UpdateCanGoBackForward(handler.VirtualView);
+			if (!isIndependentView)
+			{
+				handler.SyncPlatformCookiesToVirtualView(url);
+				handler.PlatformView?.UpdateCanGoBackForward(handler.VirtualView);
+			}
 
 			// Only inject the scroll-capture observer when the WebView is hosted inside
 			// a RefreshView – avoids unnecessary JS overhead for standalone WebViews.
@@ -156,8 +204,12 @@ namespace Microsoft.Maui.Platform
 
 		public override void OnReceivedError(WebView? view, IWebResourceRequest? request, WebResourceError? error)
 		{
-			if (request != null && _handler.TryGetTarget(out var handler) && request.Url?.ToString() == handler?.PlatformView.Url)
+			if (request != null && _handler.TryGetTarget(out var handler) && handler is not null &&
+				(ReferenceEquals(((IElementHandler)handler).PlatformView, view)
+					? request.Url?.ToString() == view?.Url
+					: request.IsForMainFrame && view is MauiWebView independent && independent.IsIndependentView(handler)))
 			{
+				(view as MauiWebView)?.ApproveIndependentNavigation(null);
 				_navigationResult = WebNavigationResult.Failure;
 
 				if (error?.ErrorCode == ClientError.Timeout)

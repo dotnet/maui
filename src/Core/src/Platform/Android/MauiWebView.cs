@@ -15,6 +15,20 @@ namespace Microsoft.Maui.Platform
 		bool _hasSwipeViewParent;
 		float _lastTouchY;
 		volatile bool _detachPending;
+		string? _approvedIndependentUrl;
+
+		internal bool IsIndependentView(WebViewHandler handler) =>
+			ReferenceEquals(_handler, handler) && ((IElementHandler)handler).PlatformView is WebView attachedView &&
+			!ReferenceEquals(attachedView, this) && attachedView.IsAlive() && this.IsAlive();
+
+		internal void ApproveIndependentNavigation(string? url) => _approvedIndependentUrl = url;
+
+		internal bool TakeIndependentNavigationApproval(string? url)
+		{
+			var approvedUrl = _approvedIndependentUrl;
+			_approvedIndependentUrl = null;
+			return approvedUrl is not null && string.Equals(approvedUrl, url, StringComparison.Ordinal);
+		}
 
 		// Tracks whether about:blank was loaded synthetically for layout (null source).
 		// MauiWebViewClient clears this entry from the native back stack once the real URL loads,
@@ -137,6 +151,7 @@ namespace Microsoft.Maui.Platform
 
 		void IWebViewDelegate.LoadHtml(string? html, string? baseUrl)
 		{
+			_approvedIndependentUrl = null;
 			if (ReferenceEquals(((IElementHandler)_handler).PlatformView, this))
 			{
 				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
@@ -158,6 +173,7 @@ namespace Microsoft.Maui.Platform
 			var version = _handler.SourceVersion;
 			if (!ReferenceEquals(platformView, this))
 			{
+				_approvedIndependentUrl = null;
 				if (headers is not { Count: > 0 } && view is IWebView nativeManagedView &&
 					platformView is WebView attachedView && attachedView.IsAlive() && !string.IsNullOrWhiteSpace(url) &&
 					(nativeManagedView.Cookies is null || WebViewHandler.CreateUriForCookies(url) is not { } uri ||
@@ -166,7 +182,9 @@ namespace Microsoft.Maui.Platform
 					ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
 					_handler.SourceVersion == version && attachedView.IsAlive() && this.IsAlive())
 				{
-					LoadUrl(ResolveUrl(url));
+					var requestUrl = ResolveUrl(url);
+					ApproveIndependentNavigation(requestUrl);
+					LoadUrl(requestUrl);
 				}
 
 				return;
@@ -205,6 +223,7 @@ namespace Microsoft.Maui.Platform
 		{
 			if (disposing)
 			{
+				_approvedIndependentUrl = null;
 				_detachPending = false;
 				RefreshViewWebViewScrollCapture.Detach(this);
 			}

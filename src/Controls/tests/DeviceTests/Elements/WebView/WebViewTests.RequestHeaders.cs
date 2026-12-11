@@ -543,6 +543,49 @@ namespace Microsoft.Maui.DeviceTests
 
 #if ANDROID
 		[Fact]
+		public async Task SecondWebViewWithMauiClientAllowsNativeNavigation()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(
+				request.Path == "/first" ? "<a href='/next'>next</a>" : "ready"));
+			var firstUrl = $"{server.Origin}/first";
+			var nextUrl = $"{server.Origin}/next";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var navigating = new List<string>();
+			webView.Navigating += (_, args) => navigating.Add(args.Url);
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler<WebViewHandler>(webView);
+				using var view = new Platform.MauiWebView(handler, handler.MauiContext!.Context!);
+				using var client = new Platform.MauiWebViewClient(handler);
+				view.SetWebViewClient(client);
+				view.Settings.JavaScriptEnabled = true;
+
+				try
+				{
+					await view.AttachAndRun(async () =>
+					{
+						var first = WaitForNavigatedAsync(webView, firstUrl);
+						view.LoadUrl(firstUrl);
+						await first;
+
+						var next = WaitForNavigatedAsync(webView, nextUrl);
+						view.EvaluateJavascript("document.querySelector('a').click()", null);
+						await next;
+					});
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+			Assert.Equal(new[] { firstUrl, nextUrl }, navigating.Where(url => url == firstUrl || url == nextUrl));
+		}
+
+		[Fact]
 		public async Task ReentrantRequestDelegateLoadKeepsNewRequest()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
