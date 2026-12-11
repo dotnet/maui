@@ -54,7 +54,7 @@ namespace Microsoft.Maui.Layouts
 
 			foreach (var child in FlexLayout)
 			{
-				if (child.IsCollapsedForMeasure())
+				if (child.Visibility == Visibility.Collapsed)
 				{
 					continue;
 				}
