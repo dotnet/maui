@@ -406,6 +406,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task GroupedChildAmbiguousIndexlessPrependNotifiesInsertionSynchronously()
+		{
+			var items = new IndexlessAddEnumerable(new[] { "a", "a", "b", "c" });
+			var view = CreateCollectionView(new[] { items });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				Layout(recycler);
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 1);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					items.Insert(0, "a");
+					Assert.Equal(new[] { "insert:0:1|a,a,a,b,c" }, observer.Events);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
 		public Task ExplicitScrollFromAmbiguousInsertionObserverWins()
 		{
 			var initialItems = Enumerable.Range(0, 100).Select(i => i.ToString()).ToArray();

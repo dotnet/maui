@@ -27,7 +27,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						recoverIndexlessAdd: container is CollectionView or CarouselView,
 						recoverIndexlessReplace: container is CollectionView or CarouselView)
 					{
-						PreserveSynchronousIndexlessInsert = container is CollectionView && notifier is AdapterNotifier && observable is not IList
+						PreserveSynchronousIndexlessInsert = container is CollectionView &&
+							notifier is (AdapterNotifier or ObservableGroupedSource) && observable is not IList
 					}, container, notifier, disposeItemsSource: true);
 				case IList list:
 					return new ListSource(list);
