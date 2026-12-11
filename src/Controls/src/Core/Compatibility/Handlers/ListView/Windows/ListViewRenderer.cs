@@ -194,8 +194,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			_nativeItemsSource?.Dispose();
 			bool isGrouped = Element.IsGroupingEnabled;
-			// Keep the original native group objects when CsWinRT can project them dynamically.
-			_nativeItemsSource = isGrouped && System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported
+			_nativeItemsSource = isGrouped && !RuntimeFeature.IsWindowsListViewGroupWrappingEnabled
 				? null
 				: new ListViewItemsSource(_collection, isGrouped);
 			_collectionViewSource = new CollectionViewSource

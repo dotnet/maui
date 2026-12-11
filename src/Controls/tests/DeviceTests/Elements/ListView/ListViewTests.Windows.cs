@@ -143,10 +143,14 @@ namespace Microsoft.Maui.DeviceTests
 #pragma warning restore CS0618
 		});
 
-		[Fact]
-		public async Task GroupedListViewExposesOriginalNativeGroupOnCoreClr()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GroupedListViewOnlyWrapsNativeGroupsWhenEnabled(bool wrapGroups)
 		{
 			SetupBuilder();
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsWindowsListViewGroupWrappingEnabled";
+			AppContext.TryGetSwitch(switchName, out var originalValue);
 			var group = new ObservableCollection<string> { "Item" };
 #pragma warning disable CS0618 // Exercise the ListView compatibility renderer.
 			var list = new Microsoft.Maui.Controls.ListView
@@ -155,15 +159,26 @@ namespace Microsoft.Maui.DeviceTests
 				IsGroupingEnabled = true
 			};
 			var page = new ContentPage { Content = list };
-			await CreateHandlerAndAddToWindow<IWindowHandler>(page, _ =>
+			AppContext.SetSwitch(switchName, wrapGroups);
+			try
 			{
-				var native = ((FrameworkElement)page.Handler.PlatformView)
-					.GetFirstDescendant<Microsoft.UI.Xaml.Controls.ListView>();
-				Assert.NotNull(native);
-				var view = Assert.IsAssignableFrom<ICollectionView>(native.ItemsSource);
-				var collectionGroup = WinRT.CastExtensions.As<ICollectionViewGroup>(Assert.Single(view.CollectionGroups));
-				Assert.Same(group, collectionGroup.Group);
-			});
+				await CreateHandlerAndAddToWindow<IWindowHandler>(page, _ =>
+				{
+					var native = ((FrameworkElement)page.Handler.PlatformView)
+						.GetFirstDescendant<Microsoft.UI.Xaml.Controls.ListView>();
+					Assert.NotNull(native);
+					var view = Assert.IsAssignableFrom<ICollectionView>(native.ItemsSource);
+					var collectionGroup = WinRT.CastExtensions.As<ICollectionViewGroup>(Assert.Single(view.CollectionGroups));
+					if (wrapGroups)
+						Assert.Same(group, Assert.IsType<ListViewItemsSource>(collectionGroup.Group).Source);
+					else
+						Assert.Same(group, collectionGroup.Group);
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, originalValue);
+			}
 #pragma warning restore CS0618
 		}
 
