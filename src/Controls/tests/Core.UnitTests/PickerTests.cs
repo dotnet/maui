@@ -1736,8 +1736,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal(new[] { ("Index", 0, (object)"X"), ("Title", 0, (object)"X") }, notifications);
 		}
 
-		[Fact]
-		public void SameSizeBoundItemsReconcileBeforeLaterBindings()
+		[Theory]
+		[InlineData(false, "X")]
+		[InlineData(true, "X")]
+		[InlineData(true, "Y")]
+		public void SameSizeBoundItemsReconcileBeforeLaterBindings(bool attachHandler, string nextChoice)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
@@ -1745,17 +1748,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
 			picker.BindingContext = new PickerSelectionContext(new[] { "A", "B" }, "A") { Caption = "First" };
 			Assert.Equal("A", picker.SelectedItem);
-			var observed = new List<(int, object)>();
+			var handler = attachHandler ? AttachPickerReloadHandler(picker, mapItemsSource: true, echoIndexOnReload: false) : null;
+			var nativeSelection = attachHandler ? "A" : null;
+			if (handler is not null)
+				handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => nativeSelection = picker.Items[picker.SelectedIndex]);
+			var observed = new List<(int Index, object Item, string NativeSelection)>();
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
-					observed.Add((picker.SelectedIndex, picker.SelectedItem));
+					observed.Add((picker.SelectedIndex, picker.SelectedItem, nativeSelection));
 			};
 
-			picker.BindingContext = new PickerSelectionContext(new[] { "X", "Y" }, "X") { Caption = "Second" };
+			picker.BindingContext = new PickerSelectionContext(new[] { "X", "Y" }, nextChoice) { Caption = "Second" };
 
-			Assert.Equal((0, (object)"X"), Assert.Single(observed));
-			Assert.Equal("X", picker.SelectedItem);
+			Assert.Equal((0, (object)"X", attachHandler ? "X" : null), Assert.Single(observed));
+			Assert.Equal(nextChoice, picker.SelectedItem);
+			handler?.Received(1).UpdateValue(nameof(IPicker.Items));
 		}
 
 		[Fact]
