@@ -626,7 +626,14 @@ internal class TabbedViewManager
 
     protected virtual void OnTabsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
     {
+        var element = Element;
+        if (element is null)
+            return;
+
         _sidebar?.Refresh();
+        if (!ReferenceEquals(Element, element))
+            return;
+
         if (IsBottomTabPlacement)
         {
             BottomNavigationView bottomNavigationView = _bottomNavigationView;
@@ -783,13 +790,28 @@ internal class TabbedViewManager
     /// </summary>
     public void UpdateTabIcon(int index)
     {
-        if (Element is null || index < 0 || index >= Element.Tabs.Count)
+        var element = Element;
+        if (element is null || index < 0)
         {
             return;
         }
 
-        _sidebar?.UpdateIcon(index);
-        var tab = Element.Tabs[index];
+        var tabs = element.Tabs;
+        if (index >= tabs.Count)
+            return;
+
+        if (_sidebar is { } sidebar)
+        {
+            sidebar.UpdateIcon(index);
+            if (!ReferenceEquals(Element, element))
+                return;
+
+            tabs = element.Tabs;
+            if (index >= tabs.Count)
+                return;
+        }
+
+        var tab = tabs[index];
 
         if (IsBottomTabPlacement)
         {

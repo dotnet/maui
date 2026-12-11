@@ -93,6 +93,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AttachedSidebarIconLoadingCanDisconnectTabbedPage(bool addTab)
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage();
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			bool detachedDuringLoad = false;
+			var icon = ImageSource.FromStream(_ =>
+			{
+				if (!detachedDuringLoad)
+				{
+					detachedDuringLoad = true;
+					page.Handler = null;
+				}
+				return Task.FromResult(GetType().Assembly.GetManifestResourceStream("red-embedded.png"));
+			});
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+
+				if (addTab)
+					page.Children.Add(new ContentPage { Title = "Added", IconImageSource = icon });
+				else
+					page.Children[0].IconImageSource = icon;
+
+				Assert.True(detachedDuringLoad);
+				Assert.Null(page.Handler);
+				Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+			});
+		}
+
 		[Fact]
 		public async Task SidebarAppearanceReadsTabsOnceWhenRetintingIcons()
 		{
