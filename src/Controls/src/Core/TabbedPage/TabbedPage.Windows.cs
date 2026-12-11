@@ -210,34 +210,50 @@ namespace Microsoft.Maui.Controls
 			{
 				if (TabBarDisplayMode == TabBarDisplayMode.Default)
 				{
+					s_tabOwners.TryGetValue(navigationView, out var originalOwner);
 					SetLegacyTabPaneMode(navigationView);
+					if (!StillAppearing())
+						return;
 					if (_pendingBarBackgroundMapping is { } property)
 					{
 						_pendingBarBackgroundMapping = null;
 						UpdateInitialBarBackground(handler, property);
-						if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView))
+						if (!StillAppearing())
 							return;
+					}
+
+					if (_pendingTabColorMappings is not null)
+					{
+						// Claim the shared view before replay, but let app ItemsSource mappings
+						// run last, as they did when the covered updates were applied immediately.
+						s_tabOwners.AddOrUpdate(navigationView, this);
+						ReplayPendingTabColors(handler, navigationView);
+						if (!ReferenceEquals(Handler, handler) || GetActiveTabNavigationView() != navigationView)
+							return;
+					}
+
+					bool StillAppearing()
+					{
+						if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView) || _hasDisappeared)
+							return false;
+
+						s_tabOwners.TryGetValue(navigationView, out var owner);
+						return ReferenceEquals(owner, originalOwner) || ReferenceEquals(owner, this);
 					}
 				}
 				else
-					_pendingBarBackgroundMapping = null;
-
-				// The shared root NavigationView still shows the previous TabbedPage's
-				// tabs after a pop, so re-sync to this page's children first. Without
-				// this the selection restore below would run against stale items.
-				UpdateMappedItemsSource(navigationView);
-				if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView))
-					return;
-
-				if (_pendingTabColorMappings is not null)
 				{
-					ReplayPendingTabColors(handler, navigationView);
-					if (!ReferenceEquals(Handler, handler) || GetActiveTabNavigationView() != navigationView)
-						return;
+					_pendingBarBackgroundMapping = null;
+					_pendingTabColorMappings = null;
 				}
 
+				// Re-sync this page's children before restoring selection on the shared view.
+				UpdateMappedItemsSource(navigationView);
+				if (!ReferenceEquals(Handler, handler) || GetActiveTabNavigationView() != navigationView)
+					return;
+
 				handler.UpdateValue(nameof(TabBarDisplayMode));
-				if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView))
+				if (!ReferenceEquals(Handler, handler) || GetActiveTabNavigationView() != navigationView)
 					return;
 
 				// Restore the correct selection when this TabbedPage re-appears (e.g. after

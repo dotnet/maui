@@ -83,10 +83,13 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task DefaultTabsReplaySelectedIndicatorColorAfterPop()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DefaultTabsReplaySelectedIndicatorColorBeforeItemsSourceAfterPop(bool customizeItemsSource)
 		{
 			var updatedColors = new List<string>();
+			bool customizeOnReturn = false;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
 				handlers.AddHandler<TabbedPage>(_ =>
@@ -95,6 +98,11 @@ namespace Microsoft.Maui.DeviceTests
 					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (_, _) => updatedColors.Add(nameof(TabbedPage.BarTextColor)));
 					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (_, _) => updatedColors.Add(nameof(TabbedPage.SelectedTabColor)));
 					mapper.AppendToMapping(nameof(TabbedPage.UnselectedTabColor), (_, _) => updatedColors.Add(nameof(TabbedPage.UnselectedTabColor)));
+					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, _) =>
+					{
+						if (customizeItemsSource && customizeOnReturn)
+							GetMauiNavigationView(handler.MauiContext).UpdateTopNavigationViewItemSelectedColor(new SolidPaint(Colors.Red));
+					});
 					return new TabbedViewHandler(mapper);
 				});
 			}));
@@ -113,9 +121,10 @@ namespace Microsoft.Maui.DeviceTests
 				tabs.SelectedTabColor = Colors.Orange;
 				tabs.BarTextColor = Colors.Purple;
 				updatedColors.Clear();
+				customizeOnReturn = true;
 				await navigation.PopAsync(false);
 
-				Assert.Equal(Colors.Orange.ToWindowsColor(), ReadIndicator().Color);
+				Assert.Equal((customizeItemsSource ? Colors.Red : Colors.Orange).ToWindowsColor(), ReadIndicator().Color);
 				Assert.Equal(
 					new[] { nameof(TabbedPage.UnselectedTabColor), nameof(TabbedPage.SelectedTabColor), nameof(TabbedPage.BarTextColor) },
 					updatedColors);
