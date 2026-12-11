@@ -170,7 +170,7 @@ namespace Microsoft.Maui.Handlers
 					&& ImageHandler.PlatformViewFactory is null && imageHandler.UsesOnlyFrameworkMappings
 					&& ReferenceEquals(imageHandler.PlatformView, childPlatformView)
 					&& childPlatformView.GetType() == typeof(Platform.MauiImageView)
-					&& childPlatformView.Hidden)
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
 				|| (child.Handler is LabelHandler labelHandler && labelHandler.GetType() == typeof(LabelHandler)
 					&& LabelHandler.PlatformViewFactory is null && labelHandler.UsesOnlyFrameworkMappings
 					&& ReferenceEquals(labelHandler.PlatformView, childPlatformView)

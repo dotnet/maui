@@ -1042,9 +1042,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task BindableLayoutHiddenStockItemsDoNotRescanAncestorAndRecoverTheirRole(bool useImage) =>
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task BindableLayoutExcludedStockItemsDoNotRescanAncestorAndRecoverTheirRole(bool useImage, bool transparent) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<bool>();
@@ -1056,7 +1057,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				VisualElement templateItem = useImage ? new Image() : new Button { Text = "Action" };
 				if (useImage)
 					SemanticProperties.SetDescription(templateItem, "Image item");
-				templateItem.SetBinding(VisualElement.IsVisibleProperty, new Binding("."));
+				if (transparent)
+					templateItem.Opacity = 0;
+				else
+					templateItem.SetBinding(VisualElement.IsVisibleProperty, new Binding("."));
 				return templateItem;
 			}));
 			BindableLayout.SetItemsSource(boundLayout, items);
@@ -1083,21 +1087,33 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				? (UIView)Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView)
 				: Assert.IsType<ButtonHandler>(itemHandler).PlatformView;
 			var nativeRoot = useImage ? nativeItem : Assert.IsType<WrapperView>(itemHandler.ContainerView);
-			Assert.True(nativeItem.Hidden);
-			Assert.True(nativeRoot.Hidden);
+			Assert.Equal(!transparent, nativeItem.Hidden);
+			Assert.Equal(!transparent, nativeRoot.Hidden);
+			if (transparent)
+				Assert.Equal(0d, (double)nativeRoot.Alpha);
 
-			items[0] = true;
+			var transparentImage = transparent ? Assert.IsType<Image>(item) : null;
+			if (transparentImage is not null)
+				transparentImage.Opacity = 1;
+			else
+				items[0] = true;
 			Assert.Same(item, boundLayout[0]);
 			Assert.False(nativeItem.Hidden);
 			Assert.False(nativeRoot.Hidden);
+			Assert.Equal(1d, (double)nativeRoot.Alpha);
 			Assert.True(nativeItem.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 
-			items[0] = false;
+			if (transparentImage is not null)
+				transparentImage.Opacity = 0;
+			else
+				items[0] = false;
 			Assert.Same(item, boundLayout[0]);
-			Assert.True(nativeItem.Hidden);
-			Assert.True(nativeRoot.Hidden);
+			Assert.Equal(!transparent, nativeItem.Hidden);
+			Assert.Equal(!transparent, nativeRoot.Hidden);
+			if (transparent)
+				Assert.Equal(0d, (double)nativeRoot.Alpha);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 
