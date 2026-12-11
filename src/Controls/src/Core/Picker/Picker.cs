@@ -342,12 +342,9 @@ namespace Microsoft.Maui.Controls
 					return true;
 
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-				if (itemBinding is null && itemsBinding is not null && itemsBinding == _reattachedItemsSourceBinding &&
-					IsImplicitBinding(itemsBinding) && !_itemsSourceChangedSinceBindingsCompleted &&
-					!_itemsChangedBeforeAbortedBindingContext && !_hasPendingSelectedIndex &&
-					indexBinding == _reattachedIndexBinding && IsImplicitBinding(indexBinding) &&
-					indexBinding.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWayToSource &&
-					indexBinding.HasAppliedSource(BindingContext))
+				if (itemBinding is null &&
+					(itemsBinding is null || (itemsBinding == _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding))) &&
+					CanReconcileWithReattachedOutputIndex(indexBinding))
 					return true;
 
 				if (itemsBinding is null && itemBinding is null && CanReconcileWithReattachedIndex(indexBinding) &&
@@ -399,6 +396,12 @@ namespace Microsoft.Maui.Controls
 			!_hasPendingSelectedIndex &&
 			indexBinding == _reattachedIndexBinding &&
 			indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay;
+
+		bool CanReconcileWithReattachedOutputIndex(BindingBase indexBinding) =>
+			!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext &&
+			!_hasPendingSelectedIndex && indexBinding == _reattachedIndexBinding && IsImplicitBinding(indexBinding) &&
+			indexBinding.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWayToSource &&
+			indexBinding.HasAppliedSource(BindingContext);
 
 		bool CanReconcileIndexBeforeImplicitItemsSourceReattaches(BindingBase itemsBinding, BindingBase indexBinding) =>
 			itemsBinding != _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
@@ -949,7 +952,9 @@ namespace Microsoft.Maui.Controls
 			return indexBinding is null
 				? IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem
 				: !_itemsChangedWhileApplyingBindingContext && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
-				  _indexRequest is not { AppliedImmediately: false } && CanReconcileWithReattachedIndex(indexBinding) &&
+				  _indexRequest is not { AppliedImmediately: false } &&
+				  (CanReconcileWithReattachedIndex(indexBinding) ||
+				   (GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null && CanReconcileWithReattachedOutputIndex(indexBinding))) &&
 				  GetStandaloneUnboundItemsAncestorIndexBinding()?.HasOutgoingBindingContextSource(this) != true;
 		}
 

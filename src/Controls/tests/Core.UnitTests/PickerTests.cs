@@ -3226,6 +3226,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void UnboundItemsReconcileBeforeObserversAfterOutputIndexReattaches(bool inlineItems)
+		{
+			var picker = new Picker();
+			var items = new ObservableCollection<string> { "A", "B" };
+			if (inlineItems)
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
+			else
+				picker.ItemsSource = items;
+
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWayToSource);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var previous = new PickerSelectionContext(null) { Caption = "First" };
+			picker.BindingContext = previous;
+			picker.SelectedIndex = 1;
+			var previousWrites = previous.IndexWrites;
+			var observed = new List<(string Notification, int Index, string Item)>();
+			var collection = (INotifyCollectionChanged)(inlineItems ? picker.Items : items);
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
+			collection.CollectionChanged += (_, _) => observed.Add(("Items", picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					(inlineItems ? picker.Items : items).RemoveAt(0);
+			};
+
+			var next = new PickerSelectionContext(null) { Caption = "Second" };
+			picker.BindingContext = next;
+
+			Assert.Equal(new[] { ("Index", 0, "B"), ("Items", 0, "B") }, observed);
+			Assert.Equal(1, previous.SelectedIndex);
+			Assert.Equal(previousWrites, previous.IndexWrites);
+			Assert.Equal(0, next.SelectedIndex);
+		}
+
+		[Theory]
 		[InlineData(BindingMode.TwoWay)]
 		[InlineData(BindingMode.OneWay)]
 		[InlineData(BindingMode.OneWayToSource)]
