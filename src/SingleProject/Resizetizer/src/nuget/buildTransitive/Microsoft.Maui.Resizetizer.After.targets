@@ -448,6 +448,17 @@
         DependsOnTargets="ResizetizeCollectItems;ProcessMauiAssets;ProcessMauiSplashScreens"
         Condition="'$(_ResizetizerIsCompatibleApp)' != 'True' And '$(ResizetizerPlatformType)' != ''" />
 
+    <Target Name="_CheckMauiFontOutputs"
+        BeforeTargets="ProcessMauiFonts"
+        Condition="'$(EnableMauiFontProcessing)' == 'true' And '@(MauiFont)' != ''">
+        <ItemGroup>
+            <_MauiFontForOutputCheck Include="@(MauiFont)" OutputName="%(MauiFont.Filename)%(MauiFont.Extension)" />
+        </ItemGroup>
+        <Warning
+            Condition="'%(_MauiFontForOutputCheck.OutputName)' != '' And '@(_MauiFontForOutputCheck->Count())' &gt; '1'"
+            Text="Multiple MauiFont items map to output '%(_MauiFontForOutputCheck.OutputName)': @(_MauiFontForOutputCheck, ', '). Remove redundant Include entries or use Update to change metadata. For different fonts, use distinct filenames." />
+    </Target>
+
     <Target Name="_PrepareExternalMauiImages"
         BeforeTargets="ResizetizeImages"
         DependsOnTargets="ResizetizeCollectItems;ProcessMauiSplashScreens;_ReadResizetizeImagesOutputs"
@@ -661,7 +672,7 @@
 
         <Warning
             Condition="'$(_MauiHasSplashScreens)' == 'true' and '@(MauiSplashScreen->Count())' &gt; '1'"
-            Text="More than one 'MauiSplashScreen' is defined; only the first will be used."
+            Text="More than one 'MauiSplashScreen' is defined; only the first ('$(_MauiFirstSplashScreenIdentity)') will be used. Remove additional Include entries or use Update to change metadata on the existing item."
         />
 
         <!-- Android -->

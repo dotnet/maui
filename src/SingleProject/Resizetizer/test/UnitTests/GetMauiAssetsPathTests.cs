@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
@@ -98,6 +99,43 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			var success = task.Execute();
 			Assert.True(success, $"{task.GetType()}.Execute() failed.");
 			Assert.Equal(output, task.Output[0].GetMetadata("TargetPath"));
+		}
+
+		[Theory]
+		[InlineData("data.txt", true)]
+		[InlineData("archive/data.txt", false)]
+		public void RepeatedAssetWarnsOnlyWhenPackagePathsMatch(string secondLink, bool expectWarning)
+		{
+			var first = new TaskItem("data.txt");
+			var second = new TaskItem("data.txt");
+			second.SetMetadata("Link", secondLink);
+			var task = GetNewTask(null, first, second);
+			task.BuildEngine = this;
+
+			Assert.True(task.Execute());
+			Assert.Equal(2, task.Output.Length);
+			if (expectWarning)
+				Assert.Contains("Multiple MauiAsset items map to package path 'data.txt'", Assert.Single(LogWarningEvents).Message, StringComparison.Ordinal);
+			else
+				Assert.Empty(LogWarningEvents);
+		}
+
+		[Fact]
+		public void DistinctAssetsWithSameWindowsPackagePathWarnWithoutFailing()
+		{
+			var first = new TaskItem("first.txt");
+			first.SetMetadata("Link", "Shared.txt");
+			var second = new TaskItem("second.txt");
+			second.SetMetadata("Link", "shared.txt");
+			var task = GetNewTask(null, first, second);
+			task.BuildEngine = this;
+			task.ItemMetadata = "TargetPath";
+
+			Assert.True(task.Execute());
+			var warning = Assert.Single(LogWarningEvents);
+			Assert.Contains("Multiple MauiAsset items map to package path 'Shared.txt'", warning.Message, StringComparison.Ordinal);
+			Assert.Contains("first.txt", warning.Message, StringComparison.Ordinal);
+			Assert.Contains("second.txt", warning.Message, StringComparison.Ordinal);
 		}
 
 		public static IEnumerable<object[]> UseProjectDirectoryData()

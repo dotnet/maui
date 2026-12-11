@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Linq;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 
@@ -64,6 +65,14 @@ namespace Microsoft.Maui.Resizetizer
 					}
 					item.SetMetadata(ItemMetadata, path);
 				}
+
+				var comparer = ItemMetadata == "TargetPath" ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+				foreach (var group in Input.GroupBy(item => item.GetMetadata(ItemMetadata), comparer))
+				{
+					if (group.Count() > 1)
+						Log.LogWarning("Multiple MauiAsset items map to package path '{0}': {1}. Remove redundant Include entries or give different assets distinct package paths.", group.Key, string.Join(", ", group.Select(item => item.ItemSpec)));
+				}
+
 				Output = Input;
 			}
 
