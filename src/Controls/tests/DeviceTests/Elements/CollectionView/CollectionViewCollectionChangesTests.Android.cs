@@ -1902,6 +1902,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
+		public Task SynchronousAppendSwitchDoesNotAllowNotificationsDuringNativeLayout(ItemsUpdatingScrollMode scrollMode)
+		{
+			var items = new ObservableCollection<string> { "a", "b", "c" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = scrollMode;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				using var manager = new ReentrantLayoutManager(recycler.Context, () =>
+				{
+					Assert.True(recycler.IsComputingLayout);
+					items.Add("d");
+					AssertItems(adapter.ItemsSource, "a", "b", "c");
+					Assert.Empty(observer.Events);
+				});
+				var previousManager = recycler.GetLayoutManager();
+				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+				AppContext.TryGetSwitch(switchName, out var originalValue);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetLayoutManager(manager);
+					Task.Run(() => items[0] = "x").GetAwaiter().GetResult();
+					AppContext.SetSwitch(switchName, true);
+					try
+					{
+						Layout(recycler);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+					Assert.True(manager.Invoked);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "change:0:1|x,b,c", "insert:3:1|x,b,c,d" }, observer.Events);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recycler.SetLayoutManager(previousManager);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task MainThreadChangesOutsideLayoutAreSynchronous()
 		{
