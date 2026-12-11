@@ -20,7 +20,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		protected readonly TItemsView ItemsView;
 		readonly Func<View, Context, ItemContentView> _createItemContentView;
-		readonly RecyclerView.AdapterDataObserver _groupCountObserver;
+		RecyclerView.AdapterDataObserver _groupCountObserver;
+		int _attachedRecyclerViews;
 		protected internal TItemsViewSource ItemsSource;
 
 		IItemsViewSource IItemsViewAdapter.ItemsSource => ItemsSource;
@@ -40,12 +41,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_createItemContentView = createItemContentView;
 			ItemsSource = CreateItemsSource();
 
-			if (ItemsSource is ObservableGroupedSource groupedSource)
-			{
-				_groupCountObserver = new GroupCountObserver(groupedSource);
-				RegisterAdapterDataObserver(_groupCountObserver);
-			}
-
 			if (_createItemContentView == null)
 			{
 				_createItemContentView = (view, context) => new ItemContentView(context);
@@ -55,6 +50,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected virtual TItemsViewSource CreateItemsSource()
 		{
 			return (TItemsViewSource)ItemsSourceFactory.Create(ItemsView, this);
+		}
+
+		public override void OnAttachedToRecyclerView(RecyclerView recyclerView)
+		{
+			base.OnAttachedToRecyclerView(recyclerView);
+
+			if (ItemsSource is ObservableGroupedSource groupedSource && _attachedRecyclerViews++ == 0)
+			{
+				groupedSource.UpdateGroupCounts();
+				_groupCountObserver = new GroupCountObserver(groupedSource);
+				RegisterAdapterDataObserver(_groupCountObserver);
+			}
+		}
+
+		public override void OnDetachedFromRecyclerView(RecyclerView recyclerView)
+		{
+			if (_groupCountObserver != null && --_attachedRecyclerViews == 0)
+			{
+				StopObservingGroupCounts();
+			}
+
+			base.OnDetachedFromRecyclerView(recyclerView);
+		}
+
+		void StopObservingGroupCounts()
+		{
+			if (_groupCountObserver != null)
+			{
+				UnregisterAdapterDataObserver(_groupCountObserver);
+				_groupCountObserver.Dispose();
+				_groupCountObserver = null;
+			}
 		}
 
 		protected virtual void ItemsViewPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs property)
@@ -142,12 +169,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (disposing)
 				{
-					if (_groupCountObserver != null)
-					{
-						UnregisterAdapterDataObserver(_groupCountObserver);
-						_groupCountObserver.Dispose();
-					}
-
+					StopObservingGroupCounts();
 					ItemsSource?.Dispose();
 					ItemsView.PropertyChanged -= ItemsViewPropertyChanged;
 				}

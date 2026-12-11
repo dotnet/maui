@@ -355,9 +355,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var groupIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
+			var groupIndex = args.NewStartingIndex;
 			var groupCount = args.NewItems.Count;
 			var previousGroupCount = _groups.Count;
+			if (groupIndex < 0 || groupIndex > previousGroupCount
+				|| groupCount != count || _groupSource.Count != previousGroupCount + groupCount)
+			{
+				Reload();
+				return;
+			}
 
 			// Preserve the reported counts of groups whose own changes have not been notified yet.
 			InsertGroups(groupIndex, args.NewItems);
@@ -406,18 +412,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var groupIndex = args.OldStartingIndex;
-
-			if (groupIndex < 0)
+			var groupCount = args.OldItems.Count;
+			if (groupIndex < 0 || groupIndex > _groups.Count - groupCount
+				|| groupCount != count || _groupSource.Count != _groups.Count - groupCount)
 			{
-				// INCC implementation isn't giving us enough information to know where the removed groups was in the
-				// collection. So the best we can do is a full reload.
 				Reload();
 				return;
 			}
 
 			// If we have a start index, we can be more clever about removing the group(s) (and get the nifty animations)
-			var groupCount = args.OldItems.Count;
-
 			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);
 
 			// Figure out how many items are in the groups we're removing
@@ -458,13 +461,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Move(NotifyCollectionChangedEventArgs args)
 		{
+			var groupCount = args.NewItems.Count;
 			var start = Math.Min(args.OldStartingIndex, args.NewStartingIndex);
-			var end = Math.Max(args.OldStartingIndex, args.NewStartingIndex) + args.NewItems.Count;
+			var lastStart = Math.Max(args.OldStartingIndex, args.NewStartingIndex);
+			if (start < 0 || lastStart > _groups.Count - groupCount || _groupSource.Count != _groups.Count)
+			{
+				Reload();
+				return;
+			}
+
+			var end = lastStart + groupCount;
+			// A size change in the span or its prefix invalidates the range update.
+			for (int n = 0; n < end; n++)
+			{
+				if (_groups[n].Count != _groupCounts[n])
+				{
+					Reload();
+					return;
+				}
+			}
 
 			var itemCount = CountItemsInGroups(start, end - start);
 			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
 
-			var groupCount = args.NewItems.Count;
 			var movedGroups = _groups.GetRange(args.OldStartingIndex, groupCount);
 			var movedCounts = _groupCounts.GetRange(args.OldStartingIndex, groupCount);
 			_groups.RemoveRange(args.OldStartingIndex, groupCount);

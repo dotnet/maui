@@ -1548,12 +1548,14 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				using var adapter = new GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>(collectionView);
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
 				using var observer = new RemovalObserver();
 				adapter.RegisterAdapterDataObserver(observer);
 
 				try
 				{
+					recyclerView.SetAdapter(adapter);
 					first.Add("Added first");
 					if (updateHeader)
 						collectionView.Header = "Header";
@@ -1565,15 +1567,158 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal((updateHeader ? 1 : 0, 2), Assert.Single(observer.Removals));
 
 					observer.Removals.Clear();
+					recyclerView.SetAdapter(null);
 					second.Add("Added second");
+					recyclerView.SetAdapter(adapter);
+					second.Add("Added after reattachment");
 					adapter.NotifyDataSetChanged();
 					groups.RemoveAt(0);
-					Assert.Equal((updateHeader ? 1 : 0, 2), Assert.Single(observer.Removals));
+					Assert.Equal((updateHeader ? 1 : 0, 3), Assert.Single(observer.Removals));
 				}
 				finally
 				{
+					recyclerView.SetAdapter(null);
 					adapter.UnregisterAdapterDataObserver(observer);
 				}
+			});
+		}
+
+		class StableIdGroupedAdapter : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>
+		{
+			public StableIdGroupedAdapter(GroupableItemsView itemsView) : base(itemsView)
+			{
+				HasStableIds = true;
+			}
+		}
+
+		[Fact]
+		public async Task GroupCountsTrackAdapterAttachmentLifetime()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var second = new List<string> { "Second" };
+				var groups = new ObservableCollection<IList<string>> { first, second };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var firstView = new RecyclerView(MauiContext.Context);
+				using var secondView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new RemovalObserver();
+				Assert.True(adapter.HasStableIds);
+
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					first.Add("Added before attachment");
+					firstView.SetAdapter(adapter);
+					secondView.SetAdapter(adapter);
+					firstView.SetAdapter(null);
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+
+					observer.Removals.Clear();
+					second.Add("Added while attached");
+					adapter.NotifyDataSetChanged();
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+
+					secondView.SetAdapter(null);
+					adapter.UnregisterAdapterDataObserver(observer);
+					adapter.HasStableIds = false;
+					adapter.HasStableIds = true;
+					adapter.RegisterAdapterDataObserver(observer);
+
+					groups.Add(first);
+					first.Add("Added while detached");
+					firstView.SetAdapter(adapter);
+					observer.Removals.Clear();
+					groups.RemoveAt(0);
+					Assert.Equal((0, 3), Assert.Single(observer.Removals));
+				}
+				finally
+				{
+					firstView.SetAdapter(null);
+					secondView.SetAdapter(null);
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(0, 0, 1, false)]
+		[InlineData(0, 0, 1, true)]
+		[InlineData(1, 0, 1, false)]
+		[InlineData(1, 0, 1, true)]
+		[InlineData(0, 1, 2, false)]
+		[InlineData(0, 1, 2, true)]
+		public async Task MovingGroupAfterUnobservedSizeChangeRefreshesAdapter(int changedGroupIndex, int oldIndex, int newIndex, bool grow)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<List<string>>
+				{
+					new() { "First" },
+					new() { "Second" },
+					new() { "Third" }
+				};
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				if (grow)
+					groups[changedGroupIndex].Add("Added");
+				else
+					groups[changedGroupIndex].Clear();
+				groups.Move(oldIndex, newIndex);
+
+				Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
+				var expected = groups.SelectMany(group => group).ToArray();
+				Assert.Equal(expected.Length, source.Count);
+				for (int n = 0; n < expected.Length; n++)
+					Assert.Equal(expected[n], source.GetItem(n));
+			});
+		}
+
+		[Fact]
+		public async Task MovingIgnoredScalarDoesNotReorderGroups()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<object>
+				{
+					new List<string> { "First" },
+					"ignored",
+					new List<string> { "Second" },
+					new List<string> { "Third" },
+					new List<string> { "Fourth" }
+				};
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				groups.Move(1, 2);
+				Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
+				Assert.Equal("Second", source.GetItem(1));
+				Assert.Equal("Third", source.GetItem(2));
+				Assert.Equal("Fourth", source.GetItem(3));
+
+				groups.Add(new List<string> { "Fifth" });
+				Assert.Equal("Fifth", source.GetItem(4));
+				groups.RemoveAt(5);
+				Assert.Equal(4, source.Count);
+				Assert.Equal("Fourth", source.GetItem(3));
+
+				groups.Move(0, 3);
+				Assert.Equal("Second", source.GetItem(0));
+				Assert.Equal("Third", source.GetItem(1));
+				Assert.Equal("First", source.GetItem(2));
+				Assert.Equal("Fourth", source.GetItem(3));
 			});
 		}
 
