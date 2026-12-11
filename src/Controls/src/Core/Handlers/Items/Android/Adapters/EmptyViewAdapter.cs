@@ -611,8 +611,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool HasPotentialSizingBindings(Element element)
 		{
 			// IsEnabled can affect sizing indirectly through visual-state or trigger setters.
-			if (element is Layout layout && layout.GetIsBound(VisualElement.IsEnabledProperty) &&
-				(layout.HasVisualStateGroups() || (layout.IsSet(VisualElement.TriggersProperty) && layout.Triggers.Count > 0)))
+			bool hasStatesOrTriggers = element is Layout layout &&
+				(layout.HasVisualStateGroups() || (layout.IsSet(VisualElement.TriggersProperty) && layout.Triggers.Count > 0));
+			if (hasStatesOrTriggers && element.GetIsBound(VisualElement.IsEnabledProperty))
 				return true;
 
 			bool hasBindings = element switch
@@ -634,6 +635,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
 				StackBase { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
 					(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
+				Grid when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
+					(IsPresentationProperty(property) || property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
+				VerticalStackLayout when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
+					IsPresentationProperty(property) && HasExplicitSource(binding)),
 				Grid or VerticalStackLayout when element is Grid || element.GetType() == typeof(VerticalStackLayout) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsPresentationProperty(property) && HasExplicitSource(binding)),
