@@ -625,9 +625,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							(IsPresentationProperty(property) && HasExplicitSource(binding))
 						: static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
 							IsPresentationProperty(property)),
-				Grid { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
-					(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||
-						property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
+				Grid { Count: 0 } => element.HasBindingsOtherThan(hasStatesOrTriggers
+					? IsExplicitSourceLeafGridBinding
+					: static (property, binding) => (property == VisualElement.ZIndexProperty && HasExplicitSource(binding)) ||
+						IsExplicitSourceLeafGridBinding(property, binding)),
 				StackBase { Count: 0 } when !hasStatesOrTriggers &&
 					(element.GetType() == typeof(HorizontalStackLayout) || element.GetType() == typeof(VerticalStackLayout)) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
@@ -647,10 +648,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
 				Grid when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
 					(IsPresentationProperty(property) || property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
-				HorizontalStackLayout when !hasStatesOrTriggers && element.GetType() == typeof(HorizontalStackLayout) =>
-					element.HasBindingsOtherThan(static (property, binding) =>
-						IsPresentationProperty(property) && HasExplicitSource(binding)),
-				VerticalStackLayout when !hasStatesOrTriggers && element.GetType() == typeof(VerticalStackLayout) =>
+				StackBase when !hasStatesOrTriggers &&
+					(element.GetType() == typeof(HorizontalStackLayout) || element.GetType() == typeof(VerticalStackLayout)) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
 				VerticalStackLayout when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
@@ -678,6 +677,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			property == VisualElement.ZIndexProperty ||
 			property == Element.AutomationIdProperty ||
 			(property == VisualElement.HeightRequestProperty && HasExplicitSource(binding));
+
+		static bool IsExplicitSourceLeafGridBinding(BindableProperty property, BindingBase binding) =>
+			(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||
+				property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding);
 
 		static bool HasPotentialSizingTrigger(Grid grid)
 		{
