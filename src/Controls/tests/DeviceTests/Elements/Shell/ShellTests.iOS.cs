@@ -810,7 +810,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await OnLoadedAsync(root);
 				var detail = new ContentPage { Title = "Detail" };
-				await shell.Navigation.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(2));
+				await shell.Navigation.PushAsync(detail, animated: false).WaitAsync(TimeSpan.FromSeconds(2));
+				await AssertEventually(() => native.GetTransitionCoordinator() is null);
 				Assert.Equal(2, native.ViewControllers.Length);
 				var tabController = native.TabBarController;
 				Assert.NotNull(tabController);
