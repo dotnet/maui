@@ -312,8 +312,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ReturningToSidebarTabbedPagePreservesAppearanceMappings()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToSidebarTabbedPagePreservesAppearanceMappings(bool customizeBackgroundColor)
 		{
 			int displayModeUpdates = 0;
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -327,6 +329,12 @@ namespace Microsoft.Maui.DeviceTests
 						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl: { } nav })
 							nav.UpdatePaneBackground(new SolidPaint(Colors.Purple));
 					});
+					if (customizeBackgroundColor)
+						mapper.AppendToMapping(nameof(TabbedPage.BarBackgroundColor), (handler, _) =>
+						{
+							if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl: { } nav })
+								nav.UpdatePaneBackground(new SolidPaint(Colors.Orange));
+						});
 					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (handler, _) =>
 					{
 						if (handler.MauiContext.GetNavigationRootManager().RootView is WindowRootView { NavigationViewControl.PaneContentGrid: { } pane })
@@ -356,8 +364,9 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var nav = GetMauiNavigationView(handler.MauiContext);
 				await AssertEventually(() => nav.PaneContentGrid is not null);
-				tabs.Handler.UpdateValue(nameof(TabbedPage.BarBackground));
-				Assert.Equal(Colors.Purple.ToWindowsColor(),
+				tabs.Handler.UpdateValue(customizeBackgroundColor ? nameof(TabbedPage.BarBackgroundColor) : nameof(TabbedPage.BarBackground));
+				var expectedBackground = (customizeBackgroundColor ? Colors.Orange : Colors.Purple).ToWindowsColor();
+				Assert.Equal(expectedBackground,
 					Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Background).Color);
 
 				await navigation.PushAsync(new ContentPage(), false);
@@ -366,7 +375,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(displayModeUpdates > updatesBeforePop);
 				var pane = nav.PaneContentGrid;
-				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Background).Color);
+				Assert.Equal(expectedBackground, Assert.IsType<WSolidColorBrush>(pane.Background).Color);
 				Assert.Equal(Colors.Purple.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(
 					pane.Resources["NavigationViewSelectionIndicatorForeground"]).Color);
 				Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(

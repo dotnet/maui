@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Controls
 		bool _hasDisappeared;
 		bool _mappingInitialBarBackground;
 		bool _replayingAdaptiveBackground;
+		bool _skipReplayedBarBackgroundColor;
 		string? _pendingBarBackgroundMapping;
 		List<string>? _pendingTabColorMappings;
 		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
@@ -415,6 +416,20 @@ namespace Microsoft.Maui.Controls
 			try
 			{
 				handler.UpdateValue(nameof(BarBackground));
+				if (StillReplaying())
+				{
+					// The framework's two background mappings do the same work. Run the
+					// color mapping's customizations without repainting over the brush mapping.
+					_skipReplayedBarBackgroundColor = true;
+					try
+					{
+						handler.UpdateValue(nameof(BarBackgroundColor));
+					}
+					finally
+					{
+						_skipReplayedBarBackgroundColor = false;
+					}
+				}
 			}
 			finally
 			{
@@ -609,6 +624,12 @@ namespace Microsoft.Maui.Controls
 
 		void UpdateBarBackground(string property)
 		{
+			if (_skipReplayedBarBackgroundColor && property == nameof(BarBackgroundColor))
+			{
+				_skipReplayedBarBackgroundColor = false;
+				return;
+			}
+
 			if (_hasDisappeared)
 			{
 				_pendingBarBackgroundMapping = property;
