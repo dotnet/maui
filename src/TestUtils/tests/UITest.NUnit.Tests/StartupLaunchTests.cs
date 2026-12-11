@@ -70,6 +70,9 @@ public class StartupLaunchTests
 		Assert.That(Arguments(next.App), Does.Not.ContainKey("test"));
 		Assert.That(Arguments(next.App)["TEST_CONFIGURATION_ARGS"], Is.EqualTo("ShellRenderer"));
 		Assert.That(next.App.Config.GetProperty<bool>("DirectLaunch"), Is.False);
+
+		next.PrepareForSetup();
+		Assert.That(next.LaunchPending, Is.False, "A transition from direct launch must finish even for a targetless fixture.");
 	}
 
 	[TestCase(TestDevice.iOS)]
@@ -94,6 +97,26 @@ public class StartupLaunchTests
 		Assert.That(Arguments(app), Does.Not.ContainKey("test"));
 		Assert.That(Arguments(app)["TEST_CONFIGURATION_ARGS"], Is.EqualTo("ShellRenderer"));
 		Assert.That(app.Config.GetProperty<bool>("DirectLaunch"), Is.False);
+	}
+
+	[Test]
+	public void ReenteringDirectGallerySetupResetsOnlyIfTheLaunchWasAlreadyUsed()
+	{
+		using var server = new RecordingServer();
+		var fixture = new Fixture(TestDevice.Android, "Shell Feature Matrix");
+		fixture.ResetSession(server);
+		var initialApp = fixture.App;
+
+		fixture.OpenGallerySubpage();
+		Assert.That(fixture.App, Is.SameAs(initialApp), "Initial setup must use the fresh launch.");
+
+		fixture.OpenGallerySubpage();
+		Assert.That(fixture.App, Is.Not.SameAs(initialApp), "Repeated setup must relaunch before opening the subpage.");
+
+		fixture.Reset();
+		var resetApp = fixture.App;
+		fixture.OpenGallerySubpage();
+		Assert.That(fixture.App, Is.SameAs(resetApp), "Setup must not relaunch if teardown already reset the app.");
 	}
 
 	[Test]
@@ -157,6 +180,14 @@ public class StartupLaunchTests
 		public int CloseCalls { get; private set; }
 		public bool FailClose { get; set; }
 
+		public void OpenGallerySubpage()
+		{
+			PrepareForSetup();
+			((RecordingApp)App).OpenGallerySubpage();
+		}
+
+		public void PrepareForSetup() => PrepareFixtureLaunch(target is not null);
+
 		public void ResetSession(IServerContext server)
 		{
 			InitialSetup(server);
@@ -208,6 +239,15 @@ public class StartupLaunchTests
 
 	sealed class RecordingApp(IConfig config) : IApp
 	{
+		bool _onGallerySubpage;
+
+		public void OpenGallerySubpage()
+		{
+			if (_onGallerySubpage)
+				throw new TimeoutException("The gallery entry button is only on the startup page.");
+			_onGallerySubpage = true;
+		}
+
 		public IConfig Config => config;
 		public void Dispose() { }
 		public IUIElementQueryable Query => throw new NotSupportedException();

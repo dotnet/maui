@@ -8,6 +8,7 @@ namespace UITest.Appium.NUnit
 	{
 		static IUIClientContext? _uiTestContext;
 		IServerContext? _context;
+		bool _fixtureLaunchConsumed;
 		protected TestDevice _testDevice;
 		protected bool FixtureLaunchPending { get; set; }
 
@@ -46,6 +47,21 @@ namespace UITest.Appium.NUnit
 
 		public abstract void LaunchAppWithTest();
 
+		protected void PrepareFixtureLaunch(bool directLaunch)
+		{
+			if (FixtureLaunchPending || (directLaunch && _fixtureLaunchConsumed))
+				Reset();
+
+			// Setup may navigate off the startup page, so the launch can only be used once.
+			_fixtureLaunchConsumed = true;
+		}
+
+		protected void MarkFixtureLaunchReady()
+		{
+			FixtureLaunchPending = false;
+			_fixtureLaunchConsumed = false;
+		}
+
 		public void InitialSetup(IServerContext context)
 		{
 			_context = context ?? throw new ArgumentNullException(nameof(context));
@@ -56,7 +72,7 @@ namespace UITest.Appium.NUnit
 			if (reuseMacApp)
 			{
 				LaunchAppWithTest();
-				FixtureLaunchPending = false;
+				MarkFixtureLaunchReady();
 			}
 		}
 
@@ -95,7 +111,7 @@ namespace UITest.Appium.NUnit
 				{
 					TestContext.Progress.WriteLine($"UITest session: device={_testDevice}, directLaunch={directLaunch}, elapsedMs={timer.ElapsedMilliseconds}, created={_uiTestContext is not null}");
 				}
-				FixtureLaunchPending = false;
+				MarkFixtureLaunchReady();
 			}
 			else
 			{

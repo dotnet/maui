@@ -182,7 +182,7 @@ namespace Microsoft.Maui.TestCases.Tests
 			else
 				App.ResetApp();
 
-			FixtureLaunchPending = false;
+			MarkFixtureLaunchReady();
 		}
 
 		public override void Close()
@@ -698,8 +698,7 @@ namespace Microsoft.Maui.TestCases.Tests
 				try
 				{
 					base.FixtureSetup();
-					if (FixtureLaunchPending)
-						Reset();
+					PrepareFixtureLaunch(UseDirectLaunch);
 #if ANDROID || MACCATALYST
 					App.ToggleSystemAnimations(false);
 #endif
