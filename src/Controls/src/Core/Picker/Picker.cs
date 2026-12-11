@@ -1361,6 +1361,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			bool reconcileItemAfterDeferredIndex = itemSupersedesIndex && request is { AppliedImmediately: false };
+			var deferredIndexFallback = reconcileItemAfterDeferredIndex ? request : null;
 			if (itemSupersedesIndex)
 				request = null;
 
@@ -1378,7 +1379,7 @@ namespace Microsoft.Maui.Controls
 				itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource)))
 			{
 				// The item wins the effective selection, but removing an override must reveal the latest bound index.
-				if (request is { } fallback && fallback.Specificity != SetterSpecificity.FromHandler &&
+				if ((request ?? deferredIndexFallback) is { } fallback && fallback.Specificity != SetterSpecificity.FromHandler &&
 					GetContext(SelectedIndexProperty) is { } indexContext)
 				{
 					var boundIndex = fallback.Index.Clamp(-1, Items.Count - 1);

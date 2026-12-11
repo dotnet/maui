@@ -4232,6 +4232,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ManualItemDuringRebindingKeepsDeferredBoundIndexFallback()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.Items.Add("A");
+			picker.Items.Add("B");
+			picker.Items.Add("C");
+			picker.BindingContext = new PickerSelectionContext(null, "A", 0) { Caption = "First" };
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.SelectedItem = "B";
+			};
+
+			picker.BindingContext = new PickerSelectionContext(null, "A", 2) { Caption = "Second" };
+
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			picker.SelectedIndex = 0;
+			picker.ClearValue(Picker.SelectedIndexProperty);
+			Assert.Equal((2, (object)"C"), (picker.SelectedIndex, picker.SelectedItem));
+		}
+
+		[Fact]
 		public void InlineInsertionDoesNotDiscardDifferingDeferredIndex()
 		{
 			var picker = new Picker();
