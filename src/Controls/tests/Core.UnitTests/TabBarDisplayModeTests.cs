@@ -83,11 +83,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			removed.Handler = removedHandler;
 			last.Handler = lastHandler;
 			firstHandler.OnModeUpdate = () => shell.Items.Remove(removed);
+			int removedUpdates = 0;
+			removedHandler.OnModeUpdate = () => removedUpdates++;
 
 			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
 
 			Assert.DoesNotContain(removed, shell.Items);
-			Assert.Equal(TabBarDisplayMode.Default, removedHandler.LastMode);
+			Assert.Equal(0, removedUpdates);
 			Assert.Equal(TabBarDisplayMode.Sidebar, lastHandler.LastMode);
 		}
 
