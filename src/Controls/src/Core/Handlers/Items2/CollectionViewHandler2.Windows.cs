@@ -111,7 +111,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	{
 		if (handler.HasUntemplatedGroupedRows && (handler.GroupedRows is not null) != itemsView.IsItemTapEnabled)
 		{
-			handler.UpdateItemsSource();
+			handler.UpdateItemsSourcePreservingViewport();
 		}
 
 		handler.UpdateItemInvokedEnabled();

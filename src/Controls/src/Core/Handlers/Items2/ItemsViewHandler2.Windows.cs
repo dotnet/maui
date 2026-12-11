@@ -46,6 +46,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	CollectionViewSource? _collectionViewSource;
 	IList? _itemsSource;
 	ItemFactory? _itemFactory;
+	bool _preserveViewportOnSourceUpdate;
 
 	FrameworkElement? _emptyView;
 	View? _mauiEmptyView;
@@ -429,12 +430,32 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	internal bool HasUntemplatedGroupedRows { get; private set; }
 
+	internal void UpdateItemsSourcePreservingViewport()
+	{
+		_preserveViewportOnSourceUpdate = true;
+		try
+		{
+			UpdateItemsSource();
+		}
+		finally
+		{
+			_preserveViewportOnSourceUpdate = false;
+		}
+	}
+
 	protected virtual void UpdateItemsSource()
 	{
-		if (PlatformView is null)
+		// Consume the request before rebuilding so a reentrant source change still resets the viewport.
+		var preserveViewport = _preserveViewportOnSourceUpdate;
+		_preserveViewportOnSourceUpdate = false;
+		if (PlatformView is not { } platformView)
 		{
 			return;
 		}
+
+		var scrollViewer = preserveViewport ? _scrollViewer : null;
+		var horizontalOffset = scrollViewer?.HorizontalOffset ?? 0;
+		var verticalOffset = scrollViewer?.VerticalOffset ?? 0;
 
 		// Save reference before cleanup nulls the field
 		var oldCollectionViewSource = _collectionViewSource;
@@ -485,11 +506,24 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			oldCollectionViewSource.Source = null;
 		}
 
-		_scrollViewer?.ChangeView(0, 0, null, disableAnimation: true);
-		_previousHorizontalOffset = 0;
-		_previousVerticalOffset = 0;
+		if (!preserveViewport)
+		{
+			_scrollViewer?.ChangeView(0, 0, null, disableAnimation: true);
+			_previousHorizontalOffset = 0;
+			_previousVerticalOffset = 0;
+		}
 
+		var source = _collectionViewSource;
 		UpdateEmptyViewVisibility();
+
+		if (scrollViewer is not null && (horizontalOffset != 0 || verticalOffset != 0) &&
+			ReferenceEquals(_collectionViewSource, source) && ReferenceEquals(_scrollViewer, scrollViewer))
+		{
+			// Restore against the replacement projection's extent, not the old layout.
+			platformView.UpdateLayout();
+			if (ReferenceEquals(_collectionViewSource, source) && ReferenceEquals(_scrollViewer, scrollViewer))
+				scrollViewer.ChangeView(horizontalOffset, verticalOffset, null, disableAnimation: true);
+		}
 	}
 
 	void CleanUpCollectionViewSource()

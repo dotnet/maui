@@ -589,6 +589,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task UntemplatedGroupingKeepsScrollOffsetWhenTapObservationChanges(bool useCommand, bool horizontal)
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				HeightRequest = 200,
+				WidthRequest = 200,
+				ItemsLayout = new LinearItemsLayout(horizontal ? ItemsLayoutOrientation.Horizontal : ItemsLayoutOrientation.Vertical),
+				ItemsSource = new[] { Enumerable.Range(0, 100).Select(i => $"Item {i}").ToArray() }
+			};
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+			var command = new Command(() => { });
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var scroller = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
+				Assert.NotNull(scroller);
+				double GetOffset() => horizontal ? scroller.HorizontalOffset : scroller.VerticalOffset;
+				await AssertEventually(() => (horizontal ? scroller.ScrollableWidth : scroller.ScrollableHeight) > 400);
+				Assert.True(scroller.ChangeView(horizontal ? 400 : null, horizontal ? null : 400, null, disableAnimation: true));
+				await AssertEventually(() => Math.Abs(GetOffset() - 400) < 1);
+
+				foreach (var enable in new[] { true, false })
+				{
+					var rows = handler.PlatformView.ItemsSource;
+					if (useCommand)
+						collectionView.ItemTappedCommand = enable ? command : null;
+					else if (enable)
+						collectionView.ItemTapped += OnTap;
+					else
+						collectionView.ItemTapped -= OnTap;
+					Assert.NotSame(rows, handler.PlatformView.ItemsSource);
+
+					// Observe the settled view, not the offset before WinUI lays out the replacement source.
+					handler.PlatformView.UpdateLayout();
+					var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(scroller.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.SetResult()));
+					await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => Math.Abs(GetOffset() - 400) < 1);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task UntemplatedGroupingKeepsRepeatedRowsInSyncWithObservableChanges()
 		{
