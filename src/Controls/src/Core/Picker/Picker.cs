@@ -405,6 +405,7 @@ namespace Microsoft.Maui.Controls
 			!_hasPendingSelectedIndex && indexBinding == _reattachedIndexBinding &&
 			indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWayToSource &&
 			(HasExplicitSource(indexBinding) || HasSelfSource(indexBinding) || HasAncestorElementSource(indexBinding) ||
+			 HasTemplatedParentSource(indexBinding) ||
 			 (IsImplicitBinding(indexBinding) && indexBinding.HasAppliedSource(BindingContext)));
 
 		bool CanReconcileIndexBeforeImplicitItemsSourceReattaches(BindingBase itemsBinding, BindingBase indexBinding) =>
@@ -634,8 +635,7 @@ namespace Microsoft.Maui.Controls
 			if (binding is not MultiBinding multiBinding)
 			{
 				return HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding) ||
-					binding is Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } } or
-						TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } } ||
+					HasTemplatedParentSource(binding) ||
 					(target is not null &&
 					 binding is Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } or
 						TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
@@ -687,6 +687,10 @@ namespace Microsoft.Maui.Controls
 		static bool HasSelfSource(BindingBase binding) => binding is
 			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } } or
 			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } };
+
+		static bool HasTemplatedParentSource(BindingBase binding) => binding is
+			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } } or
+			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } };
 
 		bool HasExplicitItemsSourceBinding => HasExplicitSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
 

@@ -3485,13 +3485,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void FixedItemsReconcileBeforeObserversWithRelativeOutputIndex(bool useAncestor)
+		[InlineData(false, true)]
+		public void FixedItemsReconcileBeforeObserversWithRelativeOutputIndex(bool useAncestor, bool useTemplatedParent = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = new SelfSelectionPicker { ItemsSource = items };
-			var host = new PickerOptionsHost { Content = picker };
+			var host = new PickerOptionsHost();
+			if (useTemplatedParent)
+				host.ControlTemplate = new ControlTemplate(() => picker);
+			else
+				host.Content = picker;
 			picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerOptionsHost.Index),
-				BindingMode.OneWayToSource, source: useAncestor
+				BindingMode.OneWayToSource, source: useTemplatedParent ? RelativeBindingSource.TemplatedParent : useAncestor
 					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))
 					: RelativeBindingSource.Self));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
@@ -3502,7 +3507,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.BindingContext = new PickerSelectionContext(null) { Caption = "Second" };
 
 			Assert.Equal((0, "B"), Assert.Single(observed));
-			Assert.Equal(0, useAncestor ? host.Index : picker.Index);
+			Assert.Equal(0, useAncestor || useTemplatedParent ? host.Index : picker.Index);
 			GC.KeepAlive(host);
 		}
 
