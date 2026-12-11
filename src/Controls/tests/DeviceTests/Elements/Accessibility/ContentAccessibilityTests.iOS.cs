@@ -966,6 +966,76 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
+	[Fact]
+	public Task BindableLayoutExcludedLabelsDoNotRefreshAncestorAccessibilityRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<int>();
+			var layout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplate(layout, new DataTemplate(() =>
+			{
+				var label = new Label { Text = "Item" };
+				AutomationProperties.SetExcludedWithChildren(label, true);
+				return label;
+			}));
+			BindableLayout.SetItemsSource(layout, items);
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var updates = handler.SemanticsUpdates;
+			for (int i = 0; i < 32; i++)
+				items.Add(i);
+			Assert.Equal(32, layout.Count);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			for (int i = items.Count - 1; i > 0; i--)
+				items.RemoveAt(i);
+			var label = Assert.IsType<Label>(Assert.Single(layout.Children));
+			var nativeLabel = Assert.IsType<MauiLabel>(label.Handler?.PlatformView);
+			Assert.True(nativeLabel.AccessibilityElementsHidden);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+
+			AutomationProperties.SetExcludedWithChildren(label, false);
+			Assert.False(nativeLabel.AccessibilityElementsHidden);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			items.RemoveAt(0);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
+	public Task ExcludedLabelWithCustomMappingStillRefreshesAncestorAccessibilityRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var mapper = new PropertyMapper<ILabel, ILabelHandler>(LabelHandler.Mapper);
+			mapper.TrackFrameworkMappings();
+			mapper.AppendToMapping(nameof(ILabel.Text), (_, _) => nativeSibling.IsAccessibilityElement = true);
+			var labelHandler = new LabelHandler(mapper);
+			labelHandler.SetMauiContext(handler.MauiContext!);
+			var label = new Label { Text = "Decorative" };
+			AutomationProperties.SetExcludedWithChildren(label, true);
+			label.Handler = labelHandler;
+			Assert.True(labelHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			layout.Insert(1, label);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

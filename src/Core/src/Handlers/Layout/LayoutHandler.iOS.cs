@@ -56,7 +56,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				needsRoleRefresh = !RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 					|| GetType() != typeof(LayoutHandler) || PlatformView.GetType() != typeof(LayoutView)
-					|| !IsStockShapeOrWrappedShape(child, childView)
+					|| !IsStockDecorativeCandidate(child, childView)
 					|| Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, childView);
 				childView.RemoveFromSuperview();
 			}
@@ -89,7 +89,7 @@ namespace Microsoft.Maui.Handlers
 				&& ReferenceEquals(VirtualView[targetIndex], child)
 				&& GetType() == typeof(LayoutHandler) && childPlatformView.Superview is null
 				&& PlatformView.GetType() == typeof(LayoutView)
-				&& IsStockShapeOrWrappedShape(child, childPlatformView);
+				&& IsStockDecorativeCandidate(child, childPlatformView);
 			PlatformView.InsertSubview(childPlatformView, targetIndex);
 
 			if (child.FlowDirection == FlowDirection.MatchParent)
@@ -102,22 +102,22 @@ namespace Microsoft.Maui.Handlers
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
-		static bool IsStockShapeOrWrappedShape(IView child, PlatformView childPlatformView)
+		static bool IsStockDecorativeCandidate(IView child, PlatformView childPlatformView)
 		{
 			Stack<(IView View, PlatformView Native)>? pending = null;
-			if (!IsStockShapeOrWrappedShape(child, childPlatformView, 0, ref pending))
+			if (!IsStockDecorativeCandidate(child, childPlatformView, 0, ref pending))
 				return false;
 
 			while (pending is not null && pending.TryPop(out var branch))
 			{
-				if (!IsStockShapeOrWrappedShape(branch.View, branch.Native, 0, ref pending))
+				if (!IsStockDecorativeCandidate(branch.View, branch.Native, 0, ref pending))
 					return false;
 			}
 
 			return true;
 		}
 
-		static bool IsStockShapeOrWrappedShape(IView child, PlatformView childPlatformView, int depth,
+		static bool IsStockDecorativeCandidate(IView child, PlatformView childPlatformView, int depth,
 			ref Stack<(IView View, PlatformView Native)>? pending)
 		{
 			// Only unusually deep templates need a worklist; keep the normal path allocation-free.
@@ -138,7 +138,7 @@ namespace Microsoft.Maui.Handlers
 					var item = layout[i];
 					if (item.Handler?.PlatformView is not PlatformView nativeItem
 						|| !ReferenceEquals(nativeItem.Superview, childPlatformView)
-						|| !IsStockShapeOrWrappedShape(item, nativeItem, depth + 1, ref pending))
+						|| !IsStockDecorativeCandidate(item, nativeItem, depth + 1, ref pending))
 						return false;
 				}
 
@@ -156,10 +156,15 @@ namespace Microsoft.Maui.Handlers
 				return content is null
 					|| (content.Handler?.PlatformView is PlatformView nativeContent
 						&& ReferenceEquals(nativeContent.Superview, childPlatformView)
-						&& IsStockShapeOrWrappedShape(content, nativeContent, depth + 1, ref pending));
+						&& IsStockDecorativeCandidate(content, nativeContent, depth + 1, ref pending));
 			}
 
-			return IsStockShape(child, childPlatformView);
+			return IsStockShape(child, childPlatformView)
+				|| (child.Handler is LabelHandler labelHandler && labelHandler.GetType() == typeof(LabelHandler)
+					&& LabelHandler.PlatformViewFactory is null && labelHandler.UsesOnlyFrameworkMappings
+					&& ReferenceEquals(labelHandler.PlatformView, childPlatformView)
+					&& childPlatformView.GetType() == typeof(Platform.MauiLabel)
+					&& childPlatformView.AccessibilityElementsHidden);
 		}
 
 		static bool IsStockShape(IView view, PlatformView nativeView) =>
