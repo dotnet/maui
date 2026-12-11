@@ -108,6 +108,15 @@ namespace Microsoft.Maui.Controls
         internal void NotifyStackChanged()
         {
             UpdateLeftBarButtonItem();
+
+            // SetViewControllers isn't reflected in ViewControllers until the next run loop turn.
+            BeginInvokeOnMainThread(() =>
+            {
+                if (!_disposed)
+                {
+                    UpdatePreviousBackButtonTitle();
+                }
+            });
         }
 
         public override UIViewController ChildViewControllerForHomeIndicatorAutoHidden =>
@@ -214,6 +223,8 @@ namespace Microsoft.Maui.Controls
             // Re-evaluate flyout button when this page appears (e.g., Detail is switched
             // back to an already-loaded NavigationPage in a FlyoutPage).
             UpdateLeftBarButtonItem();
+
+            UpdatePreviousBackButtonTitle();
 
             base.ViewWillAppear(animated);
         }
@@ -416,7 +427,7 @@ namespace Microsoft.Maui.Controls
             }
             else if (e.PropertyName == NavigationPage.BackButtonAccessibilityLabelProperty.PropertyName)
             {
-                UpdateBackButtonTitle();
+                UpdatePreviousBackButtonTitle();
             }
             else if (e.PropertyName == NavigationPage.TitleViewProperty.PropertyName ||
                      e.PropertyName == NavigationPage.TitleIconImageSourceProperty.PropertyName)
@@ -641,7 +652,11 @@ namespace Microsoft.Maui.Controls
             }
 
             var backButtonTitle = NavigationPage.GetBackButtonTitle(child);
-            var backButtonAccessibilityLabel = NavigationPage.GetBackButtonAccessibilityLabel(child);
+
+            // UIKit shows this item as the back button of the page pushed on top of this one,
+            // so its accessibility label comes from that page, matching Android and Windows.
+            var pageAbove = GetViewControllerAbove()?.Child;
+            var backButtonAccessibilityLabel = pageAbove is null ? null : NavigationPage.GetBackButtonAccessibilityLabel(pageAbove);
 
             if (backButtonTitle is not null)
             {
@@ -672,6 +687,37 @@ namespace Microsoft.Maui.Controls
             else
             {
                 NavigationItem.BackBarButtonItem = null;
+            }
+        }
+
+        NavigationHandlerParentingViewController? GetViewControllerAbove()
+        {
+            var viewControllers = NavigationController?.ViewControllers;
+            if (viewControllers is null)
+            {
+                return null;
+            }
+
+            var index = Array.IndexOf(viewControllers, this);
+            return index >= 0 && index < viewControllers.Length - 1
+                ? viewControllers[index + 1] as NavigationHandlerParentingViewController
+                : null;
+        }
+
+        // This page's back button is the BackBarButtonItem of the page below it,
+        // so refresh that item when this page appears or its label changes.
+        void UpdatePreviousBackButtonTitle()
+        {
+            var viewControllers = NavigationController?.ViewControllers;
+            if (viewControllers is null)
+            {
+                return;
+            }
+
+            var index = Array.IndexOf(viewControllers, this);
+            if (index > 0 && viewControllers[index - 1] is NavigationHandlerParentingViewController previous)
+            {
+                previous.UpdateBackButtonTitle();
             }
         }
 
