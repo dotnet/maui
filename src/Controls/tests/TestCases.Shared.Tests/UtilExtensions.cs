@@ -144,7 +144,7 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		public static void NavigateToGallery(this IApp app, string page, string? pageReadyElement = null)
 		{
-			if (app is not AppiumCatalystApp || !app.Config.GetProperty<bool>("DirectLaunch"))
+			if (!app.Config.GetProperty<bool>("DirectLaunch"))
 			{
 				app.WaitForGoToTestButtonWithRecovery();
 				NavigateTo(app, page, pageReadyElement);

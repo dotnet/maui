@@ -69,7 +69,7 @@ namespace Microsoft.Maui.TestCases.Tests
 				var setting = Environment.GetEnvironmentVariable($"MAUI_UITEST_DIRECT_LAUNCH_{_testDevice.ToString().ToUpperInvariant()}")
 					?? Environment.GetEnvironmentVariable("MAUI_UITEST_DIRECT_LAUNCH");
 				return setting is null
-					? _testDevice is TestDevice.Android or TestDevice.iOS or TestDevice.Mac or TestDevice.Windows
+					? _testDevice is TestDevice.Android or TestDevice.iOS or TestDevice.Mac
 					: bool.TryParse(setting, out var enabled) && enabled;
 			}
 		}

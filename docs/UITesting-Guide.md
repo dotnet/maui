@@ -118,10 +118,12 @@ Gallery fixtures still select their requested subpage.
 | Android | Direct launch | `MAUI_UITEST_DIRECT_LAUNCH_ANDROID` |
 | iOS | Direct launch | `MAUI_UITEST_DIRECT_LAUNCH_IOS` |
 | MacCatalyst | Direct launch | `MAUI_UITEST_DIRECT_LAUNCH_MAC` |
-| Windows | Direct launch | `MAUI_UITEST_DIRECT_LAUNCH_WINDOWS` |
+| Windows | Gallery navigation | `MAUI_UITEST_DIRECT_LAUNCH_WINDOWS` |
 
 Set a flag to `true` for direct launch or `false` for gallery navigation.
 No flag is needed to use a platform's default.
+Windows remains opt-in until its session-recreation cost has been measured.
+
 The global flag `MAUI_UITEST_DIRECT_LAUNCH` applies to all four platforms.
 A platform-specific flag takes priority over the global flag.
 The policy is defined in `UseDirectLaunch` in
@@ -168,7 +170,7 @@ not use direct launch, regardless of the flag.
 
 ### Compare direct launch with gallery navigation
 
-The direct-launch defaults are experimental. Enabling direct launch does not
+The Android and iOS defaults are experimental. Enabling direct launch does not
 mean that the full native CI matrix has been validated.
 
 1. Run both modes with the **same build, tests, device, runtime, configuration arguments, shard, and test order**.
@@ -217,7 +219,7 @@ are not independent defects.
 Require **no increase in failures, hangs, or timeouts**. Do not weaken assertions,
 change goldens or tolerances, or add skips to obtain passing results.
 Roll out platforms separately after demonstrating reliability and an end-to-end
-performance benefit.
+performance benefit. Keep Windows opt-in until its session cost is measured.
 
 ## Creating a UI Test
 
