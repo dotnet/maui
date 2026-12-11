@@ -72,12 +72,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			switch (holder)
 			{
 				case TextViewHolder textViewHolder:
-					textViewHolder.TextView.Text = ItemsSource.GetItem(position).ToString();
+					var textItem = ItemsSource.GetItem(position);
+					textViewHolder.TextView.Text = textItem.ToString();
+					OnItemBound(holder, position, textItem);
 					break;
 				case TemplatedItemViewHolder templatedItemViewHolder:
-					BindTemplatedItemViewHolder(templatedItemViewHolder, ItemsSource.GetItem(position));
+					var item = ItemsSource.GetItem(position);
+					BindTemplatedItemViewHolder(templatedItemViewHolder, item);
+					OnItemBound(holder, position, item);
 					break;
 			}
+		}
+
+		private protected virtual void OnItemBound(RecyclerView.ViewHolder holder, int position, object item)
+		{
 		}
 
 		protected virtual bool IsSelectionEnabled(ViewGroup parent, int viewType) => true;

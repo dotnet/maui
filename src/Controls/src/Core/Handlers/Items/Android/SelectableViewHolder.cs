@@ -32,6 +32,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal bool UsesAdapterClickPolicy { get; init; }
+		internal bool HasBoundItem { get; set; }
+		internal object BoundItem { get; set; }
+		internal void ClearBoundItem()
+		{
+			BoundItem = null;
+			HasBoundItem = false;
+		}
 		// Only MAUI row views can identify a replacement listener without invoking it.
 		internal bool CanTrackClickListener => ItemView is ItemContentView or ItemTextView;
 

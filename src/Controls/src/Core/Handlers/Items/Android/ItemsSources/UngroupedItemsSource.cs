@@ -14,6 +14,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int Count => _source.Count;
 
+		internal bool HasDeferredItems => _source is ObservableItemsSource { HasDeferredItems: true };
+
 		public bool HasHeader { get => _source.HasHeader; set => _source.HasHeader = value; }
 		public bool HasFooter { get => _source.HasFooter; set => _source.HasFooter = value; }
 

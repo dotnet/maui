@@ -52,7 +52,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// Make sure that if this item is one of the selected items, it's marked as selected
-			selectable.UpdateIsSelected(PositionIsSelected(position));
+			selectable.UpdateIsSelected(PositionIsSelected(position, selectable));
+		}
+
+		private protected override void OnItemBound(RecyclerView.ViewHolder holder, int position, object item)
+		{
+			if (holder is not SelectableViewHolder selectable)
+				return;
+
+			selectable.ClearBoundItem();
+			// A tap observer may be attached after this row is already on screen.
+			if (selectable.UsesAdapterClickPolicy && HasDeferredItems(position))
+			{
+				selectable.BoundItem = item;
+				selectable.HasBoundItem = true;
+			}
 		}
 
 		public override void OnViewRecycled(Object holder)
@@ -61,6 +75,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (_currentViewHolders.Remove(selectable))
 					selectable.Clicked -= SelectableClickedHandler;
+				selectable.ClearBoundItem();
 				selectable.UpdateIsSelected(false);
 			}
 
@@ -90,9 +105,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void UpdateItemTapEnabled()
 		{
 			for (int i = 0; i < _currentViewHolders.Count; i++)
-			{
 				UpdateClickListener(_currentViewHolders[i]);
-			}
 		}
 
 		void UpdateClickListener(SelectableViewHolder holder)
@@ -151,7 +164,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var holder = _currentViewHolders[i];
 				if (holder.BindingAdapterPosition >= 0)
 				{
-					var item = ItemsSource.GetItem(holder.BindingAdapterPosition);
+					var item = GetItem(holder, holder.BindingAdapterPosition);
 					bool shouldBeSelected = _selectedSet.Contains(item);
 
 					if (holder.IsSelected != shouldBeSelected)
@@ -227,8 +240,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			base.OnDetachedFromRecyclerView(recyclerView);
 		}
 
-		bool PositionIsSelected(int position)
+		bool PositionIsSelected(int position, SelectableViewHolder holder)
 		{
+			if (TryGetBoundItem(holder, position, out var boundItem))
+			{
+				return ItemsView.SelectionMode switch
+				{
+					SelectionMode.Single => ItemsEqual(boundItem, ItemsView.SelectedItem),
+					SelectionMode.Multiple => ItemsView.SelectedItems?.Contains(boundItem) == true,
+					_ => false
+				};
+			}
+
 			var selectedPositions = GetSelectedPositions();
 			foreach (var selectedPosition in selectedPositions)
 			{
@@ -241,16 +264,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
+		static bool ItemsEqual(object item, object selectedItem) =>
+			item == selectedItem || (item is not null && item.Equals(selectedItem));
+
 		void SelectableClicked(object sender, int adapterPosition)
 		{
+			if (!ItemsView.IsItemTapEnabled && ItemsView.SelectionMode == SelectionMode.None)
+				return;
+
 			if (adapterPosition >= 0 && adapterPosition < ItemsSource?.Count)
 			{
-				var tap = CreateItemTappedEventArgs(adapterPosition);
+				var item = GetItem(sender as SelectableViewHolder, adapterPosition);
+				var tap = CreateItemTappedEventArgs(adapterPosition, item);
 				var handler = ItemsView.Handler;
 				var platformView = handler?.PlatformView;
 				var attachment = _recyclerView;
 
-				UpdateMauiSelection(adapterPosition);
+				UpdateMauiSelection(item);
 				if (handler is not null && (!ReferenceEquals(handler, ItemsView.Handler) ||
 					!ReferenceEquals(platformView, handler.PlatformView)))
 				{
@@ -270,14 +300,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		ItemTappedEventArgs CreateItemTappedEventArgs(int adapterPosition)
+		object GetItem(SelectableViewHolder holder, int position) =>
+			TryGetBoundItem(holder, position, out var item) ? item : ItemsSource.GetItem(position);
+
+		bool TryGetBoundItem(SelectableViewHolder holder, int position, out object item)
+		{
+			if (holder is { HasBoundItem: true } && ItemsView.IsItemTapEnabled && HasDeferredItems(position))
+			{
+				item = holder.BoundItem;
+				return true;
+			}
+
+			item = null;
+			return false;
+		}
+
+		bool HasDeferredItems(int position)
+		{
+			if (ItemsSource is ObservableGroupedSource { HasDeferredItems: true } grouped)
+			{
+				var (groupIndex, _) = grouped.GetGroupAndIndex(position);
+				return groupIndex >= 0 &&
+					grouped.GetGroupItemsViewSource(groupIndex) is ObservableItemsSource { HasDeferredItems: true };
+			}
+
+			return ItemsSource is ObservableItemsSource { HasDeferredItems: true } or
+				UngroupedItemsSource { HasDeferredItems: true };
+		}
+
+		ItemTappedEventArgs CreateItemTappedEventArgs(int adapterPosition, object item)
 		{
 			if (!ItemsView.IsItemTapEnabled)
 			{
 				return null;
 			}
-
-			var item = ItemsSource.GetItem(adapterPosition);
 
 			if (ItemsView is GroupableItemsView { IsGrouped: true } && ItemsSource is IGroupableItemsViewSource groupableSource)
 			{
@@ -304,7 +360,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return ItemsView.CreateItemTappedEventArgs(item, null, -1, adapterPosition - (ItemsSource.HasHeader ? 1 : 0));
 		}
 
-		void UpdateMauiSelection(int adapterPosition)
+		void UpdateMauiSelection(object item)
 		{
 			var mode = ItemsView.SelectionMode;
 
@@ -314,10 +370,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// Selection's not even on, so there's nothing to do here
 					return;
 				case SelectionMode.Single:
-					ItemsView.SelectedItem = ItemsSource.GetItem(adapterPosition);
+					ItemsView.SelectedItem = item;
 					return;
 				case SelectionMode.Multiple:
-					var item = ItemsSource.GetItem(adapterPosition);
 					var selectedItems = ItemsView.SelectedItems;
 
 					if (selectedItems.Contains(item))

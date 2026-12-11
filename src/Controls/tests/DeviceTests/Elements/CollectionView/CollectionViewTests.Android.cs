@@ -1348,6 +1348,95 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(SelectionMode.None, false, false)]
+		[InlineData(SelectionMode.Single, false, false)]
+		[InlineData(SelectionMode.Multiple, false, false)]
+		[InlineData(SelectionMode.None, true, false)]
+		[InlineData(SelectionMode.Multiple, false, true)]
+		public async Task TapReportsTheDisplayedItemFromNotifyingEnumerable(
+			SelectionMode selectionMode, bool observeAfterBinding, bool grouped)
+		{
+			SetupBuilder();
+			var source = new ProjectingNotifyingItemsSource();
+			object commandItem = null;
+			var command = new Command(item => commandItem = item);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = grouped,
+				ItemsSource = grouped ? new[] { source } : source,
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = selectionMode,
+				ItemTappedCommand = observeAfterBinding ? null : command
+			};
+			ItemTappedEventArgs tap = null;
+			void OnTap(object sender, ItemTappedEventArgs args) => tap = args;
+			if (!observeAfterBinding)
+				collectionView.ItemTapped += OnTap;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+
+				if (observeAfterBinding)
+				{
+					collectionView.ItemTapped += OnTap;
+					collectionView.ItemTappedCommand = command;
+				}
+
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.NotNull(tap);
+				Assert.Same(displayed, tap.Item);
+				Assert.Same(displayed, commandItem);
+				if (grouped)
+					Assert.Same(source, tap.Group);
+				if (selectionMode == SelectionMode.Single)
+					Assert.Same(displayed, collectionView.SelectedItem);
+				else if (selectionMode == SelectionMode.Multiple)
+					Assert.Same(displayed, Assert.Single(collectionView.SelectedItems));
+
+				platform.GetAdapter().OnViewRecycled(holder);
+				Assert.False(holder.HasBoundItem);
+			});
+		}
+
+		[Fact]
+		public async Task SelectionWithoutTapObserverKeepsLegacySourceLookup()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new ProjectingNotifyingItemsSource(),
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.NotSame(displayed, collectionView.SelectedItem);
+			});
+		}
+
+		sealed class ProjectingNotifyingItemsSource : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
+		{
+			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public System.Collections.IEnumerator GetEnumerator()
+			{
+				yield return new object();
+			}
+
+			public void NotifyReset() =>
+				CollectionChanged?.Invoke(this, new(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+		}
+
 		[Fact(DisplayName = "Rebinding a visible item does not report its next tap twice")]
 		public async Task RebindingAVisibleItemDoesNotDuplicateTaps()
 		{

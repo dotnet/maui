@@ -34,6 +34,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal int GroupCount => _groups.Count;
+		internal bool HasDeferredItems { get; private set; }
 
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }
@@ -300,6 +301,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// Directly wrapped lists and observables can change before this source sees a notification.
 					_hasLiveCountGroups |= (list is IList && source is ListSource)
 						|| source is ObservableItemsSource { HasLiveCount: true };
+					HasDeferredItems |= source is ObservableItemsSource { HasDeferredItems: true };
 					source.HasFooter = _hasGroupFooters;
 					source.HasHeader = _hasGroupHeaders;
 					_groups.Add(source);
@@ -313,6 +315,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_displayedGroups.Clear();
 			_groupOffsets.Invalidate();
 			_hasLiveCountGroups = false;
+			HasDeferredItems = false;
 			var groups = _groups;
 			if (_buildingGroupOffsets)
 				_groups = new List<IItemsViewSource>();
