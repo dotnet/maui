@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
+using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Handlers;
 using UIKit;
 using Xunit;
@@ -138,6 +139,7 @@ namespace Microsoft.Maui.DeviceTests
 				shell.CurrentItem.CurrentItem = section;
 				await OnNavigatedToAsync(root);
 				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
+				var nativeRoot = GetSectionRootController(root);
 				var detail = new ContentPage { Title = "Detail" };
 				await root.Navigation.PushAsync(detail, false);
 
@@ -150,7 +152,6 @@ namespace Microsoft.Maui.DeviceTests
 
 				var more = controller.MoreNavigationController;
 				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
-				var nativeRoot = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler).ViewController;
 				await AssertEventually(() => more.TopViewController == nativeDetail);
 				using var backSender = new UIButton();
 				backSender.SendAction(Assert.IsType<UIAction>(nativeDetail.NavigationItem.BackAction));
@@ -246,7 +247,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotSame(controller.MoreNavigationController, navigation);
 				Assert.Same(nativeDetail, navigation.TopViewController);
 				var moreController = controller.MoreNavigationController;
-				var nativeRoot = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler).ViewController;
+				var nativeRoot = GetSectionRootController(root);
 				Assert.False(ReconcileUnchangedStack());
 				long before = GC.GetAllocatedBytesForCurrentThread();
 				bool transferred = false;
@@ -312,7 +313,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(UIUserInterfaceSizeClass.Compact, controller.TraitCollection.HorizontalSizeClass);
 
 				var more = controller.MoreNavigationController;
-				var nativeRoot = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler).ViewController;
+				var nativeRoot = GetSectionRootController(root);
 				await AssertEventually(() => more.TopViewController == nativeRoot);
 				var detail = new ContentPage { Title = "Detail" };
 				var inserted = new ContentPage { Title = "Inserted" };
@@ -331,6 +332,12 @@ namespace Microsoft.Maui.DeviceTests
 				await inserted.Navigation.PopToRootAsync(false);
 				await AssertEventually(() => shell.CurrentPage == root && more.TopViewController == nativeRoot);
 			});
+		}
+
+		static UIViewController GetSectionRootController(ContentPage page)
+		{
+			var content = Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler).ViewController;
+			return Assert.IsAssignableFrom<IShellSectionRootRenderer>(content.ParentViewController).ViewController;
 		}
 
 		[Theory]
