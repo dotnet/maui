@@ -1876,6 +1876,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task SynchronousAppendSwitchDoesNotOvertakeBackgroundReset()
+		{
+			var items = new ObservableCollection<object> { "a", "b", "c" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 5);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						items.Clear();
+						items.Add("r");
+						items.Add("s");
+						items.Add("t");
+					}).GetAwaiter().GetResult();
+
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, true);
+						items.Add("d");
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+
+					Assert.Empty(observer.Events);
+					Assert.Equal(3, adapter.ItemCount);
+					Assert.Equal(-1, adapter.GetPositionForItem("d"));
+					await DispatchBarrier(view);
+					Assert.Equal(new[]
+					{
+						"reset|", "insert:0:1|r", "insert:1:1|r,s", "insert:2:1|r,s,t", "insert:3:1|r,s,t,d"
+					}, observer.Events);
+					Assert.Equal(3, adapter.GetPositionForItem("d"));
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public Task MainThreadGroupedReplacementOvertakesBackgroundReplacementInAnotherGroup()
 		{
 			var first = new ObservableCollection<string> { "a", "b" };
