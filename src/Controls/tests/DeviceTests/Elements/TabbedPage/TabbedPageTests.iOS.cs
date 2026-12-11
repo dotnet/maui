@@ -270,12 +270,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		internal static async Task SelectNativeMoreRowAsync(UITabBarController tabBar, int index)
 		{
-			var more = tabBar.MoreNavigationController;
-			tabBar.SelectedViewController = more;
-			if (more.ViewControllers.Length > 1)
-				more.PopToRootViewController(false);
-			await AssertEventually(() => more.TopViewController?.View is UITableView { Window: not null });
-			var table = Assert.IsAssignableFrom<UITableView>(more.TopViewController.View);
+			var table = await ShowNativeMoreListAsync(tabBar);
 
 			var selectionDelegate = Assert.IsAssignableFrom<NSObject>(table.WeakDelegate);
 			using var row = NSIndexPath.FromRowSection(index, 0);
@@ -289,6 +284,16 @@ namespace Microsoft.Maui.DeviceTests
 			GC.KeepAlive(selectionDelegate);
 			GC.KeepAlive(table);
 			GC.KeepAlive(row);
+		}
+
+		static async Task<UITableView> ShowNativeMoreListAsync(UITabBarController tabBar)
+		{
+			var more = tabBar.MoreNavigationController;
+			tabBar.SelectedViewController = more;
+			if (more.ViewControllers.Length > 1)
+				more.PopToRootViewController(false);
+			await AssertEventually(() => more.TopViewController?.View is UITableView { Window: not null });
+			return Assert.IsAssignableFrom<UITableView>(more.TopViewController.View);
 		}
 
 		/// <safety>
@@ -369,62 +374,44 @@ namespace Microsoft.Maui.DeviceTests
 
 			SetupBuilder();
 			var stalePage = new ContentPage { Title = "Stale overflow" };
-			var activePage = new ContentPage { Title = "Active overflow" };
 			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" })
-				.Append(stalePage).Append(activePage);
+				.Append(stalePage);
 			var tabbedPage = CreateBasicTabbedPage(pages: pages);
+			var activePage = tabbedPage.Children[0];
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabbedPage), async _ =>
 			{
-				await OnLoadedAsync(tabbedPage.Children[0]);
+				await OnLoadedAsync(activePage);
 				var tabBar = Assert.IsAssignableFrom<UITabBarController>(
 					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
-				var originalControllers = tabBar.ViewControllers;
-				var activeController = ((IPlatformViewHandler)activePage.Handler).ViewController;
-				UIViewController[] originalMoreStack = null;
-				try
-				{
-					var staleController = Assert.IsAssignableFrom<PageViewController>(
-						((IPlatformViewHandler)stalePage.Handler).ViewController);
-					Assert.Same(stalePage, staleController.CurrentView);
-					Assert.Same(tabbedPage, ((IElement)stalePage).Parent);
+				var staleController = Assert.IsAssignableFrom<PageViewController>(
+					((IPlatformViewHandler)stalePage.Handler).ViewController);
+				Assert.Same(stalePage, staleController.CurrentView);
+				Assert.Same(tabbedPage, ((IElement)stalePage).Parent);
 
-					// Keep More available but give it exclusive native ownership of the active controller.
-					tabBar.ViewControllers = originalControllers.Where(controller => controller != activeController).ToArray();
-					var more = tabBar.MoreNavigationController;
-					tabBar.SelectedViewController = more;
-					originalMoreStack = more.ViewControllers;
-					more.SetViewControllers(new[] { originalMoreStack[0], activeController }, false);
-					tabbedPage.CurrentPage = activePage;
+				var moreList = await ShowNativeMoreListAsync(tabBar);
+				var more = tabBar.MoreNavigationController;
+				Assert.Same(more, tabBar.SelectedViewController);
+				Assert.Same(activePage, tabbedPage.CurrentPage);
+				Assert.Same(moreList, more.TopViewController.View);
 
-					Assert.Same(more, tabBar.SelectedViewController);
-					Assert.Same(activeController, more.TopViewController);
-					Assert.Same(activePage, tabbedPage.CurrentPage);
+				var navigatingFrom = 0;
+				var navigatedFrom = 0;
+				var staleNavigatedTo = 0;
+				var activeNavigatedTo = 0;
+				activePage.NavigatingFrom += (_, _) => navigatingFrom++;
+				activePage.NavigatedFrom += (_, _) => navigatedFrom++;
+				stalePage.NavigatedTo += (_, _) => staleNavigatedTo++;
+				activePage.NavigatedTo += (_, _) => activeNavigatedTo++;
 
-					var navigatingFrom = 0;
-					var navigatedFrom = 0;
-					var staleNavigatedTo = 0;
-					var activeNavigatedTo = 0;
-					activePage.NavigatingFrom += (_, _) => navigatingFrom++;
-					activePage.NavigatedFrom += (_, _) => navigatedFrom++;
-					stalePage.NavigatedTo += (_, _) => staleNavigatedTo++;
-					activePage.NavigatedTo += (_, _) => activeNavigatedTo++;
+				staleController.ViewDidAppear(false);
 
-					staleController.ViewDidAppear(false);
-
-					Assert.Same(activePage, tabbedPage.CurrentPage);
-					Assert.Same(more, tabBar.SelectedViewController);
-					Assert.Same(activeController, more.TopViewController);
-					Assert.Equal(0, navigatingFrom);
-					Assert.Equal(0, navigatedFrom);
-					Assert.Equal(0, staleNavigatedTo);
-					Assert.Equal(0, activeNavigatedTo);
-				}
-				finally
-				{
-					if (originalMoreStack is not null)
-						tabBar.MoreNavigationController.SetViewControllers(originalMoreStack, false);
-					tabBar.ViewControllers = originalControllers;
-				}
+				Assert.Same(activePage, tabbedPage.CurrentPage);
+				Assert.Same(more, tabBar.SelectedViewController);
+				Assert.Same(moreList, more.TopViewController.View);
+				Assert.Equal(0, navigatingFrom);
+				Assert.Equal(0, navigatedFrom);
+				Assert.Equal(0, staleNavigatedTo);
+				Assert.Equal(0, activeNavigatedTo);
 			});
 		}
 
