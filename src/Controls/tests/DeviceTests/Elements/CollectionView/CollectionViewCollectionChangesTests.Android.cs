@@ -1322,8 +1322,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task ObserverReplacementWaitsForQueuedInsertionThatShiftsItsIndex()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task ObserverReplacementWaitsOnlyForChangesThatAffectItsIndex(bool remove, bool removeAfterTarget)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
 			var view = CreateCollectionView(items);
@@ -1335,7 +1338,7 @@ namespace Microsoft.Maui.DeviceTests
 				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, onFirstInsert: _ =>
 				{
 					items[1] = "R";
-					AssertItems(adapter.ItemsSource, "a", "b", "c", "d");
+					Assert.Equal(removeAfterTarget ? 1 : -1, adapter.GetPositionForItem("R"));
 				});
 				recycler.SetAdapter(null);
 				adapter.RegisterAdapterDataObserver(observer);
@@ -1346,15 +1349,18 @@ namespace Microsoft.Maui.DeviceTests
 					Task.Run(() =>
 					{
 						items.Add("d");
-						items.Insert(0, "x");
+						if (remove)
+							items.RemoveAt(removeAfterTarget ? 2 : 0);
+						else
+							items.Insert(0, "x");
 					}).GetAwaiter().GetResult();
 
 					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-					Assert.Equal(new[]
+					Assert.Equal((remove, removeAfterTarget) switch
 					{
-						"insert:3:1|a,b,c,d",
-						"insert:0:1|x,a,b,c,d",
-						"change:1:1|x,R,b,c,d",
+						(true, true) => new[] { "insert:3:1|a,b,c,d", "change:1:1|a,R,c,d", "remove:2:1|a,R,d" },
+						(true, false) => new[] { "insert:3:1|a,b,c,d", "remove:0:1|b,c,d", "change:1:1|b,R,d" },
+						_ => new[] { "insert:3:1|a,b,c,d", "insert:0:1|x,a,b,c,d", "change:1:1|x,R,b,c,d" },
 					}, observer.Events);
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);

@@ -475,7 +475,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (!ReferenceEquals(pending.Snapshot, snapshot) || pending.Change is not { } older)
 					return false;
-				if (older.Action == NotifyCollectionChangedAction.Add && older.NewStartingIndex >= end)
+				if ((older.Action == NotifyCollectionChangedAction.Add && older.NewStartingIndex >= end) ||
+					(older.Action == NotifyCollectionChangedAction.Remove && older.OldStartingIndex >= end))
 					continue;
 				if (IsDisjointReplacement(older, start, end))
 					continue;
