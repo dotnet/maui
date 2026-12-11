@@ -1724,7 +1724,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (e.PropertyName == NavigationPage.HasNavigationBarProperty.PropertyName)
 					UpdateNavigationBarVisibility(true);
 				else if (e.PropertyName == Page.TitleProperty.PropertyName)
+				{
 					NavigationItem.Title = Child.Title;
+
+					// A custom BackBarButtonItem copies the title, so keep it in sync.
+					if (NavigationItem.BackBarButtonItem is not null)
+						UpdateBackButtonTitle(Child);
+				}
 				else if (e.PropertyName == NavigationPage.HasBackButtonProperty.PropertyName)
 					UpdateHasBackButton();
 				else if (e.PropertyName == PrefersStatusBarHiddenProperty.PropertyName)

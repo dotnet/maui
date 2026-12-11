@@ -138,6 +138,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// https://github.com/dotnet/maui/issues/41703
+		[Fact]
+		public async Task BackButtonAccessibilityLabelKeepsBackButtonTitle()
+		{
+			SetupBuilder();
+			var page1 = new ContentPage();
+			NavigationPage.SetBackButtonTitle(page1, "Home");
+			var navPage = new NavigationPage(page1) { Title = "App" };
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(page1);
+				var navController = Assert.IsAssignableFrom<UINavigationController>(
+					(navPage.Handler as IPlatformViewHandler)?.ViewController);
+
+				UIBarButtonItem GetBackButton() => navController.NavigationBar.BackItem?.BackBarButtonItem;
+
+				var page2 = new ContentPage { Title = "Page 2" };
+				NavigationPage.SetBackButtonAccessibilityLabel(page2, "Go back");
+				await navPage.PushAsync(page2);
+				await OnNavigatedToAsync(page2);
+				await AssertEventually(() => GetBackButton()?.Title == "Home" && GetBackButton()?.AccessibilityLabel == "Go back",
+					message: $"Back button was '{GetBackButton()?.Title}' / '{GetBackButton()?.AccessibilityLabel}' with a BackButtonTitle on Page 1.");
+
+				page1.ClearValue(NavigationPage.BackButtonTitleProperty);
+				await AssertEventually(() => GetBackButton()?.Title == "App" && GetBackButton()?.AccessibilityLabel == "Go back",
+					message: $"Back button was '{GetBackButton()?.Title}' / '{GetBackButton()?.AccessibilityLabel}' after clearing the BackButtonTitle on Page 1.");
+
+				page1.Title = "First";
+				await AssertEventually(() => GetBackButton()?.Title == "First" && GetBackButton()?.AccessibilityLabel == "Go back",
+					message: $"Back button was '{GetBackButton()?.Title}' / '{GetBackButton()?.AccessibilityLabel}' after changing the title of Page 1.");
+			});
+		}
+
 		// Handler-only: exercises NavigationViewHandler's programmatic pop path via
 		// PopViewController(animated:false). NavigationRenderer doesn't reliably fire
 		// NavigatedTo through this path (verified: times out), so this test is

@@ -408,6 +408,12 @@ namespace Microsoft.Maui.Controls
             else if (e.PropertyName == Page.TitleProperty.PropertyName)
             {
                 NavigationItem.Title = Child?.Title ?? GetNavigationPageTitle(Child);
+
+                // A custom BackBarButtonItem copies the title, so keep it in sync.
+                if (NavigationItem.BackBarButtonItem is not null)
+                {
+                    UpdateBackButtonTitle();
+                }
             }
             else if (e.PropertyName == NavigationPage.HasBackButtonProperty.PropertyName)
             {
@@ -673,16 +679,14 @@ namespace Microsoft.Maui.Controls
             }
             else if (!string.IsNullOrEmpty(backButtonAccessibilityLabel))
             {
-                // Accessibility label only — preserve UIKit's default back-button text.
-                // When creating a new item, set Title from the current page's title
-                // to match the renderer's fallback (backButtonTitle ?? title).
-                var existing = NavigationItem.BackBarButtonItem;
-                if (existing is null)
+                // Accessibility label only — keep UIKit's default back-button text, which is
+                // this page's navigation title (matches the renderer's backButtonTitle ?? title).
+                NavigationItem.BackBarButtonItem = new UIBarButtonItem
                 {
-                    existing = new UIBarButtonItem { Title = child.Title };
-                }
-                existing.AccessibilityLabel = backButtonAccessibilityLabel;
-                NavigationItem.BackBarButtonItem = existing;
+                    Title = child.Title ?? GetNavigationPageTitle(child),
+                    Style = UIBarButtonItemStyle.Plain,
+                    AccessibilityLabel = backButtonAccessibilityLabel
+                };
             }
             else
             {
