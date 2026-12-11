@@ -96,9 +96,15 @@ namespace Microsoft.Maui.Platform
 			if (view is not null && view.PointInside(location, null) && ContextFlyoutEditMenu.IsTextInput(view.HitTest(location, null), view))
 				return null;
 
-			// Mac Catalyst opens context menus with a secondary click, which doesn't compete with long presses
-			return !OperatingSystem.IsMacCatalyst() && DefersLongPress(location) ? null : GetConfigurationForMenu();
+			// A secondary click doesn't compete with long presses, like on Mac Catalyst
+			return !IsSecondaryClick() && DefersLongPress(location) ? null : GetConfigurationForMenu();
 		}
+
+		// Mac Catalyst opens context menus with a secondary click. On iPad, a pointer's secondary click shows a compact
+		// menu, while a touch long press shows a rich one with a preview.
+		bool IsSecondaryClick() =>
+			OperatingSystem.IsMacCatalyst() ||
+			(OperatingSystem.IsIOSVersionAtLeast(14) && MenuAppearance == UIContextMenuInteractionAppearance.Compact);
 
 		/// <summary>
 		/// The context menu interaction of the closest view, starting at the given one, whose context flyout can show.
