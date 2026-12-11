@@ -969,7 +969,7 @@ namespace Microsoft.Maui.Controls
 				return indexBinding == _reattachedIndexBinding &&
 					(indexMode is BindingMode.OneWay or BindingMode.OneTime ||
 					 (indexMode == BindingMode.TwoWay &&
-					  (itemsBinding is null || HasExplicitSource(itemsBinding) ||
+					  (itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
 					   (IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext))) &&
 					  IsImplicitBinding(indexBinding) && indexBinding.HasAppliedSource(BindingContext) &&
 					  IsImplicitBinding(_reattachedItemBinding) && _reattachedItemBinding.HasAppliedSource(BindingContext))) &&
