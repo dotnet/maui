@@ -10,14 +10,15 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 	{
 		/// <summary>Bindable property for <see cref="IsSwipePagingEnabled"/>.</summary>
 		public static readonly BindableProperty IsSwipePagingEnabledProperty =
-			BindableProperty<bool>.CreateCompatible("IsSwipePagingEnabled", typeof(TabbedPage), true);
+			BindableProperty.Create("IsSwipePagingEnabled", typeof(bool),
+			typeof(TabbedPage), true);
 
 		/// <summary>Returns a Boolean value that tells whether swiped paging is enabled.</summary>
 		/// <param name="element">The platform specific element on which to perform the operation.</param>
 		/// <returns>A Boolean value that tells whether swipe paging is enabled.</returns>
 		public static bool GetIsSwipePagingEnabled(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<bool>)IsSwipePagingEnabledProperty);
+			return (bool)element.GetValue(IsSwipePagingEnabledProperty);
 		}
 
 		/// <summary>Sets whether swipe navigation between tabs is enabled on Android.</summary>
@@ -25,7 +26,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value"><see langword="true"/> to enable swipe paging; otherwise, <see langword="false"/>.</param>
 		public static void SetIsSwipePagingEnabled(BindableObject element, bool value)
 		{
-			element.SetValue((BindableProperty<bool>)IsSwipePagingEnabledProperty, value);
+			element.SetValue(IsSwipePagingEnabledProperty, BooleanBoxes.Box(value));
 		}
 
 		/// <summary>Gets a Boolean value that controls whether swipe paging is enabled.</summary>
@@ -66,13 +67,14 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 
 		/// <summary>Bindable property for <see cref="IsSmoothScrollEnabled"/>.</summary>
 		public static readonly BindableProperty IsSmoothScrollEnabledProperty =
-			BindableProperty<bool>.CreateCompatible("IsSmoothScrollEnabled", typeof(TabbedPage), true);
+			BindableProperty.Create("IsSmoothScrollEnabled", typeof(bool),
+			typeof(TabbedPage), true);
 
 		/// <summary>Gets whether smooth scrolling is enabled for <paramref name="element"/>.</summary>
 		/// <param name="element">The element parameter.</param>
 		public static bool GetIsSmoothScrollEnabled(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<bool>)IsSmoothScrollEnabledProperty);
+			return (bool)element.GetValue(IsSmoothScrollEnabledProperty);
 		}
 
 		/// <summary>Sets whether tab transitions use smooth scrolling animation on Android.</summary>
@@ -80,7 +82,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value"><see langword="true"/> to enable smooth scroll; otherwise, <see langword="false"/>.</param>
 		public static void SetIsSmoothScrollEnabled(BindableObject element, bool value)
 		{
-			element.SetValue((BindableProperty<bool>)IsSmoothScrollEnabledProperty, value);
+			element.SetValue(IsSmoothScrollEnabledProperty, BooleanBoxes.Box(value));
 		}
 
 		/// <summary>Gets whether smooth scrolling is enabled for <c>this</c><see cref="Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.TabbedPage"/>.</summary>
@@ -119,7 +121,8 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <summary>Bindable property for <see cref="OffscreenPageLimit"/>.</summary>
 		[System.Obsolete("OffscreenPageLimitProperty is obsolete. This property will be removed in a future version.")]
 		public static readonly BindableProperty OffscreenPageLimitProperty =
-			BindableProperty<int>.CreateCompatible("OffscreenPageLimit", typeof(TabbedPage), 3, validateValue: (binding, value) => value >= 0);
+			BindableProperty.Create("OffscreenPageLimit", typeof(int),
+			typeof(TabbedPage), 3, validateValue: (binding, value) => (int)value >= 0);
 
 		/// <summary>Returns the number of offscreen pages are cached in memory.</summary>
 		/// <param name="element">The platform specific element on which to perform the operation.</param>
@@ -127,7 +130,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		[System.Obsolete("GetOffscreenPageLimit is obsolete. This method will be removed in a future version.")]
 		public static int GetOffscreenPageLimit(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<int>)OffscreenPageLimitProperty);
+			return (int)element.GetValue(OffscreenPageLimitProperty);
 		}
 
 		/// <summary>Sets the number of pages cached in memory on either side of the current page.</summary>
@@ -136,7 +139,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		[System.Obsolete("SetOffscreenPageLimit is obsolete. This method will be removed in a future version.")]
 		public static void SetOffscreenPageLimit(BindableObject element, int value)
 		{
-			element.SetValue((BindableProperty<int>)OffscreenPageLimitProperty, value);
+			element.SetValue(OffscreenPageLimitProperty, value);
 		}
 
 		/// <summary>Returns the number of offscreen pages are cached in memory.</summary>
@@ -161,14 +164,15 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 
 		/// <summary>Bindable property for <see cref="ToolbarPlacement"/>.</summary>
 		public static readonly BindableProperty ToolbarPlacementProperty =
-			BindableProperty<ToolbarPlacement>.CreateCompatible("ToolbarPlacement", typeof(TabbedPage), ToolbarPlacement.Top);
+			BindableProperty.Create("ToolbarPlacement", typeof(ToolbarPlacement),
+			typeof(TabbedPage), ToolbarPlacement.Top);
 
 		/// <summary>Gets the toolbar placement (Top or Bottom) on Android.</summary>
 		/// <param name="element">The TabbedPage element.</param>
 		/// <returns>The toolbar placement position.</returns>
 		public static ToolbarPlacement GetToolbarPlacement(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<ToolbarPlacement>)ToolbarPlacementProperty);
+			return (ToolbarPlacement)element.GetValue(ToolbarPlacementProperty);
 		}
 
 		/// <summary>Sets the toolbar placement (Top or Bottom) on Android. Cannot be changed after initial set.</summary>
@@ -181,7 +185,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 				throw new global::System.InvalidOperationException("Changing the tabs placement after it's been set is not supported.");
 			}
 
-			element.SetValue((BindableProperty<ToolbarPlacement>)ToolbarPlacementProperty, value);
+			element.SetValue(ToolbarPlacementProperty, value);
 		}
 
 		/// <summary>Gets the toolbar placement (Top or Bottom) on Android.</summary>

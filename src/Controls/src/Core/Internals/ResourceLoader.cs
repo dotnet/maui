@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls.Internals
 		/// <remarks>For internal use only. This API can be changed or removed without notice at any time.</remarks>
 		public static Func<ResourceLoadingQuery, ResourceLoadingResponse> ResourceProvider2
 		{
-			get => RuntimeFeature.IsHotReloadEnabled ? _resourceProvider2 : null;
+			get => _resourceProvider2;
 			internal set
 			{
 				DesignMode.IsDesignModeEnabled = value != null;
