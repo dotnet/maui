@@ -967,9 +967,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task BindableLayoutInaccessibleLabelsDoNotRefreshAncestorAccessibilityRole(bool useVisibilityBinding) =>
+	[InlineData("Excluded")]
+	[InlineData("Hidden")]
+	[InlineData("Transparent")]
+	public Task BindableLayoutInaccessibleLabelsDoNotRefreshAncestorAccessibilityRole(string exclusion) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<bool>();
@@ -977,10 +978,20 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			BindableLayout.SetItemTemplate(layout, new DataTemplate(() =>
 			{
 				var label = new Label { Text = "Item" };
-				if (useVisibilityBinding)
-					label.SetBinding(VisualElement.IsVisibleProperty, new Binding("."));
-				else
-					AutomationProperties.SetExcludedWithChildren(label, true);
+				switch (exclusion)
+				{
+					case "Hidden":
+						label.SetBinding(VisualElement.IsVisibleProperty, new Binding("."));
+						break;
+					case "Transparent":
+						label.Opacity = 0;
+						break;
+					case "Excluded":
+						AutomationProperties.SetExcludedWithChildren(label, true);
+						break;
+					default:
+						throw new ArgumentOutOfRangeException(nameof(exclusion), exclusion, null);
+				}
 				return label;
 			}));
 			BindableLayout.SetItemsSource(layout, items);
@@ -1000,17 +1011,27 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				items.RemoveAt(i);
 			var label = Assert.IsType<Label>(Assert.Single(layout.Children));
 			var nativeLabel = Assert.IsType<MauiLabel>(label.Handler?.PlatformView);
-			Assert.Equal(useVisibilityBinding, nativeLabel.Hidden);
-			Assert.Equal(!useVisibilityBinding, nativeLabel.AccessibilityElementsHidden);
+			Assert.Equal(exclusion == "Hidden", nativeLabel.Hidden);
+			Assert.Equal(exclusion == "Excluded", nativeLabel.AccessibilityElementsHidden);
+			Assert.Equal(exclusion == "Transparent" ? 0d : 1d, (double)nativeLabel.Alpha);
 			Assert.Equal(updates, handler.SemanticsUpdates);
 
-			if (useVisibilityBinding)
+			switch (exclusion)
 			{
-				items[0] = true;
-				Assert.Same(label, Assert.Single(layout.Children));
+				case "Hidden":
+					items[0] = true;
+					Assert.Same(label, Assert.Single(layout.Children));
+					break;
+				case "Transparent":
+					label.Opacity = 1;
+					Assert.Equal(1d, (double)nativeLabel.Alpha);
+					break;
+				case "Excluded":
+					AutomationProperties.SetExcludedWithChildren(label, false);
+					break;
+				default:
+					throw new ArgumentOutOfRangeException(nameof(exclusion), exclusion, null);
 			}
-			else
-				AutomationProperties.SetExcludedWithChildren(label, false);
 			Assert.False(nativeLabel.Hidden);
 			Assert.False(nativeLabel.AccessibilityElementsHidden);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
