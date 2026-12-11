@@ -78,6 +78,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(picker.CharacterSpacing.ToEm(), header.CharacterSpacing);
 				Assert.Equal(Colors.Red.ToWindowsColor(), Assert.IsType<SolidColorBrush>(header.Foreground).Color);
 
+				AssertionExtensions.InvokeStaleObserverUnload(typeof(MauiComboBoxHeader), header);
 				picker.TitleColor = Colors.Blue;
 				picker.NotifyPropertyChanged(nameof(IPicker.TitleColor));
 				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<SolidColorBrush>(header.Foreground).Color);

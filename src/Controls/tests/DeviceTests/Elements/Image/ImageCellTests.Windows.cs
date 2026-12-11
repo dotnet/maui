@@ -135,6 +135,7 @@ public class ImageCellTests : ControlsHandlerTestBase
 	[InlineData("Reassign")]
 	[InlineData("Clear")]
 	[InlineData("Unload")]
+	[InlineData("StaleUnload")]
 	[InlineData("ReentrantDispose")]
 	public async Task MutableCellImagesCancelAndDisposeObsoleteLoads(string update)
 	{
@@ -164,6 +165,19 @@ public class ImageCellTests : ControlsHandlerTestBase
 			var firstBitmap = image.Source;
 			var initialLoads = service.LoadCount;
 			Assert.True(initialLoads > 0);
+
+			if (update == "StaleUnload")
+			{
+				AssertionExtensions.InvokeStaleObserverUnload(typeof(CellImage), image);
+				Assert.Same(firstBitmap, image.Source);
+				Assert.Equal(initialLoads, service.LoadCount);
+
+				font.Glyph = "Y";
+				Assert.Equal(initialLoads + 1, service.LoadCount);
+				Assert.NotNull(image.Source);
+				Assert.NotSame(firstBitmap, image.Source);
+				return;
+			}
 
 			if (update == "ReentrantDispose")
 			{

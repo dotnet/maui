@@ -30,6 +30,7 @@ namespace Microsoft.Maui.DeviceTests
 					var title = Assert.IsType<UI.Xaml.Controls.TextBlock>(
 						titleBar.GetDescendantByName<UI.Xaml.Controls.TextBlock>("AppTitle"));
 					Assert.Equal(root.WindowTitle, title.Text);
+					AssertionExtensions.InvokeStaleObserverUnload(typeof(WindowRootViewTitleBar), titleBar);
 					root.WindowTitleIconVisibility = WVisibility.Visible;
 					Assert.Equal(WVisibility.Visible, icon.Visibility);
 					root.WindowTitle = "Updated title";
