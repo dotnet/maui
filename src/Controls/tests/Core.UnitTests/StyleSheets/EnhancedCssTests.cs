@@ -711,14 +711,16 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			}
 		}
 
-		[Fact]
-		public void DefaultCssIsUnchangedWhenEnhancedCssIsOff()
+		[Theory]
+		[InlineData("inherit")]
+		[InlineData("unset")]
+		public void DefaultCssIsUnchangedWhenEnhancedCssIsOff(string keyword)
 		{
-			var label = new Label { FontFamily = "Local" };
+			var label = new Label();
 			var page = new ContentPage { Content = label };
-			page.Resources.Add(StyleSheet.FromString("label { font-weight: bold; font-family: inherit; }"));
+			page.Resources.Add(StyleSheet.FromString($"label {{ font-weight: bold; font-family: {keyword}; }}"));
 			Assert.Equal(FontAttributes.None, label.FontAttributes);
-			Assert.Equal("Local", label.FontFamily);
+			Assert.Equal(keyword, label.FontFamily);
 
 			Assert.Throws<NotSupportedException>(() => StyleSheet.FromString("@media (min-width: 1px) { label { color: red; } }"));
 		}
