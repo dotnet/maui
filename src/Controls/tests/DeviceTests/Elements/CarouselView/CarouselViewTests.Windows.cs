@@ -375,6 +375,50 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LoopViewportClipFollowsLoopingSourceAndPreservesReplacementClip()
+		{
+			SetupBuilder();
+			var carouselView = CreateCarouselView(CreateItems(), SnapPointsType.MandatorySingle, loop: false);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(scrollViewer);
+
+				// Non-looping carousels keep their original, unclipped ScrollViewer.
+				Assert.Null(visual.Clip);
+
+				// Loop is not mapped on Windows; it takes effect when the items source is rebuilt.
+				SetLoop(true);
+				Assert.IsType<Microsoft.UI.Composition.InsetClip>(visual.Clip);
+
+				SetLoop(false);
+				Assert.Null(visual.Clip);
+
+				SetLoop(true);
+				var replacementClip = visual.Compositor.CreateInsetClip();
+				visual.Clip = replacementClip;
+
+				SetLoop(false);
+				Assert.Same(replacementClip, visual.Clip);
+
+				visual.Clip = null;
+				SetLoop(true);
+				Assert.IsType<Microsoft.UI.Composition.InsetClip>(visual.Clip);
+
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Null(visual.Clip);
+			});
+
+			void SetLoop(bool loop)
+			{
+				carouselView.Loop = loop;
+				carouselView.ItemsSource = CreateItems();
+			}
+		}
+
+		[Fact]
 		public async Task LoopedCollectionCenterTargetSurvivesLaterNativeEvents()
 		{
 			SetupBuilder();
