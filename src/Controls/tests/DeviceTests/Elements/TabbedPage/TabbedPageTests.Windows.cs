@@ -140,6 +140,9 @@ namespace Microsoft.Maui.DeviceTests
 				handler.PlatformView.Content = item;
 				await item.OnLoadedAsync();
 				Assert.Same(children, item.MenuItemsSource);
+				AssertionExtensions.InvokeStaleObserverUnload(typeof(Controls.Platform.NavigationViewItemBinding), item);
+				replacement.MenuItemsSource = new();
+				Assert.Same(replacement.MenuItemsSource, item.MenuItemsSource);
 				if (!shellItem)
 				{
 					Assert.False(item.IsEnabled);
