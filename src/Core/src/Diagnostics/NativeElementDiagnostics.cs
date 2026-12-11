@@ -13,25 +13,21 @@ namespace Microsoft.Maui.Diagnostics
 		internal static readonly string RegisteredEventName = $"{ListenerName}.Registered.v{ContractVersion}";
 		internal static readonly string UnregisteredEventName = $"{ListenerName}.Unregistered.v{ContractVersion}";
 
-		static NativeElementDiagnosticListener? s_listener;
-		static readonly object s_listenerLock = new object();
+		static readonly NativeElementDiagnosticListener s_listener = new NativeElementDiagnosticListener(ListenerName);
 		static int s_subscriptionNotificationRequested;
 		static int s_subscriptionNotificationWorkerScheduled;
 
-		internal static DiagnosticListener Listener => GetListener();
-		internal static long SubscriptionEpoch => RuntimeFeature.EnableMauiDiagnostics ? GetListener().SubscriptionEpoch : 0;
+		internal static DiagnosticListener Listener => s_listener;
+		internal static long SubscriptionEpoch => s_listener.SubscriptionEpoch;
 		internal static event Action? SubscriptionAdded;
 
 		internal static bool IsRegistrationEnabled
 		{
 			get
 			{
-				if (!RuntimeFeature.EnableMauiDiagnostics)
-					return false;
-
 				try
 				{
-					return GetListener().IsRegistrationEnabled;
+					return s_listener.IsRegistrationEnabled;
 				}
 				catch (Exception ex)
 				{
@@ -77,9 +73,7 @@ namespace Microsoft.Maui.Diagnostics
 			out long subscriptionEpoch)
 		{
 			ValidateRegistrationArguments(owner, nativeElement, role);
-			subscriptionEpoch = 0;
-			if (RuntimeFeature.EnableMauiDiagnostics &&
-				GetListener().TryWriteRegistered(
+			if (s_listener.TryWriteRegistered(
 				owner,
 				nativeElement,
 				role,
@@ -108,10 +102,7 @@ namespace Microsoft.Maui.Diagnostics
 			string? discriminator,
 			long afterSubscriptionEpoch)
 		{
-			if (!RuntimeFeature.EnableMauiDiagnostics)
-				return afterSubscriptionEpoch;
-
-			return GetListener().ReplayRegistered(
+			return s_listener.ReplayRegistered(
 				owner,
 				nativeElement,
 				role,
@@ -127,13 +118,7 @@ namespace Microsoft.Maui.Diagnostics
 			long afterSubscriptionEpoch,
 			IDisposable registration)
 		{
-			if (!RuntimeFeature.EnableMauiDiagnostics)
-			{
-				registration.Dispose();
-				return afterSubscriptionEpoch;
-			}
-
-			return GetListener().ReplayRegisteredAndDispose(
+			return s_listener.ReplayRegisteredAndDispose(
 				owner,
 				nativeElement,
 				role,
@@ -149,12 +134,9 @@ namespace Microsoft.Maui.Diagnostics
 			string? discriminator,
 			long afterSubscriptionEpoch)
 		{
-			if (!RuntimeFeature.EnableMauiDiagnostics)
-				return;
-
 			try
 			{
-				GetListener().ReplayRegisteredAndUnregister(
+				s_listener.ReplayRegisteredAndUnregister(
 					owner,
 					nativeElement,
 					role,
@@ -187,30 +169,14 @@ namespace Microsoft.Maui.Diagnostics
 			if (nativeElement is null)
 				return;
 
-			if (!RuntimeFeature.EnableMauiDiagnostics)
-				return;
-
 			try
 			{
-				GetListener().WriteUnregistered(nativeElement);
+				s_listener.WriteUnregistered(nativeElement);
 			}
 			catch (Exception ex)
 			{
 				Debug.WriteLine($"Native element unregistration observer failed: {ex}");
 			}
-		}
-
-		static NativeElementDiagnosticListener GetListener()
-		{
-			if (!RuntimeFeature.EnableMauiDiagnostics)
-				throw new InvalidOperationException("Native element diagnostics are disabled.");
-
-			var listener = Volatile.Read(ref s_listener);
-			if (listener is not null)
-				return listener;
-
-			lock (s_listenerLock)
-				return s_listener ??= new NativeElementDiagnosticListener(ListenerName);
 		}
 
 		sealed class Registration : IDisposable
