@@ -4232,11 +4232,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.Default)]
 		[InlineData(false, BindingMode.TwoWay, true)]
 		[InlineData(false, BindingMode.Default, true)]
-		public void TypedAncestorInputIndexRetainsBindingContextChangedOrder(bool bindOutputOnlyItem, BindingMode mode = BindingMode.OneWay, bool assignedItemsSource = false)
+		[InlineData(false, BindingMode.TwoWay, false, true)]
+		public void TypedAncestorInputIndexRetainsBindingContextChangedOrder(bool bindOutputOnlyItem, BindingMode mode = BindingMode.OneWay,
+			bool assignedItemsSource = false, bool bindExplicitItems = false)
 		{
 			var picker = assignedItemsSource
 				? new Picker { ItemsSource = new[] { "A", "B" } }
-				: new Picker { Items = { "A", "B" } };
+				: new Picker();
+			if (bindExplicitItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: new PickerSelectionContext(new[] { "A", "B" })));
+			else if (!assignedItemsSource)
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
 			var parent = new ContentView
 			{
 				BindingContext = new PickerSelectionContext(null, selectedIndex: 0),
@@ -4265,14 +4275,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void LateRemovalDoesNotWriteToOutgoingTypedAncestorIndex(bool assignedItemsSource)
+		[InlineData(false, true)]
+		public void LateRemovalDoesNotWriteToOutgoingTypedAncestorIndex(bool assignedItemsSource, bool bindExplicitItems = false)
 		{
 			var previous = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
 			var next = new PickerSelectionContext(null, selectedIndex: 0) { Caption = "Second" };
 			var items = new ObservableCollection<string> { "A", "B" };
-			var picker = assignedItemsSource
-				? new Picker { ItemsSource = items }
-				: new Picker { Items = { "A", "B" } };
+			var picker = new Picker();
+			if (bindExplicitItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: new PickerSelectionContext(items)));
+			else if (assignedItemsSource)
+				picker.ItemsSource = items;
+			else
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
 			var parent = new ContentView { BindingContext = previous, Content = picker };
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
 				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
@@ -4287,7 +4306,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				if (args.PropertyName != nameof(Picker.Title))
 					return;
 
-				if (assignedItemsSource)
+				if (assignedItemsSource || bindExplicitItems)
 					items.RemoveAt(0);
 				else
 					picker.Items.RemoveAt(0);

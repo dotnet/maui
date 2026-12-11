@@ -350,7 +350,7 @@ namespace Microsoft.Maui.Controls
 					return true;
 
 				if (itemsBinding is null && itemBinding is null && CanReconcileWithReattachedIndex(indexBinding) &&
-					GetStandaloneUnboundItemsAncestorIndexBinding()?.HasOutgoingBindingContextSource(this) != true)
+					GetStandaloneTwoWayTypedAncestorIndexBinding()?.HasOutgoingBindingContextSource(this) != true)
 					return true;
 
 				if (HasTwoInputOnlySelectionBindings)
@@ -769,9 +769,10 @@ namespace Microsoft.Maui.Controls
 
 			if (!IsInputOnlySelectionBinding(property))
 			{
-				// A standalone index over stable unbound items has no other selection binding to write to.
-				if (!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
-					GetStandaloneUnboundItemsAncestorIndexBinding() is not null && CanReconcileEquivalentItemsInOrder())
+				// A standalone index over stable items has no other selection binding to write to.
+				if (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedWhileApplyingBindingContext &&
+					!_itemsChangedBeforeAbortedBindingContext &&
+					GetStandaloneTwoWayTypedAncestorIndexBinding() is not null && CanReconcileEquivalentItemsInOrder())
 					return false;
 
 				return true;
@@ -785,13 +786,16 @@ namespace Microsoft.Maui.Controls
 			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
 		}
 
-		TypedBindingBase GetStandaloneUnboundItemsAncestorIndexBinding() =>
-			GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
-			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
-			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
-			{
-				Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext }
-			} binding && binding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay ? binding : null;
+		TypedBindingBase GetStandaloneTwoWayTypedAncestorIndexBinding()
+		{
+			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+			return (itemsBinding is null || HasExplicitSource(itemsBinding)) &&
+				GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+				GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
+				{
+					Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext }
+				} binding && binding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay ? binding : null;
+		}
 
 		TypedBindingBase GetTwoWayTypedAncestorItemBinding() =>
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is TypedBindingBase
@@ -967,7 +971,7 @@ namespace Microsoft.Maui.Controls
 				  _indexRequest is not { AppliedImmediately: false } &&
 				  (CanReconcileWithReattachedIndex(indexBinding) ||
 				   (GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null && CanReconcileWithReattachedOutputIndex(indexBinding))) &&
-				  GetStandaloneUnboundItemsAncestorIndexBinding()?.HasOutgoingBindingContextSource(this) != true;
+				  GetStandaloneTwoWayTypedAncestorIndexBinding()?.HasOutgoingBindingContextSource(this) != true;
 		}
 
 		bool CanReconcileReattachedSelectionOnItemsSource =>
@@ -1485,7 +1489,7 @@ namespace Microsoft.Maui.Controls
 					return;
 			}
 
-			if (itemsChanged && GetStandaloneUnboundItemsAncestorIndexBinding() is { } ancestorIndex &&
+			if (itemsChanged && GetStandaloneTwoWayTypedAncestorIndexBinding() is { } ancestorIndex &&
 				ancestorIndex.HasOutgoingBindingContextSource(this))
 			{
 				var context = GetContext(SelectedIndexProperty);
