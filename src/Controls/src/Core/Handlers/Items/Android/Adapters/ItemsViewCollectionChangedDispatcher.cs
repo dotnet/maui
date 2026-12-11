@@ -19,6 +19,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _indexedSuffixCount;
 		Queue<int>? _orderedAddIndices;
 		int _lastOrderedAddIndex;
+		int _orderedRemovalCount;
+		int _lastOrderedRemovalIndex;
 		int _replacementMinStart = int.MaxValue;
 		int _replacementMaxEnd;
 		Dictionary<int, int>? _pendingReplacementIndices;
@@ -458,12 +460,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Enqueue(Action action, PendingKind kind, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
 		{
-			// Indexed replacements and nondecreasing insertions can share one suffix summary.
+			// Indexed replacements, nondecreasing insertions and nonincreasing removals share a suffix summary.
 			var add = change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 };
-			if (snapshot is not null && (add || (change is not null && IsIndexedReplacement(change))))
+			var remove = change is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 };
+			if (snapshot is not null && (add || remove || (change is not null && IsIndexedReplacement(change))))
 			{
 				if (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) ||
-					(add && _orderedAddIndices is { Count: > 0 } && change!.NewStartingIndex < _lastOrderedAddIndex))
+					(add && _orderedAddIndices is { Count: > 0 } && change!.NewStartingIndex < _lastOrderedAddIndex) ||
+					(remove && _orderedRemovalCount > 0 && change!.OldStartingIndex > _lastOrderedRemovalIndex))
 					ClearIndexedSuffix();
 
 				_indexedSuffixSnapshot = snapshot;
@@ -472,6 +476,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					_lastOrderedAddIndex = change!.NewStartingIndex;
 					(_orderedAddIndices ??= new()).Enqueue(_lastOrderedAddIndex);
+				}
+				else if (remove)
+				{
+					_lastOrderedRemovalIndex = change!.OldStartingIndex;
+					_orderedRemovalCount++;
 				}
 				else
 				{
@@ -492,6 +501,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_indexedSuffixSnapshot = null;
 			_indexedSuffixCount = 0;
 			_orderedAddIndices?.Clear();
+			_orderedRemovalCount = 0;
 			_replacementMinStart = int.MaxValue;
 			_replacementMaxEnd = 0;
 			_pendingReplacementIndices = null;
@@ -524,6 +534,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) ||
 					(_orderedAddIndices is { Count: > 0 } && _orderedAddIndices.Peek() < end))
+					return false;
+				if (_orderedRemovalCount > 0 && (!allowTrailingRemoval || _lastOrderedRemovalIndex < end))
 					return false;
 				if (_replacementMinStart >= end || _replacementMaxEnd <= start)
 					return true;
@@ -597,6 +609,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								ClearIndexedSuffix();
 							else if (pending.Change!.Action == NotifyCollectionChangedAction.Add)
 								_orderedAddIndices!.Dequeue();
+							else if (pending.Change.Action == NotifyCollectionChangedAction.Remove)
+								_orderedRemovalCount--;
 							else if (_pendingReplacementIndices is not null)
 								UpdateReplacementIndices(pending.Change, -1);
 						}

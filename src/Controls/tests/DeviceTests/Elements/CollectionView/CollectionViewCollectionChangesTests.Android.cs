@@ -1415,15 +1415,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ObserverReplacementsDoNotRescanReplacementBacklog(bool interleaveInserts)
+		[InlineData(NotifyCollectionChangedAction.Replace)]
+		[InlineData(NotifyCollectionChangedAction.Add)]
+		[InlineData(NotifyCollectionChangedAction.Remove)]
+		public void ObserverReplacementsDoNotRescanBacklog(NotifyCollectionChangedAction backgroundAction)
 		{
 			const int backlogLength = 128;
 			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
 			using var collectionDispatcher = new ItemsViewCollectionChangedDispatcher(dispatcher);
 			var snapshot = new MarshalingObservableCollection.OwnedSnapshot(
-				new ObservableCollection<int>(Enumerable.Range(0, 2 * backlogLength)), collectionDispatcher);
+				new ObservableCollection<int>(Enumerable.Range(0, 3 * backlogLength)), collectionDispatcher);
 			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
 			var countedItems = new CountedReplacementItems { "item" };
 			var inlineCount = 0;
@@ -1439,10 +1440,11 @@ namespace Microsoft.Maui.DeviceTests
 					changeDispatcher.DispatchChange(() => inlineCount++, true, observer, snapshot);
 					Assert.Equal(before + 1, inlineCount);
 				}
-				if (interleaveInserts)
+				if (backgroundAction != NotifyCollectionChangedAction.Replace)
 				{
 					changeDispatcher.DispatchChange(ReplaceFromObserver, false,
-						new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, "append", snapshot.Count + i), snapshot);
+						new NotifyCollectionChangedEventArgs(backgroundAction, "tail",
+							backgroundAction == NotifyCollectionChangedAction.Add ? snapshot.Count + i : snapshot.Count - i - 1), snapshot);
 					changeDispatcher.DispatchChange(() => { }, true, pending, snapshot);
 				}
 				else
