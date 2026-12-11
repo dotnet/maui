@@ -83,6 +83,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public override UICollectionReusableView GetViewForSupplementaryElement(UICollectionView collectionView,
 			NSString elementKind, NSIndexPath indexPath)
 		{
+			// Non-grouped grid layouts attach the CollectionView Header/Footer to each section, so those
+			// requests have a 2-part index path and must not be resolved as group headers/footers.
+			if (!_isGrouped)
+			{
+				var supplementaryView = base.GetViewForSupplementaryElement(collectionView, elementKind, indexPath);
+				if (supplementaryView is not null)
+				{
+					return supplementaryView;
+				}
+
+				// The outgoing grouped layout can still request a view before MapIsGrouped replaces it.
+				// Dequeue an empty view to satisfy UIKit without accessing the now-ungrouped source.
+				var emptyView = (DefaultCell2)collectionView.DequeueReusableSupplementaryView(
+					elementKind, DetermineViewReuseId(template: null), indexPath);
+				emptyView.Label.Text = null;
+				return emptyView;
+			}
+
 			// If the IndexPath is less than 2, it's a header or footer for a section not a group
 			if (indexPath.Length < 2 || (ItemsView.GroupFooterTemplate is null && ItemsView.GroupHeaderTemplate is null))
 			{

@@ -63,6 +63,10 @@
     <ProjectReference Include="..\..\..\Controls\src\Core\Controls.Core.csproj" />
     <ProjectReference Include="..\..\..\TestUtils\src\TestUtils\TestUtils.csproj" />
     <ProjectReference Include="..\..\src\Core.csproj" />
+    <ProjectReference Include="..\..\src\Core.csproj"
+                      ReferenceOutputAssembly="false"
+                      OutputItemType="_NetStandardCoreAssembly"
+                      AdditionalProperties="TargetFramework=netstandard2.0" />
     <ProjectReference Include="..\ExternalBackend\Core.ExternalBackend.csproj" />
 
     <EmbeddedResource Include="..\..\..\Controls\src\Core\Compatibility\iOS\Resources\StringResources.resx" Link="Resources\StringResources.resx" />
@@ -111,5 +115,12 @@
     <EmbeddedResource Include="..\..\..\Controls\src\SourceGen\xlf\MauiGResources.zh-Hant.resx" Link="Resources\MauiGResources.zh-Hant.resx" />
 
   </ItemGroup>
+
+  <Target Name="_EmbedNetStandardCoreAssembly" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <EmbeddedResource Include="@(_NetStandardCoreAssembly)"
+                        LogicalName="NetStandard20.Microsoft.Maui.dll" />
+    </ItemGroup>
+  </Target>
 
 </Project>

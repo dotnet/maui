@@ -170,6 +170,7 @@ public class CollectionView_ItemsSourceFeatureTests : _GalleryUITest
 		App.WaitForElement(Apply);
 		App.Tap(Apply);
 		App.WaitForElement("Banana");
+		App.WaitForElement(() => App.FindElement("Fruits"));
 		App.WaitForElement(ReplaceItemsSource);
 		App.Tap(ReplaceItemsSource);
 		App.WaitForElement("Updated Fruits");

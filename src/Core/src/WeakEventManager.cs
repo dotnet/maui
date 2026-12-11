@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 using static System.String;
 namespace Microsoft.Maui
@@ -13,6 +14,20 @@ namespace Microsoft.Maui
 	public class WeakEventManager
 	{
 		readonly Dictionary<string, List<Subscription>> _eventHandlers = new(StringComparer.Ordinal);
+
+		internal bool HasSubscriber<T>(string eventName)
+		{
+			if (_eventHandlers.TryGetValue(eventName, out var subscriptions))
+			{
+				foreach (var subscription in subscriptions)
+				{
+					if (subscription.Subscriber?.Target is T)
+						return true;
+				}
+			}
+
+			return false;
+		}
 
 		/// <summary>
 		/// Adds an event handler for the specified event, storing a weak reference to the handler's target.
@@ -55,10 +70,17 @@ namespace Microsoft.Maui
 		/// <summary>
 		/// Invokes the handlers registered for the specified event. Removes handlers whose targets have been garbage collected.
 		/// </summary>
+		/// <remarks>Exceptions thrown by handlers are wrapped in a <see cref="TargetInvocationException"/>.</remarks>
 		/// <param name="sender">The source of the event.</param>
 		/// <param name="args">The event arguments.</param>
 		/// <param name="eventName">The name of the event to raise.</param>
 		public void HandleEvent(object? sender, object? args, string eventName)
+			=> HandleEventCore(sender, args, eventName, false);
+
+		internal void HandleEventWithoutWrapping(object? sender, object? args, string eventName)
+			=> HandleEventCore(sender, args, eventName, true);
+
+		void HandleEventCore(object? sender, object? args, string eventName, bool doNotWrapExceptions)
 		{
 			var toRaise = new List<(object? subscriber, MethodInfo handler)>();
 			var toRemove = new List<Subscription>();
@@ -95,7 +117,25 @@ namespace Microsoft.Maui
 			for (int i = 0; i < toRaise.Count; i++)
 			{
 				(var subscriber, var handler) = toRaise[i];
-				handler.Invoke(subscriber, new[] { sender, args });
+				if (!doNotWrapExceptions)
+				{
+					handler.Invoke(subscriber, new[] { sender, args });
+					continue;
+				}
+
+#if NETSTANDARD2_0
+				try
+				{
+					handler.Invoke(subscriber, new[] { sender, args });
+				}
+				catch (TargetInvocationException ex) when (ex.InnerException is not null)
+				{
+					// Match plain events, which surface the subscriber's exception.
+					ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+				}
+#else
+				handler.Invoke(subscriber, BindingFlags.DoNotWrapExceptions, null, new[] { sender, args }, null);
+#endif
 			}
 		}
 

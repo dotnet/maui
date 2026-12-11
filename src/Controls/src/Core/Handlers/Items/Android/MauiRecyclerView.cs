@@ -1149,6 +1149,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
+				// The adapter observer runs before the carousel's collection callback, which
+				// centers the last item itself. Don't start a competing animated scroll.
+				if (itemsInserted && ItemsView is CarouselView { Loop: true } && ItemsViewAdapter.ItemsSource is ObservableItemsSource)
+					return;
+
 				var itemCount = GetDataItemCount();
 
 				if (itemCount > 0)

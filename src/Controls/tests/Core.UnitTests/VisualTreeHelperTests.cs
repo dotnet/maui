@@ -368,6 +368,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			_treeEvents.Clear();
 		}
 
+		[Fact]
+		public void VisualTreeChangedPropagatesSubscriberException()
+		{
+			var originalDiagnostics = RuntimeFeature.EnableMauiDiagnostics;
+			var parent = new Grid();
+			var child = new Label();
+			var expected = new InvalidOperationException("subscriber failure");
+			var calls = 0;
+			EventHandler<VisualTreeChangeEventArgs> handler = (sender, args) =>
+			{
+				calls++;
+				throw expected;
+			};
+			RuntimeFeature.EnableMauiDiagnostics = true;
+			VisualDiagnostics.VisualTreeChanged += handler;
+			try
+			{
+				Assert.Same(expected, Assert.Throws<InvalidOperationException>(() => VisualDiagnostics.OnChildAdded(parent, child, 0)));
+				Assert.Equal(1, calls);
+			}
+			finally
+			{
+				VisualDiagnostics.VisualTreeChanged -= handler;
+				RuntimeFeature.EnableMauiDiagnostics = originalDiagnostics;
+			}
+		}
+
 		// The static VisualDiagnostics.VisualTreeChanged event must not keep
 		// its subscribers alive; otherwise every page/view that subscribes leaks.
 		class VisualTreeChangedSubscriber
