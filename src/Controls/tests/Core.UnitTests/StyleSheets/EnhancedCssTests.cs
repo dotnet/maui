@@ -170,6 +170,18 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Theory]
+		[InlineData(true, 12)]
+		[InlineData(false, 4)]
+		public void RevertedCustomPropertyUsesInheritedValueOrFallback(bool inherited, double expected)
+		{
+			var label = new Label();
+			var layout = new StackLayout { StyleClass = ["inner"], Children = { label } };
+			var parent = new StackLayout { StyleClass = inherited ? ["outer"] : [], Children = { layout } };
+			CreatePage(".outer { --gap: 12px; } .inner { --gap: 8px; --gap: revert; } label { padding: var(--gap, 4px); }", parent);
+			Assert.Equal(new Thickness(expected), label.Padding);
+		}
+
+		[Theory]
 		[InlineData("--a: var(--a, red);")]
 		[InlineData("--a: var(--b, red); --b: var(--a, green);")]
 		public void CyclicDefinitionsDoNotUseTheirOwnFallback(string definitions)

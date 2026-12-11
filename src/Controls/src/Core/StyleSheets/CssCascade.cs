@@ -178,7 +178,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				var value = pair.Value.Value;
 				if (IsKeyword(value, "initial"))
 					raw.Remove(pair.Key);
-				else if (!IsKeyword(value, "inherit") && !IsKeyword(value, "unset"))
+				else if (!IsKeyword(value, "inherit") && !IsKeyword(value, "unset") && !IsKeyword(value, "revert"))
 					raw[pair.Key] = value;
 			}
 
