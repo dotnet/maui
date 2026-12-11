@@ -736,7 +736,14 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 			if (!IsInputOnlySelectionBinding(property))
+			{
+				// A standalone index over stable inline items has no other selection binding to write to.
+				if (!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+					GetStandaloneInlineAncestorIndexBinding() is not null)
+					return false;
+
 				return true;
+			}
 
 			if (itemsSourceBinding is not null && (_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext))
 				return true;
@@ -744,6 +751,14 @@ namespace Microsoft.Maui.Controls
 			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
 		}
+
+		TypedBindingBase GetStandaloneInlineAncestorIndexBinding() =>
+			Handler is null && ItemsSource is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
+			{
+				Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext }
+			} binding && binding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay ? binding : null;
 
 		static bool HasTypedAncestorSource(BindingBase binding)
 		{
@@ -910,7 +925,8 @@ namespace Microsoft.Maui.Controls
 			return indexBinding is null
 				? IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem
 				: !_itemsChangedWhileApplyingBindingContext && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
-				  _indexRequest is not { AppliedImmediately: false } && CanReconcileWithReattachedIndex(indexBinding);
+				  _indexRequest is not { AppliedImmediately: false } && CanReconcileWithReattachedIndex(indexBinding) &&
+				  GetStandaloneInlineAncestorIndexBinding()?.HasOutgoingBindingContextSource(this) != true;
 		}
 
 		bool CanReconcileReattachedSelectionOnItemsSource =>
@@ -1380,6 +1396,19 @@ namespace Microsoft.Maui.Controls
 			base.OnBindingContextBindingsApplied();
 
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext;
+			// A later binding can still edit the inline list after the ancestor index kept its normal subscription order.
+			if (itemsChanged && GetStandaloneInlineAncestorIndexBinding() is { } ancestorIndex &&
+				ancestorIndex.HasOutgoingBindingContextSource(this))
+			{
+				var context = GetContext(SelectedIndexProperty);
+				var specificity = context.Bindings.GetSpecificity();
+				var bindingContext = BindingContext;
+				ancestorIndex.Unapply();
+				ancestorIndex.Apply(bindingContext, this, SelectedIndexProperty, fromBindingContextChanged: false, specificity);
+				if (!ReferenceEquals(bindingContext, BindingContext))
+					return;
+			}
+
 			var itemsReset = _itemsResetWhileApplyingBindingContext || _itemsResetBeforeAbortedBindingContext;
 			var reconcileCollectionAfterAppliedIndex = _reconcileCollectionAfterAppliedIndex;
 			var itemSupersedesIndex = _itemSelectedAfterIndexRequest &&

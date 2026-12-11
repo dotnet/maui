@@ -3980,7 +3980,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void TypedAncestorInputIndexRetainsBindingContextChangedOrder(bool bindOutputOnlyItem)
+		[InlineData(false, BindingMode.TwoWay)]
+		[InlineData(false, BindingMode.Default)]
+		public void TypedAncestorInputIndexRetainsBindingContextChangedOrder(bool bindOutputOnlyItem, BindingMode mode = BindingMode.OneWay)
 		{
 			var picker = new Picker { Items = { "A", "B" } };
 			var parent = new ContentView
@@ -3991,9 +3993,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var observed = new List<(int Index, object Item)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
-				model => (model.SelectedIndex, true), null, null)
+				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
 			{
-				Mode = BindingMode.OneWay,
+				Mode = mode,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 			});
 			if (bindOutputOnlyItem)
@@ -4005,6 +4007,35 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((0, (object)"A"), Assert.Single(observed));
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
+		}
+
+		[Fact]
+		public void LateInlineRemovalDoesNotWriteToOutgoingTypedAncestorIndex()
+		{
+			var previous = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			var next = new PickerSelectionContext(null, selectedIndex: 0) { Caption = "Second" };
+			var picker = new Picker { Items = { "A", "B" } };
+			var parent = new ContentView { BindingContext = previous, Content = picker };
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
+				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
+			{
+				Mode = BindingMode.TwoWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var previousWrites = previous.IndexWrites;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.Items.RemoveAt(0);
+			};
+
+			parent.BindingContext = next;
+
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal(1, previous.SelectedIndex);
+			Assert.Equal(previousWrites, previous.IndexWrites);
 		}
 
 		[Theory]
