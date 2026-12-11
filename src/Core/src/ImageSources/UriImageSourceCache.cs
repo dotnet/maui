@@ -23,7 +23,7 @@ namespace Microsoft.Maui
 		static readonly Dictionary<string, CacheLock> s_locks = new();
 		static readonly object s_trimSync = new();
 		static readonly object s_temporaryCacheSync = new();
-		static readonly ConcurrentDictionary<string, Lazy<Task>> s_startupTrims = new(StringComparer.Ordinal);
+		static readonly ConcurrentDictionary<string, CacheDirectory> s_cacheDirectories = new(StringComparer.Ordinal);
 		static long s_temporaryCacheSize;
 
 		public static async Task<Stream?> GetStreamAsync(
@@ -67,9 +67,9 @@ namespace Microsoft.Maui
 			using var cacheLock = await AcquireLockAsync(cachePath, cancellationToken).ConfigureAwait(false);
 
 			var cached = TryOpenCachedFile(cachePath, cacheValidity, cacheError);
-			var startupTrim = s_startupTrims.GetOrAdd(cacheDirectory, static (directory, state) =>
-				new Lazy<Task>(() => Task.Run(() => TrimCache(
-					directory, MaxCacheSize, state.cachePath, state.cacheError, removeAllTemporaryFiles: true))), (cachePath, cacheError)).Value;
+			var cache = s_cacheDirectories.GetOrAdd(cacheDirectory, static (directory, state) =>
+				new CacheDirectory(directory, state.cachePath, state.cacheError), (cachePath, cacheError));
+			var startupTrim = cache.StartupTrim.Value;
 			if (cached is not null)
 				return cached;
 
@@ -107,7 +107,7 @@ namespace Microsoft.Maui
 
 			if (downloaded is IImageSourceCacheStream { CanCache: false })
 			{
-				TryDelete(new FileInfo(cachePath), cacheError);
+				cache.Delete(cachePath, cacheError);
 				return downloaded;
 			}
 
@@ -168,11 +168,14 @@ namespace Microsoft.Maui
 
 					downloaded.Dispose();
 					downloaded = null;
+					FileStream completedStream;
+					bool needsTrim;
+					var published = false;
 					try
 					{
-						File.Move(temporaryPath, cachePath, overwrite: true);
+						completedStream = cache.Publish(temporaryPath, cachePath, copyResult.FileBytes, cacheError, out published, out needsTrim);
 					}
-					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+					catch (Exception ex) when (!published && ex is (IOException or UnauthorizedAccessException))
 					{
 						cacheError?.Invoke(ex);
 						var temporaryStream = new TemporaryFileStream(OpenCacheFile(temporaryPath), temporaryPath, reservation, cacheError);
@@ -182,11 +185,11 @@ namespace Microsoft.Maui
 					}
 
 					temporaryPath = null;
-					var completedStream = OpenCacheFile(cachePath);
 					cacheLock.Dispose();
 					try
 					{
-						await Task.Run(() => TrimCache(cacheDirectory, MaxCacheSize, cachePath, cacheError)).ConfigureAwait(false);
+						if (needsTrim)
+							await Task.Run(() => cache.TrimIfNeeded(cachePath, cacheError)).ConfigureAwait(false);
 						return completedStream;
 					}
 					catch
@@ -251,7 +254,7 @@ namespace Microsoft.Maui
 				}
 				catch (Exception ex) when (UriImageLoader.IsPermanentHttpFailure(ex))
 				{
-					TryDelete(new FileInfo(cachePath), cacheError);
+					cache.Delete(cachePath, cacheError);
 					throw;
 				}
 				catch (Exception ex) when (UriImageLoader.IsTransient(ex, cancellationToken))
@@ -372,30 +375,43 @@ namespace Microsoft.Maui
 			long maxCacheSize,
 			string? protectedPath,
 			Action<Exception>? cacheError = null,
+			bool removeAllTemporaryFiles = false) =>
+			ScanAndTrimCache(cacheDirectory, maxCacheSize, protectedPath, cacheError, removeAllTemporaryFiles);
+
+		static long? ScanAndTrimCache(
+			string cacheDirectory,
+			long maxCacheSize,
+			string? protectedPath,
+			Action<Exception>? cacheError,
 			bool removeAllTemporaryFiles = false)
 		{
 			var directory = Path.Combine(cacheDirectory, "com.microsoft.maui", CacheFolderName);
-			if (!Directory.Exists(directory))
-				return;
-
 			lock (s_trimSync)
 			{
 				try
 				{
-					var files = new DirectoryInfo(directory).GetFiles();
-					foreach (var temporaryFile in files.Where(file =>
-						file.Name.EndsWith(".tmp", StringComparison.Ordinal) &&
-						removeAllTemporaryFiles))
+					if (!Directory.Exists(directory))
+						return 0;
+
+					var files = new List<FileInfo>();
+					long totalSize = 0;
+					foreach (var file in new DirectoryInfo(directory).EnumerateFiles())
 					{
-						TryDelete(temporaryFile, cacheError);
+						if (file.Name.EndsWith(".tmp", StringComparison.Ordinal))
+						{
+							if (removeAllTemporaryFiles)
+								TryDelete(file, cacheError);
+							continue;
+						}
+
+						files.Add(file);
+						totalSize += file.Length;
 					}
 
-					files = new DirectoryInfo(directory).GetFiles()
-						.Where(file => !file.Name.EndsWith(".tmp", StringComparison.Ordinal))
-						.OrderBy(file => file.LastAccessTimeUtc)
-						.ToArray();
+					if (totalSize <= maxCacheSize)
+						return totalSize;
 
-					var totalSize = files.Sum(file => file.Length);
+					files.Sort(static (left, right) => left.LastAccessTimeUtc.CompareTo(right.LastAccessTimeUtc));
 					foreach (var file in files)
 					{
 						if (totalSize <= maxCacheSize)
@@ -408,6 +424,8 @@ namespace Microsoft.Maui
 						if (TryDelete(file, cacheError))
 							totalSize -= length;
 					}
+
+					return totalSize;
 				}
 
 				catch (IOException ex)
@@ -417,6 +435,82 @@ namespace Microsoft.Maui
 				catch (UnauthorizedAccessException ex)
 				{
 					cacheError?.Invoke(ex);
+				}
+			}
+
+			return null;
+		}
+
+		sealed class CacheDirectory
+		{
+			readonly string _directory;
+			readonly object _sync = new();
+			long? _size;
+
+			public CacheDirectory(string directory, string protectedPath, Action<Exception>? cacheError)
+			{
+				_directory = directory;
+				StartupTrim = new Lazy<Task>(() => Task.Run(() =>
+				{
+					lock (_sync)
+						_size = ScanAndTrimCache(_directory, MaxCacheSize, protectedPath, cacheError, removeAllTemporaryFiles: true);
+				}));
+			}
+
+			public Lazy<Task> StartupTrim { get; }
+
+			public FileStream Publish(string temporaryPath, string cachePath, long length, Action<Exception>? cacheError, out bool published, out bool needsTrim)
+			{
+				published = false;
+				lock (_sync)
+				{
+					var previousSize = GetSize(new FileInfo(cachePath), cacheError);
+					File.Move(temporaryPath, cachePath, overwrite: true);
+					published = true;
+					_size += length - previousSize;
+					needsTrim = _size is null or > MaxCacheSize;
+					return OpenCacheFile(cachePath);
+				}
+			}
+
+			public void Delete(string cachePath, Action<Exception>? cacheError)
+			{
+				lock (_sync)
+				{
+					var file = new FileInfo(cachePath);
+					var previousSize = GetSize(file, cacheError);
+					if (TryDelete(file, cacheError))
+						_size -= previousSize;
+				}
+			}
+
+			public void TrimIfNeeded(string protectedPath, Action<Exception>? cacheError)
+			{
+				lock (_sync)
+				{
+					if (_size is null or > MaxCacheSize)
+						_size = ScanAndTrimCache(_directory, MaxCacheSize, protectedPath, cacheError);
+				}
+			}
+
+			static long? GetSize(FileInfo file, Action<Exception>? cacheError)
+			{
+				try
+				{
+					return file.Exists ? file.Length : 0;
+				}
+				catch (FileNotFoundException)
+				{
+					return 0;
+				}
+				catch (DirectoryNotFoundException)
+				{
+					return 0;
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+					cacheError?.Invoke(ex);
+					return null;
 				}
 			}
 		}

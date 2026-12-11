@@ -486,6 +486,83 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task BelowBudgetCachePublicationDoesNotWaitForTrimming(bool refresh)
+		{
+			using var cache = new TemporaryDirectory();
+			var uri = new Uri("https://example.com/image.png");
+			var validity = TimeSpan.FromDays(1);
+			if (refresh)
+			{
+				var path = UriImageSourceCache.GetCachePath(uri, cache.Path);
+				var otherPath = UriImageSourceCache.GetCachePath(new Uri(uri, "/other"), cache.Path);
+				Directory.CreateDirectory(Path.GetDirectoryName(path));
+				await File.WriteAllBytesAsync(path, [4, 5, 6, 7]);
+				File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-2));
+				using var other = File.Create(otherPath);
+				other.SetLength(UriImageSourceCache.MaxCacheSize - 4);
+			}
+
+			using var init = await UriImageSourceCache.GetStreamAsync(
+				new Uri(uri, "/initialize"), validity, _ => Task.FromResult<Stream>(null), cache.Path, default);
+
+			await WithTrimLockHeld(async () =>
+			{
+				using var stream = await UriImageSourceCache.GetStreamAsync(
+					uri, validity, _ => Task.FromResult<Stream>(new MemoryStream([1, 2, 3])), cache.Path, default);
+				Assert.IsType<FileStream>(stream);
+				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(stream));
+			});
+		}
+
+		[Fact]
+		public async Task ConcurrentPublicationAndRefreshKeepCacheWithinSizeLimit()
+		{
+			using var cache = new TemporaryDirectory();
+			var firstUri = new Uri("https://example.com/first.png");
+			var secondUri = new Uri(firstUri, "/second.png");
+			var olderUri = new Uri(firstUri, "/older.png");
+			var newestUri = new Uri(firstUri, "/newest.png");
+			var oldestPath = UriImageSourceCache.GetCachePath(olderUri, cache.Path);
+			var newestPath = UriImageSourceCache.GetCachePath(newestUri, cache.Path);
+			var firstPath = UriImageSourceCache.GetCachePath(firstUri, cache.Path);
+			Directory.CreateDirectory(Path.GetDirectoryName(oldestPath));
+			await File.WriteAllBytesAsync(oldestPath, [1, 2, 3]);
+			await File.WriteAllBytesAsync(firstPath, [1]);
+			File.SetLastWriteTimeUtc(firstPath, DateTime.UtcNow.AddDays(-2));
+			using (var file = File.Create(newestPath))
+				file.SetLength(UriImageSourceCache.MaxCacheSize - 7);
+			File.SetLastAccessTimeUtc(oldestPath, DateTime.UtcNow.AddDays(-2));
+			File.SetLastAccessTimeUtc(newestPath, DateTime.UtcNow.AddDays(-1));
+
+			var downloading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var requests = 0;
+			async Task<Stream> Download(CancellationToken _)
+			{
+				if (Interlocked.Increment(ref requests) == 2)
+					downloading.SetResult();
+				await downloading.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				return new MemoryStream([4, 5, 6]);
+			}
+
+			var validity = TimeSpan.FromDays(1);
+			var first = UriImageSourceCache.GetStreamAsync(firstUri, validity, Download, cache.Path, default);
+			var second = UriImageSourceCache.GetStreamAsync(secondUri, validity, Download, cache.Path, default);
+			using var firstStream = await first;
+			using var secondStream = await second;
+
+			Assert.Equal([4, 5, 6], await ReadAllBytesAsync(firstStream));
+			Assert.Equal([4, 5, 6], await ReadAllBytesAsync(secondStream));
+			Assert.False(File.Exists(oldestPath));
+			Assert.True(File.Exists(newestPath));
+			Assert.True(File.Exists(firstPath));
+			Assert.True(File.Exists(UriImageSourceCache.GetCachePath(secondUri, cache.Path)));
+			Assert.Equal(UriImageSourceCache.MaxCacheSize - 1,
+				Directory.EnumerateFiles(Path.GetDirectoryName(oldestPath)).Sum(path => new FileInfo(path).Length));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task FreshCacheHitDoesNotWaitForTrimming(bool initialized)
 		{
 			using var cache = new TemporaryDirectory();
@@ -500,7 +577,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					new Uri(uri, "/initialize"), validity, _ => Task.FromResult<Stream>(null), cache.Path, default);
 			}
 
-			// Hold the maintenance lock deterministically, without relying on directory size or disk speed.
+			await WithTrimLockHeld(async () =>
+			{
+				using var stream = await UriImageSourceCache.GetStreamAsync(
+					uri, validity, _ => throw new InvalidOperationException("Unexpected download."), cache.Path, default);
+				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(stream));
+			});
+			// Join any startup cleanup before the temporary directory is removed.
+			using var miss = await UriImageSourceCache.GetStreamAsync(
+				new Uri(uri, "/miss"), validity, _ => Task.FromResult<Stream>(null), cache.Path, default);
+		}
+
+		static async Task WithTrimLockHeld(Func<Task> read)
+		{
 			var trimLock = typeof(UriImageSourceCache).GetField("s_trimSync", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
 			var acquired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			using var release = new ManualResetEventSlim();
@@ -514,24 +603,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 			await acquired.Task;
 
-			var hit = Task.Run(async () =>
-			{
-				using var stream = await UriImageSourceCache.GetStreamAsync(
-					uri, validity, _ => throw new InvalidOperationException("Unexpected download."), cache.Path, default);
-				return await ReadAllBytesAsync(stream);
-			});
+			var result = Task.Run(read);
 			try
 			{
-				Assert.Equal([1, 2, 3], await hit.WaitAsync(TimeSpan.FromSeconds(5)));
+				await result.WaitAsync(TimeSpan.FromSeconds(5));
 			}
 			finally
 			{
 				release.Set();
 				await maintenance;
-				await hit;
-				// Join any startup cleanup before the temporary directory is removed.
-				using var miss = await UriImageSourceCache.GetStreamAsync(
-					new Uri(uri, "/miss"), validity, _ => Task.FromResult<Stream>(null), cache.Path, default);
+				await result;
 			}
 		}
 
