@@ -93,6 +93,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			var previousOffset = _previousSectionOffset ?? offset;
 			_previousSectionOffset = offset;
+			viewController.CancelAnimatedHorizontalSourceResetOnInteraction();
 
 			// A looping source has a copy of the last item before the first one and a copy of the
 			// first item after the last one. They must not count as the end of the items.

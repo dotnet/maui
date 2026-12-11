@@ -899,6 +899,74 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task OrthogonalInteractionCancelsAnimatedHorizontalSourceReset()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, ReplayTrackingCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IsScrollAnimated = true,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
+				carousel.CurrentItemChanged += (_, e) =>
+				{
+					if (e.CurrentItem is null)
+						carousel.CurrentItem = replacement[3];
+				};
+
+				carousel.ItemsSource = replacement;
+				Assert.Contains((3, UICollectionViewScrollPosition.CenteredHorizontally, true), controller.SelectionScrolls);
+				controller.SetPosition(1);
+				Assert.Equal(0, carousel.Position);
+				Assert.Same(replacement[3], carousel.CurrentItem);
+
+				var collectionView = controller.CollectionView;
+				using var scroller = new InteractingCarouselScrollView();
+				collectionView.AddSubview(scroller);
+				try
+				{
+					var visibleItems = Array.Empty<INSCollectionLayoutVisibleItem>();
+					var containerSize = collectionView.Bounds.Size;
+					var initialOffset = new CGPoint(100, 0);
+					controller.SectionScrolled(visibleItems, initialOffset, containerSize);
+					scroller.InteractionState = "Dragging";
+					Assert.False(collectionView.Tracking || collectionView.Dragging || collectionView.Decelerating);
+					controller.SectionScrolled(visibleItems, initialOffset, containerSize);
+					controller.SetPosition(1);
+					Assert.Equal(0, carousel.Position);
+
+					// Observe interaction before UIKit reports a settled page.
+					controller.SectionScrolled(visibleItems, new CGPoint(120, 0), containerSize);
+					scroller.InteractionState = null;
+					controller.SetPosition(1);
+					Assert.Equal(1, carousel.Position);
+					Assert.Same(replacement[1], carousel.CurrentItem);
+				}
+				finally
+				{
+					scroller.RemoveFromSuperview();
+				}
+			});
+		}
+
 		[Theory]
 		// Non-looping requests use the vertical collection, while looping requests use the horizontal paging axis.
 		[InlineData(false, ScrollToPosition.Center, false, 3, UICollectionViewScrollPosition.CenteredVertically)]
