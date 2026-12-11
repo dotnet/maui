@@ -892,6 +892,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.Grid)]
 	[InlineData(DecorationWrapper.GridWithBorder)]
 	[InlineData(DecorationWrapper.BorderWithGrid)]
+	[InlineData(DecorationWrapper.GridWithBorderWithGrid)]
 	public Task BindableLayoutDecorativeChangesDoNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -926,6 +927,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			var decoration = layout[32] switch
 			{
+				Grid outer when outer[0] is Border { Content: Grid inner } => inner,
 				Grid grid => grid,
 				Border { Content: Grid grid } => grid,
 				_ => null,
@@ -1026,6 +1028,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.Grid)]
 	[InlineData(DecorationWrapper.GridWithBorder)]
 	[InlineData(DecorationWrapper.BorderWithGrid)]
+	[InlineData(DecorationWrapper.GridWithBorderWithGrid)]
 	public Task BindableLayoutDecorativePrependsDoNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1471,6 +1474,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		Grid,
 		GridWithBorder,
 		BorderWithGrid,
+		GridWithBorderWithGrid,
 	}
 
 	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel, DecorationWrapper wrapper) : DataTemplateSelector
@@ -1490,6 +1494,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		DecorationWrapper.Grid => new Grid { child, new BoxView() },
 		DecorationWrapper.GridWithBorder => new Grid { new Border { Content = child }, new BoxView() },
 		DecorationWrapper.BorderWithGrid => new Border { Content = new Grid { child } },
+		DecorationWrapper.GridWithBorderWithGrid => new Grid { new Border { Content = new Grid { child } } },
 		_ => child
 	};
 
@@ -2580,6 +2585,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.Grid)]
 	[InlineData(DecorationWrapper.GridWithBorder)]
 	[InlineData(DecorationWrapper.BorderWithGrid)]
+	[InlineData(DecorationWrapper.GridWithBorderWithGrid)]
 	public Task DecorativeLayoutMutationRefreshesAncestorAccessibilityProvider(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{

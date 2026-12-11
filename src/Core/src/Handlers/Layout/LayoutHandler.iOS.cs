@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ObjCRuntime;
 using UIKit;
 using PlatformView = UIKit.UIView;
@@ -101,11 +102,30 @@ namespace Microsoft.Maui.Handlers
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
-		static bool IsStockShapeOrWrappedShape(IView child, PlatformView childPlatformView, int remainingWrappers = 2)
+		static bool IsStockShapeOrWrappedShape(IView child, PlatformView childPlatformView)
 		{
-			// Deeper templates fall back to the normal accessibility scan.
-			if (remainingWrappers == 0)
-				return IsStockShape(child, childPlatformView);
+			Stack<(IView View, PlatformView Native)>? pending = null;
+			if (!IsStockShapeOrWrappedShape(child, childPlatformView, 0, ref pending))
+				return false;
+
+			while (pending is not null && pending.TryPop(out var branch))
+			{
+				if (!IsStockShapeOrWrappedShape(branch.View, branch.Native, 0, ref pending))
+					return false;
+			}
+
+			return true;
+		}
+
+		static bool IsStockShapeOrWrappedShape(IView child, PlatformView childPlatformView, int depth,
+			ref Stack<(IView View, PlatformView Native)>? pending)
+		{
+			// Only unusually deep templates need a worklist; keep the normal path allocation-free.
+			if (depth == 32)
+			{
+				(pending ??= new()).Push((child, childPlatformView));
+				return true;
+			}
 
 			if (child is ILayout layout
 				&& child.Handler is LayoutHandler layoutHandler && layoutHandler.GetType() == typeof(LayoutHandler)
@@ -118,7 +138,7 @@ namespace Microsoft.Maui.Handlers
 					var item = layout[i];
 					if (item.Handler?.PlatformView is not PlatformView nativeItem
 						|| !ReferenceEquals(nativeItem.Superview, childPlatformView)
-						|| !IsStockShapeOrWrappedShape(item, nativeItem, remainingWrappers - 1))
+						|| !IsStockShapeOrWrappedShape(item, nativeItem, depth + 1, ref pending))
 						return false;
 				}
 
@@ -136,7 +156,7 @@ namespace Microsoft.Maui.Handlers
 				return content is null
 					|| (content.Handler?.PlatformView is PlatformView nativeContent
 						&& ReferenceEquals(nativeContent.Superview, childPlatformView)
-						&& IsStockShapeOrWrappedShape(content, nativeContent, remainingWrappers - 1));
+						&& IsStockShapeOrWrappedShape(content, nativeContent, depth + 1, ref pending));
 			}
 
 			return IsStockShape(child, childPlatformView);
