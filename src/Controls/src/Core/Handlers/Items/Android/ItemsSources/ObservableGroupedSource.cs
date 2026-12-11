@@ -374,6 +374,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Preserve the reported counts of groups whose own changes have not been notified yet.
 			InsertGroups(groupIndex, args.NewItems);
 
+			var refreshStart = _groups.Count;
+			var refreshEnd = 0;
+			if (RefreshGroupSnapshots(groupIndex, groupCount, ref refreshStart, ref refreshEnd))
+			{
+				return;
+			}
+
 			// Determine the absolute starting position and the number of items in the groups being added
 			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);
 			var itemCount = CountItemsInGroups(groupIndex, groupCount);
@@ -383,18 +390,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (previousGroupCount == 0 && GroupCount > 0)
 				{
 					_notifier.NotifyDataSetChanged();
+					return;
 				}
-
-				return;
 			}
-
-			if (itemCount == 1)
+			else if (itemCount == 1)
 			{
 				_notifier.NotifyItemInserted(this, absolutePosition);
-				return;
+			}
+			else
+			{
+				_notifier.NotifyItemRangeInserted(this, absolutePosition, itemCount);
 			}
 
-			_notifier.NotifyItemRangeInserted(this, absolutePosition, itemCount);
+			NotifyRefreshedRows(refreshStart, refreshEnd);
 		}
 
 		void Remove(NotifyCollectionChangedEventArgs args)
@@ -440,23 +448,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_groupCounts.RemoveAt(n);
 			}
 
+			var refreshStart = _groups.Count;
+			var refreshEnd = 0;
+			if (RefreshGroupSnapshots(0, 0, ref refreshStart, ref refreshEnd))
+			{
+				return;
+			}
+
 			if (itemCount == 0)
 			{
 				if (previousGroupCount > 0 && GroupCount == 0)
 				{
 					_notifier.NotifyDataSetChanged();
+					return;
 				}
-
-				return;
 			}
-
-			if (itemCount == 1)
+			else if (itemCount == 1)
 			{
 				_notifier.NotifyItemRemoved(this, absolutePosition);
-				return;
+			}
+			else
+			{
+				_notifier.NotifyItemRangeRemoved(this, absolutePosition, itemCount);
 			}
 
-			_notifier.NotifyItemRangeRemoved(this, absolutePosition, itemCount);
+			NotifyRefreshedRows(refreshStart, refreshEnd);
 		}
 
 		void Replace(NotifyCollectionChangedEventArgs args)
@@ -494,16 +510,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groups.InsertRange(args.NewStartingIndex, movedGroups);
 			_groupCounts.InsertRange(args.NewStartingIndex, movedCounts);
 
+			if (!RefreshGroupSnapshots(0, 0, ref start, ref end))
+			{
+				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), CountItemsInGroups(start, end - start));
+			}
+		}
+
+		// Returns true if a snapshot changed size and a full refresh was published.
+		bool RefreshGroupSnapshots(int skipStart, int skipCount, ref int start, ref int end)
+		{
 			var needsReset = false;
 			for (int n = 0; n < _groups.Count; n++)
 			{
+				// Newly inserted groups already have their current snapshot.
+				if (n >= skipStart && n < skipStart + skipCount)
+				{
+					continue;
+				}
+
 				if (_groupSource[n] is IEnumerable group and not string and not IList and not INotifyCollectionChanged)
 				{
 					var source = CreateGroupSource(group);
 					_groups[n].Dispose();
 					_groups[n] = source;
 					needsReset |= source.Count != _groupCounts[n];
-					// Snapshots refreshed outside the move also need their visible rows rebound.
 					start = Math.Min(start, n);
 					end = Math.Max(end, n + 1);
 				}
@@ -513,10 +543,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				UpdateGroupCounts();
 				_notifier.NotifyDataSetChanged();
+			}
+
+			return needsReset;
+		}
+
+		void NotifyRefreshedRows(int start, int end)
+		{
+			if (start >= end)
+			{
 				return;
 			}
 
-			_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), CountItemsInGroups(start, end - start));
+			var count = CountItemsInGroups(start, end - start);
+			if (count > 0)
+			{
+				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), count);
+			}
 		}
 
 		int GetAbsolutePosition(IItemsViewSource group, int indexInGroup)

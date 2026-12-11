@@ -1847,6 +1847,63 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, 0)]
+		[InlineData(true, 1)]
+		[InlineData(true, 2)]
+		[InlineData(false, 0)]
+		[InlineData(false, 1)]
+		[InlineData(false, 2)]
+		public async Task AddingOrRemovingGroupRefreshesSurvivingEnumerableSnapshot(bool add, int updatedCount)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var snapshot = new Queue<string>(new[] { "Old" });
+				var other = new List<string> { "Other" };
+				var groups = new ObservableCollection<IEnumerable<string>> { snapshot };
+				if (!add)
+					groups.Insert(0, other);
+
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier) { HasHeader = true };
+				Assert.Equal("Old", source.GetItem(add ? 1 : 2));
+
+				snapshot.Dequeue();
+				if (updatedCount > 0)
+					snapshot.Enqueue("New");
+				if (updatedCount > 1)
+					snapshot.Enqueue("Another");
+				if (add)
+					groups.Insert(0, other);
+				else
+					groups.RemoveAt(0);
+
+				var expected = groups.SelectMany(group => group).ToArray();
+				Assert.Equal(expected.Length + 1, source.Count);
+				Assert.Equal(expected, Enumerable.Range(1, expected.Length).Select(index => (string)source.GetItem(index)));
+				if (updatedCount == 1)
+				{
+					Assert.Equal(new[] { (add ? "Insert" : "Remove", 1, 1), ("Change", add ? 2 : 1, 1) }, notifier.Changes);
+				}
+				else
+				{
+					Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
+				}
+
+				notifier.Changes.Clear();
+				groups.Remove(snapshot);
+				if (updatedCount == 0 && add)
+					Assert.Empty(notifier.Changes);
+				else if (updatedCount == 0)
+					Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
+				else
+					Assert.Equal(("Remove", add ? 2 : 1, updatedCount), Assert.Single(notifier.Changes));
+			});
+		}
+
+		[Theory]
 		[InlineData(1, 3, 6)]
 		[InlineData(3, 1, 3)]
 		public async Task MovingObservableGroupKeepsIncrementalNotifications(int oldIndex, int newIndex, int insertionIndex)
