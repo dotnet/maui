@@ -8,6 +8,7 @@ using Microsoft.Maui.Controls.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Hosting;
 using Windows.Foundation;
 using WApp = Microsoft.UI.Xaml.Application;
 using WDataTemplate = Microsoft.UI.Xaml.DataTemplate;
@@ -170,6 +171,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			base.OnScrollViewerFound(scrollViewer);
 
 			_scrollViewer = scrollViewer;
+			// The looping facade makes the scrollable extent far larger than WinUI can clip with the
+			// ScrollContentPresenter clip (beyond ~2^21 DIPs), so items outside the viewport (including
+			// the PeekAreaInsets regions) would otherwise render past the CarouselView bounds.
+			var scrollViewerVisual = ElementCompositionPreview.GetElementVisual(_scrollViewer);
+			scrollViewerVisual.Clip ??= scrollViewerVisual.Compositor.CreateInsetClip();
 			_scrollViewer.ViewChanging += OnScrollViewChanging;
 			_scrollViewer.ViewChanged += OnScrollViewChanged;
 			_scrollViewer.SizeChanged += OnScrollViewSizeChanged;

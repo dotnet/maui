@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
@@ -243,6 +245,98 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(items[0], carouselView.CurrentItem);
 				Assert.Equal(1, positionChanges);
 				Assert.Equal(0, scrollToRequests);
+			});
+		}
+
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Vertical)]
+		[InlineData(ItemsLayoutOrientation.Horizontal)]
+		public async Task LoopedCarouselWithPeekAreaInsetsDoesNotRenderItemsOutsideItsBounds(ItemsLayoutOrientation orientation)
+		{
+			SetupBuilder();
+			bool vertical = orientation == ItemsLayoutOrientation.Vertical;
+
+			// The looping facade's extent exceeds the size WinUI's ScrollViewer clip honors; without an
+			// explicit viewport clip, items beyond the trailing peek area render outside the CarouselView.
+			var carouselView = new CarouselView
+			{
+				HeightRequest = 100,
+				WidthRequest = 100,
+				Loop = true,
+				PeekAreaInsets = vertical ? new Thickness(0, 25) : new Thickness(25, 0),
+				ItemsLayout = new LinearItemsLayout(orientation)
+				{
+					SnapPointsAlignment = SnapPointsAlignment.Center,
+					SnapPointsType = SnapPointsType.MandatorySingle,
+				},
+				ItemTemplate = new DataTemplate(() => new Grid { BackgroundColor = Colors.Red }),
+				ItemsSource = CreateItems(),
+			};
+
+			var container = new Grid
+			{
+				BackgroundColor = Colors.White,
+				HeightRequest = vertical ? 300 : 100,
+				WidthRequest = vertical ? 100 : 300,
+			};
+
+			if (vertical)
+			{
+				container.RowDefinitions.Add(new RowDefinition(100));
+				container.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+			}
+			else
+			{
+				container.ColumnDefinitions.Add(new ColumnDefinition(100));
+				container.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+			}
+
+			container.Add(carouselView);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(container, async layoutHandler =>
+			{
+				var handler = (CarouselViewHandler)carouselView.Handler;
+				bool realized = await Wait(
+					() =>
+					{
+						handler.PlatformView.UpdateLayout();
+						return handler.PlatformView.ItemsPanelRoot is Microsoft.UI.Xaml.Controls.ItemsStackPanel itemsPanel
+							&& itemsPanel.LastVisibleIndex > itemsPanel.FirstVisibleIndex
+							&& itemsPanel.FirstVisibleIndex >= 0;
+					},
+					timeout: 10000);
+				Assert.True(realized, "CarouselView did not realize its current and peeking items.");
+
+				var renderTarget = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+				await renderTarget.RenderAsync(layoutHandler.PlatformView);
+				var pixels = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(
+					await renderTarget.GetPixelsAsync());
+				int width = renderTarget.PixelWidth;
+				int height = renderTarget.PixelHeight;
+				Assert.True(width > 0 && height > 0, "Container was not rendered.");
+
+				// Item content must stay inside the CarouselView: the remaining two thirds of the
+				// container (allowing a pixel of anti-aliasing at the boundary) must not contain items.
+				int redInsideCarousel = 0;
+				int redOutsideCarousel = 0;
+				for (int y = 0; y < height; y++)
+				{
+					for (int x = 0; x < width; x++)
+					{
+						int i = (y * width + x) * 4;
+						if (pixels[i + 2] < 200 || pixels[i + 1] > 60 || pixels[i] > 60)
+							continue;
+
+						bool outside = vertical ? y >= height / 3 + 2 : x >= width / 3 + 2;
+						if (outside)
+							redOutsideCarousel++;
+						else
+							redInsideCarousel++;
+					}
+				}
+
+				Assert.True(redInsideCarousel > 0, "CarouselView items were not rendered.");
+				Assert.Equal(0, redOutsideCarousel);
 			});
 		}
 
