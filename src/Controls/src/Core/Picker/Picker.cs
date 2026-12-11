@@ -1083,7 +1083,14 @@ namespace Microsoft.Maui.Controls
 					(itemBinding is null || (IsInputOnlySelectionBinding(SelectedItemProperty) && HasTypedAncestorSource(itemBinding))) &&
 					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) &&
 					CanReconcileEquivalentItemsInOrder(singleInputOnlyIndex: itemBinding is null))
-					reconcileEquivalentItemsInOrder = HaveEquivalentItems(oldValue, newValue);
+				{
+					var index = SelectedIndex;
+					reconcileEquivalentItemsInOrder = HaveEquivalentItems(oldValue, newValue) ||
+						(Handler is null && itemBinding is null && indexBinding is TypedBindingBase &&
+						 index >= 0 && oldValue is not null && index < oldValue.Count &&
+						 newValue is not null && index < newValue.Count && Equals(oldValue[index], newValue[index]) &&
+						 Equals(newValue[index], SelectedItem));
+				}
 			}
 
 			if (ReferenceEquals(oldValue, _subscribedItemsSourceCollection))

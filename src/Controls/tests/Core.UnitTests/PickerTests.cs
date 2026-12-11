@@ -4997,7 +4997,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, true)]
 		[InlineData(false, true, true)]
 		[InlineData(true, false, false, "A")]
-		public void TypedAncestorInputIndexRefreshesBeforeContextNotificationOnlyWhenBoundItemsChange(
+		[InlineData(true, true, false, "A")]
+		public void TypedAncestorInputIndexRetainsNotificationOrderWhenReplacementKeepsSelection(
 			bool replaceItems, bool bindIndexFirst = false, bool equivalentReplacement = false, string firstReplacementItem = "C")
 		{
 			var picker = new Picker();
@@ -5024,7 +5025,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var nextItems = replaceItems ? new[] { firstReplacementItem, "D" } : equivalentReplacement ? new[] { "A", "B" } : items;
 			parent.BindingContext = new PickerSelectionContext(nextItems, selectedIndex: 1);
 
-			Assert.Equal(replaceItems ? (1, (object)"D") : (0, (object)"A"), Assert.Single(observed));
+			Assert.Equal(replaceItems && firstReplacementItem != "A" ? (1, (object)"D") : (0, (object)"A"), Assert.Single(observed));
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal(replaceItems ? "D" : "B", picker.SelectedItem);
 		}
