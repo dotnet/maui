@@ -388,7 +388,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var tracked = cache.DeleteButtonColumn;
 			cache.DeleteButtonColumn = null;
-			if (tracked?.TryGetTarget(out var column) != true ||
+			if (tracked is null || !tracked.TryGetTarget(out var column) ||
 				!s_deleteButtonColumns.TryGetValue(column, out var state))
 				return;
 
