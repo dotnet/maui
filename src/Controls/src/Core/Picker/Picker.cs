@@ -655,6 +655,31 @@ namespace Microsoft.Maui.Controls
 		static bool IsImplicitBinding(BindingBase binding) => binding is
 			Binding { Source: null } or TypedBindingBase { Source: null };
 
+		bool HasReattachedItemSources(BindingBase binding, object source)
+		{
+			bool hasImplicitSource = false;
+			return HasSafeReattachedItemSources(binding, source, ref hasImplicitSource) && hasImplicitSource;
+		}
+
+		bool HasSafeReattachedItemSources(BindingBase binding, object source, ref bool hasImplicitSource)
+		{
+			if (binding is not MultiBinding multiBinding)
+			{
+				if (!IsImplicitBinding(binding))
+					return HasOnlyIndependentSources(binding, this);
+
+				hasImplicitSource = true;
+				return binding.HasAppliedSource(source);
+			}
+
+			var bindings = multiBinding.Bindings;
+			for (int i = 0; i < bindings.Count; i++)
+				if (!HasSafeReattachedItemSources(bindings[i], source, ref hasImplicitSource))
+					return false;
+
+			return bindings.Count > 0;
+		}
+
 		static bool HasAncestorElementSource(BindingBase binding) => binding is
 			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } } or
 			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } };
@@ -1005,7 +1030,7 @@ namespace Microsoft.Maui.Controls
 					  (itemsBinding is null || independentItems ||
 					   (IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext))) &&
 					  IsImplicitBinding(indexBinding) && indexBinding.HasAppliedSource(BindingContext) &&
-					  IsImplicitBinding(_reattachedItemBinding) && _reattachedItemBinding.HasAppliedSource(BindingContext))) &&
+					  HasReattachedItemSources(_reattachedItemBinding, BindingContext))) &&
 					(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
 					 request.Binding == indexBinding && request.Index == SelectedIndex)) &&
 					((_itemBindingApplied && CanReconcileWithReattachedItem) || reattachedInputOnlyItem ||

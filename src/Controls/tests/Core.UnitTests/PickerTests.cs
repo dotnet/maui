@@ -3171,6 +3171,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public void ReattachedMultiBindingItemSurvivesCollectionRemoval(bool removeSelection, bool useIndependentSource = false)
+		{
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var picker = new Picker();
+			var independent = useIndependentSource ? new PickerSelectionContext(null, "B") : null;
+			var itemBinding = new Binding(nameof(PickerSelectionContext.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			{
+				Mode = BindingMode.TwoWay,
+				Bindings = independent is null ? [itemBinding] :
+					[itemBinding, new Binding(nameof(PickerSelectionContext.SelectedItem), source: independent)],
+				Converter = new PickerItemConverter()
+			});
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.ItemsSource = items;
+			var previous = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var previousWrites = (previous.ItemWrites, previous.IndexWrites);
+			var observed = new List<(int, object)>();
+			items.CollectionChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(removeSelection ? 1 : 0);
+			};
+			var next = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			var expected = removeSelection ? (-1, (object)null) : (0, (object)"B");
+			Assert.Equal(expected, Assert.Single(observed));
+			Assert.Equal(expected, (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(expected, (next.SelectedIndex, (object)next.SelectedItem));
+			Assert.Equal(previousWrites, (previous.ItemWrites, previous.IndexWrites));
+			if (independent is not null)
+				Assert.Equal(expected.Item2, independent.SelectedItem);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		[InlineData(false, BindingMode.TwoWay)]
 		[InlineData(true, BindingMode.TwoWay)]
 		public void IndexReconcilesSelfBoundItemsBeforeCollectionObservers(bool typed, BindingMode mode = BindingMode.OneWay)
