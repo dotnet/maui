@@ -217,6 +217,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task VerticalLoopScrollsBackwardFromFirstItemAndWrapsForwardAgain()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			const ItemsLayoutOrientation orientation = ItemsLayoutOrientation.Vertical;
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, orientation: orientation);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				await DrainDispatcherQueueAsync(scrollViewer);
+				var initialPhysicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 0);
+				var initialOffset = scrollViewer.VerticalOffset;
+				var itemHeight = GetItemLength(GetItemContainer(handler, initialPhysicalPosition), orientation);
+				Assert.True(initialOffset >= itemHeight);
+				Assert.Same(items[0], carouselView.CurrentItem);
+
+				scrollViewer.VerticalSnapPointsType = WSnapPointsType.None;
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset - itemHeight, orientation);
+				Assert.Equal(items.Length - 1, carouselView.Position);
+				Assert.Same(items[^1], carouselView.CurrentItem);
+
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset, orientation);
+				Assert.Equal(0, carouselView.Position);
+				Assert.Same(items[0], carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
 		public async Task LoopedPhysicalPositionMapsWithoutProgrammaticFeedback()
 		{
 			SetupBuilder();

@@ -2,7 +2,6 @@
 using System;
 using System.Collections;
 using System.Collections.Specialized;
-using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.UI.Xaml;
@@ -308,7 +307,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public static void MapCurrentItem(CarouselViewHandler handler, CarouselView carouselView)
 		{
-			handler.UpdateCurrentItem();
+			// The initial looping scroll is handled by UpdateInitialPosition using the middle copy.
+			if (!carouselView.Loop || handler._isCarouselViewReady)
+				handler.UpdateCurrentItem();
 		}
 
 		protected override async Task ScrollTo(ScrollToRequestEventArgs args)
@@ -554,30 +555,60 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		object GetItemAtPosition(int position) =>
 			_collectionItemsSource is null ? GetItem(position) : _collectionItemsSource[position];
 
+		internal override void ScrollIntoViewForItemsUpdate(object item, ScrollIntoViewAlignment alignment)
+		{
+			if (_loopableCollectionView is not { IsLoopingEnabled: true } loopableCollectionView)
+			{
+				base.ScrollIntoViewForItemsUpdate(item, alignment);
+				return;
+			}
+
+			// A default collection scroll must not move a looping carousel back to the first copy.
+			var previousCenterMode = loopableCollectionView.CenterMode;
+			loopableCollectionView.CenterMode = true;
+			try
+			{
+				base.ScrollIntoViewForItemsUpdate(item, alignment);
+			}
+			finally
+			{
+				loopableCollectionView.CenterMode = previousCenterMode;
+			}
+		}
+
 		void UpdateInitialPosition()
 		{
-			if (ListViewBase == null)
+			if (ListViewBase?.Items.Count is not > 0 || CollectionViewSource?.View is null)
 			{
 				return;
 			}
 
-			if (ListViewBase.Items.Count > 0)
-			{
-				if (Element.Loop)
-				{
-					var item = ItemsView.CurrentItem ?? ListViewBase.Items.FirstOrDefault();
-					_loopableCollectionView.CenterMode = true;
-					ListViewBase.ScrollIntoView(item);
-					_loopableCollectionView.CenterMode = false;
-				}
+			if (ItemsView is not { } itemsView)
+				return;
 
+			if (itemsView.Loop)
+			{
+				var currentItemPosition = itemsView.CurrentItem is null ? -1 : GetItemPositionInCarousel(itemsView.CurrentItem);
+				if (currentItemPosition >= 0)
+					SetCarouselViewPosition(currentItemPosition);
+				else
+					UpdatePosition();
+
+				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+					return;
+
+				if (IsValidPosition(itemsView.Position))
+					ScrollIntoViewForItemsUpdate(GetItemAtPosition(itemsView.Position), ScrollIntoViewAlignment.Default);
+			}
+			else
+			{
 				if (ItemsView.CurrentItem != null)
 					UpdateCurrentItem();
 				else
 					UpdatePosition();
-
-				InitialPositionSet = true;
 			}
+
+			InitialPositionSet = true;
 		}
 
 		void UpdateCurrentItem()

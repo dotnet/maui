@@ -201,14 +201,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (mode == ItemsUpdatingScrollMode.KeepItemsInView)
 			{
 				// Keeps the first item visible when items are inserted
-				ListViewBase.ScrollIntoView(view[0]);
+				ScrollIntoViewForItemsUpdate(view[0], ScrollIntoViewAlignment.Default);
 			}
 			else if (mode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
 				// Keeps the last item visible when items are appended
-				ListViewBase.ScrollIntoView(view[itemsCount - 1], ScrollIntoViewAlignment.Leading);
+				ScrollIntoViewForItemsUpdate(view[itemsCount - 1], ScrollIntoViewAlignment.Leading);
 			}
 		}
+
+		internal virtual void ScrollIntoViewForItemsUpdate(object item, ScrollIntoViewAlignment alignment) =>
+			ListViewBase.ScrollIntoView(item, alignment);
 
 		protected abstract ListViewBase SelectListViewBase();
 
