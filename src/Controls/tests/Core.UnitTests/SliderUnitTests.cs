@@ -399,6 +399,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ContinuousSliderKeepsClampedBindingEchoAsRequest()
+		{
+			var source = new Slider(0, 100, 3);
+			var target = new Slider(0, 10, 3);
+			target.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), source: source));
+			var changes = new List<double>();
+			target.ValueChanged += (_, e) => changes.Add(e.NewValue);
+
+			target.Value = 20;
+			Assert.Equal(10d, source.Value);
+			Assert.Equal(10d, target.Value);
+
+			target.Maximum = 30;
+			Assert.Equal(10d, source.Value);
+			Assert.Equal(10d, target.Value);
+			Assert.Equal(10d, Assert.Single(changes));
+		}
+
+		[Fact]
 		public void DeferredStepChangeRetainsTheRequestAcrossATwoWayBindingEcho()
 		{
 			var source = new Slider(0, 10, 3);

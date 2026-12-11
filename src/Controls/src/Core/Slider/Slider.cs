@@ -89,9 +89,9 @@ namespace Microsoft.Maui.Controls
 			// Consume the marker before any notification can make a new Value request.
 			if (_skipNextValueRequest)
 				_skipNextValueRequest = false;
-			// An equal, synchronous two-way binding echo is not a new request, even for a delayed write.
+			// After opting into stepping, a synchronous binding echo must not replace the unsnapped request.
 			else if (!IsShadowedValueWrite(specificity) &&
-				!(IsApplyingBinding && specificity is { IsHandler: true } && value == Value))
+				!(IsApplyingBinding && specificity is { IsHandler: true } && PreservesStepProjection && value == Value))
 			{
 				_requestedValue = value;
 				_userSetValue = true;
