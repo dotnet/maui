@@ -1088,6 +1088,58 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact]
+		public async Task QueuedScrollCallsCarouselViewOverrideOnceWithItsOffset()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Position = 40,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label { WidthRequest = 80 })
+			};
+
+			await CreateHandlerAndAddToWindow<AdapterTrackingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = (AdapterTrackingCarouselRecyclerView)handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "40"));
+				var manager = new ScrollOffsetRecordingLayoutManager(recycler.Context, 60);
+				recycler.SetLayoutManager(manager);
+				recycler.CustomScrollIndex = 60;
+
+				Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
+				items.Add("tail");
+				carousel.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+				Assert.Equal(0, recycler.CustomScrolls);
+
+				await AssertEventually(() => recycler.GetAdapter().ItemCount == 101 && recycler.CustomScrolls == 1);
+				Assert.Equal(24, manager.LastOffset);
+				Assert.Equal(1, recycler.CustomScrolls);
+			});
+		}
+
+		sealed class ScrollOffsetRecordingLayoutManager(global::Android.Content.Context context, int target)
+			: LinearLayoutManager(context, LinearLayoutManager.Horizontal, false)
+		{
+			public int LastOffset { get; private set; } = -1;
+
+			public override void ScrollToPositionWithOffset(int position, int offset)
+			{
+				if (position == target)
+					LastOffset = offset;
+				base.ScrollToPositionWithOffset(position, offset);
+			}
+		}
+
 		sealed class AdapterTrackingCarouselHandler : CarouselViewHandler
 		{
 			protected override RecyclerView CreatePlatformView() =>
@@ -1101,6 +1153,19 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public RecyclerView.Adapter AdapterSeenByOverride { get; private set; }
 			public ReplacementObserver Observer { get; } = new();
+			public int CustomScrollIndex { get; set; } = -1;
+			public int CustomScrolls { get; private set; }
+
+			public override void ScrollTo(ScrollToRequestEventArgs args)
+			{
+				base.ScrollTo(args);
+				if (args.Mode == ScrollToMode.Position && args.Index == CustomScrollIndex &&
+					GetLayoutManager() is LinearLayoutManager manager)
+				{
+					CustomScrolls++;
+					manager.ScrollToPositionWithOffset(DetermineTargetPosition(args), 24);
+				}
+			}
 
 			public override void UpdateAdapter()
 			{

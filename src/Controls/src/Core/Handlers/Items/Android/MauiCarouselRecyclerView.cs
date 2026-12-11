@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _preserveSelectionOnNextAdapterUpdate;
 		(int Position, object Item, Action Replay, int ScrollCounter, int ItemCounter)? _pendingPosition;
 		PendingItemRequest _pendingItemRequest;
+		(ScrollToRequestEventArgs Args, int Position)? _replayingApplicationScroll;
 		int _currentItemUpdateCounter;
 		bool _noNeedForScroll;
 		bool _initialized;
@@ -298,11 +299,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_carouselViewLoopManager == null || Carousel == null)
 				return;
 
+			if (_replayingApplicationScroll is { } replay && ReferenceEquals(replay.Args, args))
+			{
+				ApplyScrollTo(args, replay.Position);
+				return;
+			}
+
 			var position = DetermineTargetPosition(args);
 			var applicationRequest = args is not (ItemsUpdateScrollRequest or SelectionReplayScrollRequest);
-
-			if (applicationRequest && TryHandlePendingScroll(args, position))
-				return;
 
 			// Special case here
 			// We could have a race condition where we are scrolling our collection to center the first item
@@ -333,13 +337,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ApplyScrollTo(args, position);
 		}
 
-		bool TryHandlePendingScroll(ScrollToRequestEventArgs args, int position)
+		internal override bool TryDeferScroll(ScrollToRequestEventArgs args)
 		{
 			var adapter = ItemsViewAdapter;
-			if (!_initialized || adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
+			if (args is ItemsUpdateScrollRequest or SelectionReplayScrollRequest ||
+				!_initialized || adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
 				adapter.ItemsSource is not ObservableItemsSource { OriginalCollection: { } items })
 				return false;
 
+			var position = DetermineTargetPosition(args);
 			var resolved = position >= 0 && position < adapter.ItemCount;
 			if (resolved && !dispatcher.HasPendingMainThreadChanges)
 				return false;
@@ -1308,7 +1314,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Native selection reporting belongs to the explicit scroll from this point on.
 				_isInternalPositionUpdate = false;
-				ApplyScrollTo(scroll, position);
+				var previous = _replayingApplicationScroll;
+				_replayingApplicationScroll = (scroll, position);
+				try
+				{
+					ScrollTo(scroll);
+				}
+				finally
+				{
+					_replayingApplicationScroll = previous;
+				}
 				// Include collection edits queued by observers of the initial jump.
 				if (scroll.Mode == ScrollToMode.Position && ItemsViewAdapter == adapter &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
