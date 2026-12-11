@@ -997,7 +997,10 @@ namespace Microsoft.Maui.Controls
 					  IsImplicitBinding(_reattachedItemBinding) && _reattachedItemBinding.HasAppliedSource(BindingContext))) &&
 					(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
 					 request.Binding == indexBinding && request.Index == SelectedIndex)) &&
-					_itemBindingApplied && CanReconcileWithReattachedItem;
+					((_itemBindingApplied && CanReconcileWithReattachedItem) ||
+					 (!_hasPendingSelectedIndex && _reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
+					  _reattachedItemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource &&
+					  IsImplicitBinding(_reattachedItemBinding) && _reattachedItemBinding.HasAppliedSource(BindingContext)));
 			}
 		}
 

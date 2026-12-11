@@ -3231,6 +3231,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(BindingMode.TwoWay, false, true)]
 		[InlineData(BindingMode.TwoWay, true, true)]
+		[InlineData(BindingMode.OneWayToSource, true, false)]
 		[InlineData(BindingMode.TwoWay, true, true, true)]
 		public void ReattachedSelectionReconcilesRemovalBeforeCollectionObservers(
 			BindingMode itemMode, bool bindIndex, bool bindItems, bool contextDependentItems = false)
