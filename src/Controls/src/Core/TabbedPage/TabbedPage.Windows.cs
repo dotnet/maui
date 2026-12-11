@@ -809,9 +809,9 @@ namespace Microsoft.Maui.Controls
 			{
 				var snapshot = _sidebarAppearanceBeforeOptIn;
 				navigationView.UpdateTabSidebarForeground(selected?.AsPaint(), unselected?.AsPaint(), SelectedTabColor?.AsPaint(),
-					updateSelected: updateSelected, updateUnselected: updateUnselected, updateIndicator: updateIndicator);
+					updateSelected: updateSelected, updateUnselected: updateUnselected, updateIndicator: updateIndicator, appearance: snapshot);
 				if (ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
-					snapshot?.RecordAppliedForeground(updateSelected, updateUnselected, updateIndicator);
+					snapshot?.RecordAppliedForeground(updateSelected, updateUnselected, updateIndicator: false);
 			}
 		}
 

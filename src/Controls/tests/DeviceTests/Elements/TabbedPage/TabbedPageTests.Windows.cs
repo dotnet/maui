@@ -295,6 +295,48 @@ namespace Microsoft.Maui.DeviceTests
 			return [new WeakReference(removed), new WeakReference(bindingContext)];
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearingSelectedTabColorRestoresNativeSidebarIndicator(bool hadNativeIndicator)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var pane = nav.PaneContentGrid;
+				var nativeBrush = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+				if (hadNativeIndicator)
+					pane.Resources[key] = nativeBrush;
+				else
+					pane.Resources.Remove(key);
+
+				tabs.SelectedTabColor = Colors.Orange;
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Resources[key]).Color);
+
+				tabs.SelectedTabColor = null;
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				if (hadNativeIndicator)
+					Assert.Same(nativeBrush, pane.Resources[key]);
+				else
+					Assert.False(pane.Resources.ContainsKey(key));
+
+				tabs.SelectedTabColor = Colors.Orange;
+				var liveBrush = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				pane.Resources[key] = liveBrush;
+				tabs.SelectedTabColor = null;
+				Assert.Same(liveBrush, pane.Resources[key]);
+
+				tabs.SelectedTabColor = Colors.Orange;
+				tabs.SelectedTabColor = null;
+				Assert.Same(liveBrush, pane.Resources[key]);
+			});
+		}
+
 		[Fact]
 		public async Task ReturningToDefaultPreservesLivePaneAndOriginalTopForeground()
 		{

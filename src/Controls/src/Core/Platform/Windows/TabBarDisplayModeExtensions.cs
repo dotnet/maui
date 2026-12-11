@@ -10,6 +10,8 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	internal static class TabBarDisplayModeExtensions
 	{
+		const int SidebarIndicatorIndex = 7;
+
 		static readonly string[] s_sidebarForegroundKeys =
 		[
 			"NavigationViewItemForeground", "NavigationViewItemForegroundPointerOver", "NavigationViewItemForegroundPressed",
@@ -40,7 +42,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal static void UpdateTabSidebarForeground(this MauiNavigationView navigationView,
 			Paint? selectedText, Paint? unselectedText, Paint? indicator, Paint? disabledText = null,
-			bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = true)
+			bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = true,
+			SidebarAppearanceSnapshot? appearance = null)
 		{
 			if (navigationView.PaneDisplayMode != NavigationViewPaneDisplayMode.Left ||
 				navigationView.PaneContentGrid is not { } pane)
@@ -58,7 +61,12 @@ namespace Microsoft.Maui.Controls.Platform
 					SetBrush(s_sidebarForegroundKeys[i], selectedText);
 			}
 			if (updateIndicator)
-				SetBrush(s_sidebarForegroundKeys[7], indicator);
+			{
+				if (appearance?.IsFor(pane) == true)
+					appearance.UpdateIndicator(indicator);
+				else
+					SetBrush(s_sidebarForegroundKeys[SidebarIndicatorIndex], indicator);
+			}
 			pane.RefreshThemeResources();
 
 			void SetBrush(string key, Paint? paint)
@@ -148,26 +156,58 @@ namespace Microsoft.Maui.Controls.Platform
 					if (ReferenceEquals(applied[i], current))
 						continue;
 
-					if (ReferenceEquals(current, DependencyProperty.UnsetValue))
-						_resources.Remove(key);
-					else
-						_resources[key] = current;
+					CaptureResource(key, current);
 				}
+			}
+
+			internal void SetOverride(int index, object? value)
+			{
+				int bit = 1 << index;
+				if (value is null)
+				{
+					RestoreValue(index);
+					_appliedMask &= ~bit;
+					if (_appliedResources is { } applied)
+						applied[index] = null;
+					return;
+				}
+
+				string key = _keys[index];
+				var current = GetResource(key);
+				var overrides = _appliedResources ??= new object?[_keys.Length];
+				if ((_appliedMask & bit) == 0 || !ReferenceEquals(overrides[index], current))
+					CaptureResource(key, current);
+
+				_target.Resources[key] = value;
+				overrides[index] = GetResource(key);
+				_appliedMask |= bit;
+			}
+
+			void CaptureResource(string key, object? value)
+			{
+				if (ReferenceEquals(value, DependencyProperty.UnsetValue))
+					_resources.Remove(key);
+				else
+					_resources[key] = value;
+			}
+
+			void RestoreValue(int index)
+			{
+				string key = _keys[index];
+				if ((_appliedMask & (1 << index)) == 0 ||
+					_appliedResources is not { } applied || !ReferenceEquals(applied[index], GetResource(key)))
+					return;
+
+				if (_resources.TryGetValue(key, out var resource))
+					_target.Resources[key] = resource;
+				else
+					_target.Resources.Remove(key);
 			}
 
 			internal void Restore()
 			{
 				for (int i = 0; i < _keys.Length; i++)
-				{
-					string key = _keys[i];
-					if ((_appliedMask & (1 << i)) == 0 ||
-						_appliedResources is not { } applied || !ReferenceEquals(applied[i], GetResource(key)))
-						continue;
-					if (_resources.TryGetValue(key, out var resource))
-						_target.Resources[key] = resource;
-					else
-						_target.Resources.Remove(key);
-				}
+					RestoreValue(i);
 				_target.RefreshThemeResources();
 			}
 		}
@@ -189,6 +229,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal void RecordAppliedBackground() => _background.RecordAppliedValue();
 
+			internal void UpdateIndicator(Paint? indicator) =>
+				_foreground.SetOverride(SidebarIndicatorIndex, indicator?.ToPlatform());
+
 			internal void RecordAppliedForeground(bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = true)
 			{
 				if (updateUnselected)
@@ -199,7 +242,7 @@ namespace Microsoft.Maui.Controls.Platform
 				if (updateSelected)
 					_foreground.RecordAppliedValues(3, 3);
 				if (updateIndicator)
-					_foreground.RecordAppliedValues(7, 1);
+					_foreground.RecordAppliedValues(SidebarIndicatorIndex, 1);
 			}
 
 			internal void Restore()
