@@ -1475,6 +1475,77 @@ internal class KnownMarkups
 	static readonly string[] s_onIdiomIdioms = ["Tablet", "Desktop", "TV", "Watch", "Phone"];
 
 	/// <summary>
+	/// Convert literal OnIdiom branches against the destination member, not just its type.
+	/// Generic inference cannot preserve a property-specific converter (FontSize is a double,
+	/// for example). Falling back to OnIdiomExtension would require that member's reflection
+	/// metadata at run time, which is not available in a trimmed app.
+	/// </summary>
+	internal static bool TryProvideValueForLiteralOnIdiom(ElementNode node, ITypeSymbol type, SourceGenContext context, out ITypeSymbol valueType, out string value)
+	{
+		valueType = null!;
+		value = string.Empty;
+		if (!type.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.OnIdiomExtension"), SymbolEqualityComparer.Default)
+			|| context.ProjectItem.EnableIncrementalHotReload
+			|| context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Devices.DeviceInfo") is null
+			|| !TryGetTargetTypeAndConverter(node, context, out var targetType, out var converter)
+			|| converter is null
+			|| targetType.SpecialType == SpecialType.System_Object
+			|| node.Parent is not ElementNode parent)
+			return false;
+
+		// Unknown extended converters may observe the actual extension through their service
+		// provider. Keep that path intact; known source-generator converters don't need it.
+		var extendedConverter = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.IExtendedTypeConverter");
+		if (extendedConverter is not null && converter.AllInterfaces.Contains(extendedConverter, SymbolEqualityComparer.Default)
+			&& !NodeSGExtensions.GetKnownSGTypeConverters(context).ContainsKey(converter))
+			return false;
+
+		var values = new Dictionary<string, ValueNode>(StringComparer.Ordinal);
+		foreach (var property in node.Properties)
+		{
+			if (!InferOnIdiomTypeArgumentsVisitor.ValueProperties.Contains(property.Key.LocalName)
+				|| property.Value is not ValueNode { Value: string literal } vn
+				|| string.IsNullOrEmpty(literal))
+				return false;
+			values[property.Key.LocalName] = vn;
+		}
+		if (node.CollectionItems.Count == 1 && !values.ContainsKey("Default")
+			&& node.CollectionItems[0] is ValueNode { Value: string literalDefault } defaultNode
+			&& !string.IsNullOrEmpty(literalDefault))
+			values["Default"] = defaultNode;
+		else if (node.CollectionItems.Count != 0)
+			return false;
+
+		// Without Default the extension uses the destination BindableProperty's default.
+		if (!values.ContainsKey("Default"))
+			return false;
+
+		var isSetter = parent.XmlType.IsOfAnyType("Setter");
+		ILocalValue? target = null;
+		if (isSetter && parent.Properties.TryGetValue("Property", out var setterProperty) && setterProperty is ValueNode bpNode
+			&& bpNode.GetBindableProperty(context) is { } bp)
+			target = new DirectValue(bp.ContainingType, "null");
+		else if (parent.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var parentType) && parentType is not null)
+			target = new DirectValue(parentType, "null");
+
+		string Convert(ValueNode vn) => vn.ConvertTo(targetType, converter, context.Writer, context, target);
+		if (isSetter)
+		{
+			// A shared setter selects the idiom when it is applied, not when it is created.
+			valueType = context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.OnIdiom`1")!.Construct(targetType);
+			value = $"new {valueType.ToFQDisplayString()} {{ {string.Join(", ", values.Select(pair => $"{pair.Key} = {Convert(pair.Value)}"))} }}";
+		}
+		else
+		{
+			valueType = targetType;
+			var arms = s_onIdiomIdioms.Where(values.ContainsKey)
+				.Select(idiom => $"var __idiom when __idiom == global::Microsoft.Maui.Devices.DeviceIdiom.{idiom} => {Convert(values[idiom])},");
+			value = $"global::Microsoft.Maui.Devices.DeviceInfo.Idiom switch {{ {string.Join(" ", arms)} _ => {Convert(values["Default"])} }}";
+		}
+		return true;
+	}
+
+	/// <summary>
 	/// Selects the value of an <c>OnIdiom&lt;T&gt;</c> that <see cref="InferOnIdiomTypeArgumentsVisitor"/>
 	/// created from an <c>{OnIdiom}</c> property value, instead of allocating the wrapper and unwrapping
 	/// it when the property is set. The selection mirrors <c>OnIdiom&lt;T&gt;</c>'s implicit operator.

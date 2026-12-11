@@ -167,10 +167,8 @@ public class CustomValueView : View
 	}
 
 	[Theory]
-	[InlineData("<Label FontSize=\"{OnIdiom Medium, Desktop=Large}\" />")]
 	[InlineData("<Label FontSize=\"{OnIdiom Default='', Desktop=20}\" />")]
 	[InlineData("<Button CommandParameter=\"{OnIdiom Default=Default, Desktop=Desktop}\" />")]
-	[InlineData("<local:NumericView ConvertedDoubleValue=\"{OnIdiom Default=10, Desktop=20}\" />")]
 	[InlineData("<local:CustomValueView Value=\"{OnIdiom Default=Default, Desktop=Desktop}\" />")]
 	public void KeepsRuntimeExtensionWhenTargetNeedsRuntimeBehavior(string content)
 	{
@@ -179,6 +177,38 @@ public class CustomValueView : View
 		Assert.False(result.Diagnostics.Any());
 		Assert.Contains("OnIdiomExtension", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.OnIdiom<", generated, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("<Label FontSize=\"{OnIdiom Medium, Desktop=Large}\" />", "typeof(global::Microsoft.Maui.Controls.Label)")]
+	[InlineData("<Button FontSize=\"{OnIdiom Small, Phone=Large}\" />", "typeof(global::Microsoft.Maui.Controls.Button)")]
+	[InlineData("<local:NumericView ConvertedDoubleValue=\"{OnIdiom Default=10, Desktop=20}\" />", "new global::Test.CustomDoubleConverter()")]
+	public void ConvertsLiteralBranchesUsingDestinationMemberConverter(string content, string expectedConversion)
+	{
+		var (result, generated) = RunGenerator(GetXaml(content), Code);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+		Assert.Contains(expectedConversion, generated, StringComparison.Ordinal);
+		Assert.Contains("DeviceInfo.Idiom switch", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("OnIdiomExtension", generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ConvertsSetterBranchesWithoutSelectingIdiomEarly()
+	{
+		var (result, generated) = RunGenerator(GetXaml("""
+<ContentPage.Resources>
+	<Style TargetType="Button">
+		<Setter Property="FontSize" Value="{OnIdiom Small, Phone=Large}" />
+	</Style>
+</ContentPage.Resources>
+"""), Code);
+
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
+		Assert.Contains("new global::Microsoft.Maui.Controls.OnIdiom<double>", generated, StringComparison.Ordinal);
+		Assert.Contains("typeof(global::Microsoft.Maui.Controls.Button)", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("DeviceInfo.Idiom", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("OnIdiomExtension", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]

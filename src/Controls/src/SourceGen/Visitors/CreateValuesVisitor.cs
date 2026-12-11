@@ -175,7 +175,8 @@ class CreateValuesVisitor(SourceGenContext context, ElementNode? runtimeStyle = 
 			return;
 		}
 
-		if (KnownMarkups.TryProvideValueForInferredOnIdiom(node, type, Context, out var onIdiomType, out var onIdiomValue))
+		if (KnownMarkups.TryProvideValueForInferredOnIdiom(node, type, Context, out var onIdiomType, out var onIdiomValue)
+			|| KnownMarkups.TryProvideValueForLiteralOnIdiom(node, type, Context, out onIdiomType, out onIdiomValue))
 		{
 			var variableName = NamingHelpers.CreateUniqueVariableName(Context, type);
 			writer.WriteLine($"{onIdiomType.ToFQDisplayString()} {variableName} = {onIdiomValue};");
