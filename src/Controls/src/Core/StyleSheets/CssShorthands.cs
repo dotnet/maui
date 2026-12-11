@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		// [style] [variant] [weight] size[/line-height] family[, family]*
 		static bool TryExpandFont(string value, bool important, List<CssDeclaration> declarations)
 		{
-			if (Is(value, "initial") || Is(value, "inherit") || Is(value, "unset") || Is(value, "revert"))
+			if (IsCssWideKeyword(value))
 			{
 				declarations.Add(new CssDeclaration("font-style", value, important));
 				declarations.Add(new CssDeclaration("font-weight", value, important));
@@ -88,6 +88,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		// [width] [style] [color], in any order
 		static bool TryExpandBorder(string value, bool important, List<CssDeclaration> declarations)
 		{
+			if (IsCssWideKeyword(value))
+			{
+				declarations.Add(new CssDeclaration("border-width", value, important));
+				declarations.Add(new CssDeclaration("border-color", value, important));
+				return true;
+			}
+
 			string? width = null, color = null;
 			var suppressBorder = false;
 			var remaining = value.AsSpan();
@@ -123,6 +130,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		static bool Is(string token, string keyword) => string.Equals(token, keyword, StringComparison.OrdinalIgnoreCase);
+
+		static bool IsCssWideKeyword(string value)
+			=> Is(value, "initial") || Is(value, "inherit") || Is(value, "unset") || Is(value, "revert");
 
 		static bool IsNumericWeight(string token)
 			=> int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out var weight) && weight >= 1 && weight <= 1000;

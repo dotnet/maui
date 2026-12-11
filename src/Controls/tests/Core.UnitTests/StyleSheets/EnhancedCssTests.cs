@@ -410,6 +410,22 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(0, border.StrokeThickness);
 		}
 
+		[Theory]
+		[InlineData("inherit")]
+		[InlineData("initial")]
+		[InlineData("unset")]
+		[InlineData("revert")]
+		public void BorderShorthandKeywordResetsBothLonghands(string keyword)
+		{
+			var inner = new Border { StyleClass = ["inner"] };
+			var outer = new Border { Content = inner, StrokeThickness = 2, Stroke = new SolidColorBrush(Colors.Blue) };
+			CreatePage($".inner {{ border-width: 8; border-color: red; border: {keyword}; }}", outer);
+
+			var expected = keyword == "inherit" ? outer : new Border();
+			Assert.Equal(expected.StrokeThickness, inner.StrokeThickness);
+			Assert.Equal(expected.Stroke, inner.Stroke);
+		}
+
 		[Fact]
 		public void LengthsInEveryPartOfAValueAreConverted()
 		{
