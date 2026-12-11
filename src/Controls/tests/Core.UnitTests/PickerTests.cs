@@ -3982,16 +3982,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(false, BindingMode.TwoWay)]
 		[InlineData(false, BindingMode.Default)]
-		public void TypedAncestorInputIndexRetainsBindingContextChangedOrder(bool bindOutputOnlyItem, BindingMode mode = BindingMode.OneWay)
+		[InlineData(false, BindingMode.TwoWay, true)]
+		[InlineData(false, BindingMode.Default, true)]
+		public void TypedAncestorInputIndexRetainsBindingContextChangedOrder(bool bindOutputOnlyItem, BindingMode mode = BindingMode.OneWay, bool assignedItemsSource = false)
 		{
-			var picker = new Picker { Items = { "A", "B" } };
+			var picker = assignedItemsSource
+				? new Picker { ItemsSource = new[] { "A", "B" } }
+				: new Picker { Items = { "A", "B" } };
 			var parent = new ContentView
 			{
 				BindingContext = new PickerSelectionContext(null, selectedIndex: 0),
 				Content = picker
 			};
-			var observed = new List<(int Index, object Item)>();
-			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			var observed = new List<(object Context, int Index, object Item)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.BindingContext, picker.SelectedIndex, picker.SelectedItem));
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
 				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
 			{
@@ -4002,19 +4006,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource);
 			Assert.Equal(0, picker.SelectedIndex);
 
-			parent.BindingContext = new PickerSelectionContext(null, selectedIndex: 1);
+			var next = new PickerSelectionContext(null, selectedIndex: 1);
+			parent.BindingContext = next;
 
-			Assert.Equal((0, (object)"A"), Assert.Single(observed));
+			Assert.Equal((next, 0, (object)"A"), Assert.Single(observed));
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
 		}
 
-		[Fact]
-		public void LateInlineRemovalDoesNotWriteToOutgoingTypedAncestorIndex()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void LateRemovalDoesNotWriteToOutgoingTypedAncestorIndex(bool assignedItemsSource)
 		{
 			var previous = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
 			var next = new PickerSelectionContext(null, selectedIndex: 0) { Caption = "Second" };
-			var picker = new Picker { Items = { "A", "B" } };
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = assignedItemsSource
+				? new Picker { ItemsSource = items }
+				: new Picker { Items = { "A", "B" } };
 			var parent = new ContentView { BindingContext = previous, Content = picker };
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
 				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
@@ -4026,7 +4036,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var previousWrites = previous.IndexWrites;
 			picker.PropertyChanged += (_, args) =>
 			{
-				if (args.PropertyName == nameof(Picker.Title))
+				if (args.PropertyName != nameof(Picker.Title))
+					return;
+
+				if (assignedItemsSource)
+					items.RemoveAt(0);
+				else
 					picker.Items.RemoveAt(0);
 			};
 
