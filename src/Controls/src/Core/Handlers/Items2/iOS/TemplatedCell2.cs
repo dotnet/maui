@@ -370,6 +370,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				PlatformHandler = virtualView.Handler as IPlatformViewHandler;
+				var underlyingView = PlatformHandler?.PlatformView;
 				if (!needsContainer)
 					itemsView.TrackTemplatedItemView(virtualView);
 
@@ -380,7 +381,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					itemsView.AddLogicalChild(virtualView);
 				if (OwnerHandlerChanged(itemsView, ownerHandler))
 				{
-					ReleasePlatformView(nativeView);
+					ReleasePlatformView(nativeView, underlyingView);
 					return;
 				}
 
@@ -418,7 +419,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		static bool OwnerHandlerChanged(ItemsView itemsView, IElementHandler ownerHandler) =>
 			ownerHandler is not null && !ReferenceEquals(itemsView.Handler, ownerHandler);
 
-		void ReleasePlatformView(UIView platformView)
+		void ReleasePlatformView(UIView platformView, UIView underlyingView = null)
 		{
 			if (ReferenceEquals(PlatformView, platformView))
 			{
@@ -428,6 +429,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (platformView is not null && platformView.Superview == ContentView)
 				platformView.RemoveFromSuperview();
+			// Disconnecting a wrapped handler can replace the wrapper with its underlying view.
+			if (underlyingView is not null && !ReferenceEquals(underlyingView, platformView) && underlyingView.Superview == ContentView)
+				underlyingView.RemoveFromSuperview();
 		}
 
 		void ArrangeVirtualView(IView virtualView, Size size)

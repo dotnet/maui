@@ -24,6 +24,41 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Fact]
+		public async Task DisconnectingOwnerDuringFirstBindRemovesUnwrappedNativeContent()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty);
+				var root = new Grid { Shadow = new Shadow { Brush = Brush.Black } };
+				UIView underlying = null;
+				collectionView.ChildAdded += (_, args) =>
+				{
+					if (!ReferenceEquals(args.Element, root))
+						return;
+
+					var rootHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler);
+					var wrapper = Assert.IsType<WrapperView>(cell.PlatformView);
+					underlying = rootHandler.PlatformView;
+					Assert.Same(cell.ContentView, wrapper.Superview);
+					Assert.Same(wrapper, underlying.Superview);
+					((IElementHandler)handler).DisconnectHandler();
+					Assert.Same(cell.ContentView, underlying.Superview);
+				};
+
+				cell.Bind(new DataTemplate(() => root), new object(), collectionView);
+
+				Assert.NotNull(underlying);
+				Assert.Null(underlying.Superview);
+				Assert.Empty(cell.ContentView.Subviews);
+				Assert.Null(cell.PlatformView);
+				Assert.Null(root.Handler);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
