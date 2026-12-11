@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
@@ -23,6 +24,518 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Fact]
+		public async Task DisconnectingOwnerDuringFirstBindRemovesUnwrappedNativeContent()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty);
+				var root = new Grid { Shadow = new Shadow { Brush = Brush.Black } };
+				UIView underlying = null;
+				collectionView.ChildAdded += (_, args) =>
+				{
+					if (!ReferenceEquals(args.Element, root))
+						return;
+
+					var rootHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler);
+					var wrapper = Assert.IsType<WrapperView>(cell.PlatformView);
+					underlying = rootHandler.PlatformView;
+					Assert.Same(cell.ContentView, wrapper.Superview);
+					Assert.Same(wrapper, underlying.Superview);
+					((IElementHandler)handler).DisconnectHandler();
+					Assert.Same(cell.ContentView, underlying.Superview);
+				};
+
+				cell.Bind(new DataTemplate(() => root), new object(), collectionView);
+
+				Assert.NotNull(underlying);
+				Assert.Null(underlying.Superview);
+				Assert.Empty(cell.ContentView.Subviews);
+				Assert.Null(cell.PlatformView);
+				Assert.Null(root.Handler);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisconnectingOwnerDuringBindAllowsSameTemplateRecovery(bool rebind)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler2>(collectionView);
+				using var cell = new TemplatedCell2(CGRect.Empty);
+				var abandoned = new Grid { new Label { Text = "Old item" } };
+				var replacement = new Grid { new Label { Text = "New item" } };
+				var created = 0;
+				var template = new DataTemplate(() => created++ == 0 ? abandoned : replacement);
+				var disconnectingContext = new object();
+				var recoveredContext = new object();
+
+				if (rebind)
+				{
+					cell.Bind(template, new object(), collectionView);
+					cell.Unbind();
+					Assert.Null(abandoned.Parent);
+					Assert.NotNull(abandoned.Handler);
+
+					abandoned.BindingContextChanged += (_, _) =>
+					{
+						if (ReferenceEquals(abandoned.BindingContext, disconnectingContext))
+							((IElementHandler)ownerHandler).DisconnectHandler();
+					};
+				}
+				else
+				{
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, abandoned))
+							((IElementHandler)ownerHandler).DisconnectHandler();
+					};
+				}
+
+				cell.Bind(template, disconnectingContext, collectionView);
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(abandoned.Parent);
+				Assert.Null(abandoned.Handler);
+				Assert.Null(cell.CurrentTemplate);
+				Assert.Null(cell.PlatformView);
+				Assert.Null(cell.PlatformHandler);
+				Assert.Empty(cell.ContentView.Subviews);
+
+				CreateHandler<CollectionViewHandler2>(collectionView);
+				cell.Bind(template, recoveredContext, collectionView);
+
+				Assert.Equal(2, created);
+				Assert.Same(recoveredContext, replacement.BindingContext);
+				Assert.Same(collectionView, replacement.Parent);
+				Assert.Same(replacement.Handler, cell.PlatformHandler);
+				Assert.Same(Assert.Single(cell.ContentView.Subviews), cell.PlatformView);
+				collectionView.DisconnectHandlers();
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingSupplementaryViewClearsContextBeforeRemovingChild(bool templated)
+		{
+			SetupBuilder();
+			var context = new object();
+			var collectionView = new CollectionView { BindingContext = context };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var child = new Label { Text = "Old header" };
+				var header = new Grid { child };
+				HandlerProperties.SetDisconnectPolicy(header, HandlerDisconnectPolicy.Manual);
+				if (templated)
+					cell.Bind(new DataTemplate(() => header), context, collectionView);
+				else
+					cell.Bind(header, collectionView);
+				Assert.Same(context, header.BindingContext);
+				Assert.Same(collectionView, header.Parent);
+				var childHandler = child.Handler;
+				Assert.NotNull(childHandler);
+				var headerHandler = header.Handler;
+				var oldPlatformView = cell.PlatformView;
+
+				var notifications = new List<string>();
+				header.BindingContextChanged += (_, _) =>
+				{
+					Assert.Null(header.BindingContext);
+					Assert.Same(collectionView, header.Parent);
+					notifications.Add(nameof(header.BindingContextChanged));
+				};
+				collectionView.ChildRemoved += (_, args) =>
+				{
+					if (ReferenceEquals(args.Element, header))
+					{
+						Assert.Null(header.BindingContext);
+						Assert.Same(cell.ContentView, oldPlatformView.Superview);
+						notifications.Add(nameof(collectionView.ChildRemoved));
+					}
+				};
+
+				cell.Bind(new DataTemplate(() => new Label { Text = "New header" }), null, collectionView);
+
+				Assert.Equal(new[] { nameof(header.BindingContextChanged), nameof(collectionView.ChildRemoved) }, notifications);
+				Assert.Null(header.Parent);
+				Assert.Null(oldPlatformView.Superview);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+			});
+		}
+
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public async Task ReplacingSupplementaryViewDisconnectsOnlyRetiredTemplateDescendants(bool templated, bool reparentOnContextChange)
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var child = new Label { Text = "Old header" };
+				var newParent = new Grid();
+				if (templated)
+				{
+					cell.Bind(new DataTemplate(() =>
+					{
+						var root = new Grid { child };
+						if (reparentOnContextChange)
+						{
+							root.BindingContextChanged += (sender, _) =>
+							{
+								if (sender is Grid { BindingContext: null } detachedRoot)
+								{
+									collectionView.RemoveLogicalChild(detachedRoot);
+									newParent.AddLogicalChild(detachedRoot);
+								}
+							};
+						}
+
+						return root;
+					}), new object(), collectionView);
+				}
+				else
+					cell.Bind(new Grid { child }, collectionView);
+				var childHandler = child.Handler;
+				Assert.NotNull(childHandler);
+
+				cell.Bind(new DataTemplate(() => new Label { Text = "New header" }), null, collectionView);
+
+				if (templated && !reparentOnContextChange)
+					Assert.Null(child.Handler);
+				else
+					Assert.Same(childHandler, child.Handler);
+				if (reparentOnContextChange)
+					Assert.Same(newParent, child.Parent.Parent);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerDuringSupplementaryReplacementRemovesUnwrappedNativeContent()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler2>(collectionView);
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var header = new Grid { Shadow = new Shadow { Brush = Brush.Black } };
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+				var wrapper = Assert.IsType<WrapperView>(cell.PlatformView);
+				var underlying = cell.PlatformHandler.PlatformView;
+				Assert.Same(cell.ContentView, wrapper.Superview);
+				Assert.Same(wrapper, underlying.Superview);
+				header.BindingContextChanged += (_, _) =>
+				{
+					if (header.BindingContext is not null)
+						return;
+
+					((IElementHandler)ownerHandler).DisconnectHandler();
+					Assert.Same(cell.ContentView, underlying.Superview);
+				};
+
+				var replacement = new Label { Text = "New header" };
+				var replacementTemplate = new DataTemplate(() => replacement);
+				cell.Bind(replacementTemplate, new object(), collectionView);
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(header.Handler);
+				Assert.Null(wrapper.Superview);
+				Assert.Null(underlying.Superview);
+				Assert.Null(cell.PlatformView);
+				Assert.Null(cell.PlatformHandler);
+				Assert.Empty(cell.ContentView.Subviews);
+
+				CreateHandler<CollectionViewHandler2>(collectionView);
+				var recoveredContext = new object();
+				cell.Bind(replacementTemplate, recoveredContext, collectionView);
+
+				Assert.Same(recoveredContext, replacement.BindingContext);
+				Assert.Same(collectionView, replacement.Parent);
+				Assert.Same(replacement.Handler, cell.PlatformHandler);
+				Assert.Same(cell.PlatformView, Assert.Single(cell.ContentView.Subviews));
+				collectionView.DisconnectHandlers();
+			});
+		}
+
+		[Fact]
+		public async Task ReplacingTemplatedSupplementaryViewPreservesContextWhenReparentedOnRemoval()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, _ =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var child = new Label { Text = "Old header" };
+				var header = new Grid { child };
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+				Assert.Same(collectionView, header.Parent);
+				var headerHandler = header.Handler;
+				var childHandler = child.Handler;
+				Assert.NotNull(headerHandler);
+				Assert.NotNull(childHandler);
+				var oldPlatformView = cell.PlatformView;
+
+				var newContext = new object();
+				var newParent = new Grid();
+				using var newPlatformParent = new UIView();
+				collectionView.ChildRemoved += (_, args) =>
+				{
+					if (ReferenceEquals(args.Element, header))
+					{
+						newParent.AddLogicalChild(header);
+						header.BindingContext = newContext;
+						newPlatformParent.AddSubview(oldPlatformView);
+					}
+				};
+
+				cell.Bind(new DataTemplate(() => new Label { Text = "New header" }), null, collectionView);
+
+				Assert.Same(newParent, header.Parent);
+				Assert.Same(newContext, header.BindingContext);
+				Assert.Same(newContext, child.BindingContext);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+				Assert.Same(newPlatformParent, oldPlatformView.Superview);
+			});
+		}
+
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public async Task DisconnectingOwnerDuringSupplementaryBindDisconnectsOnlyTemplateHandlers(bool templated, bool duringRealization)
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty) { isSupplementaryView = true };
+				var child = new Label { Text = "Header" };
+				var header = new Grid { child };
+				var disconnected = false;
+				UIView attachedPlatformView = null;
+
+				void DisconnectOwner()
+				{
+					if (disconnected)
+						return;
+
+					disconnected = true;
+					Assert.NotNull(header.Handler);
+					Assert.NotNull(child.Handler);
+					((IElementHandler)handler).DisconnectHandler();
+					if (templated && !duringRealization)
+					{
+						Assert.Null(header.Handler);
+						Assert.Null(child.Handler);
+					}
+				}
+
+				if (duringRealization)
+					child.HandlerChanged += (_, _) => DisconnectOwner();
+				else
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, header))
+						{
+							attachedPlatformView = cell.PlatformView;
+							Assert.Same(cell.ContentView, attachedPlatformView.Superview);
+							DisconnectOwner();
+						}
+					};
+
+				if (templated)
+					cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+				else
+					cell.Bind(header, collectionView);
+
+				Assert.True(disconnected);
+				Assert.Null(collectionView.Handler);
+				if (templated)
+				{
+					Assert.Null(header.Handler);
+					Assert.Null(child.Handler);
+					Assert.Null(cell.PlatformView);
+					Assert.Null(cell.CurrentTemplate);
+					if (duringRealization)
+						Assert.Null(header.Parent);
+					else
+						Assert.Null(attachedPlatformView.Superview);
+				}
+				else
+				{
+					Assert.NotNull(header.Handler);
+					Assert.NotNull(child.Handler);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerDuringSupplementaryRealizationPreservesAdoptedTemplate()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+			var destination = new Grid();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty) { isSupplementaryView = true };
+				var destinationHandler = CreateHandler<LayoutHandler>(destination);
+				var child = new Label { Text = "Header" };
+				var header = new Grid { child };
+				IElementHandler headerHandler = null;
+				IElementHandler childHandler = null;
+				child.HandlerChanged += (_, _) =>
+				{
+					if (child.Handler is null || childHandler is not null)
+						return;
+
+					headerHandler = header.Handler;
+					childHandler = child.Handler;
+					destination.Add(header);
+					((IElementHandler)handler).DisconnectHandler();
+				};
+
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+
+				Assert.NotNull(headerHandler);
+				Assert.NotNull(childHandler);
+				Assert.Null(collectionView.Handler);
+				Assert.Same(destination, header.Parent);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+				Assert.Same(destinationHandler.PlatformView, header.ToPlatform(MauiContext).Superview);
+				Assert.Null(cell.PlatformView);
+				destination.DisconnectHandlers();
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerDuringSupplementaryBindPreservesAdoptedWrappedTemplate()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler2>(collectionView);
+				var destination = new Grid();
+				var destinationHandler = CreateHandler<LayoutHandler>(destination);
+				using var cell = new TemplatedCell2(CGRect.Empty) { isSupplementaryView = true };
+				var child = new Label { Text = "Header" };
+				var header = new Grid { Shadow = new Shadow { Brush = Brush.Black }, Children = { child } };
+				IPlatformViewHandler headerHandler = null;
+				IElementHandler childHandler = null;
+				UIView wrapper = null;
+				UIView underlying = null;
+				collectionView.ChildAdded += (_, args) =>
+				{
+					if (!ReferenceEquals(args.Element, header))
+						return;
+
+					headerHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(header.Handler);
+					childHandler = Assert.IsAssignableFrom<IElementHandler>(child.Handler);
+					wrapper = Assert.IsType<WrapperView>(cell.PlatformView);
+					underlying = headerHandler.PlatformView;
+					Assert.Same(cell.ContentView, wrapper.Superview);
+					Assert.Same(wrapper, underlying.Superview);
+
+					Assert.True(collectionView.RemoveLogicalChild(header));
+					destination.Add(header);
+					Assert.Same(destinationHandler.PlatformView, wrapper.Superview);
+					((IElementHandler)ownerHandler).DisconnectHandler();
+				};
+
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(cell.PlatformHandler);
+				Assert.Null(cell.PlatformView);
+				Assert.Empty(cell.ContentView.Subviews);
+				Assert.Same(destination, header.Parent);
+				Assert.Same(headerHandler, header.Handler);
+				Assert.Same(childHandler, child.Handler);
+				Assert.Same(destinationHandler.PlatformView, wrapper.Superview);
+				Assert.Same(wrapper, underlying.Superview);
+				destination.DisconnectHandlers();
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectingOwnerCleansUpDescendantAfterOrdinaryCellUnbind()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView();
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var child = new Label { Text = "Item" };
+				var root = UnbindCell(collectionView, child);
+
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.True(IsAlive(root));
+				Assert.NotNull(child.Handler);
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Null(child.Handler);
+			});
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static WeakReference<Grid> UnbindCell(CollectionView owner, Label child)
+			{
+				using var cell = new TemplatedCell2(CGRect.Empty);
+				var root = new Grid { child };
+				cell.Bind(new DataTemplate(() => root), new object(), owner);
+				Assert.Same(owner, root.Parent);
+				var childHandler = child.Handler;
+				Assert.NotNull(childHandler);
+
+				cell.Unbind();
+
+				Assert.Null(root.Parent);
+				Assert.Same(childHandler, child.Handler);
+				return new(root);
+			}
+
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			static bool IsAlive(WeakReference<Grid> root) => root.TryGetTarget(out _);
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
