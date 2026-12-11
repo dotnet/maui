@@ -48,6 +48,7 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     internal int AttachmentVersion { get; private set; }
     internal int TextChangeVersion { get; private set; }
+    bool _settingQueryText;
 
     private protected override bool StopMappingOnAttachmentChange => CancelBulkMappingOnAttachmentChange;
 
@@ -196,8 +197,32 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
 
     public static void MapText(SearchBarHandler2 handler, ISearchBar searchBar)
     {
-        handler.PlatformView?.EditText?.UpdateText(searchBar);
-        handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+        var elementHandler = (IElementHandler)handler;
+        if (!ReferenceEquals(elementHandler.VirtualView, searchBar) ||
+            elementHandler.PlatformView is not MauiMaterialSearchBarTextInputLayout { EditText: { } editor } platformView)
+            return;
+
+        int attachmentVersion = handler.AttachmentVersion;
+        string text = searchBar.Text ?? string.Empty;
+        if ((editor.Text ?? string.Empty) != text)
+            handler.SetQueryText(editor, text);
+
+        if (handler.AttachmentVersion == attachmentVersion && ReferenceEquals(platformView.EditText, editor))
+            handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+    }
+
+    internal void SetQueryText(EditText editor, string text)
+    {
+        bool settingQueryText = _settingQueryText;
+        _settingQueryText = true;
+        try
+        {
+            editor.Text = text;
+        }
+        finally
+        {
+            _settingQueryText = settingQueryText;
+        }
     }
 
     public static void MapTextColor(SearchBarHandler2 handler, ISearchBar searchBar)
@@ -308,7 +333,9 @@ public class SearchBarHandler2 : ViewHandler<ISearchBar, MauiMaterialSearchBarTe
         var newText = editText.Text ?? string.Empty;
         platformView.OnQueryTextChanged(newText.Length != 0);
         searchBar.UpdateText(newText);
-        if (ReferenceEquals(handler.VirtualView, searchBar) && ReferenceEquals(handler.PlatformView, platformView))
+        // A visibility mapper can reenter text or attachment changes. Wait for a managed native write
+        // to finish before invoking it so Android can finish updating the current editable and its spans.
+        if (!_settingQueryText && ReferenceEquals(handler.VirtualView, searchBar) && ReferenceEquals(handler.PlatformView, platformView))
             UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
     }
 

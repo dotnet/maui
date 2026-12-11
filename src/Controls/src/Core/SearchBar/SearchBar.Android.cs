@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls
 			var (oldText, newText) = Platform.EditTextExtensions.GetTexts(editor, searchBar.Text, searchBar);
 			if (oldText != newText)
 			{
-				editor.Text = newText;
+				handler.SetQueryText(editor, newText);
 
 				// Native text callbacks can replace the attachment or edit before selection is updated.
 				if (!IsCurrentAttachment() || unchecked(handler.TextChangeVersion - textVersion) > 1)
