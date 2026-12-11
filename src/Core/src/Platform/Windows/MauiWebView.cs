@@ -115,6 +115,8 @@ namespace Microsoft.Maui.Platform
 			bool isLocal = IsLocalAppDirUrl(url ?? string.Empty);
 			bool isHostlessFile = uri.IsAbsoluteUri && uri.IsFile && uri.Host.Length == 0;
 			bool isHttp = uri.IsAbsoluteUri && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+			bool allowDuringCreation = headerSnapshot is null && view is not null &&
+				(view.Cookies is null || (uri.IsAbsoluteUri && uri.Host.Length == 0));
 			bool nativeManaged = headerSnapshot is null && view is not null && attachedView is not null &&
 				!ReferenceEquals(attachedView, this) &&
 				(isLocal || isHostlessFile || view.Cookies is null || isHttp);
@@ -127,7 +129,7 @@ namespace Microsoft.Maui.Platform
 			if (isLocal)
 			{
 				await EnsureCoreWebView2Async();
-				if (nativeManaged ? !OwnsSecondaryLoad() : !IsCurrentLoad(version, view))
+				if (nativeManaged ? !OwnsSecondaryLoad() : !IsCurrentLoad(version, view, allowDuringCreation))
 					return;
 
 				var coreWebView = GetCoreWebView2ForNavigation();
@@ -143,9 +145,6 @@ namespace Microsoft.Maui.Platform
 					uri = new Uri(LocalScheme + url, UriKind.RelativeOrAbsolute);
 			}
 
-			bool plainNonLocal = headerSnapshot is null && !IsUriWithLocalScheme(uri);
-			bool allowDuringCreation = plainNonLocal &&
-				view is not null && (view.Cookies is null || (uri.IsAbsoluteUri && uri.Host.Length == 0));
 			bool allowStandaloneFile = view is null && headerSnapshot is null && isHostlessFile;
 
 			try

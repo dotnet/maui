@@ -272,8 +272,41 @@ namespace Microsoft.Maui.DeviceTests
 			public PreinitializedWebViewHandler() => NativeView = new MauiWebView(this);
 
 			public MauiWebView NativeView { get; }
+			public string UrlDuringCreation { get; set; }
 
-			protected override Microsoft.UI.Xaml.Controls.WebView2 CreatePlatformView() => NativeView;
+			protected override Microsoft.UI.Xaml.Controls.WebView2 CreatePlatformView()
+			{
+				if (UrlDuringCreation is not null)
+					NativeView.LoadUrl(UrlDuringCreation);
+				return NativeView;
+			}
+		}
+
+		[Theory]
+		[InlineData("index.html")]
+		[InlineData("https://appdir/index.html")]
+		public async Task PreinitializedMauiWebViewLoadsLocalUrlDuringCreation(string url)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = new PreinitializedWebViewHandler { UrlDuringCreation = url };
+				handler.SetMauiContext(MauiContext);
+				var platformView = handler.NativeView;
+
+				await AttachAndRun(platformView, async () =>
+				{
+					await platformView.EnsureCoreWebView2Async();
+					try
+					{
+						handler.SetVirtualView(new WebViewStub());
+						Assert.Equal("https://appdir/index.html", platformView.Source?.AbsoluteUri);
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+				});
+			});
 		}
 
 		[Fact]
