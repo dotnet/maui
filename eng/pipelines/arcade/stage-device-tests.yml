@@ -2,7 +2,7 @@ parameters:
   androidPool: {}
   windowsPool: {}
   applePools: []
-  TargetFrameworkVersion: net12.0
+  TargetFrameworkVersion: net11.0
   BuildConfiguration: Release
   runWindowsTests: true
   windowsPackaging: both
