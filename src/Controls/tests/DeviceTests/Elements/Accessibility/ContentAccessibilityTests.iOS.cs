@@ -2734,6 +2734,35 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Fact]
+	public Task IndependentContentRefreshScopesWithoutSemanticHostsDoNotAllocate() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			using var root = new UIView();
+			using var grid = new UIView();
+			using var button = new UIButton();
+			root.AddSubview(grid);
+			grid.AddSubview(button);
+
+			static void Refresh(UIView view)
+			{
+				using var scope = Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh();
+				Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(view);
+			}
+
+			for (int i = 0; i < 32; i++)
+				Refresh(button);
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 128; i++)
+				Refresh(button);
+			long after = GC.GetAllocatedBytesForCurrentThread();
+
+			Assert.Equal(before, after);
+			GC.KeepAlive(grid);
+			GC.KeepAlive(root);
+		});
+
 	sealed class CountingContentViewHandler : ContentViewHandler
 	{
 		public int SemanticsUpdates { get; private set; }

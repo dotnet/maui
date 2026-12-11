@@ -407,14 +407,17 @@ namespace Microsoft.Maui.Platform
 			{
 				if (platformView.Superview is { } parent)
 				{
-					var batch = s_contentRoleRefreshBatch ??= new();
 					if (stopAtInaccessibleAncestor && HasInaccessibleAncestor(parent))
 					{
 						// A partial walk would break the batch's inside-out ordering if the branch is re-included.
-						batch.DeferContent(platformView);
+						(s_contentRoleRefreshBatch ??= new()).DeferContent(platformView);
 						return;
 					}
-					batch.Collect(parent);
+
+					if (s_contentRoleRefreshBatch is null && !HasContentRoleHost(parent))
+						return;
+
+					(s_contentRoleRefreshBatch ??= new()).Collect(parent);
 				}
 				return;
 			}
@@ -426,6 +429,15 @@ namespace Microsoft.Maui.Platform
 				if ((stopAtInaccessibleAncestor && !IsAccessibleBranch(ancestor)) || !RefreshContentHost(ancestor))
 					return;
 			}
+		}
+
+		static bool HasContentRoleHost(UIView? ancestor)
+		{
+			for (; ancestor is not null; ancestor = ancestor.Superview)
+				if (s_contentSemanticsDefaults.TryGetValue(ancestor, out _))
+					return true;
+
+			return false;
 		}
 
 		static bool HasInaccessibleAncestor(UIView? ancestor)
