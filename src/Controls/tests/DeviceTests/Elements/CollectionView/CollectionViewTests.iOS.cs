@@ -575,6 +575,70 @@ namespace Microsoft.Maui.DeviceTests
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, visibleOnLoaded: true,
 				loadedOnChild: child);
 
+		[Fact]
+		public async Task ScrollToGroupLoadsSiblingAfterLoadedRemovesPriorChild()
+		{
+			SetupBuilder();
+
+			const int targetIndex = 7;
+			var groups = Enumerable.Range(0, 16)
+				.Select(_ => new[] { "First", "Second", "Third" })
+				.ToArray();
+			bool removed = false;
+			bool showedSibling = false;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 320,
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 56, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() =>
+				{
+					var first = new BoxView { HeightRequest = 0 };
+					var sibling = new Label { HeightRequest = 48, Text = "Group header", IsVisible = false };
+					var layout = new VerticalStackLayout { Children = { first, sibling } };
+					first.Loaded += (_, _) =>
+					{
+						if (ReferenceEquals(first.BindingContext, groups[targetIndex]))
+						{
+							removed = true;
+							layout.Children.Remove(first);
+						}
+					};
+					sibling.Loaded += (_, _) =>
+					{
+						if (ReferenceEquals(sibling.BindingContext, groups[targetIndex]))
+						{
+							showedSibling = true;
+							sibling.IsVisible = true;
+						}
+					};
+					return layout;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var nativeView = handler.Controller.CollectionView;
+				await AssertEventually(() => nativeView.Window is not null && nativeView.Bounds.Height > 0 &&
+					nativeView.NumberOfSections() == groups.Length);
+				using var headerPath = NSIndexPath.FromItemSection(0, targetIndex);
+				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
+
+				collectionView.ScrollToGroup(targetIndex, animate: false);
+				Assert.True(removed);
+				Assert.True(showedSibling);
+
+				await AssertEventually(() =>
+				{
+					var header = nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath);
+					return header is not null &&
+						header.Frame.Height > 0 &&
+						Math.Abs((double)(header.Frame.Y - nativeView.AdjustedContentInset.Top - nativeView.ContentOffset.Y)) <= 1;
+				}, timeout: 5000, message: "The sibling revealed during Loaded should contribute to the provisional header and remain aligned.");
+			});
+		}
+
 		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool? startDrag = null,
 			bool useValueTypeGroups = false, bool directNativeScroll = false, bool visibleOnHandlerAttached = false,
 			bool visibleOnLoaded = false, bool loadedOnChild = false)

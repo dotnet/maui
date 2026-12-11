@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -2927,8 +2928,30 @@ namespace Microsoft.Maui.Controls
 				visualElement.HandlePlatformUnloadedLoaded();
 
 			var children = element.GetVisualChildren();
-			for (int i = 0; i < children.Count; i++)
-				RefreshPlatformLoadedStatusForSubtree(children[i]);
+			var count = children.Count;
+			if (count == 0)
+				return;
+
+			if (count == 1)
+			{
+				RefreshPlatformLoadedStatusForSubtree(children[0]);
+				return;
+			}
+
+			// A synchronous Loaded callback can remove a child and shift its siblings.
+			var snapshot = ArrayPool<IVisualTreeElement>.Shared.Rent(count);
+			try
+			{
+				for (int i = 0; i < count; i++)
+					snapshot[i] = children[i];
+
+				for (int i = 0; i < count; i++)
+					RefreshPlatformLoadedStatusForSubtree(snapshot[i]);
+			}
+			finally
+			{
+				ArrayPool<IVisualTreeElement>.Shared.Return(snapshot, clearArray: true);
+			}
 		}
 #endif
 
