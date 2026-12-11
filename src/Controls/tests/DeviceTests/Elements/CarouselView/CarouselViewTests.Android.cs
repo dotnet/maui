@@ -994,6 +994,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData("MoveDuringCorrectedPosition", 4, "D")]
+		[InlineData("RemoveDuringCorrectedPosition", 3, "D")]
 		[InlineData("IntroduceEarlierDuplicate", 3, "D")]
 		[InlineData("PrependAfterIndexedScroll", 4, "D")]
 		[InlineData("PrependWithoutIndex", 4, "D")]
@@ -1014,6 +1015,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var moveDuringCorrection = mutation == "MoveDuringCorrectedPosition";
+			var removeDuringCorrection = mutation == "RemoveDuringCorrectedPosition";
 			var removeTarget = mutation == "RemoveSelectedDuplicate";
 			var removeOtherDuplicate = mutation == "RemoveOtherDuplicateWithoutIndex";
 			var ambiguousMove = mutation == "AmbiguousMoveWithoutOldIndex";
@@ -1055,13 +1057,16 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
 				var originalAdapter = recycler.GetAdapter();
 				RecyclerView.Adapter adapterDuringCorrection = null;
-				if (moveDuringCorrection)
+				if (moveDuringCorrection || removeDuringCorrection)
 					carousel.PositionChanged += (_, args) =>
 					{
-						if (args.CurrentPosition == expectedPosition && adapterDuringCorrection is null)
+						if (args.CurrentPosition == 4 && adapterDuringCorrection is null)
 						{
 							adapterDuringCorrection = recycler.GetAdapter();
-							items.Move(0, 1);
+							if (removeDuringCorrection)
+								items.RemoveAt(0);
+							else
+								items.Move(0, 1);
 						}
 					};
 
@@ -1095,7 +1100,7 @@ namespace Microsoft.Maui.DeviceTests
 						carousel.Position = items.Count - 1;
 						if (removeTarget)
 							items.RemoveAt(3);
-						else if (moveDuringCorrection)
+						else if (moveDuringCorrection || removeDuringCorrection)
 							items.Insert(0, "X");
 						else if (repeatedPrepend || mutation is "PrependWithoutIndex" or "PrependWithoutIndexWithDuplicate")
 							items.PrependWithoutIndex("X");
@@ -1125,6 +1130,12 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.NotNull(adapterDuringCorrection);
 					Assert.Same(adapterDuringCorrection, recycler.GetAdapter());
 					Assert.Equal(new[] { "replacement", "X", "B", "C", "D" }, items);
+				}
+				if (removeDuringCorrection)
+				{
+					Assert.NotNull(adapterDuringCorrection);
+					Assert.Same(adapterDuringCorrection, recycler.GetAdapter());
+					Assert.Equal(new[] { "replacement", "B", "C", "D" }, items);
 				}
 			});
 		}

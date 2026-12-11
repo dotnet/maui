@@ -1372,7 +1372,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		void KeepReplayTarget(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, int originalIndex,
-			int positionRequest, int scrollCounter, int itemCounter, ScrollToRequestEventArgs scroll = null, bool animate = false)
+			int positionRequest, int scrollCounter, int itemCounter, ScrollToRequestEventArgs scroll = null, bool animate = false,
+			bool centerLoop = false)
 		{
 			var source = adapter.ItemsSource;
 			if (source is not ObservableItemsSource { Snapshot: { } snapshot } ||
@@ -1380,6 +1381,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var item = source.GetItem(originalIndex);
+			var originalCount = source.Count;
 			adapter.CollectionChangedDispatcher.TryDispatchMappedIndexAfterPendingChanges(originalIndex, item, snapshot, index =>
 			{
 				if (index < 0 || index >= source.Count ||
@@ -1388,7 +1390,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(scroll == null && !Equals(Carousel.CurrentItem, item)))
 					return;
 
-				if (index != originalIndex)
+				if (centerLoop)
+				{
+					if (!Carousel.Loop)
+						return;
+
+					// Collection callbacks already queued by these edits must not override this selection.
+					_scrollToCounter++;
+					if (index != originalIndex || source.Count != originalCount || Carousel.Position != index)
+					{
+						SetReplayPosition(index);
+						if (!IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) ||
+							Carousel.Position != index || !Equals(Carousel.CurrentItem, item))
+							return;
+
+						UpdateLoopCentering(source.Count);
+					}
+				}
+				else if (index != originalIndex)
 				{
 					// Native layout may not have consumed the original jump when the item moves.
 					var adjusted = scroll != null
@@ -1419,7 +1438,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// The correction itself can queue more collection changes via PositionChanged.
 				if (IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
-					KeepReplayTarget(adapter, index, positionRequest, scrollCounter, itemCounter, scroll, animate);
+					KeepReplayTarget(adapter, index, positionRequest, scrollCounter, itemCounter, scroll, animate, centerLoop);
 			});
 		}
 
@@ -1488,6 +1507,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 					UpdateLoopCentering(source.Count);
 					SetCurrentItem(position);
+					if (IsReplayTargetCurrent(adapter, request, pending.ScrollCounter, pending.ItemCounter) &&
+						adapter.CollectionChangedDispatcher.HasPendingChanges)
+						KeepReplayTarget(adapter, position, request, pending.ScrollCounter, pending.ItemCounter, centerLoop: true);
 				});
 			}
 			else
