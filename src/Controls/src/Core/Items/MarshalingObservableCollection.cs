@@ -29,6 +29,9 @@ namespace Microsoft.Maui.Controls
 		readonly WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _internalCollectionChanged;
 		bool _disposed;
+		// Unsubscribes _proxy from the source when this collection is collected without being disposed; otherwise
+		// a long-lived source that rarely changes would accumulate a dead proxy for every discarded collection.
+		WeakEventProxyFinalizer _proxyFinalizer;
 
 		/// <param name="list">The list parameter.</param>
 		public MarshalingObservableCollection(IList list)
@@ -48,8 +51,7 @@ namespace Microsoft.Maui.Controls
 			_isGroupedRoot = isGroupedRoot;
 			_internalCollectionChanged = InternalCollectionChanged;
 			_proxy = new WeakNotifyCollectionChangedProxy(incc, _internalCollectionChanged);
-			if (this is OwnedSnapshot owned)
-				owned.TrackProxy();
+			WeakEventProxyFinalizer.Track(ref _proxyFinalizer, _proxy);
 
 			foreach (var item in _internalCollection)
 			{
@@ -67,18 +69,12 @@ namespace Microsoft.Maui.Controls
 		// Android item sources own these snapshots and normally dispose them with their adapters.
 		internal sealed class OwnedSnapshot : MarshalingObservableCollection
 		{
-			WeakEventProxyFinalizer _proxyFinalizer;
-
 			internal Func<NotifyCollectionChangedEventArgs, bool, Action, Action> PrepareChange { get; set; }
 
 			internal OwnedSnapshot(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false, bool isGroupedRoot = false)
 				: base(list, dispatcher, recoverIndexlessAdd, recoverIndexlessReplace, isGroupedRoot)
 			{
 			}
-
-			internal void TrackProxy() => WeakEventProxyFinalizer.Track(ref _proxyFinalizer, _proxy);
-
-			internal void UntrackProxy() => WeakEventProxyFinalizer.Untrack(_proxyFinalizer, _proxy);
 		}
 
 		internal sealed class ResetNotifyCollectionChangedEventArgs : NotifyCollectionChangedEventArgs
@@ -419,8 +415,7 @@ namespace Microsoft.Maui.Controls
 		{
 			_disposed = true;
 			_proxy.Unsubscribe();
-			if (this is OwnedSnapshot owned)
-				owned.UntrackProxy();
+			WeakEventProxyFinalizer.Untrack(_proxyFinalizer, _proxy);
 		}
 	}
 }

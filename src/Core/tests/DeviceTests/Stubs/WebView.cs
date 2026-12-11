@@ -19,7 +19,7 @@ namespace Microsoft.Maui.DeviceTests.Stubs
 		public Action<WebNavigationEvent, string, WebNavigationResult> NavigatedDelegate { get; set; }
 
 		public IWebViewSource Source { get; set; }
-		public CookieContainer Cookies { get; }
+		public CookieContainer Cookies { get; set; }
 		public bool CanGoBack { get; set; }
 		public bool CanGoForward { get; set; }
 		public string UserAgent { get; set; }

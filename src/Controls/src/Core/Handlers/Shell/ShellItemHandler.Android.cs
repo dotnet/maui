@@ -366,9 +366,7 @@ namespace Microsoft.Maui.Controls.Handlers
                 return;
             }
 
-            // Set flag to preserve fragment-level resources during disconnect/connect cycle.
-            // SetVirtualView triggers DisconnectHandler → ConnectHandler. Without this flag,
-            // DisconnectHandler would destroy toolbar, adapter, and fragment references.
+            // Keep fragment-level resources available while rebinding the handler.
             _preserveFragmentResources = true;
 
             // Suppress MapCurrentItem → SwitchToSection during SetVirtualView.
@@ -415,10 +413,8 @@ namespace Microsoft.Maui.Controls.Handlers
             // Re-register appearance observer with new ShellItem
             RegisterAppearanceObserver();
 
-            // Reset _displayedPage so the final SwitchToSection → AddDisplayedPageObserver →
-            // UpdateDisplayedPage runs fully (not early-returning due to same page reference).
-            // During SetVirtualView above, MapCurrentItem fired and set _displayedPage, but at
-            // that point the appearance observer was removed — so the toolbar update was lost.
+            // Replay displayed-page state after registering the new appearance pivot,
+            // even if the new item displays the same page.
             _displayedPage = null;
 
             // Switch to the new item's current section
@@ -1072,6 +1068,12 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         internal void RegisterAppearanceObserver()
         {
+            if (_registeredShell is not null)
+            {
+                ((IShellController)_registeredShell).RemoveAppearanceObserver(this);
+                _registeredShell = null;
+            }
+
             var shell = VirtualView?.FindParentOfType<Shell>();
             if (shell is not null)
             {

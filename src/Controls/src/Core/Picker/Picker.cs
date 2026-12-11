@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Controls
 #else
 	[ElementHandler(typeof(PickerHandler))]
 #endif
-	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker
+	public partial class Picker : View, IFontElement, ITextElement, ITextAlignmentElement, IElementConfiguration<Picker>, IPicker, IPickerClearButton, IPickerSelectionMapping
 	{
 #if ANDROID
 		internal sealed class PickerHandlerAttribute : ElementHandlerAttribute
@@ -45,6 +45,25 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 #endif
+
+		/// <summary>Bindable property for <see cref="IsClearButtonVisible"/>.</summary>
+		public static readonly BindableProperty IsClearButtonVisibleProperty =
+			BindableProperty<bool>.CreateCompatible(nameof(IsClearButtonVisible), typeof(Picker), false);
+
+		/// <summary>Gets or sets whether a clear button is shown when an item is selected. This is a bindable property.</summary>
+		/// <remarks>
+		/// Defaults to <see langword="false"/>. Supported on Android, iOS, Mac Catalyst, and Windows.
+		/// Clearing resets <see cref="SelectedIndex"/> to -1 without closing an open picker.
+		/// When enabled and no item is selected, assigning <see langword="null"/> to
+		/// <see cref="SelectedItem"/> does not select a null item in <see cref="ItemsSource"/>.
+		/// On Windows, this option is not supported with custom templates that place the
+		/// <c>ContentPresenter</c> template part directly inside a <c>RelativePanel</c>.
+		/// </remarks>
+		public bool IsClearButtonVisible
+		{
+			get => GetValue((BindableProperty<bool>)IsClearButtonVisibleProperty);
+			set => SetValue((BindableProperty<bool>)IsClearButtonVisibleProperty, value);
+		}
 
 		/// <summary>Bindable property for <see cref="TextColor"/>.</summary>
 		public static readonly BindableProperty TextColorProperty = TextElement.TextColorProperty;
@@ -310,6 +329,7 @@ namespace Microsoft.Maui.Controls
 		int _pendingSelectedIndex;
 		bool _settingSelectedIndexInternally;
 		bool _suppressSelectedIndexChanged;
+		int _selectedIndexMappingVersion;
 
 		string GetDisplayMember(object item)
 		{
@@ -635,6 +655,11 @@ namespace Microsoft.Maui.Controls
 
 			ClearPendingSelectedIndex();
 
+			if (selectedItem is null && SelectedIndex == -1 && IsClearButtonVisible)
+			{
+				return;
+			}
+
 			var index = ItemsSource != null ? ItemsSource.IndexOf(selectedItem) : Items.IndexOf(selectedItem);
 
 			// SelectedItem is usually updated from SelectedIndex, so they're already in sync. Setting SelectedIndex
@@ -745,6 +770,16 @@ namespace Microsoft.Maui.Controls
 		Font ITextStyle.Font => this.ToFont();
 
 		IList<string> IPicker.Items => Items;
+
+		int IPickerSelectionMapping.SelectedIndexMappingVersion => _selectedIndexMappingVersion;
+
+		private protected override void UpdateHandlerValue(string property, bool valueChanged)
+		{
+			if (valueChanged && property == nameof(SelectedIndex) && Handler is not null)
+				_selectedIndexMappingVersion++;
+
+			base.UpdateHandlerValue(property, valueChanged);
+		}
 
 		int IPicker.SelectedIndex
 		{

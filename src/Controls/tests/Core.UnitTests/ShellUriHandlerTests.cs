@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Internals;
@@ -18,6 +19,286 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 
 			base.Dispose(disposing);
+		}
+
+		[Theory]
+		[InlineData("legacy\\{id}", "legacy/42", 1)]
+		[InlineData("legacy\\{id:int}", "legacy/not-an-integer", 1)]
+		[InlineData("legacy/nested\\{id}", "legacy/nested/42", 1)]
+		[InlineData("legacy\\nested/{id:int}", "legacy/nested/not-an-integer", 1)]
+		[InlineData("legacy\\item-{id}", "legacy/item-42", 1)]
+		[InlineData("\\legacy\\{id}", "legacy/42", 1)]
+		[InlineData("root\\legacy\\{id:int}", "legacy/not-an-integer", 1)]
+		[InlineData("legacy\\{id?}", "legacy", 0)]
+		[InlineData("legacy\\{*rest}", "legacy/a/b", 2)]
+		public void NormalizedTemplateKeysWithoutMetadataPreserveLegacyMatching(string route, string path, int expectedMatches)
+		{
+			Routing.RegisterRoute(route, typeof(ContentPage));
+			var shell = new TestShell(CreateShellItem(shellContentRoute: "root"));
+
+			if (expectedMatches == 0)
+			{
+				Assert.Throws<ArgumentException>(() => ShellUriHandler.GetNavigationRequest(shell, CreateUri("//root/" + path)));
+				return;
+			}
+			var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri("//root/" + path));
+
+			Assert.Equal(expectedMatches, request.Request.GlobalRoutes.Count);
+			Assert.All(request.Request.GlobalRoutes, match => Assert.Equal(route.Replace('\\', '/'), match));
+			// The existing metadata-less fallback neither enforces constraints nor exports captures.
+			Assert.Empty(request.Request.PathParameters);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void UnrelatedGlobalRoutesDoNotAddMatchingAllocations(bool templates)
+		{
+			string targetRoute = templates ? "target/{id:int}" : "target/42";
+			Routing.RegisterRoute(targetRoute, typeof(ContentPage));
+			var keys = new HashSet<string>(StringComparer.Ordinal);
+			for (int i = 0; i < 10; i++)
+				AddRoute(i);
+			long small = Measure();
+			for (int i = 10; i < 1000; i++)
+				AddRoute(i);
+			long large = Measure();
+
+			// Route matching may allocate a result, but not bookkeeping for each rejected key.
+			Assert.InRange(large - small, 0, 1024);
+
+			void AddRoute(int index)
+			{
+				string route = (templates ? "target/{id:int}/unrelated" : "target/42/unrelated") + index;
+				Routing.RegisterRoute(route, typeof(ContentPage));
+				keys.Add(route);
+			}
+
+			long Measure()
+			{
+				var matchingKeys = new RouteKeyIndex(new HashSet<string>(keys, StringComparer.Ordinal) { targetRoute });
+				for (int i = 0; i < 10; i++)
+					Match(matchingKeys);
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 10; i++)
+					Match(matchingKeys);
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+
+			void Match(RouteKeyIndex matchingKeys)
+			{
+				var builder = new RouteRequestBuilder(new List<string> { "root", "target", "42" });
+				builder.AddGlobalRoute("root", "root");
+				ShellUriHandler.ExpandOutGlobalRoutes(new List<RouteRequestBuilder> { builder }, matchingKeys);
+				if (!builder.IsFullMatch || builder.GlobalRouteMatches.Count != 2 || builder.GlobalRouteMatches[1] != targetRoute)
+					throw new InvalidOperationException("The global route did not resolve.");
+			}
+		}
+
+		[Theory]
+		[InlineData("root/branch/details", "root/branch/details")]
+		[InlineData("branch/details", "root/branch/details")]
+		[InlineData("root//branch/details/", "root/branch/details")]
+		[InlineData("//root/branch/details", "root/branch/details")]
+		[InlineData("root\\branch\\details", "root/branch/details")]
+		public void CollapsedGlobalRoutePreservesMatchedPrefix(string route, string path)
+		{
+			string implicitRoute = Routing.GenerateImplicitRoute("hidden");
+			var segments = new List<string> { implicitRoute };
+			segments.AddRange(path.Split('/'));
+			var builder = new RouteRequestBuilder(segments);
+			builder.AddGlobalRoute(implicitRoute, implicitRoute);
+			builder.AddGlobalRoute("root", "root");
+			var keys = new RouteKeyIndex(new[] { route });
+
+			ShellUriHandler.ExpandOutGlobalRoutes(new List<RouteRequestBuilder> { builder }, keys);
+
+			Assert.True(builder.IsFullMatch);
+			Assert.Equal(route, builder.GlobalRouteMatches[2]);
+			Assert.Equal("branch/details", builder.ResolvedGlobalRoutes[2]);
+		}
+
+		[Fact]
+		public void UnrelatedGlobalRoutesDoNotAddShellTreeSearchAllocations()
+		{
+			var shell = new TestShell(CreateShellItem(shellItemRoute: "item", shellSectionRoute: "section", shellContentRoute: "home"));
+			var content = shell.Items[0].Items[0].Items[0];
+			var uri = CreateUri("//item/section/home");
+
+			long small = Measure(0, 10);
+			long large = Measure(10, 1000);
+
+			Assert.InRange(large - small, -1024, 1024);
+
+			long Measure(int start, int end)
+			{
+				for (int i = start; i < end; i++)
+					Routing.RegisterRoute($"unrelated{i}/details", typeof(ContentPage));
+
+				for (int i = 0; i < 10; i++)
+					Match();
+
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 10; i++)
+					Match();
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+
+			void Match()
+			{
+				var matches = ShellUriHandler.GenerateRoutePaths(shell, uri);
+				if (matches.Count != 1 || !matches[0].IsFullMatch || matches[0].Content != content ||
+					matches[0].GlobalRouteMatches.Count != 0)
+					throw new InvalidOperationException("The Shell-only URI did not resolve to the expected content.");
+			}
+		}
+
+		[Theory]
+		[InlineData("details")]
+		[InlineData("//item/section/home/product/42")]
+		public void NavigationCycleCostDoesNotGrowWithRegisteredRoutes(string target)
+		{
+			Routing.RegisterRoute("details", typeof(ContentPage));
+			Routing.RegisterRoute("product/{id:int}", typeof(ContentPage));
+			var shell = new TestShell(CreateShellItem(shellItemRoute: "item", shellSectionRoute: "section", shellContentRoute: "home"));
+			var uri = CreateUri(target);
+
+			long small = Measure(0, 10);
+			long large = Measure(10, 2000);
+
+			// Each navigation clears the implicit page routes; that must not rebuild or rescan every registration.
+			Assert.InRange(large - small, -2048, 2048);
+
+			long Measure(int start, int end)
+			{
+				for (int i = start; i < end; i++)
+					Routing.RegisterRoute($"unrelated{i}/details", typeof(ContentPage));
+
+				for (int i = 0; i < 10; i++)
+					Match();
+
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 10; i++)
+					Match();
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+
+			void Match()
+			{
+				Routing.ClearImplicitPageRoutes();
+				var request = ShellUriHandler.GetNavigationRequest(shell, uri);
+				Assert.Single(request.Request.GlobalRoutes);
+			}
+		}
+
+		[Fact]
+		public void RouteKeyIndexStaysCurrentAcrossRegistrationChanges()
+		{
+			var shell = new TestShell(CreateShellItem(shellItemRoute: "item", shellSectionRoute: "section", shellContentRoute: "home"));
+			Routing.RegisterRoute("first", typeof(ContentPage));
+			Assert.Single(ShellUriHandler.GetNavigationRequest(shell, CreateUri("first")).Request.GlobalRoutes);
+
+			Routing.RegisterRoute("second/{id}", typeof(ContentPage));
+			Assert.Equal("second/{id}", Assert.Single(ShellUriHandler.GetNavigationRequest(shell, CreateUri("//item/section/home/second/7")).Request.GlobalRoutes));
+
+			Routing.UnRegisterRoute("second/{id}");
+			Assert.Throws<ArgumentException>(() => ShellUriHandler.GetNavigationRequest(shell, CreateUri("//item/section/home/second/7")));
+		}
+
+		[Theory]
+		// The first registered of two matching templates wins, regardless of unrelated keys in between.
+		[InlineData(new[] { "item/{id}", "x0", "item/{name}" }, "item/1", "item/{id}")]
+		[InlineData(new[] { "item/{name}", "x0", "item/{id}" }, "item/1", "item/{name}")]
+		// A template whose first segment is a parameter is always probed.
+		[InlineData(new[] { "x0", "{kind}/edit" }, "//item/section/home/photo/edit", "{kind}/edit")]
+		// Literal routes beat templates, and the fewest-segment literal wins.
+		[InlineData(new[] { "item/{id}", "item/1" }, "item/1", "item/1")]
+		// An absolute registration is matched although its first segment is a Shell route.
+		[InlineData(new[] { "x0", "//item/section/home/abs" }, "abs", "//item/section/home/abs")]
+		public void IndexedRouteMatchingPreservesRegistrationOrderPrecedence(string[] routes, string target, string expected)
+		{
+			foreach (var route in routes)
+				Routing.RegisterRoute(route, typeof(ContentPage));
+			var shell = new TestShell(CreateShellItem(shellItemRoute: "item", shellSectionRoute: "section", shellContentRoute: "home"));
+
+			var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri(target));
+
+			Assert.Equal(expected, request.Request.GlobalRoutes[^1]);
+		}
+
+		[Fact]
+		public void FullyQualifiedShellRouteDoesNotScanGlobalRegistrations()
+		{
+			var item = CreateShellItem(shellItemRoute: "item", shellSectionRoute: "tab", shellContentRoute: "content");
+			var shell = new TestShell(item);
+			var uri = CreateUri("//item/tab/content");
+
+			long MeasureResolution()
+			{
+				_ = ShellUriHandler.GenerateRoutePaths(shell, uri);
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				var matches = ShellUriHandler.GenerateRoutePaths(shell, uri);
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+				Assert.Same(item, Assert.Single(matches).Item);
+				return allocated;
+			}
+
+			Routing.RegisterRoute("content/details", typeof(ContentPage));
+			long smallRegistry = MeasureResolution();
+			for (int i = 0; i < 500; i++)
+				Routing.RegisterRoute($"content/details{i}", typeof(ContentPage));
+
+			long largeRegistry = MeasureResolution();
+
+			// A Shell-only search should not allocate per registered global route.
+			Assert.Equal(smallRegistry, largeRegistry);
+		}
+
+		[Fact]
+		public void EqualSpecificityMatchesKeepTheirAmbiguityOrder()
+		{
+			var items = Enumerable.Range(0, 10)
+				.Select(i => CreateShellItem(shellItemRoute: $"item{i}", shellSectionRoute: "tab", shellContentRoute: "shared"))
+				.ToArray();
+			var shell = new TestShell(items);
+			Routing.RegisterRoute("shared/details", typeof(ContentPage));
+
+			var matches = ShellUriHandler.GenerateRoutePaths(shell, CreateUri("//shared"));
+
+			Assert.Equal(items.Reverse(), matches.Select(match => match.Item));
+			var error = Assert.Throws<ArgumentException>(() => ShellUriHandler.GetNavigationRequest(shell, CreateUri("//shared")));
+			Assert.Contains("Ambiguous routes matched", error.Message, StringComparison.Ordinal);
+			Assert.Contains(string.Join(",", matches.Select(match => match.PathFull)), error.Message, StringComparison.Ordinal);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void BestMatchesPreserveMixedSpecificityAndRepeatedBuilders(bool repeatBuilder)
+		{
+			RouteRequestBuilder CreateMatch(string route, int parts)
+			{
+				var segments = new List<string> { "one", "two", "three" };
+				var builder = new RouteRequestBuilder(segments);
+				for (int i = 0; i < parts; i++)
+				{
+					string match = i == parts - 1 ? string.Join("/", segments.Skip(i)) : segments[i];
+					builder.AddGlobalRoute($"{route}{i}", match);
+				}
+				return builder;
+			}
+
+			var first = CreateMatch("first", 1);
+			var second = CreateMatch("second", repeatBuilder ? 1 : 2);
+			var third = CreateMatch("third", 2);
+			var fourth = CreateMatch("fourth", 3);
+			var candidates = repeatBuilder
+				? new List<RouteRequestBuilder> { first, second, first }
+				: new List<RouteRequestBuilder> { first, second, third, fourth };
+
+			var matches = ShellUriHandler.GetBestMatches(candidates);
+
+			Assert.Equal(repeatBuilder ? new[] { second, first } : new[] { second, third, fourth }, matches);
 		}
 
 		[Fact]
@@ -264,6 +545,49 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("home", request.Request.Content.Route);
 			Assert.Single(request.Request.GlobalRoutes);
 			Assert.Equal("other", request.Request.GlobalRoutes[0]);
+		}
+
+		[Fact]
+		public void UnrelatedGlobalRoutesDoNotAddSectionLeafMatchingAllocations()
+		{
+			const string targetRoute = "details/{id:int}";
+			var shell = new TestShell(CreateShellItem(shellSectionRoute: "section", shellContentRoute: "home"));
+			var section = shell.Items[0].Items[0];
+			var content = section.Items[0];
+			var keys = new HashSet<string>(StringComparer.Ordinal) { targetRoute };
+			Routing.RegisterRoute(targetRoute, typeof(ContentPage));
+
+			long small = Measure(1, 10);
+			long large = Measure(10, 1000);
+
+			// The templated target makes matching probe every unrelated literal first.
+			Assert.InRange(large - small, -1024, 1024);
+
+			long Measure(int start, int end)
+			{
+				for (int i = start; i < end; i++)
+				{
+					string route = "unrelated" + i;
+					Routing.RegisterRoute(route, typeof(ContentPage));
+					keys.Add(route);
+				}
+				var index = new RouteKeyIndex(keys);
+				for (int i = 0; i < 10; i++)
+					Match(index);
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 10; i++)
+					Match(index);
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+
+			void Match(RouteKeyIndex index)
+			{
+				var builder = new RouteRequestBuilder("section", "section", section, new List<string> { "section", "home", "details", "42" });
+				ShellUriHandler.ExpandOutGlobalRoutes(new List<RouteRequestBuilder> { builder }, index);
+				if (!builder.IsFullMatch || builder.Content != content ||
+					builder.GlobalRouteMatches.Count != 1 || builder.GlobalRouteMatches[0] != targetRoute)
+					throw new InvalidOperationException("The Shell content and global route did not resolve.");
+			}
 		}
 
 		[Fact]
