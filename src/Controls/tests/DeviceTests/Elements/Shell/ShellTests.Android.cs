@@ -1,7 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Views;
+using Android.Views.Inspectors;
 using AndroidX.AppCompat.Widget;
 using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Core.View;
@@ -24,6 +26,7 @@ using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.Controls.Platform.Compatibility.ShellFlyoutTemplatedContentRenderer;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using ATextView = Android.Widget.TextView;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.DeviceTests
@@ -1266,6 +1269,155 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(moreItem, menu.GetItem(4));
 				Assert.Equal(BottomNavigationViewUtils.MoreTabId, menu.GetItem(4).ItemId);
 			});
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task MoreRowsReselectOnlyTheActiveShellSection(bool reselectionEnabled)
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+				return;
+
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled";
+			var original = !AppContext.TryGetSwitch(switchName, out var enabled) || enabled;
+			try
+			{
+				AppContext.SetSwitch(switchName, reselectionEnabled);
+				SetupBuilder();
+				var roots = Enumerable.Range(0, 6).Select(_ => new ContentPage()).ToArray();
+				var tabBar = new MoreRowsTestTabBar { Route = "tabs" };
+				for (var i = 0; i < roots.Length; i++)
+				{
+					tabBar.Items.Add(new Tab
+					{
+						Title = $"Overflow test tab {i}",
+						Route = $"tab{i}",
+						Items = { new ShellContent { Route = $"root{i}", Content = roots[i] } }
+					});
+				}
+				var shell = await CreateShellAsync(s => s.Items.Add(tabBar));
+				await CreateHandlerAndAddToWindow(shell, async () =>
+				{
+					await OnLoadedAsync(roots[0]);
+					var bottomView = GetDrawerLayout((IShellContext)shell.Handler).GetFirstChildOfType<BottomNavigationView>();
+					Assert.NotNull(bottomView);
+					var probe = shell.Handler is ShellRenderer ? null : Assert.IsType<MoreRowsProbeItemHandler>(tabBar.Handler);
+
+					async Task ClickOverflowRowAsync(int index)
+					{
+						var more = bottomView.FindViewById(BottomNavigationViewUtils.MoreTabId);
+						Assert.NotNull(more);
+						var previousWindows = WindowInspector.GlobalWindowViews.ToArray();
+						Assert.True(more.PerformClick());
+						AView row = null;
+						await AssertEventually(() =>
+						{
+							row = WindowInspector.GlobalWindowViews.OfType<ViewGroup>()
+								.Where(window => !previousWindows.Contains(window))
+								.SelectMany(window => window.GetChildrenOfType<ATextView>())
+								.Where(label => label.IsShown && label.Text == tabBar.Items[index].Title)
+								.Select(label => label.Parent as AView)
+								.FirstOrDefault(parent => parent is { Clickable: true });
+							return row is not null;
+						}, message: $"The More row for tab {index} did not appear.");
+						Assert.True(row.PerformClick());
+					}
+
+					await ClickOverflowRowAsync(4);
+					await AssertEventually(() => ReferenceEquals(roots[4], shell.CurrentPage));
+					var first = new ContentPage();
+					var second = new ContentPage();
+					await shell.Navigation.PushAsync(first, animated: false);
+					await shell.Navigation.PushAsync(second, animated: false);
+					var deepTarget = shell.CurrentState.Location.OriginalString;
+					Assert.Equal(new Page[] { null, first, second }, tabBar.Items[4].Stack);
+
+					await ClickOverflowRowAsync(5);
+					await AssertEventually(() => ReferenceEquals(roots[5], shell.CurrentPage));
+
+					var proposals = new List<ShellNavigatingEventArgs>();
+					var navigated = new List<ShellNavigationSource>();
+					bool cancel = false;
+					shell.Navigating += (_, args) =>
+					{
+						proposals.Add(args);
+						if (cancel)
+							args.Cancel();
+					};
+					shell.Navigated += (_, args) => navigated.Add(args.Source);
+
+					await ClickOverflowRowAsync(4);
+					await AssertEventually(() => ReferenceEquals(second, shell.CurrentPage) && navigated.Count > 0);
+					var sectionChange = Assert.Single(proposals);
+					Assert.Equal(ShellNavigationSource.ShellSectionChanged, sectionChange.Source);
+					Assert.Equal(deepTarget, sectionChange.Target.Location.OriginalString);
+					Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
+					Assert.Equal(ShellNavigationSource.ShellSectionChanged, Assert.Single(navigated));
+					if (probe is not null)
+						Assert.Equal(0, probe.ReselectionCount);
+					proposals.Clear();
+					navigated.Clear();
+
+					cancel = reselectionEnabled;
+					await ClickOverflowRowAsync(4);
+					if (probe is not null)
+						Assert.Equal(reselectionEnabled ? 1 : 0, probe.ReselectionCount);
+					if (reselectionEnabled)
+					{
+						var proposal = Assert.Single(proposals);
+						Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
+						Assert.Equal(deepTarget, proposal.Current.Location.OriginalString);
+						Assert.Equal("//tabs/tab4/root4", proposal.Target.Location.OriginalString);
+					}
+					else if (shell.Handler is ShellRenderer)
+					{
+						var proposal = Assert.Single(proposals);
+						Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
+						Assert.Equal(deepTarget, proposal.Target.Location.OriginalString);
+					}
+					else
+					{
+						Assert.Empty(proposals);
+					}
+					Assert.Same(second, shell.CurrentPage);
+					Assert.Equal(new Page[] { null, first, second }, shell.Navigation.NavigationStack);
+					Assert.Empty(navigated);
+
+					if (reselectionEnabled)
+					{
+						cancel = false;
+						proposals.Clear();
+						await ClickOverflowRowAsync(4);
+						await AssertEventually(() => ReferenceEquals(roots[4], shell.CurrentPage) && navigated.Count > 0);
+						var proposal = Assert.Single(proposals);
+						Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
+						Assert.Equal(deepTarget, proposal.Current.Location.OriginalString);
+						Assert.Equal("//tabs/tab4/root4", proposal.Target.Location.OriginalString);
+						Assert.Single(shell.Navigation.NavigationStack);
+						Assert.Equal(ShellNavigationSource.PopToRoot, Assert.Single(navigated));
+						if (probe is not null)
+							Assert.Equal(2, probe.ReselectionCount);
+					}
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, original);
+			}
+		}
+
+		protected sealed class MoreRowsTestTabBar : TabBar;
+
+		protected sealed class MoreRowsProbeItemHandler : Controls.Handlers.ShellItemHandler
+		{
+			public int ReselectionCount { get; private set; }
+
+			protected override void OnTabReselected(ShellSection shellSection)
+			{
+				ReselectionCount++;
+				base.OnTabReselected(shellSection);
+			}
 		}
 
 		//src/Compatibility/Core/tests/Android/ShellTests.cs
