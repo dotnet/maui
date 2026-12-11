@@ -106,6 +106,8 @@ public partial class BlazorWebViewTests
 				await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
 				gate.Release.SetException(new InvalidOperationException("Host initialization failed."));
 				await WebViewHelpers.WaitForWebViewReady(handler.PlatformView);
+				await WebViewHelpers.WaitForCondition(handler.PlatformView, "document.getElementById('physical-app-type-fallback') !== null");
+				Assert.True(handler.IsWebViewStarted);
 				Assert.False(view.IsAppTypeRendered);
 				Assert.Empty(view.RootComponents);
 
