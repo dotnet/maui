@@ -1072,6 +1072,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Entry", false)]
 	[InlineData("Editor", false)]
 	[InlineData("Editor", true)]
+	[InlineData("Switch", false)]
+	[InlineData("Switch", true)]
 	public Task BindableLayoutExcludedStockItemsDoNotRescanAncestorAndRecoverTheirRole(string control, bool transparent) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1086,6 +1088,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Image" => new Image(),
 					"Entry" => new Entry { Placeholder = "Action" },
 					"Editor" => new Editor { Text = "Action" },
+					"Switch" => new Switch(),
 					_ => new Button { Text = "Action" },
 				};
 				if (templateItem is Image)
@@ -1121,9 +1124,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"Image" => Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView),
 				"Entry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
 				"Editor" => Assert.IsType<MauiTextView>(Assert.IsType<EditorHandler>(itemHandler).PlatformView),
+				"Switch" => Assert.IsType<UISwitch>(Assert.IsType<SwitchHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
-			var nativeRoot = control == "Button" || (control == "Editor" && itemHandler.HasContainer)
+			var nativeRoot = control is "Button" or "Switch" || (control == "Editor" && itemHandler.HasContainer)
 				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Equal(!transparent, nativeItem.Hidden);
 			Assert.Equal(!transparent, nativeRoot.Hidden);
@@ -1198,9 +1202,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task HiddenTextInputWithCustomMappingStillRefreshesAncestorAccessibilityRole(bool useEditor) =>
+	[InlineData("Entry")]
+	[InlineData("Editor")]
+	[InlineData("Switch")]
+	public Task HiddenStockControlWithCustomMappingStillRefreshesAncestorAccessibilityRole(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sibling = new BoxView();
@@ -1211,29 +1216,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var handler = CreateHandler<ContentViewHandler>(host);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			VisualElement textInput;
-			IViewHandler textInputHandler;
-			if (useEditor)
+			VisualElement item;
+			IViewHandler itemHandler;
+			if (control == "Editor")
 			{
 				var mapper = new PropertyMapper<IEditor, IEditorHandler>(EditorHandler.Mapper).TrackFrameworkMappings();
 				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
-				textInput = new Editor { IsVisible = false };
-				textInputHandler = new EditorHandler(mapper);
+				item = new Editor { IsVisible = false };
+				itemHandler = new EditorHandler(mapper);
+			}
+			else if (control == "Switch")
+			{
+				var mapper = new PropertyMapper<ISwitch, ISwitchHandler>(SwitchHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+				item = new Switch { IsVisible = false };
+				itemHandler = new SwitchHandler(mapper);
 			}
 			else
 			{
 				var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper).TrackFrameworkMappings();
 				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
-				textInput = new Entry { IsVisible = false };
-				textInputHandler = new EntryHandler(mapper);
+				item = new Entry { IsVisible = false };
+				itemHandler = new EntryHandler(mapper);
 			}
-			textInputHandler.SetMauiContext(handler.MauiContext!);
-			textInput.Handler = textInputHandler;
-			Assert.True(Assert.IsAssignableFrom<UIView>(textInputHandler.PlatformView).Hidden);
+			itemHandler.SetMauiContext(handler.MauiContext!);
+			item.Handler = itemHandler;
+			Assert.True(Assert.IsAssignableFrom<UIView>(itemHandler.PlatformView).Hidden);
 			Assert.True(nativeSibling.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			layout.Insert(1, textInput);
+			layout.Insert(1, item);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
@@ -1637,6 +1649,52 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				ButtonHandler.PlatformViewFactory = original;
 			}
 		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task HiddenSwitchAppendRefreshesRoleAfterCustomPlatformViewFactory(bool restoreBeforeInsertion) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+
+			var original = SwitchHandler.PlatformViewFactory;
+			try
+			{
+				SwitchHandler.PlatformViewFactory = _ =>
+				{
+					nativeSibling.IsAccessibilityElement = true;
+					return restoreBeforeInsertion ? new CustomNativeSwitch() : new UISwitch(CoreGraphics.CGRect.Empty);
+				};
+
+				var item = new Switch { IsVisible = false };
+				var handler = CreateHandler<SwitchHandler>(item);
+				Assert.True(Assert.IsType<WrapperView>(handler.ContainerView).Hidden);
+				Assert.True(nativeSibling.IsAccessibilityElement);
+				Assert.True(nativeHost.IsAccessibilityElement);
+				if (restoreBeforeInsertion)
+					SwitchHandler.PlatformViewFactory = original;
+
+				layout.Add(item);
+				Assert.Same(handler, item.Handler);
+				Assert.False(nativeHost.IsAccessibilityElement);
+				Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				SwitchHandler.PlatformViewFactory = original;
+			}
+		});
+
+	sealed class CustomNativeSwitch() : UISwitch(CoreGraphics.CGRect.Empty)
+	{
+	}
 
 	[Fact]
 	public Task DecorativeShapeAppendRefreshesRoleAfterCustomPlatformViewFactory() =>

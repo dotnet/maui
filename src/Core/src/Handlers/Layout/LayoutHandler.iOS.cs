@@ -188,6 +188,12 @@ namespace Microsoft.Maui.Handlers
 					&& (ReferenceEquals(editorHandler.PlatformView, childPlatformView)
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(editorHandler.ContainerView, childPlatformView)))
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+				|| (child.Handler is SwitchHandler switchHandler && switchHandler.GetType() == typeof(SwitchHandler)
+					&& SwitchHandler.PlatformViewFactory is null && switchHandler.UsesOnlyFrameworkMappings
+					&& switchHandler.PlatformView?.GetType() == typeof(UISwitch)
+					&& childPlatformView.GetType() == typeof(WrapperView)
+					&& ReferenceEquals(switchHandler.ContainerView, childPlatformView)
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView));
 		}
 

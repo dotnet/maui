@@ -16,7 +16,8 @@ namespace Microsoft.Maui.Controls
 
 #if IOS || MACCATALYST
 			// Prepended, so an OnColor mapping that an app adds before the first Switch is created still runs
-			SwitchHandler.Mapper.PrependToMapping<Switch, ISwitchHandler>(nameof(OnColor), MapOnColor);
+			PropertyMapper.RegisterFrameworkMappings(SwitchHandler.Mapper, static mapper =>
+				mapper.PrependToMapping<Switch, ISwitchHandler>(nameof(OnColor), MapOnColor));
 #endif
 		}
 

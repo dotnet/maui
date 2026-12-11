@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Handlers
 #if WINDOWS
 			[nameof(IView.MinimumWidth)] = MapSwitchMinimumWidth,
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<ISwitch, ISwitchHandler> CommandMapper = new(ViewCommandMapper)
 		{
