@@ -4028,13 +4028,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(mutation == "RemoveSelected" ? 1 : 0, next.ItemWrites);
 		}
 
-		[Fact]
-		public void SharedImplicitItemsReconcileBeforeDualOneWayBindingsReattach()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void SharedImplicitItemsReconcileBeforeOneWaySelectionBindingsReattach(bool bindItem)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = new Picker();
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			var previous = new PickerSelectionContext(items, "B", 1) { Caption = "First" };
