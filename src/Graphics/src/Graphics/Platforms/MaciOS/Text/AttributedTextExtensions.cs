@@ -11,12 +11,35 @@ namespace Microsoft.Maui.Graphics.Platform
 {
 	public static class AttributedTextExtensions
 	{
+		// Core Text can render the standard strikethrough attribute itself (undocumented), but it
+		// does not inherit the CGContext fill used by the canvas. Combining the standard key with
+		// the canvas decoration pass would also paint the strike twice, darkening translucent text.
+		// The canvas path tags runs with this private marker and draws the decoration itself; the
+		// public conversion keeps the standard key for UIKit/AppKit consumers.
+		internal static readonly NSString MauiStrikethroughAttribute = new("org.dotnet.maui.graphics.strikethrough");
+
 		public static NSAttributedString AsNSAttributedString(
 			this IAttributedText target,
 			IFont contextFont = null,
 			float contextFontSize = 12f,
 			string contextFontColor = null,
 			bool coreTextCompatible = false)
+			=> CreateAttributedString(target, contextFont, contextFontSize, contextFontColor, coreTextCompatible, forCanvas: false);
+
+		internal static NSAttributedString AsNSAttributedStringForCanvas(
+			this IAttributedText target,
+			IFont contextFont = null,
+			float contextFontSize = 12f,
+			string contextFontColor = null)
+			=> CreateAttributedString(target, contextFont, contextFontSize, contextFontColor, coreTextCompatible: true, forCanvas: true);
+
+		static NSAttributedString CreateAttributedString(
+			IAttributedText target,
+			IFont contextFont,
+			float contextFontSize,
+			string contextFontColor,
+			bool coreTextCompatible,
+			bool forCanvas)
 		{
 			if (target != null)
 			{
@@ -27,7 +50,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				{
 					foreach (var run in target.Runs)
 					{
-						HandleRun(attributedString, run, contextFont, contextFontSize, contextFontColor, coreTextCompatible);
+						HandleRun(attributedString, run, contextFont, contextFontSize, contextFontColor, coreTextCompatible, forCanvas);
 					}
 				}
 
@@ -40,12 +63,13 @@ namespace Microsoft.Maui.Graphics.Platform
 		private static void HandleRun(
 			NSMutableAttributedString attributedString,
 			IAttributedTextRun section,
-			IFont contextFont = null,
-			float contextFontSize = 12f,
-			string contextFontColor = null,
-			bool coreTextCompatible = false)
+			IFont contextFont,
+			float contextFontSize,
+			string contextFontColor,
+			bool coreTextCompatible,
+			bool forCanvas)
 		{
-			AddAttributes(attributedString, section.Attributes, section.Start, section.Length, contextFont, contextFontSize, contextFontColor, coreTextCompatible);
+			AddAttributes(attributedString, section.Attributes, section.Start, section.Length, contextFont, contextFontSize, contextFontColor, coreTextCompatible, forCanvas);
 		}
 
 		private static CTStringAttributes GetDefaultAttributes(
@@ -70,10 +94,11 @@ namespace Microsoft.Maui.Graphics.Platform
 			Text.ITextAttributes attributes,
 			int start,
 			int length,
-			IFont contextFont = null,
-			float contextFontSize = 12f,
-			string contextFontColor = null,
-			bool coreTextCompatible = false)
+			IFont contextFont,
+			float contextFontSize,
+			string contextFontColor,
+			bool coreTextCompatible,
+			bool forCanvas)
 		{
 			var ctattributes = new CTStringAttributes();
 
@@ -118,6 +143,20 @@ namespace Microsoft.Maui.Graphics.Platform
 			attributedString.AddAttributes(ctattributes, new NSRange(start, length));
 
 			NSMutableDictionary dictionary = null;
+
+			// CTStringAttributes has no strikethrough property, so the attribute goes on the platform
+			// dictionary with the same single style the underline uses. The canvas path uses a private
+			// marker because Core Text would otherwise render the standard key a second time and ignore
+			// the context fill; the public conversion keeps the standard key.
+			if (attributes.GetStrikethrough())
+			{
+				if (dictionary == null)
+					dictionary = new NSMutableDictionary();
+				dictionary.Add(
+					forCanvas ? MauiStrikethroughAttribute : NSStringAttributeKey.StrikethroughStyle,
+					NSNumber.FromInt32((int)NSUnderlineStyle.Single));
+			}
+
 #if MONOMAC
 #if DEBUG
 			var previousCheckStatus = NSApplication.CheckForIllegalCrossThreadCalls;

@@ -306,7 +306,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void UpdateHeaderFooterHeight(object item, bool isHeader)
 		{
 			if (item == null)
+			{
+				// Clear the cached height only when both content and template are gone,
+				// otherwise the EmptyView keeps reserving space for a removed header/footer.
+				if (isHeader && Header is null && HeaderTemplate is null)
+				{
+					_headerHeight = 0;
+				}
+				else if (!isHeader && Footer is null && FooterTemplate is null)
+				{
+					_footerHeight = 0;
+				}
+
 				return;
+			}
 
 			var size = Size.Zero;
 

@@ -35,8 +35,8 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 	/// </summary>
 	Microsoft.UI.Xaml.Controls.ControlTemplate? _defaultItemContainerTemplate;
 	internal static readonly BindableProperty OriginTemplateProperty =
-		BindableProperty<DataTemplate?>.CreateCompatible(
-			"OriginTemplate", typeof(ItemFactory), null);
+		BindableProperty.CreateAttached(
+			"OriginTemplate", typeof(DataTemplate), typeof(ItemFactory), null);
 
 	/// <summary>
 	/// Creates or retrieves a recycled <see cref="ItemContainer"/> for the given data context.
@@ -107,7 +107,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 					if (wrapper.VirtualView is View virtualView)
 					{
-						virtualView.SetValue((BindableProperty<DataTemplate?>)OriginTemplateProperty, template);
+						virtualView.SetValue(OriginTemplateProperty, template);
 					}
 				}
 			}
@@ -259,7 +259,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 			wrapper.UnwireContentSizeObserver();
 		}
 
-		DataTemplate? template = wrapperView?.GetValue((BindableProperty<DataTemplate?>)OriginTemplateProperty);
+		DataTemplate? template = wrapperView?.GetValue(OriginTemplateProperty) as DataTemplate;
 		if (!_view.TryGetTarget(out var itemsView))
 		{
 			return;
@@ -348,8 +348,8 @@ internal partial class ElementWrapper : ContentControl
 
 	// Stored so RecycleElement can unsubscribe without a flag — mirrors iOS prepareForReuse.
 	SizeChangedEventHandler? _contentSizeChangedHandler;
+	RoutedEventHandler? _contentUnloadedHandler;
 	FrameworkElement? _observedContent;
-	Microsoft.UI.Xaml.Media.RectangleGeometry? _uniformSizeClip;
 	WAccessibilityView? _defaultAccessibilityView;
 	bool _semanticsRefreshAttached;
 
@@ -370,17 +370,45 @@ internal partial class ElementWrapper : ContentControl
 	}
 
 	/// <summary>
-	/// Unsubscribes the first-item SizeChanged observer wired during MeasureOverride.
+	/// Unsubscribes the first-item SizeChanged and Unloaded observers wired during MeasureOverride.
 	/// Must be called from RecycleElement so a recycled wrapper cannot poison the global size cache.
 	/// </summary>
 	internal void UnwireContentSizeObserver()
 	{
-		if (_observedContent != null && _contentSizeChangedHandler != null)
+		if (_observedContent is not null)
 		{
-			_observedContent.SizeChanged -= _contentSizeChangedHandler;
-			_contentSizeChangedHandler = null;
-			_observedContent = null;
+			if (_contentSizeChangedHandler is not null)
+			{
+				_observedContent.SizeChanged -= _contentSizeChangedHandler;
+			}
+
+			if (_contentUnloadedHandler is not null)
+			{
+				_observedContent.Unloaded -= _contentUnloadedHandler;
+			}
 		}
+
+		_contentSizeChangedHandler = null;
+		_contentUnloadedHandler = null;
+		_observedContent = null;
+	}
+
+	internal void ReleaseContent()
+	{
+		UnwireContentSizeObserver();
+		// WinUI can measure a retired wrapper again; do not recreate its disconnected view.
+		VirtualView = null;
+		Content = null;
+	}
+
+	/// <summary>
+	/// Detaches the native content but keeps <see cref="VirtualView"/> so the wrapper can
+	/// recreate its platform view when an unloaded items view is shown again.
+	/// </summary>
+	internal void DetachContent()
+	{
+		UnwireContentSizeObserver();
+		Content = null;
 	}
 
 	public ElementWrapper(IMauiContext context)
@@ -519,11 +547,19 @@ internal partial class ElementWrapper : ContentControl
 							element.SizeChanged -= OnContentSizeChanged;
 							element.Unloaded -= OnContentUnloaded;
 						}
-						_contentSizeChangedHandler = null;
-						_observedContent = null;
+
+						// A late unload from replaced content must not clear the current observer.
+						if (ReferenceEquals(_observedContent, sender))
+						{
+							_contentSizeChangedHandler = null;
+							_contentUnloadedHandler = null;
+							_observedContent = null;
+						}
 					}
-					// Store delegate and content so RecycleElement can unsubscribe directly.
+					UnwireContentSizeObserver();
+					// Store delegates and content so RecycleElement can unsubscribe directly.
 					_contentSizeChangedHandler = OnContentSizeChanged;
+					_contentUnloadedHandler = OnContentUnloaded;
 					_observedContent = content;
 					content.SizeChanged += OnContentSizeChanged;
 					content.Unloaded += OnContentUnloaded;
@@ -552,17 +588,10 @@ internal partial class ElementWrapper : ContentControl
 				? new global::Windows.Foundation.Size(cachedSize.Width, finalSize.Height)
 				: new global::Windows.Foundation.Size(finalSize.Width, cachedSize.Height);
 			base.ArrangeOverride(arrangeSize);
-			// Arrange runs for every realized item; reuse the clip geometry instead of allocating one each time.
-			var clipRect = new global::Windows.Foundation.Rect(0, 0, arrangeSize.Width, arrangeSize.Height);
-			_uniformSizeClip ??= new Microsoft.UI.Xaml.Media.RectangleGeometry();
-			if (_uniformSizeClip.Rect != clipRect)
+			Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry
 			{
-				_uniformSizeClip.Rect = clipRect;
-			}
-			if (!ReferenceEquals(Clip, _uniformSizeClip))
-			{
-				Clip = _uniformSizeClip;
-			}
+				Rect = new global::Windows.Foundation.Rect(0, 0, arrangeSize.Width, arrangeSize.Height)
+			};
 			return arrangeSize;
 		}
 		// Clear any clip from a previously cached state (recycled container scenario)

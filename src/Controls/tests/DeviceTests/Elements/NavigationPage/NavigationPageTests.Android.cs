@@ -55,6 +55,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SelectedTabInitialNavigationFinishesThroughResumeOverride()
+		{
+			SetupBuilder();
+
+			var navigation = new NavigationPage(new ContentPage());
+			var tabs = new TabbedPage { Children = { navigation, new ContentPage() } };
+			var navigationPendingOnResume = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			navigation.HandlerChanging += (_, args) =>
+			{
+				if (args.NewHandler is NavigationViewHandler handler)
+					handler.StackNavigationManager = new ResumeTrackingNavigationManager(handler.MauiContext, navigation, navigationPendingOnResume);
+			};
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async _ =>
+			{
+				Assert.Same(navigation, tabs.CurrentPage);
+				var pending = await navigationPendingOnResume.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.True(pending is not null, "Initial navigation already completed before the selected tab's resume override.");
+				await pending.WaitAsync(TimeSpan.FromSeconds(10));
+			});
+		}
+
+		sealed class ResumeTrackingNavigationManager(
+			IMauiContext context, NavigationPage navigation, TaskCompletionSource<Task> navigationPendingOnResume)
+			: StackNavigationManager(context)
+		{
+			protected override void OnNavigationViewFragmentResumed(
+				AndroidX.Fragment.App.FragmentManager fm, NavigationViewFragment fragment)
+			{
+				var pending = navigation.CurrentNavigationTask is { IsCompleted: false } task ? task : null;
+				base.OnNavigationViewFragmentResumed(fm, fragment);
+				navigationPendingOnResume.TrySetResult(pending);
+			}
+		}
+
 		// We only want to fire BackButtonVisible Toolbar events if the user
 		// is changing the default behavior of the BackButtonVisibility
 		// this way the platform animations are allowed to just happen naturally
@@ -175,6 +212,66 @@ namespace Microsoft.Maui.DeviceTests
 
 				navPage.BarBackgroundColor = secondColor;
 				await AssertEventually(() => GetAppBarBackgroundColor(appBar) == secondColor.ToPlatform().ToArgb());
+			});
+		}
+
+		[Fact(DisplayName = "Solid BarBackground does not leave a background tint on the toolbar")]
+		public async Task SolidBarBackgroundDoesNotLeaveViewBackgroundTint()
+		{
+			if (RuntimeFeature.IsMaterial3Enabled && RuntimeFeature.UseMauiAndroidSystemBarBackgrounds)
+				return;
+
+			SetupBuilder();
+
+			var navPage = new NavigationPage(new ContentPage { Title = "Page Title" })
+			{
+				BarBackgroundColor = Colors.Orange
+			};
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async handler =>
+			{
+				await OnLoadedAsync(navPage.CurrentPage);
+
+				var platformToolbar = GetPlatformToolbar(handler.MauiContext);
+
+				Assert.Null(platformToolbar.BackgroundTintList);
+
+				var customBackground = new GradientDrawable(
+					GradientDrawable.Orientation.LeftRight,
+					new int[] { Colors.Red.ToPlatform(), Colors.Blue.ToPlatform() });
+				platformToolbar.Background = customBackground;
+
+				Assert.Null(platformToolbar.BackgroundTintList);
+				Assert.Same(customBackground, platformToolbar.Background);
+			});
+		}
+
+		[Fact(DisplayName = "Clearing BarBackgroundColor removes the previous color from the toolbar")]
+		public async Task ClearingBarBackgroundColorRemovesPreviousColor()
+		{
+			if (RuntimeFeature.IsMaterial3Enabled && RuntimeFeature.UseMauiAndroidSystemBarBackgrounds)
+				return;
+
+			SetupBuilder();
+
+			var navPage = new NavigationPage(new ContentPage { Title = "Page Title" })
+			{
+				BarBackgroundColor = Colors.Orange
+			};
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async handler =>
+			{
+				await OnLoadedAsync(navPage.CurrentPage);
+
+				var platformToolbar = GetPlatformToolbar(handler.MauiContext);
+
+				using (var bitmap = await platformToolbar.ToBitmap(MauiContext))
+					await bitmap.AssertContainsColor(Colors.Orange);
+
+				navPage.BarBackgroundColor = null;
+
+				using (var bitmap = await platformToolbar.ToBitmap(MauiContext))
+					await bitmap.AssertDoesNotContainColor(Colors.Orange);
 			});
 		}
 
