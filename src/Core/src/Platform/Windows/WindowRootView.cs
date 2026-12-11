@@ -323,30 +323,30 @@ namespace Microsoft.Maui.Platform
 			UpdateAppTitleBarMargins();
 		}
 
-		void UpdateDefaultAppTitleBar()
+		void UpdateDefaultAppTitleBar(DependencyProperty? property = null)
 		{
 			if (AppTitleBarContentControl is { Tag: "MauiAppTitleBarContainerTemplateDefault" } control)
 			{
-				control.MinHeight = WindowTitleBarContentControlMinHeight;
-				control.Visibility = WindowTitleBarContentControlVisibility;
+				if (property is null || property == WindowTitleBarContentControlMinHeightProperty)
+					control.MinHeight = WindowTitleBarContentControlMinHeight;
+				if (property is null || property == WindowTitleBarContentControlVisibilityProperty)
+					control.Visibility = WindowTitleBarContentControlVisibility;
 			}
 
 			if (_appTitleBar is not Grid { Name: "DefaultAppTitleBar" } titleBar)
 				return;
 
-			titleBar.Margin = WindowTitleMargin;
-			if (AppFontIcon is not null)
+			if (property is null || property == WindowTitleMarginProperty)
+				titleBar.Margin = WindowTitleMargin;
+			if (AppFontIcon is not null && (property is null || property == WindowTitleIconVisibilityProperty))
 				AppFontIcon.Visibility = WindowTitleIconVisibility;
 			if (AppTitle is not null)
 			{
-				AppTitle.Text = WindowTitle ?? string.Empty;
-				AppTitle.Foreground = WindowTitleForeground;
+				if (property is null || property == WindowTitleProperty)
+					AppTitle.Text = WindowTitle ?? string.Empty;
+				if (property is null || property == WindowTitleForegroundProperty)
+					AppTitle.Foreground = WindowTitleForeground;
 			}
-		}
-
-		static void OnDefaultAppTitleBarPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-		{
-			((WindowRootView)d).UpdateDefaultAppTitleBar();
 		}
 
 		void ResetAppTitleBarControls()
@@ -687,7 +687,7 @@ namespace Microsoft.Maui.Platform
 				nameof(WindowTitle),
 				typeof(String),
 				typeof(WindowRootView),
-				new PropertyMetadata(null, OnDefaultAppTitleBarPropertyChanged));
+				new PropertyMetadata(null, static (d, _) => ((WindowRootView)d).UpdateDefaultAppTitleBar(WindowTitleProperty)));
 
 		internal String? WindowTitle
 		{
@@ -713,7 +713,7 @@ namespace Microsoft.Maui.Platform
 				nameof(WindowTitleForeground),
 				typeof(UI.Xaml.Media.Brush),
 				typeof(WindowRootView),
-				new PropertyMetadata(null, OnDefaultAppTitleBarPropertyChanged));
+				new PropertyMetadata(null, static (d, _) => ((WindowRootView)d).UpdateDefaultAppTitleBar(WindowTitleForegroundProperty)));
 
 		internal UI.Xaml.Media.Brush? WindowTitleForeground
 		{
@@ -739,7 +739,7 @@ namespace Microsoft.Maui.Platform
 				nameof(WindowTitleMargin),
 				typeof(WThickness),
 				typeof(WindowRootView),
-				new PropertyMetadata(new WThickness(0), OnDefaultAppTitleBarPropertyChanged));
+				new PropertyMetadata(new WThickness(0), static (d, _) => ((WindowRootView)d).UpdateDefaultAppTitleBar(WindowTitleMarginProperty)));
 
 		internal WThickness WindowTitleMargin
 		{
@@ -752,7 +752,7 @@ namespace Microsoft.Maui.Platform
 				nameof(WindowTitleIconVisibility),
 				typeof(UI.Xaml.Visibility),
 				typeof(WindowRootView),
-				new PropertyMetadata(UI.Xaml.Visibility.Collapsed, OnDefaultAppTitleBarPropertyChanged));
+				new PropertyMetadata(UI.Xaml.Visibility.Collapsed, static (d, _) => ((WindowRootView)d).UpdateDefaultAppTitleBar(WindowTitleIconVisibilityProperty)));
 
 		internal UI.Xaml.Visibility WindowTitleIconVisibility
 		{
@@ -765,7 +765,7 @@ namespace Microsoft.Maui.Platform
 				nameof(WindowTitleBarContentControlVisibility),
 				typeof(UI.Xaml.Visibility),
 				typeof(WindowRootView),
-				new PropertyMetadata(UI.Xaml.Visibility.Visible, OnDefaultAppTitleBarPropertyChanged));
+				new PropertyMetadata(UI.Xaml.Visibility.Visible, static (d, _) => ((WindowRootView)d).UpdateDefaultAppTitleBar(WindowTitleBarContentControlVisibilityProperty)));
 
 		internal UI.Xaml.Visibility WindowTitleBarContentControlVisibility
 		{
@@ -778,7 +778,7 @@ namespace Microsoft.Maui.Platform
 				nameof(WindowTitleBarContentControlMinHeight),
 				typeof(double),
 				typeof(WindowRootView),
-				new PropertyMetadata(0d, OnDefaultAppTitleBarPropertyChanged));
+				new PropertyMetadata(0d, static (d, _) => ((WindowRootView)d).UpdateDefaultAppTitleBar(WindowTitleBarContentControlMinHeightProperty)));
 
 		internal double WindowTitleBarContentControlMinHeight
 		{

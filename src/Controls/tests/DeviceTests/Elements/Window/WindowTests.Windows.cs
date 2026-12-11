@@ -513,6 +513,37 @@ namespace Microsoft.Maui.DeviceTests
 				}, MauiContext);
 			});
 
+		[Fact]
+		public async Task UpdatingWindowTitlePreservesNativeTitleForeground()
+		{
+			SetupBuilder();
+			var window = new Window(new ContentPage());
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				var root = GetWindowRootView(handler);
+				await AssertEventually(() => root.AppTitle is { IsLoaded: true });
+				var text = root.AppTitle;
+				var foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+				text.Foreground = foreground;
+
+				window.Title = "Updated title";
+
+				Assert.Equal("Updated title", text.Text);
+				Assert.Same(foreground, text.Foreground);
+
+				text.Text = "Native title";
+				var mappedForeground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Blue);
+				root.WindowTitleForeground = mappedForeground;
+				Assert.Equal("Native title", text.Text);
+				Assert.Same(mappedForeground, text.Foreground);
+
+				text.Foreground = foreground;
+				root.WindowTitleBarContentControlMinHeight = 51;
+				Assert.Equal("Native title", text.Text);
+				Assert.Same(foreground, text.Foreground);
+			});
+		}
+
 		// MinimizeAndThenMaximizingWorks test moved to UI tests (Issue14142) because 
 		// window activation events don't fire reliably on Helix VMs which run in 
 		// non-interactive Windows sessions.
