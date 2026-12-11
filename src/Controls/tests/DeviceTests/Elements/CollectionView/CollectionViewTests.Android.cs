@@ -1846,6 +1846,38 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(1, 3, 6)]
+		[InlineData(3, 1, 3)]
+		public async Task MovingObservableGroupKeepsIncrementalNotifications(int oldIndex, int newIndex, int insertionIndex)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<ObservableCollection<string>>
+				{
+					new() { "Prefix" },
+					new() { "First", "Second" },
+					new() { "Middle" },
+					new() { "Third", "Fourth" }
+				};
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				groups.Move(oldIndex, newIndex);
+
+				Assert.Equal(("Change", 1, 5), Assert.Single(notifier.Changes));
+				Assert.Equal(groups.SelectMany(group => group), Enumerable.Range(0, source.Count).Select(index => (string)source.GetItem(index)));
+				notifier.Changes.Clear();
+
+				groups[newIndex].Add("Added");
+				Assert.Equal(("Insert", insertionIndex, 1), Assert.Single(notifier.Changes));
+				Assert.Equal("Added", source.GetItem(insertionIndex));
+			});
+		}
+
 		[Fact]
 		public async Task MovingIgnoredScalarDoesNotReorderGroups()
 		{
