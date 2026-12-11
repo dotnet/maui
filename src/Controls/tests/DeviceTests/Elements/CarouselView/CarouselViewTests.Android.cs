@@ -758,6 +758,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NonloopingReplayKeepsSelectedOccurrenceThroughIndexlessInsertion()
+		{
+			SetupBuilder();
+			var items = new LoopingReplayItems { "A", "X", "D", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				await handler.PlatformView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+
+				Task.Run(() => items[3] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.Position = 4;
+				items.PrependWithoutIndex("X");
+
+				await AssertEventually(() => carousel.Position == 5 && Equals(carousel.CurrentItem, "D") &&
+					GetPlatformPosition(handler) == 5);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

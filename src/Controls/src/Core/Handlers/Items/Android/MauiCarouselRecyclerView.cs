@@ -1339,11 +1339,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			int positionRequest, int scrollCounter, int itemCounter, ScrollToRequestEventArgs scroll = null, bool animate = false)
 		{
 			var source = adapter.ItemsSource;
-			if (originalIndex < 0 || originalIndex >= source.Count)
+			if (source is not ObservableItemsSource { Snapshot: { } snapshot } ||
+				originalIndex < 0 || originalIndex >= source.Count)
 				return;
 
 			var item = source.GetItem(originalIndex);
-			adapter.CollectionChangedDispatcher.DispatchMappedIndexAfterPendingChanges(originalIndex, item, index =>
+			adapter.CollectionChangedDispatcher.TryDispatchMappedIndexAfterPendingChanges(originalIndex, item, snapshot, index =>
 			{
 				if (index < 0 || index >= source.Count ||
 					!ItemsViewCollectionChangedDispatcher.SameSnapshotItem(source.GetItem(index), item) ||

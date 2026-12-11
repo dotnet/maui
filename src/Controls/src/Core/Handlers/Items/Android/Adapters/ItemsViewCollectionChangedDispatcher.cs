@@ -59,7 +59,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			List<NotifyCollectionChangedEventArgs>? changes = null;
 			var start = -1;
-			var lastIndexlessAdd = -1;
 			lock (_pending)
 			{
 				// The request's index already includes every change ahead of its queue entry.
@@ -68,40 +67,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (ReferenceEquals(pending.Action, request))
 						start = changes?.Count ?? 0;
 					if (pending.Change is { } change)
-					{
-						if (start >= 0 && change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs
-							{ OriginalChange.Action: NotifyCollectionChangedAction.Add })
-							lastIndexlessAdd = changes?.Count ?? 0;
 						(changes ??= new()).Add(change);
-					}
 				}
 			}
 
 			if (start < 0)
 				return -1;
-			if (changes is null)
-				return index;
+			return MapIndexThroughChanges(index, item, changes, start, CaptureBeforeSnapshot(snapshot, changes, start));
+		}
 
-			// Only indexless additions need the exact snapshot before their notification.
-			var before = lastIndexlessAdd >= 0 ? new List<object?>(snapshot) : null;
-			for (int i = 0; i < changes.Count; i++)
-			{
-				var change = changes[i];
-				if (i >= start)
-				{
-					index = MapIndex(index, item, change, before);
-					if (index < 0)
-						return -1;
-				}
-				if (before is not null)
-				{
-					if (i == lastIndexlessAdd)
-						before = null;
-					else
-						AdvanceSnapshot(before, change);
-				}
-			}
-			return index;
+		static (List<object?>? Items, int LastIndexlessChange) CaptureBeforeSnapshot(
+			List<object> snapshot, List<NotifyCollectionChangedEventArgs>? changes, int start)
+		{
+			if (changes is not null)
+				for (var i = changes.Count - 1; i >= start; i--)
+					if (changes[i] is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs
+						{ OriginalChange.Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move })
+						return (new List<object?>(snapshot), i);
+
+			return (null, -1);
 		}
 
 		static void AdvanceSnapshot(List<object?> snapshot, NotifyCollectionChangedEventArgs change)
@@ -140,33 +124,42 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		internal void DispatchMappedIndexAfterPendingChanges(int index, object? item, Action<int> apply)
+		internal bool TryDispatchMappedIndexAfterPendingChanges(int index, object? item, List<object> snapshot, Action<int> apply)
 		{
 			List<NotifyCollectionChangedEventArgs>? changes = null;
 			lock (_pending)
 			{
 				if (_pendingChangeCount == 0)
-					return;
+					return false;
 
 				foreach (var pending in _pending)
 					if (pending.Change is { } change)
 						(changes ??= new()).Add(change);
 
+				var before = CaptureBeforeSnapshot(snapshot, changes, 0);
 				_pendingSelectionCount++;
-				_pending.Enqueue((() => apply(MapIndexThroughChanges(index, item, changes)), PendingKind.Selection, null));
+				_pending.Enqueue((() => apply(MapIndexThroughChanges(index, item, changes, 0, before)), PendingKind.Selection, null));
+				return true;
 			}
 		}
 
-		static int MapIndexThroughChanges(int index, object? item, List<NotifyCollectionChangedEventArgs>? changes)
+		static int MapIndexThroughChanges(int index, object? item, List<NotifyCollectionChangedEventArgs>? changes, int start,
+			(List<object?>? Items, int LastIndexlessChange) before)
 		{
 			// Snapshot identity checks can invoke equality on producer-defined value types.
 			if (changes is not null)
 			{
-				foreach (var change in changes)
+				for (var i = 0; i < changes.Count; i++)
 				{
-					index = MapIndex(index, item, change);
-					if (index < 0)
-						return -1;
+					var change = changes[i];
+					if (i >= start)
+					{
+						index = MapIndex(index, item, change, i <= before.LastIndexlessChange ? before.Items : null);
+						if (index < 0)
+							return -1;
+					}
+					if (before.Items is { } snapshot && i < before.LastIndexlessChange)
+						AdvanceSnapshot(snapshot, change);
 				}
 			}
 			return index;
