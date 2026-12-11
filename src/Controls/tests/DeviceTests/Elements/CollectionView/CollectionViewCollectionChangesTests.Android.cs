@@ -1829,6 +1829,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		public Task MainThreadAppendCompatibilitySwitchOvertakesPendingBackgroundReplacement(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
