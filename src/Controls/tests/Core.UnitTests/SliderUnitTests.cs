@@ -193,6 +193,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(2d, slider.Value);
 		}
 
+		[Fact]
+		public void DisablingSteppingKeepsRestoredLocalValueWhenStyleChanges()
+		{
+			var slider = new Slider(0, 10, 4) { StepSize = 3, Value = 8 };
+			Assert.Equal(9d, slider.Value);
+			var style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 6d } }
+			};
+			slider.Style = style;
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+
+			var changes = new List<double>();
+			slider.ValueChanged += (_, e) => changes.Add(e.NewValue);
+			slider.Style = null;
+			Assert.Equal(8d, slider.Value);
+			slider.Style = style;
+			Assert.Equal(8d, slider.Value);
+			Assert.Empty(changes);
+
+			slider.StepSize = 2;
+			Assert.Equal(8d, slider.Value);
+		}
+
+		[Fact]
+		public void InitialStepSizePropertyChangedUsesActiveStepSemantics()
+		{
+			var slider = new Slider(0, 10, 8);
+			slider.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Slider.StepSize) && slider.StepSize == 3)
+					slider.Style = new Style(typeof(Slider))
+					{
+						Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+					};
+			};
+
+			slider.StepSize = 3;
+			Assert.Equal(9d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+		}
+
 		[Theory]
 		[InlineData(2d)]
 		[InlineData(null)]

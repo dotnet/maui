@@ -44,7 +44,7 @@ namespace Microsoft.Maui.Controls
 		// Tracks if the user explicitly set Value (vs it being set by recoercion)
 		bool _userSetValue = false;
 		bool _skipNextValueRequest;
-		bool _recoercingStep;
+		bool _hasStepped;
 
 		/// <summary>Bindable property for <see cref="Minimum"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty MinimumProperty = BindableProperty<double>.CreateCompatible(
@@ -79,7 +79,10 @@ namespace Microsoft.Maui.Controls
 				slider.ValueChanged?.Invoke(slider, new ValueChangedEventArgs(oldValue, newValue));
 			}).WithCoercionForSet(
 				static (bindable, value, specificity) => ((Slider)bindable).CoerceSliderValue(value, specificity),
-				static bindable => ((Slider)bindable).StepSize.HasValue);
+				static bindable => ((Slider)bindable).PreservesStepProjection);
+
+		// Resetting StepSize can leave a restored value over a previously snapped setter.
+		bool PreservesStepProjection => _hasStepped || StepSize.HasValue;
 
 		double CoerceSliderValue(double value, SetterSpecificity? specificity)
 		{
@@ -101,7 +104,7 @@ namespace Microsoft.Maui.Controls
 
 		bool IsShadowedValueWrite(SetterSpecificity? specificity)
 		{
-			if ((!_recoercingStep && !StepSize.HasValue) || !specificity.HasValue || GetContext(ValueProperty) is not { } context)
+			if (!specificity.HasValue || !PreservesStepProjection || GetContext(ValueProperty) is not { } context)
 				return false;
 
 			var current = context.Values.GetSpecificity();
@@ -112,17 +115,17 @@ namespace Microsoft.Maui.Controls
 
 		void RecoerceValue(bool stepChanged = false)
 		{
+			bool stepped = StepSize.HasValue;
+			_hasStepped |= stepped;
 			if (GetContext(ValueProperty) is { } context &&
 				(context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) != 0)
 				return;
 
-			bool wasRecoercingStep = _recoercingStep;
-			_recoercingStep = stepChanged || StepSize.HasValue;
 			_skipNextValueRequest = true;
 			try
 			{
 				double requested = _userSetValue ? _requestedValue : Value.Clamp(Minimum, Maximum);
-				if (_recoercingStep)
+				if (stepChanged || stepped)
 					SetValueTyped((BindableProperty<double>)ValueProperty, requested, SetValueFlags.None, SetterSpecificity.FromHandler);
 				else
 					Value = requested;
@@ -130,7 +133,6 @@ namespace Microsoft.Maui.Controls
 			finally
 			{
 				_skipNextValueRequest = false;
-				_recoercingStep = wasRecoercingStep;
 			}
 		}
 
