@@ -617,7 +617,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					 CanDeliverAppendInline(snapshot, change) ||
 					 (!_deliveringSelection && (preservesIndices
 						? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
-							_collectionView is { IsGrouped: false } && UsesSynchronousCompatibilityMode &&
+							UsesSynchronousCompatibilityMode &&
 							_pendingMainThreadChangeCount == 0)) &&
 							CanDeliverReplacementInline(snapshot, change)
 						: _deliveringBackgroundChange && CanDeliverObserverMoveInline(snapshot, change))));
@@ -782,7 +782,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var start = change.NewStartingIndex;
 			var end = start + change.NewItems!.Count;
-			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowOtherGroups: true);
+			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowOtherGroups: true,
+				allowOtherGroupShifts: _deliveringBackgroundChange);
 		}
 
 		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false,

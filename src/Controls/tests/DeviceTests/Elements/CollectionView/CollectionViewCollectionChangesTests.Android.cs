@@ -1868,6 +1868,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task MainThreadGroupedReplacementOvertakesBackgroundReplacementInAnotherGroup()
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var second = new ObservableCollection<string> { "c", "d" };
+			var view = CreateCollectionView(new[] { first, second });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => second[0] = "x").GetAwaiter().GetResult();
+					first[0] = "y";
+					Assert.Equal(0, adapter.GetPositionForItem("y"));
+					Assert.Equal(new[] { "change:0:1|y,b,c,d" }, observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "change:0:1|y,b,c,d", "change:2:1|y,b,x,d" }, observer.Events);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task MainThreadChangesOutsideLayoutAreSynchronous()
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
