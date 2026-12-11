@@ -186,6 +186,60 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task InvokingActiveTabHeaderWithSelectedChildPopsToRoot()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var general = new ShellContent { Title = "General", Route = "general", Content = root };
+			var settings = new Tab
+			{
+				Title = "Settings",
+				Route = "settings",
+				Items = { general, new ShellContent { Title = "Advanced", Route = "advanced", Content = new ContentPage() } }
+			};
+			var tabs = new TabBar
+			{
+				Route = "tabs",
+				Items = { settings, new Tab { Title = "Home", Items = { new ShellContent { Content = new ContentPage() } } } }
+			};
+			var shell = await CreateShellAsync(s => s.Items.Add(tabs));
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+			{
+				await OnLoadedAsync(root);
+				var first = new ContentPage();
+				var second = new ContentPage();
+				var detailPath = $"{Routing.GetRoute(first)}/{Routing.GetRoute(second)}";
+				await shell.Navigation.PushAsync(first, animated: false);
+				await shell.Navigation.PushAsync(second, animated: false);
+				Assert.Same(second, shell.CurrentPage);
+				var navView = Assert.IsType<MauiNavigationView>(tabs.Handler.PlatformView);
+				WNavigationViewItem header = null;
+				await AssertEventually(() =>
+					(header = navView.GetChildren<WNavigationViewItem>()
+						.FirstOrDefault(item => IsNavigationViewItemFor(item, settings) && item.IsLoaded)) is not null &&
+					navView.SelectedItem is NavigationViewItemViewModel selected && ReferenceEquals(selected.Data, general),
+					message: "WinUI did not realize the active Settings header with General selected.");
+				Assert.True(header.SelectsOnInvoked);
+
+				var proposals = new List<ShellNavigatingEventArgs>();
+				var notifications = new List<ShellNavigatedEventArgs>();
+				shell.Navigating += (_, args) => proposals.Add(args);
+				shell.Navigated += (_, args) => notifications.Add(args);
+
+				ClickNavigationViewItem(header);
+				await AssertEventually(() => notifications.Count != 0 && shell.CurrentPage == root);
+				var proposal = Assert.Single(proposals);
+				Assert.Equal(ShellNavigationSource.ShellSectionChanged, proposal.Source);
+				Assert.Equal($"//tabs/settings/general/{detailPath}", proposal.Current.Location.OriginalString);
+				Assert.Equal("//tabs/settings/general", proposal.Target.Location.OriginalString);
+				Assert.Equal(ShellNavigationSource.PopToRoot, Assert.Single(notifications).Source);
+				Assert.Single(shell.Navigation.NavigationStack);
+				Assert.Same(general, settings.CurrentItem);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

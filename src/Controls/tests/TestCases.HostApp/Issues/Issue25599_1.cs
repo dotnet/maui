@@ -36,17 +36,6 @@ public class Issue25599_1 : Shell
 		};
 		settingsTab.Items.Add(settingsShellContent);
 
-		// On Windows, the active tab header and the selected content are separate menu items.
-		if (OperatingSystem.IsWindows())
-		{
-			settingsShellContent.Title = "General";
-			settingsTab.Items.Add(new ShellContent
-			{
-				Title = "Advanced",
-				ContentTemplate = new DataTemplate(() => new ContentPage())
-			});
-		}
-
 		tabBar.Items.Add(settingsTab);
 		Items.Add(tabBar);
 	}

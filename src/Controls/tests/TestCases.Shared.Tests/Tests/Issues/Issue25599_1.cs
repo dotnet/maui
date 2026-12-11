@@ -18,12 +18,12 @@ public class Issue25599_1 : _IssuesUITest
 		App.WaitForElement("ReselectionHome");
 		App.WaitForElementTillPageNavigationSettled("ReselectionSettingsTab");
 		App.Tap("ReselectionSettingsTab");
-		App.WaitForElement("PushButton");
+		App.WaitForElement("PushButton", timeoutMessage: "Selecting Settings should show its root page.");
 		App.Tap("PushButton");
-		App.WaitForElement("SecondReselectionDetail");
+		App.WaitForElement("SecondReselectionDetail", timeoutMessage: "Pushing detail pages should show the second detail.");
 		App.WaitForElementTillPageNavigationSettled("ReselectionSettingsTab");
 		App.Tap("ReselectionSettingsTab");
-		App.WaitForElement("PushButton");
+		App.WaitForElement("PushButton", timeoutMessage: "Reselecting Settings should return to its root page.");
 		Assert.That(App.WaitForTextEqualToElement("ReselectionProposal",
 			"1: //SettingsPage/FirstReselectionRoute/SecondReselectionRoute -> //SettingsPage"),
 			Is.True, "The active Settings tap should propose one navigation from the deepest page to its root.");
