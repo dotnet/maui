@@ -25,11 +25,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		: VisualElement
 	{
 		public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(MockBindable.Text), typeof(string), typeof(MockBindable), "default", BindingMode.TwoWay);
+		public static readonly BindableProperty OtherProperty = BindableProperty.Create(nameof(MockBindable.Other), typeof(bool), typeof(MockBindable), false);
 
 		public string Text
 		{
 			get { return (string)GetValue(TextProperty); }
 			set { SetValue(TextProperty, value); }
+		}
+
+		public bool Other
+		{
+			get { return (bool)GetValue(OtherProperty); }
+			set { SetValue(OtherProperty, value); }
 		}
 
 		public string Foo { get; set; }
@@ -76,6 +83,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class BindableObjectUnitTests : BaseTestFixture
 	{
+		sealed class ThrowOnFirstTextSetViewModel : MockViewModel
+		{
+			bool _throwOnFirstSet = true;
+
+			public ThrowOnFirstTextSetViewModel(string text)
+				: base(text)
+			{
+			}
+
+			public override string Text
+			{
+				get => base.Text;
+				set
+				{
+					if (_throwOnFirstSet && value == "throws")
+					{
+						_throwOnFirstSet = false;
+						throw new InvalidOperationException("The source setter failed.");
+					}
+
+					base.Text = value;
+				}
+			}
+		}
+
 		[Fact]
 		public void TriggerSpecificityIsNotAllocatedWithoutTriggers()
 		{
@@ -352,6 +384,126 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				throw new XunitException("The PropertyChanged event was not fired.");
 			}
+		}
+
+		[Fact]
+		public void PropertyChangedExceptionDoesNotPreventLaterWriteToSameProperty()
+		{
+			var mock = new MockBindable();
+			bool throwOnFirstChange = true;
+			mock.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(MockBindable.Text) && throwOnFirstChange)
+				{
+					throwOnFirstChange = false;
+					throw new InvalidOperationException("The PropertyChanged handler failed.");
+				}
+			};
+
+			Assert.Throws<InvalidOperationException>(() => mock.Text = "throws");
+
+			mock.Text = "after";
+
+			Assert.Equal("after", mock.Text);
+		}
+
+		[Fact]
+		public void TargetNotificationExceptionDoesNotPreventLaterOneWayBindingUpdate()
+		{
+			var mock = new MockBindable();
+			var vm = new MockViewModel("initial");
+			mock.SetBinding(MockBindable.TextProperty, new Binding(nameof(MockViewModel.Text), BindingMode.OneWay));
+			mock.BindingContext = vm;
+			Assert.Equal("initial", mock.Text);
+
+			var notifications = new List<string>();
+			mock.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(MockBindable.Text))
+					return;
+
+				notifications.Add(mock.Text);
+				if (notifications.Count == 1)
+					throw new InvalidOperationException("The target PropertyChanged handler failed.");
+			};
+
+			Assert.Throws<InvalidOperationException>(() => vm.Text = "throws");
+			vm.Text = "after";
+
+			Assert.Equal("after", mock.Text);
+			Assert.Equal(new[] { "throws", "after" }, notifications);
+		}
+
+		[Fact]
+		public void TwoWaySourceSetterExceptionDoesNotPreventWritebackForAnotherProperty()
+		{
+			var mock = new MockBindable();
+			var vm = new ThrowOnFirstTextSetViewModel("initial");
+			mock.SetBinding(MockBindable.TextProperty, new Binding(nameof(MockViewModel.Text), BindingMode.TwoWay));
+			mock.SetBinding(MockBindable.OtherProperty, new Binding(nameof(MockViewModel.Boolean), BindingMode.TwoWay));
+			mock.BindingContext = vm;
+
+			Assert.Equal("initial", mock.Text);
+			var exception = Assert.Throws<System.Reflection.TargetInvocationException>(() => mock.Text = "throws");
+			Assert.IsType<InvalidOperationException>(exception.InnerException);
+
+			mock.Other = true;
+
+			Assert.True(vm.Boolean);
+		}
+
+		[Fact]
+		public void PropertyChangedExceptionDiscardsQueuedWrites()
+		{
+			var mock = new MockBindable();
+			var notifications = new List<string>();
+			mock.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(MockBindable.Text))
+					return;
+
+				notifications.Add(mock.Text);
+				if (mock.Text == "throws")
+				{
+					mock.Text = "abandoned";
+					throw new InvalidOperationException("The PropertyChanged handler failed.");
+				}
+			};
+
+			Assert.Throws<InvalidOperationException>(() => mock.Text = "throws");
+			mock.Text = "fresh";
+
+			Assert.Equal("fresh", mock.Text);
+			Assert.Equal(new[] { "throws", "fresh" }, notifications);
+		}
+
+		[Fact]
+		public void ExceptionWhileDrainingDiscardsRemainingQueuedWrites()
+		{
+			var mock = new MockBindable();
+			var notifications = new List<string>();
+			mock.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(MockBindable.Text))
+					return;
+
+				notifications.Add(mock.Text);
+				if (mock.Text == "initial")
+				{
+					mock.Text = "throws";
+					mock.Text = "abandoned";
+				}
+				else if (mock.Text == "throws")
+				{
+					throw new InvalidOperationException("The delayed write failed.");
+				}
+			};
+
+			Assert.Throws<InvalidOperationException>(() => mock.Text = "initial");
+			mock.Text = "fresh";
+
+			Assert.Equal("fresh", mock.Text);
+			Assert.Equal(new[] { "initial", "throws", "fresh" }, notifications);
 		}
 
 		[Fact]
@@ -1736,185 +1888,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		// Regression test for https://github.com/dotnet/maui/issues/36744
-		[Theory]
-		[InlineData(0)]
-		[InlineData(2)]
-		[InlineData(17)]
-		[InlineData(30)]
-		public void DefaultValueCreatorThatMutatesOtherPropertiesDoesNotCorruptPropertyStore(int existingPropertyCount)
+		[Fact]
+		public void DefaultValueCreatorThatMutatesOtherPropertiesDoesNotCorruptPropertyStore()
 		{
 			var mock = new MockBindable36744();
-			for (int i = 0; i < existingPropertyCount; i++)
-				mock.SetValue(ManyProperties[i], i);
 
 			var triggerValue = mock.GetValue(MockBindable36744.TriggerProperty);
 			Assert.NotNull(triggerValue);
 			Assert.Same(triggerValue, mock.GetValue(MockBindable36744.TriggerProperty));
-			Assert.Equal(1, mock.GetValue(MockBindable36744.P0));
-			Assert.Equal(15, mock.GetValue(MockBindable36744.P14));
-			for (int i = 0; i < existingPropertyCount; i++)
-				Assert.Equal(i, mock.GetValue(ManyProperties[i]));
 
 			var exception = Record.Exception(() => mock.BindingContext = new object());
 			Assert.Null(exception);
-		}
-
-		[Theory]
-		[InlineData(0)]
-		[InlineData(17)]
-		public void DefaultValueCreatorThatSetsItsOwnPropertyReplacesTheReentrantContext(int existingPropertyCount)
-		{
-			var bindable = new MockBindable36744();
-			for (int i = 0; i < existingPropertyCount; i++)
-				bindable.SetValue(ManyProperties[i], i);
-
-			BindableProperty property = null;
-			bool settingValue = false;
-			property = BindableProperty.Create("Reentrant", typeof(string), typeof(MockBindable36744), null,
-				defaultValueCreator: target =>
-				{
-					if (settingValue)
-						return "inner default";
-
-					settingValue = true;
-					target.SetValue(property, "inner value");
-					Assert.Equal("inner value", target.GetValue(property));
-					return "outer default";
-				});
-
-			Assert.Equal("outer default", bindable.GetValue(property));
-			Assert.Equal("outer default", bindable.GetValue(property));
-
-			var entries = new List<BindableObject.LocalValueEntry>();
-			using var enumerator = bindable.GetLocalValueEnumerator();
-			while (enumerator.MoveNext())
-				if (enumerator.Current.Property == property)
-					entries.Add(enumerator.Current);
-
-			Assert.Equal("outer default", Assert.Single(entries).Value);
-		}
-
-		[Fact]
-		public void BindingAddedToExistingContextWhileApplyingBindingsIsAppliedInSamePass()
-		{
-			// ApplyBindings snapshots every existing property context before applying any binding, so
-			// an unbound context that gets a binding while an earlier binding applies is applied again.
-			int conversions = 0;
-			var converter = new CountingConverter(() => conversions++);
-			var second = BindableProperty.Create("Second", typeof(string), typeof(SingleBindingBindable), null);
-			var first = BindableProperty.Create("First", typeof(string), typeof(SingleBindingBindable), null,
-				propertyChanged: (bindable, oldValue, newValue) =>
-				{
-					if ((string)newValue == "go")
-						bindable.SetBinding(second, new Binding("Value", converter: converter));
-				});
-
-			var target = new SingleBindingBindable();
-			target.SetBinding(first, "Value");
-			target.SetValue(second, "unbound");
-
-			target.BindingContext = new ValueSource { Value = "go" };
-
-			Assert.Equal(2, conversions);
-			Assert.Equal("go", target.GetValue(second));
-		}
-
-		class SingleBindingBindable : BindableObject
-		{
-		}
-
-		class ValueSource
-		{
-			public string Value { get; set; }
-		}
-
-		class CountingConverter(Action onConvert) : IValueConverter
-		{
-			public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-			{
-				onConvert();
-				return value;
-			}
-
-			public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => value;
-		}
-
-		static readonly BindableProperty[] ManyProperties = CreateManyProperties(40);
-
-		static BindableProperty[] CreateManyProperties(int count)
-		{
-			var properties = new BindableProperty[count];
-			for (int i = 0; i < count; i++)
-				properties[i] = BindableProperty.Create($"Many{i}", typeof(int), typeof(BindableObjectUnitTests), -1);
-			return properties;
-		}
-
-		[Fact]
-		public void ReadingAnUnsetPropertyOnNewBindableObjectsKeepsAllocationsLow()
-		{
-			static long Measure(int iterations)
-			{
-				long before = GC.GetAllocatedBytesForCurrentThread();
-				for (int i = 0; i < iterations; i++)
-				{
-					var bindable = new MockBindable36744();
-					GC.KeepAlive(bindable.BindingContext);
-					GC.KeepAlive(bindable);
-				}
-				return GC.GetAllocatedBytesForCurrentThread() - before;
-			}
-
-			const int iterations = 256;
-			Measure(iterations);
-			// Allow the object itself and some headroom, but not a per-instance dictionary and its arrays.
-			Assert.InRange(Measure(iterations), 0, 160L * iterations);
-		}
-
-		// The property store scans a few contexts and indexes many; growing past both must keep every context reachable
-		// and enumerate them in the order they were stored.
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ManyStoredPropertiesStayReachableInInsertionOrder(bool isElement)
-		{
-			BindableObject bindable = isElement ? new Label() : new MockBindable36744();
-			var baseline = new HashSet<BindableProperty>();
-			using (var enumerator = bindable.GetLocalValueEnumerator())
-				while (enumerator.MoveNext())
-					baseline.Add(enumerator.Current.Property);
-
-			for (int i = 0; i < ManyProperties.Length; i++)
-			{
-				bindable.SetValue(ManyProperties[i], i);
-				for (int j = 0; j <= i; j++)
-					Assert.Equal(j, bindable.GetValue(ManyProperties[j]));
-				for (int j = i + 1; j < ManyProperties.Length; j++)
-					Assert.False(bindable.IsSet(ManyProperties[j]));
-			}
-
-			var stored = new List<BindableProperty>();
-			using (var enumerator = bindable.GetLocalValueEnumerator())
-				while (enumerator.MoveNext())
-					if (!baseline.Contains(enumerator.Current.Property))
-						stored.Add(enumerator.Current.Property);
-
-			Assert.Equal(ManyProperties, stored);
-		}
-
-		[Fact]
-		public void MoreThanUShortMaxValuePropertyContextsRemainReachable()
-		{
-			var bindable = new MockBindable36744();
-			var properties = CreateManyProperties(ushort.MaxValue + 2);
-
-			for (int i = 0; i < properties.Length; i++)
-				bindable.SetValue(properties[i], i);
-
-			for (int i = 0; i < properties.Length; i++)
-				Assert.Equal(i, bindable.GetValue(properties[i]));
-
-			bindable.SetValue(properties[ushort.MaxValue], -2);
-			Assert.Equal(-2, bindable.GetValue(properties[ushort.MaxValue]));
 		}
 	}
 

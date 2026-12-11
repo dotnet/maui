@@ -35,26 +35,24 @@ namespace Microsoft.Maui.Converters
 			{
 				strValue = strValue.Trim();
 
-				ReadOnlySpan<char> span = strValue.AsSpan();
-				Span<Range> ranges = stackalloc Range[5];
-
 				if (strValue.ContainsChar(','))
 				{ //Xaml
-					switch (span.Split(ranges, ','))
+					var thickness = strValue.Split(',');
+					switch (thickness.Length)
 					{
 						case 2:
-							if (TryParse(span[ranges[0]], out double h)
-								&& TryParse(span[ranges[1]], out double v))
+							if (double.TryParse(thickness[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double h)
+								&& double.TryParse(thickness[1], NumberStyles.Number, CultureInfo.InvariantCulture, out double v))
 							{
 								return new Thickness(h, v);
 							}
 
 							break;
 						case 4:
-							if (TryParse(span[ranges[0]], out double l)
-								&& TryParse(span[ranges[1]], out double t)
-								&& TryParse(span[ranges[2]], out double r)
-								&& TryParse(span[ranges[3]], out double b))
+							if (double.TryParse(thickness[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double l)
+								&& double.TryParse(thickness[1], NumberStyles.Number, CultureInfo.InvariantCulture, out double t)
+								&& double.TryParse(thickness[2], NumberStyles.Number, CultureInfo.InvariantCulture, out double r)
+								&& double.TryParse(thickness[3], NumberStyles.Number, CultureInfo.InvariantCulture, out double b))
 							{
 								return new Thickness(l, t, r, b);
 							}
@@ -64,30 +62,31 @@ namespace Microsoft.Maui.Converters
 				}
 				else if (strValue.ContainsChar(' '))
 				{ //CSS
-					switch (span.Split(ranges, ' '))
+					var thickness = strValue.Split(' ');
+					switch (thickness.Length)
 					{
 						case 2:
-							if (TryParse(span[ranges[0]], out double v)
-								&& TryParse(span[ranges[1]], out double h))
+							if (double.TryParse(thickness[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double v)
+								&& double.TryParse(thickness[1], NumberStyles.Number, CultureInfo.InvariantCulture, out double h))
 							{
 								return new Thickness(h, v);
 							}
 
 							break;
 						case 3:
-							if (TryParse(span[ranges[0]], out double t)
-								&& TryParse(span[ranges[1]], out h)
-								&& TryParse(span[ranges[2]], out double b))
+							if (double.TryParse(thickness[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double t)
+								&& double.TryParse(thickness[1], NumberStyles.Number, CultureInfo.InvariantCulture, out h)
+								&& double.TryParse(thickness[2], NumberStyles.Number, CultureInfo.InvariantCulture, out double b))
 							{
 								return new Thickness(h, t, h, b);
 							}
 
 							break;
 						case 4:
-							if (TryParse(span[ranges[0]], out t)
-								&& TryParse(span[ranges[1]], out double r)
-								&& TryParse(span[ranges[2]], out b)
-								&& TryParse(span[ranges[3]], out double l))
+							if (double.TryParse(thickness[0], NumberStyles.Number, CultureInfo.InvariantCulture, out t)
+								&& double.TryParse(thickness[1], NumberStyles.Number, CultureInfo.InvariantCulture, out double r)
+								&& double.TryParse(thickness[2], NumberStyles.Number, CultureInfo.InvariantCulture, out b)
+								&& double.TryParse(thickness[3], NumberStyles.Number, CultureInfo.InvariantCulture, out double l))
 							{
 								return new Thickness(l, t, r, b);
 							}
@@ -97,7 +96,7 @@ namespace Microsoft.Maui.Converters
 				}
 				else
 				{ //single uniform thickness
-					if (TryParse(span, out double l))
+					if (double.TryParse(strValue, NumberStyles.Number, CultureInfo.InvariantCulture, out double l))
 					{
 						return new Thickness(l);
 					}
@@ -114,10 +113,8 @@ namespace Microsoft.Maui.Converters
 				throw new NotSupportedException();
 			}
 
-			return string.Create(CultureInfo.InvariantCulture, $"{t.Left}, {t.Top}, {t.Right}, {t.Bottom}");
+			return $"{t.Left.ToString(CultureInfo.InvariantCulture)}, {t.Top.ToString(CultureInfo.InvariantCulture)}, " +
+				$"{t.Right.ToString(CultureInfo.InvariantCulture)}, {t.Bottom.ToString(CultureInfo.InvariantCulture)}";
 		}
-
-		static bool TryParse(ReadOnlySpan<char> s, out double result)
-			=> double.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out result);
 	}
 }

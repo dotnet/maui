@@ -313,5 +313,37 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(180, redBlob.Width, 2d);
 			Assert.Equal(80, redBlob.Height, 2d);
 		}
+
+#if IOS || MACCATALYST
+		[Fact(DisplayName = "Size requests set in SizeChanged apply to content inside a Border")]
+		public async Task SizeRequestsSetInSizeChangedApplyInsideBorder()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Border, BorderHandler>();
+					handlers.AddHandler<Controls.ContentView, ContentViewHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+				});
+			});
+
+			var square = new Grid { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+			var host = new Controls.ContentView { Content = square };
+			host.SizeChanged += (_, _) => square.WidthRequest = square.HeightRequest = Math.Min(host.Width, host.Height);
+
+			// A Border with a fixed size stops the invalidation from the square, so it re-measures the host itself
+			var border = new Border { WidthRequest = 200, HeightRequest = 300, Content = host };
+
+			await AttachAndRun(border, async _ =>
+			{
+				await AssertHelpers.AssertEventually(() =>
+				{
+					var size = Math.Min(host.Width, host.Height);
+					return size > 0 && Math.Abs(square.Width - size) < 0.5 && Math.Abs(square.Height - size) < 0.5;
+				}, timeout: 2000, message: "The square kept its old bounds instead of the size requests set in SizeChanged");
+			});
+		}
+#endif
 	}
 }
