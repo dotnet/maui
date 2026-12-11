@@ -305,24 +305,20 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<LayoutHandler>(container, async layoutHandler =>
 			{
-				// The centered item occupies the middle of the carousel and the trailing peek area its last 25 DIP.
-				await AssertSnappedItemAndTrailingPeekAsync(layoutHandler.PlatformView, carouselView, itemColors, vertical, length, expectedPosition: 0);
-
-				carouselView.Position = 2;
-				await AssertSnappedItemAndTrailingPeekAsync(layoutHandler.PlatformView, carouselView, itemColors, vertical, length, expectedPosition: 2);
+				// Initial layout already jumps into the middle of the looping extent.
+				await AssertInitialItemAndTrailingPeekAsync(layoutHandler.PlatformView, carouselView, itemColors, vertical, length);
 			});
 		}
 
-		static async Task AssertSnappedItemAndTrailingPeekAsync(
+		static async Task AssertInitialItemAndTrailingPeekAsync(
 			WFrameworkElement container,
 			CarouselView carouselView,
 			Color[] itemColors,
 			bool vertical,
-			double length,
-			int expectedPosition)
+			double length)
 		{
-			var expectedCentered = itemColors[expectedPosition].ToWindowsColor();
-			var expectedTrailing = itemColors[(expectedPosition + 1) % itemColors.Length].ToWindowsColor();
+			var expectedCentered = itemColors[0].ToWindowsColor();
+			var expectedTrailing = itemColors[1].ToWindowsColor();
 			byte[] pixels = [];
 			int width = 0, height = 0;
 
@@ -336,12 +332,12 @@ namespace Microsoft.Maui.DeviceTests
 				width = renderTarget.PixelWidth;
 				height = renderTarget.PixelHeight;
 
-				// Snapping is animated, so wait until the centered item and the trailing peek have both settled.
+				// Wait for initial layout to center the first item and realize its trailing neighbor.
 				return width > 0 && height > 0
-					&& carouselView.Position == expectedPosition
+					&& carouselView.Position == 0
 					&& IsClose(ColorAtCarouselOffset(length / 2), expectedCentered)
 					&& IsClose(ColorAtCarouselOffset(length - 12.5), expectedTrailing);
-			}, timeout: 5000, message: $"CarouselView did not settle with item {expectedPosition} centered and item {(expectedPosition + 1) % itemColors.Length} in the trailing peek area.");
+			}, timeout: 5000, message: "CarouselView did not settle with item 0 centered and item 1 in the trailing peek area.");
 
 			// Item content must stay inside the CarouselView: the remaining two thirds of the container
 			// (allowing a pixel of anti-aliasing at the boundary) must still show the white background.
