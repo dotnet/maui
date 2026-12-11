@@ -773,9 +773,11 @@ namespace Microsoft.Maui.Controls
 			if (((LockableObservableListWrapper)Items).IsLocked)
 				return;
 
+			var deferredIndexRequest = _indexRequest;
+			bool reconcilesDeferredIndexRequest = CanReconcileDeferredIndexWithInlineItems(e);
 			if (ShouldDeferItemsForBindingContext &&
 				!(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
-				  CanReconcileInlineCollectionInOrder()))
+				  (reconcilesDeferredIndexRequest || CanReconcileInlineCollectionInOrder())))
 			{
 				_itemsChangedWhileApplyingBindingContext = true;
 				_handlerItemsPending = true;
@@ -785,7 +787,18 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			var bindingContext = reconcilesDeferredIndexRequest ? BindingContext : null;
 			ReconcileSelectionWithInlineItems();
+			if (reconcilesDeferredIndexRequest && deferredIndexRequest is { } request &&
+				_indexRequest == deferredIndexRequest && ReferenceEquals(bindingContext, BindingContext) &&
+				GetContext(SelectedIndexProperty) is { } indexContext && request.Binding == indexContext.Bindings.GetValue())
+			{
+				// Keep the bound fallback without replaying it over the index of the surviving item.
+				if (request.Specificity != SetterSpecificity.FromHandler &&
+					indexContext.Values.GetSpecificity() == SetterSpecificity.FromHandler)
+					indexContext.Values.SetValue(request.Specificity, request.Index.Clamp(-1, Items.Count - 1));
+				_indexRequest = null;
+			}
 			Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
@@ -800,6 +813,25 @@ namespace Microsoft.Maui.Controls
 				? IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem
 				: !_itemsChangedWhileApplyingBindingContext && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
 				  _indexRequest is not { AppliedImmediately: false } && CanReconcileWithReattachedIndex(indexBinding);
+		}
+
+		bool CanReconcileDeferredIndexWithInlineItems(NotifyCollectionChangedEventArgs e)
+		{
+			return IsApplyingBindingContext &&
+				_indexRequest is { AppliedImmediately: false } request &&
+				e.Action == NotifyCollectionChangedAction.Remove && e.OldStartingIndex >= 0 &&
+				request.Binding == _reattachedIndexBinding &&
+				request.Binding == GetContext(SelectedIndexProperty)?.Bindings.GetValue() &&
+				GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null && ItemsSource is null &&
+				IsInputOnlySelectionBinding(SelectedIndexProperty) &&
+				request.Index == SelectedIndex &&
+				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+				!_itemsResetWhileApplyingBindingContext && !_itemsResetBeforeAbortedBindingContext &&
+				!_selectedItemChangedWhileApplyingBindingContext && !_selectedItemChangedBeforeAbortedBindingContext &&
+				_itemBindingApplied && CanReconcileWithReattachedItem &&
+				e.OldStartingIndex < request.Index &&
+				SelectedItem is { } selectedItem &&
+				GetIndexOfItem(selectedItem) == request.Index - e.OldItems.Count;
 		}
 
 		void ReconcileSelectionWithInlineItems()
