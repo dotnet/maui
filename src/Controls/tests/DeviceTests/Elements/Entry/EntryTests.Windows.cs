@@ -51,6 +51,33 @@ namespace Microsoft.Maui.DeviceTests
 				return nativeView.Visibility == Microsoft.UI.Xaml.Visibility.Visible;
 			});
 		}
+
+		[Fact]
+		public async Task SettingLongTextBeforeLoadMovesCaretToEnd()
+		{
+			var entry = new Entry { Text = "Initial text" };
+			var text = new string('x', 64_000);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platformEntry = GetPlatformControl(CreateHandler<EntryHandler>(entry));
+				Assert.False(platformEntry.IsLoaded);
+
+				entry.CursorPosition = 1;
+				entry.SelectionLength = 2;
+				Assert.Equal(1, platformEntry.SelectionStart);
+				Assert.Equal(2, platformEntry.SelectionLength);
+				Assert.Equal(1, entry.CursorPosition);
+				Assert.Equal(2, entry.SelectionLength);
+
+				entry.Text = text;
+
+				Assert.Equal(text, platformEntry.Text);
+				Assert.Equal(text.Length, platformEntry.SelectionStart);
+				Assert.Equal(0, platformEntry.SelectionLength);
+			});
+		}
+
 		//src/Compatibility/Core/tests/WinUI/FlowDirectionTests.cs
 		[Theory]
 		[InlineData(true, FlowDirection.LeftToRight, WTextAlignment.Left)]

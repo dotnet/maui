@@ -20,10 +20,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		int _section = 0;
 		bool _wasDetachedFromWindow = false;
 		int _gotoPosition = -1;
+		int _gotoPositionOrigin = -1;
 		// Bounds of an in-flight animated ScrollTo. UIKit reports every page the animation passes
 		// over, so positions strictly between these bounds are transient and must not become Position.
 		int _scrollToOrigin = -1;
 		int _scrollToTarget = -1;
+		bool _isLoopItemScroll;
+		(int Start, int End)? _replacedLoopScrollRange;
 		// Native cell callbacks still require loop-index mapping after detachment.
 		CarouselViewLoopManager _carouselViewLoopManager;
 		CancellationTokenSource _scrollDebounce;
@@ -124,6 +127,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void DraggingStarted(UIScrollView scrollView)
 		{
+			if (_isLoopItemScroll)
+				ClearScrollToRange();
+
 			DragStartPosition = ItemsView?.Position ?? -1;
 			ItemsView?.SetIsDragging(true);
 		}
@@ -144,6 +150,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.UpdateItemsSource();
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);
+			ItemsVersion++;
+			ResetSectionScrollTracking();
 
 			if (InitialPositionSet && ItemsView is CarouselView carousel)
 			{
@@ -228,11 +236,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			_oldViews = null;
 			InitialPositionSet = false;
+			ResetSectionScrollTracking();
 
 			// Cancel any pending iOS 26 scroll debounce so it can't fire after detach
-			_scrollDebounce?.Cancel();
-			_scrollDebounce?.Dispose();
-			_scrollDebounce = null;
+			CancelPositionDebounce();
 
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			// Remove the block-based observer using the stored token (RemoveObserver(this,...) does not remove block observers).
@@ -286,6 +293,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			return NSIndexPath.FromItemSection(position, _section);
 		}
 
+		// True while the carousel layout scrolls its items in an orthogonal section, which UIKit
+		// doesn't report through the collection view's Scrolled; false for a custom layout.
+		internal bool UsesOrthogonalSectionScrolling =>
+			LayoutFactory2.UsesOrthogonalCarouselScrolling(CollectionView?.CollectionViewLayout);
+
+		// Changes whenever the items change, so a scroll report queued before the change can be dropped.
+		internal int ItemsVersion { get; private set; }
+
+		internal void SectionScrolled(INSCollectionLayoutVisibleItem[] visibleItems, CGPoint offset, CGSize containerSize)
+			=> (Delegator as CarouselViewDelegator2)?.SectionScrolled(visibleItems, offset, containerSize);
+
+		internal void ResetSectionScrollTracking()
+			=> (Delegator as CarouselViewDelegator2)?.ResetSectionScrollTracking();
+
+		internal void BeginLoopCorrection()
+			=> (Delegator as CarouselViewDelegator2)?.BeginLoopCorrection();
+
+		internal void EndLoopCorrection()
+			=> (Delegator as CarouselViewDelegator2)?.EndLoopCorrection();
+
 		internal int GetIndexFromIndexPath(NSIndexPath indexPath)
 		{
 			if (ItemsView?.Loop == true && _carouselViewLoopManager != null)
@@ -324,6 +351,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		void CollectionViewUpdating(object sender, NotifyCollectionChangedEventArgs e)
 		{
 			_isUpdating = true;
+			ItemsVersion++;
 			if (ItemsView is not CarouselView carousel)
 			{
 				return;
@@ -551,6 +579,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				_gotoPosition = goToPosition;
+				// For a Position change, carousel.Position already holds the target.
+				_gotoPositionOrigin = animate && carousel.Loop ? carouselPosition : -1;
 				ClearScrollToRange();
 
 				// This scroll (Position/CurrentItem changes, loop toggles) bypasses ScrollToRequested,
@@ -610,14 +640,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
-			if (_scrollToTarget != -1 && position != _scrollToOrigin)
+			if (_scrollToTarget != -1)
 			{
-				if (position != _scrollToTarget && IsStrictlyBetween(position, _scrollToOrigin, _scrollToTarget) && !IsUserScrolling())
-				{
+				if (ShouldSuppressScrollToPosition(position))
 					return;
-				}
 
-				ClearScrollToRange();
+				if (position != _scrollToOrigin || (_isLoopItemScroll && (position == _scrollToTarget || IsUserScrolling())))
+					ClearScrollToRange();
 			}
 
 			_lastSyncedPosition = position;
@@ -641,8 +670,67 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			var target = args.Mode == ScrollToMode.Position ? args.Index : GetIndexForItem(args.Item).Row;
-			var origin = carousel.Position;
+			SetScrollToRange(carousel.Position, target);
+		}
 
+		internal void PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target)
+		{
+			var replacesLoopItemScroll = _isLoopItemScroll;
+			var previousRange = _replacedLoopScrollRange;
+			if (previousRange is null)
+			{
+				if (_isLoopItemScroll)
+					previousRange = (Math.Min(_scrollToOrigin, _scrollToTarget), Math.Max(_scrollToOrigin, _scrollToTarget));
+				else if (_gotoPosition >= 0 && _gotoPositionOrigin >= 0)
+					previousRange = (Math.Min(_gotoPositionOrigin, _gotoPosition), Math.Max(_gotoPositionOrigin, _gotoPosition));
+			}
+			ClearScrollToRange();
+
+			if ((args.Mode != ScrollToMode.Element && !replacesLoopItemScroll) ||
+				!InitialPositionSet || ItemsView is not CarouselView carousel)
+				return;
+
+			// A pending Position assignment has not yet moved the native view.
+			var origin = _scrollDebounce is not null && _lastSyncedPosition >= 0
+				? _lastSyncedPosition
+				: carousel.Position;
+			CancelPositionDebounce();
+			_gotoPosition = -1;
+			if (args.IsAnimated)
+			{
+				// The displayed page is also transient if Position already holds an unapplied value.
+				if (origin != carousel.Position && target != origin)
+					previousRange ??= (origin, origin);
+
+				if (previousRange is { } range)
+				{
+					// Include the old path: UIKit can advance without reporting any exact intermediate page.
+					_scrollToOrigin = origin;
+					_scrollToTarget = target;
+					_replacedLoopScrollRange = (Math.Min(Math.Min(range.Start, origin), target), Math.Max(Math.Max(range.End, origin), target));
+				}
+				else
+				{
+					SetScrollToRange(origin, target);
+				}
+
+				_isLoopItemScroll = _scrollToTarget != -1;
+			}
+		}
+
+		internal bool ShouldSuppressLoopScrollToPosition(int position) =>
+			(_isLoopItemScroll && ShouldSuppressScrollToPosition(position)) ||
+			(_gotoPosition >= 0 && _gotoPositionOrigin >= 0 && position != _gotoPosition &&
+			 (position == _gotoPositionOrigin || IsStrictlyBetween(position, _gotoPositionOrigin, _gotoPosition)) &&
+			 !IsUserScrolling());
+
+		bool ShouldSuppressScrollToPosition(int position) =>
+			(_replacedLoopScrollRange is { } range
+				? position != _scrollToTarget && position >= range.Start && position <= range.End
+				: IsStrictlyBetween(position, _scrollToOrigin, _scrollToTarget)) && !IsUserScrolling();
+
+		void SetScrollToRange(int origin, int target)
+		{
 			if (target < 0 || target >= ItemsSource.ItemCount || origin < 0 || Math.Abs(target - origin) < 2)
 			{
 				return;
@@ -656,6 +744,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			_scrollToOrigin = -1;
 			_scrollToTarget = -1;
+			_isLoopItemScroll = false;
+			_replacedLoopScrollRange = null;
 		}
 
 		static bool IsStrictlyBetween(int value, int bound1, int bound2) =>
@@ -737,6 +827,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			UpdateVisualStates();
 		}
 
+		void CancelPositionDebounce()
+		{
+			_scrollDebounce?.Cancel();
+			_scrollDebounce?.Dispose();
+			_scrollDebounce = null;
+		}
+
 		internal async void UpdateFromPosition()
 		{
 			if (!InitialPositionSet)
@@ -760,11 +857,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (OperatingSystem.IsIOSVersionAtLeast(26))
 			{
-				var old = _scrollDebounce;
+				CancelPositionDebounce();
 				_scrollDebounce = new CancellationTokenSource();
-				// Cancel any pending position update to prevent race conditions
-				old?.Cancel();
-				old?.Dispose();
 				var token = _scrollDebounce.Token;
 
 				try
@@ -777,10 +871,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						MainThread.BeginInvokeOnMainThread(() =>
 						{
 							// Re-validate state after the delay to avoid operating on stale or disposed views
-							if (!InitialPositionSet)
+							if (token.IsCancellationRequested || !InitialPositionSet)
 							{
 								return;
 							}
+
+							_scrollDebounce?.Dispose();
+							_scrollDebounce = null;
 
 							if (ItemsView is not CarouselView currentCarousel)
 							{
@@ -1013,9 +1110,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					NSNotificationCenter.DefaultCenter.RemoveObserver(_orientationObserver);
 					_orientationObserver = null;
 				}
-				_scrollDebounce?.Cancel();
-				_scrollDebounce?.Dispose();
-				_scrollDebounce = null;
+				CancelPositionDebounce();
 			}
 
 			base.Dispose(disposing);

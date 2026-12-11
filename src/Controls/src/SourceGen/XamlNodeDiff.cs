@@ -21,7 +21,7 @@ enum PropertyDiffKind
 /// <summary>
 /// Describes a change to a single property on an element node.
 /// </summary>
-readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string? newValue, INode? newNode = null, string? oldValue = null, INode? oldNode = null)
+readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string? newValue, INode? newNode = null, string? oldValue = null)
 {
 	/// <summary>The XAML attribute name of the changed property (e.g. <c>Text</c>, <c>TextColor</c>).</summary>
 	public XmlName PropertyName { get; } = propertyName;
@@ -48,9 +48,6 @@ readonly struct PropertyDiff(XmlName propertyName, PropertyDiffKind kind, string
 	/// Only populated when the old value was a simple <see cref="ValueNode"/>.
 	/// </summary>
 	public string? OldValue { get; } = oldValue;
-
-	/// <summary>The previous XAML node for a complex property replacement.</summary>
-	public INode? OldNode { get; } = oldNode;
 }
 
 /// <summary>
@@ -60,8 +57,7 @@ readonly struct NodeDiff(
 	string nodeId,
 	IReadOnlyList<PropertyDiff> propertyChanges,
 	XmlType? nodeXmlType = null,
-	ElementNode? newNode = null,
-	ElementNode? oldNode = null)
+	ElementNode? newNode = null)
 {
 	/// <summary>
 	/// Stable ID for this node. <c>""</c> for root, <c>"0"</c>, <c>"1"</c>, etc. for children
@@ -83,12 +79,6 @@ readonly struct NodeDiff(
 	/// rather than by mutating the registered value object.
 	/// </summary>
 	public ElementNode? NewNode { get; } = newNode;
-
-	/// <summary>
-	/// The previous element, used when the patch depends on a value the live object can't report
-	/// (e.g. the implicit resource key of a <c>Style</c> whose <c>TargetType</c> changed).
-	/// </summary>
-	public ElementNode? OldNode { get; } = oldNode;
 }
 
 /// <summary>
@@ -164,7 +154,8 @@ readonly struct ChildListChangeDiff(
 	XmlType? parentXmlType,
 	IReadOnlyList<ChildChangeEntry> newChildren,
 	IReadOnlyList<string> removedNodeIds,
-	IReadOnlyList<RemovedNameEntry> removedNames)
+	IReadOnlyList<RemovedNameEntry> removedNames,
+	XmlType? singleRemovedChildXmlType = null)
 {
 	/// <summary>Stable path of the parent node whose children changed.</summary>
 	public string ParentNodeId { get; } = parentNodeId;
@@ -187,6 +178,9 @@ readonly struct ChildListChangeDiff(
 	public IReadOnlyList<string> RemovedNodeIds { get; } = removedNodeIds;
 
 	public IReadOnlyList<RemovedNameEntry> RemovedNames { get; } = removedNames;
+
+	/// <summary>The type of the sole removed direct child, excluding its descendants.</summary>
+	public XmlType? SingleRemovedChildXmlType { get; } = singleRemovedChildXmlType;
 }
 
 readonly struct RemovedNameEntry(string name, string nodeId)
@@ -251,11 +245,24 @@ static class XamlGeneratedFieldCollector
 }
 
 /// <summary>
+/// A node of the new tree whose live object needs its <c>VisualDiagnostics</c> source info
+/// (re-)registered: its XAML location moved, or the patch creates a fresh instance for it.
+/// </summary>
+readonly struct SourceInfoChange(string nodeId, ElementNode node)
+{
+	/// <summary>The effective ID of the node (<c>""</c> for the root).</summary>
+	public string NodeId { get; } = nodeId;
+
+	/// <summary>The node in the new tree, carrying the current line info and type.</summary>
+	public ElementNode Node { get; } = node;
+}
+
+/// <summary>
 /// The result of a successful diff between two XAML trees.
 /// A <see langword="null"/> result from <see cref="XamlNodeDiff.ComputeDiff"/> indicates a structural change
 /// that requires a full-page reload.
 /// </summary>
-class XamlTreeDiff(IReadOnlyList<NodeDiff> nodeChanges, IReadOnlyList<ChildListChangeDiff> childListChanges)
+class XamlTreeDiff(IReadOnlyList<NodeDiff> nodeChanges, IReadOnlyList<ChildListChangeDiff> childListChanges, IReadOnlyList<SourceInfoChange>? sourceInfoChanges = null)
 {
 	/// <summary>Per-node property-change records.</summary>
 	public IReadOnlyList<NodeDiff> NodeChanges { get; } = nodeChanges;
@@ -263,8 +270,17 @@ class XamlTreeDiff(IReadOnlyList<NodeDiff> nodeChanges, IReadOnlyList<ChildListC
 	/// <summary>Child-list mutation records (reorder, insert, remove).</summary>
 	public IReadOnlyList<ChildListChangeDiff> ChildListChanges { get; } = childListChanges;
 
-	/// <summary>Returns <see langword="true"/> when the two trees are semantically identical.</summary>
-	public bool IsEmpty => NodeChanges.Count == 0 && ChildListChanges.Count == 0;
+	/// <summary>
+	/// Nodes whose source info must be refreshed on live objects. Only populated when the diff
+	/// was computed with source-info tracking (XAML diagnostics enabled), in new-tree order.
+	/// </summary>
+	public IReadOnlyList<SourceInfoChange> SourceInfoChanges { get; } = sourceInfoChanges ?? Array.Empty<SourceInfoChange>();
+
+	/// <summary>
+	/// Returns <see langword="true"/> when the two trees are semantically identical and, when
+	/// source info is tracked, every node is still at the same location.
+	/// </summary>
+	public bool IsEmpty => NodeChanges.Count == 0 && ChildListChanges.Count == 0 && SourceInfoChanges.Count == 0;
 
 	/// <summary>
 	/// Returns a human-readable summary of the diff for debug/diagnostic output.
@@ -277,6 +293,8 @@ class XamlTreeDiff(IReadOnlyList<NodeDiff> nodeChanges, IReadOnlyList<ChildListC
 		sb.Append(NodeChanges.Count).Append(" node(s) with property changes");
 		if (ChildListChanges.Count > 0)
 			sb.Append(", ").Append(ChildListChanges.Count).Append(" child list change(s)");
+		if (SourceInfoChanges.Count > 0)
+			sb.Append(", ").Append(SourceInfoChanges.Count).Append(" source info change(s)");
 
 		for (int i = 0; i < NodeChanges.Count; i++)
 		{
@@ -362,6 +380,11 @@ static class XamlNodeDiff
 	/// maps new-tree nodes to their effective IDs (matched nodes inherit the old ID; added nodes
 	/// keep their new ID). Callers should cache <paramref name="effectiveNewIds"/> for the next diff.
 	/// </summary>
+	/// <param name="trackSourceInfo">
+	/// When <see langword="true"/> (XAML diagnostics enabled), also reports in
+	/// <see cref="XamlTreeDiff.SourceInfoChanges"/> every node whose live object needs its
+	/// <c>VisualDiagnostics</c> source info refreshed, so a location-only edit is not empty.
+	/// </param>
 	/// <returns>
 	/// A <see cref="XamlTreeDiff"/> describing the changes, or
 	/// <see langword="null"/> if the trees differ structurally in ways that require a full reload.
@@ -370,7 +393,8 @@ static class XamlNodeDiff
 		ElementNode oldRoot, ElementNode newRoot,
 		Dictionary<ElementNode, string> oldIds,
 		Dictionary<ElementNode, string> newIds,
-		out Dictionary<ElementNode, string>? effectiveNewIds)
+		out Dictionary<ElementNode, string>? effectiveNewIds,
+		bool trackSourceInfo = false)
 	{
 		if (oldRoot is null) throw new ArgumentNullException(nameof(oldRoot));
 		if (newRoot is null) throw new ArgumentNullException(nameof(newRoot));
@@ -393,7 +417,76 @@ static class XamlNodeDiff
 		}
 
 		effectiveNewIds = effective;
-		return new XamlTreeDiff(nodeChanges, childListChanges);
+		return new XamlTreeDiff(nodeChanges, childListChanges,
+			trackSourceInfo ? CollectSourceInfoChanges(oldIds, newRoot, effective, childListChanges) : null);
+	}
+
+	/// <summary>
+	/// Lists the new-tree nodes whose live object must have its source info (re-)registered after
+	/// the patch: a matched node whose line or position moved, and every node of a subtree the patch
+	/// creates (added, or locally rebuilt under the same ID). Locations are absolute and compared
+	/// against the generation the patch starts from, so the patch stays idempotent. Ordered by the
+	/// new tree's traversal order for deterministic output.
+	/// </summary>
+	static List<SourceInfoChange> CollectSourceInfoChanges(
+		Dictionary<ElementNode, string> oldIds,
+		ElementNode newRoot,
+		Dictionary<ElementNode, string> effective,
+		List<ChildListChangeDiff> childListChanges)
+	{
+		var oldNodesById = new Dictionary<string, ElementNode>(StringComparer.Ordinal);
+		foreach (var pair in oldIds)
+			oldNodesById[pair.Value] = pair.Key;
+
+		var created = new HashSet<ElementNode>();
+		foreach (var change in childListChanges)
+		{
+			foreach (var entry in change.NewChildren)
+			{
+				if (entry.Kind != ChildChangeKind.Retained && entry.NewElement is { } element)
+					CollectSubtree(element, created);
+			}
+		}
+
+		var order = NodeIdHelper.AssignIds(newRoot);
+		var changes = new List<(int Order, SourceInfoChange Change)>();
+		foreach (var pair in effective)
+		{
+			var node = pair.Key;
+			if (!created.Contains(node)
+				&& (!oldNodesById.TryGetValue(pair.Value, out var oldNode)
+					|| oldNode.LineNumber == node.LineNumber && oldNode.LinePosition == node.LinePosition))
+				continue;
+
+			var position = !order.TryGetValue(node, out var positionId) ? int.MaxValue
+				: positionId.Length == 0 ? 0
+				: int.Parse(positionId, System.Globalization.CultureInfo.InvariantCulture) + 1;
+			changes.Add((position, new SourceInfoChange(pair.Value, node)));
+		}
+
+		changes.Sort(static (a, b) => a.Order != b.Order ? a.Order.CompareTo(b.Order) : string.CompareOrdinal(a.Change.NodeId, b.Change.NodeId));
+		var result = new List<SourceInfoChange>(changes.Count);
+		foreach (var change in changes)
+			result.Add(change.Change);
+		return result;
+
+		static void CollectSubtree(INode node, HashSet<ElementNode> nodes)
+		{
+			if (node is ElementNode element)
+			{
+				if (!nodes.Add(element))
+					return;
+				foreach (var property in element.Properties)
+					CollectSubtree(property.Value, nodes);
+				foreach (var child in element.CollectionItems)
+					CollectSubtree(child, nodes);
+			}
+			else if (node is ListNode list)
+			{
+				foreach (var child in list.CollectionItems)
+					CollectSubtree(child, nodes);
+			}
+		}
 	}
 
 	/// <summary>
@@ -499,7 +592,7 @@ static class XamlNodeDiff
 		}
 
 		if (propDiffs.Count > 0)
-			nodeChanges.Add(new NodeDiff(nodeId, propDiffs, newNode.XmlType, newNode, oldNode));
+			nodeChanges.Add(new NodeDiff(nodeId, propDiffs, newNode.XmlType, newNode));
 
 		// If x:DataType changed on this node, propagate to all descendant bindings
 		bool childForceRefresh = forceBindingRefresh || xDataTypeChanged;
@@ -708,7 +801,7 @@ static class XamlNodeDiff
 				{
 					var contentName = new XmlName("", "__MAUI_Content__");
 					var contentDiff = new PropertyDiff(contentName, PropertyDiffKind.Set, newVal.Value?.ToString());
-					nodeChanges.Add(new NodeDiff(parentNodeId, new[] { contentDiff }, newNode.XmlType, newNode, oldNode));
+					nodeChanges.Add(new NodeDiff(parentNodeId, new[] { contentDiff }, newNode.XmlType, newNode));
 				}
 			}
 			else
@@ -948,7 +1041,8 @@ static class XamlNodeDiff
 		foreach (var oldSubtreeRoot in rebuiltOldSubtrees)
 			CollectRebuiltSubtreeNames(oldSubtreeRoot, oldIds, removedNames);
 
-		childListChanges.Add(new ChildListChangeDiff(parentNodeId, oldNode.XmlType, entries, removedIds, removedNames));
+		var singleRemovedChildXmlType = removedOldIndices.Count == 1 ? oldChildren[removedOldIndices[0]].XmlType : null;
+		childListChanges.Add(new ChildListChangeDiff(parentNodeId, oldNode.XmlType, entries, removedIds, removedNames, singleRemovedChildXmlType));
 		return true;
 	}
 
@@ -1038,7 +1132,8 @@ static class XamlNodeDiff
 					else
 					{
 						// New is complex (MarkupNode/ElementNode/ListNode)
-						diffs.Add(new PropertyDiff(name, PropertyDiffKind.Set, null, newPropNode, oldNode: oldPropNode));
+						// Record with the new node so the code writer can handle it
+						diffs.Add(new PropertyDiff(name, PropertyDiffKind.Set, null, newPropNode));
 					}
 				}
 				// else: unchanged — no diff entry
@@ -1411,7 +1506,7 @@ static class XamlNodeDiff
 	/// Finds the minimum-cost matching between same-type siblings.
 	/// Priority 1: Match by x:Name (exact identity match, cost 0).
 	/// Priority 2: Compute cost matrix and find min-cost assignment.
-	/// When min(old, new) ≤ 8, finds an exact min-cost assignment. Otherwise uses greedy matching.
+	/// For N≤8, uses brute-force permutation search. For N>8, uses greedy matching.
 	/// Returns a list of (oldIdx, newIdx) pairs for matched elements,
 	/// plus lists of unmatched old (removed) and unmatched new (added) indices.
 	/// </summary>
@@ -1473,8 +1568,8 @@ static class XamlNodeDiff
 
 			if (matchCount <= 8)
 			{
-				// Exact min-cost assignment; polynomial in the larger side
-				var bestAssignment = MinCostAssignment(cost, uOld, uNew);
+				// Brute-force: try all permutations to find minimum total cost
+				var bestAssignment = MinCostAssignmentBruteForce(cost, uOld, uNew);
 				foreach (var (oi, ni) in bestAssignment)
 					matched.Add((oldIndices[unmatchedOld[oi]], newIndices[unmatchedNew[ni]]));
 
@@ -1537,138 +1632,65 @@ static class XamlNodeDiff
 	}
 
 	/// <summary>
-	/// Exact min-cost assignment of the min(rows, cols) ≤ 8 nodes on the smaller ("primary") side
-	/// to distinct nodes on the larger side. Among optimal assignments it returns the one whose
-	/// primary-ordered vector of larger-side indices is lexicographically smallest — the same
-	/// result as an exhaustive depth-first search over larger-side indices in ascending order.
+	/// Brute-force min-cost assignment for small N (≤8).
+	/// Finds the assignment of min(rows,cols) pairs that minimizes total cost.
 	/// </summary>
-	/// <remarks>
-	/// Runs in O(k·m + k³·2^k) for k primary and m larger-side nodes instead of the O(m^k)
-	/// exhaustive search. Only each primary's k best (cost, index) candidates can occur in the
-	/// result: if a primary used a worse candidate, one of its k best would be unused by the other
-	/// k−1 primaries, and switching to it lowers the cost or keeps it while lowering the index.
-	/// </remarks>
-	internal static List<(int row, int col)> MinCostAssignment(int[,] cost, int rows, int cols)
+	static List<(int row, int col)> MinCostAssignmentBruteForce(int[,] cost, int rows, int cols)
 	{
-		bool rowsArePrimary = rows <= cols;
-		int k = rowsArePrimary ? rows : cols;
-		int m = rowsArePrimary ? cols : rows;
-		if (k > 8)
-			throw new ArgumentOutOfRangeException(nameof(cost));
-		if (k == 0)
-			return new List<(int, int)>();
+		int matchCount = Math.Min(rows, cols);
+		var bestAssignment = new List<(int, int)>();
+		int bestTotalCost = int.MaxValue;
 
-		int Cost(int p, int s) => rowsArePrimary ? cost[p, s] : cost[s, p];
-
-		// Scratch buffers are sized for k = 8 and reused per thread; nothing below is per-call.
-		var buffers = t_assignmentBuffers ??= new AssignmentBuffers();
-		var best = buffers.Best;
-		var candidates = buffers.Candidates;
-		int candidateCount = 0;
-
-		// Each primary's k best larger-side candidates by (cost, index); ties keep the lower index
-		// because indices are scanned in ascending order and insertion is strict.
-		for (int p = 0; p < k; p++)
+		// Generate all matchCount-permutations from the larger set
+		if (rows <= cols)
 		{
-			int count = 0;
-			for (int s = 0; s < m; s++)
-			{
-				int c = Cost(p, s);
-				if (count == k && c >= Cost(p, best[k - 1]))
-					continue;
-				int pos = count < k ? count++ : k - 1;
-				while (pos > 0 && Cost(p, best[pos - 1]) > c)
-				{
-					best[pos] = best[pos - 1];
-					pos--;
-				}
-				best[pos] = s;
-			}
-			Array.Copy(best, 0, candidates, candidateCount, count);
-			candidateCount += count;
+			// Each old row picks a unique column
+			var assignment = new int[matchCount];
+			var usedCols = new bool[cols];
+			FindBestAssignment(cost, assignment, usedCols, 0, matchCount, cols, 0, ref bestTotalCost, ref bestAssignment, true);
+		}
+		else
+		{
+			// Each new column picks a unique row
+			var assignment = new int[matchCount];
+			var usedRows = new bool[rows];
+			FindBestAssignment(cost, assignment, usedRows, 0, matchCount, rows, 0, ref bestTotalCost, ref bestAssignment, false);
 		}
 
-		Array.Sort(candidates, 0, candidateCount);
-		int distinctCount = 0;
-		for (int i = 0; i < candidateCount; i++)
-		{
-			if (distinctCount == 0 || candidates[distinctCount - 1] != candidates[i])
-				candidates[distinctCount++] = candidates[i];
-		}
-
-		// dp[mask] = cheapest, then lexicographically smallest, assignment of the primaries in mask
-		// to candidates seen so far. Candidates are added in ascending order and masks are visited
-		// in descending order so each candidate is used at most once. Comparing only positions in
-		// the mask is sound: extensions assign the same remaining positions in both solutions.
-		int full = (1 << k) - 1;
-		var dpCost = buffers.DpCost;
-		var dpVec = buffers.DpVec;
-		dpCost[0] = 0;
-		for (int mask = 1; mask <= full; mask++)
-			dpCost[mask] = int.MaxValue;
-
-		for (int c = 0; c < distinctCount; c++)
-		{
-			int s = candidates[c];
-			for (int mask = full - 1; mask >= 0; mask--)
-			{
-				if (dpCost[mask] == int.MaxValue)
-					continue;
-				for (int p = 0; p < k; p++)
-				{
-					int bit = 1 << p;
-					if ((mask & bit) != 0)
-						continue;
-					int next = mask | bit;
-					int nextCost = dpCost[mask] + Cost(p, s);
-					if (nextCost > dpCost[next])
-						continue;
-					if (nextCost == dpCost[next] && !IsLexicographicallySmaller(dpVec, mask, p, s, next, k))
-						continue;
-					dpCost[next] = nextCost;
-					Array.Copy(dpVec, mask * k, dpVec, next * k, k);
-					dpVec[next * k + p] = s;
-				}
-			}
-		}
-
-		var result = new List<(int, int)>(k);
-		for (int p = 0; p < k; p++)
-		{
-			int s = dpVec[full * k + p];
-			result.Add(rowsArePrimary ? (p, s) : (s, p));
-		}
-		return result;
+		return bestAssignment;
 	}
 
-	[ThreadStatic]
-	static AssignmentBuffers? t_assignmentBuffers;
-
-	sealed class AssignmentBuffers
+	static void FindBestAssignment(
+		int[,] cost, int[] assignment, bool[] used,
+		int depth, int matchCount, int maxIdx, int currentCost,
+		ref int bestCost, ref List<(int, int)> bestAssignment, bool rowsArePrimary)
 	{
-		public readonly int[] Best = new int[8];
-		public readonly int[] Candidates = new int[8 * 8];
-		public readonly int[] DpCost = new int[1 << 8];
-		public readonly int[] DpVec = new int[(1 << 8) * 8];
-	}
+		if (currentCost >= bestCost)
+			return; // prune
 
-	/// <summary>
-	/// Whether dp[<paramref name="mask"/>] extended with primary <paramref name="p"/> →
-	/// <paramref name="s"/> is lexicographically smaller than dp[<paramref name="next"/>]
-	/// over the positions in <paramref name="next"/>.
-	/// </summary>
-	static bool IsLexicographicallySmaller(int[] dpVec, int mask, int p, int s, int next, int k)
-	{
-		for (int i = 0; i < k; i++)
+		if (depth == matchCount)
 		{
-			if ((next & (1 << i)) == 0)
+			bestCost = currentCost;
+			bestAssignment = new List<(int, int)>(matchCount);
+			for (int i = 0; i < matchCount; i++)
+			{
+				bestAssignment.Add(rowsArePrimary
+					? (i, assignment[i])
+					: (assignment[i], i));
+			}
+			return;
+		}
+
+		for (int idx = 0; idx < maxIdx; idx++)
+		{
+			if (used[idx])
 				continue;
-			int candidate = i == p ? s : dpVec[mask * k + i];
-			int existing = dpVec[next * k + i];
-			if (candidate != existing)
-				return candidate < existing;
+			assignment[depth] = idx;
+			used[idx] = true;
+			int pairCost = rowsArePrimary ? cost[depth, idx] : cost[idx, depth];
+			FindBestAssignment(cost, assignment, used, depth + 1, matchCount, maxIdx, currentCost + pairCost, ref bestCost, ref bestAssignment, rowsArePrimary);
+			used[idx] = false;
 		}
-		return false;
 	}
 
 	/// <summary>

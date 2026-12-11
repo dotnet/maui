@@ -27,6 +27,10 @@ namespace Microsoft.Maui.Controls.Platform
 
 		readonly Dictionary<IGestureRecognizer, List<UIGestureRecognizer?>> _gestureRecognizers = new Dictionary<IGestureRecognizer, List<UIGestureRecognizer?>>();
 		readonly List<INativeObject> _interactions = new List<INativeObject>();
+
+		readonly List<FakeRightClickContextMenuInteraction> _fakeRightClickInteractions = new();
+		UIDragInteraction? _dragInteraction;
+		UIDropInteraction? _dropInteraction;
 		readonly IPlatformViewHandler _handler;
 
 		bool _disposed;
@@ -128,6 +132,9 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			_interactions.Clear();
+			_fakeRightClickInteractions.Clear();
+			_dragInteraction = null;
+			_dropInteraction = null;
 			_gestureRecognizers.Clear();
 
 			if (PlatformView is not null)
@@ -193,7 +200,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				var childTapGestureRecognizer = childGestureRecognizer.GestureRecognizer as TapGestureRecognizer;
 				foreach (var item in recognizers)
-					if (item == childTapGestureRecognizer && view != null)
+				if (item == childTapGestureRecognizer && view != null)
 						childTapGestureRecognizer.SendTapped(view, (relativeTo) => CalculatePosition(relativeTo, originPoint, weakPlatformRecognizer, weakEventTracker));
 			}
 		}
@@ -459,13 +466,13 @@ namespace Microsoft.Maui.Controls.Platform
 			var result = new UISwipeGestureRecognizer();
 			result.NumberOfTouchesRequired = (uint)numFingers;
 			result.Direction = (UISwipeGestureRecognizerDirection)direction;
-			result.ShouldRecognizeSimultaneously = (g, o) =>
+			result.ShouldRecognizeSimultaneously = (g, o) => 
 			{
 				if (o.View is UIScrollView)
 				{
 					return false;
 				}
-
+				
 				return true;
 			};
 			result.AddTarget(() => action(direction));
@@ -475,11 +482,11 @@ namespace Microsoft.Maui.Controls.Platform
 		UILongPressGestureRecognizer CreateLongPressRecognizer(Action<UILongPressGestureRecognizer> action)
 		{
 			var result = new UILongPressGestureRecognizer(action);
-
+			
 			// Get the recognizer from the handler's VirtualView
 			if (_handler?.VirtualView is View view)
 			{
-				var recognizers = view.GestureRecognizersOrEmpty;
+				var recognizers = view.GestureRecognizers;
 				foreach (var gestureRecognizer in recognizers)
 				{
 					if (gestureRecognizer is LongPressGestureRecognizer longPress)
@@ -492,11 +499,11 @@ namespace Microsoft.Maui.Controls.Platform
 					}
 				}
 			}
-
+			
 			// Enable simultaneous recognition with other gestures (like Swipe, Tap)
 			// This allows LongPress to coexist with other gestures
 			result.ShouldRecognizeSimultaneously = _alwaysRecognizeSimultaneously;
-
+			
 			return result;
 		}
 
@@ -545,7 +552,7 @@ namespace Microsoft.Maui.Controls.Platform
 					eventTracker._handler?.VirtualView is View view)
 				{
 					ButtonsMask button = ButtonsMask.Primary;
-
+					
 					// Try to get actual button information from the CustomPressGestureRecognizer
 					if (pointerGesture is CustomPressGestureRecognizer customPress)
 					{
@@ -624,7 +631,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			// For Mac Catalyst, add context menu interaction to detect right-clicks for PointerGestureRecognizer
 			// since right-click events don't come through the normal Presses* events
-			if (OperatingSystem.IsMacCatalyst() &&
+			if (OperatingSystem.IsMacCatalyst() && 
 				weakRecognizer.Target is PointerGestureRecognizer pgr &&
 				(pgr.Buttons & ButtonsMask.Secondary) == ButtonsMask.Secondary)
 			{
@@ -679,21 +686,6 @@ namespace Microsoft.Maui.Controls.Platform
 			return result;
 		}
 
-		// The tap recognizer lives on the label or, when the label has a wrapper (shadow, clip), on that wrapper.
-		static bool IsSelectableLabelText(UIView? tapView, UIView? otherView)
-		{
-			for (var view = otherView; view is not null; view = view.Superview)
-			{
-				if (view is MauiLabel label && label.IsSelectionView(otherView))
-				{
-					// Only the label itself or the wrapper that hosts its gestures, never an unrelated ancestor.
-					return tapView == label || (tapView is WrapperView && label.Superview == tapView);
-				}
-			}
-
-			return false;
-		}
-
 		static bool ShouldRecognizeTapsTogether(UIGestureRecognizer gesture, UIGestureRecognizer other)
 		{
 			// If multiple tap gestures are potentially firing (because multiple tap gesture recognizers have been
@@ -704,12 +696,6 @@ namespace Microsoft.Maui.Controls.Platform
 			if (tap == null)
 			{
 				return false;
-			}
-
-			// The text view of a selectable label has its own recognizers that would otherwise win over the label's taps.
-			if (IsSelectableLabelText(tap.View, other.View))
-			{
-				return true;
 			}
 
 			var otherTap = other as UITapGestureRecognizer;
@@ -775,14 +761,20 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				if (OperatingSystem.IsIOSVersionAtLeast(11))
 				{
-					foreach (var interaction in PlatformView.Interactions)
+					if (_dragInteraction is not null && _dragInteraction.View != PlatformView)
 					{
-						if (interaction is UIDragInteraction uIDrag && uIDrag.Delegate == _dragAndDropDelegate)
-							uIDragInteraction = uIDrag;
-
-						if (interaction is UIDropInteraction uiDrop && uiDrop.Delegate == _dragAndDropDelegate)
-							uIDropInteraction = uiDrop;
+						_interactions.Remove(_dragInteraction);
+						_dragInteraction = null;
 					}
+
+					if (_dropInteraction is not null && _dropInteraction.View != PlatformView)
+					{
+						_interactions.Remove(_dropInteraction);
+						_dropInteraction = null;
+					}
+
+					uIDragInteraction = _dragInteraction;
+					uIDropInteraction = _dropInteraction;
 				}
 			}
 
@@ -928,6 +920,7 @@ namespace Microsoft.Maui.Controls.Platform
 						var interaction = new UIDragInteraction(_dragAndDropDelegate);
 						interaction.Enabled = true;
 						_interactions.Add(interaction);
+						_dragInteraction = interaction;
 						PlatformView.AddInteraction(interaction);
 					}
 				}
@@ -940,6 +933,7 @@ namespace Microsoft.Maui.Controls.Platform
 					{
 						var interaction = new UIDropInteraction(_dragAndDropDelegate);
 						_interactions.Add(interaction);
+						_dropInteraction = interaction;
 						PlatformView.AddInteraction(interaction);
 					}
 				}
@@ -970,10 +964,16 @@ namespace Microsoft.Maui.Controls.Platform
 			if (OperatingSystem.IsIOSVersionAtLeast(11))
 			{
 				if (!dragFound && uIDragInteraction != null && PlatformView != null)
+				{
 					PlatformView.RemoveInteraction(uIDragInteraction);
+					_dragInteraction = null;
+				}
 
 				if (!dropFound && uIDropInteraction != null && PlatformView != null)
+				{
 					PlatformView.RemoveInteraction(uIDropInteraction);
+					_dropInteraction = null;
+				}
 			}
 
 			var toRemove = new List<IGestureRecognizer>();
@@ -1021,14 +1021,13 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (PlatformView != null && OperatingSystem.IsIOSVersionAtLeast(11))
 			{
-				// Cache Interactions; each access marshals the whole native array (see #34396).
-				var interactions = PlatformView.Interactions;
-				for (int i = interactions.Length - 1; i >= 0; i--)
+				for (int i = _fakeRightClickInteractions.Count - 1; i >= 0; i--)
 				{
-					var interaction = (IUIInteraction)interactions[i];
-					if (interaction is FakeRightClickContextMenuInteraction && !_interactions.Contains(interaction))
+					var interaction = _fakeRightClickInteractions[i];
+					if (!_interactions.Contains(interaction))
 					{
 						PlatformView.RemoveInteraction(interaction);
+						_fakeRightClickInteractions.RemoveAt(i);
 					}
 				}
 			}
@@ -1072,7 +1071,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnSwipeGestureRecognizerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
 		{
-			if (e.Is(SwipeGestureRecognizer.DirectionProperty) &&
+			if (e.Is(SwipeGestureRecognizer.DirectionProperty) && 
 				sender is SwipeGestureRecognizer swipeGesture &&
 				_gestureRecognizers.TryGetValue(swipeGesture, out var uiRecognizers))
 			{
@@ -1240,8 +1239,9 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				// unhook
 				var oldView = e.OldElement as View;
-				if (oldView?.GestureRecognizersOrEmpty is ObservableCollection<IGestureRecognizer> oldRecognizers)
+				if (oldView != null)
 				{
+					var oldRecognizers = (ObservableCollection<IGestureRecognizer>)oldView.GestureRecognizers;
 					oldRecognizers.CollectionChanged -= _collectionChangedHandler;
 				}
 			}
@@ -1268,22 +1268,27 @@ namespace Microsoft.Maui.Controls.Platform
 					return (ButtonsMask)0;
 				}
 
-				if (PlatformView != null)
+				for (int i = _fakeRightClickInteractions.Count - 1; i >= 0; i--)
 				{
-					foreach (var interaction in PlatformView.Interactions)
+					var faker = _fakeRightClickInteractions[i];
+
+					// check if this gesture was already added
+					if (faker.TapGestureRecognizer != tapRecognizer)
+						continue;
+
+					if (faker.View == PlatformView)
 					{
-						// check if this gesture was already added
-						if (interaction is FakeRightClickContextMenuInteraction faker &&
-							faker.TapGestureRecognizer == tapRecognizer)
-						{
-							_interactions.Add(faker);
-							return tapRecognizer.Buttons;
-						}
+						_interactions.Add(faker);
+						return tapRecognizer.Buttons;
 					}
+
+					_fakeRightClickInteractions.RemoveAt(i);
+					_interactions.Remove(faker);
 				}
 
 				var fakeInteraction = new FakeRightClickContextMenuInteraction(tapRecognizer, this);
 				_interactions.Add(fakeInteraction);
+				_fakeRightClickInteractions.Add(fakeInteraction);
 
 				PlatformView?.AddInteraction(fakeInteraction);
 
@@ -1385,21 +1390,21 @@ namespace Microsoft.Maui.Controls.Platform
 						// Check if this recognizer should respond to secondary button
 						if ((pointerGestureRecognizer.Buttons & ButtonsMask.Secondary) == ButtonsMask.Secondary)
 						{
-							pointerGestureRecognizer.SendPointerPressed(view,
-								(relativeTo) => CalculatePosition(relativeTo, location, null, new WeakReference(eventTracker)),
-								null,
-								ButtonsMask.Secondary);
-
-							// Immediately send pointer released event
-							if (_gestureManager.Target is GesturePlatformManager gt
-								&& _recognizer.Target is PointerGestureRecognizer pgr2
-								&& gt._handler?.VirtualView is View view2)
-							{
-								view2.Dispatcher?.Dispatch(() => pgr2.SendPointerReleased(view2,
-									(relativeTo) => CalculatePosition(relativeTo, location, null, new WeakReference(gt)),
+								pointerGestureRecognizer.SendPointerPressed(view,
+									(relativeTo) => CalculatePosition(relativeTo, location, null, new WeakReference(eventTracker)),
 									null,
-									ButtonsMask.Secondary));
-							}
+									ButtonsMask.Secondary);
+
+								// Immediately send pointer released event
+								if (_gestureManager.Target is GesturePlatformManager gt
+									&& _recognizer.Target is PointerGestureRecognizer pgr2
+									&& gt._handler?.VirtualView is View view2)
+								{
+									view2.Dispatcher?.Dispatch(() => pgr2.SendPointerReleased(view2,
+										(relativeTo) => CalculatePosition(relativeTo, location, null, new WeakReference(gt)),
+										null,
+										ButtonsMask.Secondary));
+								}
 						}
 					}
 
