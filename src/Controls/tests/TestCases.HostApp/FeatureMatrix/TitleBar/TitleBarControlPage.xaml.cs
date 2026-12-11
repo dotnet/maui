@@ -93,9 +93,7 @@ public partial class TitleBarControlPage : ContentPage
 
 	private void OnResetButtonClicked(object sender, EventArgs e)
 	{
-		BindingContext = null;
 		_viewModel.ResetToDefaults();
-		BindingContext = _viewModel;
 
 		FlowDirectionRTLCheckBox.IsChecked = false;
 
