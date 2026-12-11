@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
 using Windows.UI.Input;
+using WBinding = Microsoft.UI.Xaml.Data.Binding;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WFlyoutBase = Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase;
 using WMenuFlyout = Microsoft.UI.Xaml.Controls.MenuFlyout;
@@ -43,6 +44,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		readonly PropertyChangedEventHandler _propertyChangedHandler;
 		readonly DispatcherQueue _dispatcher;
 		bool _useRenderHeight;
+		bool _renderHeightOverridden;
+		WBinding _renderHeightBinding;
 		WBrush _defaultOnColor;
 
 		IList<MenuItem> _contextActions;
@@ -564,11 +567,26 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void UpdateHeight()
 		{
-			if (!_useRenderHeight || IsGroupHeader)
+			if (!_useRenderHeight || IsGroupHeader || _renderHeightOverridden)
 				return;
 
+			var currentBinding = GetBindingExpression(HeightProperty)?.ParentBinding;
+			if (!ReferenceEquals(currentBinding, _renderHeightBinding) ||
+				(currentBinding is null && ReadLocalValue(HeightProperty) != DependencyProperty.UnsetValue))
+			{
+				_renderHeightOverridden = true;
+				_renderHeightBinding = null;
+				return;
+			}
+
 			var renderHeight = Cell?.RenderHeight ?? 0;
-			TemplatePropertyValues.Set(this, HeightProperty, renderHeight > 0 ? renderHeight : double.NaN);
+			var height = renderHeight > 0 ? renderHeight : double.NaN;
+			if (_renderHeightBinding?.Source is double previousHeight && previousHeight.Equals(height))
+				return;
+
+			// A local assignment replaces the binding even when it writes the same height.
+			_renderHeightBinding = new WBinding { Source = height, Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay };
+			SetBinding(HeightProperty, _renderHeightBinding);
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete

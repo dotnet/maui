@@ -7,9 +7,9 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Xunit;
+using Binding = Microsoft.UI.Xaml.Data.Binding;
 using WImage = Microsoft.UI.Xaml.Controls.Image;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
 
@@ -23,6 +23,7 @@ public class ImageCellTests : ControlsHandlerTestBase
 	[InlineData("Custom")]
 	[InlineData("GroupHeader")]
 	[InlineData("LocalHeight")]
+	[InlineData("EqualLocalHeight")]
 	[InlineData("BoundHeight")]
 	public async Task OnlyDefaultCellTemplateTracksRenderHeight(string templateKind)
 	{
@@ -33,17 +34,22 @@ public class ImageCellTests : ControlsHandlerTestBase
 			var table = new TableView { HasUnevenRows = true, Parent = button };
 			var cell = new TextCell { Height = 40, Parent = table };
 #pragma warning restore CS0618
-			var useDefault = templateKind is "Default" or "LocalHeight" or "BoundHeight";
+			var useDefault = templateKind is "Default" or "LocalHeight" or "EqualLocalHeight" or "BoundHeight";
 			var resources = Microsoft.UI.Xaml.Application.Current.Resources;
 			var row = templateKind switch
 			{
-				"Default" or "LocalHeight" or "BoundHeight" => Assert.IsType<CellControl>(
+				"Default" or "LocalHeight" or "EqualLocalHeight" or "BoundHeight" => Assert.IsType<CellControl>(
 					Assert.IsType<Microsoft.UI.Xaml.DataTemplate>(resources["CellTemplate"]).LoadContent()),
 				"GroupHeader" => Assert.IsType<CellControl>(
 					Assert.IsType<Microsoft.UI.Xaml.Controls.GroupStyle>(resources["ListViewGroup"]).HeaderTemplate.LoadContent()),
 				_ => new CellControl { Height = 80 },
 			};
-			var templateHeight = templateKind == "GroupHeader" ? double.NaN : 80;
+			var templateHeight = templateKind switch
+			{
+				"GroupHeader" => double.NaN,
+				"EqualLocalHeight" => 40,
+				_ => 80,
+			};
 			row.DataContext = cell;
 			handler.PlatformView.Content = row;
 			await row.OnLoadedAsync();
@@ -61,6 +67,8 @@ public class ImageCellTests : ControlsHandlerTestBase
 			var nativeHeight = new Microsoft.UI.Xaml.Controls.Border { Height = 80 };
 			if (templateKind == "LocalHeight")
 				row.Height = nativeHeight.Height;
+			else if (templateKind == "EqualLocalHeight")
+				row.Height = templateHeight;
 			else if (templateKind == "BoundHeight")
 				row.SetBinding(FrameworkElement.HeightProperty, new Binding
 				{
