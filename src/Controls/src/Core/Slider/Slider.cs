@@ -139,8 +139,8 @@ namespace Microsoft.Maui.Controls
 				(context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) != 0)
 				return;
 
-			bool wasRecoercingContinuous = _isRecoercingContinuous;
-			_isRecoercingContinuous |= !stepped && !stepChanged;
+			bool continuousRangeUpdate = !stepped && !stepChanged;
+			_isRecoercingContinuous |= continuousRangeUpdate;
 			_skipNextValueRequest = true;
 			try
 			{
@@ -153,7 +153,8 @@ namespace Microsoft.Maui.Controls
 			finally
 			{
 				_skipNextValueRequest = false;
-				_isRecoercingContinuous = wasRecoercingContinuous;
+				if (continuousRangeUpdate)
+					_isRecoercingContinuous = false;
 			}
 		}
 

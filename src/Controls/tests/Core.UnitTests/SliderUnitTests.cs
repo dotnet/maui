@@ -778,6 +778,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { 10d, 7d, 20d }, changes);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ContinuousRangeRecoercionKeepsRequestAfterNestedBoundsChange(bool setAgain)
+		{
+			var slider = new Slider(0, 100, 20);
+			var changes = new List<double>();
+			slider.ValueChanged += (_, e) =>
+			{
+				changes.Add(e.NewValue);
+				if (e.NewValue == 10)
+				{
+					slider.Minimum = 1;
+					slider.Value = 7;
+					if (setAgain)
+						slider.Value = 8;
+				}
+			};
+
+			slider.Maximum = 10;
+			double expected = setAgain ? 8d : 7d;
+			Assert.Equal(expected, slider.Value);
+			slider.Maximum = 100;
+
+			Assert.Equal(expected, slider.Value);
+			Assert.Equal(setAgain ? new[] { 10d, 7d, 8d } : new[] { 10d, 7d }, changes);
+		}
+
 		[Fact]
 		public void ContinuousRangeRecoercionKeepsNewRequestWhenCallbackEnablesStepping()
 		{
