@@ -670,38 +670,67 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool TryQueueScroll(TAdapter adapter, ScrollToRequestEventArgs args, long requestId)
 		{
 			var layoutGeneration = _itemsLayoutGeneration;
-			var snapshot = args.Mode == ScrollToMode.Position ? (adapter.ItemsSource as UngroupedItemsSource)?.Snapshot : null;
+			var grouped = adapter.ItemsSource as ObservableGroupedSource;
+			var snapshot = (adapter.ItemsSource as UngroupedItemsSource)?.Snapshot;
+			var tracksIndex = args.Mode == ScrollToMode.Position && (snapshot is not null || grouped is not null);
 			return adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
 			{
 				// Resolve after older mutations and their scroll adjustments, without overriding a newer accepted scroll.
 				if (requestId <= _lastAcceptedScrollRequest || !CanReplayScroll(adapter, layoutGeneration))
 					return;
 
-				if (snapshot is not null && args.Index >= 0 && args.Index < snapshot.Count)
-					ReplayQueuedIndexScroll(adapter, snapshot, args, args.Index, snapshot[args.Index], requestId, layoutGeneration);
-				else
-					ScrollTo(args, requestId, retryIfPending: false);
-			}, ordersSelection: snapshot is not null);
+				if (tracksIndex)
+				{
+					if (snapshot is not null && args.Index >= 0 && args.Index < snapshot.Count)
+					{
+						var item = snapshot[args.Index];
+						adapter.CollectionChangedDispatcher.TrackIndexScroll(snapshot, args.Index, item, index =>
+						{
+							if (requestId > _lastAcceptedScrollRequest && CanReplayScroll(adapter, layoutGeneration) &&
+								index < snapshot.Count && ItemsViewCollectionChangedDispatcher.SameSnapshotItem(snapshot[index], item))
+							{
+								var adjusted = index == args.Index ? args :
+									new ScrollToRequestEventArgs(index, args.GroupIndex, args.ScrollToPosition, args.IsAnimated);
+								ScrollTo(adjusted, requestId, retryIfPending: false);
+							}
+						});
+						return;
+					}
+
+					if (grouped is not null && TryTrackGroupedIndexScroll(adapter, grouped, args, requestId, layoutGeneration))
+						return;
+				}
+
+				ScrollTo(args, requestId, retryIfPending: false);
+			}, ordersSelection: tracksIndex);
 		}
 
-		void ReplayQueuedIndexScroll(TAdapter adapter, MarshalingObservableCollection snapshot, ScrollToRequestEventArgs args,
-			int index, object item, long requestId, long layoutGeneration)
+		bool TryTrackGroupedIndexScroll(TAdapter adapter, ObservableGroupedSource grouped, ScrollToRequestEventArgs args,
+			long requestId, long layoutGeneration)
 		{
-			if (requestId <= _lastAcceptedScrollRequest || !CanReplayScroll(adapter, layoutGeneration) ||
-				index < 0 || index >= snapshot.Count || !ItemsViewCollectionChangedDispatcher.SameSnapshotItem(snapshot[index], item))
-				return;
+			var position = args.GroupIndex < 0 ? GetAdapterPositionFromFlatDataIndex(args.Index, grouped) :
+				GetAdapterPositionFromGroupedIndex(args.GroupIndex, args.Index, grouped);
+			if (position < 0)
+				return false;
 
-			// Resolve against the request's snapshot, then let younger notifications settle before issuing a native scroll.
-			var dispatcher = adapter.CollectionChangedDispatcher;
-			if (dispatcher.HasPendingChanges && dispatcher.TryDispatchMappedIndexAfterPendingChanges(index, item, snapshot, mappedIndex =>
-				ReplayQueuedIndexScroll(adapter, snapshot, args, mappedIndex, item, requestId, layoutGeneration)))
+			var (groupIndex, localIndex) = grouped.GetGroupAndIndex(position);
+			var group = grouped.GetGroupItemsViewSource(groupIndex);
+			var headerCount = group.HasHeader ? 1 : 0;
+			var item = group.GetItem(localIndex);
+			adapter.CollectionChangedDispatcher.TrackIndexScroll((group as ObservableItemsSource)?.Snapshot, localIndex - headerCount, item, index =>
 			{
-				return;
-			}
+				if (requestId <= _lastAcceptedScrollRequest || !CanReplayScroll(adapter, layoutGeneration))
+					return;
 
-			var adjusted = index == args.Index ? args :
-				new ScrollToRequestEventArgs(index, args.GroupIndex, args.ScrollToPosition, args.IsAnimated);
-			ScrollTo(adjusted, requestId, retryIfPending: false);
+				var currentGroupIndex = grouped.IndexOfGroupSource(group);
+				if (currentGroupIndex < 0 || index + headerCount >= group.Count - (group.HasFooter ? 1 : 0) ||
+					!ItemsViewCollectionChangedDispatcher.SameSnapshotItem(group.GetItem(index + headerCount), item))
+					return;
+
+				var adjusted = new ScrollToRequestEventArgs(index, currentGroupIndex, args.ScrollToPosition, args.IsAnimated);
+				ScrollTo(adjusted, requestId, retryIfPending: false);
+			});
+			return true;
 		}
 
 		// An EmptyView can replace the native layout manager without changing the application layout.

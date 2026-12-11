@@ -13,7 +13,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly Action _drain;
 		enum PendingKind { FollowUp, Selection, BackgroundChange, MainThreadChange, ReentrantReplacement }
 
-		readonly Queue<(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change)> _pending = new();
+		readonly Queue<(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change, MarshalingObservableCollection? Snapshot)> _pending = new();
+		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply)? _indexScroll;
 		RecyclerView? _recyclerView;
 		internal Action<RecyclerView.Adapter>? NotifyItemsInsertedWithReset { get; set; }
 		bool _scheduled;
@@ -50,12 +51,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (ordersSelection)
 					_pendingSelectionCount++;
-				_pending.Enqueue((action, ordersSelection ? PendingKind.Selection : PendingKind.FollowUp, null));
+				_pending.Enqueue((action, ordersSelection ? PendingKind.Selection : PendingKind.FollowUp, null, null));
 				return true;
 			}
 		}
 
-		internal int GetIndexAfterPendingChanges(Action request, int index, object? item, List<object> snapshot)
+		internal void TrackIndexScroll(MarshalingObservableCollection? snapshot, int index, object? item, Action<int> apply)
+		{
+			// A resolved request replaces the previous one; track just that occurrence as changes are delivered.
+			var queueCompletion = _indexScroll is null;
+			_indexScroll = (snapshot, index, item, apply);
+			if (queueCompletion)
+				CompleteIndexScroll();
+		}
+
+		void CompleteIndexScroll()
+		{
+			if (TryDispatchAfterPendingChanges(CompleteIndexScroll, ordersSelection: true))
+				return;
+
+			var scroll = _indexScroll;
+			_indexScroll = null;
+			if (scroll is { Index: >= 0 } target)
+				target.Apply(target.Index);
+		}
+
+		internal int GetIndexAfterPendingChanges(Action request, int index, object? item, MarshalingObservableCollection snapshot)
 		{
 			List<NotifyCollectionChangedEventArgs>? changes = null;
 			var start = -1;
@@ -66,7 +87,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					if (ReferenceEquals(pending.Action, request))
 						start = changes?.Count ?? 0;
-					if (pending.Change is { } change)
+					if (ReferenceEquals(pending.Snapshot, snapshot) && pending.Change is { } change)
 						(changes ??= new()).Add(change);
 				}
 			}
@@ -124,7 +145,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		internal bool TryDispatchMappedIndexAfterPendingChanges(int index, object? item, List<object> snapshot, Action<int> apply)
+		internal bool TryDispatchMappedIndexAfterPendingChanges(int index, object? item, MarshalingObservableCollection snapshot, Action<int> apply)
 		{
 			List<NotifyCollectionChangedEventArgs>? changes = null;
 			lock (_pending)
@@ -133,12 +154,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 
 				foreach (var pending in _pending)
-					if (pending.Change is { } change)
+					if (ReferenceEquals(pending.Snapshot, snapshot) && pending.Change is { } change)
 						(changes ??= new()).Add(change);
 
 				var before = CaptureBeforeSnapshot(snapshot, changes, 0);
 				_pendingSelectionCount++;
-				_pending.Enqueue((() => apply(MapIndexThroughChanges(index, item, changes, 0, before)), PendingKind.Selection, null));
+				_pending.Enqueue((() => apply(MapIndexThroughChanges(index, item, changes, 0, before)), PendingKind.Selection, null, null));
 				return true;
 			}
 		}
@@ -284,12 +305,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// EmptyView temporarily replaces the adapter, but its collection still belongs to this RecyclerView.
 		internal void Attach(RecyclerView recyclerView) => _recyclerView = recyclerView;
 
-		public bool Dispatch(Action action) => DispatchChange(action, preservesIndices: false, null);
+		public bool Dispatch(Action action) => DispatchChange(action, preservesIndices: false, null, null);
 
-		void MarshalingObservableCollection.ICollectionChangeDispatcher.DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs change)
-			=> DispatchChange(action, preservesIndices, change);
+		void MarshalingObservableCollection.ICollectionChangeDispatcher.DispatchChange(Action action, bool preservesIndices,
+			NotifyCollectionChangedEventArgs change, MarshalingObservableCollection snapshot)
+			=> DispatchChange(action, preservesIndices, change, snapshot);
 
-		bool DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs? change)
+		bool DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
 		{
 			lock (_pending)
 			{
@@ -308,7 +330,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						_pendingReentrantReplacementCount++;
 					}
 				}
-				_pending.Enqueue((action, kind, change));
+				_pending.Enqueue((action, kind, change, snapshot));
 				if (_scheduled)
 					return true;
 
@@ -339,7 +361,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				while (true)
 				{
-					(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change) pending;
+					(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change, MarshalingObservableCollection? Snapshot) pending;
 					lock (_pending)
 					{
 						if (_pending.Count == 0)
@@ -365,6 +387,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						_deliveringBackgroundChange = pending.Kind == PendingKind.BackgroundChange;
 						_deliveringSelection = pending.Kind == PendingKind.Selection;
+						if (_indexScroll is { Index: >= 0 } scroll && pending.Change is { } change &&
+							pending.Snapshot is { } snapshot && ReferenceEquals(scroll.Snapshot, snapshot))
+						{
+							scroll.Index = MapIndex(scroll.Index, scroll.Item, change, snapshot);
+							_indexScroll = scroll;
+						}
 						pending.Action();
 					}
 					finally
@@ -396,6 +424,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				_disposed = true;
 				_pending.Clear();
+				_indexScroll = null;
 				_pendingChangeCount = 0;
 				_pendingSelectionCount = 0;
 				_pendingMainThreadChangeCount = 0;

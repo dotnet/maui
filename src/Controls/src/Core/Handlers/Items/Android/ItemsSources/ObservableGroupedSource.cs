@@ -41,6 +41,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal int GroupCount => _groups.Count;
+		internal int IndexOfGroupSource(IItemsViewSource source) => _groups.IndexOf(source);
 
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }

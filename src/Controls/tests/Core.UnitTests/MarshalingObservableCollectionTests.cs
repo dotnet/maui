@@ -660,7 +660,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				return true;
 			}
 
-			public void DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs change) => Dispatch(action);
+			public void DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs change, MarshalingObservableCollection snapshot) => Dispatch(action);
 			public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
 			public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
 

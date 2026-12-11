@@ -63,7 +63,7 @@ namespace Microsoft.Maui.Controls
 
 		internal interface ICollectionChangeDispatcher
 		{
-			void DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs change);
+			void DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs change, MarshalingObservableCollection snapshot);
 		}
 
 		// Android item sources own these snapshots and normally dispose them with their adapters.
@@ -140,7 +140,7 @@ namespace Microsoft.Maui.Controls
 					var preservesIndices = !_isGroupedRoot && args.Action == NotifyCollectionChangedAction.Replace &&
 						args.OldStartingIndex >= 0 && args.NewStartingIndex == args.OldStartingIndex &&
 						args.OldItems?.Count == args.NewItems?.Count;
-					dispatcher.DispatchChange(deliver, preservesIndices, args);
+					dispatcher.DispatchChange(deliver, preservesIndices, args, this);
 				}
 				else
 					deliver();

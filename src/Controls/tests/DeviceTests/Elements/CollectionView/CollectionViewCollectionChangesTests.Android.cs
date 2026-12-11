@@ -1294,14 +1294,18 @@ namespace Microsoft.Maui.DeviceTests
 				(view, _) => view.ScrollTo(index, position: ScrollToPosition.Start, animate: false), reachesAppend);
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public Task QueuedIndexScrollRetainsAppendWhenItsObserverChangesEarlierItems(bool prepend, bool animate)
+		[InlineData(-2, false, false)]
+		[InlineData(-2, true, false)]
+		[InlineData(-2, false, true)]
+		[InlineData(-2, true, true)]
+		[InlineData(-1, false, false)]
+		[InlineData(0, true, true)]
+		public Task QueuedIndexScrollRetainsAppendWhenItsObserverChangesEarlierItems(int groupIndex, bool prepend, bool animate)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
-			var view = CreateCollectionView(items);
+			var grouped = groupIndex >= -1;
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
 
@@ -1330,7 +1334,10 @@ namespace Microsoft.Maui.DeviceTests
 					Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
 					items.Add("appended");
 					Assert.Equal(100, adapter.ItemCount);
-					view.ScrollTo(100, position: ScrollToPosition.Start, animate: animate);
+					if (grouped)
+						view.ScrollTo(100, groupIndex, ScrollToPosition.Start, animate);
+					else
+						view.ScrollTo(100, position: ScrollToPosition.Start, animate: animate);
 
 					await DispatchBarrier(view);
 					var expected = prepend ? 101 : 99;
