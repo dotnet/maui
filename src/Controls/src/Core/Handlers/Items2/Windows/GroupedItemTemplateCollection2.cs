@@ -30,6 +30,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	bool _isCleanedUp;
 	bool _updatingGroupItems;
 	bool _resetAfterGroupUpdate;
+	List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? _pendingGroupChanges;
 
 	internal bool ObservesChanges { get; }
 
@@ -189,17 +190,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	}
 
 	Dictionary<int, (object Group, object?[] Items)>? CaptureDeferredRows(
-		NotifyCollectionChangedEventArgs? change, object? changedGroup)
+		NotifyCollectionChangedEventArgs? change, object? changedGroup,
+		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges)
 	{
 		if (!ShouldPreserveDeferredRows())
-			return null;
-
-		var oldCount = change?.OldItems?.Count ?? 0;
-		var newCount = change?.NewItems?.Count ?? 0;
-		var oldIndex = change?.OldStartingIndex ?? -1;
-		var newIndex = change?.NewStartingIndex ?? -1;
-		if (change?.Action == NotifyCollectionChangedAction.Reset ||
-			(oldCount > 0 && oldIndex < 0) || (newCount > 0 && newIndex < 0))
 			return null;
 
 		Dictionary<int, (object Group, object?[] Items)>? snapshots = null;
@@ -209,17 +203,31 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			if (_groupHeaderTemplate is not null)
 				rowIndex++;
 
-			var newPosition = MapSourceIndex(entry.SourceIndex);
-			if (newPosition >= 0 && entry.Group is not ICollection &&
-				!ReferenceEquals(entry.Group, changedGroup))
+			if (entry.Group is not ICollection && !ReferenceEquals(entry.Group, changedGroup))
 			{
-				var snapshot = new object?[entry.ItemCount];
-				for (var i = 0; i < snapshot.Length; i++)
+				var newPosition = MapSourceIndex(entry.SourceIndex, change);
+				if (pendingChanges is not null)
 				{
-					snapshot[i] = Items[rowIndex + i];
+					foreach (var (outerChange, group) in pendingChanges)
+					{
+						if (newPosition < 0 || ReferenceEquals(entry.Group, group))
+						{
+							newPosition = -1;
+							break;
+						}
+
+						newPosition = MapSourceIndex(newPosition, outerChange);
+					}
 				}
 
-				(snapshots ??= new()).Add(newPosition, (entry.Group, snapshot));
+				if (newPosition >= 0)
+				{
+					var snapshot = new object?[entry.ItemCount];
+					for (var i = 0; i < snapshot.Length; i++)
+						snapshot[i] = Items[rowIndex + i];
+
+					(snapshots ??= new()).Add(newPosition, (entry.Group, snapshot));
+				}
 			}
 
 			rowIndex += entry.ItemCount;
@@ -229,14 +237,25 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		return snapshots;
 
-		int MapSourceIndex(int index)
+		static int MapSourceIndex(int index, NotifyCollectionChangedEventArgs? change)
 		{
+			if (change is null)
+				return index;
+
+			var oldCount = change.OldItems?.Count ?? 0;
+			var newCount = change.NewItems?.Count ?? 0;
+			var oldIndex = change.OldStartingIndex;
+			var newIndex = change.NewStartingIndex;
+			if (change.Action == NotifyCollectionChangedAction.Reset ||
+				(oldCount > 0 && oldIndex < 0) || (newCount > 0 && newIndex < 0))
+				return -1;
+
 			// Shift actual source positions, not group ordinals: duplicate group references
 			// can materialize distinct rows, and non-group entries can be skipped.
 			if (oldCount > 0 && index >= oldIndex)
 			{
 				if (index - oldIndex < oldCount)
-					return change?.Action == NotifyCollectionChangedAction.Move ? newIndex + index - oldIndex : -1;
+					return change.Action == NotifyCollectionChangedAction.Move ? newIndex + index - oldIndex : -1;
 
 				index -= oldCount;
 			}
@@ -367,13 +386,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if (!_groupSubscriptions.TryGetValue(group, out var subscription))
 			return;
 
-		if (_updatingGroupItems)
-		{
-			_resetAfterGroupUpdate = true;
-			return;
-		}
-
-		if (group is not IList || !CanApplyGroupItemsChange(e))
+		if (_updatingGroupItems || group is not IList || !CanApplyGroupItemsChange(e))
 		{
 			Reset(changedGroup: group);
 			return;
@@ -381,6 +394,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		_updatingGroupItems = true;
 		bool resetAfterUpdate;
+		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges;
 		try
 		{
 			ApplyGroupItemsChange(group, subscription.Occurrences, e);
@@ -390,10 +404,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			_updatingGroupItems = false;
 			resetAfterUpdate = _resetAfterGroupUpdate;
 			_resetAfterGroupUpdate = false;
+			pendingChanges = _pendingGroupChanges;
+			_pendingGroupChanges = null;
 		}
 
 		if (resetAfterUpdate)
-			Reset();
+			Reset(pendingChanges: pendingChanges);
 	}
 
 	static bool CanApplyGroupItemsChange(NotifyCollectionChangedEventArgs e) => e.Action switch
@@ -567,20 +583,27 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			NotifyCollectionChangedAction.Add, movedItems, newIndex));
 	}
 
-	void Reset(NotifyCollectionChangedEventArgs? outerChange = null, object? changedGroup = null)
+	void Reset(NotifyCollectionChangedEventArgs? outerChange = null, object? changedGroup = null,
+		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges = null)
 	{
 		if (_isCleanedUp)
 			return;
 
 		if (_updatingGroupItems)
 		{
+			// A recovery reset with no change information cannot reuse row positions.
+			if (outerChange is null && changedGroup is null)
+				_pendingGroupChanges = null;
+			else if (!_resetAfterGroupUpdate || _pendingGroupChanges is not null)
+				(_pendingGroupChanges ??= new()).Add((outerChange, changedGroup));
+
 			_resetAfterGroupUpdate = true;
 			return;
 		}
 
 		_suppressNotifications = true;
-		var deferredRows = outerChange is not null || changedGroup is not null
-			? CaptureDeferredRows(outerChange, changedGroup)
+		var deferredRows = outerChange is not null || changedGroup is not null || pendingChanges is not null
+			? CaptureDeferredRows(outerChange, changedGroup, pendingChanges)
 			: null;
 		var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows);
 		_suppressNotifications = false;

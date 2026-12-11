@@ -644,6 +644,89 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ReentrantGroupUpdatePreservesOnlyUnaffectedDeferredRows(bool templated) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var unaffected = new ProjectingNotifyingGroup(1);
+				var changed = new ProjectingNotifyingGroup(2);
+				var repeated = new ObservableCollection<string> { "A" };
+				var groups = new ObservableCollection<IEnumerable> { unaffected, changed, repeated, repeated };
+				var owner = new CollectionView();
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(
+					groups, templated ? new DataTemplate(() => new Label()) : null, null, null, owner);
+				try
+				{
+					var unaffectedRow = projection[0];
+					var changedRow = projection[1];
+					projection.CollectionChanged += (_, e) =>
+					{
+						if (e.Action != NotifyCollectionChangedAction.Add)
+							return;
+
+						groups.Insert(0, new[] { "prefix" });
+						changed.Refresh();
+						groups.Move(1, groups.Count - 1);
+					};
+
+					repeated.Add("B");
+
+					Assert.Equal(7, projection.Count);
+					Assert.Equal("B", GetItem(projection[3]));
+					Assert.Equal("B", GetItem(projection[5]));
+					Assert.Same(unaffectedRow, projection[6]);
+					Assert.IsType<GeneratedRow>(GetItem(projection[1]));
+					Assert.NotSame(GetItem(changedRow), GetItem(projection[1]));
+
+					static object GetItem(object row) => row is ItemTemplateContext2 context ? context.Item : row;
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Fact]
+		public Task ReentrantOuterResetRefreshesDeferredRowsEvenWhenTheGroupIsUnchanged() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var version = 0;
+				var deferred = Enumerable.Range(0, 1).Select(_ => new GeneratedRow(version));
+				var repeated = new ObservableCollection<object> { "A" };
+				var groups = new RefreshableGroups<object> { deferred, repeated, repeated };
+				var owner = new CollectionView();
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(groups, null, null, null, owner);
+				try
+				{
+					var oldRow = projection[0];
+					projection.CollectionChanged += (_, e) =>
+					{
+						if (e.Action != NotifyCollectionChangedAction.Add)
+							return;
+
+						groups.Insert(0, new object[] { "prefix" });
+						version = 1;
+						groups.Refresh();
+					};
+
+					repeated.Add("B");
+
+					Assert.Same(deferred, groups[1]);
+					Assert.NotSame(oldRow, projection[1]);
+					Assert.Equal("Item 1", Assert.IsType<GeneratedRow>(projection[1]).ToString());
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
 		sealed class ProjectingNotifyingGroup(int seed) : IEnumerable, INotifyCollectionChanged
 		{
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
