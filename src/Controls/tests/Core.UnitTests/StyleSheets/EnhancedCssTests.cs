@@ -573,6 +573,30 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void ImportedRuleBudgetDoesNotCountRootRules()
+		{
+			const string root = "ImportedRuleBudget/app.css";
+			var assembly = typeof(EnhancedCssTests).Assembly;
+			var imported = new CompiledCssRule[StyleSheet.MaxEnhancedImportedRules];
+			Array.Fill(imported, new CompiledCssRule("button", [new("opacity", "0.5")]));
+			imported[0] = new CompiledCssRule("button, entry", [new("opacity", "0.5")]);
+			imported[^2] = new CompiledCssRule("label", [new("opacity", "0.5")]);
+			imported[^1] = new CompiledCssRule("label", [new("opacity", "0.25")]);
+			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, "ImportedRuleBudget/theme.css"),
+				() => imported, []);
+			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, root),
+				() => [new CompiledCssRule("label", [new("color", "blue")])], ["theme.css"]);
+
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			var sheet = StyleSheet.FromResource(root, assembly);
+			Assert.Equal(StyleSheet.MaxEnhancedImportedRules + 1, sheet.Rules.Items.Count);
+			page.Resources.Add(sheet);
+			Assert.Equal(0.5, label.Opacity);
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Fact]
 		public void RuleBudgetDoesNotPartiallyAppendSelectorLists()
 		{
 			var builder = new CssRules.Builder();
