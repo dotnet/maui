@@ -469,7 +469,7 @@ namespace Microsoft.Maui.DeviceTests
 						groups.InsertWithoutIndex(0, first);
 					else
 						groups.AddWithoutIndex(new ObservableCollection<string> { "tail" });
-					Assert.Equal(new[] { ambiguous ? "reset|count=300" : "insert:100:1|count=101" }, observer.Events);
+					Assert.Equal(new[] { ambiguous ? "insert:0:100|count=300" : "insert:100:1|count=101" }, observer.Events);
 					Layout(recyclerView);
 					Assert.Equal(0, manager.FindFirstVisibleItemPosition());
 				}
@@ -505,7 +505,7 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					groups.InsertWithoutIndex(0, empty);
-					Assert.Equal(new[] { "reset|count=100" }, observer.Events);
+					Assert.Empty(observer.Events);
 					Assert.Equal(100, adapter.ItemCount);
 					Layout(recyclerView);
 					Assert.True(manager.FindFirstVisibleItemPosition() > 0);

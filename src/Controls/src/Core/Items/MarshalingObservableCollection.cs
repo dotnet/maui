@@ -312,7 +312,7 @@ namespace Microsoft.Maui.Controls
 			var index = FindInsertionIndex(this, items, added);
 			if (index < 0 && preserveSynchronousInsert && added.Count > 0 && items.Count - Count == added.Count)
 			{
-				// The old non-IList adapter used the first matching item. Only reuse that index if
+				// The old adapters could use the first matching item. Only reuse that index if
 				// the event payload and both unchanged sides prove it produces the new snapshot.
 				var legacyIndex = items.IndexOf(added[0]);
 				if (legacyIndex >= 0 && legacyIndex <= Count && legacyIndex <= MatchingPrefix(this, items) &&

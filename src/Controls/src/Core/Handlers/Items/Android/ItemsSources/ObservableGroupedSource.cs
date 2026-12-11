@@ -62,7 +62,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_groupSource = new MarshalingObservableCollection.OwnedSnapshot(groupSource, dispatcher, recoverIndexlessAdd: true, isGroupedRoot: true)
 				{
-					PrepareChange = PrepareGroupChange
+					PrepareChange = PrepareGroupChange,
+					PreserveSynchronousIndexlessInsert = groupSource is IList
 				};
 				_observedGroupCounts = new(ReferenceEqualityComparer.Instance);
 				UpdateObservableGroupCounts(_observedGroupCounts, _groupSource, 1);
