@@ -349,11 +349,14 @@ label { color: white; }
 	[InlineData("label:hover { color: blue; }", true)]
 	[InlineData("label { color: red; color: blue; }", true)]
 	[InlineData("label { color: red; } [disabled] { color: blue; }", false)]
+	[InlineData("@import \"unfinished\\", false)]
 	public void CssRejectedByRuntimeParserHintsAtEnhancedCssWhenItSupportsIt(string css, bool hint)
 	{
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), new AdditionalCssFile("Bad.css", css, TargetPath: "Bad.css"));
 
-		var message = Assert.Single(result.Diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+		var diagnostic = Assert.Single(result.Diagnostics);
+		Assert.Equal("MAUIG1050", diagnostic.Id);
+		var message = diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
 		Assert.Equal(hint, message.Contains("MauiEnhancedCssEnabled", StringComparison.Ordinal));
 	}
 
@@ -366,6 +369,7 @@ label { color: white; }
 		"button:not(:disabled):hover, [class~=x] > label:first-child { font: italic 700 1rem/1.2 \"Open Sans\", sans-serif; margin: calc(1rem + 2px) 0; }",
 		"label { font-family: \"A\\\"B\"; content: '}'; } /* } */ @font-face { font-family: x; } @supports (display: grid) { label { color: red; } }",
 		"label { color: red; ",
+		"@import \"unfinished\\",
 	};
 
 	[Theory]

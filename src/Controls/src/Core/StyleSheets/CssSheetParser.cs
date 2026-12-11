@@ -393,7 +393,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				{
 					var c = Current;
 					_pos++;
-					if (c == '\\')
+					if (c == '\\' && !AtEnd)
 						_pos++;
 					else if (c == quote || c == '\n')
 						return;

@@ -253,6 +253,14 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Red, label.TextColor);
 		}
 
+		[Fact]
+		public void UnterminatedQuotedEscapeDoesNotDiscardEarlierRules()
+		{
+			var label = new Label();
+			CreatePage("label { color: red; } label { font-family: \"unfinished\\", label);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
 		[Theory]
 		[InlineData("700 16px Arial", FontAttributes.Bold, 16, "Arial")]
 		[InlineData("italic 600 1rem/1.5 \"Open Sans\", sans-serif", FontAttributes.Bold | FontAttributes.Italic, 16, "Open Sans")]
