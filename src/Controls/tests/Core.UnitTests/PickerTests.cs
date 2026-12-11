@@ -4166,6 +4166,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, true, false, BindingMode.TwoWay, true)]
 		[InlineData(true, false, false, BindingMode.TwoWay)]
 		[InlineData(true, true, false, BindingMode.TwoWay)]
+		[InlineData(true, false, true, BindingMode.TwoWay)]
+		[InlineData(true, true, true, BindingMode.TwoWay)]
 		public void AssignedOrBoundItemsRemovalAfterMixedBindingsReattachPreservesIncomingItem(
 			bool bindItems, bool thirdItem, bool explicitSource = false, BindingMode indexMode = BindingMode.OneWay,
 			bool keepIndexBindingFallback = false)
