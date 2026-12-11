@@ -172,6 +172,7 @@ namespace Microsoft.Maui.Handlers
 				}
 
 				bool wasNonTransparent = Platform.SemanticExtensions.IsNonTransparent(opacityHandler, opacityView);
+				bool wasAccessibilityElement = opacityView.IsAccessibilityElement;
 				bool mayCrossZero = !wasNonTransparent || (VirtualView is IView view && (float)view.Opacity <= 0);
 				bool wasAccessible = mayCrossZero && wasNonTransparent
 					&& Platform.SemanticExtensions.IsAccessibleSubtree(opacityHandler, opacityView);
@@ -187,8 +188,12 @@ namespace Microsoft.Maui.Handlers
 							&& (!mayCrossZero || (isNonTransparent
 								? Platform.SemanticExtensions.IsAccessibleSubtree(opacityHandler, updatedView)
 								: wasAccessible));
+						bool isAccessibilityElement = updatedView.IsAccessibilityElement;
+						// A stable native leaf hides its provider; a container can change its entries at any alpha.
 						if (changesAccessibleSubtree
-							|| Platform.SemanticExtensions.HasCustomContentRoleProvider(updatedView.Superview))
+							|| (wasNonTransparent && isNonTransparent && wasAccessibilityElement != isAccessibilityElement)
+							|| Platform.SemanticExtensions.HasCustomContentRoleProvider(wasAccessibilityElement && isAccessibilityElement
+								? updatedView.Superview : updatedView))
 							RefreshAncestorContentRoles();
 					}
 				}

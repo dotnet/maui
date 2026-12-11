@@ -2647,6 +2647,33 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			new ChildDependentContentView { CrossPlatformLayout = VirtualView };
 	}
 
+	[Fact]
+	public Task PositiveOpacityRefreshesOwnIndexedAccessibilityProvider() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var decoration = new BoxView { AutomationId = "IndexedByOpacity" };
+			var provider = Assert.IsType<IndexedAccessibilityContainer>(
+				CreateHandler<NativeAccessibilityContainerHandler>(decoration).PlatformView);
+			var host = new Border { Content = decoration };
+			SemanticProperties.SetDescription(host, "Actions");
+			var nativeHost = CreateHandler<BorderHandler>(host).PlatformView;
+
+			Assert.Equal((nint)1, provider.GetIndexedAccessibilityCount());
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+
+			decoration.Opacity = 0.5;
+			Assert.True(provider.Alpha > 0);
+			Assert.Equal((nint)0, provider.GetIndexedAccessibilityCount());
+			Assert.True(nativeHost.IsAccessibilityElement);
+			Assert.False(nativeHost.ShouldGroupAccessibilityChildren);
+
+			decoration.Opacity = 0.75;
+			Assert.Equal((nint)1, provider.GetIndexedAccessibilityCount());
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -2710,7 +2737,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 		protected override UIView CreatePlatformView()
 		{
-			if (VirtualView?.AutomationId is "Indexed" or "IndexedEmpty" or "IndexedIneligible" or "IndexedLater"
+			if (VirtualView?.AutomationId is "Indexed" or "IndexedByOpacity" or "IndexedEmpty" or "IndexedIneligible" or "IndexedLater"
 				or "IndexedAtBudget" or "IndexedBeyondBudget" or "IndexedInvalidCount" or "IndexedCycle")
 				return new IndexedAccessibilityContainer(VirtualView.AutomationId);
 
@@ -2768,6 +2795,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		readonly UIAccessibilityElement? _laterEntry;
 		readonly bool _invalidCount;
 		readonly bool _cycle;
+		readonly bool _dependsOnOpacity;
 		readonly int _budgetTestCount;
 
 		public int CycleEntryReads { get; set; }
@@ -2777,20 +2805,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			_invalidCount = mode == "IndexedInvalidCount";
 			_cycle = mode == "IndexedCycle";
+			_dependsOnOpacity = mode == "IndexedByOpacity";
 			_budgetTestCount = mode == "IndexedBeyondBudget" ? 513 : mode == "IndexedAtBudget" ? 512 : 0;
 			if (mode == "IndexedEmpty" || _invalidCount)
 				AddSubview(new UILabel { Text = "Suppressed", IsAccessibilityElement = true });
 			else if (_budgetTestCount != 0)
 				_entry = new UIView { Hidden = true };
 			else
-				_entry = new UIAccessibilityElement(this) { AccessibilityLabel = "Chart segment", IsAccessibilityElement = mode == "Indexed" };
+				_entry = new UIAccessibilityElement(this) { AccessibilityLabel = "Chart segment", IsAccessibilityElement = mode == "Indexed" || _dependsOnOpacity };
 			if (mode is "IndexedLater" or "IndexedCycle" or "IndexedBeyondBudget")
 				_laterEntry = new UIAccessibilityElement(this) { AccessibilityLabel = "Second segment", IsAccessibilityElement = true };
 		}
 
 		[Foundation.Export("accessibilityElementCount")]
 		public nint GetIndexedAccessibilityCount() =>
-			_invalidCount ? nint.MaxValue : _budgetTestCount != 0 ? _budgetTestCount : _laterEntry is not null ? 2 : _entry is null ? 0 : 1;
+			_dependsOnOpacity && Alpha <= 0.5 ? 0 : _invalidCount ? nint.MaxValue
+			: _budgetTestCount != 0 ? _budgetTestCount : _laterEntry is not null ? 2 : _entry is null ? 0 : 1;
 
 		[Foundation.Export("accessibilityElementAtIndex:")]
 		public Foundation.NSObject? GetIndexedAccessibilityElement(nint index)
