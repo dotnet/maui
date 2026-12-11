@@ -5,6 +5,8 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -13,12 +15,22 @@ using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using WBinding = Microsoft.UI.Xaml.Data.Binding;
 using WBindingMode = Microsoft.UI.Xaml.Data.BindingMode;
+using WBorder = Microsoft.UI.Xaml.Controls.Border;
+using WGrid = Microsoft.UI.Xaml.Controls.Grid;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	[Category(TestCategory.Compatibility)]
 	public class ListViewTests : ControlsHandlerTestBase
 	{
+		void SetupBuilder() => EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+		{
+#pragma warning disable CS0618 // Register the compatibility controls under test.
+			handlers.AddHandler<Controls.ListView, ListViewRenderer>();
+			handlers.AddHandler<TableView, TableViewRenderer>();
+#pragma warning restore CS0618
+		}));
+
 		static CellControl LoadDefaultCellControl() => (CellControl)((Microsoft.UI.Xaml.DataTemplate)
 			Microsoft.UI.Xaml.Application.Current.Resources["CellTemplate"]).LoadContent();
 
@@ -81,7 +93,7 @@ namespace Microsoft.Maui.DeviceTests
 				nativeCell.Cell = cell;
 				await nativeCell.AttachAndRun(async () =>
 				{
-					var heightSource = new Border { Height = 100 };
+					var heightSource = new WBorder { Height = 100 };
 					nativeCell.SetBinding(FrameworkElement.HeightProperty, new WBinding
 					{
 						Source = heightSource,
@@ -124,7 +136,7 @@ namespace Microsoft.Maui.DeviceTests
 				nativeCell.Cell = cell;
 				nativeList.HeaderTemplate = null;
 				nativeList.Header = nativeCell;
-				var container = new Grid { Width = 300, Height = 300, Children = { platformView } };
+				var container = new WGrid { Width = 300, Height = 300, Children = { platformView } };
 				await container.AttachAndRun(async () =>
 				{
 					await AssertEventually(() => nativeCell.IsLoaded);

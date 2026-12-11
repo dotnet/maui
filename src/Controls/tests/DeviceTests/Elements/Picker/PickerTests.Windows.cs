@@ -62,7 +62,6 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ComboBoxHeaderBindsToCustomNativeModel() =>
 			InvokeOnMainThreadAsync(async () =>
 			{
-				SetupBuilder();
 				var header = new NativePickerHeaderModel();
 				var comboBox = new ComboBox
 				{
@@ -74,7 +73,7 @@ namespace Microsoft.Maui.DeviceTests
 					TextBlock text = null;
 					await AssertEventually(() =>
 					{
-						text = comboBox.GetDescendantByName<ContentPresenter>("HeaderContentPresenter")?.GetFirstDescendant<TextBlock>();
+						text = comboBox.GetDescendantByName<UI.Xaml.Controls.ContentPresenter>("HeaderContentPresenter")?.GetFirstDescendant<TextBlock>();
 						return text?.Text == header.Title;
 					});
 					Assert.Equal(header.CharacterSpacing.ToEm(), text.CharacterSpacing);

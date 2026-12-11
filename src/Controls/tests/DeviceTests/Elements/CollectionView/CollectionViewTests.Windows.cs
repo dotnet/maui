@@ -435,7 +435,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
-				var native = handler.PlatformView;
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
 				var adapter = Assert.IsType<GroupedItemTemplateCollection2>(native.GroupedTemplateCollection);
 				var movedItem = group[0];
 				var originalContext = adapter[0];
@@ -503,7 +503,8 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
 			{
-				Assert.Equal(canMixGroups, handler.PlatformView.PerformGroupedReorder(groups, "Moving", insertionIndex, insertAfter));
+				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
+				Assert.Equal(canMixGroups, native.PerformGroupedReorder(groups, "Moving", insertionIndex, insertAfter));
 				if (canMixGroups)
 				{
 					expected[3].RemoveAt(0);

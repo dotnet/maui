@@ -444,7 +444,7 @@ namespace Microsoft.Maui.DeviceTests
 				window.TitleBar = null;
 				await AssertDefaultTitleBar("After custom", Microsoft.UI.Colors.Blue, 24);
 
-				async Task AssertDefaultTitleBar(string title, Windows.UI.Color color, double inset)
+				async Task AssertDefaultTitleBar(string title, global::Windows.UI.Color color, double inset)
 				{
 					await AssertEventually(() => root.AppTitle is { IsLoaded: true } &&
 						root.AppTitleBar is Microsoft.UI.Xaml.Controls.Grid { Name: "DefaultAppTitleBar" });
