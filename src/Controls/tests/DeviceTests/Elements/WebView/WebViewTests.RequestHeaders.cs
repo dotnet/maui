@@ -375,8 +375,10 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 
 #if ANDROID
-		[Fact]
-		public async Task ClearingSourceDuringNavigatingDoesNotCancelPlainLoadWhenHistoryExists()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearingSourceDuringNavigatingDoesNotCancelPlainLoad(bool withHistory)
 		{
 			SetupBuilder();
 
@@ -386,19 +388,22 @@ namespace Microsoft.Maui.DeviceTests
 			var nextUrl = $"{server.Origin}/next";
 			var webView = new WebView
 			{
-				Source = new UrlWebViewSource { Url = firstUrl },
 				WidthRequest = 100,
 				HeightRequest = 100,
 			};
-			var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
 
 			await AttachAndRun<WebViewHandler>(webView, async _ =>
 			{
-				await firstLoaded;
-				var secondLoaded = WaitForNavigatedAsync(webView, secondUrl);
-				webView.Source = new UrlWebViewSource { Url = secondUrl };
-				await secondLoaded;
-				Assert.True(webView.CanGoBack);
+				if (withHistory)
+				{
+					var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
+					webView.Source = new UrlWebViewSource { Url = firstUrl };
+					await firstLoaded;
+					var secondLoaded = WaitForNavigatedAsync(webView, secondUrl);
+					webView.Source = new UrlWebViewSource { Url = secondUrl };
+					await secondLoaded;
+				}
+				Assert.Equal(withHistory, webView.CanGoBack);
 
 				webView.Navigating += (_, args) =>
 				{

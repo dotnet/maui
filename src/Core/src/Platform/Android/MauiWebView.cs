@@ -16,6 +16,9 @@ namespace Microsoft.Maui.Platform
 		float _lastTouchY;
 		volatile bool _detachPending;
 		string? _approvedIndependentUrl;
+		int? _deferredLayoutNavigationVersion;
+
+		internal bool DefersLayoutPage => _deferredLayoutNavigationVersion == _handler.NavigationVersion;
 
 		internal bool IsIndependentView(WebViewHandler handler) =>
 			ReferenceEquals(_handler, handler) && ((IElementHandler)handler).PlatformView is WebView attachedView &&
@@ -200,10 +203,26 @@ namespace Microsoft.Maui.Platform
 
 			var navigationVersion = _handler.BeginNavigation();
 			var headerSnapshot = headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
-			if (!_handler.NavigatingCanceled(url) &&
-				ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view) &&
-				_handler.NavigationVersion == navigationVersion &&
-				(_handler.SourceVersion == version || (headerSnapshot is null && view is IWebView { Source: null })))
+			bool canceled;
+			var previousDeferredLayoutVersion = _deferredLayoutNavigationVersion;
+			_deferredLayoutNavigationVersion = headerSnapshot is null ? navigationVersion : null;
+			try
+			{
+				canceled = _handler.NavigatingCanceled(url);
+			}
+			finally
+			{
+				_deferredLayoutNavigationVersion = previousDeferredLayoutVersion;
+			}
+
+			if (!ReferenceEquals(handler.PlatformView, this) || !ReferenceEquals(handler.VirtualView, view) ||
+				_handler.NavigationVersion != navigationVersion)
+				return;
+
+			if (canceled && headerSnapshot is null && _handler.SourceVersion != version && view is IWebView { Source: null } clearedView)
+				_handler.ApplyDeferredLayoutPage(clearedView);
+
+			if (!canceled && (_handler.SourceVersion == version || (headerSnapshot is null && view is IWebView { Source: null })))
 			{
 				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
 				var requestUrl = ResolveUrl(url);

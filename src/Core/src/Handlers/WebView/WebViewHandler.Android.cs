@@ -262,6 +262,8 @@ namespace Microsoft.Maui.Handlers
 
 		internal int BeginNavigation() => ++NavigationVersion;
 
+		internal void ApplyDeferredLayoutPage(IWebView webView) => ProcessSourceWhenReady(this, webView);
+
 		static void ProcessSourceWhenReady(IWebViewHandler handler, IWebView webView)
 		{
 			//We want to load the source after making sure the mapper for settings was called already
@@ -270,6 +272,10 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			var platformView = handler.PlatformView;
+			// Clearing Source inside Navigating must not replace an otherwise accepted plain request.
+			if (webView.Source is null && platformView is MauiWebView { DefersLayoutPage: true })
+				return;
+
 			var webViewDelegate = platformView as IWebViewDelegate;
 			if (webView.Source is not null ? webViewDelegate is not null :
 				platformView is MauiWebView mauiWebView && mauiWebView.NeedsLayoutPage())
