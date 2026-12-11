@@ -162,6 +162,7 @@ namespace Microsoft.Maui.Handlers
 			return IsStockShape(child, childPlatformView)
 				|| (childPlatformView.GetType() == typeof(WrapperView)
 					&& child.Handler is ButtonHandler buttonHandler && buttonHandler.GetType() == typeof(ButtonHandler)
+					&& ButtonHandler.PlatformViewFactory is null
 					&& ReferenceEquals(buttonHandler.ContainerView, childPlatformView)
 					&& buttonHandler.UsesOnlyFrameworkMappings
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))

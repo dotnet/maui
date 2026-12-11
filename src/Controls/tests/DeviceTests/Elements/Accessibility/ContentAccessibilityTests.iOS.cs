@@ -1508,6 +1508,42 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task HiddenButtonAppendRefreshesRoleAfterCustomPlatformViewFactory() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(nativeHost.IsAccessibilityElement);
+
+			var original = ButtonHandler.PlatformViewFactory;
+			try
+			{
+				ButtonHandler.PlatformViewFactory = _ =>
+				{
+					nativeSibling.IsAccessibilityElement = true;
+					return new UIButton(UIButtonType.System);
+				};
+
+				var button = new Button { IsVisible = false, Text = "Hidden action" };
+				layout.Add(button);
+
+				var handler = Assert.IsType<ButtonHandler>(button.Handler);
+				Assert.True(Assert.IsType<WrapperView>(handler.ContainerView).Hidden);
+				Assert.True(nativeSibling.IsAccessibilityElement);
+				Assert.False(nativeHost.IsAccessibilityElement);
+				Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				ButtonHandler.PlatformViewFactory = original;
+			}
+		});
+
+	[Fact]
 	public Task DecorativeShapeAppendRefreshesRoleAfterCustomPlatformViewFactory() =>
 		InvokeOnMainThreadAsync(() =>
 		{
