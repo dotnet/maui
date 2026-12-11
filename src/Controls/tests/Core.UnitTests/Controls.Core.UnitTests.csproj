@@ -1,15 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <MemorySafetyRulesVersion>2</MemorySafetyRulesVersion>
     <OutputType>Exe</OutputType>
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
-    <!-- xunit.v3.mtp-v2 already generates the test runner entry point. -->
     <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
     <TargetFramework>$(_MauiDotNetTfm)</TargetFramework>
     <AssemblyName>Microsoft.Maui.Controls.Core.UnitTests</AssemblyName>
     <IsPackable>false</IsPackable>
-    <NoWarn>0114;0672;0108;0067;0168;0169;0219;0612;0618;1998;MAUIANIM0001</NoWarn>
+    <NoWarn>0114;0672;0108;0067;0168;0169;0219;0612;0618;1998</NoWarn>
     <RootNamespace>Microsoft.Maui.Controls.Core.UnitTests</RootNamespace>
   </PropertyGroup>
 
@@ -32,13 +30,9 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.Maui.Controls.Generated</InterceptorsNamespaces>
+    <InterceptorsPreviewNamespaces>$(InterceptorsPreviewNamespaces);Microsoft.Maui.Controls.Generated</InterceptorsPreviewNamespaces>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference
-      Include="..\..\..\Controls\src\SourceGen\Controls.SourceGen.csproj"
-      OutputItemType="Analyzer"
-      ReferenceOutputAssembly="false" />
     <ProjectReference
       Include="..\..\..\Controls\src\BindingSourceGen\Controls.BindingSourceGen.csproj"
       OutputItemType="Analyzer"
@@ -47,6 +41,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\..\Core\tests\UnitTests\TestClasses\DispatcherStub.cs" Link="TestClasses\DispatcherStub.cs" />
+    <Compile Include="..\TestCases.HostApp\FeatureMatrix\CollectionView\CollectionViewViewModel.cs" Link="TestClasses\CollectionViewViewModel.cs" />
   </ItemGroup>
 
 </Project>

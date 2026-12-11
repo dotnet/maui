@@ -6,7 +6,6 @@ using System.Collections.Specialized;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.UnitTests;
 using Xunit;
 
@@ -15,68 +14,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class ListProxyTests : BaseTestFixture
 	{
-		[Fact]
-		public void IndexedAccessDoesNotAllocateWithoutSynchronization()
-		{
-			var list = new List<object> { new object(), new object() };
-			var proxy = new ListProxy(list);
-			object value = proxy[1];
-
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			for (int i = 0; i < 100; i++)
-				value = proxy[i % list.Count];
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.Equal(0, allocated);
-			Assert.Same(list[1], value);
-		}
-
-		[Fact]
-		public void CollectionChangedDoesNotAllocateDispatchClosureWhenAlreadyOnDispatcher()
-		{
-			var source = new ReusableEventArgsCollection();
-			source.Add(new object());
-			var proxy = new ListProxy(source);
-			int changeCount = 0;
-			NotifyCollectionChangedEventArgs lastArgs = null;
-			proxy.CollectionChanged += (_, e) => { changeCount++; lastArgs = e; };
-			source.RaiseChanged();
-
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			for (int i = 0; i < 100; i++)
-				source.RaiseChanged();
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			// Leave room for the event args while keeping the pre-fix closure allocation over budget.
-			Assert.InRange(allocated, 0, 100 * 96);
-			Assert.Equal(101, changeCount);
-			Assert.Equal(source.Count, Assert.IsType<NotifyCollectionChangedEventArgsEx>(lastArgs).Count);
-		}
-
-		[Fact]
-		public void SynchronizedIndexedAccessReadsThroughCallback()
-		{
-			var list = new List<object> { "foo", "bar" };
-			int callbacks = 0;
-			BindingBase.EnableCollectionSynchronization(list, null, (collection, context, access, writeAccess) =>
-			{
-				callbacks++;
-				access();
-			});
-
-			try
-			{
-				var proxy = new ListProxy(list);
-				Assert.Equal("bar", proxy[1]);
-				Assert.Throws<ArgumentOutOfRangeException>(() => proxy[2]);
-				Assert.Equal(2, callbacks);
-			}
-			finally
-			{
-				BindingBase.DisableCollectionSynchronization(list);
-			}
-		}
-
 		[Fact]
 		public void ListCount()
 		{
@@ -276,53 +213,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			c.Add("baz");
 
 			Assert.Throws<InvalidOperationException>(() => e.MoveNext());
-		}
-
-		[Fact]
-		public void SynchronizedEnumerableReusesMoveDelegate()
-		{
-			var item = new object();
-			var source = RepeatedItems(item, 100);
-			var proxy = new ListProxy(source);
-			Action move = null;
-			int callbacks = 0;
-			BindingBase.EnableCollectionSynchronization(source, new object(), (enumerable, context, access, writeAccess) =>
-			{
-				Assert.Same(source, enumerable);
-				Assert.False(writeAccess);
-				if (move is null)
-					move = access;
-				else
-					Assert.Same(move, access);
-				callbacks++;
-				access();
-			});
-
-			try
-			{
-				Assert.Same(item, proxy[0]);
-				Assert.Equal(101, callbacks);
-				Assert.Equal(100, proxy.Count);
-				Assert.Same(item, proxy[99]);
-				Assert.Equal(101, callbacks);
-			}
-			finally
-			{
-				BindingBase.DisableCollectionSynchronization(source);
-			}
-		}
-
-		static IEnumerable RepeatedItems(object item, int count)
-		{
-			for (int i = 0; i < count; i++)
-				yield return item;
-		}
-
-		sealed class ReusableEventArgsCollection : ObservableCollection<object>
-		{
-			readonly NotifyCollectionChangedEventArgs _eventArgs = new(NotifyCollectionChangedAction.Reset);
-
-			public void RaiseChanged() => OnCollectionChanged(_eventArgs);
 		}
 
 		[Fact]

@@ -3,7 +3,6 @@ using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
 using Android.Graphics.Drawables;
-using Android.Runtime;
 using Android.Text;
 using Android.Util;
 using Android.Views;
@@ -268,7 +267,7 @@ namespace Microsoft.Maui.Platform
 			editText.ImeOptions = entry.ReturnType.ToPlatform();
 
 			// Restart the input on the current focused EditText
-			var imm = editText.Context?.GetSystemService(Context.InputMethodService)?.JavaCast<InputMethodManager>();
+			InputMethodManager? imm = (InputMethodManager?)editText.Context?.GetSystemService(Context.InputMethodService);
 			imm?.RestartInput(editText);
 		}
 
@@ -374,6 +373,14 @@ namespace Microsoft.Maui.Platform
 			var previousCursorPosition = editText.SelectionStart;
 			var previousSelectionEnd = editText.SelectionEnd;
 			var keyboard = textInput.Keyboard;
+
+			// Android can install its 5000-character single-line filter before the Editor's
+			// MaxLength is mapped. Keep any existing limit, otherwise prevent native truncation.
+			if (textInput is IEditor && OperatingSystem.IsAndroidVersionAtLeast(31) &&
+				!Array.Exists(editText.GetFilters() ?? [], static filter => filter is InputFilterLengthFilter))
+			{
+				editText.SetLengthFilter(-1);
+			}
 
 			editText.InputType = keyboard.ToInputType();
 
