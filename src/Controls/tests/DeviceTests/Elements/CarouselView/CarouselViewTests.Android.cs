@@ -855,6 +855,61 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public async Task QueuedIndexScrollSurvivesLoopingRebuildAfterReplay(bool repeatsTarget, bool prependAfterRemoval)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var third = repeatsTarget ? "D" : "C";
+			var items = new ObservableCollection<string> { "A", "B", third };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<InsertionObservingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = recycler.GetAdapter();
+				handler.OnNextInsertion = () =>
+				{
+					items.RemoveAt(0);
+					if (prependAfterRemoval)
+						items.Insert(0, "X");
+				};
+
+				Task.Run(() => items[1] = "R").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+
+				var expectedPosition = prependAfterRemoval ? 3 : 2;
+				await AssertEventually(() =>
+				{
+					var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+					return recycler.GetAdapter() != adapter && cell?.View is Label { Text: "D" } &&
+						recycler.GetChildAdapterPosition(cell) % items.Count == expectedPosition &&
+						(repeatsTarget || carousel.Position == expectedPosition) && Equals(carousel.CurrentItem, "D");
+				});
+				Assert.Equal(prependAfterRemoval ? new[] { "X", "R", third, "D" } : new[] { "R", third, "D" }, items);
+			});
+		}
+
 		[Fact]
 		public async Task DirectPlatformScrollDefersQueuedTargetWithoutReenteringScrollHooks()
 		{

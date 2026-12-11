@@ -26,7 +26,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _replacementMaxEnd;
 		Dictionary<int, int>? _pendingReplacementIndices;
 		IndexedBacklog? _indexedBacklog;
-		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply)? _indexScroll;
+		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply, bool ReportMissing)? _indexScroll;
 		RecyclerView? _recyclerView;
 		internal ObservableGroupedSource? GroupedSource { get; set; }
 		internal Action<RecyclerView.Adapter>? NotifyItemsInsertedWithReset { get; set; }
@@ -322,13 +322,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		internal void TrackIndexScroll(MarshalingObservableCollection? snapshot, int index, object? item, Action<int> apply)
+		internal void TrackIndexScroll(MarshalingObservableCollection? snapshot, int index, object? item, Action<int> apply,
+			bool reportMissing = false)
 		{
 			// A resolved request replaces the previous one; track just that occurrence as changes are delivered.
 			var queueCompletion = _indexScroll is null;
-			_indexScroll = (snapshot, index, item, apply);
+			_indexScroll = (snapshot, index, item, apply, reportMissing);
 			if (queueCompletion)
 				CompleteIndexScroll();
+		}
+
+		internal int GetTrackedIndexAfterPendingChanges(MarshalingObservableCollection snapshot)
+		{
+			if (_indexScroll is not { Index: >= 0 } target || !ReferenceEquals(target.Snapshot, snapshot))
+				return -1;
+
+			List<NotifyCollectionChangedEventArgs>? changes = null;
+			lock (_pending)
+				foreach (var pending in _pending)
+					if (ReferenceEquals(pending.Snapshot, snapshot) && pending.Change is { } change)
+						(changes ??= new()).Add(change);
+
+			// The tracked index already includes the edit that triggered the rebuild.
+			return MapIndexThroughChanges(target.Index, target.Item, changes, 0, CaptureBeforeSnapshot(snapshot, changes, 0));
 		}
 
 		void CompleteIndexScroll()
@@ -338,7 +354,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var scroll = _indexScroll;
 			_indexScroll = null;
-			if (scroll is { Index: >= 0 } target)
+			if (scroll is { } target && (target.Index >= 0 || target.ReportMissing))
 				target.Apply(target.Index);
 		}
 
