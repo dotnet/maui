@@ -303,8 +303,29 @@ namespace TestApp
 		Assert.DoesNotContain("appThemeBindingExtension", generated, StringComparison.Ordinal);
 	}
 
+	[Fact]
+	public void AppThemeBindingWithLiteralAndResourceValues_DoesNotCreateTheExtension()
+	{
+		var xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="TestApp.TestPage">
+			    <Label BackgroundColor="{AppThemeBinding Light=White, Dark={StaticResource DarkColor}}" />
+			</ContentPage>
+			""";
+
+		var (result, generated) = RunGenerator(xaml, AppResourcePageCode);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(generated);
+		Assert.Contains("StaticResourceResolver.Resolve(\"DarkColor\", [null, label, __root]", generated, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.AppThemeBinding { Light = global::Microsoft.Maui.Graphics.Colors.White, Dark = ", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("appThemeBindingExtension", generated, StringComparison.Ordinal);
+	}
+
 	[Theory]
-	[InlineData("""BackgroundColor="{AppThemeBinding Light=White, Dark={StaticResource DarkColor}}" """)]
+	// FontSizeConverter is an IExtendedTypeConverter: run at run time, it would see the extension as a parent.
+	[InlineData("""FontSize="{AppThemeBinding Light=12, Dark={StaticResource DarkColor}}" """)]
 	[InlineData("""BackgroundColor="{AppThemeBinding Light={x:Static g:Colors.White}, Dark={StaticResource DarkColor}}" """)]
 	public void AppThemeBindingWithOtherValues_KeepsTheExtension(string attribute)
 	{
@@ -321,7 +342,7 @@ namespace TestApp
 
 		Assert.Empty(result.Diagnostics);
 		Assert.NotNull(generated);
-		// Only {StaticResource} and {x:Null} values are known not to observe the extension.
+		// Only {StaticResource}, {x:Null} and literals without an IExtendedTypeConverter are known not to observe the extension.
 		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension()", generated, StringComparison.Ordinal);
 		Assert.Contains("[appThemeBindingExtension, label, __root]", generated, StringComparison.Ordinal);
 	}

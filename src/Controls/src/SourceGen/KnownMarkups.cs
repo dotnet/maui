@@ -1067,9 +1067,11 @@ internal class KnownMarkups
 	/// <c>AppThemeBindingExtension</c> instance would never be read and needn't be created.
 	/// </summary>
 	/// <remarks>
-	/// Only <c>{StaticResource}</c> with a literal key and <c>{x:Null}</c> values qualify: neither runs user
-	/// code that could observe the extension as its service target, and neither is a value that a type
-	/// converter or an expression evaluates. Every other value keeps the extension.
+	/// Only values that can't observe the extension qualify: <c>{StaticResource}</c> with a literal key,
+	/// <c>{x:Null}</c>, and string literals whose converter for the target property isn't an
+	/// <c>IExtendedTypeConverter</c>. An extended converter that runs at run time gets a service provider
+	/// built from the value's parents, which include the extension. Expressions, other markup extensions and
+	/// nested elements keep the extension.
 	/// The extension isn't an <c>IResourcesProvider</c> or a <c>ResourceDictionary</c>, so dropping it
 	/// from a nested <c>{StaticResource}</c>'s parent objects doesn't change the lookup. That slot is
 	/// passed as <c>null</c>, so <c>ResourceDictionaryDiagnostics.StaticResourceResolved</c> reports a
@@ -1086,21 +1088,39 @@ internal class KnownMarkups
 			return false;
 
 		var hasValue = false;
+		var literalTargetResolved = false;
+		var canElideLiterals = false;
 		foreach (var property in node.Properties)
 		{
 			if (!string.IsNullOrEmpty(property.Key.NamespaceURI)
 				|| property.Key.LocalName is not ("Light" or "Dark" or "Default")
-				|| !IsResourceOrNull(property.Value))
+				|| !CanElideValue(property.Value))
 				return false;
 			hasValue = true;
 		}
 		if (node.CollectionItems.Count == 1)
 		{
-			if (!IsResourceOrNull(node.CollectionItems[0]))
+			if (!CanElideValue(node.CollectionItems[0]))
 				return false;
 			hasValue = true;
 		}
 		return hasValue;
+
+		bool CanElideValue(INode value)
+			=> value is ValueNode { Value: string } ? CanElideLiteral() : IsResourceOrNull(value);
+
+		// The literal is converted against the target property when the AppThemeBinding is built.
+		bool CanElideLiteral()
+		{
+			if (literalTargetResolved)
+				return canElideLiterals;
+			literalTargetResolved = true;
+			if (!TryGetTargetTypeAndConverter(node, context, out var targetType, out var converter)
+				|| targetType.Equals(context.Compilation.GetTypeByMetadataName("System.Type"), SymbolEqualityComparer.Default))
+				return canElideLiterals = false;
+			return canElideLiterals = converter is null
+				|| !converter.Implements(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.IExtendedTypeConverter")!);
+		}
 
 		bool IsResourceOrNull(INode value)
 		{
@@ -1112,6 +1132,48 @@ internal class KnownMarkups
 				return element.Properties.Count == 0 && element.CollectionItems.Count == 0;
 			return TryGetDeferredStaticResourceExtension(element, valueType, context, out _);
 		}
+	}
+
+	/// <summary>
+	/// The type and converter of the property an <c>{AppThemeBinding}</c> is assigned to, resolved like
+	/// <see cref="ProvideValueForAppThemeBindingExtension"/> does but from the XAML types, as the parent
+	/// isn't created yet when the extension is.
+	/// </summary>
+	static bool TryGetTargetTypeAndConverter(ElementNode node, SourceGenContext context, out ITypeSymbol targetType, out ITypeSymbol? converter)
+	{
+		targetType = null!;
+		converter = null;
+		if (node.Parent is not ElementNode parent || !node.TryGetPropertyName(parent, out var propertyName))
+			return false;
+
+		IFieldSymbol? bpFieldSymbol;
+		IPropertySymbol? propertySymbol = null;
+		if (parent.XmlType.IsOfAnyType("Setter") && propertyName.LocalName == "Value")
+		{
+			if (!parent.Properties.TryGetValue(new XmlName("", "Property"), out var setterProperty) || setterProperty is not ValueNode bindablePropertyNode)
+				return false;
+			bpFieldSymbol = bindablePropertyNode.GetBindableProperty(context);
+		}
+		else
+		{
+			if (!parent.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var parentType) || parentType is null)
+				return false;
+			var localName = propertyName.LocalName;
+			bpFieldSymbol = parentType.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, context, node as IXmlLineInfo);
+			propertySymbol = parentType.GetAllProperties(localName, context).FirstOrDefault();
+		}
+
+		if (bpFieldSymbol?.GetBPTypeAndConverter(context) is { } typeAndConverter)
+		{
+			(targetType, converter) = typeAndConverter;
+			return true;
+		}
+		if (propertySymbol is null)
+			return false;
+		targetType = propertySymbol.Type;
+		converter = propertySymbol.GetAttributes().Concat(propertySymbol.Type.GetAttributes())
+			.FirstOrDefault(ad => ad.AttributeClass?.ToString() == "System.ComponentModel.TypeConverterAttribute")?.ConstructorArguments[0].Value as ITypeSymbol;
+		return true;
 	}
 
 	/// <summary>
