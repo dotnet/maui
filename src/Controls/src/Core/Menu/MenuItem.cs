@@ -23,8 +23,8 @@ namespace Microsoft.Maui.Controls
 				nameof(CommandParameter), typeof(object), typeof(MenuItem), null,
 				propertyChanged: CommandElement.OnCommandParameterChanged);
 
-			CommandProperty = BindableProperty<ICommand>.CreateCompatible(
-				nameof(Command), typeof(MenuItem), null,
+			CommandProperty = BindableProperty.Create(
+				nameof(Command), typeof(ICommand), typeof(MenuItem), null,
 				propertyChanging: CommandElement.OnCommandChanging,
 				propertyChanged: CommandElement.OnCommandChanged);
 
@@ -34,10 +34,10 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Bindable property for <see cref="IsDestructive"/>.</summary>
-		public static readonly BindableProperty IsDestructiveProperty = BindableProperty<bool>.CreateCompatible(nameof(IsDestructive), typeof(MenuItem), false);
+		public static readonly BindableProperty IsDestructiveProperty = BindableProperty.Create(nameof(IsDestructive), typeof(bool), typeof(MenuItem), BooleanBoxes.FalseBox);
 
 		/// <summary>Bindable property for <see cref="IconImageSource"/>.</summary>
-		public static readonly BindableProperty IconImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(IconImageSource), typeof(MenuItem), default(ImageSource),
+		public static readonly BindableProperty IconImageSourceProperty = BindableProperty.Create(nameof(IconImageSource), typeof(ImageSource), typeof(MenuItem), default(ImageSource),
 			propertyChanged: (bindable, oldValue, newValue) =>
 			{
 				((MenuItem)bindable).AddRemoveLogicalChildren(oldValue, newValue);
@@ -46,12 +46,12 @@ namespace Microsoft.Maui.Controls
 		);
 
 		/// <summary>Bindable property for <see cref="IsEnabled"/>.</summary>
-		public static readonly BindableProperty IsEnabledProperty = BindableProperty<bool>.CreateCompatible(
-			nameof(IsEnabled), typeof(MenuItem), true,
+		public static readonly BindableProperty IsEnabledProperty = BindableProperty.Create(
+			nameof(IsEnabled), typeof(bool), typeof(MenuItem), BooleanBoxes.TrueBox,
 			propertyChanged: OnIsEnabledPropertyChanged, coerceValue: CoerceIsEnabledProperty);
 
 		/// <summary>Bindable property for <see cref="Text"/>.</summary>
-		public static readonly BindableProperty TextProperty = BindableProperty<string>.CreateCompatible(nameof(Text), typeof(MenuItem), null,
+		public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(MenuItem), null,
 			propertyChanged: (bindable, oldValue, newValue) => MenuBar.UpdateWindowMenuBar((Element)bindable));
 
 		bool _isEnabledExplicit = (bool)IsEnabledProperty.DefaultValue;
@@ -64,8 +64,8 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets or sets the command that is run when the menu is clicked. This is a bindable property.</summary>
 		public ICommand Command
 		{
-			get => GetValue((BindableProperty<ICommand>)CommandProperty);
-			set => SetValue((BindableProperty<ICommand>)CommandProperty, value);
+			get => (ICommand)GetValue(CommandProperty);
+			set => SetValue(CommandProperty, value);
 		}
 
 		/// <summary>Gets or sets the parameter that is passed to the command. This is a bindable property.</summary>
@@ -76,37 +76,32 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Gets or sets the image displayed for the menu item. This is a bindable property.</summary>
-		/// <remarks>
-		/// In a context menu (<see cref="FlyoutBase.SetContextFlyout(BindableObject, FlyoutBase)"/>) the image isn't
-		/// shown on Android, like in native Android context menus, and on iOS and Mac Catalyst only file and font
-		/// images are shown.
-		/// </remarks>
 		public ImageSource IconImageSource
 		{
-			get => GetValue((BindableProperty<ImageSource>)IconImageSourceProperty);
-			set => SetValue((BindableProperty<ImageSource>)IconImageSourceProperty, value);
+			get => (ImageSource)GetValue(IconImageSourceProperty);
+			set => SetValue(IconImageSourceProperty, value);
 		}
 
 		/// <summary>Gets or sets a value that indicates whether or not the menu item removes its associated UI element.</summary>
 		/// <remarks>The following example shows how to add a MenuItem with IsDestructive set to True.</remarks>
 		public bool IsDestructive
 		{
-			get => GetValue((BindableProperty<bool>)IsDestructiveProperty);
-			set => SetValue((BindableProperty<bool>)IsDestructiveProperty, value);
+			get => (bool)GetValue(IsDestructiveProperty);
+			set => SetValue(IsDestructiveProperty, BooleanBoxes.Box(value));
 		}
 
 		/// <summary>The text of the menu item. This is a bindable property.</summary>
 		public string Text
 		{
-			get => GetValue((BindableProperty<string>)TextProperty);
-			set => SetValue((BindableProperty<string>)TextProperty, value);
+			get => (string)GetValue(TextProperty);
+			set => SetValue(TextProperty, value);
 		}
 
 		/// <summary>For internal use by the Microsoft.Maui.Controls platform. This is a bindable property.</summary>
 		public bool IsEnabled
 		{
-			get => GetValue((BindableProperty<bool>)IsEnabledProperty);
-			set => SetValue((BindableProperty<bool>)IsEnabledProperty, value);
+			get => (bool)GetValue(IsEnabledProperty);
+			set => SetValue(IsEnabledProperty, BooleanBoxes.Box(value));
 		}
 
 		public event EventHandler Clicked;
@@ -124,35 +119,35 @@ namespace Microsoft.Maui.Controls
 		void ICommandElement.CanExecuteChanged(object sender, EventArgs e) =>
 			this.RefreshPropertyValue(IsEnabledProperty, _isEnabledExplicit);
 
-		static bool CoerceIsEnabledProperty(BindableObject bindable, bool value)
+		static object CoerceIsEnabledProperty(BindableObject bindable, object value)
 		{
 			if (bindable is not MenuItem menuItem)
 			{
-				return false;
+				return BooleanBoxes.FalseBox;
 			}
 
-			menuItem._isEnabledExplicit = value;
+			menuItem._isEnabledExplicit = (bool)value;
 
 			if (!menuItem._isEnabledExplicit)
 			{
 				// No need to check GetCanExecute or the Parent's state
-				return false;
+				return BooleanBoxes.FalseBox;
 			}
 
 			var canExecute = CommandElement.GetCanExecute(menuItem, CommandProperty);
 			if (!canExecute)
 			{
-				return false;
+				return BooleanBoxes.FalseBox;
 			}
 
 			// IsEnabled is not explicitly set to false, and the command can be
 			// executed. The only thing left to verify is Parent.IsEnabled
 			if (menuItem.Parent is MenuItem parentMenuItem && !parentMenuItem.IsEnabled)
 			{
-				return false;
+				return BooleanBoxes.FalseBox;
 			}
 
-			return true;
+			return BooleanBoxes.TrueBox;
 		}
 
 		IImageSource IImageSourcePart.Source => this.IconImageSource;
@@ -182,7 +177,7 @@ namespace Microsoft.Maui.Controls
 			PropertyPropagationExtensions.PropagatePropertyChanged(propertyName, this, ((IVisualTreeElement)this).GetVisualChildren());
 		}
 
-		static void OnIsEnabledPropertyChanged(BindableObject bindable, bool oldValue, bool newValue)
+		static void OnIsEnabledPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (bindable is not MenuItem || bindable is not IPropertyPropagationController ppc)
 			{

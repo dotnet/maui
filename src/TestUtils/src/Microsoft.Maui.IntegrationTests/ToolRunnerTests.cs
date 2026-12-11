@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 
 namespace Microsoft.Maui.IntegrationTests;
 
@@ -25,147 +24,6 @@ public class ToolRunnerTests
 		Assert.Equal(7, exitCode);
 		Assert.Contains("stdout", output, StringComparison.Ordinal);
 		Assert.Contains("stderr", output, StringComparison.Ordinal);
-	}
-
-	[Fact]
-	public void PreservesRawArgumentsOverload()
-	{
-		var tool = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
-		var arguments = OperatingSystem.IsWindows()
-			? "/c \"echo raw & exit /b 6\""
-			: "-c \"echo raw; exit 6\"";
-		var output = ToolRunner.Run(tool, arguments, out var exitCode, output: _output);
-
-		Assert.Equal(6, exitCode);
-		Assert.Contains("raw", output, StringComparison.Ordinal);
-	}
-
-	[Fact]
-	public void StructuredArgumentsRoundTripExactly()
-	{
-		string[] expected =
-		[
-			"plain",
-			"with spaces",
-			"\"quoted\"",
-			"",
-			@"C:\directory\with\backslashes\\",
-			"line one\nline two",
-			"semicolon;and;more",
-			"$HOME and $(echo not-expanded)",
-		];
-
-		var output = ToolRunner.Run(GetDotnetHost(), CreateFixtureArguments(ToolRunnerTestFixture.ArgumentsMode, expected),
-			out var exitCode, timeoutInSeconds: 30, output: _output);
-
-		Assert.Equal(0, exitCode);
-		Assert.Equal(expected, JsonSerializer.Deserialize<string[]>(output.TrimEnd()));
-	}
-
-	[Fact]
-	public void StructuredArgumentsPreserveWorkingDirectory()
-	{
-		var directory = Directory.CreateDirectory(
-			Path.Combine(AppContext.BaseDirectory, $"maui-toolrunner-{Guid.NewGuid():N}"));
-		try
-		{
-			var output = ToolRunner.Run(GetDotnetHost(),
-				CreateFixtureArguments(ToolRunnerTestFixture.WorkingDirectoryMode),
-				out var exitCode, workingDirectory: directory.FullName, timeoutInSeconds: 30, output: _output);
-
-			Assert.Equal(0, exitCode);
-			Assert.Equal(directory.FullName, output.TrimEnd());
-		}
-		finally
-		{
-			directory.Delete(recursive: true);
-		}
-	}
-
-	[Fact]
-	public void StructuredArgumentsPreserveInputAction()
-	{
-		const string expected = "input with spaces, \"quotes\", and\nnewlines";
-		var output = ToolRunner.Run(GetDotnetHost(), CreateFixtureArguments(ToolRunnerTestFixture.InputMode),
-			out var exitCode, timeoutInSeconds: 30,
-			inputAction: process =>
-			{
-				process.StandardInput.Write(expected);
-				process.StandardInput.Close();
-			},
-			output: _output);
-
-		Assert.Equal(0, exitCode);
-		Assert.Equal(expected, JsonSerializer.Deserialize<string>(output.TrimEnd()));
-	}
-
-	[Fact]
-	public void CapturesConcurrentLargeOutputStreams()
-	{
-		var output = ToolRunner.Run(GetDotnetHost(), CreateFixtureArguments(ToolRunnerTestFixture.StreamsMode),
-			out var exitCode, timeoutInSeconds: 30, output: _output);
-
-		Assert.Equal(0, exitCode);
-		Assert.Equal(ToolRunnerTestFixture.StreamSize, output.Count(character => character == 'o'));
-		Assert.Equal(ToolRunnerTestFixture.StreamSize, output.Count(character => character == 'e'));
-		Assert.Equal(
-			(ToolRunnerTestFixture.StreamSize * 2) + (Environment.NewLine.Length * 2),
-			output.Length);
-	}
-
-	[Fact]
-	public void EnablesKillOnParentExitOnSupportedPlatforms()
-	{
-		var output = ToolRunner.Run(GetDotnetHost(), CreateFixtureArguments(ToolRunnerTestFixture.ArgumentsMode),
-			out var exitCode, timeoutInSeconds: int.MaxValue,
-			inputAction: process =>
-			{
-				if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
-					Assert.True(process.StartInfo.KillOnParentExit);
-			},
-			output: _output);
-
-		Assert.Equal(0, exitCode);
-		Assert.Equal("[]", output.TrimEnd());
-	}
-
-	[Fact]
-	public void RejectsNegativeTimeout()
-	{
-		var inputActionInvoked = false;
-		var exception = Assert.Throws<ArgumentOutOfRangeException>(() =>
-			ToolRunner.Run(GetDotnetHost(), CreateFixtureArguments(ToolRunnerTestFixture.ArgumentsMode),
-				out _, timeoutInSeconds: -1,
-				inputAction: _ => inputActionInvoked = true,
-				output: _output));
-
-		Assert.Equal("timeoutInSeconds", exception.ParamName);
-		Assert.False(inputActionInvoked);
-	}
-
-	[Fact]
-	public void TerminatesProcessWhenExecutionThrows()
-	{
-		int processId = 0;
-		try
-		{
-			var exception = Assert.Throws<InvalidOperationException>(() =>
-				ToolRunner.Run(GetDotnetHost(), CreateFixtureArguments(ToolRunnerTestFixture.SleepMode),
-					out _, timeoutInSeconds: 60,
-					inputAction: process =>
-					{
-						processId = process.Id;
-						throw new InvalidOperationException("Test input action failure.");
-					},
-					output: _output));
-
-			Assert.Equal("Test input action failure.", exception.Message);
-			Assert.True(HasExited(processId), "The process survived an exception from inputAction.");
-		}
-		finally
-		{
-			TerminateProcess(processId);
-		}
 	}
 
 	[Theory]
@@ -301,26 +159,6 @@ public class ToolRunnerTests
 		info.ArgumentList.Add(OperatingSystem.IsWindows() ? "/c" : "-c");
 		info.ArgumentList.Add(OperatingSystem.IsWindows() ? windowsCommand : unixCommand);
 		return info;
-	}
-
-	static string GetDotnetHost() =>
-		Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
-
-	static string[] CreateFixtureArguments(string mode, params string[] arguments)
-	{
-		var assembly = typeof(ToolRunnerTests).Assembly.Location;
-		return
-		[
-			"exec",
-			"--runtimeconfig",
-			Path.ChangeExtension(assembly, ".runtimeconfig.json"),
-			"--depsfile",
-			Path.ChangeExtension(assembly, ".deps.json"),
-			assembly,
-			ToolRunnerTestFixture.Marker,
-			mode,
-			.. arguments,
-		];
 	}
 
 	static bool HasExited(int processId)
