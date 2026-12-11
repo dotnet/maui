@@ -103,7 +103,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (changes is not null)
 				for (var i = changes.Count - 1; i >= start; i--)
 					if (changes[i] is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs
-						{ OriginalChange.Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move })
+						{ OriginalChange.Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or NotifyCollectionChangedAction.Remove })
 						return (new List<object?>(snapshot), i);
 
 			return (null, -1);
@@ -229,6 +229,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 					if (original.Action == NotifyCollectionChangedAction.Move)
 						return MapIndexlessMove(index, item, original, before, reset.Items);
+					if (original is { Action: NotifyCollectionChangedAction.Remove, OldItems: { } removed } && before is not null)
+					{
+						var removal = MarshalingObservableCollection.FindInsertionIndex(reset.Items, before, removed);
+						if (removal >= 0)
+						{
+							var mapped = index < removal ? index : index >= removal + removed.Count ? index - removed.Count : -1;
+							return mapped >= 0 && mapped < reset.Items.Count && SameSnapshotItem(reset.Items[mapped], item) ? mapped : -1;
+						}
+					}
 					// An indexless replacement can retain a unique occurrence within its payload.
 					if (HasSnapshotItem(original.OldItems, item) &&
 						(original.Action != NotifyCollectionChangedAction.Replace ||
