@@ -11,18 +11,18 @@ namespace Microsoft.Maui.Controls
 	public abstract class TriggerBase : BindableObject, IAttachedObject
 	{
 		bool _isSealed;
-		readonly SealedList<TriggerAction> _enterActions = new SealedList<TriggerAction>();
-		readonly SealedList<TriggerAction> _exitActions = new SealedList<TriggerAction>();
-		readonly SealedList<Setter> _setters;
 
 		internal TriggerBase(Type targetType)
 		{
 			TargetType = targetType ?? throw new ArgumentNullException(nameof(targetType));
+
+			EnterActions = new SealedList<TriggerAction>();
+			ExitActions = new SealedList<TriggerAction>();
 		}
 
 		internal TriggerBase(Condition condition, Type targetType) : this(targetType)
 		{
-			_setters = new SealedList<Setter>();
+			Setters = new SealedList<Setter>();
 			Condition = condition;
 			Condition.ConditionChanged = OnConditionChanged;
 		}
@@ -30,12 +30,12 @@ namespace Microsoft.Maui.Controls
 		/// <summary>
 		/// Gets the collection of <see cref="TriggerAction" /> objects to invoke when the trigger condition becomes true.
 		/// </summary>
-		public IList<TriggerAction> EnterActions => _enterActions;
+		public IList<TriggerAction> EnterActions { get; }
 
 		/// <summary>
 		/// Gets the collection of <see cref="TriggerAction" /> objects to invoke when the trigger condition becomes false.
 		/// </summary>
-		public IList<TriggerAction> ExitActions => _exitActions;
+		public IList<TriggerAction> ExitActions { get; }
 
 		/// <summary>
 		/// Gets a value indicating whether this trigger has been attached to an element and can no longer be modified.
@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls
 		internal Condition Condition { get; }
 
 		//Setters and Condition are used by Trigger, DataTrigger and MultiTrigger
-		internal IList<Setter> Setters => _setters;
+		internal IList<Setter> Setters { get; }
 
 		void IAttachedObject.AttachTo(BindableObject bindable)
 		{
@@ -107,10 +107,10 @@ namespace Microsoft.Maui.Controls
 
 		internal virtual void OnSeal()
 		{
-			_enterActions.IsReadOnly = true;
-			_exitActions.IsReadOnly = true;
-			if (_setters != null)
-				_setters.IsReadOnly = true;
+			((SealedList<TriggerAction>)EnterActions).IsReadOnly = true;
+			((SealedList<TriggerAction>)ExitActions).IsReadOnly = true;
+			if (Setters != null)
+				((SealedList<Setter>)Setters).IsReadOnly = true;
 			if (Condition != null)
 				Condition.IsSealed = true;
 		}
@@ -123,26 +123,25 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			// Iterate the concrete SealedList<T> so foreach uses List<T>'s struct enumerator instead of boxing one per condition change.
 			if (newValue)
 			{
-				foreach (TriggerAction action in _enterActions)
+				foreach (TriggerAction action in EnterActions)
 					action.DoInvoke(bindable);
-				foreach (Setter setter in _setters)
+				foreach (Setter setter in Setters)
 					setter.Apply(bindable, specificity);
 			}
 			else
 			{
-				foreach (Setter setter in _setters)
+				foreach (Setter setter in Setters)
 					setter.UnApply(bindable, specificity);
-				foreach (TriggerAction action in _exitActions)
+				foreach (TriggerAction action in ExitActions)
 					action.DoInvoke(bindable);
 			}
 		}
 
 		internal class SealedList<T> : IList<T>
 		{
-			readonly List<T> _actual;
+			readonly IList<T> _actual;
 
 			bool _isReadOnly;
 
@@ -202,15 +201,10 @@ namespace Microsoft.Maui.Controls
 
 			IEnumerator IEnumerable.GetEnumerator()
 			{
-				return _actual.GetEnumerator();
+				return ((IEnumerable)_actual).GetEnumerator();
 			}
 
-			IEnumerator<T> IEnumerable<T>.GetEnumerator()
-			{
-				return _actual.GetEnumerator();
-			}
-
-			public List<T>.Enumerator GetEnumerator()
+			public IEnumerator<T> GetEnumerator()
 			{
 				return _actual.GetEnumerator();
 			}

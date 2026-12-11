@@ -4,7 +4,7 @@
              xmlns:local="clr-namespace:Microsoft.Maui.Controls.Xaml.UnitTests"
              x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Maui24472">
     <!-- 
-        This test reproduces issue #24472 where the previous XAML compiler threw
+        This test reproduces issue #24472 where XamlC throws 
         "Value cannot be null. (Parameter 'key')" when compiling XAML 
         with x:Array containing custom objects and a DataTemplate with a nested view.
         
