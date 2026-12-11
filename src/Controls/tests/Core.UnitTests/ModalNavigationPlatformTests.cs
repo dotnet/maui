@@ -288,6 +288,89 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(platform.Popped[0].PlatformStack);
 		}
 
+		[Fact]
+		public async Task ModalPoppedSubscribersSeeReplacementPushedByEarlierSubscriber()
+		{
+			var (window, _, _) = CreateWindowWithPlatform();
+			window.Page = new NavigationPage(new ContentPage()) { Handler = Substitute.For<IViewHandler>() };
+			var modal = new ContentPage();
+			var replacement = new ContentPage();
+			await window.Navigation.PushModalAsync(modal);
+
+			Task push = null;
+			bool replacementPushing = false;
+			bool observedPush = false;
+			bool observedDetach = false;
+			Page[] observedStack = null;
+			window.ModalPushing += (_, e) => replacementPushing |= e.Modal == replacement;
+			window.ModalPopped += (_, _) => push = window.Navigation.PushModalAsync(replacement);
+			window.ModalPopped += (_, _) =>
+			{
+				observedPush = replacementPushing;
+				observedDetach = modal.Parent is null;
+				observedStack = new List<Page>(window.Navigation.ModalStack).ToArray();
+			};
+
+			Assert.Same(modal, await window.Navigation.PopModalAsync());
+			Assert.NotNull(push);
+			await push.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.True(observedPush);
+			Assert.True(observedDetach);
+			Assert.Same(replacement, Assert.Single(observedStack));
+		}
+
+		[Fact]
+		public Task QueuedPushWaitsForBothModalDismissals() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform();
+				AttachRootPage(window);
+				var platform = (RecordingModalNavigationPlatform)factory.Created[0];
+				var first = new ContentPage();
+				var second = new ContentPage();
+				var replacement = new ContentPage();
+				var navigation = window.Navigation;
+				await navigation.PushModalAsync(first);
+				await navigation.PushModalAsync(second);
+
+				var finishSecond = new TaskCompletionSource();
+				var finishFirst = new TaskCompletionSource();
+				var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				platform.PopTaskBehavior = (page, _) =>
+				{
+					if (page == second)
+						return finishSecond.Task;
+
+					Assert.Same(first, page);
+					Assert.Same(second, Assert.Single(platform.Popped).Page);
+					firstStarted.SetResult();
+					return finishFirst.Task;
+				};
+				platform.PushBehavior = (page, _) =>
+				{
+					Assert.Same(replacement, page);
+					Assert.Equal(2, platform.Popped.Count);
+				};
+
+				var popSecond = navigation.PopModalAsync();
+				var popFirst = navigation.PopModalAsync();
+				var push = navigation.PushModalAsync(replacement);
+				Assert.Same(first, Assert.Single(navigation.ModalStack));
+
+				finishSecond.SetResult();
+				await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				// Give the queued push a turn while the second dismissal is still blocked.
+				await Task.Yield();
+				Assert.Empty(navigation.ModalStack);
+				finishFirst.SetResult();
+
+				await Task.WhenAll(popSecond, popFirst, push).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(second, await popSecond);
+				Assert.Same(first, await popFirst);
+				Assert.Same(replacement, Assert.Single(navigation.ModalStack));
+				Assert.Same(replacement, Assert.Single(Host(window).PlatformModalStack));
+			});
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
@@ -594,74 +677,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.True(Assert.Single(platform.Popped).Animated);
 			Assert.Empty(Host(window).PlatformModalStack);
-		}
-
-		[Fact]
-		public async Task DeferredPresentationReplaysItsSavedTransition()
-		{
-			RecordingModalNavigationPlatform platform = null;
-			var factory = new StubModalNavigationPlatformFactory(host =>
-			{
-				platform = new RecordingModalNavigationPlatform(host) { IsReadyValue = false };
-				return platform;
-			});
-
-			var window = CreateWindow(services => RegisterFactory(services, factory));
-			AttachRootPage(window);
-
-			// The modal's own (attached) transition differs from the one the push was requested with.
-			var modal = new ContentPage();
-			Microsoft.Maui.Controls.Animations.PageTransitions.SetModalTransition(modal, new Microsoft.Maui.Controls.Animations.SlideTransition());
-			await Microsoft.Maui.Controls.Animations.PageTransitions.PushModalAsync(window.Navigation, modal, new Microsoft.Maui.Controls.Animations.FadeTransition());
-			Assert.Empty(platform.Pushed);
-
-			Microsoft.Maui.Controls.Animations.PageTransition resolved = null;
-			platform.PushBehavior = (page, animated) => resolved = Microsoft.Maui.Controls.Animations.PageTransitionResolver
-				.Prepare(Microsoft.Maui.Controls.Animations.NavigationTransitionKind.PushModal, null, page, animated).Request.Transition;
-
-			platform.IsReadyValue = true;
-			platform.Host.RequestSync();
-
-			Assert.Same(modal, Assert.Single(platform.Pushed).Page);
-			Assert.IsType<Microsoft.Maui.Controls.Animations.FadeTransition>(resolved);
-
-			// Nothing of it is left for a later presentation of the same page.
-			Assert.False(Microsoft.Maui.Controls.Animations.PageTransitionResolver.HasPending(modal));
-			Assert.IsType<Microsoft.Maui.Controls.Animations.SlideTransition>(Microsoft.Maui.Controls.Animations.PageTransitionResolver
-				.Prepare(Microsoft.Maui.Controls.Animations.NavigationTransitionKind.PushModal, null, modal, true).Request.Transition);
-		}
-
-		[Fact]
-		public async Task DeferredDismissalReplaysItsSavedTransition()
-		{
-			RecordingModalNavigationPlatform platform = null;
-			var factory = new StubModalNavigationPlatformFactory(host =>
-			{
-				platform = new RecordingModalNavigationPlatform(host);
-				return platform;
-			});
-
-			var window = CreateWindow(services => RegisterFactory(services, factory));
-			AttachRootPage(window);
-
-			var modal = new ContentPage();
-			Microsoft.Maui.Controls.Animations.PageTransitions.SetModalTransition(modal, new Microsoft.Maui.Controls.Animations.SlideTransition());
-			await window.Navigation.PushModalAsync(modal);
-
-			platform.IsReadyValue = false;
-			await Microsoft.Maui.Controls.Animations.PageTransitions.PopModalAsync(window.Navigation, new Microsoft.Maui.Controls.Animations.ScaleTransition());
-			Assert.Empty(platform.Popped);
-
-			Microsoft.Maui.Controls.Animations.PageTransition resolved = null;
-			platform.PopBehavior = (page, animated) => resolved = Microsoft.Maui.Controls.Animations.PageTransitionResolver
-				.Prepare(Microsoft.Maui.Controls.Animations.NavigationTransitionKind.PopModal, page, null, animated).Request.Transition;
-
-			platform.IsReadyValue = true;
-			platform.Host.RequestSync();
-
-			Assert.Same(modal, Assert.Single(platform.Popped).Page);
-			Assert.IsType<Microsoft.Maui.Controls.Animations.ScaleTransition>(resolved);
-			Assert.False(Microsoft.Maui.Controls.Animations.PageTransitionResolver.HasPending(modal));
 		}
 
 		[Fact]

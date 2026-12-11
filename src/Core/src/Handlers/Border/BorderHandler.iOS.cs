@@ -68,6 +68,8 @@ namespace Microsoft.Maui.Handlers
 					platformView.AddSubview(platformContent);
 				}
 			}
+
+			Platform.SemanticExtensions.ContentMapped(handler);
 		}
 	}
 }

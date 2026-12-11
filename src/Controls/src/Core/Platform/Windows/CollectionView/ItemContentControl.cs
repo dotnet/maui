@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
@@ -22,6 +23,70 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			DefaultStyleKey = typeof(ItemContentControl);
 			IsTabStop = false;
+			DataContextChanged += OnDataContextChanged;
+		}
+
+		internal bool IsHeaderOrFooter => DataContext is ItemTemplateContext { IsHeaderOrFooter: true };
+
+		void OnDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+		{
+			if (args.NewValue is not ItemTemplateContext { RefreshBindingsAfterReset: true, Item: { } item } context)
+			{
+				return;
+			}
+
+			context.RefreshBindingsAfterReset = false;
+			if (_visualElement is not { } element ||
+				!ReferenceEquals(context.Container, FormsContainer) ||
+				!ReferenceEquals(context.FormsDataTemplate, FormsDataTemplate) ||
+				!ReferenceEquals(item, element.BindingContext))
+			{
+				return;
+			}
+
+			RefreshItemBindings(element, item);
+		}
+
+		static void RefreshItemBindings(Element element, object item)
+		{
+			if (!ReferenceEquals(element.BindingContext, item))
+			{
+				return;
+			}
+
+			List<BindableProperty> properties = null;
+			using (var values = element.GetLocalValueEnumerator())
+			{
+				while (values.MoveNext())
+				{
+					var property = values.Current.Property;
+					if (element.GetContext(property)?.Bindings.GetValue() is not null)
+					{
+						(properties ??= new()).Add(property);
+					}
+				}
+			}
+
+			// Applying a binding can change the element's property store.
+			if (properties is not null)
+			{
+				foreach (var property in properties)
+				{
+					element.RefreshBindingFromContext(property);
+				}
+			}
+
+			var children = element.LogicalChildrenInternal;
+			for (int i = 0; i < children.Count; i++)
+			{
+				RefreshItemBindings(children[i], item);
+			}
+
+			// Label propagates its context to FormattedText outside the logical children.
+			if (element is Label { FormattedText: { } formattedText })
+			{
+				RefreshItemBindings(formattedText, item);
+			}
 		}
 
 		public static readonly DependencyProperty MauiContextProperty = DependencyProperty.Register(
@@ -226,7 +291,7 @@ namespace Microsoft.Maui.Controls.Platform
 				Content = new ContentLayoutPanel(_handler.VirtualView);
 			}
 
-			if (itemsView is SelectableItemsView selectableItemsView && selectableItemsView.SelectionMode is not SelectionMode.None)
+			if (!IsHeaderOrFooter && itemsView is SelectableItemsView selectableItemsView && selectableItemsView.SelectionMode is not SelectionMode.None)
 			{
 				bool isSelected = false;
 				if (selectableItemsView.SelectionMode == SelectionMode.Single)

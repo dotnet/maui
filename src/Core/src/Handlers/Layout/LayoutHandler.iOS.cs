@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ObjCRuntime;
 using UIKit;
 using PlatformView = UIKit.UIView;
@@ -40,9 +41,41 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			PlatformView.InvalidateAncestorsMeasures();
+			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
-		public void Add(IView child)
+		public void Add(IView child) => InsertChild(child, index: null);
+
+		public void Remove(IView child)
+		{
+			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
+			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
+
+			bool needsRoleRefresh = true;
+			if (child?.ToPlatform() is PlatformView childView)
+			{
+				needsRoleRefresh = !RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+					|| GetType() != typeof(LayoutHandler) || PlatformView.GetType() != typeof(LayoutView)
+					|| !IsStockDecorativeCandidate(child, childView)
+					|| Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, childView);
+				childView.RemoveFromSuperview();
+			}
+
+			PlatformView.InvalidateAncestorsMeasures();
+			if (needsRoleRefresh)
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+		}
+
+		public void Clear()
+		{
+			PlatformView.ClearSubviews();
+			PlatformView.InvalidateAncestorsMeasures();
+			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+		}
+
+		public void Insert(int index, IView child) => InsertChild(child, index);
+
+		void InsertChild(IView child, int? index)
 		{
 			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
 			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
@@ -50,6 +83,13 @@ namespace Microsoft.Maui.Handlers
 
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			var childPlatformView = child.ToPlatform(MauiContext);
+			bool canSkipDecorativeInsertion = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& (uint)targetIndex < (uint)VirtualView.Count
+				&& (index.HasValue ? targetIndex == index.Value : targetIndex == VirtualView.Count - 1)
+				&& ReferenceEquals(VirtualView[targetIndex], child)
+				&& GetType() == typeof(LayoutHandler) && childPlatformView.Superview is null
+				&& PlatformView.GetType() == typeof(LayoutView)
+				&& IsStockDecorativeCandidate(child, childPlatformView);
 			PlatformView.InsertSubview(childPlatformView, targetIndex);
 
 			if (child.FlowDirection == FlowDirection.MatchParent)
@@ -58,44 +98,91 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			PlatformView.InvalidateAncestorsMeasures();
+			if (!canSkipDecorativeInsertion || Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, childPlatformView))
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
-		public void Remove(IView child)
+		static bool IsStockDecorativeCandidate(IView child, PlatformView childPlatformView)
 		{
-			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
-			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
+			Stack<(IView View, PlatformView Native)>? pending = null;
+			if (!IsStockDecorativeCandidate(child, childPlatformView, 0, ref pending))
+				return false;
 
-			if (child?.ToPlatform() is PlatformView childView)
+			while (pending is not null && pending.TryPop(out var branch))
 			{
-				childView.RemoveFromSuperview();
+				if (!IsStockDecorativeCandidate(branch.View, branch.Native, 0, ref pending))
+					return false;
 			}
 
-			PlatformView.InvalidateAncestorsMeasures();
+			return true;
 		}
 
-		public void Clear()
+		static bool IsStockDecorativeCandidate(IView child, PlatformView childPlatformView, int depth,
+			ref Stack<(IView View, PlatformView Native)>? pending)
 		{
-			PlatformView.ClearSubviews();
-			PlatformView.InvalidateAncestorsMeasures();
-		}
-
-		public void Insert(int index, IView child)
-		{
-			_ = PlatformView ?? throw new InvalidOperationException($"{nameof(PlatformView)} should have been set by base class.");
-			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
-			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
-
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child, index);
-			var childPlatformView = child.ToPlatform(MauiContext);
-			PlatformView.InsertSubview(childPlatformView, targetIndex);
-
-			if (child.FlowDirection == FlowDirection.MatchParent)
+			// Only unusually deep templates need a worklist; keep the normal path allocation-free.
+			if (depth == 32)
 			{
-				childPlatformView.UpdateFlowDirection(child);
+				(pending ??= new()).Push((child, childPlatformView));
+				return true;
 			}
 
-			PlatformView.InvalidateAncestorsMeasures();
+			if (child is ILayout layout
+				&& child.Handler is LayoutHandler layoutHandler && layoutHandler.GetType() == typeof(LayoutHandler)
+				&& LayoutHandler.PlatformViewFactory is null
+				&& layoutHandler.UsesOnlyFrameworkMappings && ReferenceEquals(layoutHandler.PlatformView, childPlatformView)
+				&& childPlatformView.GetType() == typeof(LayoutView))
+			{
+				for (int i = 0, count = layout.Count; i < count; i++)
+				{
+					var item = layout[i];
+					if (item.Handler?.PlatformView is not PlatformView nativeItem
+						|| !ReferenceEquals(nativeItem.Superview, childPlatformView)
+						|| !IsStockDecorativeCandidate(item, nativeItem, depth + 1, ref pending))
+						return false;
+				}
+
+				return true;
+			}
+
+			if (child is IContentView contentView
+				&& child.Handler is ElementHandler contentHandler
+				&& ((contentHandler.GetType() == typeof(ContentViewHandler) && ContentViewHandler.PlatformViewFactory is null)
+					|| (contentHandler.GetType() == typeof(BorderHandler) && BorderHandler.PlatformViewFactory is null))
+				&& contentHandler.UsesOnlyFrameworkMappings && ReferenceEquals(contentHandler.PlatformView, childPlatformView)
+				&& childPlatformView.GetType() == typeof(Platform.ContentView))
+			{
+				var content = contentView.PresentedContent;
+				return content is null
+					|| (content.Handler?.PlatformView is PlatformView nativeContent
+						&& ReferenceEquals(nativeContent.Superview, childPlatformView)
+						&& IsStockDecorativeCandidate(content, nativeContent, depth + 1, ref pending));
+			}
+
+			return IsStockShape(child, childPlatformView)
+				|| (childPlatformView.GetType() == typeof(WrapperView)
+					&& child.Handler is ButtonHandler buttonHandler && buttonHandler.GetType() == typeof(ButtonHandler)
+					&& ButtonHandler.PlatformViewFactory is null
+					&& ReferenceEquals(buttonHandler.ContainerView, childPlatformView)
+					&& buttonHandler.UsesOnlyFrameworkMappings
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+				|| (child.Handler is ImageHandler imageHandler && imageHandler.GetType() == typeof(ImageHandler)
+					&& ImageHandler.PlatformViewFactory is null && imageHandler.UsesOnlyFrameworkMappings
+					&& ReferenceEquals(imageHandler.PlatformView, childPlatformView)
+					&& childPlatformView.GetType() == typeof(Platform.MauiImageView)
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+				|| (child.Handler is LabelHandler labelHandler && labelHandler.GetType() == typeof(LabelHandler)
+					&& LabelHandler.PlatformViewFactory is null && labelHandler.UsesOnlyFrameworkMappings
+					&& ReferenceEquals(labelHandler.PlatformView, childPlatformView)
+					&& childPlatformView.GetType() == typeof(Platform.MauiLabel)
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView));
 		}
+
+		static bool IsStockShape(IView view, PlatformView nativeView) =>
+			view.Handler is ShapeViewHandler { IsStockShapeHandler: true } handler
+			&& ShapeViewHandler.PlatformViewFactory is null
+			&& handler.UsesOnlyFrameworkMappings && ReferenceEquals(handler.PlatformView, nativeView)
+			&& nativeView.GetType() == typeof(Platform.MauiShapeView);
 
 		public void Update(int index, IView child)
 		{
@@ -105,10 +192,11 @@ namespace Microsoft.Maui.Handlers
 
 			var existing = PlatformView.Subviews[index];
 			existing.RemoveFromSuperview();
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child, index);
+			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			PlatformView.InsertSubview(child.ToPlatform(MauiContext), targetIndex);
 			PlatformView.SetNeedsLayout();
 			PlatformView.InvalidateAncestorsMeasures();
+			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
 		public void UpdateZIndex(IView child)
