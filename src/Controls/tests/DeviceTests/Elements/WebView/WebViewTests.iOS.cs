@@ -418,8 +418,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SecondWebViewWithDefaultDelegateAllowsNativeNavigation()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SecondWebViewWithMauiDelegateAllowsNativeNavigation(bool usePlainWebView)
 		{
 			SetupBuilder();
 
@@ -432,7 +434,11 @@ namespace Microsoft.Maui.DeviceTests
 
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
-				using var view = new MauiWKWebView(handler);
+				using WKWebView view = usePlainWebView
+					? new WKWebView(CoreGraphics.CGRect.Empty, new WKWebViewConfiguration())
+					: new MauiWKWebView(handler);
+				using var navigationDelegate = new MauiWebViewNavigationDelegate(handler);
+				view.NavigationDelegate = navigationDelegate;
 				using var request = new NSUrlRequest(new NSUrl(url));
 				await view.AttachAndRun(async () =>
 				{

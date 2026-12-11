@@ -276,7 +276,9 @@ namespace Microsoft.Maui.Platform
 
 		static bool CanHandleNavigation(IWebViewHandler handler, WKWebView webView) =>
 			handler.IsConnected() &&
-			(handler.PlatformView == webView || (webView as MauiWKWebView)?.IsIndependentView(handler) == true);
+			(handler.PlatformView == webView || (webView is MauiWKWebView mauiWebView
+				? mauiWebView.IsIndependentView(handler)
+				: handler.PlatformView is not null));
 
 		static string GetUrl(WKWebView? webView) => webView?.Url?.AbsoluteUrl?.ToString() ?? string.Empty;
 
