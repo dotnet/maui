@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Graphics.Platform
 	/// <remarks>
 	/// Fonts are resolved by family name with the same rules as <see cref="PlatformCanvas"/>.
 	/// </remarks>
-	public sealed class PlatformTextPathService : ITextPathService
+	public sealed partial class PlatformTextPathService : ITextPathService
 	{
 		/// <inheritdoc/>
 		public PathF GetTextPath(string? text, IFont? font, float fontSize, TextPathOrigin origin = TextPathOrigin.TopLeft)
