@@ -808,7 +808,15 @@ namespace Microsoft.Maui.Controls
 					SetValueCoreAfterCoerce(property, pendingContext, value, attributes, privateAttributes, specificity, coerceOnReplay: true);
 					return;
 				}
-				value = coerceForSet(this, value, specificity);
+				var coerced = coerceForSet(this, value, specificity);
+				if (RetainsStyleRequest(property, specificity))
+				{
+					var styleContext = GetOrCreateContextForWrite(property);
+					ReplaceDeferredDefaultValue(styleContext, specificity);
+					SetValueCoreAfterCoerce(property, styleContext, coerced, attributes, privateAttributes, specificity, styleRequest: value);
+					return;
+				}
+				value = coerced;
 			}
 			else if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
@@ -822,6 +830,9 @@ namespace Microsoft.Maui.Controls
 			else
 				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
 		}
+
+		bool RetainsStyleRequest(BindableProperty property, SetterSpecificity specificity)
+			=> specificity.StyleInfo.Style != 0 && property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true;
 
 		// A reentrant clear can make a shadowed write effective before the queue is drained.
 		BindablePropertyContext GetShadowedProjectionContext(BindableProperty property, SetterSpecificity specificity)
@@ -881,7 +892,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool coerceOnReplay = false)
+		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool coerceOnReplay = false, object styleRequest = null)
 		{
 			bool currentlyApplying = _applying;
 
@@ -891,11 +902,16 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, coerceOnReplay));
+				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, coerceOnReplay, styleRequest));
 			}
 			else
 			{
 				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
+				if (styleRequest != null)
+				{
+					SetProjectedStyleValue(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest);
+					return;
+				}
 				context.Attributes |= BindableContextAttributes.IsBeingSet;
 				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent);
 
@@ -910,16 +926,36 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false, SetValueArgs deferredProjection = null)
+		// These typed setters use the object pipeline only to carry the raw request.
+		// Keep the typed pipeline's exception-safe notification guard.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		void SetProjectedStyleValue(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, object styleRequest)
+		{
+			context.Attributes |= BindableContextAttributes.IsBeingSet;
+			try
+			{
+				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent, styleRequest: styleRequest);
+				if (context.DelayedSetters is { } delayQueue)
+					ApplyDelayedSetters(delayQueue, silent);
+			}
+			finally
+			{
+				_applying = currentlyApplying;
+				context.DelayedSetters = null;
+				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+			}
+		}
+
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false, SetValueArgs deferredProjection = null, object styleRequest = null)
 		{
 			// One body, specialized per store: untyped contexts touch ObjectValues directly, with no per-operation IsTyped branch.
 			if (context.IsTyped)
-				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection);
+				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection, styleRequest);
 			else
-				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection);
+				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection, styleRequest);
 		}
 
-		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, SetValueArgs deferredProjection)
+		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, SetValueArgs deferredProjection, object styleRequest)
 			where TStore : struct, IValueStore
 		{
 			var specificityAndValue = values.GetSpecificityAndValue();
@@ -948,7 +984,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (specificity != SetterSpecificity.FromHandler)
 				{
-					SetValueBeneathAnimation(context, value, currentlyApplying, attributes, specificity);
+					SetValueBeneathAnimation(context, value, currentlyApplying, attributes, specificity, styleRequest);
 					return;
 				}
 
@@ -993,6 +1029,8 @@ namespace Microsoft.Maui.Controls
 				if (removeProjection)
 					values.Remove(SetterSpecificity.FromHandler);
 				values.SetValue(specificity, value);
+				if (styleRequest != null || deferredProjection != null)
+					context.RecordStyleRequest(specificity, value, styleRequest);
 				return;
 			}
 
@@ -1036,6 +1074,8 @@ namespace Microsoft.Maui.Controls
 			if (removeProjection)
 				values.Remove(SetterSpecificity.FromHandler);
 			values.SetValue(specificity, deferredProjection == null ? value : deferredProjection.Value);
+			if (styleRequest != null || deferredProjection != null)
+				context.RecordStyleRequest(specificity, value, styleRequest);
 			if (deferredProjection != null && !IsSameValue(property, value, deferredProjection.Value))
 				values.SetValue(SetterSpecificity.FromHandler, value);
 
@@ -1927,7 +1967,22 @@ namespace Microsoft.Maui.Controls
 				public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
 				public int AnimationVersion;
 				public SetterSpecificityList<object> Overflow;
+				public Dictionary<SetterSpecificity, object> StyleRequests;
 			}
+
+			// Keep the unsnapped setter without changing the specificity of the displayed value.
+			public void RecordStyleRequest(SetterSpecificity specificity, object projected, object request)
+			{
+				if (request != null && !IsSameValue(Property, projected, request))
+					(Rare.StyleRequests ??= new())[specificity] = request;
+				else
+					RemoveStyleRequest(specificity);
+			}
+
+			public object GetStyleRequest(SetterSpecificity specificity)
+				=> _rare?.StyleRequests is { } requests && requests.TryGetValue(specificity, out var request) ? request : null;
+
+			public void RemoveStyleRequest(SetterSpecificity specificity) => _rare?.StyleRequests?.Remove(specificity);
 
 			static readonly SetterSpecificityList<BindingBase> s_noBindings;
 
@@ -2149,9 +2204,10 @@ namespace Microsoft.Maui.Controls
 			public readonly object Value;
 			public readonly SetterSpecificity Specificity;
 			public readonly bool CoerceOnReplay;
+			public readonly object StyleRequest;
 			public bool IsCanceled;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool coerceOnReplay)
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool coerceOnReplay, object styleRequest)
 			{
 				Property = property;
 				Context = context;
@@ -2160,6 +2216,7 @@ namespace Microsoft.Maui.Controls
 				Attributes = attributes;
 				Specificity = specificity;
 				CoerceOnReplay = coerceOnReplay;
+				StyleRequest = styleRequest;
 			}
 		}
 	}

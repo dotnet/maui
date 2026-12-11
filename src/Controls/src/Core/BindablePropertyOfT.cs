@@ -307,7 +307,16 @@ namespace Microsoft.Maui.Controls
 					SetValueCoreAfterCoerce(property, pendingContext, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity, coerceOnReplay: true);
 					return;
 				}
-				value = coerceForSet(this, value, specificity);
+				var coerced = coerceForSet(this, value, specificity);
+				if (RetainsStyleRequest(property, specificity))
+				{
+					var styleContext = GetOrCreateContextForWrite(property);
+					ReplaceDeferredDefaultValue(styleContext, specificity);
+					SetValueCoreAfterCoerce(property, styleContext, BindablePropertyContext<T>.Box(coerced), flags, SetValuePrivateFlags.Default, specificity,
+						styleRequest: BindablePropertyContext<T>.Box(value));
+					return;
+				}
+				value = coerced;
 			}
 			else if (property.TypedCoerceValue != null)
 				value = property.TypedCoerceValue(this, value);
@@ -386,8 +395,8 @@ namespace Microsoft.Maui.Controls
 
 		void ClearProjectedValue<T>(BindableProperty<T> property, BindablePropertyContext<T> context, SetterSpecificity specificity, T original, bool removeHandlerValue)
 		{
-			T revealed = removeHandlerValue ? context.GetValueAfterRemovingHandlerAnd(specificity) : context.GetClearedValue();
-			T projected = property.TypedCoerceValue(this, revealed);
+			var revealed = context.GetValueAfterProjectedClear(specificity, removeHandlerValue);
+			T projected = property.TypedCoerceValue(this, context.GetStyleRequest(revealed.Key) is T request ? request : revealed.Value);
 			bool notifiedChanging = !IsSameValue(property, projected, original);
 			if (notifiedChanging)
 			{
@@ -412,11 +421,11 @@ namespace Microsoft.Maui.Controls
 			context.Remove(specificity);
 			if (notifiedChanging)
 			{
-				revealed = context.GetValue();
-				projected = property.TypedCoerceValue(this, revealed);
+				revealed = new(context.GetSpecificity(), context.GetValue());
+				projected = property.TypedCoerceValue(this, context.GetStyleRequest(revealed.Key) is T requestAfterChanging ? requestAfterChanging : revealed.Value);
 			}
 
-			if (!IsSameValue(property, projected, revealed))
+			if (!IsSameValue(property, projected, revealed.Value))
 				context.SetValue(SetterSpecificity.FromHandler, projected);
 
 			if (!IsSameValue(property, original, projected))
@@ -459,7 +468,7 @@ namespace Microsoft.Maui.Controls
 				{
 					object value = s.CoerceOnReplay ? s.Property.CoerceValueForSet(this, s.Value, s.Specificity) : s.Value;
 					SetValueActual(s.Property, s.Context, value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent,
-						deferredProjection: s.CoerceOnReplay ? s : null);
+						deferredProjection: s.CoerceOnReplay ? s : null, styleRequest: s.StyleRequest);
 				}
 			}
 		}
@@ -614,10 +623,10 @@ namespace Microsoft.Maui.Controls
 			/// <summary>Returns what the value would be if the current value was removed.</summary>
 			public T GetClearedValue() => Count >= 2 ? _second : default;
 
-			public T GetValueAfterRemovingHandlerAnd(SetterSpecificity specificity)
-				=> specificity == GetClearedSpecificity()
-					? Count >= 3 ? Unbox(Rare.Overflow.GetValue()) : default
-					: GetClearedValue();
+			public KeyValuePair<SetterSpecificity, T> GetValueAfterProjectedClear(SetterSpecificity specificity, bool removeHandlerValue)
+				=> removeHandlerValue && specificity == GetClearedSpecificity()
+					? Count >= 3 ? new(Rare.Overflow.GetSpecificity(), Unbox(Rare.Overflow.GetValue())) : default
+					: new(GetClearedSpecificity(), GetClearedValue());
 
 			public void SetValue(SetterSpecificity specificity, T value)
 			{
@@ -676,6 +685,7 @@ namespace Microsoft.Maui.Controls
 
 			public override void Remove(SetterSpecificity specificity)
 			{
+				RemoveStyleRequest(specificity);
 				if (Count >= 1 && TopSpecificity == specificity)
 				{
 					if (Count == 1)

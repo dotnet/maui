@@ -193,6 +193,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ClearingLocalValueRestoresInitiallyEffectiveSteppedStyleRequest()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10 };
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+			};
+			Assert.Equal(3d, slider.Value);
+			Assert.False(slider.IsExcludedFromAnimation(Slider.ValueProperty));
+
+			slider.Value = 8;
+			Assert.Equal(9d, slider.Value);
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(3d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
 		public void StepAndRangeChangesPreserveValueDynamicResource()
 		{
 			var slider = new Slider { Maximum = 10, Resources = { ["selection"] = 4d } };

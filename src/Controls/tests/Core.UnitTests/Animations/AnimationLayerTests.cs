@@ -306,6 +306,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 		}
 
 		[Fact]
+		public void ProjectedSliderStyleRemainsEligibleForAnimation()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10 };
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+			};
+			var owner = new TestOwner();
+
+			Assert.Equal(3d, slider.Value);
+			Assert.Equal(AnimationWriteResult.Written, slider.SetAnimationValue(Slider.ValueProperty, 6d, owner));
+			Assert.Equal(6d, slider.Value);
+
+			slider.ClearAnimationValue(Slider.ValueProperty, owner);
+			Assert.Equal(3d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
 		public void CommitKeepsValueWithoutNotificationAndBindingStaysLive()
 		{
 			var vm = new ViewModel { Value = 0.5 };
