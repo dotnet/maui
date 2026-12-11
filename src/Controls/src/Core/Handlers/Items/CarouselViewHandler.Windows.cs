@@ -598,6 +598,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var currentItemPosition = itemsView.CurrentItem is null
 					? -1
 					: GetItemPositionInCarousel(itemsView.CurrentItem);
+				var initialPosition = currentItemPosition >= 0 ? currentItemPosition : itemsView.Position;
 				if (currentItemPosition >= 0)
 					SetCarouselViewPosition(currentItemPosition);
 				else
@@ -606,10 +607,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 					return;
 
-				// App callbacks can select a different item while the initial selection is published.
-				currentItemPosition = GetItemPositionInCarousel(itemsView.CurrentItem);
-				if (IsValidPosition(currentItemPosition))
-					SetCarouselViewPosition(currentItemPosition);
+				// Preserve a Position override before reconciling CurrentItem changed by app callbacks.
+				if (itemsView.Position != initialPosition && IsValidPosition(itemsView.Position))
+				{
+					UpdatePosition();
+				}
+				else
+				{
+					currentItemPosition = GetItemPositionInCarousel(itemsView.CurrentItem);
+					if (IsValidPosition(currentItemPosition))
+						SetCarouselViewPosition(currentItemPosition);
+				}
 
 				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 					return;

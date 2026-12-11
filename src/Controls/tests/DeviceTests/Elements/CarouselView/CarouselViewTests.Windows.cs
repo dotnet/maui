@@ -266,9 +266,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(ItemsLayoutOrientation.Horizontal)]
-		[InlineData(ItemsLayoutOrientation.Vertical)]
-		public async Task LoopStartupPreservesCurrentItemChangedSelection(ItemsLayoutOrientation orientation)
+		[InlineData(ItemsLayoutOrientation.Horizontal, false)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, true)]
+		[InlineData(ItemsLayoutOrientation.Vertical, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, true)]
+		public async Task LoopStartupPreservesCurrentItemChangedSelection(
+			ItemsLayoutOrientation orientation, bool setPosition)
 		{
 			SetupBuilder();
 			var items = CreateItems();
@@ -279,7 +282,10 @@ namespace Microsoft.Maui.DeviceTests
 				if (!selectionOverridden && ReferenceEquals(args.CurrentItem, items[0]))
 				{
 					selectionOverridden = true;
-					carouselView.CurrentItem = items[1];
+					if (setPosition)
+						carouselView.Position = 1;
+					else
+						carouselView.CurrentItem = items[1];
 				}
 			};
 
