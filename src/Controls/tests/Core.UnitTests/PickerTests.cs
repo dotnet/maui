@@ -4349,8 +4349,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, true)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, true)]
 		public void TypedAncestorInputItemWithImplicitItemsRefreshesBeforeNotificationOnlyWhenItemsChange(
-			bool replaceItems, bool bindItemFirst)
+			bool replaceItems, bool bindItemFirst, bool equivalentReplacement = false)
 		{
 			var items = new[] { "A", "B" };
 			var picker = new Picker();
@@ -4373,7 +4375,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			Assert.Equal("A", picker.SelectedItem);
 
-			var nextItems = replaceItems ? new[] { "C", "D" } : items;
+			var nextItems = replaceItems ? new[] { "C", "D" } : equivalentReplacement ? new[] { "A", "B" } : items;
 			var nextItem = replaceItems ? "D" : "B";
 			parent.BindingContext = new PickerSelectionContext(nextItems, nextItem);
 

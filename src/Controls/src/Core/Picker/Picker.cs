@@ -277,6 +277,7 @@ namespace Microsoft.Maui.Controls
 		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _itemsSourceChangedSinceBindingsCompleted;
+		bool _itemsSourceReplacedSelection;
 		bool _itemsResetWhileApplyingBindingContext;
 		bool _itemsChangedBeforeAbortedBindingContext;
 		bool _itemsResetBeforeAbortedBindingContext;
@@ -531,7 +532,8 @@ namespace Microsoft.Maui.Controls
 						if (!indexFirst && ReferenceEquals(context, BindingContext))
 							RefreshReattachedAncestorSelection(SelectedIndexProperty, _reattachedIndexBinding);
 					}
-					else if (GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null && IsInputOnlySelectionBinding(SelectedItemProperty))
+					else if (_itemsSourceReplacedSelection && GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
+						IsInputOnlySelectionBinding(SelectedItemProperty))
 						RefreshReattachedAncestorSelection(SelectedItemProperty, _reattachedItemBinding);
 				}
 			}
@@ -683,11 +685,14 @@ namespace Microsoft.Maui.Controls
 
 			if (property == SelectedItemProperty)
 			{
+				bool selectionNeedsRefresh = IsTypedAncestorItemBinding
+					? _itemsSourceReplacedSelection
+					: _itemsSourceChangedSinceBindingsCompleted;
 				return !IsInputOnlySelectionBinding(property) ||
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null ||
 					(itemsSourceBinding is not null &&
 						(_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext ||
-						 (_itemsSourceChangedSinceBindingsCompleted &&
+						 (selectionNeedsRefresh &&
 						  !HasExplicitSource(itemsSourceBinding) && !HasSelfSource(itemsSourceBinding))));
 			}
 
@@ -703,6 +708,9 @@ namespace Microsoft.Maui.Controls
 			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
 		}
+
+		bool IsTypedAncestorItemBinding => GetContext(SelectedItemProperty)?.Bindings.GetValue() is TypedBindingBase
+			{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } };
 
 		bool CanMapItemsSourceInBindingOrder =>
 			// A native index echo must not select a replacement while an item binding owns the selection.
@@ -901,7 +909,16 @@ namespace Microsoft.Maui.Controls
 		void OnItemsSourceChanged(IList oldValue, IList newValue)
 		{
 			if (IsApplyingBindingContext && !ReferenceEquals(oldValue, newValue))
+			{
 				_itemsSourceChangedSinceBindingsCompleted = true;
+				if (!_itemsSourceReplacedSelection && IsTypedAncestorItemBinding &&
+					IsInputOnlySelectionBinding(SelectedItemProperty) && GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)
+				{
+					var index = SelectedIndex;
+					_itemsSourceReplacedSelection = index < 0 || newValue is null ||
+						index >= newValue.Count || !Equals(newValue[index], SelectedItem);
+				}
+			}
 
 			if (ReferenceEquals(oldValue, _subscribedItemsSourceCollection))
 			{
@@ -1285,6 +1302,7 @@ namespace Microsoft.Maui.Controls
 			bool keepManualPendingIndex = false;
 			_itemsChangedBeforeAbortedBindingContext = false;
 			_itemsSourceChangedSinceBindingsCompleted = false;
+			_itemsSourceReplacedSelection = false;
 			_itemsResetBeforeAbortedBindingContext = false;
 			_selectedItemChangedBeforeAbortedBindingContext = false;
 			ClearBindingContextSelectionRequests();
