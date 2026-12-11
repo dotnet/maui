@@ -777,7 +777,8 @@ namespace Microsoft.Maui.Controls
 				return true;
 			}
 
-			if (itemsSourceBinding is not null && (_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext))
+			if (itemsSourceBinding is not null &&
+				(_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext || _itemsSourceReplacedSelection))
 				return true;
 
 			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
@@ -1044,7 +1045,8 @@ namespace Microsoft.Maui.Controls
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					IsInputOnlySelectionBinding(SelectedIndexProperty) && HasTypedAncestorSource(indexBinding) &&
 					(itemBinding is null || (IsInputOnlySelectionBinding(SelectedItemProperty) && HasTypedAncestorSource(itemBinding))) &&
-					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) && CanReconcileEquivalentItemsInOrder)
+					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) &&
+					CanReconcileEquivalentItemsInOrder(singleInputOnlyIndex: itemBinding is null))
 					reconcileEquivalentItemsInOrder = HaveEquivalentItems(oldValue, newValue);
 			}
 
@@ -1071,38 +1073,38 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		bool CanReconcileEquivalentItemsInOrder
+		bool CanReconcileEquivalentItemsInOrder(bool singleInputOnlyIndex = false)
 		{
-			get
-			{
-				var handler = Handler;
+			var handler = Handler;
 #if ANDROID || IOS || MACCATALYST || WINDOWS
-				if (handler is null)
-					return true;
+			if (handler is null)
+				return true;
 
 #if ANDROID
-				// Instance dispatch keeps the Material mapper out of apps that never activate the handler.
-				if (handler is IMaterialPickerHandler materialHandler)
-					return materialHandler.HasDefaultSelectionMappings(nameof(ItemsSource));
+			// Instance dispatch keeps the Material mapper out of apps that never activate the handler.
+			if (handler is IMaterialPickerHandler materialHandler)
+			{
+				// With no writable selection, Material's Items mapper can run in order even when an app wraps it.
+				return singleInputOnlyIndex || materialHandler.HasDefaultSelectionMappings(nameof(ItemsSource));
+			}
 #endif
-				// Stock mappers retain the index: Android only refreshes text, Apple echoes
-				// the current index, and Windows suppresses selection changes during the reload.
-				if (handler is not PickerHandler pickerHandler ||
-					!ReferenceEquals(pickerHandler._mapper, PickerHandler.Mapper) ||
-					s_defaultItemsSourceMapping is null ||
-					!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) ||
-					!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))
-					return false;
+			// Stock mappers retain the index: Android only refreshes text, Apple echoes
+			// the current index, and Windows suppresses selection changes during the reload.
+			if (handler is not PickerHandler pickerHandler ||
+				!ReferenceEquals(pickerHandler._mapper, PickerHandler.Mapper) ||
+				s_defaultItemsSourceMapping is null ||
+				!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) ||
+				!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))
+				return false;
 
 #if WINDOWS
-				return ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
+			return ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
 #else
-				return true;
+			return true;
 #endif
 #else
-				return handler is null;
+			return handler is null;
 #endif
-			}
 		}
 
 		static bool HaveEquivalentItems(IList oldItems, IList newItems)
@@ -1927,7 +1929,17 @@ namespace Microsoft.Maui.Controls
 					value == SelectedIndex && value >= Items.Count)
 					return;
 
+#if ANDROID
+				var previousIndex = SelectedIndex;
+#endif
 				SetSelectedIndexFromHandler(value);
+#if ANDROID
+				if (IsApplyingBindingContext && _itemsSourceChangedSinceBindingsCompleted &&
+					SelectedIndex != previousIndex && Handler is IMaterialPickerHandler &&
+					GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+					IsInputOnlySelectionBinding(SelectedIndexProperty))
+					_itemsSourceReplacedSelection = true;
+#endif
 			}
 		}
 
