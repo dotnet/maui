@@ -3037,6 +3037,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public string Choice { get; set; }
 			public int Index { get; set; }
 			public ObservableCollection<string> Options { get; set; }
+
+			public void ReplaceOptions(ObservableCollection<string> options)
+			{
+				Options = options;
+				OnPropertyChanged(nameof(Options));
+			}
 		}
 
 		[Theory]
@@ -4300,13 +4306,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.TwoWay, true)]
 		[InlineData(false, BindingMode.Default, true)]
 		[InlineData(false, BindingMode.TwoWay, false, true)]
+		[InlineData(false, BindingMode.TwoWay, false, false, true)]
 		public void TypedAncestorInputIndexRetainsBindingContextChangedOrder(bool bindOutputOnlyItem, BindingMode mode = BindingMode.OneWay,
-			bool assignedItemsSource = false, bool bindExplicitItems = false)
+			bool assignedItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false)
 		{
-			var picker = assignedItemsSource
+			var picker = bindSelfItems
+				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
+				: assignedItemsSource
 				? new Picker { ItemsSource = new[] { "A", "B" } }
 				: new Picker();
-			if (bindExplicitItems)
+			if (bindSelfItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay,
+					source: RelativeBindingSource.Self));
+			else if (bindExplicitItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
 					source: new PickerSelectionContext(new[] { "A", "B" })));
 			else if (!assignedItemsSource)
@@ -4343,13 +4355,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(false, true)]
-		public void LateRemovalDoesNotWriteToOutgoingTypedAncestorIndex(bool assignedItemsSource, bool bindExplicitItems = false)
+		[InlineData(false, false, true)]
+		[InlineData(false, false, true, true)]
+		public void LateRemovalDoesNotWriteToOutgoingTypedAncestorIndex(bool assignedItemsSource, bool bindExplicitItems = false,
+			bool bindSelfItems = false, bool replaceSelfItems = false)
 		{
 			var previous = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
 			var next = new PickerSelectionContext(null, selectedIndex: 0) { Caption = "Second" };
 			var items = new ObservableCollection<string> { "A", "B" };
-			var picker = new Picker();
-			if (bindExplicitItems)
+			var selfPicker = bindSelfItems ? new SelfSelectionPicker { Options = items } : null;
+			var picker = selfPicker ?? new Picker();
+			if (bindSelfItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay,
+					source: RelativeBindingSource.Self));
+			else if (bindExplicitItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
 					source: new PickerSelectionContext(items)));
 			else if (assignedItemsSource)
@@ -4373,7 +4392,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				if (args.PropertyName != nameof(Picker.Title))
 					return;
 
-				if (assignedItemsSource || bindExplicitItems)
+				if (replaceSelfItems)
+					selfPicker.ReplaceOptions(new ObservableCollection<string> { "B" });
+				else if (assignedItemsSource || bindExplicitItems || bindSelfItems)
 					items.RemoveAt(0);
 				else
 					picker.Items.RemoveAt(0);
