@@ -39,7 +39,7 @@ namespace Microsoft.Maui
 			if (slider is not ISteppedSlider stepped || !TryCreate(stepped, out var steps))
 				return false;
 
-			stepped.SetStepValue(steps.Adjacent(stepped.Value, direction));
+			stepped.SetStepValue(steps.Adjacent(stepped.Value, direction), steps);
 			return true;
 		}
 

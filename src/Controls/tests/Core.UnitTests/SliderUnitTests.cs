@@ -489,6 +489,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void DenseGridDirectionalInputPassesTheGridThatSelectedTheStop()
+		{
+			const double min = 1_000_000_000;
+			var slider = new DirectionalInputProbe(min, min + 10, min + 5) { StepSize = 0.000001 };
+
+			Assert.True(SliderSteps.TryMove(slider, 1));
+			Assert.Equal(min + 5.000001, slider.SelectedStop);
+			Assert.True(slider.InputGrid.MatchesExactGrid(slider));
+		}
+
+		sealed class DirectionalInputProbe(double min, double max, double value) : Slider(min, max, value), ISteppedSlider
+		{
+			public double SelectedStop { get; private set; }
+			public SliderSteps InputGrid { get; private set; }
+
+			void ISteppedSlider.SetStepValue(double value, SliderSteps steps)
+			{
+				SelectedStop = value;
+				InputGrid = steps;
+			}
+		}
+
+		[Fact]
 		public void DenseGridBindingEchoDoesNotSnapAgain()
 		{
 			const double min = 1_000_000_000;
