@@ -243,8 +243,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (quote == '"' || quote == '\'')
 			{
 				reader.Read();
-				value = reader.ReadUntil((char)quote);
-				if (reader.Read() != quote)
+				value = reader.ReadQuotedValue((char)quote);
+				if (value == null)
 					return null;
 			}
 			else

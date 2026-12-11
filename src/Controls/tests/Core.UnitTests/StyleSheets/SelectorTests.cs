@@ -154,6 +154,17 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		public void UnsupportedEnhancedSelectorsAreInvalid(string selectorString)
 			=> Assert.Same(Selector.Invalid, ParseEnhanced(selectorString));
 
+		[Fact]
+		public void ConsecutiveSelectorCommentsPreserveTheFollowingClass()
+		{
+			var selector = ParseEnhanced("label/* first *//* second */.primary");
+			var label = new MockStylable { NameAndBases = ["Label"], Classes = ["primary"] };
+			Assert.True(selector.Matches(label));
+
+			label.Classes = [];
+			Assert.False(selector.Matches(label));
+		}
+
 		[Theory]
 		[InlineData(":first-child")]
 		[InlineData("[class=test]")]
