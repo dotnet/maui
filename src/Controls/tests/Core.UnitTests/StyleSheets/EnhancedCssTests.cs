@@ -256,6 +256,17 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Red, label.TextColor);
 		}
 
+		[Theory]
+		[InlineData("""label { font-family: "var(--missing)"; }""", "var(--missing)")]
+		[InlineData("""label { --family: 'var(--family)'; font-family: var(--family); }""", "var(--family)")]
+		[InlineData("""label { font-family: var(--missing, "literal ), var(--missing)"); }""", "literal ), var(--missing)")]
+		public void VariableSubstitutionPreservesQuotedLiterals(string css, string family)
+		{
+			var label = new Label();
+			CreatePage(css, label);
+			Assert.Equal(family, label.FontFamily);
+		}
+
 		[Fact]
 		public void CustomPropertiesFollowClassChanges()
 		{

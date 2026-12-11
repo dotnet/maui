@@ -44,25 +44,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			char quote = '\0';
 			for (var pos = 0; pos < value.Length; pos++)
 			{
-				var c = value[pos];
-				if (c == '\\')
-				{
-					pos++;
-					continue;
-				}
-				if (quote != '\0')
-				{
-					if (c == quote)
-						quote = '\0';
-					continue;
-				}
-				if (c is '\'' or '"')
-				{
-					quote = c;
-					continue;
-				}
-				if (c != 'v' || (pos > 0 && (char.IsLetterOrDigit(value[pos - 1]) || value[pos - 1] is '-' or '_'))
-					|| !value.AsSpan(pos).StartsWith("var(".AsSpan(), StringComparison.Ordinal))
+				if (IsLiteral(value, ref pos, ref quote) || !IsVariableStart(value, pos))
 					continue;
 
 				pos += 3;
@@ -116,7 +98,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 			while (pos < value.Length)
 			{
-				int varStart = value.IndexOf("var(", pos, StringComparison.Ordinal);
+				int varStart = FindVariableStart(value, pos);
 				if (varStart < 0)
 				{
 					if (value.Length - pos > MaxExpandedLength - result.Length)
@@ -133,8 +115,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				int parenDepth = 0;
 				int contentStart = varStart + 4;
 				int endIndex = contentStart;
-				while (endIndex < value.Length)
+				int commaIndex = -1;
+				char quote = '\0';
+				for (; endIndex < value.Length; endIndex++)
 				{
+					if (IsLiteral(value, ref endIndex, ref quote))
+						continue;
 					if (value[endIndex] == '(')
 						parenDepth++;
 					else if (value[endIndex] == ')')
@@ -143,7 +129,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 							break;
 						parenDepth--;
 					}
-					endIndex++;
+					else if (value[endIndex] == ',' && parenDepth == 0 && commaIndex < 0)
+						commaIndex = endIndex;
 				}
 
 				if (endIndex >= value.Length)
@@ -155,20 +142,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					break;
 				}
 
-				string varContent = value.Substring(contentStart, endIndex - contentStart).Trim();
-				string varName;
-				string fallback = null;
-
-				int commaIndex = FindTopLevelComma(varContent);
-				if (commaIndex >= 0)
-				{
-					varName = varContent.Substring(0, commaIndex).Trim();
-					fallback = varContent.Substring(commaIndex + 1).Trim();
-				}
-				else
-				{
-					varName = varContent;
-				}
+				int nameEnd = commaIndex < 0 ? endIndex : commaIndex;
+				string varName = value.AsSpan(contentStart, nameEnd - contentStart).Trim().ToString();
+				string fallback = commaIndex < 0 ? null : value.AsSpan(commaIndex + 1, endIndex - commaIndex - 1).Trim().ToString();
 
 				string resolved = null;
 				var cycleStart = path.IndexOf(varName);
@@ -204,20 +180,41 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return true;
 		}
 
-		static int FindTopLevelComma(string s)
+		static int FindVariableStart(string value, int start)
 		{
-			int depth = 0;
-			for (int i = 0; i < s.Length; i++)
+			char quote = '\0';
+			for (int i = start; i < value.Length; i++)
 			{
-				char c = s[i];
-				if (c == '(')
-					depth++;
-				else if (c == ')')
-					depth--;
-				else if (c == ',' && depth == 0)
+				if (!IsLiteral(value, ref i, ref quote) && IsVariableStart(value, i))
 					return i;
 			}
 			return -1;
+		}
+
+		static bool IsVariableStart(string value, int pos)
+			=> value[pos] == 'v'
+				&& (pos == 0 || !(char.IsLetterOrDigit(value[pos - 1]) || value[pos - 1] is '-' or '_'))
+				&& value.AsSpan(pos).StartsWith("var(".AsSpan(), StringComparison.Ordinal);
+
+		static bool IsLiteral(string value, ref int pos, ref char quote)
+		{
+			var c = value[pos];
+			if (c == '\\')
+			{
+				if (pos + 1 < value.Length)
+					pos++;
+				return true;
+			}
+			if (quote != '\0')
+			{
+				if (c == quote)
+					quote = '\0';
+				return true;
+			}
+			if (c is not ('\'' or '"'))
+				return false;
+			quote = c;
+			return true;
 		}
 	}
 }
