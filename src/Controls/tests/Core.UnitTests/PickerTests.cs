@@ -4025,6 +4025,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SharedImplicitItemsReconcileBeforeDualOneWayBindingsReattach()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			var previous = new PickerSelectionContext(items, "B", 1) { Caption = "First" };
+			picker.BindingContext = previous;
+
+			var previousWrites = previous.ItemWrites;
+			var observed = new List<(string Notification, int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+			items.CollectionChanged += (_, _) =>
+				observed.Add(("Items", picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(0);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(items, "B", 1) { Caption = "Second" };
+
+			Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal(previousWrites, previous.ItemWrites);
+		}
+
+		[Fact]
 		public void RemovingBoundItemsWithTwoInputBindingsUpdatesSelectionBeforeCollectionObservers()
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
