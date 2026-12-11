@@ -1,6 +1,8 @@
 using System;
 using System.Threading.Tasks;
+using Foundation;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Animations;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Handlers;
@@ -338,6 +340,102 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			var content = Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler).ViewController;
 			return Assert.IsAssignableFrom<IShellSectionRootRenderer>(content.ParentViewController).ViewController;
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AdaptiveSidebarDoesNotReconcileDuringInteractivePop(bool useShellHandlerHierarchy)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var root = new ContentPage { Title = "Overflow" };
+			Shell.SetNavBarIsVisible(root, false);
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 6; i++)
+					tabs.Items.Add(new Tab { Title = $"Tab {i}", Items = { new ShellContent { Content = new ContentPage() } } });
+				tabs.Items.Add(new Tab { Title = root.Title, Items = { new ShellContent { Content = root } } });
+				shell.Items.Add(tabs);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				if (controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular)
+					return;
+
+				var section = shell.CurrentItem.Items[6];
+				shell.CurrentItem.CurrentItem = section;
+				await OnNavigatedToAsync(root);
+				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
+				Assert.NotSame(controller.MoreNavigationController, navigation);
+				var nativeRoot = GetSectionRootController(root);
+				var detail = new ContentPage();
+				Shell.SetNavBarIsVisible(detail, false);
+				await root.Navigation.PushAsync(detail, false);
+				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
+				Assert.Same(nativeDetail, navigation.TopViewController);
+
+				using var interaction = new UIPercentDrivenInteractiveTransition();
+				var transition = new FadeTransition();
+				var request = new NavigationTransitionRequest(NavigationTransitionKind.Pop, detail, root, transition,
+					isInteractive: true, isBack: true, FlowDirection.LeftToRight);
+				using var animator = new PageTransitionAnimator(request, transition, []);
+				using var driver = new PausedPopDelegate(animator, interaction);
+				var previousDelegate = navigation.Delegate;
+				navigation.Delegate = driver;
+				try
+				{
+					Assert.Same(nativeDetail, navigation.PopViewController(true));
+					await AssertEventually(() => navigation.GetTransitionCoordinator()?.IsInteractive == true);
+					Assert.Same(detail, section.Stack[^1]);
+					Assert.Equal(new[] { nativeRoot }, navigation.ViewControllers);
+
+					Assert.False(Controls.Platform.TabBarDisplayModeExtensions.ReconcileMoreNavigationStack(
+						controller, navigation, nativeRoot, section.Stack, useMore: false));
+					Assert.Equal(new[] { nativeRoot }, navigation.ViewControllers);
+				}
+				finally
+				{
+					interaction.CancelInteractiveTransition();
+					try
+					{
+						await AssertEventually(() => navigation.GetTransitionCoordinator() is null);
+					}
+					finally
+					{
+						navigation.Delegate = previousDelegate;
+					}
+				}
+
+				Assert.Equal(new[] { nativeRoot, nativeDetail }, navigation.ViewControllers);
+				Assert.Equal(new Page[] { null, detail }, section.Stack);
+				Assert.Same(detail, shell.CurrentPage);
+			});
+		}
+
+		sealed class PausedPopDelegate(PageTransitionAnimator animator, UIPercentDrivenInteractiveTransition interaction)
+			: UINavigationControllerDelegate
+		{
+			[Export("navigationController:animationControllerForOperation:fromViewController:toViewController:")]
+			public new IUIViewControllerAnimatedTransitioning GetAnimationControllerForOperation(
+				UINavigationController controller, UINavigationControllerOperation operation,
+				UIViewController from, UIViewController to) => animator;
+
+			[Export("navigationController:interactionControllerForAnimationController:")]
+			public new IUIViewControllerInteractiveTransitioning GetInteractionControllerForAnimationController(
+				UINavigationController controller, IUIViewControllerAnimatedTransitioning animationController) => interaction;
 		}
 
 		[Theory]
