@@ -280,7 +280,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return value;
 		}
 
-		public void Apply(VisualElement styleable, Selector.SelectorSpecificity selectorSpecificity = default, bool inheriting = false, IDictionary<string, string> variables = null, CssAppliedValueTracker tracker = null)
+		public void Apply(VisualElement styleable, Selector.SelectorSpecificity selectorSpecificity = default, bool inheriting = false, IDictionary<string, string> variables = null,
+			CssAppliedValueTracker tracker = null, int sourceOrder = 0)
 		{
 			if (!RuntimeFeature.IsCssEnabled)
 				throw new NotSupportedException(
@@ -308,13 +309,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				if (resolvedValue == null)
 					continue;
 
-				// !important boosts specificity to max CSS values
 				bool isImportant = style.ImportantDeclarations?.Contains(decl.Key) == true;
-				byte idSpec = isImportant ? (byte)0xFF : (byte)selectorSpecificity.Id;
-				byte classSpec = isImportant ? (byte)0xFF : (byte)selectorSpecificity.Class;
-				byte typeSpec = isImportant ? (byte)0xFF : (byte)selectorSpecificity.Type;
-
-				var specificity = new SetterSpecificity(SetterSpecificity.StyleImplicit, idSpec, classSpec, typeSpec);
+				var specificity = SetterSpecificity.FromCss(selectorSpecificity.Id, selectorSpecificity.Class, selectorSpecificity.Type, isImportant, sourceOrder);
 
 				bool unset = string.Equals(resolvedValue, "unset", StringComparison.OrdinalIgnoreCase);
 				object value;

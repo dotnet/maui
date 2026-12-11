@@ -430,6 +430,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			{
 				var selector = kvp.Key;
 				var style = kvp.Value;
+				sourceOrder++;
 
 				// Check if this selector contains a pseudo-class
 				if (PseudoClassStyleHandler.TryExtractPseudoClass(selector, out var pseudoClass, out var remaining))
@@ -438,7 +439,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					if (remaining.Matches(styleable))
 					{
 						PseudoClassStyleHandler.ApplyPseudoClassStyle(visualStylable, pseudoClass, style,
-							Selector.SelectorSpecificity.FromSelector(remaining), ++sourceOrder, mergedVariables,
+							Selector.SelectorSpecificity.FromSelector(selector), sourceOrder, mergedVariables,
 							mergedVariables != null && style.HasVariableReferences ? scope?.GetCssVariableTracker() : null);
 					}
 				}
@@ -446,23 +447,28 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				{
 					// Regular (non-pseudo-class) selector
 					style.Apply(visualStylable, Selector.SelectorSpecificity.FromSelector(selector), variables: mergedVariables,
-						tracker: mergedVariables != null && style.HasVariableReferences ? scope?.GetCssVariableTracker() : null);
+						tracker: mergedVariables != null && style.HasVariableReferences ? scope?.GetCssVariableTracker() : null,
+						sourceOrder: sourceOrder);
 				}
 			}
 
 			// Apply active @media conditional styles
 			var state = GetMediaState(scope);
-			if (state != null)
+			if (MediaGroups != null)
 			{
 				for (int i = 0; i < MediaGroups.Count; i++)
 				{
-					if (!state.ActiveGroups[i])
-						continue;
 					var mg = MediaGroups[i];
+					if (state == null || !state.ActiveGroups[i])
+					{
+						sourceOrder += mg.Styles.Count;
+						continue;
+					}
 					foreach (var kvp in mg.Styles)
 					{
 						var selector = kvp.Key;
 						var style = kvp.Value;
+						sourceOrder++;
 
 						// Check if this selector contains a pseudo-class
 						if (PseudoClassStyleHandler.TryExtractPseudoClass(selector, out var pseudoClass, out var remaining))
@@ -470,12 +476,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 							if (remaining.Matches(styleable))
 							{
 								PseudoClassStyleHandler.ApplyPseudoClassStyle(visualStylable, pseudoClass, style,
-									Selector.SelectorSpecificity.FromSelector(remaining), ++sourceOrder, mergedVariables, state.AppliedValues);
+									Selector.SelectorSpecificity.FromSelector(selector), sourceOrder, mergedVariables, state.AppliedValues);
 							}
 						}
 						else if (selector.Matches(styleable))
 						{
-							style.Apply(visualStylable, Selector.SelectorSpecificity.FromSelector(selector), variables: mergedVariables, tracker: state.AppliedValues);
+							style.Apply(visualStylable, Selector.SelectorSpecificity.FromSelector(selector), variables: mergedVariables,
+								tracker: state.AppliedValues, sourceOrder: sourceOrder);
 						}
 					}
 				}

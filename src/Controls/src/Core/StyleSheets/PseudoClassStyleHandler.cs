@@ -175,7 +175,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 							if (stateSetters[i].Property == setter.Property && stateSetters[i].Value is CssStateValue existing
 								&& existing.FontComponent == value.FontComponent)
 							{
-								if (existing.Priority(default) > value.Priority(default))
+								if (existing.Priority() > value.Priority())
 								{
 									keepExisting = true;
 									break;
@@ -201,21 +201,21 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			public int FontComponent { get; } = fontComponent;
 
-			public SetterSpecificity Priority(SetterSpecificity specificity)
-				=> specificity.WithCssStatePriority(selector.Id, selector.Class, selector.Type, important, sourceOrder);
+			public SetterSpecificity Priority()
+				=> SetterSpecificity.FromCss(selector.Id, selector.Class, selector.Type, important, sourceOrder);
 
-			public void Apply(BindableObject target, BindableProperty property, SetterSpecificity specificity)
+			public void Apply(BindableObject target, BindableProperty property)
 			{
-				var priority = Priority(specificity);
+				var priority = Priority();
 				if (FontComponent != 0)
 					CssFontAttributes.Apply(target, property, priority, (FontAttributes)value, FontComponent == 2);
 				else
 					target.SetValue(property, value, priority);
 			}
 
-			public void Unapply(BindableObject target, BindableProperty property, SetterSpecificity specificity)
+			public void Unapply(BindableObject target, BindableProperty property)
 			{
-				var priority = Priority(specificity);
+				var priority = Priority();
 				if (FontComponent != 0)
 					CssFontAttributes.Clear(target, property, priority, FontComponent == 2);
 				else

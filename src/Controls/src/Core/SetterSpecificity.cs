@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls
 
 		const ulong VsmMask = 0x0100000000000000UL;
 		const ulong ImplicitVsmMask = 0x0000000004000000UL;
-		const ulong CssStateMask = 1UL << 43;
+		const ulong CssMask = 1UL << 43;
 
 		public const ushort ManualTriggerBaseline = 2;
 
@@ -50,18 +50,18 @@ namespace Microsoft.Maui.Controls
 		public bool IsDefault => _value == 0ul;
 		public bool IsHandler => _value == 0xFFFFFFFFFFFFFFFF;
 		public bool IsVsm => (_value & VsmMask) != 0;
-		bool IsCssState => !IsHandler && (_value & (VsmMask | CssStateMask)) == (VsmMask | CssStateMask);
-		public bool IsVsmImplicit => !IsCssState && (_value & ImplicitVsmMask) != 0;
-		public bool IsManual => !IsCssState && ((_value >> 28) & 0xFFFF) == 1;
+		bool IsCss => !IsHandler && (_value & CssMask) != 0 && (_value >> 44) == StyleImplicit;
+		public bool IsVsmImplicit => !IsCss && (_value & ImplicitVsmMask) != 0;
+		public bool IsManual => !IsCss && ((_value >> 28) & 0xFFFF) == 1;
 		public ushort TriggerIndex => GetTriggerIndex();
-		public bool IsDynamicResource => !IsCssState && ((_value >> 24) & 0x02) != 0;
-		public bool IsBinding => !IsCssState && ((_value >> 24) & 0x01) != 0;
+		public bool IsDynamicResource => !IsCss && ((_value >> 24) & 0x02) != 0;
+		public bool IsBinding => !IsCss && ((_value >> 24) & 0x01) != 0;
 		public (ushort Style, byte Id, byte Class, byte Type) StyleInfo => GetStyleInfo();
 
 		ushort GetTriggerIndex()
 		{
 			var manual = (ushort)((_value >> 28) & 0xFFFF);
-			if (IsCssState || manual <= 1)
+			if (IsCss || manual <= 1)
 				return 0;
 			return (ushort)(manual - 2);
 		}
@@ -71,7 +71,7 @@ namespace Microsoft.Maui.Controls
 			var style = (ushort)((_value >> 44) & 0xFFF);
 			if (style == 0xFFF)
 				return default;
-			if (IsCssState)
+			if (IsCss)
 				return (style, (byte)(_value >> 34), (byte)(_value >> 26), (byte)(_value >> 18));
 			return (style, (byte)((_value >> 16) & 0xFF), (byte)((_value >> 8) & 0xFF), (byte)(_value & 0xFF));
 		}
@@ -203,12 +203,10 @@ namespace Microsoft.Maui.Controls
 			return new SetterSpecificity(newValue);
 		}
 
-		internal SetterSpecificity WithCssStatePriority(int id, int @class, int type, bool important, int order)
+		internal static SetterSpecificity FromCss(int id, int @class, int type, bool important, int order)
 		{
-			// Keep the VSM style origin; CSS declarations at that level use the remaining bits for
-			// importance, selector specificity and source order instead of binding/trigger flags.
-			const ulong styleOrigin = 0x00FFF00000000000UL;
-			return new SetterSpecificity((_value & styleOrigin) | VsmMask | CssStateMask
+			// Interactive and ordinary CSS share the same cascade, below explicit VSM and local values.
+			return new SetterSpecificity(((ulong)StyleImplicit << 44) | CssMask
 				| (important ? 1UL << 42 : 0)
 				| (ulong)Math.Min(byte.MaxValue, id) << 34
 				| (ulong)Math.Min(byte.MaxValue, @class) << 26

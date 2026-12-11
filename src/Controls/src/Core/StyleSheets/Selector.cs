@@ -519,6 +519,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					case Selector.FirstChild fc:
 						return new SelectorSpecificity { @class = 1 };
 					case Selector.LastChild lc:
+					case Selector.Hover:
+					case Selector.Focused:
+					case Selector.Disabled:
 						return new SelectorSpecificity { @class = 1 };
 					case Selector.Not n:
 						return FromSelector(n.Inner);
