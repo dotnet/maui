@@ -54,9 +54,9 @@ namespace Microsoft.Maui.Devices.Sensors
 
 			CheckStatus(geolocator.LocationStatus);
 
-			using var timeoutTokenSource = Utils.TimeoutTokenSource(cancellationToken, request.Timeout);
+			cancellationToken = Utils.TimeoutToken(cancellationToken, request.Timeout);
 
-			var location = await geolocator.GetGeopositionAsync().AsTask(timeoutTokenSource.Token);
+			var location = await geolocator.GetGeopositionAsync().AsTask(cancellationToken);
 
 			return location?.Coordinate?.ToLocation();
 		}
