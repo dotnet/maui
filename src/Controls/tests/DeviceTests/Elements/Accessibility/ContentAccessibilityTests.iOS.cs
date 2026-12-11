@@ -1077,6 +1077,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Editor", true)]
 	[InlineData("Switch", false)]
 	[InlineData("Switch", true)]
+	[InlineData("CheckBox", false)]
+	[InlineData("CheckBox", true)]
+	[InlineData("ClippedCheckBox", false)]
 	[InlineData("Slider", false)]
 	[InlineData("Slider", true)]
 	[InlineData("ClippedSlider", false)]
@@ -1095,6 +1098,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Entry" => new Entry { Placeholder = "Action" },
 					"Editor" => new Editor { Text = "Action" },
 					"Switch" => new Switch(),
+					"CheckBox" => new CheckBox(),
+					"ClippedCheckBox" => new CheckBox
+					{
+						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
+					},
 					"Slider" => new Slider(),
 					"ClippedSlider" => new Slider
 					{
@@ -1104,6 +1112,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				};
 				if (templateItem is Image)
 					SemanticProperties.SetDescription(templateItem, "Image item");
+				else if (templateItem is CheckBox)
+					SemanticProperties.SetDescription(templateItem, "CheckBox item");
 				if (transparent)
 					templateItem.Opacity = 0;
 				else
@@ -1150,10 +1160,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"Entry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
 				"Editor" => Assert.IsType<MauiTextView>(Assert.IsType<EditorHandler>(itemHandler).PlatformView),
 				"Switch" => Assert.IsType<UISwitch>(Assert.IsType<SwitchHandler>(itemHandler).PlatformView),
+				"CheckBox" or "ClippedCheckBox" => Assert.IsType<MauiCheckBox>(Assert.IsType<CheckBoxHandler>(itemHandler).PlatformView),
 				"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(Assert.IsType<SliderHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
-			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ClippedSlider"
+			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ClippedSlider" or "ClippedCheckBox"
 				|| (control == "Editor" && itemHandler.HasContainer)
 				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Same(templateRoot == item ? boundLayout.Handler?.PlatformView : templateRoot.Handler?.PlatformView, nativeRoot.Superview);
@@ -1233,6 +1244,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Entry")]
 	[InlineData("Editor")]
 	[InlineData("Switch")]
+	[InlineData("CheckBox")]
 	[InlineData("Slider")]
 	public Task HiddenStockControlWithCustomMappingStillRefreshesAncestorAccessibilityRole(string control) =>
 		InvokeOnMainThreadAsync(() =>
@@ -1267,6 +1279,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
 				item = new Slider { IsVisible = false };
 				itemHandler = new SliderHandler(mapper);
+			}
+			else if (control == "CheckBox")
+			{
+				var mapper = new PropertyMapper<ICheckBox, ICheckBoxHandler>(CheckBoxHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+				item = new CheckBox { IsVisible = false };
+				itemHandler = new CheckBoxHandler(mapper);
 			}
 			else
 			{
@@ -1728,8 +1747,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
-	[Fact]
-	public Task HiddenSliderAppendRefreshesRoleAfterCustomPlatformViewFactory() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task HiddenStockControlAppendRefreshesRoleAfterCustomPlatformViewFactory(bool useCheckBox) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sibling = new BoxView();
@@ -1741,18 +1762,32 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(nativeHost.IsAccessibilityElement);
 
 			var original = SliderHandler.PlatformViewFactory;
+			var originalCheckBox = CheckBoxHandler.PlatformViewFactory;
 			try
 			{
-				SliderHandler.PlatformViewFactory = _ =>
+				VisualElement item;
+				if (useCheckBox)
 				{
-					nativeSibling.IsAccessibilityElement = true;
-					return new UISlider();
-				};
+					CheckBoxHandler.PlatformViewFactory = _ =>
+					{
+						nativeSibling.IsAccessibilityElement = true;
+						return new MauiCheckBox();
+					};
+					item = new CheckBox { IsVisible = false };
+				}
+				else
+				{
+					SliderHandler.PlatformViewFactory = _ =>
+					{
+						nativeSibling.IsAccessibilityElement = true;
+						return new UISlider();
+					};
+					item = new Slider { IsVisible = false };
+				}
 
-				var slider = new Slider { IsVisible = false };
-				layout.Add(slider);
+				layout.Add(item);
 
-				Assert.True(Assert.IsType<SliderHandler>(slider.Handler).PlatformView.Hidden);
+				Assert.True(Assert.IsAssignableFrom<UIView>(item.Handler?.PlatformView).Hidden);
 				Assert.True(nativeSibling.IsAccessibilityElement);
 				Assert.False(nativeHost.IsAccessibilityElement);
 				Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
@@ -1760,6 +1795,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			finally
 			{
 				SliderHandler.PlatformViewFactory = original;
+				CheckBoxHandler.PlatformViewFactory = originalCheckBox;
 			}
 		});
 

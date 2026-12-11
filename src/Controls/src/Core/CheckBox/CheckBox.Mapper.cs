@@ -21,7 +21,8 @@ namespace Microsoft.Maui.Controls
 		{
 			VisualElement.RemapForControls();
 
-			CheckBoxHandler.Mapper.ReplaceMapping<ICheckBox, ICheckBoxHandler>(nameof(Color), MapColor);
+			PropertyMapper.RegisterFrameworkMappings(CheckBoxHandler.Mapper, static mapper =>
+				mapper.ReplaceMapping<ICheckBox, ICheckBoxHandler>(nameof(Color), MapColor));
 		}
 
 		internal static void MapColor(ICheckBoxHandler handler, ICheckBox view)

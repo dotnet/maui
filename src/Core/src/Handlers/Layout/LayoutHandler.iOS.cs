@@ -195,6 +195,13 @@ namespace Microsoft.Maui.Handlers
 					&& childPlatformView.GetType() == typeof(WrapperView)
 					&& ReferenceEquals(switchHandler.ContainerView, childPlatformView)
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+				|| (child.Handler is CheckBoxHandler checkBoxHandler && checkBoxHandler.GetType() == typeof(CheckBoxHandler)
+					&& CheckBoxHandler.PlatformViewFactory is null && checkBoxHandler.UsesOnlyFrameworkMappings
+					&& checkBoxHandler.PlatformView?.GetType() == typeof(Platform.MauiCheckBox)
+					&& (ReferenceEquals(checkBoxHandler.PlatformView, childPlatformView)
+						|| (childPlatformView.GetType() == typeof(WrapperView)
+							&& ReferenceEquals(checkBoxHandler.ContainerView, childPlatformView)))
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
 				|| (child.Handler is SliderHandler sliderHandler && sliderHandler.GetType() == typeof(SliderHandler)
 					&& SliderHandler.PlatformViewFactory is null && sliderHandler.UsesOnlyFrameworkMappings
 					&& sliderHandler.PlatformView?.GetType() == typeof(UISlider)
