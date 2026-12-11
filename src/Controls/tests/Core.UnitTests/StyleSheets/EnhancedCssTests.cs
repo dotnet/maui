@@ -262,6 +262,20 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void UniversalRuleRemovalRestoresImplicitStyle()
+		{
+			var style = new Controls.Style(typeof(Label));
+			style.Setters.Add(new Setter { Property = VisualElement.OpacityProperty, Value = 0.8 });
+			Application.Current.Resources.Add(style);
+			var label = new Label();
+			var (window, _) = CreateWindow("@media (max-width: 600px) { * { opacity: 0.5; } }", label, width: 500);
+			Assert.Equal(0.5, label.Opacity);
+
+			((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
+			Assert.Equal(0.8, label.Opacity);
+		}
+
+		[Fact]
 		public void InvalidValuesAreIgnoredForTheNextDeclaration()
 		{
 			var label = new Label();

@@ -484,7 +484,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				=> new SetterSpecificity(SetterSpecificity.StyleImplicit,
 					(byte)Math.Min(byte.MaxValue, Specificity.Id),
 					(byte)Math.Min(byte.MaxValue, Specificity.Class),
-					(byte)Math.Min(byte.MaxValue, Specificity.Type));
+					// Keep the CSS slot distinct from the implicit XAML style's slot, even for '*'.
+					(byte)Math.Clamp(Specificity.Type, 1, byte.MaxValue));
 		}
 
 		sealed class ElementState
