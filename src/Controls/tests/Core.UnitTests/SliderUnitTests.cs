@@ -119,6 +119,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ClearingLocalValueSnapsRevealedStyleValueBeforeNotifying()
+		{
+			var slider = new Slider { Maximum = 10 };
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+			};
+			slider.Value = 8;
+			slider.StepSize = 3;
+			Assert.Equal(9d, slider.Value);
+
+			var changes = new List<(double Old, double New, double Effective)>();
+			slider.ValueChanged += (_, e) => changes.Add((e.OldValue, e.NewValue, slider.Value));
+
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(3d, slider.Value);
+			Assert.Equal((9d, 3d, 3d), Assert.Single(changes));
+
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+
+			slider.Value = 8;
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
 		public void RecoercionRetainsValueRequestedFromValueChanged()
 		{
 			var slider = new Slider(0, 10, 4);

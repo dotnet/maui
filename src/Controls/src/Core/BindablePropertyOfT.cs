@@ -336,14 +336,19 @@ namespace Microsoft.Maui.Controls
 		internal void ClearValueTyped<T>(BindableProperty<T> property, BindablePropertyContext<T> context, SetterSpecificity specificity)
 		{
 			T original = context.GetValue();
-			if (context.GetSpecificity() == SetterSpecificity.FromHandler
-				&& (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true || specificity >= context.GetClearedSpecificity()))
+			bool keepHandlerValue = property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true;
+			bool removeHandlerValue = context.GetSpecificity() == SetterSpecificity.FromHandler
+				&& (!keepHandlerValue || specificity >= context.GetClearedSpecificity());
+			if (removeHandlerValue)
 				context.Remove(SetterSpecificity.FromHandler);
 
 			// Removing a lower or absent specificity leaves the effective value unchanged.
-			T newValue = context.Count == 0 || specificity == context.GetSpecificity()
-				? context.GetClearedValue()
-				: context.GetValue();
+			bool clearsTopValue = context.Count == 0 || specificity == context.GetSpecificity();
+			T revealedValue = clearsTopValue ? context.GetClearedValue() : context.GetValue();
+			T newValue = revealedValue;
+			if (keepHandlerValue && (clearsTopValue || removeHandlerValue))
+				newValue = property.TypedCoerceValue(this, revealedValue);
+
 			bool changed = !IsSameValue(property, newValue, original);
 			if (changed)
 			{
@@ -353,11 +358,20 @@ namespace Microsoft.Maui.Controls
 
 			context.Remove(specificity);
 
-			// There's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here.
-			if (property.TypedCoerceValueForSet is { } coerceForSet)
-				coerceForSet(this, newValue, specificity);
+			if (keepHandlerValue)
+			{
+				// Keep the newly revealed setter intact under the projected value.
+				if (!IsSameValue(property, newValue, revealedValue))
+					context.SetValue(SetterSpecificity.FromHandler, newValue);
+			}
 			else
-				property.TypedCoerceValue?.Invoke(this, newValue);
+			{
+				// Some coercers (e.g. IsEnabled) perform side effects even when their result is unused.
+				if (property.TypedCoerceValueForSet is { } coerceForSet)
+					coerceForSet(this, newValue, specificity);
+				else
+					property.TypedCoerceValue?.Invoke(this, newValue);
+			}
 
 			if (changed)
 				OnBindablePropertySet(property, original, newValue);
