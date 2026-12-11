@@ -147,7 +147,7 @@ namespace Microsoft.Maui.Platform
 		{
 			var tracked = _clearButtonWithHiddenOverride;
 			_clearButtonWithHiddenOverride = null;
-			if (tracked?.TryGetTarget(out var button) == true && button.Handle != default &&
+			if (tracked is not null && tracked.TryGetTarget(out var button) && button.Handle != IntPtr.Zero &&
 				button.Hidden == _appliedClearButtonHidden)
 				button.Hidden = !_appliedClearButtonHidden;
 		}
