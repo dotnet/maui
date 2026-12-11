@@ -1424,13 +1424,39 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class ProjectingNotifyingItemsSource : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
+		[Fact]
+		public async Task BoundNullItemIsNotSelectedWithoutASingleSelection()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new ProjectingNotifyingItemsSource(yieldNull: true),
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Null row" }),
+				SelectionMode = SelectionMode.Single
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+
+				Assert.True(holder.HasBoundItem);
+				Assert.Null(holder.BoundItem);
+				Assert.Null(collectionView.SelectedItem);
+				Assert.False(holder.IsSelected);
+				Assert.False(holder.ItemView.Activated);
+				Assert.False(holder.View.IsItemSelected);
+			});
+		}
+
+		sealed class ProjectingNotifyingItemsSource(bool yieldNull = false) : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged;
 
 			public System.Collections.IEnumerator GetEnumerator()
 			{
-				yield return new object();
+				yield return yieldNull ? null : new object();
 			}
 
 			public void NotifyReset() =>

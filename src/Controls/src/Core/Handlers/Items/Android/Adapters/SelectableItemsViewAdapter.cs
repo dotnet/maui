@@ -246,7 +246,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				return ItemsView.SelectionMode switch
 				{
-					SelectionMode.Single => ItemsEqual(boundItem, ItemsView.SelectedItem),
+					SelectionMode.Single => ItemsView.SelectedItem is { } selectedItem && ItemsEqual(boundItem, selectedItem),
 					SelectionMode.Multiple => ItemsView.SelectedItems?.Contains(boundItem) == true,
 					_ => false
 				};
