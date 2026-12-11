@@ -383,6 +383,7 @@ namespace Microsoft.Maui.DeviceTests
 			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
 			bool navigating = false;
 			webView.Navigating += (_, args) => navigating |= args.Url == url;
+			var navigated = WaitForNavigatedAsync(webView, url);
 
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
@@ -391,7 +392,7 @@ namespace Microsoft.Maui.DeviceTests
 				await view.AttachAndRun(async () =>
 				{
 					view.LoadRequest(request);
-					await AssertHelpers.AssertEventually(() => !view.IsLoading && view.Url?.AbsoluteString == url);
+					await navigated;
 					Assert.True(navigating);
 				});
 			});

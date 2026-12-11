@@ -68,6 +68,42 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SecondaryViewReportsFailuresWithoutChangingPrimaryHeaderScope()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var results = new List<WebNavigationResult>();
+				var webView = new WebViewStub
+				{
+					NavigatedDelegate = (_, _, result) => results.Add(result),
+				};
+				var handler = CreateHandler(webView);
+				try
+				{
+					const string primaryUrl = "https://primary.example/";
+					var headers = new Dictionary<string, string> { ["X-Maui-Test"] = "primary" };
+					var state = handler.GetOrCreateRequestHeaders();
+					var scope = state.BeginAppleRequest(primaryUrl, headers);
+					state.OnCommitted(primaryUrl, scope);
+
+					using var secondaryView = new MauiWKWebView(handler);
+					var navigationDelegate = Assert.IsType<MauiWebViewNavigationDelegate>(secondaryView.NavigationDelegate);
+					using var errorDomain = new NSString("NSURLErrorDomain");
+					using var error = new NSError(errorDomain, -1009);
+					navigationDelegate.DidFailProvisionalNavigation(secondaryView, null, error);
+					navigationDelegate.DidFailNavigation(secondaryView, null, error);
+
+					Assert.Equal(new[] { WebNavigationResult.Failure, WebNavigationResult.Failure }, results);
+					Assert.Same(scope.Headers, state.GetReloadHeaders(primaryUrl));
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Theory(DisplayName = "HtmlWebViewSource BaseUrl With A Scheme Is The Document Base URL")]
 		[InlineData("https://example.com/")]
 		[InlineData("https://example.com/content/")]

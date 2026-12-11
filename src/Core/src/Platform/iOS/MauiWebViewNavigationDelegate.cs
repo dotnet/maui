@@ -27,8 +27,15 @@ namespace Microsoft.Maui.Platform
 		{
 			var handler = Handler;
 
-			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
+			if (handler is null || !CanHandleNavigation(handler, webView))
 				return;
+
+			if (handler.PlatformView != webView)
+			{
+				if (!webView.IsLoading)
+					handler.VirtualView?.Navigated(_lastEvent, GetUrl(webView), WebNavigationResult.Success);
+				return;
+			}
 
 			var platformView = handler?.PlatformView;
 			var virtualView = handler?.VirtualView;
@@ -57,8 +64,14 @@ namespace Microsoft.Maui.Platform
 		{
 			var handler = Handler;
 
-			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
+			if (handler is null || !CanHandleNavigation(handler, webView))
 				return;
+
+			if (handler.PlatformView != webView)
+			{
+				handler.VirtualView?.Navigated(_lastEvent, GetUrl(webView), WebNavigationResult.Failure);
+				return;
+			}
 
 			var platformView = handler?.PlatformView;
 			var virtualView = handler?.VirtualView;
@@ -78,8 +91,14 @@ namespace Microsoft.Maui.Platform
 		{
 			var handler = Handler;
 
-			if (handler is null || !handler.IsConnected() || handler.PlatformView != webView)
+			if (handler is null || !CanHandleNavigation(handler, webView))
 				return;
+
+			if (handler.PlatformView != webView)
+			{
+				handler.VirtualView?.Navigated(_lastEvent, GetUrl(webView), WebNavigationResult.Failure);
+				return;
+			}
 
 			(webView as MauiWKWebView)?.TakeHeaderScope(navigation);
 
@@ -107,8 +126,7 @@ namespace Microsoft.Maui.Platform
 			var handler = Handler;
 			var mauiWebView = webView as MauiWKWebView;
 
-			if (handler is null || !handler.IsConnected() ||
-				(handler.PlatformView != webView && mauiWebView?.IsIndependentView(handler) != true))
+			if (handler is null || !CanHandleNavigation(handler, webView))
 			{
 				decisionHandler.Invoke(WKNavigationActionPolicy.Cancel);
 				return;
@@ -256,10 +274,13 @@ namespace Microsoft.Maui.Platform
 				webView.UpdateReload(virtualView);
 		}
 
-		string GetCurrentUrl()
-		{
-			return Handler?.PlatformView?.Url?.AbsoluteUrl?.ToString() ?? string.Empty;
-		}
+		static bool CanHandleNavigation(IWebViewHandler handler, WKWebView webView) =>
+			handler.IsConnected() &&
+			(handler.PlatformView == webView || (webView as MauiWKWebView)?.IsIndependentView(handler) == true);
+
+		static string GetUrl(WKWebView? webView) => webView?.Url?.AbsoluteUrl?.ToString() ?? string.Empty;
+
+		string GetCurrentUrl() => GetUrl(Handler?.PlatformView);
 
 		internal WebNavigationEvent CurrentNavigationEvent
 		{
