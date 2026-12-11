@@ -12,14 +12,20 @@ namespace Microsoft.Maui
 {
 	public partial class FontImageSourceService
 	{
+		internal float GetTextSize(IFontImageSource source, Context? context)
+		{
+			var font = source.Font;
+			var size = FontManager.GetFontSize(font);
+			var unit = font.AutoScalingEnabled ? ComplexUnitType.Sp : ComplexUnitType.Dip;
+			return TypedValue.ApplyDimension(unit, size.Value, context?.Resources?.DisplayMetrics);
+		}
+
 		public override Task<IImageSourceServiceResult?> LoadDrawableAsync(IImageSource imageSource, ImageView imageView, CancellationToken cancellationToken = default)
 		{
 			var fontImageSource = (IFontImageSource)imageSource;
 			if (!fontImageSource.IsEmpty)
 			{
-				var size = FontManager.GetFontSize(fontImageSource.Font);
-				var unit = fontImageSource.Font.AutoScalingEnabled ? ComplexUnitType.Sp : ComplexUnitType.Dip;
-				var textSize = TypedValue.ApplyDimension(unit, size.Value, imageView.Context?.Resources?.DisplayMetrics);
+				var textSize = GetTextSize(fontImageSource, imageView.Context);
 				var typeface = FontManager.GetTypeface(fontImageSource.Font);
 				var color = (fontImageSource.Color ?? Graphics.Colors.White).ToPlatform();
 
@@ -51,9 +57,7 @@ namespace Microsoft.Maui
 			var fontImageSource = (IFontImageSource)imageSource;
 			if (!fontImageSource.IsEmpty)
 			{
-				var size = FontManager.GetFontSize(fontImageSource.Font);
-				var unit = fontImageSource.Font.AutoScalingEnabled ? ComplexUnitType.Sp : ComplexUnitType.Dip;
-				var textSize = TypedValue.ApplyDimension(unit, size.Value, context?.Resources?.DisplayMetrics);
+				var textSize = GetTextSize(fontImageSource, context);
 				var typeface = FontManager.GetTypeface(fontImageSource.Font);
 				var color = (fontImageSource.Color ?? Graphics.Colors.White).ToPlatform();
 

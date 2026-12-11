@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WImage = Microsoft.UI.Xaml.Controls.Image;
@@ -19,6 +20,7 @@ namespace Microsoft.Maui.Platform
 		MenuBar? _menuBar;
 		WBrush? _menuBarForeground;
 		private Button? _navigationViewBackButton;
+		string? _backButtonAccessibilityLabel;
 		private Button? _togglePaneButton;
 		private Graphics.Color? _iconColor;
 
@@ -135,8 +137,41 @@ namespace Microsoft.Maui.Platform
 			get => _navigationViewBackButton;
 			set
 			{
+				if (_navigationViewBackButton != null && _navigationViewBackButton != value)
+					UpdateBackButtonAccessibilityLabel(_navigationViewBackButton, null);
+
 				_navigationViewBackButton = value;
+				if (value != null)
+					UpdateBackButtonAccessibilityLabel(value, _backButtonAccessibilityLabel);
+
 				UpdateIconColor();
+			}
+		}
+
+		internal void SetBackButtonAccessibilityLabel(string? label)
+		{
+			if (_backButtonAccessibilityLabel == label)
+				return;
+
+			_backButtonAccessibilityLabel = label;
+			if (_navigationViewBackButton != null)
+				UpdateBackButtonAccessibilityLabel(_navigationViewBackButton, label);
+		}
+
+		static void UpdateBackButtonAccessibilityLabel(Button backButton, string? label)
+		{
+			if (!string.IsNullOrEmpty(label))
+			{
+				// Preserve WinUI's default announcement when the override is removed.
+				if (backButton.Tag is not string)
+					backButton.Tag = AutomationProperties.GetName(backButton);
+
+				AutomationProperties.SetName(backButton, label);
+			}
+			else if (backButton.Tag is string defaultLabel)
+			{
+				AutomationProperties.SetName(backButton, defaultLabel);
+				backButton.Tag = null;
 			}
 		}
 
