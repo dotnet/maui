@@ -1,6 +1,10 @@
 using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Hosting;
 using Xunit;
@@ -15,6 +19,62 @@ namespace Microsoft.Maui.UnitTests.Hosting
 	[Collection(MainThreadStaticStateCollection.Name)]
 	public class HostBuilderServicesTests
 	{
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void BuiltAppDoesNotRetainBuilder(bool useDefaults, bool resolveServices)
+		{
+			var (app, builderReference, payloadReference) = BuildAppWithBuilderReferences(useDefaults);
+			using (app)
+			{
+				if (resolveServices)
+				{
+					Assert.NotNull(app.Services.GetRequiredService<IConfiguration>());
+					Assert.NotNull(app.Services.GetRequiredService<IHostEnvironment>());
+					Assert.NotNull(app.Services.GetRequiredService<IMetricsBuilder>());
+				}
+
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.False(builderReference.IsAlive);
+				Assert.False(payloadReference.IsAlive);
+				Assert.NotNull(app.Services.GetRequiredService<IConfiguration>());
+				Assert.NotNull(app.Services.GetRequiredService<IHostEnvironment>());
+				Assert.NotNull(app.Services.GetRequiredService<IMetricsBuilder>());
+				GC.KeepAlive(app);
+			}
+		}
+
+		[Fact]
+		public void MetricsBuilderUsesLiveServiceCollection()
+		{
+			var builder = MauiApp.CreateBuilder(useDefaults: false);
+			var metrics = ((IHostApplicationBuilder)builder).Metrics;
+			var service = new FooService();
+			builder.Services.AddSingleton<IFooService>(service);
+
+			Assert.Same(builder.Services, metrics.Services);
+			Assert.Contains(metrics.Services, descriptor => ReferenceEquals(descriptor.ImplementationInstance, service));
+
+			using var app = builder.Build();
+
+			Assert.Same(metrics, app.Services.GetRequiredService<IMetricsBuilder>());
+			Assert.Same(service, app.Services.GetRequiredService<IFooService>());
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (MauiApp App, WeakReference Builder, WeakReference Payload) BuildAppWithBuilderReferences(bool useDefaults)
+		{
+			var builder = MauiApp.CreateBuilder(useDefaults);
+			var payload = new object();
+			builder.Properties["BuildOnlyState"] = payload;
+			return (builder.Build(), new WeakReference(builder), new WeakReference(payload));
+		}
+
 		[Fact]
 		public void CanGetServices()
 		{
