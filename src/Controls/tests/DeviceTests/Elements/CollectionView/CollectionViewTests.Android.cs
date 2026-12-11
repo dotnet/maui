@@ -557,6 +557,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(null, null, false)]
 		[InlineData(null, nameof(VisualElement.Opacity), false)]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(Grid), false, true)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(Grid), true)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout), true)]
@@ -586,7 +587,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
-		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false)
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -600,7 +601,7 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Start,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
-				Footer = bindDescendantHeight ? 20d : null,
+				Footer = bindDescendantHeight ? 20d : addPaintOnlyTrigger ? 0.5d : null,
 				FooterTemplate = new DataTemplate(() =>
 				{
 					Layout footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
@@ -618,7 +619,17 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else if (addEmptyChild)
 						footer.Add(new Grid());
-					if (footerBinding == nameof(VisualElement.Opacity))
+					if (addPaintOnlyTrigger)
+					{
+						footer.Triggers.Add(new Trigger(typeof(Grid))
+						{
+							Property = VisualElement.OpacityProperty,
+							Value = 0.5d,
+							Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red } }
+						});
+						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".") { FallbackValue = 1d });
+					}
+					else if (footerBinding == nameof(VisualElement.Opacity))
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 					else if (footerBinding == nameof(VisualElement.InputTransparent))
 						footer.SetBinding(VisualElement.InputTransparentProperty, new Binding(".", source: false));
@@ -669,8 +680,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, null, true)]
 		[InlineData(false, false, typeof(HorizontalStackLayout), true)]
 		[InlineData(false, false, typeof(VerticalStackLayout), true)]
-		[InlineData(false, false, null, false, true)]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, bool useTrigger = false)
+		[InlineData(false, false, null, false, nameof(VisualElement.IsEnabled))]
+		[InlineData(false, false, null, false, nameof(VisualElement.Opacity))]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, string triggerProperty = null)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -686,7 +698,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
 				BindingContext = useRelativeSource ? model : null,
-				Footer = useRelativeSource ? null : model,
+				Footer = useRelativeSource ? null : triggerProperty == nameof(VisualElement.Opacity) ? (object)0.5d : model,
 				FooterTemplate = new DataTemplate(() =>
 				{
 					Layout footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
@@ -721,16 +733,24 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.True(footer.IsEnabled);
 						Assert.True(sizingView.IsEnabled);
 					}
-					else if (useTrigger)
+					else if (triggerProperty is not null)
 					{
+						bool useOpacity = triggerProperty == nameof(VisualElement.Opacity);
+						var property = useOpacity ? VisualElement.OpacityProperty : VisualElement.IsEnabledProperty;
 						footer.Triggers.Add(new Trigger(typeof(Grid))
 						{
-							Property = VisualElement.IsEnabledProperty,
-							Value = false,
+							Property = property,
+							Value = useOpacity ? (object)0.5d : false,
 							Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
 						});
-						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(nameof(FooterLayout.IsEnabled)) { FallbackValue = true });
-						Assert.True(footer.IsEnabled);
+						footer.SetBinding(property, new Binding(useOpacity ? "." : nameof(FooterLayout.IsEnabled))
+						{
+							FallbackValue = useOpacity ? (object)1d : true
+						});
+						if (useOpacity)
+							Assert.Equal(1d, footer.Opacity);
+						else
+							Assert.True(footer.IsEnabled);
 						Assert.Equal(-1d, footer.HeightRequest);
 					}
 					else

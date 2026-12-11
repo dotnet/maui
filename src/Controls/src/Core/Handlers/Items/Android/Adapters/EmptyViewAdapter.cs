@@ -619,12 +619,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			bool hasBindings = element switch
 			{
 				// Keep the broader exemptions limited to plain, childless Grid templates.
-				Grid { Count: 0 } when element.GetType() == typeof(Grid) =>
-					element.HasBindingsOtherThan(static (property, binding) => IsPresentationProperty(property) ||
-						property == VisualElement.IsEnabledProperty ||
-						property == VisualElement.ZIndexProperty ||
-						property == Element.AutomationIdProperty ||
-						(property == VisualElement.HeightRequestProperty && HasExplicitSource(binding))),
+				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
+					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
+						? static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
+							(IsPresentationProperty(property) && HasExplicitSource(binding))
+						: static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
+							IsPresentationProperty(property)),
 				Grid { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
 					(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||
 						property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
@@ -668,6 +668,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (HasPotentialSizingBindings(children[i]))
 					return true;
+			}
+
+			return false;
+		}
+
+		static bool IsLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
+			property == VisualElement.IsEnabledProperty ||
+			property == VisualElement.ZIndexProperty ||
+			property == Element.AutomationIdProperty ||
+			(property == VisualElement.HeightRequestProperty && HasExplicitSource(binding));
+
+		static bool HasPotentialSizingTrigger(Grid grid)
+		{
+			if (!grid.IsSet(VisualElement.TriggersProperty))
+				return false;
+
+			var triggers = grid.Triggers;
+			for (int i = 0; i < triggers.Count; i++)
+			{
+				var trigger = triggers[i];
+				// With multiple triggers, setters can affect another trigger's condition.
+				if (triggers.Count == 1 && trigger is Trigger propertyTrigger && !IsPresentationProperty(propertyTrigger.Property))
+					continue;
+
+				if (trigger.EnterActions.Count > 0 || trigger.ExitActions.Count > 0)
+					return true;
+
+				var setters = trigger.Setters;
+				for (int j = 0; setters is not null && j < setters.Count; j++)
+				{
+					if (!IsPresentationProperty(setters[j].Property))
+						return true;
+				}
 			}
 
 			return false;
