@@ -589,6 +589,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DetentChangeDoesNotInterruptAnimatedNativeCancellation()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var sheet = CreateBottomSheet(BottomSheetDetent.Medium, BottomSheetDetent.Large);
+			BottomSheet.SetSelectedDetent(sheet, BottomSheetDetent.Medium);
+			int popped = 0;
+			window.ModalPopped += (_, e) => { if (e.Modal == sheet) popped++; };
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(sheet, animated: true);
+				try
+				{
+					await OnLoadedAsync(sheet.Content);
+					await AssertNativeSheetState(sheet, expectedStops: 2, expectedIndex: 0, dismissible: true);
+					var dialog = RequireSheetDialog(sheet);
+					Assert.True(dialog.DismissWithAnimation);
+
+					// Change the selected detent in the same UI turn, before Material can finish hiding.
+					dialog.Cancel();
+					Assert.True(dialog.IsShowing);
+					Assert.NotEqual(BottomSheetBehavior.StateHidden, dialog.Behavior.State);
+					BottomSheet.SetSelectedDetent(sheet, BottomSheetDetent.Large);
+					Assert.Equal(BottomSheetDetent.Large, BottomSheet.GetSelectedDetent(sheet));
+
+					await AssertEventually(() => !dialog.IsShowing && page.Navigation.ModalStack.Count == 0 && popped > 0,
+						timeout: 5000, message: "Selecting Large interrupted the animated bottom sheet dismissal.");
+					Assert.Equal(1, popped);
+					Assert.Empty(page.Navigation.ModalStack);
+				}
+				finally
+				{
+					if (page.Navigation.ModalStack.LastOrDefault() == sheet)
+						await page.Navigation.PopModalAsync(false);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task SolidBackgroundBrushColorsSheetSurfaceBeforeBackgroundColor()
 		{
 			SetupBuilder();
