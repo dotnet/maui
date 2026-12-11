@@ -3,6 +3,7 @@ using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Windows.Input;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 
@@ -118,7 +119,7 @@ namespace Microsoft.Maui.Controls
 			{
 				double requested = _userSetValue ? _requestedValue : Value.Clamp(Minimum, Maximum);
 				if (_recoercingStep)
-					SetValue(ValueProperty, requested, SetterSpecificity.FromHandler);
+					SetValueTyped((BindableProperty<double>)ValueProperty, requested, SetValueFlags.None, SetterSpecificity.FromHandler);
 				else
 					Value = requested;
 			}

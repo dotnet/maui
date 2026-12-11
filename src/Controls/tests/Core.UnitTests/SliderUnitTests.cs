@@ -146,6 +146,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void StepAndRangeChangesPreserveValueDynamicResource()
+		{
+			var slider = new Slider { Maximum = 10, Resources = { ["selection"] = 4d } };
+			slider.SetDynamicResource(Slider.ValueProperty, "selection");
+			Assert.Equal(4d, slider.Value);
+
+			slider.StepSize = 3;
+			Assert.Equal(3d, slider.Value);
+			slider.Resources["selection"] = 8d;
+			Assert.Equal(9d, slider.Value);
+
+			slider.Minimum = 1;
+			Assert.Equal(7d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+			slider.Resources["selection"] = 5d;
+			Assert.Equal(5d, slider.Value);
+		}
+
+		[Fact]
 		public void RecoercionRetainsValueRequestedFromValueChanged()
 		{
 			var slider = new Slider(0, 10, 4);
