@@ -426,6 +426,93 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DefaultTitleBarTracksValuesAfterCustomTitleBarIsRemoved()
+		{
+			SetupBuilder();
+			var window = new Window(new ContentPage());
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				var root = GetWindowRootView(handler);
+				await AssertDefaultTitleBar("Before custom", Microsoft.UI.Colors.Red, 12);
+
+				var custom = new TitleBar { Title = "Custom" };
+				window.TitleBar = custom;
+				await AssertEventually(() => custom.Handler?.PlatformView is Microsoft.UI.Xaml.FrameworkElement { IsLoaded: true } native &&
+					ReferenceEquals(root.AppTitleBarContentControl?.Content, native));
+				window.TitleBar = null;
+				await AssertDefaultTitleBar("After custom", Microsoft.UI.Colors.Blue, 24);
+
+				async Task AssertDefaultTitleBar(string title, Windows.UI.Color color, double inset)
+				{
+					await AssertEventually(() => root.AppTitle is { IsLoaded: true } &&
+						root.AppTitleBar is Microsoft.UI.Xaml.Controls.Grid { Name: "DefaultAppTitleBar" });
+					var grid = Assert.IsType<Microsoft.UI.Xaml.Controls.Grid>(root.AppTitleBar);
+					var text = Assert.IsType<Microsoft.UI.Xaml.Controls.TextBlock>(grid.FindName("AppTitle"));
+					var margin = new Microsoft.UI.Xaml.Thickness(inset, 0, 0, 0);
+					window.Title = title;
+					root.WindowTitleForeground = new Microsoft.UI.Xaml.Media.SolidColorBrush(color);
+					root.WindowTitleMargin = margin;
+					await AssertEventually(() => text.Text == title &&
+						text.Foreground is Microsoft.UI.Xaml.Media.SolidColorBrush brush && brush.Color == color &&
+						grid.Margin.Equals(margin));
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData("CustomTitleBar", "MauiAppTitleBarContainerTemplateDefault", false)]
+		[InlineData("DefaultAppTitleBar", "CustomTitleBarContainer", true)]
+		public Task NativeTitleBarOnlyUpdatesFrameworkParts(string gridName, string containerTag, bool updatesGrid) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				SetupBuilder();
+				var root = new WindowRootView
+				{
+					Template = (Microsoft.UI.Xaml.Controls.ControlTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load($"""
+						<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+							xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+							xmlns:maui="using:Microsoft.Maui.Platform"
+							TargetType="maui:WindowRootView">
+							<Grid x:Name="AppTitleBarContainer">
+								<ContentControl x:Name="AppTitleBarContentControl" Tag="{containerTag}" MinHeight="42" Content="Title">
+									<ContentControl.ContentTemplate>
+										<DataTemplate>
+											<Grid x:Name="{gridName}" Margin="3">
+												<TextBlock x:Name="AppTitle" Text="Native title" Foreground="Red" />
+											</Grid>
+										</DataTemplate>
+									</ContentControl.ContentTemplate>
+								</ContentControl>
+							</Grid>
+						</ControlTemplate>
+						""")
+				};
+
+				await root.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => root.AppTitle is { IsLoaded: true } &&
+						root.AppTitleBar is Microsoft.UI.Xaml.Controls.Grid { IsLoaded: true });
+					var grid = Assert.IsType<Microsoft.UI.Xaml.Controls.Grid>(root.AppTitleBar);
+					var text = Assert.IsType<Microsoft.UI.Xaml.Controls.TextBlock>(grid.FindName("AppTitle"));
+
+					root.WindowTitle = "Updated title";
+					root.WindowTitleForeground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Blue);
+					root.WindowTitleMargin = new Microsoft.UI.Xaml.Thickness(7);
+					root.WindowTitleBarContentControlMinHeight = 51;
+					root.WindowTitleBarContentControlVisibility = Microsoft.UI.Xaml.Visibility.Collapsed;
+
+					Assert.Equal(updatesGrid ? "Updated title" : "Native title", text.Text);
+					Assert.Equal(updatesGrid ? Microsoft.UI.Colors.Blue : Microsoft.UI.Colors.Red,
+						Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(text.Foreground).Color);
+					Assert.Equal(new Microsoft.UI.Xaml.Thickness(updatesGrid ? 7 : 3), grid.Margin);
+					Assert.Equal(updatesGrid ? 42d : 51d, root.AppTitleBarContentControl.MinHeight);
+					Assert.Equal(updatesGrid ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed,
+						root.AppTitleBarContentControl.Visibility);
+				}, MauiContext);
+			});
+
 		// MinimizeAndThenMaximizingWorks test moved to UI tests (Issue14142) because 
 		// window activation events don't fire reliably on Helix VMs which run in 
 		// non-interactive Windows sessions.
