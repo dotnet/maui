@@ -235,6 +235,22 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task CustomShellFlyoutItemDoesNotTrackParentSelection() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var child = new Controls.Platform.ShellFlyoutItemView();
+				var item = new Controls.Platform.ShellNavigationViewItem { Content = child };
+				var property = Controls.Platform.ShellFlyoutItemView.IsSelectedProperty;
+				Assert.Same(UI.Xaml.DependencyProperty.UnsetValue, child.ReadLocalValue(property));
+				Assert.Null(child.GetBindingExpression(property));
+
+				item.IsSelected = true;
+
+				Assert.True(item.IsSelected);
+				Assert.False(child.IsSelected);
+			});
+
+		[Fact]
 		public async Task PageControlTitleViewUsesDefaultTemplateConverter()
 		{
 			SetupBuilder();
