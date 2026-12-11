@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _replacementMinStart = int.MaxValue;
 		int _replacementMaxEnd;
 		Dictionary<int, int>? _pendingReplacementIndices;
-		GroupedBacklog? _groupedBacklog;
+		IndexedBacklog? _indexedBacklog;
 		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply)? _indexScroll;
 		RecyclerView? _recyclerView;
 		internal ObservableGroupedSource? GroupedSource { get; set; }
@@ -50,9 +50,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_collectionView = collectionView;
 		}
 
-		// Indexed child edits commute across distinct group occurrences. Summarize them
-		// once per backlog instead of repeating a suffix scan from every observer.
-		sealed class GroupedBacklog
+		// Summarize unordered shifts and mixed-group edits once per backlog instead of
+		// repeating a suffix scan from every observer.
+		sealed class IndexedBacklog
 		{
 			readonly Dictionary<MarshalingObservableCollection, ChildBacklog> _children = new();
 			readonly List<ChildBacklog> _unverified = new();
@@ -96,10 +96,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			internal bool CanOvertake(ObservableGroupedSource grouped, MarshalingObservableCollection snapshot, int start, int end)
+			internal bool CanOvertake(ObservableGroupedSource? grouped, MarshalingObservableCollection snapshot, int start, int end)
 			{
 				if (_unsupported != 0)
 					return false;
+				if (grouped is null)
+					return _children.Count == 0 || (_children.Count == 1 &&
+						_children.TryGetValue(snapshot, out var onlyChild) && onlyChild.CanOvertake(start, end));
+
 				foreach (var other in _unverified)
 					if (other.Count != 0 && !grouped.IsUniqueGroupSnapshot(other.Snapshot))
 					{
@@ -169,7 +173,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void InvalidateGroupedBacklog()
 		{
 			lock (_pending)
-				_groupedBacklog = null;
+				_indexedBacklog = null;
 		}
 
 		// A pending selection must see the snapshot before any younger observer-triggered change.
@@ -195,7 +199,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			lock (_pending)
 			{
 				if ((GroupedSource is { } grouped && !grouped.IsUniqueGroupSnapshot(snapshot)) ||
-					!CanOvertake(snapshot, start, end, allowTrailingRemoval: true))
+					!CanOvertake(snapshot, start, end))
 					return false;
 
 				_reorderAhead = (snapshot, snapshot, snapshot[from], from, to, 0);
@@ -647,7 +651,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var start = Math.Min(change.NewStartingIndex, change.OldStartingIndex);
 			var count = change.NewItems!.Count;
 			var end = Math.Max(change.NewStartingIndex, change.OldStartingIndex) + count;
-			return count > 0 && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowTrailingRemoval: true);
+			return count > 0 && end <= snapshot.Count && CanOvertake(snapshot, start, end);
 		}
 
 		void Enqueue(Action action, PendingKind kind, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
@@ -686,7 +690,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ClearIndexedSuffix();
 
 			_pending.Enqueue((action, kind, change, snapshot));
-			_groupedBacklog?.Enqueue(snapshot, change);
+			_indexedBacklog?.Enqueue(snapshot, change);
 		}
 
 		void ClearIndexedSuffix()
@@ -717,18 +721,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var start = change.NewStartingIndex;
 			var end = start + change.NewItems!.Count;
-			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowTrailingRemoval: true, allowOtherGroups: true);
+			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowOtherGroups: true);
 		}
 
-		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowTrailingRemoval, bool allowOtherGroups = false)
+		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false)
 		{
-			if (_indexedSuffixCount > 0 && _indexedSuffixCount == _pending.Count)
+			if (_pending.Count != _pendingChangeCount)
+				return false;
+			if (_pending.Count == 0)
+				return true;
+			if (_indexedSuffixCount == _pending.Count)
 			{
 				if (!ReferenceEquals(snapshot, _indexedSuffixSnapshot))
 					return CanOvertakeOtherGroup(_indexedSuffixSnapshot);
 				if (_orderedAddIndices is { Count: > 0 } && _orderedAddIndices.Peek() < end)
 					return false;
-				if (_orderedRemovalCount > 0 && (!allowTrailingRemoval || _lastOrderedRemovalIndex < end))
+				if (_orderedRemovalCount > 0 && _lastOrderedRemovalIndex < end)
 					return false;
 				if (_replacementMinStart >= end || _replacementMaxEnd <= start)
 					return true;
@@ -748,29 +756,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
-			if (allowOtherGroups && !snapshot.IsGroupedRoot && GroupedSource is { } groups)
+			if (_indexedBacklog is null)
 			{
-				if (_groupedBacklog is null)
-				{
-					_groupedBacklog = new GroupedBacklog();
-					foreach (var pending in _pending)
-						_groupedBacklog.Enqueue(pending.Snapshot, pending.Change);
-				}
-				return _groupedBacklog.CanOvertake(groups, snapshot, start, end);
+				_indexedBacklog = new IndexedBacklog();
+				foreach (var pending in _pending)
+					_indexedBacklog.Enqueue(pending.Snapshot, pending.Change);
 			}
-
-			foreach (var pending in _pending)
-			{
-				if (pending.Change is not { } older || !ReferenceEquals(pending.Snapshot, snapshot))
-					return false;
-				if ((older.Action == NotifyCollectionChangedAction.Add && older.NewStartingIndex >= end) ||
-					(allowTrailingRemoval && older.Action == NotifyCollectionChangedAction.Remove && older.OldStartingIndex >= end))
-					continue;
-				if (IsDisjointReplacement(older, start, end))
-					continue;
-				return false;
-			}
-			return true;
+			return _indexedBacklog.CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end);
 
 			bool CanOvertakeOtherGroup(MarshalingObservableCollection? other) =>
 				allowOtherGroups && GroupedSource is { } grouped && !snapshot.IsGroupedRoot &&
@@ -782,10 +774,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			change.Action == NotifyCollectionChangedAction.Replace &&
 			change.OldStartingIndex >= 0 && change.OldStartingIndex == change.NewStartingIndex &&
 			change.OldItems!.Count == change.NewItems!.Count;
-
-		static bool IsDisjointReplacement(NotifyCollectionChangedEventArgs change, int start, int end) =>
-			IsIndexedReplacement(change) &&
-			(change.OldStartingIndex >= end || change.OldStartingIndex + change.OldItems!.Count <= start);
 
 		void ScheduleDrain()
 		{
@@ -811,9 +799,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							break;
 
 						pending = _pending.Dequeue();
-						_groupedBacklog?.Dequeue(pending.Snapshot, pending.Change);
+						_indexedBacklog?.Dequeue(pending.Snapshot, pending.Change);
 						if (_pending.Count == 0)
-							_groupedBacklog = null;
+							_indexedBacklog = null;
 						if (_indexedSuffixCount == _pending.Count + 1)
 						{
 							if (--_indexedSuffixCount == 0)
@@ -878,7 +866,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				_disposed = true;
 				_pending.Clear();
-				_groupedBacklog = null;
+				_indexedBacklog = null;
 				ClearIndexedSuffix();
 				_indexScroll = null;
 				_pendingChangeCount = 0;

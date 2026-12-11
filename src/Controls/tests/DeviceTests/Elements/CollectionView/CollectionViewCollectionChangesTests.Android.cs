@@ -1549,7 +1549,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(NotifyCollectionChangedAction.Add, false)]
 		[InlineData(NotifyCollectionChangedAction.Remove, false)]
 		[InlineData(NotifyCollectionChangedAction.Add, true)]
-		public void ObserverReplacementsDoNotRescanBacklog(NotifyCollectionChangedAction backgroundAction, bool grouped)
+		[InlineData(null, false)]
+		public void ObserverReplacementsDoNotRescanBacklog(NotifyCollectionChangedAction? backgroundAction, bool grouped)
 		{
 			const int backlogLength = 128;
 			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
@@ -1571,17 +1572,28 @@ namespace Microsoft.Maui.DeviceTests
 					countedItems, countedItems, 2 * i + 1);
 				var pendingSnapshot = i % 2 == 0 ? snapshot : sibling;
 				var observer = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace,
-					"new", "old", i % 2 == 0 ? 0 : 2);
+					"new", "old", backgroundAction is null || i % 2 == 0 ? 0 : 2);
 				void ReplaceFromObserver()
 				{
 					var before = inlineCount;
 					changeDispatcher.DispatchChange(() => inlineCount++, true, observer, snapshot);
 					Assert.Equal(before + 1, inlineCount);
 				}
-				if (backgroundAction != NotifyCollectionChangedAction.Replace)
+				if (backgroundAction is null)
+				{
+					var tail = snapshot.Count + i;
+					changeDispatcher.DispatchChange(ReplaceFromObserver, false,
+						new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, "tail", tail), snapshot);
+					changeDispatcher.DispatchChange(ReplaceFromObserver, false,
+						new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, "tail", tail + 1), snapshot);
+					changeDispatcher.DispatchChange(() => { }, false,
+						new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, "tail", tail + 1), snapshot);
+					changeDispatcher.DispatchChange(() => { }, true, pending, snapshot);
+				}
+				else if (backgroundAction != NotifyCollectionChangedAction.Replace)
 				{
 					changeDispatcher.DispatchChange(ReplaceFromObserver, false,
-						new NotifyCollectionChangedEventArgs(backgroundAction, "tail",
+						new NotifyCollectionChangedEventArgs(backgroundAction.Value, "tail",
 							backgroundAction == NotifyCollectionChangedAction.Add ? snapshot.Count + i : snapshot.Count - i - 1), pendingSnapshot);
 					changeDispatcher.DispatchChange(() => { }, true, pending, pendingSnapshot);
 				}
@@ -1592,7 +1604,7 @@ namespace Microsoft.Maui.DeviceTests
 			dispatcher.IsDispatchRequired = false;
 			var readsBeforeDrain = countedItems.CountReads;
 			dispatcher.RunPending();
-			Assert.Equal(backlogLength, inlineCount);
+			Assert.Equal((backgroundAction is null ? 2 : 1) * backlogLength, inlineCount);
 			Assert.InRange(countedItems.CountReads - readsBeforeDrain, 0, 12 * backlogLength);
 			ungroupedSnapshot?.Dispose();
 		}
