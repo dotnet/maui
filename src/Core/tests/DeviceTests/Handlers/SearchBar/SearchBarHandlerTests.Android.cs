@@ -138,6 +138,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task DisconnectingMaterial3SearchBarRestoresRetainedEndIconVisibility() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var native = new MauiMaterialSearchBarTextInputLayout(MauiContext.Context);
+				using var editor = new MauiMaterialSearchBarTextInputEditText(native.Context) { Text = "query" };
+				native.AddView(editor);
+				native.EndIconVisible = true;
+				var searchBar = new SearchBarVisibilityStub
+				{
+					Text = "query",
+					ClearButtonVisibility = ClearButtonVisibility.PlatformDefault,
+				};
+				var previousFactory = SearchBarHandler2.PlatformViewFactory;
+				var handler = new SearchBarHandler2();
+				try
+				{
+					SearchBarHandler2.PlatformViewFactory = _ => native;
+					InitializeViewHandler(searchBar, handler);
+					Assert.Same(native, handler.PlatformView);
+					Assert.True(native.EndIconVisible);
+
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+					Assert.False(native.EndIconVisible);
+
+					((IElementHandler)handler).DisconnectHandler();
+
+					Assert.True(native.EndIconVisible);
+				}
+				finally
+				{
+					SearchBarHandler2.PlatformViewFactory = previousFactory;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
 		public Task ReusedMaterial2HandlerRestoresFocusFromTheNativeQueryEditor() =>
 			InvokeOnMainThreadAsync(async () =>
 			{
