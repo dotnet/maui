@@ -159,10 +159,13 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			var request = value;
 			if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
 
 			context.Values.SetValue(baseSpecificity, value);
+			if (RetainsStyleRequest(property, baseSpecificity))
+				context.RecordStyleRequest(baseSpecificity, value, request);
 			ClearAnimationValue(property, owner);
 		}
 

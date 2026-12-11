@@ -370,6 +370,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 		}
 
 		[Fact]
+		public void CommitReplacesProjectedSliderStyleRequest()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10, Style = SliderValueStyle(4) };
+			var owner = new TestOwner();
+
+			Assert.Equal(3d, slider.Value);
+			Assert.Equal(AnimationWriteResult.Written, slider.SetAnimationValue(Slider.ValueProperty, 9d, owner));
+			slider.CommitAnimationValue(Slider.ValueProperty, 9d, owner);
+
+			Assert.False(slider.HasAnimationValue(Slider.ValueProperty));
+			Assert.Equal(9d, slider.Value);
+			slider.StepSize = null;
+			Assert.Equal(9d, slider.Value);
+		}
+
+		[Fact]
 		public void CommitOverDefaultStaysAtDefaultRank()
 		{
 			var label = new Label();
