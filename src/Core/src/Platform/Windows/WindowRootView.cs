@@ -351,7 +351,8 @@ namespace Microsoft.Maui.Platform
 				AppFontIcon.Visibility = WindowTitleIconVisibility;
 			if (AppTitle is not null)
 			{
-				if (property is null || property == WindowTitleProperty)
+				if ((property is null || property == WindowTitleProperty) &&
+					AppTitle.GetBindingExpression(TextBlock.TextProperty) is null)
 					AppTitle.Text = WindowTitle ?? string.Empty;
 				if ((property is null || property == WindowTitleForegroundProperty) &&
 					AppTitle.GetBindingExpression(TextBlock.ForegroundProperty) is null)

@@ -545,6 +545,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UpdatingWindowTitlePreservesNativeTextBinding()
+		{
+			SetupBuilder();
+			var window = new Window(new ContentPage()) { Title = "Initial title" };
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				var root = GetWindowRootView(handler);
+				await AssertEventually(() => root.AppTitle is { IsLoaded: true, Text: "Initial title" });
+				var text = root.AppTitle;
+				var source = new Microsoft.UI.Xaml.Controls.TextBlock { Text = "Brand title" };
+				var textProperty = Microsoft.UI.Xaml.Controls.TextBlock.TextProperty;
+				text.SetBinding(textProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new Microsoft.UI.Xaml.PropertyPath(nameof(source.Text)),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay
+				});
+				await AssertEventually(() => text.Text == "Brand title");
+
+				window.Title = "Updated title";
+				Assert.Equal("Updated title", root.WindowTitle);
+				Assert.NotNull(text.GetBindingExpression(textProperty));
+				Assert.Equal("Brand title", text.Text);
+
+				source.Text = "Updated brand title";
+				await AssertEventually(() => text.Text == "Updated brand title");
+			});
+		}
+
+		[Fact]
 		public async Task UpdatingWindowTitleForegroundPreservesNativeBinding()
 		{
 			SetupBuilder();
