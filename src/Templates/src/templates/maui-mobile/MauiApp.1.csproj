@@ -10,7 +10,8 @@
 <!--#endif -->
 
 		<!-- Note for MacCatalyst:
-		The default runtime is maccatalyst-x64, except in Release config, in which case the default is maccatalyst-x64;maccatalyst-arm64.
+		The default runtime is the host architecture in Debug; in Release it is maccatalyst-x64;maccatalyst-arm64
+		when SupportedOSPlatformVersion is below 27.0, otherwise it is the host architecture.
 		When specifying both architectures, use the plural <RuntimeIdentifiers> instead of the singular <RuntimeIdentifier>.
 		The Mac App Store will NOT accept apps with ONLY maccatalyst-arm64 indicated;
 		either BOTH runtimes must be indicated or ONLY macatalyst-x64. -->
@@ -25,6 +26,10 @@
 
 <!--#if (UseAvaloniaHandlers) -->
 		<AvaloniaControlsMauiGenerateBootstrap>true</AvaloniaControlsMauiGenerateBootstrap>
+<!--#endif -->
+
+<!--#if (UseSampleContent) -->
+		<MauiEnableXamlCBindingWithSourceCompilation>true</MauiEnableXamlCBindingWithSourceCompilation>
 <!--#endif -->
 
 		<!-- Display name -->
@@ -94,8 +99,14 @@
 		<PackageReference Include="CommunityToolkit.Maui" Version="12.3.0" />
 		<PackageReference Include="Microsoft.Data.Sqlite.Core" Version="8.0.8" />
 		<PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.3" />
-		<PackageReference Include="Syncfusion.Maui.Toolkit" Version="1.0.12" />
+		<PackageReference Include="Syncfusion.Maui.Toolkit" Version="1.0.11" />
 	</ItemGroup>
 	
 <!--#endif -->
+	<!-- Keep this after project settings so explicitly configured runtime identifiers take precedence.
+	     Restore both architectures for the SDK's universal Release default, without changing Debug builds.
+	     Skip it when an IDE selects a runtime through _MacCatalystRuntimeIdentifier, so only that runtime is restored. -->
+	<PropertyGroup Condition="'$(MSBuildIsRestoring)' == 'true' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == '' and '$(_MacCatalystRuntimeIdentifier)' == '' and '$(SupportedOSPlatformVersion)' != ''">
+		<RuntimeIdentifiers Condition="$([MSBuild]::VersionLessThan('$(SupportedOSPlatformVersion)', '27.0'))">maccatalyst-x64;maccatalyst-arm64</RuntimeIdentifiers>
+	</PropertyGroup>
 </Project>

@@ -146,9 +146,17 @@
       <Generator>MSBuild:Compile</Generator>
       <XamlRuntime>$(DefaultXamlRuntime)</XamlRuntime>
     </ApplicationDefinition>
-    <Page
+    <!--
+      Only WinUI markup (which always declares the WinUI presentation namespace) is a WinUI Page.
+      Other XAML under the Windows folder, such as a .NET MAUI ResourceDictionary or ContentView,
+      stays MauiXaml so the MAUI XAML compiler handles it. See https://github.com/dotnet/maui/issues/33555.
+    -->
+    <_MauiWindowsFolderXaml
         Include="$(WindowsProjectFolder)**/*.xaml"
         Exclude="$(_SingleProjectWindowsExcludes);@(ApplicationDefinition)">
+      <_MauiIsWinUIXaml>$([System.IO.File]::ReadAllText('%(FullPath)').Contains('http://schemas.microsoft.com/winfx/2006/xaml/presentation'))</_MauiIsWinUIXaml>
+    </_MauiWindowsFolderXaml>
+    <Page Include="@(_MauiWindowsFolderXaml->WithMetadataValue('_MauiIsWinUIXaml', 'true'))">
       <Generator>MSBuild:Compile</Generator>
       <XamlRuntime>$(DefaultXamlRuntime)</XamlRuntime>
     </Page>

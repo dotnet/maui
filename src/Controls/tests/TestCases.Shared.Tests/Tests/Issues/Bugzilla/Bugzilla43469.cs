@@ -50,6 +50,7 @@ public class Bugzilla43469 : _IssuesUITest
 			}
 			Thread.Sleep(250);
 		}
+		App.WaitForElement("AllAlertsCancelled");
 #endif
 		App.WaitForElement("kButton");
 	}
