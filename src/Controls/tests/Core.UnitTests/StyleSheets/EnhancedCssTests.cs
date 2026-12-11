@@ -184,6 +184,8 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		[Theory]
 		[InlineData("--a: var(--a, red);")]
 		[InlineData("--a: var(--b, red); --b: var(--a, green);")]
+		[InlineData("--base: red; --a: var(--base, var(--a));")]
+		[InlineData("--base: red; --a: var(--base, var(--b)); --b: var(--base, var(--a));")]
 		public void CyclicDefinitionsDoNotUseTheirOwnFallback(string definitions)
 		{
 			var direct = new Label { StyleClass = ["direct"] };
@@ -192,6 +194,14 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 				new StackLayout { Children = { direct, dependent } });
 			Assert.Equal(Colors.Green, direct.TextColor);
 			Assert.Equal(Colors.Blue, dependent.TextColor);
+		}
+
+		[Fact]
+		public void QuotedTextInAnUnusedVariableFallbackIsNotACycle()
+		{
+			var label = new Label();
+			CreatePage("label { --base: red; --a: var(--base, 'var(--a)'); color: var(--a, blue); }", label);
+			Assert.Equal(Colors.Red, label.TextColor);
 		}
 
 		[Fact]

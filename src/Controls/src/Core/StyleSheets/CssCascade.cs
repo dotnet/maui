@@ -201,6 +201,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					raw[pair.Key] = value;
 			}
 
+			CssVariableResolver.RemoveCyclicDefinitions(raw, declared.Keys);
 			var variables = new Dictionary<string, string>(raw, StringComparer.Ordinal);
 			foreach (var name in declared.Keys)
 			{

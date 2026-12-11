@@ -14,6 +14,71 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		const int MaxExpandedLength = 64 * 1024;
 		const int MaxResolutionWork = 4 * MaxExpandedLength;
 
+		internal static void RemoveCyclicDefinitions(Dictionary<string, string> variables, ICollection<string> definitions)
+		{
+			HashSet<string> visited = null;
+			List<string> invalid = null;
+			foreach (var definition in definitions)
+			{
+				if (!variables.TryGetValue(definition, out var value) || value.IndexOf("var(", StringComparison.Ordinal) < 0)
+					continue;
+				visited ??= new HashSet<string>(StringComparer.Ordinal);
+				visited.Clear();
+				int workRemaining = MaxResolutionWork;
+				if (!IsAcyclic(value, definition, variables, definitions, visited, 0, ref workRemaining))
+					(invalid ??= new List<string>()).Add(definition);
+			}
+
+			if (invalid != null)
+				foreach (var name in invalid)
+					variables.Remove(name);
+		}
+
+		static bool IsAcyclic(string value, string definition, Dictionary<string, string> variables, ICollection<string> definitions,
+			HashSet<string> visited, int depth, ref int workRemaining)
+		{
+			if (depth > MaxRecursionDepth || value.Length > MaxExpandedLength || (workRemaining -= value.Length + 1) < 0)
+				return false;
+
+			// Scan inside fallbacks regardless of whether substitution would use them.
+			char quote = '\0';
+			for (var pos = 0; pos < value.Length; pos++)
+			{
+				var c = value[pos];
+				if (c == '\\')
+				{
+					pos++;
+					continue;
+				}
+				if (quote != '\0')
+				{
+					if (c == quote)
+						quote = '\0';
+					continue;
+				}
+				if (c is '\'' or '"')
+				{
+					quote = c;
+					continue;
+				}
+				if (c != 'v' || (pos > 0 && (char.IsLetterOrDigit(value[pos - 1]) || value[pos - 1] is '-' or '_'))
+					|| !value.AsSpan(pos).StartsWith("var(".AsSpan(), StringComparison.Ordinal))
+					continue;
+
+				pos += 3;
+				var remainder = value.AsSpan(pos + 1);
+				var end = remainder.IndexOfAny(',', ')', '(');
+				if (end < 0 || remainder[end] == '(')
+					continue;
+
+				var name = remainder.Slice(0, end).Trim().ToString();
+				if (name == definition || (definitions.Contains(name) && visited.Add(name) && variables.TryGetValue(name, out var dependency)
+					&& !IsAcyclic(dependency, definition, variables, definitions, visited, depth + 1, ref workRemaining)))
+					return false;
+			}
+			return true;
+		}
+
 		/// <summary>
 		/// Resolves all var() references in a CSS value string using the provided variable dictionary.
 		/// Returns the original value if no var() references are found, or <see langword="null"/> when the
