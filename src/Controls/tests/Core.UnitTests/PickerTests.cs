@@ -4203,12 +4203,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			// The callback runs before the display items are rebuilt, so index 1 must already be in range.
 			BindableObject.SetInheritedBindingContext(parent, new PickerSelectionContext(new[] { "A", "X" }, "A", 0));
 			Assert.Equal("A", picker.SelectedItem);
 			var next = new PickerSelectionContext(new[] { "B", "C" }, "B", 0);
-			var latest = new PickerSelectionContext(new[] { latestItemExists ? "E" : "D", "F" }, "E", 0);
+			var latest = new PickerSelectionContext(new[] { latestItemExists ? "E" : "D", "F" }, "E", 0) { Caption = "Latest" };
 			var observedIndexes = new List<int>();
+			var selectionAtLatestTitle = new List<(int Index, object Item)>();
 			picker.SelectedIndexChanged += (_, _) => observedIndexes.Add(picker.SelectedIndex);
 			picker.PropertyChanged += (_, args) =>
 			{
@@ -4220,6 +4222,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					else
 						BindableObject.SetInheritedBindingContext(parent, latest);
 				}
+				else if (args.PropertyName == nameof(Picker.Title) && ReferenceEquals(picker.BindingContext, latest))
+					selectionAtLatestTitle.Add((picker.SelectedIndex, picker.SelectedItem));
 			};
 
 			BindableObject.SetInheritedBindingContext(parent, next);
@@ -4231,6 +4235,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(replaceBinding ? "C" : latestItemExists ? "E" : null, picker.SelectedItem);
 			if (!replaceBinding && latestItemExists)
 				Assert.DoesNotContain(-1, observedIndexes);
+			if (!latestItemExists)
+				Assert.Equal((-1, (object)null), Assert.Single(selectionAtLatestTitle));
 		}
 
 		[Theory]
