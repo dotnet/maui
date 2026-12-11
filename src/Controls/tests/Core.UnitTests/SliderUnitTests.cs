@@ -570,12 +570,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { 10d, 20d }, changes);
 		}
 
-		[Fact]
-		public void ContinuousSliderRestoresRequestWhenTwoWaySourceNormalizesValue()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ContinuousSliderRestoresRequestWhenTwoWaySourceNormalizesValue(bool previouslyStepped)
 		{
 			var source = new NormalizingSliderSource { Value = 18 };
 			var target = new Slider(0, 100, source.Value);
 			target.SetBinding(Slider.ValueProperty, new Binding(nameof(source.Value), source: source));
+			if (previouslyStepped)
+			{
+				target.StepSize = 3;
+				target.StepSize = null;
+			}
 			var changes = new List<double>();
 			target.ValueChanged += (_, e) => changes.Add(e.NewValue);
 

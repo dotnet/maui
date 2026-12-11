@@ -137,7 +137,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			bool wasRecoercingContinuous = _isRecoercingContinuous;
-			_isRecoercingContinuous |= !PreservesStepProjection && !stepChanged;
+			_isRecoercingContinuous |= !stepped && !stepChanged;
 			_skipNextValueRequest = true;
 			try
 			{
