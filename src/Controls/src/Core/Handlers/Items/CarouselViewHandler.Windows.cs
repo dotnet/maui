@@ -604,7 +604,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				else
 					UpdatePosition();
 
-				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
+					|| CollectionViewSource?.View is null)
 					return;
 
 				// Preserve a Position override before reconciling CurrentItem changed by app callbacks.
@@ -619,7 +620,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						SetCarouselViewPosition(currentItemPosition);
 				}
 
-				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
+					|| CollectionViewSource?.View is null)
 					return;
 
 				if (IsValidPosition(itemsView.Position))

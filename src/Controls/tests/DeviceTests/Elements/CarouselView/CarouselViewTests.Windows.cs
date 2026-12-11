@@ -303,6 +303,52 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoopStartupCanClearItemsSourceFromCurrentItemChanged(bool afterPositionOverride)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true);
+			bool sourceCleared = false;
+			carouselView.CurrentItemChanged += (_, args) =>
+			{
+				if (sourceCleared)
+					return;
+
+				if (afterPositionOverride && ReferenceEquals(args.CurrentItem, items[0]))
+				{
+					carouselView.Position = 1;
+				}
+				else if (ReferenceEquals(args.CurrentItem, items[afterPositionOverride ? 1 : 0]))
+				{
+					sourceCleared = true;
+					carouselView.ItemsSource = null;
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(await Wait(() => GetPrivateField<bool>(handler, "_isCarouselViewReady"), timeout: 10000));
+				Assert.True(sourceCleared);
+				Assert.Null(carouselView.ItemsSource);
+				Assert.False(GetPrivateProperty<bool>(handler, "InitialPositionSet"));
+
+				var replacementItems = new List<object>(CreateItems());
+				var position = carouselView.Position;
+				carouselView.ItemsSource = replacementItems;
+
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForCenteredPositionAsync(handler, scrollViewer, position);
+				await DrainDispatcherQueueAsync(scrollViewer);
+
+				Assert.Equal(position, carouselView.Position);
+				Assert.Same(replacementItems[position], carouselView.CurrentItem);
+				Assert.True(GetCenteredPhysicalPosition(handler, scrollViewer, position) >= replacementItems.Count);
+			});
+		}
+
+		[Theory]
 		[InlineData(ItemsLayoutOrientation.Horizontal)]
 		[InlineData(ItemsLayoutOrientation.Vertical)]
 		public async Task LoopScrollsBackwardAfterItemsSourceAssignedAfterLayout(ItemsLayoutOrientation orientation)
