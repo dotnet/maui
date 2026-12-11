@@ -390,21 +390,15 @@ internal static class SafeAreaExtensions
 			return 0;
 		}
 
-		// Handle SoftInput specifically - only apply keyboard insets for bottom edge when keyboard is showing
-		if (edge == 3)
+		// SoftInput alone ignores system insets and only avoids the keyboard at the bottom.
+		if (SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
 		{
-			if (SafeAreaEdges.IsOnlySoftInput(safeAreaRegion))
-			{
-				// SoftInput only applies padding when keyboard is showing
-				return isKeyboardShowing ? keyBoardInsets.Bottom : 0;
-			}
+			return edge == 3 && isKeyboardShowing ? keyBoardInsets.Bottom : 0;
+		}
 
-			if (isKeyboardShowing)
-			{
-				// Return keyboard insets for any region that includes SoftInput
-				if (SafeAreaEdges.IsSoftInput(safeAreaRegion))
-					return keyBoardInsets.Bottom;
-			}
+		if (edge == 3 && isKeyboardShowing && SafeAreaEdges.IsSoftInput(safeAreaRegion))
+		{
+			return keyBoardInsets.Bottom;
 		}
 
 		// All other regions respect safe area in some form
