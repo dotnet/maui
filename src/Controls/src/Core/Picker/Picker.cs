@@ -333,6 +333,11 @@ namespace Microsoft.Maui.Controls
 				if (indexBinding is null && IsInputOnlySelectionBinding(SelectedItemProperty))
 					return true;
 
+				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+				if (HasTwoInputOnlySelectionBindings &&
+					(itemsBinding is null || HasExplicitSource(itemsBinding) || HasAncestorElementSource(itemsBinding)))
+					return true;
+
 				bool inputOnlySelection = _itemBindingApplied && itemBinding == _reattachedItemBinding &&
 					indexBinding == _reattachedIndexBinding &&
 					IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
@@ -532,6 +537,9 @@ namespace Microsoft.Maui.Controls
 		bool CanApplyInputOnlySelectionInOrder =>
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding ||
 			 (!_itemsChangedWhileApplyingBindingContext && _indexRequest is not { AppliedImmediately: false })) &&
+			HasTwoInputOnlySelectionBindings;
+
+		bool HasTwoInputOnlySelectionBindings =>
 			IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
 
 		// On a bound list, synchronize the incoming TwoWay item only if it resolves in the current items.

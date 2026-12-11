@@ -3061,6 +3061,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void FixedItemsSourceRemovalReconcilesBeforeBothInputBindings(bool bindItems, bool removeSelection)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (bindItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items),
+					source: new PickerSelectionContext(items)));
+			else
+				picker.ItemsSource = items;
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			var previous = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+
+			var observed = new List<(string Notification, int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+			items.CollectionChanged += (_, _) => observed.Add(("Items", picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(removeSelection ? 1 : 0);
+			};
+
+			var expectedIndex = removeSelection ? -1 : 0;
+			var expectedItem = removeSelection ? null : "B";
+			var next = new PickerSelectionContext(null, expectedItem, expectedIndex) { Caption = "Second" };
+			picker.BindingContext = next;
+
+			Assert.Equal(new[] { ("Index", expectedIndex, (object)expectedItem), ("Items", expectedIndex, (object)expectedItem) }, observed);
+			Assert.Equal(0, previous.IndexWrites + previous.ItemWrites + next.IndexWrites + next.ItemWrites);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(false, BindingMode.TwoWay)]
