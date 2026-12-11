@@ -4,10 +4,10 @@ using Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WContentPresenter = Microsoft.UI.Xaml.Controls.ContentPresenter;
 using WImageSource = Microsoft.UI.Xaml.Media.ImageSource;
+using WValueConverter = Microsoft.UI.Xaml.Data.IValueConverter;
 using WVisibility = Microsoft.UI.Xaml.Visibility;
 
 namespace Microsoft.Maui.Controls.Platform
@@ -185,7 +185,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateTitleViewContent()
 		{
-			if (_titleViewContent is { Tag: IValueConverter converter } presenter &&
+			if (_titleViewContent is { Tag: WValueConverter converter } presenter &&
 				TemplatePropertyValues.CanSet(presenter, WContentPresenter.ContentProperty))
 				TemplatePropertyValues.Set(presenter, WContentPresenter.ContentProperty, converter.Convert(TitleView, typeof(object), null, string.Empty));
 		}
