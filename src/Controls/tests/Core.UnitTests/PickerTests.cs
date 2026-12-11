@@ -3333,7 +3333,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void UnboundItemsReconcileBeforeObserversAfterOutputIndexReattaches(bool inlineItems)
+		[InlineData(false, true)]
+		public void UnboundItemsReconcileBeforeObserversAfterOutputIndexReattaches(bool inlineItems, bool explicitSource = false)
 		{
 			var picker = new Picker();
 			var items = new ObservableCollection<string> { "A", "B" };
@@ -3345,7 +3346,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else
 				picker.ItemsSource = items;
 
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWayToSource);
+			var source = explicitSource ? new PickerSelectionContext(null) : null;
+			picker.SetBinding(Picker.SelectedIndexProperty,
+				new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWayToSource, source: source));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			var previous = new PickerSelectionContext(null) { Caption = "First" };
 			picker.BindingContext = previous;
@@ -3365,9 +3368,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.BindingContext = next;
 
 			Assert.Equal(new[] { ("Index", 0, "B"), ("Items", 0, "B") }, observed);
-			Assert.Equal(1, previous.SelectedIndex);
 			Assert.Equal(previousWrites, previous.IndexWrites);
-			Assert.Equal(0, next.SelectedIndex);
+			if (!explicitSource)
+				Assert.Equal(1, previous.SelectedIndex);
+			Assert.Equal(0, (source ?? next).SelectedIndex);
 		}
 
 		[Theory]

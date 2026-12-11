@@ -401,9 +401,9 @@ namespace Microsoft.Maui.Controls
 
 		bool CanReconcileWithReattachedOutputIndex(BindingBase indexBinding) =>
 			!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext &&
-			!_hasPendingSelectedIndex && indexBinding == _reattachedIndexBinding && IsImplicitBinding(indexBinding) &&
-			indexBinding.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWayToSource &&
-			indexBinding.HasAppliedSource(BindingContext);
+			!_hasPendingSelectedIndex && indexBinding == _reattachedIndexBinding &&
+			indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWayToSource &&
+			(HasExplicitSource(indexBinding) || (IsImplicitBinding(indexBinding) && indexBinding.HasAppliedSource(BindingContext)));
 
 		bool CanReconcileIndexBeforeImplicitItemsSourceReattaches(BindingBase itemsBinding, BindingBase indexBinding) =>
 			itemsBinding != _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
