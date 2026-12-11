@@ -7,6 +7,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 {
 	abstract class Selector
 	{
+		const int MaxNegationNesting = 32;
+
 		Selector()
 		{
 		}
@@ -20,6 +22,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		public static Selector Parse(CssReader reader, char stopChar = '\0')
+			=> Parse(reader, stopChar, 0);
+
+		static Selector Parse(CssReader reader, char stopChar, int nesting)
 		{
 			Selector root = All, workingRoot = All;
 			Operator workingRootParent = null;
@@ -70,10 +75,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						else if (string.Equals(pseudoClass, "not", StringComparison.OrdinalIgnoreCase))
 						{
 							// Parse :not(inner-selector)
-							if (reader.Peek() != '(')
+							if (nesting >= MaxNegationNesting || reader.Peek() != '(')
 								return Invalid;
 							reader.Read(); // consume '('
-							var inner = Parse(reader, ')');
+							var inner = Parse(reader, ')', nesting + 1);
 							if (inner == Invalid || reader.Peek() != ')')
 								return Invalid;
 							reader.Read(); // consume ')'
