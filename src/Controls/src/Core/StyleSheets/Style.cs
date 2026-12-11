@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml;
+using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls.StyleSheets
@@ -17,6 +19,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		public IDictionary<string, string> Declarations { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
 		internal HashSet<string> ImportantDeclarations { get; set; }
 		static readonly Dictionary<(BindableProperty Property, Type Target, string Value), object> ConvertedValues = new();
+		Dictionary<(BindableProperty Property, Type Target, string Value), object> _convertedReferences;
 		bool? _hasVariableReferences;
 		List<(string Name, string Value, bool Important)> _deferredDeclarations;
 
@@ -351,13 +354,16 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return property.GetDefaultValue(target);
 		}
 
-		internal static object ConvertCached(VisualElement target, string value, BindableProperty property)
+		internal object ConvertCached(VisualElement target, string value, BindableProperty property)
 		{
 			var key = (property, target.GetType(), value);
 			lock (ConvertedValues)
 			{
-				if (!ConvertedValues.TryGetValue(key, out var converted))
-					ConvertedValues[key] = converted = Convert(target, value, property);
+				var type = property.ReturnType;
+				var cache = type.IsValueType || type == typeof(string) || type == typeof(Color)
+					? ConvertedValues : (_convertedReferences ??= new());
+				if (!cache.TryGetValue(key, out var converted))
+					cache[key] = converted = Convert(target, value, property);
 				return converted;
 			}
 		}

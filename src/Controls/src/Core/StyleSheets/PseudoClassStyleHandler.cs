@@ -95,8 +95,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 			// Build the setters first so that a state is never added (and possibly entered) half-populated
 			var setters = new List<Setter>();
-			style = style.ResolveShorthands(variables);
-			foreach (var decl in style.Declarations)
+			var resolvedStyle = style.ResolveShorthands(variables);
+			foreach (var decl in resolvedStyle.Declarations)
 			{
 				var property = ((IStylable)element).GetProperty(decl.Key, false);
 				if (property == null)
@@ -111,7 +111,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				object value;
 				try
 				{
-					value = Style.ConvertCached(element, resolvedValue, property);
+					value = style.ConvertCached(element, resolvedValue, property);
 				}
 				catch
 				{
@@ -125,7 +125,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				setters.Add(new Setter
 				{
 					Property = property,
-					Value = new CssStateValue(value, fontComponent, specificity, style.ImportantDeclarations?.Contains(decl.Key) == true, sourceOrder)
+					Value = new CssStateValue(value, fontComponent, specificity, resolvedStyle.ImportantDeclarations?.Contains(decl.Key) == true, sourceOrder)
 				});
 			}
 
