@@ -63,7 +63,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
-		public async Task TypedAncestorIndexPreservesNotificationOrderWithEquivalentItems(bool equivalentItems)
+		[InlineData(true, true)]
+		public async Task TypedAncestorIndexPreservesNotificationOrderWithEquivalentItems(bool equivalentItems, bool customItemsMapping = false)
 		{
 			var picker = new Picker();
 			var parent = new ContentView
@@ -87,10 +88,44 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.Equal("A", picker.SelectedItem);
 					observed.Clear();
-					parent.BindingContext = equivalentItems
+					var next = equivalentItems
 						? new AncestorIndexContext(["A", "B"], 1)
 						: new AncestorIndexContext(["C", "D"], 1);
-					var expected = equivalentItems ? (0, (object)"A") : (1, (object)"D");
+					if (customItemsMapping)
+					{
+						var stockMapper = PickerHandler.Mapper;
+						var handlerMapper = handler._mapper;
+						var stockItemsMapping = stockMapper.GetProperty(nameof(IPicker.Items));
+						int echoes = 0;
+						var mapper = new PropertyMapper<IPicker, IPickerHandler>(stockMapper)
+						{
+							[nameof(IPicker.Items)] = (h, view) =>
+							{
+								stockItemsMapping(h, view);
+								echoes++;
+								view.SelectedIndex = -1;
+							}
+						};
+
+						// Keep the handler on the shared mapper so only the Items entry differs from the stock path.
+						PickerHandler.Mapper = mapper;
+						handler._mapper = mapper;
+						try
+						{
+							parent.BindingContext = next;
+						}
+						finally
+						{
+							handler._mapper = handlerMapper;
+							PickerHandler.Mapper = stockMapper;
+						}
+						Assert.True(echoes > 0);
+					}
+					else
+						parent.BindingContext = next;
+
+					var expected = equivalentItems && !customItemsMapping ? (0, (object)"A") :
+						(1, (object)(equivalentItems ? "B" : "D"));
 					Assert.Equal(expected, Assert.Single(observed));
 					Assert.Equal(1, picker.SelectedIndex);
 				});
