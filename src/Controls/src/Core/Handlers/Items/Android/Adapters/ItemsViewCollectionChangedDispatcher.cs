@@ -208,7 +208,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal bool TryBeginCrossGroupReorderAhead(MarshalingObservableCollection fromSnapshot, int from,
-			MarshalingObservableCollection toSnapshot, int to)
+			MarshalingObservableCollection toSnapshot, int to, int lastEndpointGroup)
 		{
 			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped ||
 				!grouped.HasUniqueGroup(fromSnapshot.OriginalCollection) || !grouped.HasUniqueGroup(toSnapshot.OriginalCollection) ||
@@ -220,12 +220,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				foreach (var pending in _pending)
 				{
 					// The remove and insert shift local indices at and after each endpoint.
-					if (pending.Snapshot is not { IsGroupedRoot: false } || pending.Change is not { } change ||
-						!IsIndexedReplacement(change))
+					if (pending.Snapshot is not { IsGroupedRoot: false } snapshot || pending.Change is not { } change)
 						return false;
+					if (!IsIndexedReplacement(change))
+					{
+						// Shifts strictly after both endpoint groups leave the adapter move positions unchanged.
+						if (change is not ({ Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
+							{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 }) ||
+							grouped.GetUniqueGroupIndex(snapshot) <= lastEndpointGroup)
+							return false;
+						continue;
+					}
 					var end = change.NewStartingIndex + change.NewItems!.Count;
-					if ((ReferenceEquals(pending.Snapshot, fromSnapshot) && end > from) ||
-						(ReferenceEquals(pending.Snapshot, toSnapshot) && end > to))
+					if ((ReferenceEquals(snapshot, fromSnapshot) && end > from) ||
+						(ReferenceEquals(snapshot, toSnapshot) && end > to))
 						return false;
 				}
 

@@ -909,6 +909,62 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task GroupedReorderOvertakesOnlyDisjointEditsInOtherGroups(bool crossGroup, bool insert)
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var second = new ObservableCollection<string> { "c", "d" };
+			var third = new ObservableCollection<string> { "e", "f" };
+			var view = CreateCollectionView(new[] { first, second, third });
+			view.IsGrouped = view.CanReorderItems = view.CanMixGroups = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completed = 0;
+			view.ReorderCompleted += (_, _) => completed++;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						if (insert)
+							third.Add("x");
+						else
+							third[0] = "x";
+					}).GetAwaiter().GetResult();
+					Assert.Empty(observer.Events);
+					var movesInline = crossGroup || !insert;
+					Assert.Equal(movesInline, adapter.OnItemMove(0, crossGroup ? 2 : 1));
+					Assert.Equal(movesInline ? 1 : 0, completed);
+					if (!movesInline)
+					{
+						Assert.Empty(observer.Events);
+						await DispatchBarrier(view);
+						Assert.Equal(new[] { "insert:6:1|a,b,c,d,e,f,x" }, observer.Events);
+						Assert.Equal(first.Concat(second).Concat(third), Items(adapter.ItemsSource));
+						return;
+					}
+					var moved = crossGroup ? "b,c,a,d" : "b,a,c,d";
+					var moveEvent = $"move:0:{(crossGroup ? 2 : 1)}:1|{moved},e,f";
+					Assert.Equal(new[] { moveEvent }, observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { moveEvent, insert ? $"insert:6:1|{moved},e,f,x" : $"change:4:1|{moved},x,f" }, observer.Events);
+					Assert.Equal(first.Concat(second).Concat(third), Items(adapter.ItemsSource));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, true, false)]
 		[InlineData(1, false, false)]
 		[InlineData(2, false, false)]

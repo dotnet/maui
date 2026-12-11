@@ -94,7 +94,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							return false;
 					}
 					else if (toItemsSource is not ObservableItemsSource { Snapshot: { } toSnapshot } ||
-						!CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(snapshot, fromItemIndex, toSnapshot, toItemIndex))
+						!CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(snapshot, fromItemIndex, toSnapshot, toItemIndex,
+							Math.Max(fromGroupIndex, toGroupIndex)))
 						return false;
 				}
 

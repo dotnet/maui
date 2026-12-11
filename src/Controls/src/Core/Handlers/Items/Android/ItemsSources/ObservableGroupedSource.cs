@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _dispatchStopped;
 		Dictionary<IEnumerable, Queue<ObservableItemsSource>> _deliveringGroupSnapshots;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
-		Dictionary<IEnumerable, MarshalingObservableCollection> _uniqueSnapshots;
+		Dictionary<IEnumerable, (MarshalingObservableCollection Snapshot, int Index)> _uniqueSnapshots;
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
 		readonly GroupOffsetTable _groupOffsets = new GroupOffsetTable();
@@ -106,17 +106,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return found;
 		}
 
-		internal bool IsUniqueGroupSnapshot(MarshalingObservableCollection snapshot)
+		internal bool IsUniqueGroupSnapshot(MarshalingObservableCollection snapshot) => GetUniqueGroupIndex(snapshot) >= 0;
+
+		internal int GetUniqueGroupIndex(MarshalingObservableCollection snapshot)
 		{
 			if (_uniqueSnapshots is null)
 			{
 				_uniqueSnapshots = new(ReferenceEqualityComparer.Instance);
-				foreach (var group in _groups)
-					if (group is ObservableItemsSource { Snapshot: { } child } &&
-						!_uniqueSnapshots.TryAdd(child.OriginalCollection, child))
-						_uniqueSnapshots[child.OriginalCollection] = null;
+				for (int i = 0; i < _groups.Count; i++)
+					if (_groups[i] is ObservableItemsSource { Snapshot: { } child } &&
+						!_uniqueSnapshots.TryAdd(child.OriginalCollection, (child, i)))
+						_uniqueSnapshots[child.OriginalCollection] = default;
 			}
-			return _uniqueSnapshots.TryGetValue(snapshot.OriginalCollection, out var unique) && ReferenceEquals(unique, snapshot);
+			return _uniqueSnapshots.TryGetValue(snapshot.OriginalCollection, out var unique) &&
+				ReferenceEquals(unique.Snapshot, snapshot) ? unique.Index : -1;
 		}
 
 		public void Dispose()
