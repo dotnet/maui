@@ -579,8 +579,13 @@ namespace Microsoft.Maui.DeviceTests
 				var layout = Assert.IsType<LayoutFactory2.CustomUICollectionViewCompositionalLayout>(platformView.CollectionViewLayout);
 				await AssertEventually(() => platformView.Bounds.Width > 0 && platformView.Bounds.Height > 0);
 				Assert.Equal(0, (int)platformView.NumberOfSections());
+				platformView.LayoutIfNeeded();
 
 				var originalWidth = layout.CollectionViewContentSize.Width;
+				var originalHeader = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
+				Assert.NotNull(originalHeader);
+				var originalHeaderFrame = originalHeader.Frame;
+				var originalFooterFrame = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer)?.Frame;
 				collectionView.EmptyView = new Label { Text = "Empty", WidthRequest = 500 };
 				await AssertEventually(() => platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is not null);
 				var slot = controller.LayoutEmptyView();
@@ -589,12 +594,16 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.NotNull(empty);
 				Assert.Equal(0, (int)platformView.NumberOfSections());
-				Assert.Null(GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header));
-				Assert.Null(GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer));
+				var header = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
+				Assert.NotNull(header);
+				Assert.Equal(originalHeaderFrame, header.Frame);
+				Assert.Equal(originalFooterFrame, GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer)?.Frame);
+				var headerHeight = platformView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag)?.Frame.Height ?? 0;
+				var footerHeight = platformView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag)?.Frame.Height ?? 0;
 				Assert.Equal(platformView.Frame.X, slot.X, 1);
-				Assert.Equal(platformView.Frame.Y, slot.Y, 1);
+				Assert.Equal(platformView.Frame.Y + headerHeight, slot.Y, 1);
 				Assert.Equal(platformView.Frame.Width, slot.Width, 1);
-				Assert.Equal(platformView.Frame.Height, slot.Height, 1);
+				Assert.Equal(Math.Abs(platformView.Frame.Height - headerHeight - footerHeight), slot.Height, 1);
 				Assert.Equal(slot.X, empty.Frame.X, 1);
 				Assert.Equal(slot.Y, empty.Frame.Y, 1);
 				Assert.Equal(slot.Width, empty.Frame.Width, 1);
