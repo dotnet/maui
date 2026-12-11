@@ -164,7 +164,7 @@ namespace Microsoft.Maui.Handlers
 					&& LabelHandler.PlatformViewFactory is null && labelHandler.UsesOnlyFrameworkMappings
 					&& ReferenceEquals(labelHandler.PlatformView, childPlatformView)
 					&& childPlatformView.GetType() == typeof(Platform.MauiLabel)
-					&& childPlatformView.AccessibilityElementsHidden);
+					&& (childPlatformView.Hidden || childPlatformView.AccessibilityElementsHidden));
 		}
 
 		static bool IsStockShape(IView view, PlatformView nativeView) =>

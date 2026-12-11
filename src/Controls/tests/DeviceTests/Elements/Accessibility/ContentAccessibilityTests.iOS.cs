@@ -966,16 +966,21 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
-	[Fact]
-	public Task BindableLayoutExcludedLabelsDoNotRefreshAncestorAccessibilityRole() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task BindableLayoutInaccessibleLabelsDoNotRefreshAncestorAccessibilityRole(bool useVisibilityBinding) =>
 		InvokeOnMainThreadAsync(() =>
 		{
-			var items = new ObservableCollection<int>();
+			var items = new ObservableCollection<bool>();
 			var layout = new VerticalStackLayout();
 			BindableLayout.SetItemTemplate(layout, new DataTemplate(() =>
 			{
 				var label = new Label { Text = "Item" };
-				AutomationProperties.SetExcludedWithChildren(label, true);
+				if (useVisibilityBinding)
+					label.SetBinding(VisualElement.IsVisibleProperty, new Binding("."));
+				else
+					AutomationProperties.SetExcludedWithChildren(label, true);
 				return label;
 			}));
 			BindableLayout.SetItemsSource(layout, items);
@@ -986,7 +991,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			var updates = handler.SemanticsUpdates;
 			for (int i = 0; i < 32; i++)
-				items.Add(i);
+				items.Add(false);
 			Assert.Equal(32, layout.Count);
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
@@ -995,10 +1000,18 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				items.RemoveAt(i);
 			var label = Assert.IsType<Label>(Assert.Single(layout.Children));
 			var nativeLabel = Assert.IsType<MauiLabel>(label.Handler?.PlatformView);
-			Assert.True(nativeLabel.AccessibilityElementsHidden);
+			Assert.Equal(useVisibilityBinding, nativeLabel.Hidden);
+			Assert.Equal(!useVisibilityBinding, nativeLabel.AccessibilityElementsHidden);
 			Assert.Equal(updates, handler.SemanticsUpdates);
 
-			AutomationProperties.SetExcludedWithChildren(label, false);
+			if (useVisibilityBinding)
+			{
+				items[0] = true;
+				Assert.Same(label, Assert.Single(layout.Children));
+			}
+			else
+				AutomationProperties.SetExcludedWithChildren(label, false);
+			Assert.False(nativeLabel.Hidden);
 			Assert.False(nativeLabel.AccessibilityElementsHidden);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
