@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		(StackPanel Area, TabBarDisplayModeExtensions.BackgroundSnapshot Background, Brush? Paint, Color? Color)? _topBackgroundBeforeOptIn;
 		(StackPanel Area, TabBarDisplayModeExtensions.ForegroundSnapshot Foreground)? _topForegroundBeforeOptIn;
-		Dictionary<NavigationViewItemViewModel, IconForegroundSnapshot>? _iconForegroundsBeforeOptIn;
+		ConditionalWeakTable<NavigationViewItemViewModel, IconForegroundSnapshot>? _iconForegroundsBeforeOptIn;
 		Page? _displayedPage;
 		ObservableCollection<NavigationViewItemViewModel>? _tabItems;
 		WFrame NavigationFrame => _navigationFrame ?? throw new ArgumentNullException(nameof(NavigationFrame));
@@ -447,10 +447,15 @@ namespace Microsoft.Maui.Controls
 			if (!StillReplaying())
 				return;
 
-			if (iconForegrounds is not null && ReferenceEquals(_iconForegroundsBeforeOptIn, iconForegrounds))
+			if (iconForegrounds is not null && ReferenceEquals(_iconForegroundsBeforeOptIn, iconForegrounds) &&
+				navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
 			{
-				foreach (var (item, prior) in iconForegrounds)
-					prior.RecordAppliedValues(item);
+				for (int i = 0; i < items.Count; i++)
+				{
+					var item = items[i];
+					if (iconForegrounds.TryGetValue(item, out var prior))
+						prior.RecordAppliedValues(item);
+				}
 			}
 			_topForegroundBeforeOptIn?.Foreground.RecordAppliedValues();
 
@@ -458,19 +463,19 @@ namespace Microsoft.Maui.Controls
 				GetActiveTabNavigationView() == navigationView && TabBarDisplayMode == mode;
 		}
 
-		Dictionary<NavigationViewItemViewModel, IconForegroundSnapshot>? CaptureIconForegrounds(MauiNavigationView navigationView)
+		ConditionalWeakTable<NavigationViewItemViewModel, IconForegroundSnapshot>? CaptureIconForegrounds(MauiNavigationView navigationView)
 		{
 			var previous = _iconForegroundsBeforeOptIn;
 			if (navigationView.MenuItemsSource is not IList<NavigationViewItemViewModel> items)
 				return _iconForegroundsBeforeOptIn = null;
 
-			var captured = new Dictionary<NavigationViewItemViewModel, IconForegroundSnapshot>(items.Count);
+			var captured = new ConditionalWeakTable<NavigationViewItemViewModel, IconForegroundSnapshot>();
 			for (int i = 0; i < items.Count; i++)
 			{
 				var item = items[i];
 				IconForegroundSnapshot? prior = null;
 				previous?.TryGetValue(item, out prior);
-				captured[item] = new(item, prior);
+				captured.AddOrUpdate(item, new(item, prior));
 			}
 			return _iconForegroundsBeforeOptIn = captured;
 		}

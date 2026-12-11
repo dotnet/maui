@@ -301,10 +301,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task RemovingNonCurrentSidebarTabReleasesPageAndBindingContext()
+		public async Task RemovingNonCurrentSidebarTabReleasesPageBindingContextAndTabItem()
 		{
 			SetupBuilder();
-			var tabs = new TabbedPage { Children = { new ContentPage(), new ContentPage(), new ContentPage() } };
+			var last = new ContentPage { IconImageSource = new FontImageSource { Glyph = "A" } };
+			var tabs = new TabbedPage { Children = { new ContentPage(), new ContentPage(), last } };
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
 			{
 				var nav = GetMauiNavigationView(handler.MauiContext);
@@ -327,13 +328,17 @@ namespace Microsoft.Maui.DeviceTests
 			removed.BindingContext = bindingContext;
 			Assert.NotSame(tabs.CurrentPage, removed);
 			Assert.Same(removed, items[1].Data);
+			// SyncItems reuses view models by position, so removing the middle tab drops the last item.
+			var removedItem = items[^1];
+			Assert.NotNull(removedItem.Icon);
 
 			tabs.Children.RemoveAt(1);
 
 			Assert.DoesNotContain(removed, tabs.Children);
 			Assert.Equal(2, items.Count);
 			Assert.Same(tabs.Children[1], items[1].Data);
-			return [new WeakReference(removed), new WeakReference(bindingContext)];
+			Assert.DoesNotContain(removedItem, items);
+			return [new WeakReference(removed), new WeakReference(bindingContext), new WeakReference(removedItem)];
 		}
 
 		[Theory]
