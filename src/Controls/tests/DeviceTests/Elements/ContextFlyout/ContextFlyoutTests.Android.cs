@@ -1209,8 +1209,10 @@ namespace Microsoft.Maui.DeviceTests
 			})));
 		}
 
-		[Fact(DisplayName = "Holding Enter in a MAUI modal opens the context flyout without tapping the label")]
-		public async Task HoldingConfirmKeyInModalOpensContextMenu()
+		[Theory(DisplayName = "Holding Enter in a MAUI modal honors the context flyout key tracking switch")]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task HoldingConfirmKeyInModalHonorsKeyTrackingSwitch(bool keyTrackingEnabled)
 		{
 			SetupBuilder();
 			var clicks = 0;
@@ -1242,6 +1244,9 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertHelpers.AssertEventually(() => view.HasWindowFocus && view.IsFocused,
 						message: "The label has focus in the modal window");
 
+					const string switchName = "Microsoft.Maui.RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled";
+					var wasEnabled = RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled;
+					AppContext.SetSwitch(switchName, keyTrackingEnabled);
 					try
 					{
 						var downTime = SendKey(modalWindow, KeyEventActions.Down);
@@ -1251,13 +1256,31 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Null(manager.Menu);
 
 						downTime = SendKey(modalWindow, KeyEventActions.Down);
-						await AssertHelpers.AssertEventually(() => manager.Menu is not null,
-							timeout: ViewConfiguration.LongPressTimeout + 1000, message: "Holding Enter opens the context flyout");
-						SendKey(modalWindow, KeyEventActions.Up, downTime);
-						Assert.Equal(1, clicks);
+						try
+						{
+							if (keyTrackingEnabled)
+							{
+								await AssertHelpers.AssertEventually(() => manager.Menu is not null,
+									timeout: ViewConfiguration.LongPressTimeout + 1000, message: "Holding Enter opens the context flyout");
+							}
+							else
+							{
+								await Task.Delay(ViewConfiguration.LongPressTimeout + 300);
+								Assert.Null(manager.Menu);
+							}
+						}
+						finally
+						{
+							SendKey(modalWindow, KeyEventActions.Up, downTime);
+						}
+
+						Assert.Equal(keyTrackingEnabled ? 1 : 2, clicks);
+						if (!keyTrackingEnabled)
+							Assert.Null(manager.Menu);
 					}
 					finally
 					{
+						AppContext.SetSwitch(switchName, wasEnabled);
 						manager.Dismiss();
 					}
 				}
