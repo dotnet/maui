@@ -1100,7 +1100,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 		}
 
-		bool IsNativePageCentered(int position)
+		bool IsAtNativeScrollDestination(int position)
 		{
 			if (ItemsSource is null || position < 0 || position >= ItemsSource.ItemCount)
 			{
@@ -1122,9 +1122,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Horizontal compositional cells live in an embedded scroller.
 			var frame = cell.ConvertRectToView(bounds, CollectionView);
 			var viewport = CollectionView.Bounds;
-			return IsHorizontal
-				? Math.Abs((double)(frame.GetMidX() - viewport.GetMidX())) <= 1
-				: Math.Abs((double)(frame.GetMidY() - viewport.GetMidY())) <= 1;
+			if (IsHorizontal)
+			{
+				return Math.Abs((double)(frame.GetMidX() - viewport.GetMidX())) <= 1;
+			}
+
+			// The vertical scroller cannot center an edge cell if that would scroll past its content.
+			var inset = CollectionView.AdjustedContentInset;
+			double offset = CollectionView.ContentOffset.Y;
+			double minimum = -inset.Top;
+			double maximum = Math.Max(minimum, (double)(CollectionView.ContentSize.Height - viewport.Height + inset.Bottom));
+			double centered = offset + (double)(frame.GetMidY() - viewport.GetMidY());
+			return Math.Abs(offset - Math.Clamp(centered, minimum, maximum)) <= 1;
 		}
 
 		void ScrollToPosition(int goToPosition, int carouselPosition, bool animate, bool forceScroll = false,
@@ -1640,10 +1649,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 								return;
 							}
 
-							// Still repair the native offset, but complete a centered reset synchronously:
+							// Still repair the native offset, but complete an already-satisfied reset synchronously:
 							// an animated no-op need not emit an arrival callback.
 							bool animate = currentCarousel.AnimatePositionChanges &&
-								(sourceResetOrigin < 0 || !IsNativePageCentered(updatedCarouselPosition));
+								(sourceResetOrigin < 0 || !IsAtNativeScrollDestination(updatedCarouselPosition));
 							ScrollToPosition(updatedCarouselPosition, updatedCurrentItemPosition,
 								animate, forceScroll: sourceResetOrigin >= 0);
 							if (sourceResetOrigin >= 0 && !animate && _gotoPosition == updatedCarouselPosition &&

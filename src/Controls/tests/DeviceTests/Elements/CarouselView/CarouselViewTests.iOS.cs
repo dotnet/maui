@@ -151,8 +151,10 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ReplacementNullCurrentItemPositionRedirectCentersRequestedItem() =>
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3, fromNullCurrentItem: true);
 
-		[Fact]
-		public async Task AnimatedReplacementRedirectToCenteredOriginCompletesSelection()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AnimatedReplacementRedirectToSettledOriginCompletesSelection(bool verticalWithPeek)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -160,23 +162,45 @@ namespace Microsoft.Maui.DeviceTests
 			}
 
 			SetupBuilder();
-			var items = new[] { "First", "Second" };
-			var replacement = new[] { "New First", "New Second" };
+			var items = verticalWithPeek
+				? new[] { "First", "Second", "Third", "Fourth", "Fifth" }
+				: new[] { "First", "Second" };
+			var replacement = verticalWithPeek
+				? new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" }
+				: new[] { "New First", "New Second" };
 			var carousel = new CarouselView
 			{
 				Loop = false,
 				WidthRequest = 300,
-				HeightRequest = 200,
+				HeightRequest = verticalWithPeek ? 300 : 200,
 				ItemsSource = items,
 				IsScrollAnimated = true,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
+			if (verticalWithPeek)
+			{
+				carousel.HorizontalOptions = LayoutOptions.Center;
+				carousel.VerticalOptions = LayoutOptions.Center;
+				carousel.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None };
+				carousel.PeekAreaInsets = new Thickness(0, 20, 0, 20);
+			}
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
 			{
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
 				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]) &&
 					!controller.IsScrollInteractionActive());
+
+				if (verticalWithPeek)
+				{
+					var collectionView = controller.CollectionView;
+					using var indexPath = controller.GetScrollToIndexPath(0);
+					await AssertEventually(() =>
+						collectionView.CellForItem(indexPath) is { Hidden: false } cell &&
+						cell.Bounds.Height > 0 &&
+						Math.Abs((double)(collectionView.ContentOffset.Y + collectionView.AdjustedContentInset.Top)) <= 1 &&
+						collectionView.Bounds.GetMidY() - cell.ConvertRectToView(cell.Bounds, collectionView).GetMidY() > 1);
+				}
 
 				bool redirected = false;
 				carousel.CurrentItemChanged += (_, e) =>
