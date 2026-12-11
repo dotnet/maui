@@ -332,10 +332,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (oldElement is not null && oldElement != virtualView && isHeaderOrFooterChanged)
 			{
 				var oldPlatformView = PlatformView;
+				var oldUnderlyingView = PlatformHandler.PlatformView;
 				var callerOwned = oldPlatformView is GeneralWrapperView;
 				oldElement.BindingContext = null;
 				itemsView.RemoveLogicalChild(oldElement);
-				ReleasePlatformView(oldPlatformView);
+				ReleasePlatformView(oldPlatformView, oldUnderlyingView);
 
 				if (!callerOwned)
 					itemsView.DisconnectSupersededTemplatedItemView(oldElement);
@@ -431,7 +432,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		static bool OwnerHandlerChanged(ItemsView itemsView, IElementHandler ownerHandler) =>
 			ownerHandler is not null && !ReferenceEquals(itemsView.Handler, ownerHandler);
 
-		void ReleasePlatformView(UIView platformView, UIView underlyingView = null)
+		void ReleasePlatformView(UIView platformView, UIView underlyingView)
 		{
 			if (ReferenceEquals(PlatformView, platformView))
 			{

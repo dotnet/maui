@@ -234,6 +234,58 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DisconnectingOwnerDuringSupplementaryReplacementRemovesUnwrappedNativeContent()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler2>(collectionView);
+				using var cell = new TemplatedCell2(CGRect.Empty)
+				{
+					isHeaderOrFooterChanged = true,
+					isSupplementaryView = true
+				};
+				var header = new Grid { Shadow = new Shadow { Brush = Brush.Black } };
+				cell.Bind(new DataTemplate(() => header), new object(), collectionView);
+				var wrapper = Assert.IsType<WrapperView>(cell.PlatformView);
+				var underlying = cell.PlatformHandler.PlatformView;
+				Assert.Same(cell.ContentView, wrapper.Superview);
+				Assert.Same(wrapper, underlying.Superview);
+				header.BindingContextChanged += (_, _) =>
+				{
+					if (header.BindingContext is not null)
+						return;
+
+					((IElementHandler)ownerHandler).DisconnectHandler();
+					Assert.Same(cell.ContentView, underlying.Superview);
+				};
+
+				var replacement = new Label { Text = "New header" };
+				var replacementTemplate = new DataTemplate(() => replacement);
+				cell.Bind(replacementTemplate, new object(), collectionView);
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(header.Handler);
+				Assert.Null(wrapper.Superview);
+				Assert.Null(underlying.Superview);
+				Assert.Null(cell.PlatformView);
+				Assert.Null(cell.PlatformHandler);
+				Assert.Empty(cell.ContentView.Subviews);
+
+				CreateHandler<CollectionViewHandler2>(collectionView);
+				var recoveredContext = new object();
+				cell.Bind(replacementTemplate, recoveredContext, collectionView);
+
+				Assert.Same(recoveredContext, replacement.BindingContext);
+				Assert.Same(collectionView, replacement.Parent);
+				Assert.Same(replacement.Handler, cell.PlatformHandler);
+				Assert.Same(cell.PlatformView, Assert.Single(cell.ContentView.Subviews));
+				collectionView.DisconnectHandlers();
+			});
+		}
+
+		[Fact]
 		public async Task ReplacingTemplatedSupplementaryViewPreservesContextWhenReparentedOnRemoval()
 		{
 			SetupBuilder();
