@@ -233,7 +233,7 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 		if (_view is null || source is null)
 			return;
 
-		_generation++;
+		int generation = ++_generation;
 		ClearBadgeSources();
 		var menu = _view.Menu;
 		menu.Clear();
@@ -259,6 +259,8 @@ internal sealed class TabbedNavigationSidebar : IDisposable
 			if (item is not null)
 			{
 				UpdateIcon(item, tab.Icon as ImageSource, source.Owner);
+				if (generation != _generation)
+					return;
 				UpdateBadge(item, badgeSource);
 			}
 		}

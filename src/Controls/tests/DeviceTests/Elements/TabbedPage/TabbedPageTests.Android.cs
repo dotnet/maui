@@ -34,6 +34,39 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class TabbedPageTests : ControlsHandlerTestBase
 	{
 		[Fact]
+		public async Task SidebarIconLoadingCanDisconnectTabbedPage()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage();
+			var tab = page.Children[0];
+			var disconnectOnLoad = false;
+			var detachedDuringLoad = false;
+			TabbedPage.SetBadgeText(tab, "1");
+			tab.IconImageSource = ImageSource.FromStream(_ =>
+			{
+				if (disconnectOnLoad && !detachedDuringLoad)
+				{
+					detachedDuringLoad = true;
+					page.Handler = null;
+				}
+				return Task.FromResult(GetType().Assembly.GetManifestResourceStream("red-embedded.png"));
+			});
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<Google.Android.Material.Tabs.TabLayout>() is not null);
+				disconnectOnLoad = true;
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+
+				Assert.True(detachedDuringLoad);
+				Assert.Null(page.Handler);
+				Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+			});
+		}
+
+		[Fact]
 		public async Task AttachedSidebarUpdatesTabColors()
 		{
 			SetupBuilder();
