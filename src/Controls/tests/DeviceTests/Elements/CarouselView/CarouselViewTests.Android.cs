@@ -6,6 +6,7 @@ using Android.Widget;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
@@ -102,6 +103,262 @@ namespace Microsoft.Maui.DeviceTests
 
 				var platformPosition = GetPlatformPosition(handler);
 				Assert.True(CheckPosition(platformPosition, position));
+			});
+		}
+
+		[Theory]
+		[InlineData(false, 2, false, false, false)]
+		[InlineData(true, 0, false, false, false)]
+		[InlineData(true, 1, true, false, false)]
+		[InlineData(true, 0, true, false, false)]
+		[InlineData(true, 1, true, true, false)]
+		[InlineData(false, 2, true, false, true)]
+		public async Task LatestStartupSelectionSupersedesCurrentItemWithoutBlockingLaterScroll(
+			bool selectByCurrentItem, int expectedIndex, bool afterReplay, bool animateReplacement, bool explicitScrollTo)
+		{
+			SetupBuilder();
+
+			var items = new[] { "A", "B", "C", "D", "E" };
+			var carouselView = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			bool selectedBeforeLayout = false;
+			bool selectedBeforeReplayWasLaidOut = false;
+			bool animatedReplacement = false;
+			carouselView.Scrolled += (_, _) => animatedReplacement |= carouselView.IsScrolling;
+			carouselView.HandlerChanged += SelectBeforeLayout;
+			void SelectBeforeLayout(object sender, System.EventArgs args)
+			{
+				if (carouselView.Handler?.PlatformView is not RecyclerView recyclerView)
+					return;
+
+				carouselView.HandlerChanged -= SelectBeforeLayout;
+				selectedBeforeLayout = !recyclerView.IsLaidOut;
+				carouselView.CurrentItem = items[4];
+				if (afterReplay)
+				{
+					// The handler's global layout listener runs first and requests the replayed jump.
+					new GenericGlobalLayoutListener((listener, _) =>
+					{
+						listener.Invalidate();
+						selectedBeforeReplayWasLaidOut = recyclerView.IsLayoutRequested &&
+							recyclerView.GetCenteredView() is ItemContentView { View: VisualElement element } &&
+							Equals(element.BindingContext, items[0]);
+						carouselView.IsScrollAnimated = animateReplacement;
+						if (explicitScrollTo)
+							carouselView.ScrollTo(expectedIndex, position: ScrollToPosition.Center, animate: false);
+						else
+							carouselView.CurrentItem = items[expectedIndex];
+					}, recyclerView);
+				}
+				else if (selectByCurrentItem)
+					carouselView.CurrentItem = items[expectedIndex];
+				else
+					carouselView.Position = expectedIndex;
+			}
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				Assert.True(selectedBeforeLayout, "The initial startup selection should be requested before the first native layout.");
+				await AssertEventually(() => (!afterReplay || (!recyclerView.IsLayoutRequested && !carouselView.IsScrolling)) && IsSelected(expectedIndex),
+					timeout: 5000, message: "The latest startup selection should be centered.");
+				if (afterReplay)
+					Assert.True(selectedBeforeReplayWasLaidOut, "The new selection should be made after replay but before the jump is laid out.");
+				if (animateReplacement)
+					Assert.True(animatedReplacement, "The replacement selection should scroll with animation.");
+
+				carouselView.Position = 3;
+				await AssertEventually(() => IsSelected(3), timeout: 5000, message: "A later Position should select and center D.");
+
+				bool IsSelected(int index) =>
+					carouselView.Position == index &&
+					Equals(carouselView.CurrentItem, items[index]) &&
+					recyclerView.GetCenteredView() is ItemContentView { View: VisualElement element } &&
+					Equals(element.BindingContext, items[index]);
+			});
+		}
+
+		[Theory]
+		[InlineData(true, 1)]
+		[InlineData(false, 4)]
+		public async Task LatestSelectionWinsDuringItemsSourceReset(bool positionLast, int expectedIndex)
+		{
+			SetupBuilder();
+
+			var items = new[] { "A", "B", "C", "D", "E" };
+			var carouselView = new CarouselView
+			{
+				ItemsSource = items,
+				Position = 2,
+				Loop = true,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertEventually(() => IsSelected(2), timeout: 5000, message: "The initial carousel should center C.");
+
+				bool selectedDuringReset = false;
+				carouselView.CurrentItemChanged += SelectDuringReset;
+				carouselView.ItemsSource = items.ToArray();
+
+				Assert.True(selectedDuringReset, "The new selection should be requested during the adapter reset.");
+				await AssertEventually(() => IsSelected(expectedIndex), timeout: 5000, message: "The new adapter should center the latest selection.");
+
+				void SelectDuringReset(object sender, CurrentItemChangedEventArgs args)
+				{
+					if (args.CurrentItem is not null)
+						return;
+
+					carouselView.CurrentItemChanged -= SelectDuringReset;
+					selectedDuringReset = true;
+					if (positionLast)
+						carouselView.CurrentItem = items[4];
+					else
+						carouselView.PositionChanged += SelectFromPositionChanged;
+
+					carouselView.Position = 1;
+				}
+
+				void SelectFromPositionChanged(object sender, PositionChangedEventArgs args)
+				{
+					carouselView.PositionChanged -= SelectFromPositionChanged;
+					carouselView.CurrentItem = items[4];
+				}
+
+				bool IsSelected(int index) =>
+					carouselView.Position == index &&
+					Equals(carouselView.CurrentItem, items[index]) &&
+					recyclerView.GetCenteredView() is ItemContentView { View: VisualElement element } &&
+					Equals(element.BindingContext, items[index]);
+			});
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(2)]
+		public async Task PositionAssignmentAfterRemovingCurrentItemIsPreserved(int initialPosition)
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<string> { "A", "B", "C", "D", "E" };
+			var carouselView = new CarouselView
+			{
+				ItemsSource = items,
+				Position = initialPosition,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertEventually(() => IsSelected(initialPosition), timeout: 5000,
+					message: "The initial carousel should center the selected item.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					items.RemoveAt(initialPosition);
+					carouselView.Position = 3;
+					Assert.Equal("E", carouselView.CurrentItem);
+				});
+
+				await AssertEventually(() => IsSelected(3), timeout: 5000,
+					message: "The Position assigned after removing the current item should remain selected.");
+
+				bool IsSelected(int index) =>
+					carouselView.Position == index &&
+					Equals(carouselView.CurrentItem, items[index]) &&
+					recyclerView.GetCenteredView() is ItemContentView { View: VisualElement element } &&
+					Equals(element.BindingContext, items[index]);
+			});
+		}
+
+		[Fact]
+		public async Task LoopingCarouselItemsUpdatingScrollModeControlsAppend()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<string> { "A", "B" };
+			var carouselView = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertEventually(() => IsSelected(0), timeout: 5000,
+					message: "The initial carousel should center A.");
+
+				await InvokeOnMainThreadAsync(() => items.Add("C"));
+				await AssertEventually(() => IsSelected(0), timeout: 5000,
+					message: "KeepItemsInView should retain the first item after an append.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepLastItemInView;
+					items.Add("D");
+				});
+				await AssertEventually(() => IsSelected(3), timeout: 5000,
+					message: "KeepLastItemInView should select the appended item.");
+
+				await InvokeOnMainThreadAsync(() => items.Add("E"));
+				await AssertEventually(() => IsSelected(4), timeout: 5000,
+					message: "Repeated KeepLastItemInView appends should select the new last item.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+					items.Add("F");
+				});
+				await AssertEventually(() => IsSelected(4), timeout: 5000,
+					message: "KeepScrollOffset should retain the currently centered item.");
+
+				await InvokeOnMainThreadAsync(() =>
+				{
+					carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+					items.Add("G");
+				});
+				await AssertEventually(() => IsSelected(0), timeout: 5000,
+					message: "Switching back to KeepItemsInView should select the first item.");
+
+				bool IsSelected(int index) =>
+					!recyclerView.IsLayoutRequested &&
+					recyclerView.ScrollState == RecyclerView.ScrollStateIdle &&
+					carouselView.Position == index &&
+					Equals(carouselView.CurrentItem, items[index]) &&
+					recyclerView.GetCenteredView() is ItemContentView { View: VisualElement element } &&
+					Equals(element.BindingContext, items[index]);
 			});
 		}
 
