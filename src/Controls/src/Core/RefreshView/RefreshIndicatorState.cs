@@ -24,7 +24,10 @@ namespace Microsoft.Maui.Controls
 		/// <summary>A refresh is in progress.</summary>
 		Refreshing,
 
-		/// <summary>The refresh has finished and the indicator is animating away.</summary>
+		/// <summary>
+		/// The refresh has finished and the indicator is animating away.
+		/// Only reported on Android. Templates should not depend on it.
+		/// </summary>
 		Completing,
 	}
 }

@@ -30,6 +30,11 @@ namespace Microsoft.Maui.Platform
 		double _lastProgress = double.NaN;
 		bool _lastRefreshing;
 		bool _lastActive;
+		bool _settling;
+		bool _wasRefreshing;
+		bool _settleTouchActive;
+		DateTime? _settleRestSince;
+		DateTime _settleStart;
 		bool _isAttached;
 
 		public MauiRefreshIndicatorHost(UIRefreshControl refreshControl)
@@ -85,6 +90,7 @@ namespace Microsoft.Maui.Platform
 			RemoveFromSuperview();
 			_indicator = null;
 			_onChanged = null;
+			ResetSettling();
 		}
 
 		/// <summary>Moves this host to a control that replaced the one it was created for.</summary>
@@ -95,6 +101,7 @@ namespace Microsoft.Maui.Platform
 			RemoveFromSuperview();
 			_refreshControl = new WeakReference<UIRefreshControl>(refreshControl);
 			_lastProgress = double.NaN;
+			ResetSettling();
 
 			if (_isAttached)
 				refreshControl.AddSubview(this);
@@ -213,10 +220,15 @@ namespace Microsoft.Maui.Platform
 			indicator.Arrange(new Rect(x, y, _indicatorSize.Width, _indicatorSize.Height));
 
 			var refreshing = control.Refreshing;
-			// UIKit hides the control when refreshing ends but can leave its frame expanded.
-			var active = refreshing || !control.Hidden;
+			var scrollView = control.Superview as UIScrollView;
 			// The control's height stays constant while pulling, so measure the overscroll of the scroll view instead.
-			var pull = refreshing ? RefreshThreshold : GetOverscroll(control.Superview as UIScrollView);
+			var overscroll = GetOverscroll(scrollView);
+
+			UpdateSettling(scrollView, refreshing, overscroll);
+
+			// UIKit hides the control when refreshing ends but can leave its frame expanded.
+			var active = refreshing || (!_settling && !control.Hidden);
+			var pull = refreshing ? RefreshThreshold : _settling ? 0d : overscroll;
 			var progress = pull / RefreshThreshold;
 
 			Alpha = active ? 1f : 0f;
@@ -229,6 +241,55 @@ namespace Microsoft.Maui.Platform
 				_onChanged?.Invoke(progress, refreshing, active);
 			}
 		}
+
+		// When refreshing ends UIKit resets the inset and animates the content back, which looks like a shrinking pull,
+		// so report Idle until a new pull starts: a new touch, refreshing again, or an overscroll once the content has
+		// been at rest for a while or the settle animation should have finished. UIKit can briefly report no overscroll
+		// at the start of the animation, so a single sample at rest does not end it.
+		void UpdateSettling(UIScrollView? scrollView, bool refreshing, double overscroll)
+		{
+			var touching = scrollView is not null && (scrollView.Tracking || scrollView.Dragging);
+			var now = DateTime.UtcNow;
+
+			if (_wasRefreshing && !refreshing)
+			{
+				_settling = true;
+				_settleTouchActive = touching;
+				_settleRestSince = null;
+				_settleStart = now;
+			}
+			_wasRefreshing = refreshing;
+
+			if (!_settling)
+				return;
+
+			var newTouch = touching && !_settleTouchActive;
+			if (!touching)
+				_settleTouchActive = false;
+
+			var newPull = false;
+			if (overscroll > 0)
+			{
+				newPull = now - _settleRestSince > SettleRestTime || now - _settleStart > SettleTimeout;
+				_settleRestSince = null;
+			}
+			else
+			{
+				_settleRestSince ??= now;
+			}
+
+			if (refreshing || scrollView is null || newTouch || newPull)
+				_settling = false;
+		}
+
+		void ResetSettling()
+		{
+			_settling = false;
+			_wasRefreshing = false;
+		}
+
+		static readonly TimeSpan SettleRestTime = TimeSpan.FromMilliseconds(150);
+		static readonly TimeSpan SettleTimeout = TimeSpan.FromSeconds(1);
 
 		static double GetOverscroll(UIScrollView? scrollView) =>
 			scrollView is null ? 0d : Math.Max(0d, -(double)(scrollView.ContentOffset.Y + scrollView.AdjustedContentInset.Top));

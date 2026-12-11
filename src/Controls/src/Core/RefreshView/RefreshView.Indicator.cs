@@ -19,12 +19,16 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>
 		/// The <see cref="BindableObject.BindingContext"/> of the created view is a <see cref="RefreshIndicatorContext"/>
 		/// that reports the pull <see cref="RefreshIndicatorContext.State"/> and <see cref="RefreshIndicatorContext.Progress"/>.
+		/// Prefer compiled bindings, for example <c>x:DataType="RefreshIndicatorContext"</c> in XAML or
+		/// <c>Binding.Create(static (RefreshIndicatorContext c) =&gt; c.State)</c> in code; they are trim- and AOT-safe.
+		/// Because this API is experimental, the code generated for compiled bindings reports <c>MAUIREFRESH0001</c>, which
+		/// <c>#pragma warning disable</c> does not cover; suppress it in the project file with <c>&lt;NoWarn&gt;$(NoWarn);MAUIREFRESH0001&lt;/NoWarn&gt;</c>.
 		/// Use <c>RelativeSource AncestorType={x:Type RefreshView}</c> to bind to the page's binding context.
 		/// A <see cref="DataTemplateSelector"/> is evaluated once, when the indicator is created.
 		/// The indicator is decorative: it does not receive input and is hidden from accessibility services.
 		/// <see cref="RefreshColor"/> does not apply to custom indicators.
 		/// Supported on Android, iOS, Mac Catalyst and Windows. On other platforms the template is still created but never displayed.
-		/// On iOS and Mac Catalyst, <see cref="RefreshIndicatorState.Armed"/> is not reported, and <see cref="RefreshIndicatorContext.Progress"/> is estimated from the pull distance because the platform does not expose its refresh threshold or when it will start refreshing.
+		/// On iOS and Mac Catalyst, <see cref="RefreshIndicatorState.Armed"/> and <see cref="RefreshIndicatorState.Completing"/> are not reported (the state returns to <see cref="RefreshIndicatorState.Idle"/> when refreshing ends), and <see cref="RefreshIndicatorContext.Progress"/> is estimated from the pull distance because the platform does not expose its refresh threshold or when it will start refreshing.
 		/// On Windows, <see cref="RefreshIndicatorContext.Progress"/> is coarse because the platform only reports its pull state: it is 0.5 while pulling and 1 once releasing will start a refresh.
 		/// <see cref="RefreshIndicatorState.Completing"/> is not reported on Windows, and the indicator moves with the pull but is not rotated, scaled or faded by the platform.
 		/// On Windows the indicator is laid out within the platform's refresh area, so larger templates are constrained to it.

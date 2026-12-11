@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
@@ -55,6 +56,63 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(refreshView.IsRefreshing);
 
 					refreshView.IsRefreshing = false;
+				});
+			});
+		}
+
+		[Fact(DisplayName = "Ending a refresh settles to Idle without reporting a pull")]
+		public async Task EndingRefreshDoesNotReportPulling()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: true);
+				var layout = new Grid { refreshView };
+
+				await AttachAndRun<LayoutHandler>(layout, async _ =>
+				{
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+					var context = refreshView.IndicatorContext;
+
+					refreshView.IsRefreshing = true;
+					await WaitForIndicatorState(refreshView, RefreshIndicatorState.Refreshing, "Refreshing was not reported");
+					// Let UIKit finish revealing the refresh control so ending the refresh animates it away.
+					await Task.Delay(500);
+
+					var states = new List<RefreshIndicatorState>();
+					void OnPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+					{
+						if (e.PropertyName == nameof(RefreshIndicatorContext.State))
+							states.Add(context.State);
+					}
+
+					context.PropertyChanged += OnPropertyChanged;
+					try
+					{
+						refreshView.IsRefreshing = false;
+						await WaitForIndicatorState(refreshView, RefreshIndicatorState.Idle, "Idle was not reported after refreshing stopped");
+						// The settle animation keeps moving the content after Idle is first reported.
+						await Task.Delay(1000);
+					}
+					finally
+					{
+						context.PropertyChanged -= OnPropertyChanged;
+					}
+
+					Assert.DoesNotContain(RefreshIndicatorState.Pulling, states);
+					Assert.DoesNotContain(RefreshIndicatorState.Armed, states);
+					Assert.DoesNotContain(RefreshIndicatorState.Completing, states);
+					Assert.Equal(RefreshIndicatorState.Idle, context.State);
+					Assert.Equal(0d, context.Progress);
+
+					// A later pull is still reported once the content has settled. Set the offset through KVC: the managed
+					// setter of a UIScrollView subclass bypasses the KVO notification that UIKit sends during a real pull.
+					var scrollView = (UIKit.UIScrollView)((MauiRefreshView)refreshView.Handler.PlatformView).RefreshControl.Superview;
+					scrollView.SetValueForKey(Foundation.NSValue.FromCGPoint(new CoreGraphics.CGPoint(0, -scrollView.AdjustedContentInset.Top - 40)), new Foundation.NSString("contentOffset"));
+					await WaitForIndicatorState(refreshView, RefreshIndicatorState.Pulling, $"Pulling was not reported after settling: {GetPlatformDiagnostics(refreshView)}");
+					Assert.True(context.Progress > 0);
+					scrollView.SetValueForKey(Foundation.NSValue.FromCGPoint(new CoreGraphics.CGPoint(0, -scrollView.AdjustedContentInset.Top)), new Foundation.NSString("contentOffset"));
 				});
 			});
 		}
