@@ -935,26 +935,36 @@ namespace Microsoft.Maui.Controls
 				holdLostToHandler = true;
 			}
 
-			//if the last value was set from handler, override it
-			if (specificity != SetterSpecificity.FromHandler
-				&& originalSpecificity == SetterSpecificity.FromHandler
-				&& (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true
-					|| specificity >= context.Values.GetClearedSpecificity()
-					|| ReplacesManualValueWithDynamicResource(context, specificity, context.Values.GetClearedSpecificity())))
+			bool removeProjection = false;
+			if (specificity != SetterSpecificity.FromHandler && originalSpecificity == SetterSpecificity.FromHandler)
 			{
-				values.Remove(SetterSpecificity.FromHandler);
-				originalSpecificity = values.GetSpecificity();
+				if (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true)
+				{
+					values.Remove(SetterSpecificity.FromHandler);
+					originalSpecificity = values.GetSpecificity();
+				}
+				else
+				{
+					var underlying = context.Values.GetClearedSpecificity();
+					if (specificity >= underlying || ReplacesManualValueWithDynamicResource(context, specificity, underlying))
+					{
+						removeProjection = true;
+						originalSpecificity = underlying;
+					}
+				}
 			}
 
 			if (ReplacesManualValueWithDynamicResource(context, specificity, originalSpecificity))
 			{
 				values.Remove(SetterSpecificity.ManualValueSetter);
-				originalSpecificity = values.GetSpecificity();
+				originalSpecificity = removeProjection ? context.Values.GetClearedSpecificity() : values.GetSpecificity();
 			}
 
 			//We keep setter of lower specificity so we can unapply
 			if (specificity < originalSpecificity)
 			{
+				if (removeProjection)
+					values.Remove(SetterSpecificity.FromHandler);
 				values.SetValue(specificity, value);
 				return;
 			}
@@ -995,6 +1005,9 @@ namespace Microsoft.Maui.Controls
 				NotifyPropertyChanging(property);
 			}
 
+			// A projected selection is still the effective old value during PropertyChanging.
+			if (removeProjection)
+				values.Remove(SetterSpecificity.FromHandler);
 			values.SetValue(specificity, value);
 
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;

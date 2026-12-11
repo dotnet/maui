@@ -198,6 +198,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(5d, slider.Value);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void EffectiveWriteKeepsProjectedValueVisibleDuringPropertyChanging(bool useDynamicResource)
+		{
+			var slider = new Slider(0, 10, 4) { StepSize = 3, Resources = { ["selection"] = 6d } };
+			Assert.Equal(3d, slider.Value);
+
+			var changing = new List<double>();
+			var changed = new List<(double Old, double New, double Effective)>();
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Slider.Value))
+					changing.Add(slider.Value);
+			};
+			slider.ValueChanged += (_, e) => changed.Add((e.OldValue, e.NewValue, slider.Value));
+
+			if (useDynamicResource)
+				slider.SetDynamicResource(Slider.ValueProperty, "selection");
+			else
+				slider.Value = 6;
+
+			Assert.Equal(3d, Assert.Single(changing));
+			Assert.Equal((3d, 6d, 6d), Assert.Single(changed));
+		}
+
 		[Fact]
 		public void ExplicitDynamicResourceReplacesLocalSteppedValue()
 		{

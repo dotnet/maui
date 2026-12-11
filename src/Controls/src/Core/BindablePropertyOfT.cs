@@ -464,11 +464,19 @@ namespace Microsoft.Maui.Controls
 				original = context.GetValue();
 			}
 
-			if (originalSpecificity == SetterSpecificity.FromHandler
-				&& (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true || specificity >= context.GetClearedSpecificity()))
+			bool removeProjection = false;
+			if (originalSpecificity == SetterSpecificity.FromHandler)
 			{
-				context.Remove(SetterSpecificity.FromHandler);
-				originalSpecificity = context.GetSpecificity();
+				if (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true)
+				{
+					context.Remove(SetterSpecificity.FromHandler);
+					originalSpecificity = context.GetSpecificity();
+				}
+				else if (specificity >= context.GetClearedSpecificity())
+				{
+					removeProjection = true;
+					originalSpecificity = context.GetClearedSpecificity();
+				}
 			}
 
 			if (specificity < originalSpecificity)
@@ -484,6 +492,8 @@ namespace Microsoft.Maui.Controls
 				NotifyPropertyChanging(property);
 			}
 
+			if (removeProjection)
+				context.Remove(SetterSpecificity.FromHandler);
 			context.SetValue(specificity, value);
 			// Now the highest value: object reads return the caller's box, as an object-storing property would. Not for
 			// bool, whose boxes are shared, nor for other structs (see KeepsBoxes).
