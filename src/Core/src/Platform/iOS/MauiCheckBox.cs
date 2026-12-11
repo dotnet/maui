@@ -15,14 +15,19 @@ namespace Microsoft.Maui.Platform
 
 		static UIImage? Checked;
 		static UIImage? Unchecked;
+		static UIImage? Indeterminate;
 		UIImage? CheckedDisabledAndTinted;
 		UIImage? UncheckedDisabledAndTinted;
 		UIImage? _image;
+		UIImage? IndeterminateDisabledAndTinted;
 
 		UIAccessibilityTrait _accessibilityTraits;
 
 		Color? _tintColor;
+		Color? _managedTintColor;
+		UIColor? _managedTintUIColor;
 		bool _isChecked;
+		bool _isIndeterminate;
 		bool _isEnabled;
 		bool _disposed;
 
@@ -49,8 +54,23 @@ namespace Microsoft.Maui.Platform
 			TouchUpInside += OnTouchUpInside;
 		}
 
+		// Raised instead of flipping IsChecked when UsesManagedToggle is set (used by TriStateCheckboxHandler).
+		internal event EventHandler? ToggleRequested
+		{
+			add => _weakEventManager.AddEventHandler(value);
+			remove => _weakEventManager.RemoveEventHandler(value);
+		}
+
+		internal bool UsesManagedToggle { get; set; }
+
 		void OnTouchUpInside(object? sender, EventArgs e)
 		{
+			if (UsesManagedToggle)
+			{
+				_weakEventManager.HandleEvent(this, e, nameof(ToggleRequested));
+				return;
+			}
+
 			IsChecked = !IsChecked;
 			_weakEventManager.HandleEvent(this, e, nameof(CheckedChanged));
 		}
@@ -60,14 +80,19 @@ namespace Microsoft.Maui.Platform
 		public bool IsChecked
 		{
 			get => _isChecked;
-			set
-			{
-				if (value == _isChecked)
-					return;
+			set => SetCheckedState(value, _isIndeterminate);
+		}
 
-				_isChecked = value;
-				UpdateDisplay();
-			}
+		internal void SetTriState(bool? isChecked) => SetCheckedState(isChecked == true, isChecked is null);
+
+		void SetCheckedState(bool isChecked, bool isIndeterminate)
+		{
+			if (_isChecked == isChecked && _isIndeterminate == isIndeterminate)
+				return;
+
+			_isChecked = isChecked;
+			_isIndeterminate = isIndeterminate;
+			UpdateDisplay();
 		}
 
 		public bool IsEnabled
@@ -86,7 +111,7 @@ namespace Microsoft.Maui.Platform
 
 		public Color? CheckBoxTintColor
 		{
-			get => _tintColor;
+			get => _managedTintColor ?? _tintColor;
 			set
 			{
 				if (_tintColor == value)
@@ -94,9 +119,24 @@ namespace Microsoft.Maui.Platform
 
 				CheckedDisabledAndTinted = null;
 				UncheckedDisabledAndTinted = null;
+				IndeterminateDisabledAndTinted = null;
 				_tintColor = value;
-				CheckBoxTintUIColor = CheckBoxTintColor?.ToPlatform();
+				CheckBoxTintUIColor = value?.ToPlatform();
 			}
+		}
+
+		// Rendering an override leaves UIKit's explicit or inherited tints untouched.
+		internal void SetManagedCheckBoxTint(Color? value)
+		{
+			if (_managedTintColor == value)
+				return;
+
+			_managedTintColor = value;
+			_managedTintUIColor = value?.ToPlatform();
+			CheckedDisabledAndTinted = null;
+			UncheckedDisabledAndTinted = null;
+			IndeterminateDisabledAndTinted = null;
+			UpdateDisplay();
 		}
 
 		UIColor? _checkBoxTintUIColor;
@@ -104,7 +144,7 @@ namespace Microsoft.Maui.Platform
 		{
 			get
 			{
-				return _checkBoxTintUIColor ?? UIColor.White;
+				return _managedTintUIColor ?? _checkBoxTintUIColor ?? UIColor.White;
 			}
 			set
 			{
@@ -140,8 +180,13 @@ namespace Microsoft.Maui.Platform
 		{
 			// Ideally I would use the static images here but when disabled it always tints them grey
 			// and I don't know how to make it not tint them gray
-			if (!Enabled && CheckBoxTintColor != null)
+			if (_managedTintColor is not null || (!Enabled && _tintColor is not null))
 			{
+				if (_isIndeterminate)
+				{
+					return IndeterminateDisabledAndTinted ??=
+						CreateCheckBox(CreateDashMark()).ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
+				}
 				if (IsChecked)
 				{
 					return CheckedDisabledAndTinted ??=
@@ -155,6 +200,11 @@ namespace Microsoft.Maui.Platform
 			Checked ??= CreateCheckBox(CreateCheckMark()).ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
 			Unchecked ??= CreateCheckBox(null).ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
 
+			if (_isIndeterminate)
+			{
+				return Indeterminate ??= CreateCheckBox(CreateDashMark(), UIColor.White)
+					.ImageWithRenderingMode(UIImageRenderingMode.AlwaysTemplate);
+			}
 			return IsChecked ? Checked : Unchecked;
 		}
 
@@ -173,26 +223,21 @@ namespace Microsoft.Maui.Platform
 			path.AddLineTo(new CGPoint(0.15f, 0.42f));
 		}
 
-		UIImage CreateCheckBox(UIImage? check)
+		UIImage CreateCheckBox(UIImage? check, UIColor? color = null)
 		{
 			var renderer = new UIGraphicsImageRenderer(new CGSize(DefaultSize, DefaultSize));
 			var image = renderer.CreateImage((UIGraphicsImageRendererContext ctx) =>
 			{
 				var context = ctx.CGContext;
-				RenderCheckMark(context, check);
+				RenderCheckMark(context, check, color ?? CheckBoxTintUIColor ?? UIColor.White);
 			});
 			return image;
 		}
 
-		void RenderCheckMark(CGContext context, UIImage? check)
+		static void RenderCheckMark(CGContext context, UIImage? check, UIColor color)
 		{
-			var checkedColor = CheckBoxTintUIColor;
-
-			if (checkedColor != null)
-			{
-				checkedColor.SetFill();
-				checkedColor.SetStroke();
-			}
+			color.SetFill();
+			color.SetStroke();
 
 			var vPadding = LineWidth / 2;
 			var hPadding = LineWidth / 2;
@@ -240,6 +285,27 @@ namespace Microsoft.Maui.Platform
 			context.RestoreState();
 		}
 
+		static UIImage CreateDashMark()
+		{
+			using var renderer = new UIGraphicsImageRenderer(new CGSize(DefaultSize, DefaultSize));
+			var image = renderer.CreateImage((UIGraphicsImageRendererContext ctx) =>
+			{
+				var context = ctx.CGContext;
+				context.SaveState();
+				var padding = LineWidth / 2;
+				var diameter = DefaultSize - LineWidth;
+				var dashPath = CreateCheckPath();
+				context.TranslateCTM(padding, padding);
+				context.ScaleCTM(diameter, diameter);
+				dashPath.MoveTo(new CGPoint(0.27f, 0.5f));
+				dashPath.AddLineTo(new CGPoint(0.73f, 0.5f));
+				UIColor.White.SetStroke();
+				dashPath.Stroke();
+				context.RestoreState();
+			});
+			return image;
+		}
+
 		public override CGSize SizeThatFits(CGSize size)
 		{
 			var result = base.SizeThatFits(size);
@@ -280,7 +346,10 @@ namespace Microsoft.Maui.Platform
 		void UpdateDisplay(UIImage image)
 		{
 			_image = image;
-			SetImage(image, UIControlState.Normal);
+			var displayedImage = _managedTintUIColor is { } tint && image.RenderingMode != UIImageRenderingMode.AlwaysOriginal
+				? image.ApplyTintColor(tint).ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal)
+				: image;
+			SetImage(displayedImage, UIControlState.Normal);
 			SetNeedsDisplay();
 		}
 
@@ -312,7 +381,7 @@ namespace Microsoft.Maui.Platform
 
 		public override string? AccessibilityValue
 		{
-			get => (IsChecked) ? "1" : "0";
+			get => _isIndeterminate ? "mixed" : (IsChecked) ? "1" : "0";
 			set { }
 		}
 
