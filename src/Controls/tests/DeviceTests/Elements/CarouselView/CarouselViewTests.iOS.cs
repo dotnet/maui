@@ -158,6 +158,73 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingVerticalSourceFromNonzeroPositionDefersFirstItemSelection(bool assignCurrentItem)
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second" };
+			var replacement = new[] { "New First", "New Second", "New Third" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 1,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, items[1]) &&
+					!controller.IsScrollInteractionActive());
+
+				var changes = new List<object>();
+				var commandItems = new List<object>();
+				carousel.CurrentItemChanged += (_, e) => changes.Add(e.CurrentItem);
+				carousel.CurrentItemChangedCommand = new Command(() => commandItems.Add(carousel.CurrentItem));
+
+				carousel.ItemsSource = replacement;
+				Assert.Null(carousel.CurrentItem);
+				Assert.Equal(new object[] { null }, changes);
+				Assert.Equal(new object[] { null }, commandItems);
+
+				var targetPosition = assignCurrentItem ? 2 : 0;
+				var targetItem = replacement[targetPosition];
+				if (assignCurrentItem)
+				{
+					carousel.CurrentItem = targetItem;
+					Assert.Same(targetItem, carousel.CurrentItem);
+					Assert.Equal(new object[] { null, targetItem }, changes);
+					Assert.Equal(new object[] { null, targetItem }, commandItems);
+				}
+
+				var collectionView = controller.CollectionView;
+				using var targetIndexPath = controller.GetScrollToIndexPath(targetPosition);
+				await AssertEventually(() =>
+				{
+					if (carousel.Position != targetPosition || !ReferenceEquals(carousel.CurrentItem, targetItem) ||
+						controller.IsScrollInteractionActive() ||
+						collectionView.CellForItem(targetIndexPath) is not TemplatedCell2 cell || cell.Hidden ||
+						cell.PlatformHandler?.VirtualView is not View view || !ReferenceEquals(view.BindingContext, targetItem))
+					{
+						return false;
+					}
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
+				});
+				Assert.Equal(new object[] { null, targetItem }, changes);
+				Assert.Equal(new object[] { null, targetItem }, commandItems);
+			});
+		}
+
 		[Fact]
 		public Task ReplacementResetPositionRedirectCentersRequestedItem() =>
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3);

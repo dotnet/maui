@@ -31,7 +31,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isInternalCollectionUpdate = false;
 		bool _isResettingSourceOffset;
 		bool _isReloadingDeferredSelection;
-		bool _isReloadingVerticalSingletonSelection;
 		(Items.IItemsViewSource Source, int Position)? _sourceResetPositionSync;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "NotifyReset holds the source only during synchronous notification and restores the previous value in finally, including on reentry or exception.")]
 		Items.IItemsViewSource _sourceResetNotificationSource;
@@ -424,14 +423,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 			bool settledLoopReset = current?.Loop == true && !needsResetForSelection;
 			bool deferSettledSelection = settledLoopReset || (!needsResetForSelection && resetNativeOffset);
-			// A plain vertical singleton already has a valid first page at the base reload's zero offset.
-			bool deferVerticalSingletonSelection = current is { Loop: false } &&
+			// A plain vertical replacement already has a valid first page at the base reload's zero offset.
+			bool deferVerticalSelection = current is { Loop: false } &&
 				current.ItemsLayout is { Orientation: ItemsLayoutOrientation.Vertical, SnapPointsType: SnapPointsType.None } &&
 				current.PeekAreaInsets.VerticalThickness == 0;
 			bool wasReloadingDeferredSelection = _isReloadingDeferredSelection;
-			bool wasReloadingVerticalSingletonSelection = _isReloadingVerticalSingletonSelection;
-			_isReloadingDeferredSelection |= deferSettledSelection;
-			_isReloadingVerticalSingletonSelection |= deferVerticalSingletonSelection;
+			_isReloadingDeferredSelection |= deferSettledSelection || deferVerticalSelection;
 			try
 			{
 				base.UpdateItemsSource();
@@ -439,7 +436,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			finally
 			{
 				_isReloadingDeferredSelection = wasReloadingDeferredSelection;
-				_isReloadingVerticalSingletonSelection = wasReloadingVerticalSingletonSelection;
 			}
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);
@@ -502,8 +498,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				// Native offset repair must not publish the default selection before the app can redirect it.
-				bool deferSelection = !needsResetForSelection ||
-					(deferVerticalSingletonSelection && resetSource.ItemCount == 1);
+				bool deferSelection = !needsResetForSelection || deferVerticalSelection;
 				if (resetNativeOffset || carousel.Loop)
 				{
 					ScrollToFirstItemAfterSourceReset(publishSelection: !deferSelection);
@@ -1357,7 +1352,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			// Ignore selection callbacks while a settled reload is being prepared.
+			// Ignore selection callbacks while a reload with deferred selection is being prepared.
 			if (_isReloadingDeferredSelection)
 			{
 				return;
@@ -1369,11 +1364,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			if (ItemsSource is not { ItemCount: > 0 } source)
-			{
-				return;
-			}
-
-			if (_isReloadingVerticalSingletonSelection && source.ItemCount == 1)
 			{
 				return;
 			}
