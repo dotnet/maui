@@ -1293,10 +1293,12 @@ namespace Microsoft.Maui.DeviceTests
 			await completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
 		}
 
-		[Fact]
-		public Task ObserverMoveOvertakesDisjointAppend()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ObserverMoveWaitsOnlyForOlderChangesAffectingItsIndices(bool prepend)
 		{
-			var items = new ObservableCollection<string> { "a", "b" };
+			var items = new ObservableCollection<string> { "a", "b", "c" };
 			var view = CreateCollectionView(items);
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
@@ -1306,8 +1308,8 @@ namespace Microsoft.Maui.DeviceTests
 				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, onFirstInsert: _ =>
 				{
 					Assert.False(recycler.IsComputingLayout);
-					items.Move(0, 1);
-					Assert.Equal(1, adapter.GetPositionForItem("a"));
+					items.Move(1, 2);
+					AssertItems(adapter.ItemsSource, prepend ? new[] { "a", "b", "c", "d" } : new[] { "a", "c", "b", "d" });
 				});
 				recycler.SetAdapter(null);
 				adapter.RegisterAdapterDataObserver(observer);
@@ -1317,11 +1319,16 @@ namespace Microsoft.Maui.DeviceTests
 					Layout(recycler);
 					Task.Run(() =>
 					{
-						items.Add("c");
 						items.Add("d");
+						if (prepend)
+							items.Insert(0, "x");
+						else
+							items.Add("e");
 					}).GetAwaiter().GetResult();
 					await DispatchBarrier(view);
-					Assert.Equal(new[] { "insert:2:1|a,b,c", "move:0:1:1|b,a,c", "insert:3:1|b,a,c,d" }, observer.Events);
+					Assert.Equal(prepend
+						? new[] { "insert:3:1|a,b,c,d", "insert:0:1|x,a,b,c,d", "move:1:2:1|x,b,a,c,d" }
+						: new[] { "insert:3:1|a,b,c,d", "move:1:2:1|a,c,b,d", "insert:4:1|a,c,b,d,e" }, observer.Events);
 					Assert.Equal(items, Items(adapter.ItemsSource));
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
