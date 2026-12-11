@@ -8,6 +8,8 @@ namespace Microsoft.Maui.Networking
 {
 	internal static class ConnectivityNativeHelper
 	{
+		const int RpcEChangedMode = unchecked((int)0x80010106);
+
 		internal static NLM_CONNECTIVITY GetConnectivity()
 		{
 			HRESULT initialization;
@@ -17,7 +19,7 @@ namespace Microsoft.Maui.Networking
 				initialization = PInvoke.CoInitializeEx(null, COINIT.COINIT_MULTITHREADED);
 			}
 			// An existing STA can use the network list manager without changing its apartment.
-			if (initialization != PInvoke.RPC_E_CHANGED_MODE)
+			if (initialization != (HRESULT)RpcEChangedMode)
 				initialization.ThrowOnFailure();
 
 			try
