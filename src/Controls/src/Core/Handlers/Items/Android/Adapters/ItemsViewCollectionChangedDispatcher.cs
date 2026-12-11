@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		Dictionary<int, int>? _pendingReplacementIndices;
 		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply)? _indexScroll;
 		RecyclerView? _recyclerView;
+		internal ObservableGroupedSource? GroupedSource { get; set; }
 		internal Action<RecyclerView.Adapter>? NotifyItemsInsertedWithReset { get; set; }
 		bool _scheduled;
 		volatile int _pendingChangeCount;
@@ -525,15 +526,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var start = change.NewStartingIndex;
 			var end = start + change.NewItems!.Count;
-			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowTrailingRemoval: true);
+			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowTrailingRemoval: true, allowOtherGroups: true);
 		}
 
-		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowTrailingRemoval)
+		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowTrailingRemoval, bool allowOtherGroups = false)
 		{
 			if (_indexedSuffixCount > 0 && _indexedSuffixCount == _pending.Count)
 			{
-				if (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) ||
-					(_orderedAddIndices is { Count: > 0 } && _orderedAddIndices.Peek() < end))
+				if (!ReferenceEquals(snapshot, _indexedSuffixSnapshot))
+					return CanOvertakeOtherGroup(_indexedSuffixSnapshot);
+				if (_orderedAddIndices is { Count: > 0 } && _orderedAddIndices.Peek() < end)
 					return false;
 				if (_orderedRemovalCount > 0 && (!allowTrailingRemoval || _lastOrderedRemovalIndex < end))
 					return false;
@@ -555,11 +557,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
-			// An edit can precede disjoint changes in the same snapshot, but not a selection barrier.
+			// A replacement in a distinct group commutes with indexed sibling edits: each notification
+			// resolves its flat index at delivery. Root edits and selection requests remain barriers.
 			foreach (var pending in _pending)
 			{
-				if (!ReferenceEquals(pending.Snapshot, snapshot) || pending.Change is not { } older)
+				if (pending.Change is not { } older)
 					return false;
+				if (!ReferenceEquals(pending.Snapshot, snapshot))
+				{
+					if (CanOvertakeOtherGroup(pending.Snapshot) &&
+						(older is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
+							{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 } || IsIndexedReplacement(older)))
+						continue;
+					return false;
+				}
 				if ((older.Action == NotifyCollectionChangedAction.Add && older.NewStartingIndex >= end) ||
 					(allowTrailingRemoval && older.Action == NotifyCollectionChangedAction.Remove && older.OldStartingIndex >= end))
 					continue;
@@ -568,6 +579,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 			}
 			return true;
+
+			bool CanOvertakeOtherGroup(MarshalingObservableCollection? other) =>
+				allowOtherGroups && GroupedSource is { } grouped && !snapshot.IsGroupedRoot &&
+				other is { IsGroupedRoot: false } && !ReferenceEquals(snapshot.OriginalCollection, other.OriginalCollection) &&
+				grouped.HasUniqueGroup(snapshot.OriginalCollection) && grouped.HasUniqueGroup(other.OriginalCollection);
 		}
 
 		static bool IsIndexedReplacement(NotifyCollectionChangedEventArgs change) =>
@@ -672,6 +688,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pendingMainThreadChangeCount = 0;
 				_pendingReentrantReplacementCount = 0;
 				_recyclerView = null;
+				GroupedSource = null;
 				NotifyItemsInsertedWithReset = null;
 				_scheduled = false;
 				disposed = Disposed;

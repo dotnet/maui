@@ -1327,6 +1327,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ObserverReplacementInAnotherGroupStaysSynchronous(bool pendingGroupBeforeReplacement)
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var second = new ObservableCollection<string> { "c", "d" };
+			var view = CreateCollectionView(pendingGroupBeforeReplacement ? new[] { second, first } : new[] { first, second });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, onFirstInsert: _ =>
+				{
+					first[0] = "x";
+					Assert.Equal(pendingGroupBeforeReplacement ? 3 : 0, adapter.GetPositionForItem("x"));
+				});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						second.Add("e");
+						second.Add("f");
+					}).GetAwaiter().GetResult();
+					await DispatchBarrier(view);
+					Assert.Equal(pendingGroupBeforeReplacement
+						? new[] { "insert:2:1|c,d,e,a,b", "change:3:1|c,d,e,x,b", "insert:3:1|c,d,e,f,x,b" }
+						: new[] { "insert:4:1|a,b,c,d,e", "change:0:1|x,b,c,d,e", "insert:5:1|x,b,c,d,e,f" }, observer.Events);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public Task ObserverReplacementWaitsForOverlappingReplacementBacklog()
 		{

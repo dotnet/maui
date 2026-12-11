@@ -87,6 +87,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			UpdateGroupTracking();
+			if (dispatcher is ItemsViewCollectionChangedDispatcher groupedDispatcher)
+				groupedDispatcher.GroupedSource = this;
+		}
+
+		internal bool HasUniqueGroup(IEnumerable collection)
+		{
+			var found = false;
+			foreach (var group in _groups)
+			{
+				if (group is not ObservableItemsSource source || !ReferenceEquals(source.OriginalCollection, collection))
+					continue;
+				if (found)
+					return false;
+				found = true;
+			}
+			return found;
 		}
 
 		public void Dispose()
@@ -263,6 +279,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (disposing)
 			{
+				if (_dispatcher is ItemsViewCollectionChangedDispatcher groupedDispatcher &&
+					ReferenceEquals(groupedDispatcher.GroupedSource, this))
+					groupedDispatcher.GroupedSource = null;
 				ClearGroupTracking();
 
 				if (_proxy is not null)
