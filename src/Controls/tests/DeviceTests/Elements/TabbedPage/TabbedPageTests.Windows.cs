@@ -412,6 +412,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReturningToDefaultPreservesLiveTopBackground()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarBackgroundColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				var top = nav.TopNavArea;
+				top.Background = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				var liveBrush = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
+				top.Background = liveBrush;
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				Assert.Same(liveBrush, nav.TopNavArea.Background);
+			});
+		}
+
+		[Fact]
 		public async Task ReturningToDefaultKeepsRefreshedMutableBarBackground()
 		{
 			SetupBuilder();

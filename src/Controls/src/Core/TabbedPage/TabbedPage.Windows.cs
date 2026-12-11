@@ -532,7 +532,10 @@ namespace Microsoft.Maui.Controls
 				_topBackgroundBeforeOptIn = null;
 
 			var background = BarBackground ?? BarBackgroundColor?.AsPaint();
+			var topSnapshot = _topBackgroundBeforeOptIn?.Background;
 			navigationView.UpdateTopNavAreaBackground(background);
+			if (topSnapshot is not null && ReferenceEquals(_topBackgroundBeforeOptIn?.Background, topSnapshot))
+				topSnapshot.RecordAppliedValue();
 			if (TabBarDisplayMode != TabBarDisplayMode.Default)
 			{
 				var snapshot = _sidebarAppearanceBeforeOptIn;

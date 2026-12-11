@@ -85,13 +85,24 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
-		internal readonly struct BackgroundSnapshot(FrameworkElement target, DependencyProperty property)
+		internal sealed class BackgroundSnapshot(FrameworkElement target, DependencyProperty property)
 		{
 			readonly object? _localBackground = target.ReadLocalValue(property);
 			readonly WBinding? _backgroundBinding = target.GetBindingExpression(property)?.ParentBinding;
+			object? _appliedValue;
+			bool _hasAppliedValue;
+
+			internal void RecordAppliedValue()
+			{
+				_appliedValue = target.ReadLocalValue(property);
+				_hasAppliedValue = true;
+			}
 
 			internal void Restore()
 			{
+				if (_hasAppliedValue && !ReferenceEquals(_appliedValue, target.ReadLocalValue(property)))
+					return;
+
 				if (target.GetBindingExpression(property)?.ParentBinding is { } current &&
 					!ReferenceEquals(current, _backgroundBinding))
 					return;
@@ -159,8 +170,6 @@ namespace Microsoft.Maui.Controls.Platform
 			readonly WGrid _pane;
 			readonly BackgroundSnapshot _background;
 			readonly ForegroundSnapshot _foreground;
-			object? _appliedBackground;
-			bool _hasAppliedBackground;
 
 			internal SidebarAppearanceSnapshot(WGrid pane)
 			{
@@ -171,11 +180,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal bool IsFor(WGrid pane) => ReferenceEquals(_pane, pane);
 
-			internal void RecordAppliedBackground()
-			{
-				_appliedBackground = _pane.ReadLocalValue(WGrid.BackgroundProperty);
-				_hasAppliedBackground = true;
-			}
+			internal void RecordAppliedBackground() => _background.RecordAppliedValue();
 
 			internal void RecordAppliedForeground(bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = true)
 			{
@@ -192,9 +197,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal void Restore()
 			{
-				if (!_hasAppliedBackground || ReferenceEquals(_appliedBackground, _pane.ReadLocalValue(WGrid.BackgroundProperty)))
-					_background.Restore();
-
+				_background.Restore();
 				_foreground.Restore();
 			}
 		}
