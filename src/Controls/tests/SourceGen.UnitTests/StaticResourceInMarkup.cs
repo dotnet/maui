@@ -190,7 +190,7 @@ public partial class TestPage
 }
 
 """;
-
+		
 		var (result, generated) = RunGenerator(xaml, code);
 		Assert.False(result.Diagnostics.Any());
 		Assert.Equal(expected, generated, ignoreLineEndingDifferences: true);
@@ -240,11 +240,9 @@ namespace TestApp
 		Assert.DoesNotContain("new global::Microsoft.Maui.Controls.Xaml.StaticResourceExtension", generated, StringComparison.Ordinal);
 		// A bindable property target is passed directly, with the parents on the stack.
 		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"AppColor\", [label, __root], global::Microsoft.Maui.Controls.Label.TextColorProperty, __root, 7, 3)", generated, StringComparison.Ordinal);
-		// Theme values use a helper whose metadata factories can be trimmed with diagnostics disabled.
-		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.ResolveAppThemeBinding(\"LightColor\", [null, label, __root], \"Light\", __root, 8, 3)", generated, StringComparison.Ordinal);
-		Assert.Contains("StaticResourceResolver.ResolveAppThemeBinding(\"DarkColor\", [null, label, __root], \"Dark\", __root, 8, 3)", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain(".GetProperty(\"Light\")", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain(".GetProperty(\"Dark\")", generated, StringComparison.Ordinal);
+		// A CLR property target passes its type for conversion; its PropertyInfo is only reflected on demand.
+		Assert.Contains("global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"LightColor\", [null, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Light\"), __root, 8, 3)", generated, StringComparison.Ordinal);
+		Assert.Contains("StaticResourceResolver.Resolve(\"DarkColor\", [null, label, __root], typeof(object), static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Dark\"), __root, 8, 3)", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -271,8 +269,8 @@ namespace TestApp
 		Assert.DoesNotContain("AppThemeBindingExtension()", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("appThemeBindingExtension", generated, StringComparison.Ordinal);
 		// The extension isn't a resources provider, so a null first parent finds the same resource.
-		Assert.Contains("var object1 = global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.ResolveAppThemeBinding(\"LightColor\", [null, label, __root]", generated, StringComparison.Ordinal);
-		Assert.Contains("var object2 = global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.ResolveAppThemeBinding(\"DarkColor\", [null, label, __root]", generated, StringComparison.Ordinal);
+		Assert.Contains("var object1 = global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"LightColor\", [null, label, __root]", generated, StringComparison.Ordinal);
+		Assert.Contains("var object2 = global::Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.Resolve(\"DarkColor\", [null, label, __root]", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.AppThemeBinding { Light = object1, Dark = object2 }", generated, StringComparison.Ordinal);
 	}
 
@@ -303,110 +301,6 @@ namespace TestApp
 		Assert.Contains("StaticResourceResolver.Resolve(\"LightColor\", [null, label, __root]", generated, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.AppThemeBinding { Dark = nullExtension, Default = object", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("appThemeBindingExtension", generated, StringComparison.Ordinal);
-	}
-
-	[Fact]
-	public void AppThemeBindingWithoutSpecializedResolver_KeepsReflectionFallback()
-	{
-		const string xaml = """
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-			             x:Class="TestApp.TestPage"
-			             BackgroundColor="{AppThemeBinding Light={StaticResource LightColor}}" />
-			""";
-		var code = AppResourcePageCode + """
-
-			namespace Microsoft.Maui.Controls.Xaml.Internals
-			{
-				public static class StaticResourceResolver
-				{
-					public static object Resolve(string key, System.ReadOnlySpan<object> parents,
-						System.Type targetPropertyType, System.Func<System.Reflection.PropertyInfo> getTargetProperty,
-						object root, int line, int position) => null;
-				}
-			}
-			""";
-
-		var (result, generated) = RunGenerator(xaml, code);
-
-		Assert.Empty(result.Diagnostics);
-		Assert.NotNull(generated);
-		Assert.Contains("static () => typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"Light\")", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("StaticResourceResolver.ResolveAppThemeBinding", generated, StringComparison.Ordinal);
-	}
-
-	[Theory]
-	[InlineData("Light")]
-	[InlineData("Dark")]
-	[InlineData("Default")]
-	public void AppThemeBindingStaticResourceDoesNotEmitMetadataFactory(string property)
-	{
-		var xaml = $$$"""
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-			             x:Class="TestApp.TestPage"
-			             BackgroundColor="{AppThemeBinding {{{property}}}={StaticResource ThemeColor}}" />
-			""";
-
-		var (result, generated) = RunGenerator(xaml, AppResourcePageCode);
-
-		Assert.Empty(result.Diagnostics);
-		Assert.NotNull(generated);
-		Assert.Contains($"StaticResourceResolver.ResolveAppThemeBinding(\"ThemeColor\", [null, __root], \"{property}\"", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension)", generated, StringComparison.Ordinal);
-
-		var expected = Microsoft.Maui.Graphics.Colors.Red;
-		var resources = new MauiResourceDictionary { ["ThemeColor"] = expected };
-		Assert.Same(expected, Microsoft.Maui.Controls.Xaml.Internals.StaticResourceResolver.ResolveAppThemeBinding(
-			"ThemeColor", [resources], property, resources, 1, 1));
-	}
-
-	[Theory]
-	[InlineData("Light", false)]
-	[InlineData("Dark", false)]
-	[InlineData("Default", false)]
-	[InlineData("Light", true)]
-	[InlineData("Dark", true)]
-	[InlineData("Default", true)]
-	public void AppThemeBindingCustomValueTargetPreservesPropertyMetadata(string property, bool enableIncrementalHotReload)
-	{
-		var xaml = $$$"""
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-			             xmlns:local="clr-namespace:TestApp"
-			             x:Class="TestApp.TestPage">
-			    <Label TextColor="{AppThemeBinding {{{property}}}={local:ThemeColor}}" />
-			</ContentPage>
-			""";
-		var code = AppResourcePageCode + $$"""
-
-			namespace TestApp
-			{
-				public class ThemeColorExtension : Microsoft.Maui.Controls.Xaml.IMarkupExtension<Microsoft.Maui.Graphics.Color>
-				{
-					public Microsoft.Maui.Graphics.Color ProvideValue(System.IServiceProvider serviceProvider)
-					{
-						var target = (Microsoft.Maui.Controls.Xaml.IProvideValueTarget)serviceProvider.GetService(
-							typeof(Microsoft.Maui.Controls.Xaml.IProvideValueTarget));
-						if (target.TargetObject is not Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension
-							|| !object.ReferenceEquals(target.TargetProperty,
-								typeof(Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty("{{property}}")))
-							throw new System.InvalidOperationException("The theme value received an unexpected target.");
-						return Microsoft.Maui.Graphics.Colors.Red;
-					}
-
-					object Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(System.IServiceProvider serviceProvider)
-						=> ProvideValue(serviceProvider);
-				}
-			}
-			""";
-
-		AssertGeneratedPage(xaml, code, page => Assert.IsType<Label>(page.Content),
-			enableIncrementalHotReload, generated =>
-			{
-				Assert.Contains($"typeof(global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension).GetProperty(\"{property}\")", generated, StringComparison.Ordinal);
-				Assert.DoesNotContain("StaticResourceResolver.ResolveAppThemeBinding", generated, StringComparison.Ordinal);
-			});
 	}
 
 	[Theory]
@@ -567,17 +461,15 @@ namespace TestApp
 		Assert.Contains("new global::Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension()", generated, StringComparison.Ordinal);
 	}
 
-	static void AssertGeneratedPage(string xaml, string code, Action<ContentPage> validate,
-		bool enableIncrementalHotReload = false, Action<string>? validateGenerated = null)
+	static void AssertGeneratedPage(string xaml, string code, Action<ContentPage> validate)
 	{
 		var compilation = CreateMauiCompilation($"AppThemeBinding_{Guid.NewGuid():N}")
 			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
 		var xamlFile = new AdditionalXamlFile(Path.Combine(Environment.CurrentDirectory, "Test.xaml"), xaml,
-			EnableIncrementalHotReload: enableIncrementalHotReload);
+			EnableIncrementalHotReload: false);
 		var result = RunGenerator<XamlGenerator>(compilation, xamlFile);
 
 		Assert.Empty(result.Diagnostics);
-		validateGenerated?.Invoke(string.Join(Environment.NewLine, result.GeneratedTrees.Select(tree => tree.ToString())));
 		using var stream = new MemoryStream();
 		var emitted = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
 		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
@@ -705,9 +597,8 @@ namespace TestApp
 
 		Assert.Empty(result.Diagnostics);
 		var generated = Assert.Single(result.GeneratedTrees, tree => tree.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal)).ToString();
-		Assert.Contains("StaticResourceResolver.Resolve(\"AppColor\"", generated, StringComparison.Ordinal);
-		foreach (var key in new[] { "LightColor", "DarkColor" })
-			Assert.Contains($"StaticResourceResolver.ResolveAppThemeBinding(\"{key}\"", generated, StringComparison.Ordinal);
+		foreach (var key in new[] { "AppColor", "LightColor", "DarkColor" })
+			Assert.Contains($"StaticResourceResolver.Resolve(\"{key}\"", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
