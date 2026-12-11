@@ -419,7 +419,8 @@ namespace Microsoft.Maui.Controls
 		{
 			if (property == SelectedIndexProperty &&
 				((specificity == SetterSpecificity.FromHandler && _mappingItemsBeforeIndexReattached) ||
-				 (specificity == SetterSpecificity.ManualValueSetter && _reenteredBindingContext)) &&
+				 (specificity == SetterSpecificity.ManualValueSetter &&
+				  (_reenteredBindingContext || (privateAttributes & SetValuePrivateFlags.Converted) == 0))) &&
 				GetContext(property)?.Bindings.GetValue() is { } outgoingIndex &&
 				outgoingIndex != _reattachedIndexBinding)
 			{

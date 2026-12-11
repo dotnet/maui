@@ -4237,6 +4237,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(previous.SelectedItem);
 		}
 
+		[Fact]
+		public void ManualIndexDuringRebindingDoesNotWriteToOutgoingIndexSource()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			var previous = new PickerSelectionContext(new[] { "A", "B", "C" }, selectedIndex: 2) { Caption = "First" };
+			picker.BindingContext = previous;
+			var writes = previous.IndexWrites;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.SelectedIndex = 0;
+			};
+			var next = new PickerSelectionContext(new[] { "D", "E" }, selectedIndex: 1) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			Assert.Equal(2, previous.SelectedIndex);
+			Assert.Equal(writes, previous.IndexWrites);
+			Assert.Equal((1, (object)"E"), (picker.SelectedIndex, picker.SelectedItem));
+		}
+
 		[Theory]
 		[InlineData(0, 2, 2)]
 		[InlineData(-1, 2, -1)]
