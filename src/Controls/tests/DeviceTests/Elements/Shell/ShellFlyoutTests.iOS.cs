@@ -254,8 +254,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact(DisplayName = "Flyout Row Reloads After An Equal NSIndexPath Is Disposed")]
-		public async Task FlyoutRowReloadsAfterEqualIndexPathIsDisposed()
+		[Theory(DisplayName = "Flyout Row Reloads After An Equal NSIndexPath Is Disposed")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FlyoutRowReloadsAfterEqualIndexPathIsDisposed(bool offScreen)
 		{
 			await RunShellTest(shell =>
 			{
@@ -264,33 +266,57 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var title = new Label();
 					title.SetBinding(Label.TextProperty, nameof(FlyoutItem.Title));
-					return new Grid { title };
+					return new Grid { HeightRequest = offScreen ? 60 : -1, Children = { title } };
 				});
-				shell.Items.Add(new FlyoutItem { Title = "First", Items = { new ShellContent { Content = new ContentPage() } } });
-				shell.Items.Add(new FlyoutItem { Title = "Second", Items = { new ShellContent { Content = new ContentPage() } } });
+
+				for (int i = 0; i < (offScreen ? 40 : 2); i++)
+					shell.Items.Add(new FlyoutItem { Title = $"Item {i}", Items = { new ShellContent { Content = new ContentPage() } } });
 			}, async shell =>
 			{
 				var renderer = (ShellRenderer)shell.Handler;
-				shell.FlyoutIsPresented = true;
-				var flyout = renderer.ViewController.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().Single();
-				var table = flyout.View.FindDescendantView<UITableView>();
+				await OpenFlyout(renderer);
+				var table = GetFlyoutPlatformView(renderer).FindDescendantView<UITableView>();
 				Assert.NotNull(table);
+
+				if (offScreen)
+				{
+					// Use actual row heights so we can check the result without making the row visible again.
+					table.EstimatedRowHeight = 0;
+					table.ReloadData();
+				}
 
 				var indexPath = NSIndexPath.FromRowSection(0, 0);
 				await AssertEventually(() => table.CellAt(indexPath) is UIContainerCell);
 				var cell = Assert.IsType<UIContainerCell>(table.CellAt(indexPath));
 				var initialHeight = table.RectForRowAtIndexPath(indexPath).Height;
 
+				if (offScreen)
+				{
+					var lastSection = table.NumberOfSections() - 1;
+					var lastRow = table.NumberOfRowsInSection(lastSection) - 1;
+					table.ScrollToRow(NSIndexPath.FromRowSection(lastRow, lastSection), UITableViewScrollPosition.Bottom, false);
+					await AssertEventually(() => table.IndexPathForCell(cell) is null,
+						message: "The cached flyout cell should no longer have a visible index path.");
+					Assert.NotNull(cell.View);
+
+					// A stale coordinate one past the end of the section must not be sent to UIKit.
+					cell.SetIndexPath(NSIndexPath.FromRowSection(table.NumberOfRowsInSection(0), 0));
+					cell.ReloadRow();
+					cell.SetIndexPath(NSIndexPath.FromRowSection(0, 0));
+				}
+
 				// Small index paths are tagged pointers, so equal NSIndexPath instances share one managed
 				// wrapper. Disposing an equal path elsewhere (as CollectionView.ScrollTo used to do) must
 				// not prevent the flyout row from reloading when its content is remeasured (issue #41588).
 				NSIndexPath.FromRowSection(0, 0).Dispose();
 
+				var refreshedPath = NSIndexPath.FromRowSection(0, 0);
 				var expectedHeight = initialHeight + 40;
 				cell.View.HeightRequest = expectedHeight;
 
 				await AssertEventually(
-					() => Math.Abs(table.RectForRowAtIndexPath(NSIndexPath.FromRowSection(0, 0)).Height - expectedHeight) < 1,
+					() => (!offScreen || table.IndexPathForCell(cell) is null && table.CellAt(refreshedPath) is null)
+						&& Math.Abs(table.RectForRowAtIndexPath(refreshedPath).Height - expectedHeight) < 1,
 					timeout: 2000, message: $"The flyout row height should update to {expectedHeight} (initial {initialHeight}).");
 			});
 		}
