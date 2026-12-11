@@ -1249,14 +1249,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool QueueItemRequest(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter,
-			ItemsViewCollectionChangedDispatcher dispatcher, object item, ScrollToRequestEventArgs scroll)
+			ItemsViewCollectionChangedDispatcher dispatcher, object item, ScrollToRequestEventArgs scroll, bool rebuiltAdapter = false)
 		{
 			var scrollCounter = scroll != null ? _applicationScrollCounter + 1 : _applicationScrollCounter;
 			var request = new PendingItemRequest(item, scroll, _positionRequest, scrollCounter, _currentItemUpdateCounter);
 			request.Replay = () =>
 			{
 				if (ItemsViewAdapter == adapter && ReferenceEquals(_pendingItemRequest, request))
-					ReplayPendingItemRequest(rebuiltAdapter: false);
+					ReplayPendingItemRequest(rebuiltAdapter);
 			};
 			if (!dispatcher.TryDispatchAfterPendingChanges(request.Replay, ordersSelection: scroll == null || scroll.Mode == ScrollToMode.Position))
 				return false;
@@ -1331,12 +1331,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			// This position belongs to the replay snapshot, not the live source.
-			SetReplayPosition(position);
-			if (ItemsViewAdapter != adapter || Carousel?.Position != position || !Equals(Carousel.CurrentItem, pending.Item) ||
-				_positionRequest != pending.PositionRequest || _applicationScrollCounter != pending.ScrollCounter ||
-				_currentItemUpdateCounter != pending.ItemCounter)
-				return;
+			while (true)
+			{
+				// PositionChanged can mutate the rebuilt snapshot synchronously.
+				SetReplayPosition(position);
+				if (!IsReplayTargetCurrent(adapter, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter) ||
+					Carousel.Position != position || !Equals(Carousel.CurrentItem, pending.Item))
+					return;
+
+				if (!rebuiltAdapter)
+					break;
+
+				var dispatcher = adapter.CollectionChangedDispatcher;
+				if (dispatcher.HasPendingChanges && QueueItemRequest(adapter, dispatcher, pending.Item, null, rebuiltAdapter: true))
+					return;
+
+				var current = adapter.ItemsSource.GetPosition(pending.Item);
+				if (current < 0)
+					return;
+				if (current == position)
+					break;
+				position = current;
+			}
 
 			if (rebuiltAdapter)
 				UpdateLoopCentering(adapter.ItemsSource.Count);

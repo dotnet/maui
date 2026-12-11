@@ -651,6 +651,60 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RebuiltLoopingCarouselKeepsCurrentItemWhenPositionChangedRemovesEarlierItem(bool queueRemoval)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
+				var originalAdapter = recycler.GetAdapter();
+				var removed = false;
+				carousel.PositionChanged += (_, args) =>
+				{
+					if (args.CurrentPosition == 2 && !removed)
+					{
+						removed = true;
+						if (queueRemoval)
+							Task.Run(() => items[1] = "X").GetAwaiter().GetResult();
+						items.RemoveAt(0);
+					}
+				};
+
+				Task.Run(() => items.RemoveAt(0)).GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.CurrentItem = "D";
+
+				await AssertEventually(() =>
+				{
+					var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+					return removed && carousel.Position == 1 && Equals(carousel.CurrentItem, "D") &&
+						GetPlatformPosition(handler) % items.Count == 1 && (cell?.View as Label)?.Text == "D";
+				});
+				Assert.NotSame(originalAdapter, recycler.GetAdapter());
+				Assert.Equal(new[] { queueRemoval ? "X" : "C", "D" }, items);
+			});
+		}
+
 		[Fact]
 		public async Task QueuedCurrentItemFollowsRemovalDuringPositionCorrection()
 		{
