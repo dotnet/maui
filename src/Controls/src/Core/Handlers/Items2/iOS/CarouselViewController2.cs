@@ -358,6 +358,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal virtual void ReplayAnimatedScrollToItem(NSIndexPath indexPath, UICollectionViewScrollPosition alignment) =>
 			CollectionView.ScrollToItem(indexPath, alignment, true);
 
+		internal virtual void ScrollToSelection(NSIndexPath indexPath, UICollectionViewScrollPosition alignment, bool animated) =>
+			CollectionView.ScrollToItem(indexPath, alignment, animated);
+
 		public override void DraggingStarted(UIScrollView scrollView)
 		{
 			DragStartPosition = ItemsView?.Position ?? -1;
@@ -1199,7 +1202,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 #endif
 
-				CollectionView.ScrollToItem(goToIndexPath, uICollectionViewScrollPosition, animate);
+				ScrollToSelection(goToIndexPath, uICollectionViewScrollPosition, animate);
 
 #if MACCATALYST
 				if (!animate && CollectionView is Items.MauiCollectionView mauiCVAfter)
