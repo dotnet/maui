@@ -1,5 +1,4 @@
-﻿#if TEST_FAILS_ON_WINDOWS && TEST_FAILS_ON_ANDROID // Clicking an already selected tab does not trigger navigation events on Windows or Android
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
 
@@ -16,13 +15,20 @@ public class Issue25599_1 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.Shell, shard: 1)]
 	public void VerifyNavigatingEventOnTabReselection()
 	{
+		App.WaitForElement("ReselectionHome");
+		App.TapTab("Settings");
 		App.WaitForElement("PushButton");
+		// Record any initial section proposal so the assertion measures only the active tap.
+		var previous = App.WaitForElement("ReselectionProposal").GetText();
+		int previousCount = previous == "Not triggered" ? 0 : int.Parse(previous.Split(':')[0]);
 		App.Tap("PushButton");
-		App.WaitForElement("PopButton");
-		App.TapTab("Home");
-		var currentLabel = App.WaitForElement("MainPageNavigatingCurrentLabel");
-		var targetLabel = App.WaitForElement("MainPageNavigatingTargetLabel");
-		Assert.That(currentLabel.GetText(), Is.Not.EqualTo(targetLabel.GetText()));
+		App.WaitForElement("SecondReselectionDetail");
+		App.TapTab("Settings");
+		App.WaitForElement("PushButton");
+		App.WaitForNoElement("FirstReselectionDetail");
+		App.WaitForNoElement("SecondReselectionDetail");
+		Assert.That(App.WaitForElement("ReselectionProposal").GetText(),
+			Is.EqualTo($"{previousCount + 1}: //SettingsPage/FirstReselectionRoute/SecondReselectionRoute -> //SettingsPage"));
+		Assert.That(App.WaitForElement("ReselectionResult").GetText(), Is.EqualTo("1: PopToRoot, stack 1"));
 	}
 }
-#endif
