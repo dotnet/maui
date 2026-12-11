@@ -22,21 +22,39 @@ namespace Microsoft.Maui
 		private protected readonly Dictionary<string, Action<IElementHandler, IElement>> _mapper = new(StringComparer.Ordinal);
 		IPropertyMapper[]? _chained;
 		IPropertyMapper? _frameworkParent;
+		IPropertyMapper[]? _frameworkParents;
 		bool _tracksFrameworkMappings;
 		bool _hasAppMappings;
 
 		internal PropertyMapper TrackFrameworkMappings()
 		{
 			_frameworkParent = _chained is { Length: 1 } ? _chained[0] : null;
+			_frameworkParents = _chained is { Length: > 1 } ? (IPropertyMapper[])_chained.Clone() : null;
 			_tracksFrameworkMappings = true;
 			return this;
 		}
 
 		internal bool HasOnlyFrameworkMappings =>
 			_tracksFrameworkMappings && !_hasAppMappings
-			&& (_frameworkParent is null ? _chained is null
+			&& (_frameworkParents is not null ? HasOnlyFrameworkParents(_frameworkParents)
+				: _frameworkParent is null ? _chained is null
 				: _chained is { Length: 1 } && ReferenceEquals(_chained[0], _frameworkParent)
 					&& _frameworkParent is PropertyMapper { HasOnlyFrameworkMappings: true });
+
+		bool HasOnlyFrameworkParents(IPropertyMapper[] parents)
+		{
+			if (_chained is not { } chained || chained.Length != parents.Length)
+				return false;
+
+			for (int i = 0; i < parents.Length; i++)
+			{
+				if (!ReferenceEquals(chained[i], parents[i])
+					|| chained[i] is not PropertyMapper { HasOnlyFrameworkMappings: true })
+					return false;
+			}
+
+			return true;
+		}
 
 		internal static void RegisterFrameworkMappings<TMapper>(TMapper mapper, Action<TMapper> register)
 			where TMapper : IPropertyMapper

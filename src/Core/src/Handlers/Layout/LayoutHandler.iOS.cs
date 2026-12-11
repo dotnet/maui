@@ -160,6 +160,11 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			return IsStockShape(child, childPlatformView)
+				|| (childPlatformView.GetType() == typeof(WrapperView)
+					&& child.Handler is ButtonHandler buttonHandler && buttonHandler.GetType() == typeof(ButtonHandler)
+					&& ReferenceEquals(buttonHandler.ContainerView, childPlatformView)
+					&& buttonHandler.UsesOnlyFrameworkMappings
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
 				|| (child.Handler is LabelHandler labelHandler && labelHandler.GetType() == typeof(LabelHandler)
 					&& LabelHandler.PlatformViewFactory is null && labelHandler.UsesOnlyFrameworkMappings
 					&& ReferenceEquals(labelHandler.PlatformView, childPlatformView)

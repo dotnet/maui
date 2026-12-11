@@ -28,6 +28,24 @@ namespace Microsoft.Maui.UnitTests
 			Assert.False(mapper.HasOnlyFrameworkMappings);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void FrameworkMappingTrackingRejectsCustomizedOrReplacedParents(bool replaceParent)
+		{
+			var first = new PropertyMapper<IView, IViewHandler>().TrackFrameworkMappings();
+			var second = new PropertyMapper<IView, IViewHandler>().TrackFrameworkMappings();
+			var mapper = new PropertyMapper<IView, IViewHandler>(first, second).TrackFrameworkMappings();
+			Assert.True(mapper.HasOnlyFrameworkMappings);
+
+			if (replaceParent)
+				mapper.Chained![0] = second;
+			else
+				second.AppendToMapping("App", static (_, _) => { });
+
+			Assert.False(mapper.HasOnlyFrameworkMappings);
+		}
+
 		[Fact]
 		public void MapperRetainsInsertionOrder()
 		{

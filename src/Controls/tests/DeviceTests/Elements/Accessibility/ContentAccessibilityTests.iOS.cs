@@ -1042,6 +1042,69 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task BindableLayoutHiddenStockButtonsDoNotRescanAncestorAndRecoverTheirRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<bool>();
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var boundLayout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplate(boundLayout, new DataTemplate(() =>
+			{
+				var button = new Button { Text = "Action" };
+				button.SetBinding(VisualElement.IsVisibleProperty, new Binding("."));
+				return button;
+			}));
+			BindableLayout.SetItemsSource(boundLayout, items);
+			var host = new ContentView { Content = new VerticalStackLayout { sentinel, boundLayout } };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			nativeSentinel.HiddenReads = 0;
+			int updates = handler.SemanticsUpdates;
+			for (int i = 0; i < 32; i++)
+				items.Add(false);
+
+			Assert.Equal(32, boundLayout.Count);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var button = Assert.IsType<Button>(boundLayout[0]);
+			var buttonHandler = Assert.IsType<ButtonHandler>(button.Handler);
+			var nativeButton = buttonHandler.PlatformView;
+			var nativeWrapper = Assert.IsType<WrapperView>(buttonHandler.ContainerView);
+			Assert.True(nativeButton.Hidden);
+			Assert.True(nativeWrapper.Hidden);
+
+			items[0] = true;
+			Assert.Same(button, boundLayout[0]);
+			Assert.False(nativeButton.Hidden);
+			Assert.False(nativeWrapper.Hidden);
+			Assert.True(nativeButton.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			items[0] = false;
+			Assert.Same(button, boundLayout[0]);
+			Assert.True(nativeButton.Hidden);
+			Assert.True(nativeWrapper.Hidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			nativeSentinel.HiddenReads = 0;
+			updates = handler.SemanticsUpdates;
+			while (items.Count > 1)
+				items.RemoveAt(items.Count - 1);
+
+			Assert.Single(boundLayout);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+
+	[Fact]
 	public Task ExcludedLabelWithCustomMappingStillRefreshesAncestorAccessibilityRole() =>
 		InvokeOnMainThreadAsync(() =>
 		{
