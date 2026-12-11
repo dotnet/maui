@@ -2934,7 +2934,9 @@ namespace Microsoft.Maui.Controls
 
 			if (count == 1)
 			{
-				RefreshPlatformLoadedStatusForSubtree(children[0]);
+				var child = children[0];
+				RefreshPlatformLoadedStatusForSubtree(child);
+				RefreshNewVisualChildren(element, new ReadOnlySpan<IVisualTreeElement>(in child));
 				return;
 			}
 
@@ -2947,10 +2949,42 @@ namespace Microsoft.Maui.Controls
 
 				for (int i = 0; i < count; i++)
 					RefreshPlatformLoadedStatusForSubtree(snapshot[i]);
+
+				RefreshNewVisualChildren(element, snapshot.AsSpan(0, count));
 			}
 			finally
 			{
 				ArrayPool<IVisualTreeElement>.Shared.Return(snapshot, clearArray: true);
+			}
+		}
+
+		static void RefreshNewVisualChildren(IVisualTreeElement element, ReadOnlySpan<IVisualTreeElement> visited)
+		{
+			var children = element.GetVisualChildren();
+			if (children.Count == visited.Length)
+			{
+				int i = 0;
+				while (i < children.Count && ReferenceEquals(children[i], visited[i]))
+					i++;
+				if (i == children.Count)
+					return;
+			}
+
+			// A newly attached sibling may not have received Loaded yet. Rescan after each callback
+			// since it can insert, remove, or replace another sibling anywhere in the list.
+			var refreshed = new HashSet<IVisualTreeElement>(ReferenceEqualityComparer.Instance);
+			foreach (var child in visited)
+				refreshed.Add(child);
+
+			for (int i = 0; i < children.Count; i++)
+			{
+				var child = children[i];
+				if (!refreshed.Add(child))
+					continue;
+
+				RefreshPlatformLoadedStatusForSubtree(child);
+				children = element.GetVisualChildren();
+				i = -1;
 			}
 		}
 #endif

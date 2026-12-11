@@ -611,8 +611,11 @@ namespace Microsoft.Maui.DeviceTests
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, visibleOnLoaded: true,
 				loadedOnChild: child);
 
-		[Fact]
-		public async Task ScrollToGroupLoadsSiblingAfterLoadedRemovesPriorChild()
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ScrollToGroupLoadsSiblingAfterLoadedMutatesChildren(bool addSibling, bool removeFirst)
 		{
 			SetupBuilder();
 
@@ -620,7 +623,7 @@ namespace Microsoft.Maui.DeviceTests
 			var groups = Enumerable.Range(0, 16)
 				.Select(_ => new[] { "First", "Second", "Third" })
 				.ToArray();
-			bool removed = false;
+			bool mutated = false;
 			bool showedSibling = false;
 			var collectionView = new CollectionView
 			{
@@ -632,13 +635,19 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var first = new BoxView { HeightRequest = 0 };
 					var sibling = new Label { HeightRequest = 48, Text = "Group header", IsVisible = false };
-					var layout = new VerticalStackLayout { Children = { first, sibling } };
+					var layout = new VerticalStackLayout { Children = { first } };
+					if (!addSibling)
+						layout.Children.Add(sibling);
+
 					first.Loaded += (_, _) =>
 					{
 						if (ReferenceEquals(first.BindingContext, groups[targetIndex]))
 						{
-							removed = true;
-							layout.Children.Remove(first);
+							mutated = true;
+							if (addSibling)
+								layout.Children.Add(sibling);
+							if (removeFirst)
+								layout.Children.Remove(first);
 						}
 					};
 					sibling.Loaded += (_, _) =>
@@ -662,7 +671,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
 
 				collectionView.ScrollToGroup(targetIndex, animate: false);
-				Assert.True(removed);
+				Assert.True(mutated);
 				Assert.True(showedSibling);
 
 				await AssertEventually(() =>
