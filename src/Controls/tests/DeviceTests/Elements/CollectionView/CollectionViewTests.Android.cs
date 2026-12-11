@@ -685,6 +685,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(Grid), true)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout), true)]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterStack))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterStack), true)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false)]
@@ -704,14 +705,18 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterGrid), true)]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(VerticalStackLayout), true)]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterStack))]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterStack), true)]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(Element.AutomationId), false)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(Grid), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(VerticalStackLayout), true)]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterStack))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterStack), true)]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(ContentView))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
@@ -736,7 +741,8 @@ namespace Microsoft.Maui.DeviceTests
 				Footer = bindDescendantHeight ? 20d : addPaintOnlyTrigger ? 0.5d : null,
 				FooterTemplate = new DataTemplate(() =>
 				{
-					Layout footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
+					View footer = footerType == typeof(ContentView) ? new ContentView()
+						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
 						: footerType == typeof(FooterStack) ? new FooterStack()
 						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
 						: footerType == typeof(FooterGrid) ? new FooterGrid()
@@ -747,10 +753,10 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						var child = new Grid();
 						child.SetBinding(VisualElement.HeightRequestProperty, ".");
-						footer.Add(child);
+						Assert.IsAssignableFrom<Layout>(footer).Add(child);
 					}
 					else if (addEmptyChild)
-						footer.Add(new Grid());
+						Assert.IsAssignableFrom<Layout>(footer).Add(new Grid());
 					if (addPaintOnlyTrigger)
 					{
 						footer.Triggers.Add(new Trigger(typeof(Grid))
@@ -808,6 +814,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, typeof(HorizontalStackLayout))]
 		[InlineData(false, true, null)]
 		[InlineData(false, false, typeof(VerticalStackLayout))]
+		[InlineData(false, false, typeof(FooterStack))]
 		[InlineData(false, false, typeof(FooterGrid))]
 		[InlineData(false, false, null, true)]
 		[InlineData(false, false, typeof(HorizontalStackLayout), true)]
@@ -837,6 +844,7 @@ namespace Microsoft.Maui.DeviceTests
 				FooterTemplate = new DataTemplate(() =>
 				{
 					Layout footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
+						: footerType == typeof(FooterStack) ? new FooterStack()
 						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
 						: footerType == typeof(FooterGrid) ? new FooterGrid()
 						: new Grid();
@@ -901,7 +909,7 @@ namespace Microsoft.Maui.DeviceTests
 								source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(CollectionView)))
 							: new Binding(nameof(FooterLayout.Height));
 						binding.FallbackValue = 0d;
-						if (useDescendant && footerType == typeof(VerticalStackLayout))
+						if (footerType == typeof(FooterStack) || (useDescendant && footerType == typeof(VerticalStackLayout)))
 							footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
 						else if (useDescendant)
 							footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));

@@ -618,8 +618,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool HasPotentialSizingBindings(Element element)
 		{
 			// IsEnabled can affect sizing indirectly through visual-state or trigger setters.
-			bool hasStatesOrTriggers = element is Layout layout &&
-				(layout.HasVisualStateGroups() || (layout.IsSet(VisualElement.TriggersProperty) && layout.Triggers.Count > 0));
+			bool hasStatesOrTriggers = element is Layout layout && HasStatesOrTriggers(layout);
 			if (hasStatesOrTriggers && element.GetIsBound(VisualElement.IsEnabledProperty))
 				return true;
 
@@ -638,7 +637,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						property == Element.AutomationIdProperty) && HasExplicitSource(binding)) ||
 						IsExplicitSourceLeafGridBinding(property, binding)),
 				StackBase { Count: 0 } when !hasStatesOrTriggers &&
-					(element.GetType() == typeof(HorizontalStackLayout) || element.GetType() == typeof(VerticalStackLayout)) =>
+					(element is VerticalStackLayout || element.GetType() == typeof(HorizontalStackLayout)) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
@@ -665,6 +664,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Grid or VerticalStackLayout when element is Grid || element.GetType() == typeof(VerticalStackLayout) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsPresentationProperty(property) && HasExplicitSource(binding)),
+				ContentView { Content: null, ControlTemplate: null } contentView
+					when element.GetType() == typeof(ContentView) && !HasStatesOrTriggers(contentView) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
 				_ => element.HasBindingsOtherThan(),
 			};
 			if (hasBindings)
@@ -721,6 +724,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			property == VisualElement.OpacityProperty ||
 			property == VisualElement.InputTransparentProperty ||
 			property == VisualElement.BackgroundColorProperty;
+
+		static bool HasStatesOrTriggers(VisualElement element) =>
+			element.HasVisualStateGroups() ||
+			(element.IsSet(VisualElement.TriggersProperty) && element.Triggers.Count > 0);
 
 		static bool HasExplicitSource(BindingBase binding) => binding is
 			Binding { Source: not null and not RelativeBindingSource } or
