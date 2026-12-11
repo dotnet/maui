@@ -61,6 +61,10 @@ namespace Microsoft.Maui.Controls.Platform
 			if (top.NavigationController is { } owner && owner != source && owner != destination)
 				return false;
 
+			// UIKit's stack can temporarily diverge from Shell's during a transition.
+			if (section.GetTransitionCoordinator() is not null || more.GetTransitionCoordinator() is not null)
+				return false;
+
 			return TransferStack(more, section, destination, root, pages, useMore);
 		}
 
