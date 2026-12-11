@@ -59,6 +59,42 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.NotEqual("2", await GetPlatformControlText(handler.PlatformView));
 		}
 
+#if ANDROID
+		[Fact]
+		public async Task AndroidPickerPreservesWritableAncestorItemOrderWithInlineItems()
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			var previous = new AncestorItemContext { Choice = "A" };
+			var next = new AncestorItemContext { Choice = "B" };
+			var parent = new ContentView { BindingContext = previous, Content = picker };
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<AncestorItemContext, string>(
+				model => (model.Choice, true), (model, item) => model.Choice = item, null)
+			{
+				Mode = BindingMode.TwoWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext))
+			});
+
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+				observed.Clear();
+				parent.BindingContext = next;
+				Assert.Equal((0, (object)"A"), Assert.Single(observed));
+				Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+				Assert.Equal("A", previous.Choice);
+				Assert.Equal("B", next.Choice);
+				Assert.Equal("B", handler.PlatformView.Text);
+			}));
+		}
+
+		sealed class AncestorItemContext
+		{
+			public string Choice { get; set; }
+		}
+#endif
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
