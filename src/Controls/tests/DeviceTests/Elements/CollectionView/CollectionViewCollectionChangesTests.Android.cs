@@ -1405,6 +1405,89 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task QueuedIndexScrollDoesNotJumpWhenItsTargetIsRemoved()
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
+					onFirstInsert: _ => items.RemoveAt(100));
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					var manager = new ReentrantLayoutManager(recycler.Context, () => { });
+					recycler.SetLayoutManager(manager);
+					manager.ScrollToPositionWithOffset(40, 0);
+					Layout(recycler);
+					Assert.Equal(40, manager.FindFirstVisibleItemPosition());
+					var jumpsBefore = manager.JumpCount;
+
+					Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
+					items.Add("appended");
+					view.ScrollTo(100, position: ScrollToPosition.Start, animate: false);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "change:99:1|count=100", "insert:100:1|count=101", "remove:100:1|count=100" }, observer.Events);
+					Layout(recycler);
+					Assert.Equal(jumpsBefore, manager.JumpCount);
+					Assert.Equal(40, manager.FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
+		public Task QueuedIndexScrollsOnlyJumpToTheLatestTarget()
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 34, recordItems: false,
+					onFirstInsert: _ => items[0] = "younger replacement");
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					var manager = new ReentrantLayoutManager(recycler.Context, () => { });
+					recycler.SetLayoutManager(manager);
+					Layout(recycler);
+					var jumpsBefore = manager.JumpCount;
+
+					Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
+					for (int i = 0; i < 32; i++)
+					{
+						items.Add($"append {i}");
+						view.ScrollTo(items.Count - 1, position: ScrollToPosition.Start, animate: false);
+					}
+					await DispatchBarrier(view);
+					Layout(recycler);
+
+					Assert.Equal("younger replacement", adapter.ItemsSource.GetItem(0));
+					Assert.Equal(items.Count, adapter.ItemCount);
+					Assert.Equal(jumpsBefore + 1, manager.JumpCount);
+					Assert.Equal(items.Count - 1, manager.FindLastVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public Task ExplicitScrollToQueuedAppendWinsOverKeepItemsInView() =>
 			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepItemsInView,
 				(view, appended) => view.ScrollTo(appended, position: ScrollToPosition.Start, animate: false), reachesAppend: true);
@@ -2379,6 +2462,7 @@ namespace Microsoft.Maui.DeviceTests
 			Action _duringLayout;
 			public bool Invoked { get; private set; }
 			public int LastSmoothScrollTarget { get; private set; } = RecyclerView.NoPosition;
+			public int JumpCount { get; private set; }
 
 			public ReentrantLayoutManager(Context context, Action duringLayout) : base(context)
 			{
@@ -2389,6 +2473,12 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				LastSmoothScrollTarget = smoothScroller.TargetPosition;
 				base.StartSmoothScroll(smoothScroller);
+			}
+
+			public override void ScrollToPositionWithOffset(int position, int offset)
+			{
+				JumpCount++;
+				base.ScrollToPositionWithOffset(position, offset);
 			}
 
 			public override void OnLayoutChildren(RecyclerView.Recycler recycler, RecyclerView.State state)
