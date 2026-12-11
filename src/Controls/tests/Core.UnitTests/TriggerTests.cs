@@ -245,5 +245,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			element.SetValue(conditionbp, "baz");
 			Assert.Equal("default", element.GetValue(setterbp));
 		}
+
+		[Fact]
+		public void ValuesOfThePropertyTypeAreNotConverted()
+		{
+			var value = new SolidColorBrush(Graphics.Colors.Red);
+			var trigger = new Trigger(typeof(VisualElement)) { Value = value, Property = VisualElement.BackgroundProperty };
+			Assert.Same(value, trigger.Value);
+
+			trigger = new Trigger(typeof(VisualElement)) { Property = VisualElement.BackgroundProperty, Value = value };
+			Assert.Same(value, trigger.Value);
+		}
+
+		[Fact]
+		public void StringValuesAreConvertedWithTheConverterOfTheReturnType()
+		{
+			var trigger = new Trigger(typeof(Label)) { Property = Label.TextColorProperty, Value = "Red" };
+			Assert.Equal(Graphics.Colors.Red, trigger.Value);
+
+			var condition = new PropertyCondition { Value = "1,2", Property = View.MarginProperty };
+			Assert.Equal(new Thickness(1, 2), condition.Value);
+		}
 	}
 }

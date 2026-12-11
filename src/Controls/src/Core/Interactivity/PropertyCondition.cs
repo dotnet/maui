@@ -1,7 +1,6 @@
 #nullable disable
 using System;
 using System.ComponentModel;
-using System.Reflection;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml;
 
@@ -39,22 +38,8 @@ namespace Microsoft.Maui.Controls
 					throw new InvalidOperationException("Cannot change Property once the Trigger has been applied.");
 				_property = value;
 
-				//convert the value
-				if (_property != null && s_valueConverter != null)
-				{
-					Func<MemberInfo> minforetriever = () =>
-					{
-						try
-						{
-							return Property.DeclaringType.GetRuntimeProperty(Property.PropertyName);
-						}
-						catch (AmbiguousMatchException e)
-						{
-							throw new XamlParseException($"Multiple properties with name '{Property.DeclaringType}.{Property.PropertyName}' found.", default(XamlLineInfo), innerException: e);
-						}
-					};
-					Value = s_valueConverter.Convert(Value, Property.ReturnType, minforetriever, null);
-				}
+				if (_property != null)
+					Value = ConvertValue(Value);
 			}
 		}
 
@@ -71,22 +56,8 @@ namespace Microsoft.Maui.Controls
 				if (IsSealed)
 					throw new InvalidOperationException("Cannot change Value once the Trigger has been applied.");
 
-				//convert the value
-				if (_property != null && s_valueConverter != null)
-				{
-					Func<MemberInfo> minforetriever = () =>
-					{
-						try
-						{
-							return Property.DeclaringType.GetRuntimeProperty(Property.PropertyName);
-						}
-						catch (AmbiguousMatchException e)
-						{
-							throw new XamlParseException($"Multiple properties with name '{Property.DeclaringType}.{Property.PropertyName}' found.", default(XamlLineInfo), innerException: e);
-						}
-					};
-					value = s_valueConverter.Convert(value, Property.ReturnType, minforetriever, null);
-				}
+				if (_property != null)
+					value = ConvertValue(value);
 				_triggerValue = value;
 			}
 		}
@@ -97,6 +68,16 @@ namespace Microsoft.Maui.Controls
 		}
 
 		static IValueConverterProvider s_valueConverter = DependencyService.Get<IValueConverterProvider>();
+
+		// Values that already have the property's type, such as those converted at build time by the XAML source generator,
+		// are kept. Others, typically strings, are converted with the converter of the property type: a [TypeConverter] on
+		// the CLR property is only applied at build time, finding it here would need the declaring type's members.
+		object ConvertValue(object value)
+		{
+			if (value is null || s_valueConverter is null || _property.ReturnType.IsInstanceOfType(value))
+				return value;
+			return s_valueConverter.Convert(value, _property.ReturnType, null, null);
+		}
 
 		internal override void SetUp(BindableObject bindable)
 		{

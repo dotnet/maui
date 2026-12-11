@@ -92,31 +92,10 @@ namespace Microsoft.Maui.Controls.Xaml
 
 			var converterProvider = serviceProvider?.GetService<IValueConverterProvider>();
 
-			MemberInfo minforetriever()
-			{
-				if (pi != null)
-					return pi;
-
-				MemberInfo minfo = null;
-				try
-				{
-					minfo = bp.DeclaringType.GetRuntimeProperty(bp.PropertyName);
-				}
-				catch (AmbiguousMatchException e)
-				{
-					throw new XamlParseException($"Multiple properties with name '{bp.DeclaringType}.{bp.PropertyName}' found.", serviceProvider, innerException: e);
-				}
-				if (minfo != null)
-					return minfo;
-				try
-				{
-					return bp.DeclaringType.GetRuntimeMethod("Get" + bp.PropertyName, new[] { typeof(BindableObject) });
-				}
-				catch (AmbiguousMatchException e)
-				{
-					throw new XamlParseException($"Multiple methods with name '{bp.DeclaringType}.Get{bp.PropertyName}' found.", serviceProvider, innerException: e);
-				}
-			}
+			// For a bindable property only the converter of its type is used: a [TypeConverter] on the CLR property or
+			// attached getter is applied at build time by the XAML source generator, and finding it here would need the
+			// declaring type's members.
+			Func<MemberInfo> minforetriever = pi is null ? null : () => pi;
 
 			var binding = new AppThemeBinding();
 			if (converterProvider != null)
