@@ -381,7 +381,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			switch (mode)
 			{
 				case SelectionMode.None:
-					if (previousMode != SelectionMode.None && isEnabled && ItemsView.IsItemTapEnabled)
+					if (previousMode != SelectionMode.None && ItemsView.IsItemTapEnabled)
 						ClearSelection();
 
 					_enabledSelectionForItemTap = isEnabled && ItemsView.IsItemTapEnabled;

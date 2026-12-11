@@ -1256,6 +1256,18 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Empty(platform.GetIndexPathsForSelectedItems());
 			collectionView.ItemTappedCommand = null;
 			Assert.False(platform.AllowsSelection);
+
+			collectionView.SelectionMode = SelectionMode.Single;
+			collectionView.ItemTappedCommand = new Command(() => { });
+			platform.SelectItem(index, false, UICollectionViewScrollPosition.None);
+			collectionView.IsEnabled = false;
+			Assert.Equal(index, Assert.Single(platform.GetIndexPathsForSelectedItems()));
+			collectionView.SelectionMode = SelectionMode.None;
+			Assert.False(platform.AllowsSelection);
+			collectionView.IsEnabled = true;
+			Assert.True(platform.AllowsSelection);
+			Assert.Empty(platform.GetIndexPathsForSelectedItems());
+			collectionView.ItemTappedCommand = null;
 		}
 
 		[Theory]
