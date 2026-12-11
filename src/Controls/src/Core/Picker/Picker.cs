@@ -1092,9 +1092,6 @@ namespace Microsoft.Maui.Controls
 				// Stock mappers retain the index: Android only refreshes text, Apple echoes
 				// the current index, and Windows suppresses selection changes during the reload.
 				if (handler is not PickerHandler pickerHandler ||
-#if !ANDROID
-					pickerHandler.GetType() != typeof(PickerHandler) ||
-#endif
 					!ReferenceEquals(pickerHandler._mapper, PickerHandler.Mapper) ||
 					s_defaultItemsSourceMapping is null ||
 					!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) ||
