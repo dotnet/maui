@@ -159,6 +159,8 @@ namespace Microsoft.Maui.DeviceTests
 				.Append("Connection: close\r\n");
 			if (response.Location is not null)
 				head.Append("Location: ").Append(response.Location).Append("\r\n");
+			if (response.SetCookie is not null)
+				head.Append("Set-Cookie: ").Append(response.SetCookie).Append("\r\n");
 			head.Append("\r\n");
 
 			var headBytes = Encoding.ASCII.GetBytes(head.ToString());
@@ -182,7 +184,7 @@ namespace Microsoft.Maui.DeviceTests
 		public string? GetHeader(string name) => Headers.TryGetValue(name, out var value) ? value : null;
 	}
 
-	sealed record LoopbackHttpResponse(int StatusCode, string? Body = null, string? Location = null)
+	sealed record LoopbackHttpResponse(int StatusCode, string? Body = null, string? Location = null, string? SetCookie = null)
 	{
 		public static LoopbackHttpResponse Html(string text) => new(200, $"<html><body>{text}</body></html>");
 

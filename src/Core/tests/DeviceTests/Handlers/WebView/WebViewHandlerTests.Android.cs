@@ -154,6 +154,66 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SecondNativeManagedMauiWebViewClearsCookiesForVisitedHost()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var url = $"https://{Guid.NewGuid():N}.example.test/second";
+				const string cookie = "MauiSecondary=present";
+				var webView = new Controls.WebView { Cookies = new CookieContainer() };
+				webView.Cookies.Add(new Uri(url), new Cookie("MauiSecondary", "present", "/"));
+				var handler = CreateHandler(webView);
+
+				try
+				{
+					handler.SyncPlatformCookies(url);
+					Assert.Contains(cookie, CookieManager.Instance!.GetCookie(url), StringComparison.Ordinal);
+					webView.Cookies = new CookieContainer();
+
+					using var view = new DelegateLoadTrackingMauiWebView(handler, handler.MauiContext!.Context!);
+					((IWebViewDelegate)view).LoadUrl(url);
+
+					Assert.Equal(url, view.RequestedUrl);
+					Assert.DoesNotContain(cookie, CookieManager.Instance!.GetCookie(url) ?? "", StringComparison.Ordinal);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SecondNativeManagedMauiWebViewCompletionSyncsResponseCookies()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var uri = new Uri($"https://{Guid.NewGuid():N}.example.test/session");
+				const string cookieName = "MauiResponse";
+				var webView = new Controls.WebView { Cookies = new CookieContainer() };
+				webView.Cookies.Add(uri, new Cookie(cookieName, "old", "/"));
+				var handler = CreateHandler(webView);
+
+				try
+				{
+					handler.SyncPlatformCookies(uri.AbsoluteUri);
+					CookieManager.Instance!.SetCookie(uri.AbsoluteUri, $"{cookieName}=new; Path=/");
+					Assert.Contains($"{cookieName}=new", CookieManager.Instance.GetCookie(uri.AbsoluteUri), StringComparison.Ordinal);
+
+					using var view = new MauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new MauiWebViewClient(handler);
+					client.OnPageFinished(view, uri.AbsoluteUri);
+
+					Assert.Equal("new", webView.Cookies.GetCookies(uri)[cookieName]?.Value);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task SecondNativeManagedMauiWebViewLoadHtmlKeepsAttachedRequestPending()
 		{
 			await InvokeOnMainThreadAsync(() =>

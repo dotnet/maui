@@ -203,7 +203,7 @@ namespace Microsoft.Maui.Handlers
 			return size;
 		}
 
-		internal async Task ProcessNavigatedAsync(string url)
+		internal async Task ProcessNavigatedAsync(string url, Func<bool>? ownsSecondaryNavigation = null)
 		{
 			if (VirtualView == null)
 				return;
@@ -211,14 +211,15 @@ namespace Microsoft.Maui.Handlers
 			try
 			{
 				if (VirtualView.Cookies != null)
-					await SyncPlatformCookiesToVirtualViewAsync(url);
+					await SyncPlatformCookiesToVirtualViewAsync(url, ownsSecondaryNavigation);
 			}
 			catch
 			{
 				MauiContext?.CreateLogger<WebViewHandler>()?.LogWarning("Failed to Sync Cookies");
 			}
 
-			PlatformView?.UpdateCanGoBackForward(VirtualView);
+			if (ownsSecondaryNavigation is null)
+				PlatformView?.UpdateCanGoBackForward(VirtualView);
 		}
 
 		// Reload() of a page loaded with request headers, still on their origin: the request is sent again with them,
@@ -399,7 +400,7 @@ namespace Microsoft.Maui.Handlers
 			return cookies.Count > 0;
 		}
 
-		internal async Task SyncPlatformCookiesToVirtualViewAsync(string url)
+		internal async Task SyncPlatformCookiesToVirtualViewAsync(string url, Func<bool>? ownsNavigation = null)
 		{
 			if (string.IsNullOrWhiteSpace(url))
 				return;
@@ -416,7 +417,10 @@ namespace Microsoft.Maui.Handlers
 
 			var sourceVersion = SourceVersion;
 			var loadVersion = (platformView as MauiWKWebView)?.LoadVersion;
-			bool IsCurrentLoad() => OwnsCookieSync(platformView, virtualView, myCookieJar, sourceVersion, loadVersion);
+			bool IsCurrentLoad() => OwnsCookieSync(platformView, virtualView, myCookieJar, sourceVersion, loadVersion) &&
+				(ownsNavigation?.Invoke() ?? true);
+			if (!IsCurrentLoad())
+				return;
 			var cookies = myCookieJar.GetCookies(uri);
 			var retrieveCurrentWebCookies = await GetCookiesFromPlatformStore(platformView, url);
 			if (!IsCurrentLoad())

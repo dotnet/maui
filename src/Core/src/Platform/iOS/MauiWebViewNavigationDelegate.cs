@@ -32,8 +32,23 @@ namespace Microsoft.Maui.Platform
 
 			if (handler.PlatformView != webView)
 			{
-				if (!webView.IsLoading)
-					handler.VirtualView?.Navigated(_lastEvent, GetUrl(webView), WebNavigationResult.Success);
+				if (webView.IsLoading || handler.PlatformView is not { } attachedView || handler.VirtualView is not { } view)
+					return;
+
+				var secondaryUrl = GetUrl(webView);
+				var secondary = webView as MauiWKWebView;
+				var owner = handler as WebViewHandler;
+				var loadVersion = secondary?.LoadVersion;
+				var sourceVersion = owner?.SourceVersion;
+				var cookieJar = view.Cookies;
+				view.Navigated(_lastEvent, secondaryUrl, WebNavigationResult.Success);
+				if (owner is not null && OwnsNavigation() &&
+					attachedView.Configuration.WebsiteDataStore.Handle == webView.Configuration.WebsiteDataStore.Handle)
+					owner.ProcessNavigatedAsync(secondaryUrl, OwnsNavigation).FireAndForget();
+
+				bool OwnsNavigation() => secondary is not null && owner is not null && secondary.IsIndependentView(owner) &&
+					ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
+					ReferenceEquals(view.Cookies, cookieJar) && owner.SourceVersion == sourceVersion && secondary.LoadVersion == loadVersion;
 				return;
 			}
 
