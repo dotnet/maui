@@ -30,7 +30,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		int _groupHeaderScrollVersion;
 		bool _groupHeaderScrollCorrectionPending;
 		int? _executingGroupHeaderRequest;
-		(int Request, int ScrolledDepth)? _groupHeaderPreflight;
+		(int Request, int ScrolledDepth)? _groupHeaderLookup;
 
 		public GroupableItemsViewController2(TItemsView groupableItemsView, UICollectionViewLayout layout)
 			: base(groupableItemsView, layout)
@@ -263,19 +263,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			int preflightRequest = CurrentScrollRequest;
 			int preflightVersion = _groupHeaderScrollVersion;
 
-			CGRect initialFrame;
-			bool hasHeader;
-			var previousPreflight = _groupHeaderPreflight;
-			_groupHeaderPreflight = (preflightRequest, ScrolledNotificationDepth);
-			try
-			{
-				hasHeader = TryGetCurrentHeaderFrame(out initialFrame, preflight: true);
-			}
-			finally
-			{
-				_groupHeaderPreflight = previousPreflight;
-			}
-
+			bool hasHeader = TryGetCurrentHeaderFrame(out var initialFrame, preflight: true);
 			if (preflightRequest != CurrentScrollRequest || preflightVersion != _groupHeaderScrollVersion)
 				return true;
 			if (!hasHeader)
@@ -307,6 +295,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			bool TryGetCurrentHeaderFrame(out CGRect frame, bool preflight = false)
+			{
+				var previousLookup = _groupHeaderLookup;
+				_groupHeaderLookup = (CurrentScrollRequest, ScrolledNotificationDepth);
+				try
+				{
+					return FindHeaderFrame(out frame, preflight);
+				}
+				finally
+				{
+					_groupHeaderLookup = previousLookup;
+				}
+			}
+
+			bool FindHeaderFrame(out CGRect frame, bool preflight)
 			{
 				frame = default;
 				LayoutGroupHeaderIfNeeded(collectionView);
@@ -392,7 +394,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_groupHeaderScrollCorrectionPending = false;
 				if (corrections++ < maxCorrections)
 				{
-					if (TryGetCurrentHeaderFrame(out var frame))
+					bool hasCurrentFrame = TryGetCurrentHeaderFrame(out var frame);
+					if (!IsCurrentRequest())
+						return;
+
+					if (hasCurrentFrame)
 					{
 						ScrollToHeaderFrame(frame, animated: false);
 						return;
@@ -464,10 +470,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal override void NativeScrolled(bool reenteredScrolled)
 		{
-			// Preflight layout can raise Scrolled before the header request starts. A scroll from
-			// that callback takes precedence, unlike the layout notification that raised it.
-			if ((reenteredScrolled && _groupHeaderPreflight is { } preflight &&
-				 preflight.Request == CurrentScrollRequest && ScrolledNotificationDepth > preflight.ScrolledDepth) ||
+			// Both preflight and correction layout can raise Scrolled. A scroll from that callback
+			// takes precedence, unlike the layout notification that raised it.
+			if ((reenteredScrolled && _groupHeaderLookup is { } lookup &&
+				 lookup.Request == CurrentScrollRequest && ScrolledNotificationDepth > lookup.ScrolledDepth) ||
 				(!IsInScrollLayout &&
 				 ((_groupHeaderScrollCorrectionPending && !IsExecutingNativeScrollRequest) ||
 				  (reenteredScrolled && _executingGroupHeaderRequest == CurrentScrollRequest))))
