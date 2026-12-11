@@ -367,68 +367,52 @@ namespace Microsoft.Maui.DeviceTests
 				return;
 
 			SetupBuilder();
-			await InvokeOnMainThreadAsync(() =>
+			var stalePage = new ContentPage { Title = "Stale overflow" };
+			var activePage = new ContentPage { Title = "Active overflow" };
+			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" })
+				.Append(stalePage).Append(activePage);
+			var tabbedPage = CreateBasicTabbedPage(pages: pages);
+			var initial = tabbedPage.Children[0];
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabbedPage), async _ =>
 			{
-				var stalePage = new ContentPage { Title = "Stale overflow" };
-				var activePage = new ContentPage { Title = "Active overflow" };
-				var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" })
-					.Append(stalePage).Append(activePage);
-				var tabbedPage = CreateBasicTabbedPage(pages: pages);
-				var handler = Assert.IsAssignableFrom<IPlatformViewHandler>(tabbedPage.ToHandler(MauiContext));
-				var tabBar = Assert.IsAssignableFrom<UITabBarController>(handler.ViewController);
-				var originalControllers = tabBar.ViewControllers;
-				UINavigationController more = null;
-				PageViewController activeController = null;
-				try
-				{
-					var staleController = Assert.IsAssignableFrom<PageViewController>(
-						((IPlatformViewHandler)stalePage.Handler).ViewController);
-					activeController = Assert.IsAssignableFrom<PageViewController>(
-						((IPlatformViewHandler)activePage.Handler).ViewController);
-					Assert.Same(stalePage, staleController.CurrentView);
-					Assert.Same(tabbedPage, ((IElement)stalePage).Parent);
+				await OnLoadedAsync(initial);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(
+					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
+				var more = tabBar.MoreNavigationController;
+				var staleController = Assert.IsAssignableFrom<PageViewController>(
+					((IPlatformViewHandler)stalePage.Handler).ViewController);
+				var activeController = ((IPlatformViewHandler)activePage.Handler).ViewController;
+				Assert.Same(stalePage, staleController.CurrentView);
+				Assert.Same(tabbedPage, ((IElement)stalePage).Parent);
 
-					// Model the active overflow page on More's stack without a UIKit row animation.
-					tabBar.ViewControllers = originalControllers.Where(controller => controller != activeController).ToArray();
-					more = tabBar.MoreNavigationController;
+				await SelectNativeMoreRowAsync(tabBar, 2);
+				await AssertEventually(() => tabbedPage.CurrentPage == activePage && more.TopViewController == activeController);
+				// Enter the More branch even if UIKit exposes the overflow controller as selected directly.
+				if (tabBar.SelectedViewController == activeController)
 					tabBar.SelectedViewController = more;
-					more.PushViewController(activeController, false);
-					activeController.ViewDidAppear(false);
-					AssertSelection();
 
-					var navigatingFrom = 0;
-					var navigatedFrom = 0;
-					var staleNavigatedTo = 0;
-					var activeNavigatedTo = 0;
-					activePage.NavigatingFrom += (_, _) => navigatingFrom++;
-					activePage.NavigatedFrom += (_, _) => navigatedFrom++;
-					stalePage.NavigatedTo += (_, _) => staleNavigatedTo++;
-					activePage.NavigatedTo += (_, _) => activeNavigatedTo++;
+				Assert.True(tabBar.SelectedViewController == more && more.TopViewController == activeController,
+					"More must be selected with the active overflow tab on top to exercise the stale-top guard.");
+				Assert.Same(activePage, tabbedPage.CurrentPage);
 
-					staleController.ViewDidAppear(false);
+				var navigatingFrom = 0;
+				var navigatedFrom = 0;
+				var staleNavigatedTo = 0;
+				var activeNavigatedTo = 0;
+				activePage.NavigatingFrom += (_, _) => navigatingFrom++;
+				activePage.NavigatedFrom += (_, _) => navigatedFrom++;
+				stalePage.NavigatedTo += (_, _) => staleNavigatedTo++;
+				activePage.NavigatedTo += (_, _) => activeNavigatedTo++;
 
-					AssertSelection();
-					Assert.Equal(0, navigatingFrom);
-					Assert.Equal(0, navigatedFrom);
-					Assert.Equal(0, staleNavigatedTo);
-					Assert.Equal(0, activeNavigatedTo);
-				}
-				finally
-				{
-					if (more is not null && more.TopViewController == activeController)
-						more.PopViewController(false);
-					tabBar.ViewControllers = originalControllers;
-					tabbedPage.Handler = null;
-					if (handler is TabbedRenderer renderer)
-						renderer.Dispose();
-				}
+				staleController.ViewDidAppear(false);
 
-				void AssertSelection()
-				{
-					Assert.Same(activePage, tabbedPage.CurrentPage);
-					Assert.Same(more, tabBar.SelectedViewController);
-					Assert.Same(activeController, more.TopViewController);
-				}
+				Assert.Same(activePage, tabbedPage.CurrentPage);
+				Assert.True(tabBar.SelectedViewController == more && more.TopViewController == activeController,
+					"The active overflow tab should remain selected.");
+				Assert.Equal(0, navigatingFrom);
+				Assert.Equal(0, navigatedFrom);
+				Assert.Equal(0, staleNavigatedTo);
+				Assert.Equal(0, activeNavigatedTo);
 			});
 		}
 
