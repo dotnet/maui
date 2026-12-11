@@ -229,6 +229,8 @@ Proper event unsubscription, weak references, and GC eligibility after visual tr
 - CHECK: Event handlers are unsubscribed in DisconnectHandler using `-=` or nulling the delegate
 - CHECK: Views and ViewModels become GC-eligible after removal from visual tree
 - CHECK: Weak references are used for long-lived observers of short-lived objects
+- CHECK: Collections of weak entries also remove dead entries while they grow (for example, amortized pruning on add), not only when the event is raised or a subscriber is removed; otherwise a long-lived source accumulates one record per collected subscriber
+- CHECK: Registration methods are idempotent (remove the previous registration before adding, tracking where it was registered). Reused handlers get `SetVirtualView` without `DisconnectHandler`, so cleanup that lives only in `DisconnectHandler` is skipped
 - CHECK: Memory leak tests verify collection with WeakReference pattern
 - CHECK: Store handler references as `WeakReference<THandler>` — a strong handler↔platform view cycle prevents collection, especially on iOS
 - CHECK: Prefer delegates/`Func<>` over handler references — layout code uses `Func<>` callbacks to avoid coupling to handler instances
