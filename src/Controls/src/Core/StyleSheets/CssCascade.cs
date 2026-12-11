@@ -65,7 +65,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			for (var i = 0; i < children.Count; i++)
 			{
 				var child = children[i];
-				if (allChildren || (s_states.TryGetValue(child, out var childState) && childState.UsesSiblings))
+				if (allChildren || s_parentsWithScopedSiblingRules.TryGetValue(child, out _)
+					|| (s_states.TryGetValue(child, out var childState) && childState.UsesSiblings))
 				{
 					restyledChild = true;
 					child.ApplyStyleSheets();
@@ -132,10 +133,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (element is VisualElement visualElement)
 				state.Applied = ApplyValues(visualElement, candidates, parentState, previous?.Applied);
 			s_states.AddOrUpdate(element, state);
-			// A child-local sheet can depend on position even when no sheet in the parent's scope does.
-			if (state.UsesSiblings && element.Parent is { } parent
-				&& (!s_states.TryGetValue(parent, out var storedParentState) || !storedParentState.UsesSiblings))
-				s_parentsWithScopedSiblingRules.AddOrUpdate(parent, s_scopedSiblingRulesMarker);
+			// A descendant-local sheet can depend on the position of any ancestor.
+			if (state.UsesSiblings && !parentState.UsesSiblings)
+				for (var ancestor = element.Parent; ancestor != null; ancestor = ancestor.Parent)
+					s_parentsWithScopedSiblingRules.GetValue(ancestor, static _ => s_scopedSiblingRulesMarker);
 
 			foreach (var child in ((IVisualTreeElement)element).GetVisualChildren())
 			{
