@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
@@ -110,6 +112,108 @@ namespace Microsoft.Maui.DeviceTests
 				var webView = new MauiWebView(handler, handler.MauiContext!.Context!);
 				Assert.True(RefreshViewWebViewScrollCapture.IsAttached(webView),
 					"JS bridge must be registered in the constructor, before any page load.");
+			});
+		}
+
+		[Theory]
+		[InlineData("about:blank#second", false, "about:blank#second")]
+		[InlineData("index.html", true, MauiWebView.AssetBaseUrl + "index.html")]
+		[InlineData("https://example.test/second", true, "https://example.test/second")]
+		public async Task SecondNativeManagedMauiWebViewLoadsPlainDelegateUrl(string url, bool withCookies, string expectedUrl)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				string navigatingUrl = null;
+				var webView = new Controls.WebView { Cookies = withCookies ? new CookieContainer() : null };
+				webView.Navigating += (_, args) => navigatingUrl = args.Url;
+				var handler = CreateHandler<WebViewHandler>(webView);
+
+				try
+				{
+					using var view = new DelegateLoadTrackingMauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new WebViewClient();
+					view.SetWebViewClient(client);
+
+					((IWebViewDelegate)view).LoadUrl(url);
+
+					Assert.Equal(url, navigatingUrl);
+					Assert.Equal(expectedUrl, view.RequestedUrl);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SecondNativeManagedMauiWebViewLoadHtmlKeepsAttachedRequestPending()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(new WebViewStub());
+				try
+				{
+					var state = handler.GetOrCreateRequestHeaders();
+					state.BeginRequest("https://example.test/attached", new Dictionary<string, string> { ["X-Maui-Test"] = "attached" });
+					var pending = state.PendingScope;
+					Assert.NotNull(pending);
+					handler.CurrentNavigationEvent = WebNavigationEvent.Refresh;
+
+					using var view = new MauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new WebViewClient();
+					view.SetWebViewClient(client);
+
+					((IWebViewDelegate)view).LoadHtml("<html><body>second view</body></html>", null);
+
+					Assert.Same(pending, state.PendingScope);
+					Assert.Equal(WebNavigationEvent.Refresh, handler.CurrentNavigationEvent);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class DelegateLoadTrackingMauiWebView(WebViewHandler handler, Context context) : MauiWebView(handler, context)
+		{
+			public string RequestedUrl { get; private set; }
+
+			public override void LoadUrl(string url) => RequestedUrl = url;
+		}
+
+		[Fact]
+		public async Task SourceAssignedDuringOnPageStartedKeepsItsNavigationMarker()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string oldUrl = "about:blank#old";
+				const string newUrl = "about:blank#new";
+				var webView = new WebViewStub();
+				var handler = CreateHandler(webView);
+
+				try
+				{
+					webView.NavigatingDelegate = (_, url) =>
+					{
+						if (url == oldUrl)
+						{
+							webView.Source = new UrlWebViewSourceStub { Url = newUrl };
+							handler.UpdateValue(nameof(IWebView.Source));
+						}
+
+						return false;
+					};
+
+					using var client = new MauiWebViewClient(handler);
+					client.OnPageStarted(handler.PlatformView, oldUrl, null);
+					Assert.Equal(newUrl, handler.UrlCanceled);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
 			});
 		}
 
