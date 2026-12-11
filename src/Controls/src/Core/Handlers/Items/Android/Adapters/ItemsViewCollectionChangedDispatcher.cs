@@ -14,12 +14,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		enum PendingKind { FollowUp, Selection, BackgroundChange, MainThreadChange, ReentrantReplacement }
 
 		readonly Queue<(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change, MarshalingObservableCollection? Snapshot)> _pending = new();
-		MarshalingObservableCollection? _orderedAddSnapshot;
-		int _orderedAddCount;
+		MarshalingObservableCollection? _indexedSuffixSnapshot;
+		int _indexedSuffixCount;
+		Queue<int>? _orderedAddIndices;
 		int _lastOrderedAddIndex;
-		MarshalingObservableCollection? _replacementSnapshot;
-		int _replacementSuffixCount;
-		int _replacementMinStart;
+		int _replacementMinStart = int.MaxValue;
 		int _replacementMaxEnd;
 		Dictionary<int, int>? _pendingReplacementIndices;
 		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply)? _indexScroll;
@@ -447,50 +446,42 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Enqueue(Action action, PendingKind kind, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
 		{
-			// Track the final run of nondecreasing indexed adds to a single snapshot. If it covers
-			// the queue, the first insertion bounds all positions that later insertions can shift.
-			if (snapshot is not null && change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 })
+			// Indexed replacements and nondecreasing insertions can share one suffix summary.
+			var add = change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 };
+			if (snapshot is not null && (add || (change is not null && IsIndexedReplacement(change))))
 			{
-				_orderedAddCount = ReferenceEquals(snapshot, _orderedAddSnapshot) && change.NewStartingIndex >= _lastOrderedAddIndex
-					? _orderedAddCount + 1 : 1;
-				_orderedAddSnapshot = snapshot;
-				_lastOrderedAddIndex = change.NewStartingIndex;
-			}
-			else
-			{
-				_orderedAddCount = 0;
-				_orderedAddSnapshot = null;
-			}
+				if (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) ||
+					(add && _orderedAddIndices is { Count: > 0 } && change!.NewStartingIndex < _lastOrderedAddIndex))
+					ClearIndexedSuffix();
 
-			if (snapshot is not null && change is not null && IsIndexedReplacement(change))
-			{
-				if (ReferenceEquals(snapshot, _replacementSnapshot))
+				_indexedSuffixSnapshot = snapshot;
+				_indexedSuffixCount++;
+				if (add)
 				{
-					_replacementSuffixCount++;
-					_replacementMinStart = Math.Min(_replacementMinStart, change.NewStartingIndex);
+					_lastOrderedAddIndex = change!.NewStartingIndex;
+					(_orderedAddIndices ??= new()).Enqueue(_lastOrderedAddIndex);
+				}
+				else
+				{
+					_replacementMinStart = Math.Min(_replacementMinStart, change!.NewStartingIndex);
 					_replacementMaxEnd = Math.Max(_replacementMaxEnd, change.NewStartingIndex + change.NewItems!.Count);
 					if (_pendingReplacementIndices is not null)
 						UpdateReplacementIndices(change, 1);
 				}
-				else
-				{
-					ClearReplacementSummary();
-					_replacementSnapshot = snapshot;
-					_replacementSuffixCount = 1;
-					_replacementMinStart = change.NewStartingIndex;
-					_replacementMaxEnd = change.NewStartingIndex + change.NewItems!.Count;
-				}
 			}
 			else
-				ClearReplacementSummary();
+				ClearIndexedSuffix();
 
 			_pending.Enqueue((action, kind, change, snapshot));
 		}
 
-		void ClearReplacementSummary()
+		void ClearIndexedSuffix()
 		{
-			_replacementSnapshot = null;
-			_replacementSuffixCount = 0;
+			_indexedSuffixSnapshot = null;
+			_indexedSuffixCount = 0;
+			_orderedAddIndices?.Clear();
+			_replacementMinStart = int.MaxValue;
+			_replacementMaxEnd = 0;
 			_pendingReplacementIndices = null;
 		}
 
@@ -512,15 +503,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var start = change.NewStartingIndex;
 			var end = start + change.NewItems!.Count;
-			if (end > snapshot.Count || end == start)
-				return false;
+			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowTrailingRemoval: true);
+		}
 
-			if (_orderedAddCount > 0 && _orderedAddCount == _pending.Count)
-				return ReferenceEquals(snapshot, _orderedAddSnapshot) && _pending.Peek().Change!.NewStartingIndex >= end;
-
-			if (_replacementSuffixCount > 1 && _replacementSuffixCount == _pending.Count)
+		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowTrailingRemoval)
+		{
+			if (_indexedSuffixCount > 0 && _indexedSuffixCount == _pending.Count)
 			{
-				if (!ReferenceEquals(snapshot, _replacementSnapshot))
+				if (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) ||
+					(_orderedAddIndices is { Count: > 0 } && _orderedAddIndices.Peek() < end))
 					return false;
 				if (_replacementMinStart >= end || _replacementMaxEnd <= start)
 					return true;
@@ -530,7 +521,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					_pendingReplacementIndices = new();
 					foreach (var pending in _pending)
-						UpdateReplacementIndices(pending.Change!, 1);
+						if (pending.Change!.Action == NotifyCollectionChangedAction.Replace)
+							UpdateReplacementIndices(pending.Change, 1);
 				}
 
 				for (var i = start; i < end; i++)
@@ -539,13 +531,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
-			// A replacement can precede disjoint changes in the same snapshot, but not a selection barrier.
+			// An edit can precede disjoint changes in the same snapshot, but not a selection barrier.
 			foreach (var pending in _pending)
 			{
 				if (!ReferenceEquals(pending.Snapshot, snapshot) || pending.Change is not { } older)
 					return false;
 				if ((older.Action == NotifyCollectionChangedAction.Add && older.NewStartingIndex >= end) ||
-					(older.Action == NotifyCollectionChangedAction.Remove && older.OldStartingIndex >= end))
+					(allowTrailingRemoval && older.Action == NotifyCollectionChangedAction.Remove && older.OldStartingIndex >= end))
 					continue;
 				if (IsDisjointReplacement(older, start, end))
 					continue;
@@ -586,16 +578,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (_recyclerView?.IsComputingLayout == true)
 							break;
 
-						if (_orderedAddCount == _pending.Count && --_orderedAddCount == 0)
-							_orderedAddSnapshot = null;
-						if (_replacementSuffixCount == _pending.Count)
-						{
-							if (--_replacementSuffixCount == 0)
-								ClearReplacementSummary();
-							else if (_pendingReplacementIndices is not null)
-								UpdateReplacementIndices(_pending.Peek().Change!, -1);
-						}
 						pending = _pending.Dequeue();
+						if (_indexedSuffixCount == _pending.Count + 1)
+						{
+							if (--_indexedSuffixCount == 0)
+								ClearIndexedSuffix();
+							else if (pending.Change!.Action == NotifyCollectionChangedAction.Add)
+								_orderedAddIndices!.Dequeue();
+							else if (_pendingReplacementIndices is not null)
+								UpdateReplacementIndices(pending.Change, -1);
+						}
 						if (pending.Kind == PendingKind.Selection)
 							_pendingSelectionCount--;
 						else if (pending.Kind != PendingKind.FollowUp)
@@ -647,9 +639,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				_disposed = true;
 				_pending.Clear();
-				_orderedAddCount = 0;
-				_orderedAddSnapshot = null;
-				ClearReplacementSummary();
+				ClearIndexedSuffix();
 				_indexScroll = null;
 				_pendingChangeCount = 0;
 				_pendingSelectionCount = 0;

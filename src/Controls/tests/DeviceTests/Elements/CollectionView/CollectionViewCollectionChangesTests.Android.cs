@@ -1252,8 +1252,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public void ObserverReplacementsDoNotRescanReplacementBacklog()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ObserverReplacementsDoNotRescanReplacementBacklog(bool interleaveInserts)
 		{
 			const int backlogLength = 128;
 			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
@@ -1269,12 +1271,20 @@ namespace Microsoft.Maui.DeviceTests
 					countedItems, countedItems, 2 * i + 1);
 				var observer = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace,
 					"new", "old", i % 2 == 0 ? 0 : 2);
-				changeDispatcher.DispatchChange(() =>
+				void ReplaceFromObserver()
 				{
 					var before = inlineCount;
 					changeDispatcher.DispatchChange(() => inlineCount++, true, observer, snapshot);
 					Assert.Equal(before + 1, inlineCount);
-				}, true, pending, snapshot);
+				}
+				if (interleaveInserts)
+				{
+					changeDispatcher.DispatchChange(ReplaceFromObserver, false,
+						new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, "append", snapshot.Count + i), snapshot);
+					changeDispatcher.DispatchChange(() => { }, true, pending, snapshot);
+				}
+				else
+					changeDispatcher.DispatchChange(ReplaceFromObserver, true, pending, snapshot);
 			}
 
 			dispatcher.IsDispatchRequired = false;
