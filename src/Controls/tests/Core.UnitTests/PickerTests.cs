@@ -4115,7 +4115,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false)]
 		[InlineData(true, true, true)]
 		[InlineData(true, false, true)]
-		public void AssignedOrBoundItemsRemovalAfterMixedBindingsReattachPreservesIncomingItem(bool bindItems, bool thirdItem, bool explicitSource = false)
+		[InlineData(false, false, false, BindingMode.TwoWay)]
+		[InlineData(false, true, false, BindingMode.TwoWay)]
+		[InlineData(false, true, false, BindingMode.TwoWay, true)]
+		public void AssignedOrBoundItemsRemovalAfterMixedBindingsReattachPreservesIncomingItem(
+			bool bindItems, bool thirdItem, bool explicitSource = false, BindingMode indexMode = BindingMode.OneWay,
+			bool keepIndexBindingFallback = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			if (thirdItem)
@@ -4124,7 +4129,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (bindItems && !explicitSource)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			if (keepIndexBindingFallback)
+				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex), indexMode),
+					SetterSpecificity.FromBinding);
+			else
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			if (explicitSource)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding("Items", BindingMode.OneWay, source: new { Items = items }));
@@ -4133,6 +4142,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var previous = new PickerSelectionContext(items, "B", 1) { Caption = "First" };
 			picker.BindingContext = previous;
 			var previousWrites = previous.ItemWrites;
+			var previousIndexWrites = previous.IndexWrites;
 
 			var observed = new List<(string Notification, int Index, object Item)>();
 			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
@@ -4151,10 +4161,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
 			Assert.Equal("B", next.SelectedItem);
-			Assert.Equal(1, next.SelectedIndex);
-			Assert.Equal(0, next.IndexWrites);
+			Assert.Equal(indexMode == BindingMode.TwoWay ? 0 : 1, next.SelectedIndex);
+			Assert.Equal(indexMode == BindingMode.TwoWay ? 1 : 0, next.IndexWrites);
+			Assert.Equal(previousIndexWrites, previous.IndexWrites);
 			Assert.Equal(previousWrites, previous.ItemWrites);
 			Assert.Equal(0, next.ItemWrites);
+			if (keepIndexBindingFallback)
+			{
+				picker.SelectedIndex = 0;
+				picker.ClearValue(Picker.SelectedIndexProperty);
+
+				Assert.Equal(0, picker.SelectedIndex);
+				Assert.Equal("B", picker.SelectedItem);
+			}
 		}
 
 		[Theory]

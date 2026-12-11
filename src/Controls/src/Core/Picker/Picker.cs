@@ -879,10 +879,11 @@ namespace Microsoft.Maui.Controls
 				!_manualIndexAfterBindingRequest && !_itemSelectedAfterIndexRequest && ReferenceEquals(bindingContext, BindingContext) &&
 				GetContext(SelectedIndexProperty) is { } indexContext && request.Binding == indexContext.Bindings.GetValue())
 			{
-				// The request matched the selection before the mutation; keep it as the binding fallback.
+				// Only a TwoWay source was updated to the reconciled index.
 				if (request.Specificity != SetterSpecificity.FromHandler &&
 					indexContext.Values.GetSpecificity() == SetterSpecificity.FromHandler)
-					indexContext.Values.SetValue(request.Specificity, request.Index);
+					indexContext.Values.SetValue(request.Specificity,
+						request.Binding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay ? SelectedIndex : request.Index);
 				_indexRequest = null;
 			}
 		}
@@ -920,8 +921,12 @@ namespace Microsoft.Maui.Controls
 					return false;
 
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				var indexMode = indexBinding?.GetRealizedMode(SelectedIndexProperty);
 				return indexBinding == _reattachedIndexBinding &&
-					indexBinding?.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime &&
+					(indexMode is BindingMode.OneWay or BindingMode.OneTime ||
+					 (indexMode == BindingMode.TwoWay && itemsBinding is null &&
+					  IsImplicitBinding(indexBinding) && indexBinding.HasAppliedSource(BindingContext) &&
+					  IsImplicitBinding(_reattachedItemBinding) && _reattachedItemBinding.HasAppliedSource(BindingContext))) &&
 					(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
 					 request.Binding == indexBinding && request.Index == SelectedIndex)) &&
 					_itemBindingApplied && CanReconcileWithReattachedItem;
