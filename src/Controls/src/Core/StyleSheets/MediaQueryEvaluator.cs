@@ -32,8 +32,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			{
 				var trimmed = part.Trim();
 
-				// Skip media type keywords: "screen", "all", "print" — we match screen/all
-				if (IsMediaType(trimmed))
+				if (IsScreenMediaType(trimmed))
 					continue;
 
 				if (!EvaluateSingle(trimmed, widthDip, heightDip, appTheme))
@@ -145,11 +144,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return parts;
 		}
 
-		static bool IsMediaType(string value)
+		static bool IsScreenMediaType(string value)
 		{
 			return string.Equals(value, "screen", StringComparison.OrdinalIgnoreCase)
-				|| string.Equals(value, "all", StringComparison.OrdinalIgnoreCase)
-				|| string.Equals(value, "print", StringComparison.OrdinalIgnoreCase);
+				|| string.Equals(value, "all", StringComparison.OrdinalIgnoreCase);
 		}
 	}
 }
