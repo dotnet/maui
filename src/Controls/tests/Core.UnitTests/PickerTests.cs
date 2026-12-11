@@ -3475,8 +3475,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, true)]
 		[InlineData(false, false, true)]
 		[InlineData(false, false, false, true)]
+		[InlineData(false, true, false, false, true)]
 		public void FixedItemsReconcileBeforeObserversAfterOutputIndexReattaches(bool inlineItems, bool explicitSource = false,
-			bool bindItems = false, bool selfBoundItems = false)
+			bool bindItems = false, bool selfBoundItems = false, bool multiBinding = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = new SelfSelectionPicker { Options = items };
@@ -3495,8 +3496,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.ItemsSource = items;
 
 			var source = explicitSource ? new PickerSelectionContext(null) : null;
-			picker.SetBinding(Picker.SelectedIndexProperty,
-				new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWayToSource, source: source));
+			var binding = new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWayToSource, source: source);
+			picker.SetBinding(Picker.SelectedIndexProperty, multiBinding
+				? new MultiBinding { Bindings = new[] { binding }, Mode = BindingMode.OneWayToSource, Converter = new PickerItemConverter() }
+				: binding);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			var previous = new PickerSelectionContext(null) { Caption = "First" };
 			picker.BindingContext = previous;
