@@ -391,7 +391,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.False(recyclerView.IsComputingLayout);
 					items.Insert(ambiguous ? 0 : 100, ambiguous ? initialItems[0] : "tail");
-					Assert.Equal(new[] { ambiguous ? "reset|count=101" : "insert:100:1|count=101" }, observer.Events);
+					Assert.Equal(new[] { ambiguous ? "insert:0:1|count=101" : "insert:100:1|count=101" }, observer.Events);
 					Assert.Equal(ambiguous ? initialItems[0] : "tail", source.GetItem(ambiguous ? 0 : 100));
 					Layout(recyclerView);
 					Assert.Equal(0, manager.FindFirstVisibleItemPosition());
@@ -408,7 +408,7 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ExplicitScrollFromAmbiguousInsertionObserverWins()
 		{
 			var initialItems = Enumerable.Range(0, 100).Select(i => i.ToString()).ToArray();
-			initialItems[1] = initialItems[0];
+			initialItems[2] = initialItems[3] = initialItems[0];
 			var items = new IndexlessAddEnumerable(initialItems);
 			var view = CreateCollectionView(items);
 			view.AnchorMode = ScrollAnchorMode.None;
@@ -425,7 +425,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					recycler.SetAdapter(adapter);
 					Layout(recycler);
-					items.Insert(0, initialItems[0]);
+					items.Insert(2, initialItems[0]);
 					await DispatchBarrier(view);
 					Layout(recycler);
 

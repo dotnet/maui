@@ -70,6 +70,7 @@ namespace Microsoft.Maui.Controls
 		internal sealed class OwnedSnapshot : MarshalingObservableCollection
 		{
 			internal Func<NotifyCollectionChangedEventArgs, bool, Action, Action> PrepareChange { get; set; }
+			internal bool PreserveSynchronousIndexlessInsert { get; init; }
 
 			internal OwnedSnapshot(IEnumerable list, IDispatcher dispatcher, bool recoverIndexlessAdd = false, bool recoverIndexlessReplace = false, bool isGroupedRoot = false)
 				: base(list, dispatcher, recoverIndexlessAdd, recoverIndexlessReplace, isGroupedRoot)
@@ -132,7 +133,7 @@ namespace Microsoft.Maui.Controls
 				var deferred = _dispatcher.IsDispatchRequired;
 				if (deferred)
 					args = CaptureDeferredChange(args);
-				Action deliver = () => HandleCollectionChange(args);
+				Action deliver = () => HandleCollectionChange(args, !deferred && this is OwnedSnapshot { PreserveSynchronousIndexlessInsert: true });
 				if (this is OwnedSnapshot { PrepareChange: { } prepare })
 					deliver = prepare(args, deferred, deliver);
 				if (deferred)
@@ -170,7 +171,7 @@ namespace Microsoft.Maui.Controls
 			return copy;
 		}
 
-		void HandleCollectionChange(NotifyCollectionChangedEventArgs args)
+		void HandleCollectionChange(NotifyCollectionChangedEventArgs args, bool preserveSynchronousInsert = false)
 		{
 			if (_disposed)
 				return;
@@ -190,7 +191,7 @@ namespace Microsoft.Maui.Controls
 					Replace(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
-					Reset(args);
+					Reset(args, preserveSynchronousInsert);
 					break;
 			}
 		}
@@ -265,7 +266,7 @@ namespace Microsoft.Maui.Controls
 			OnCollectionChanged(args);
 		}
 
-		void Reset(NotifyCollectionChangedEventArgs args)
+		void Reset(NotifyCollectionChangedEventArgs args, bool preserveSynchronousInsert)
 		{
 			if (!(args is ResetNotifyCollectionChangedEventArgs resetArgs))
 			{
@@ -275,7 +276,7 @@ namespace Microsoft.Maui.Controls
 			var change = resetArgs.OriginalChange;
 			var indexedChange = change?.Action switch
 			{
-				NotifyCollectionChangedAction.Add => RecoverAdd(resetArgs.Items, change.NewItems),
+				NotifyCollectionChangedAction.Add => RecoverAdd(resetArgs.Items, change.NewItems, preserveSynchronousInsert),
 				NotifyCollectionChangedAction.Replace => RecoverReplace(resetArgs.Items, change),
 				_ => null,
 			};
@@ -306,9 +307,24 @@ namespace Microsoft.Maui.Controls
 			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, change.NewItems, change.OldItems, index);
 		}
 
-		NotifyCollectionChangedEventArgs RecoverAdd(IList items, IList added)
+		NotifyCollectionChangedEventArgs RecoverAdd(IList items, IList added, bool preserveSynchronousInsert)
 		{
 			var index = FindInsertionIndex(this, items, added);
+			if (index < 0 && preserveSynchronousInsert && added.Count > 0 && items.Count - Count == added.Count)
+			{
+				// The old non-IList adapter used the first matching item. Only reuse that index if
+				// the event payload and both unchanged sides prove it produces the new snapshot.
+				var legacyIndex = items.IndexOf(added[0]);
+				if (legacyIndex >= 0 && legacyIndex <= Count && legacyIndex <= MatchingPrefix(this, items) &&
+					MatchesAt(new MatchSequence(items), legacyIndex, new MatchSequence(added)))
+				{
+					var suffix = Count - 1;
+					while (suffix >= legacyIndex && SameItem(this[suffix], items[suffix + added.Count]))
+						suffix--;
+					if (suffix < legacyIndex)
+						index = legacyIndex;
+				}
+			}
 			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index);
 		}
 
