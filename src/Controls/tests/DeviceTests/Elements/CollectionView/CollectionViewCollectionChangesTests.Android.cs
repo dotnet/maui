@@ -1287,6 +1287,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ObserverScrollDoesNotOvertakeLaterBackgroundInsertionPolicy(bool animated)
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
+					onFirstInsert: _ =>
+					{
+						Assert.False(recycler.IsComputingLayout);
+						items[0] = "replacement";
+						Assert.Equal(0, adapter.GetPositionForItem("replacement"));
+						if (animated)
+							view.ScrollTo(60, position: ScrollToPosition.Start, animate: true);
+						else
+							view.ScrollToEnd(animate: false);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					var manager = new ReentrantLayoutManager(recycler.Context, () => { });
+					recycler.SetLayoutManager(manager);
+					manager.ScrollToPositionWithOffset(40, 0);
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						items.Add("first append");
+						items.Add("second append");
+					}).GetAwaiter().GetResult();
+
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "insert:100:1|count=101", "change:0:1|count=101", "insert:101:1|count=102" }, observer.Events);
+					Layout(recycler);
+					Assert.Equal(0, manager.FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(100, true)]
 		[InlineData(101, false)]
 		public Task IndexScrollToQueuedAppendWaitsForSnapshot(int index, bool reachesAppend) =>

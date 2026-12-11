@@ -759,6 +759,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task BackgroundInsertionPolicyRetainsPrecedenceAfterObserverScroll()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label { WidthRequest = 100 })
+			};
+
+			await CreateHandlerAndAddToWindow<InsertionObservingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "0"));
+				carousel.Position = 40;
+				await AssertEventually(() => Equals(carousel.CurrentItem, "40") && GetPlatformPosition(handler) == 40);
+
+				var nativeScrolls = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(nativeScrolls);
+				handler.OnNextInsertion = () =>
+				{
+					items[99] = "replacement";
+					Assert.False(recycler.IsComputingLayout);
+					carousel.ScrollTo(60, position: ScrollToPosition.Center, animate: false);
+				};
+				Task.Run(() =>
+				{
+					items.Add("first append");
+					items.Add("second append");
+				}).GetAwaiter().GetResult();
+
+				await AssertEventually(() => nativeScrolls.Targets.Contains(60) && recycler.GetAdapter().ItemCount == 102 &&
+					carousel.Position == 0 && Equals(carousel.CurrentItem, "0") && GetPlatformPosition(handler) == 0);
+			});
+		}
+
+		[Fact]
 		public async Task NonloopingReplayKeepsSelectedOccurrenceThroughIndexlessInsertion()
 		{
 			SetupBuilder();

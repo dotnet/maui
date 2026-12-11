@@ -313,28 +313,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
 		{
+			bool deliverInline;
 			lock (_pending)
 			{
 				if (_disposed)
 					return false;
 
-				// Publish pending work before enqueueing so the lock-free UI guard cannot miss it.
-				_pendingChangeCount++;
 				var kind = _dispatcher.IsDispatchRequired ? PendingKind.BackgroundChange : PendingKind.MainThreadChange;
-				if (kind == PendingKind.MainThreadChange)
+				deliverInline = kind == PendingKind.MainThreadChange && preservesIndices && _deliveringBackgroundChange &&
+					_recyclerView?.IsComputingLayout != true && snapshot is not null && change is not null &&
+					CanDeliverReplacementInline(snapshot, change);
+				if (!deliverInline)
 				{
-					_pendingMainThreadChangeCount++;
-					if (preservesIndices && _deliveringBackgroundChange && _recyclerView?.IsComputingLayout != true)
+					// Publish pending work before enqueueing so the lock-free UI guard cannot miss it.
+					_pendingChangeCount++;
+					if (kind == PendingKind.MainThreadChange)
 					{
-						kind = PendingKind.ReentrantReplacement;
-						_pendingReentrantReplacementCount++;
+						_pendingMainThreadChangeCount++;
+						if (preservesIndices && _deliveringBackgroundChange && _recyclerView?.IsComputingLayout != true)
+						{
+							kind = PendingKind.ReentrantReplacement;
+							_pendingReentrantReplacementCount++;
+						}
 					}
-				}
-				_pending.Enqueue((action, kind, change, snapshot));
-				if (_scheduled)
-					return true;
+					_pending.Enqueue((action, kind, change, snapshot));
+					if (_scheduled)
+						return true;
 
-				_scheduled = true;
+					_scheduled = true;
+				}
+			}
+
+			if (deliverInline)
+			{
+				action();
+				return true;
 			}
 
 			try
@@ -347,6 +360,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Dispose();
 				throw;
 			}
+		}
+
+		bool CanDeliverReplacementInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+		{
+			var start = change.NewStartingIndex;
+			var end = start + change.NewItems!.Count;
+			if (end > snapshot.Count || end == start)
+				return false;
+
+			// A replacement can precede disjoint changes in the same snapshot, but not a selection barrier.
+			foreach (var pending in _pending)
+			{
+				if (!ReferenceEquals(pending.Snapshot, snapshot) || pending.Change is not { } older)
+					return false;
+				if (older.Action == NotifyCollectionChangedAction.Add && older.NewStartingIndex >= end)
+					continue;
+				if (older.Action == NotifyCollectionChangedAction.Replace &&
+					older.OldStartingIndex >= 0 && older.OldStartingIndex == older.NewStartingIndex &&
+					older.OldItems!.Count == older.NewItems!.Count &&
+					(older.OldStartingIndex >= end || older.OldStartingIndex + older.OldItems.Count <= start))
+					continue;
+				return false;
+			}
+			return true;
 		}
 
 		void ScheduleDrain()
