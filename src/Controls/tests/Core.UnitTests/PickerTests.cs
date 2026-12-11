@@ -4139,6 +4139,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void InlineMutationKeepsPreMutationBoundIndexFallback()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.Items.Add("A");
+			picker.Items.Add("B");
+			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.Items.RemoveAt(0);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
+			picker.Items.Add("C");
+			picker.SelectedIndex = 0;
+			picker.ClearValue(Picker.SelectedIndexProperty);
+
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("C", picker.SelectedItem);
+		}
+
+		[Fact]
 		public void RemovingBoundItemsWithTwoInputBindingsUpdatesSelectionBeforeCollectionObservers()
 		{
 			var items = new ObservableCollection<string> { "A", "B" };

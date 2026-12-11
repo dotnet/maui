@@ -805,10 +805,10 @@ namespace Microsoft.Maui.Controls
 				!_manualIndexAfterBindingRequest && !_itemSelectedAfterIndexRequest && ReferenceEquals(bindingContext, BindingContext) &&
 				GetContext(SelectedIndexProperty) is { } indexContext && request.Binding == indexContext.Bindings.GetValue())
 			{
-				// Keep the bound fallback without replaying it over the reconciled selection.
+				// The request matched the selection before the mutation; keep it as the binding fallback.
 				if (request.Specificity != SetterSpecificity.FromHandler &&
 					indexContext.Values.GetSpecificity() == SetterSpecificity.FromHandler)
-					indexContext.Values.SetValue(request.Specificity, request.Index.Clamp(-1, Items.Count - 1));
+					indexContext.Values.SetValue(request.Specificity, request.Index);
 				_indexRequest = null;
 			}
 		}
