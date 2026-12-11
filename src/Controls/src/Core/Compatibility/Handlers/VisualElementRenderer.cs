@@ -7,13 +7,13 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Platform;
 #if WINDOWS
 using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
 #elif ANDROID
 using Android.Content;
 using PlatformView = Android.Views.View;
 #elif IOS
+using ContentSemantics = Microsoft.Maui.Platform.SemanticExtensions;
 using PlatformView = UIKit.UIView;
 #endif
 
@@ -119,10 +119,35 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		partial void ElementPropertyChangedPartial(object sender, PropertyChangedEventArgs e);
 
+#if IOS || MACCATALYST
+		[ThreadStatic]
+		static IViewHandler? s_rendererMappingAutomationRole;
+		[ThreadStatic]
+		static bool s_mappedAutomationRole;
+#endif
+
 		protected virtual void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
 			if (Element is TElement element && e.PropertyName != null)
-				_mapper.UpdateProperty(this, element, e.PropertyName);
+			{
+#if IOS || MACCATALYST
+				if (e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
+					|| (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
+						&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+					|| e.PropertyName == nameof(IView.Visibility))
+					ContentSemantics.UpdateContentRoleMapping(_mapper, this, element, e.PropertyName);
+				else
+#endif
+				{
+					_mapper.UpdateProperty(this, element, e.PropertyName);
+				}
+#if IOS || MACCATALYST
+				if (ReferenceEquals(s_rendererMappingAutomationRole, this)
+					&& e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
+					&& ((IElementHandler)this).PlatformView is PlatformView nativeView)
+					s_mappedAutomationRole = nativeView.IsAccessibilityElement;
+#endif
+			}
 
 			ElementPropertyChanged?.Invoke(sender, e);
 			ElementPropertyChangedPartial(sender, e);
@@ -308,6 +333,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			// We use _virtualView as a WeakReference, and clear _tempElement
 			_virtualView = _tempElement is null ? null : new(_tempElement);
 			_tempElement = null;
+
+			if (((IElementHandler)this).PlatformView is PlatformView platformView)
+			{
+				using var refresh = ContentSemantics.BeginContentRoleRefresh();
+				ContentSemantics.RefreshContentSemantics(this);
+				ContentSemantics.RefreshAncestorContentRoles(platformView);
+			}
 		}
 #else
 		void IElementHandler.SetVirtualView(Maui.IElement view) =>
@@ -318,9 +350,87 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			if (Element is IElement element)
 			{
-				OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
+#if IOS || MACCATALYST
+				bool enabled = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
+				bool isSemantics = enabled && (property == nameof(IView.Semantics)
+					|| property == SemanticProperties.DescriptionProperty.PropertyName
+					|| property == SemanticProperties.HintProperty.PropertyName
+					|| property == SemanticProperties.HeadingLevelProperty.PropertyName);
+				bool isOpacity = enabled && property == nameof(IView.Opacity);
+#pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
+				var opacityView = isOpacity && ((IElementHandler)this) is FrameRenderer frameRenderer
+					&& GetType() == typeof(FrameRenderer)
+					&& ElementPropertyChanged is null
+					&& ReferenceEquals(_mapper.GetProperty(property), ViewHandler.DefaultOpacityMapping)
+					? frameRenderer.NativeFrameView : null;
+#pragma warning restore CS0618
+				bool wasWrapperNonTransparent = opacityView is not null && Alpha > 0;
+				bool wasNativeNonTransparent = opacityView?.Alpha > 0;
+				bool isVisibility = property is nameof(IView.Visibility) or nameof(VisualElement.IsVisible);
+				bool isAutomationRole = property == AutomationProperties.IsInAccessibleTreeProperty.PropertyName;
+				var previousView = isSemantics ? ((IElementHandler)this).PlatformView as PlatformView : null;
+				bool wasAccessibleLeaf = isSemantics && previousView is not null && ContentSemantics.IsAccessibleLeaf(this, previousView);
+				bool contentChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
+					|| (property == nameof(IContentView.Content) && element is IContentView);
+				bool affectsRole = enabled && (contentChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
+				// Avoid a refresh batch on the opacity hot path.
+				using var refresh = affectsRole && !isOpacity ? ContentSemantics.BeginContentRoleRefresh() : default;
+				if (enabled && isAutomationRole && ((IElementHandler)this).PlatformView is PlatformView automationView)
+					UpdateRendererAutomationRole(element, property, automationView);
+				else
+				{
+#endif
+					OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
+#if IOS || MACCATALYST
+				}
+				if (!affectsRole || !ReferenceEquals(Element, element))
+					return;
+
+				if (opacityView is not null && ReferenceEquals(opacityView.Superview, this)
+					&& wasWrapperNonTransparent == (Alpha > 0) && wasNativeNonTransparent == (opacityView.Alpha > 0)
+					&& !ContentSemantics.HasCustomContentRoleProvider(opacityView.Superview))
+					return;
+
+				if (((IElementHandler)this).PlatformView is not PlatformView platformView)
+					return;
+
+				// Derived renderers and event subscribers can change the native role after the mapper.
+				if (contentChanged)
+				{
+					ContentSemantics.RefreshContentSemantics(this);
+					ContentSemantics.RefreshAncestorContentRoles(platformView);
+				}
+				else if (isVisibility || isAutomationRole || isOpacity
+					|| (isSemantics && (!wasAccessibleLeaf || !ReferenceEquals(previousView, platformView)
+						|| !ContentSemantics.IsAccessibleLeaf(this, platformView)
+						|| ContentSemantics.HasCustomContentRoleProvider(platformView.Superview))))
+				{
+					ContentSemantics.RefreshAncestorContentRoles(platformView);
+				}
+#endif
 			}
 		}
+
+#if IOS || MACCATALYST
+		void UpdateRendererAutomationRole(IElement element, string property, PlatformView platformView)
+		{
+			var previousRenderer = s_rendererMappingAutomationRole;
+			bool previousRole = s_mappedAutomationRole;
+			s_rendererMappingAutomationRole = this;
+			s_mappedAutomationRole = platformView.IsAccessibilityElement;
+			try
+			{
+				OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
+				if (ReferenceEquals(Element, element) && ReferenceEquals(((IElementHandler)this).PlatformView, platformView))
+					ContentSemantics.SaveRendererAutomationRole(this, platformView, s_mappedAutomationRole);
+			}
+			finally
+			{
+				s_rendererMappingAutomationRole = previousRenderer;
+				s_mappedAutomationRole = previousRole;
+			}
+		}
+#endif
 
 		void IElementHandler.Invoke(string command, object? args)
 		{
@@ -329,19 +439,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		void IElementHandler.DisconnectHandler()
 		{
-#if ANDROID
-			if (((IElementHandler)this).PlatformView is PlatformView androidView)
-				MauiContextMenu.Remove(androidView);
-#elif IOS
-			if ((OperatingSystem.IsIOSVersionAtLeast(15) || OperatingSystem.IsMacCatalystVersionAtLeast(15)) &&
-				Handle != IntPtr.Zero)
-			{
-				// A bare renderer may report the menu's anchor button as its first subview.
-				MauiContextFlyoutPopover.Remove(this);
-				if (((IElementHandler)this).PlatformView is PlatformView appleView && !ReferenceEquals(appleView, this))
-					MauiContextFlyoutPopover.Remove(appleView);
-			}
-#endif
 			DisconnectHandlerCore();
 			if (Element is IElement element && element.Handler == (IPlatformViewHandler)this)
 				element.Handler = null;

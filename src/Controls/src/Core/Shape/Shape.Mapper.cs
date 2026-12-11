@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.Text;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Compatibility;
@@ -10,16 +11,10 @@ namespace Microsoft.Maui.Controls.Shapes
 {
 	public partial class Shape
 	{
-		static readonly OneTimeInitializationAction s_remappedForControls = new(RemapForControlsOnce);
-		internal override void RemapForControls()
+		internal new static void RemapForControls()
 		{
-			base.RemapForControls();
-			s_remappedForControls.InvokeOnce();
-		}
-
-		static void RemapForControlsOnce()
-		{
-			ShapeViewHandler.Mapper.ReplaceMappingForControls<IShapeView, IShapeViewHandler>(nameof(StrokeDashArray), MapStrokeDashArray);
+			PropertyMapper.RegisterFrameworkMappings(ShapeViewHandler.Mapper, static mapper =>
+				mapper.ReplaceMapping<IShapeView, IShapeViewHandler>(nameof(StrokeDashArray), MapStrokeDashArray));
 		}
 	}
 }

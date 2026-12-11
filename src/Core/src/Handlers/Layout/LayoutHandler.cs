@@ -5,7 +5,7 @@ using PlatformView = Microsoft.Maui.Platform.LayoutView;
 using PlatformView = Microsoft.Maui.Platform.LayoutViewGroup;
 #elif WINDOWS
 using PlatformView = Microsoft.Maui.Platform.LayoutPanel;
-#elif !PLATFORM
+#elif (NETSTANDARD || !PLATFORM)
 using PlatformView = System.Object;
 #endif
 
@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || WINDOWS
 			[nameof(IView.InputTransparent)] = MapInputTransparent,
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<ILayout, ILayoutHandler> CommandMapper = new(ViewCommandMapper)
 		{
@@ -35,6 +35,17 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ILayoutHandler.Update)] = MapUpdate,
 			[nameof(ILayoutHandler.UpdateZIndex)] = MapUpdateZIndex,
 		};
+
+#if __IOS__ || MACCATALYST
+		internal static readonly System.Action<IElementHandler, IElement, object?>? DefaultAddCommand =
+			CommandMapper.GetCommand(nameof(ILayoutHandler.Add));
+
+		internal static readonly System.Action<IElementHandler, IElement, object?>? DefaultInsertCommand =
+			CommandMapper.GetCommand(nameof(ILayoutHandler.Insert));
+
+		internal static readonly System.Action<IElementHandler, IElement, object?>? DefaultRemoveCommand =
+			CommandMapper.GetCommand(nameof(ILayoutHandler.Remove));
+#endif
 
 		public LayoutHandler() : base(Mapper, CommandMapper)
 		{

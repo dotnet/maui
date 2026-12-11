@@ -19,6 +19,10 @@ namespace Maui.Controls.Sample
 
 		public static MauiApp CreateMauiApp()
 		{
+#if IOS || MACCATALYST
+			// Exercise the opt-in accessibility behavior in the Issue33612 UI tests.
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAccessibilityContentHierarchyEnabled", true);
+#endif
 			var appBuilder = MauiApp.CreateBuilder();
 
 #if IOS || ANDROID || MACCATALYST
