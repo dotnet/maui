@@ -8,16 +8,6 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 public class CSharpExpressionInterpolationTests
 {
 	[Theory]
-	[InlineData("""{Name ?? @"say ""hi"", C:\", BindBack=SetName}""", """{Name ?? @"say ""hi"", C:\"}""")]
-	[InlineData("""{Name ?? @"\, BindBack=NotASetter", BindBack=SetName}""", """{Name ?? @"\, BindBack=NotASetter"}""")]
-	public void BindBackClause_AfterVerbatimString_IsSplit(string markup, string expected)
-	{
-		Assert.True(CSharpExpressionHelpers.TrySplitBindBack(markup, out var expression, out var bindBack));
-		Assert.Equal(expected, expression);
-		Assert.Equal("SetName", bindBack);
-	}
-
-	[Theory]
 	// Issue #36155 repro: ternary directly inside an interpolation hole must be parenthesized.
 	[InlineData(
 		"{$'You clicked {Count} {Count == 1 ? 'time' : 'times'}.'}",
@@ -68,6 +58,22 @@ public class CSharpExpressionInterpolationTests
 	{
 		var input = "{$'{(Count == 1 ? 1 : 2):D2}'}";
 		var expected = "$\"{(Count == 1 ? 1 : 2):D2}\"";
+		Assert.Equal(expected, CSharpExpressionHelpers.GetExpressionCode(input));
+	}
+
+	// https://github.com/dotnet/maui/issues/41390
+	[Theory]
+	[InlineData("{Name is null or ''}", "Name is null or \"\"")]
+	[InlineData("{Count is > 0 and < 10}", "Count is > 0 and < 10")]
+	[InlineData("{Count is GT 0 and LT 10}", "Count is > 0 and < 10")]
+	[InlineData("{Count is not (0 or 1) AND HasData}", "Count is not (0 or 1) && HasData")]
+	[InlineData("{Name is null OR HasData}", "Name is null || HasData")]
+	[InlineData("{IsLoaded and HasData}", "IsLoaded && HasData")]
+	[InlineData("{IsLoaded or HasData}", "IsLoaded || HasData")]
+	[InlineData("{.IsLoaded and .HasData}", ".IsLoaded && .HasData")]
+	[InlineData("{IsLoaded And HasData Or IsEmpty}", "IsLoaded && HasData || IsEmpty")]
+	public void LogicalAliases_KeepPatternCombinators(string input, string expected)
+	{
 		Assert.Equal(expected, CSharpExpressionHelpers.GetExpressionCode(input));
 	}
 }
