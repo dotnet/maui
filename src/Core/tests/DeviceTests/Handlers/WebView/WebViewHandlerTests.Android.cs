@@ -116,15 +116,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData("about:blank#second", false, "about:blank#second")]
-		[InlineData("index.html", true, MauiWebView.AssetBaseUrl + "index.html")]
-		[InlineData("https://example.test/second", true, "https://example.test/second")]
-		public async Task SecondNativeManagedMauiWebViewLoadsPlainDelegateUrl(string url, bool withCookies, string expectedUrl)
+		[InlineData("about:blank#second", false, false, "about:blank#second")]
+		[InlineData("index.html", true, false, MauiWebView.AssetBaseUrl + "index.html")]
+		[InlineData("https://example.test/second", true, false, "https://example.test/second")]
+		[InlineData("https://example.test/second", true, true, "https://example.test/second")]
+		public async Task SecondNativeManagedMauiWebViewLoadsPlainDelegateUrl(string url, bool withCookies, bool unrelatedCookie, string expectedUrl)
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
 				string navigatingUrl = null;
 				var webView = new Controls.WebView { Cookies = withCookies ? new CookieContainer() : null };
+				if (unrelatedCookie)
+					webView.Cookies!.Add(new Uri("https://other.example.test/"), new Cookie("MauiOther", "present", "/"));
 				webView.Navigating += (_, args) => navigatingUrl = args.Url;
 				var handler = CreateHandler<WebViewHandler>(webView);
 
