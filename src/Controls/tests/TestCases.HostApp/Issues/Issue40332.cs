@@ -1,4 +1,13 @@
 using System.Collections.ObjectModel;
+#if WINDOWS
+using Microsoft.UI.Xaml.Media;
+using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
+using WDependencyObject = Microsoft.UI.Xaml.DependencyObject;
+using WControl = Microsoft.UI.Xaml.Controls.Control;
+using WItemContainer = Microsoft.UI.Xaml.Controls.ItemContainer;
+using WKeyEventHandler = Microsoft.UI.Xaml.Input.KeyEventHandler;
+using WUIElement = Microsoft.UI.Xaml.UIElement;
+#endif
 
 namespace Maui.Controls.Sample.Issues;
 
@@ -14,6 +23,9 @@ public class Issue40332 : ContentPage
 	readonly DataTemplate _itemTemplate;
 #if WINDOWS
 	readonly CollectionView _defaultCollectionView;
+	WItemContainer _spaceRow;
+	WKeyEventHandler _spaceKeyDownHandler;
+	readonly Label _spaceStatus = new() { AutomationId = "SpaceStatus", Text = "Space:" };
 #endif
 	readonly List<Issue40332Group> _groups = new()
 	{
@@ -139,6 +151,16 @@ public class Issue40332 : ContentPage
 								CreateButton("ReplaceGroupedSource", ShowGroupedReplacementScenario),
 							}
 						},
+						new HorizontalStackLayout
+						{
+							Spacing = 4,
+							Children =
+							{
+								CreateButton("FocusRowForSpace", () => FocusForSpace(inner: false)),
+								CreateButton("FocusChildForSpace", () => FocusForSpace(inner: true)),
+								_spaceStatus,
+							}
+						},
 #endif
 					}
 				},
@@ -151,6 +173,8 @@ public class Issue40332 : ContentPage
 	void Reset()
 	{
 #if WINDOWS
+		ClearSpaceRow();
+		_spaceStatus.Text = "Space:";
 		var grid = (Grid)Content;
 		if (!ReferenceEquals(grid.Children[2], _defaultCollectionView))
 			grid.Children[2] = _defaultCollectionView;
@@ -172,7 +196,7 @@ public class Issue40332 : ContentPage
 #if WINDOWS
 	void ShowItems2Scenario()
 	{
-		_collectionView = new CollectionView2
+		_collectionView = new Issue40332Items2CollectionView
 		{
 			SelectionMode = SelectionMode.Single,
 			ItemsSource = _items,
@@ -183,6 +207,59 @@ public class Issue40332 : ContentPage
 		_collectionView.ItemTapped += OnItemTapped;
 		Grid.SetRow(_collectionView, 2);
 		((Grid)Content).Children[2] = _collectionView;
+	}
+
+	void FocusForSpace(bool inner)
+	{
+		ClearSpaceRow();
+		if (_collectionView.Handler?.PlatformView is WDependencyObject platformView &&
+			FindDescendant<WControl>(platformView, element => WAutomationProperties.GetAutomationId(element) == "InnerB") is { } button)
+		{
+			for (var current = VisualTreeHelper.GetParent(button); current is not null; current = VisualTreeHelper.GetParent(current))
+			{
+				if (current is WItemContainer row)
+				{
+					_spaceRow = row;
+					row.AddHandler(WUIElement.KeyDownEvent, _spaceKeyDownHandler ??= OnSpaceRowKeyDown, true);
+					if ((inner ? button : row).Focus(Microsoft.UI.Xaml.FocusState.Programmatic))
+					{
+						_spaceStatus.Text = inner ? "Space:ChildFocused" : "Space:RowFocused";
+						return;
+					}
+
+					break;
+				}
+			}
+		}
+
+		_spaceStatus.Text = "Space:FocusFailed";
+	}
+
+	void ClearSpaceRow()
+	{
+		_spaceRow?.RemoveHandler(WUIElement.KeyDownEvent, _spaceKeyDownHandler);
+		_spaceRow = null;
+	}
+
+	void OnSpaceRowKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		if (ReferenceEquals(e.OriginalSource, sender) && e.Key == global::Windows.System.VirtualKey.Space && e.KeyStatus.WasKeyDown)
+			_spaceStatus.Text = "Space:Repeated";
+	}
+
+	static T FindDescendant<T>(WDependencyObject parent, Func<T, bool> predicate) where T : WDependencyObject
+	{
+		for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+		{
+			var child = VisualTreeHelper.GetChild(parent, i);
+			if (child is T candidate && predicate(candidate))
+				return candidate;
+
+			if (FindDescendant(child, predicate) is { } match)
+				return match;
+		}
+
+		return null;
 	}
 
 	void ShowGroupedReplacementScenario()
@@ -231,6 +308,10 @@ public class Issue40332 : ContentPage
 		return button;
 	}
 }
+
+#if WINDOWS
+class Issue40332Items2CollectionView : CollectionView { }
+#endif
 
 public class Issue40332Group : ObservableCollection<string>
 {

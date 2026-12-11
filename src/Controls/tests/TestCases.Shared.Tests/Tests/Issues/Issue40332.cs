@@ -98,6 +98,50 @@ public class Issue40332 : _IssuesUITest
 		var bounds = App.WaitForElement(automationId).GetRect();
 		App.Click(bounds.CenterX(), bounds.CenterY());
 	}
+
+	[TestCase("ModeSingle")]
+	[TestCase("ModeMultiple")]
+	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
+	public void SpaceActivatesTheFocusedRowOnlyOnceAndDoesNotActivateFromAChild(string mode)
+	{
+		ResetPage();
+		App.Tap("UseItems2WithCommandAndEvent");
+		App.Tap(mode);
+		App.WaitForElement("InnerB");
+		App.Tap("FocusRowForSpace");
+		Assert.That(App.WaitForTextEqualToElement("SpaceStatus", "Space:RowFocused"), Is.True);
+
+		try
+		{
+			SendSpace(true);
+			WaitForLog("Selection:B;Command:B;Tapped:B@1");
+			SendSpace(true);
+			Assert.That(App.WaitForTextEqualToElement("SpaceStatus", "Space:Repeated"), Is.True);
+		}
+		finally
+		{
+			SendSpace(false);
+		}
+
+		App.Tap("FocusChildForSpace");
+		Assert.That(App.WaitForTextEqualToElement("SpaceStatus", "Space:ChildFocused"), Is.True);
+		try
+		{
+			SendSpace(true);
+		}
+		finally
+		{
+			SendSpace(false);
+		}
+
+		WaitForLog("Selection:B;Command:B;Tapped:B@1;Inner:B");
+	}
+
+	void SendSpace(bool down) =>
+		((AppiumApp)App).Driver.ExecuteScript("windows: keys", new Dictionary<string, object>
+		{
+			["actions"] = new[] { new Dictionary<string, object> { ["virtualKeyCode"] = 0x20, ["down"] = down } }
+		});
 #endif
 
 	[Test]

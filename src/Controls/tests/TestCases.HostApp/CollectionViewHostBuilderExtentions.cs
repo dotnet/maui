@@ -7,8 +7,7 @@ namespace Maui.Controls.Sample
 	public static partial class CollectionViewHostBuilderExtensions
 	{
 		/// <summary>
-		/// Registers explicit Items2 handlers for the test-only CollectionView2 (Windows, iOS and Mac Catalyst)
-		/// and CarouselView2 (iOS and Mac Catalyst) controls.
+		/// Registers explicit Items2 handlers for test-only controls.
 		/// </summary>
 		public static MauiAppBuilder ConfigureCollectionViewHandlers(this MauiAppBuilder builder)
 		{
@@ -20,7 +19,7 @@ namespace Maui.Controls.Sample
 			});
 #elif WINDOWS
 			builder.ConfigureMauiHandlers(handlers =>
-				handlers.AddHandler<CollectionView2, Microsoft.Maui.Controls.Handlers.Items2.CollectionViewHandler2>());
+				handlers.AddHandler<Issues.Issue40332Items2CollectionView, Microsoft.Maui.Controls.Handlers.Items2.CollectionViewHandler2>());
 #endif
 
 			return builder;
