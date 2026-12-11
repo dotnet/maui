@@ -59,6 +59,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Single(refreshView.LogicalChildrenInternal);
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void IndicatorIsNotFixedWhenRefreshViewIsFixed(bool fixBeforeTemplate)
+		{
+			var content = new ScrollView();
+			var refreshView = new RefreshView { Content = content };
+			if (fixBeforeTemplate)
+				refreshView.ComputedConstraint = LayoutConstraint.Fixed;
+			refreshView.IndicatorTemplate = new DataTemplate(() => new Label());
+			if (!fixBeforeTemplate)
+				refreshView.ComputedConstraint = LayoutConstraint.Fixed;
+
+			Assert.Equal(LayoutConstraint.Fixed, content.ComputedConstraint);
+			Assert.Equal(LayoutConstraint.None, refreshView.IndicatorView.ComputedConstraint);
+		}
+
 		[Fact]
 		public void IndicatorSurvivesContentChange()
 		{

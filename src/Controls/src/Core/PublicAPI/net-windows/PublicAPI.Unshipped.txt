@@ -486,3 +486,4 @@ static Microsoft.Maui.Controls.PromptTextSelection.None.get -> Microsoft.Maui.Co
 Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.get -> Microsoft.Maui.Controls.DataTemplate?
 Microsoft.Maui.Controls.RefreshView.IndicatorTemplate.set -> void
 [MAUIREFRESH0001]static readonly Microsoft.Maui.Controls.RefreshView.IndicatorTemplateProperty -> Microsoft.Maui.Controls.BindableProperty!
+override Microsoft.Maui.Controls.RefreshView.ComputeConstraintForView(Microsoft.Maui.Controls.View! view) -> Microsoft.Maui.Controls.LayoutConstraint

@@ -126,6 +126,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Indicator is re-measured when its content grows")]
+		public async Task IndicatorIsRemeasuredWhenContentGrows()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: false);
+				refreshView.IndicatorTemplate = new DataTemplate(() => new Grid { Children = { new Label { Text = "Pull" } } });
+				var layout = new Grid { refreshView };
+				// Page content is laid out with fixed constraints; that used to stop iOS from re-measuring the indicator.
+				refreshView.ComputedConstraint = LayoutConstraint.Fixed;
+
+				await AttachAndRun<LayoutHandler>(layout, async _ =>
+				{
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+					var indicator = refreshView.IndicatorView;
+					Assert.Equal(LayoutConstraint.Fixed, refreshView.ComputedConstraint);
+					Assert.Equal(LayoutConstraint.None, indicator.ComputedConstraint);
+					// The iOS host arranges the indicator at its desired size; Android stretches it to the host width,
+					// so check the measured size on the other platforms.
+#if IOS || MACCATALYST
+					double GetWidth() => indicator.Width;
+#else
+					double GetWidth() => indicator.DesiredSize.Width;
+#endif
+					await AssertEventually(() => GetWidth() > 0, message: "The indicator was not laid out");
+					var initialWidth = GetWidth();
+
+					((Label)((Grid)indicator).Children[0]).Text = "Pull to refresh the content of this page";
+
+					await AssertEventually(() => GetWidth() > initialWidth + 20,
+						message: $"The indicator was not re-measured: width={GetWidth()} desired={indicator.DesiredSize.Width} initial={initialWidth}");
+				});
+			});
+		}
+
 		static async Task WaitForIndicatorState(RefreshView refreshView, RefreshIndicatorState expected, string message)
 		{
 			var context = refreshView.IndicatorContext;

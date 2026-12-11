@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Platform
 	/// Only created when a custom indicator is requested. UIRefreshControl keeps driving the gesture, thresholds,
 	/// content insets and animations; its own content is hidden and this host follows the control's frame.
 	/// </remarks>
-	internal sealed class MauiRefreshIndicatorHost : UIView
+	internal sealed class MauiRefreshIndicatorHost : UIView, IPlatformMeasureInvalidationController
 	{
 		WeakReference<UIRefreshControl> _refreshControl;
 		readonly List<UIView> _hiddenViews = new();
@@ -105,6 +105,18 @@ namespace Microsoft.Maui.Platform
 			_measuredWidth = -1;
 			Sync();
 		}
+
+		// The indicator's size never affects the refresh control or the scroll view, so stop invalidations here
+		// rather than re-laying out the whole scroll content whenever the indicator changes during a pull.
+		bool IPlatformMeasureInvalidationController.InvalidateMeasure(bool isPropagating)
+		{
+			_measuredWidth = -1;
+			SetNeedsLayout();
+			return false;
+		}
+
+		void IPlatformMeasureInvalidationController.InvalidateAncestorsMeasuresWhenMovedToWindow() =>
+			_measuredWidth = -1;
 
 		/// <summary>Re-targets the content offset observer when the refresh control moves to another scroll view or window.</summary>
 		internal void ScrollViewChanged()

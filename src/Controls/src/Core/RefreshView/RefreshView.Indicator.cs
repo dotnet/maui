@@ -106,6 +106,18 @@ namespace Microsoft.Maui.Controls
 				view.Handler?.DisconnectHandler();
 		}
 
+		/// <inheritdoc/>
+		protected override LayoutConstraint ComputeConstraintForView(View view)
+		{
+			// On every platform the indicator is sized by its platform host rather than by this view's bounds, so it must
+			// not inherit fixed constraints. A fixed indicator stops measure invalidation (iOS then keeps its old size).
+			// The default path has no indicator, so this never changes the result there.
+			if (view is not null && ReferenceEquals(view, _indicatorView))
+				return LayoutConstraint.None;
+
+			return base.ComputeConstraintForView(view);
+		}
+
 		internal void OnPlatformIndicatorChanged(double rawProgress, bool isRefreshing, bool isActive, bool supportsArmed) =>
 			_indicatorContext?.Update(rawProgress, isRefreshing, isActive, supportsArmed);
 #pragma warning restore MAUIREFRESH0001
