@@ -912,6 +912,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, NotifyCollectionChangedAction.Replace, false)]
 		[InlineData(false, NotifyCollectionChangedAction.Add, false)]
 		[InlineData(false, NotifyCollectionChangedAction.Add, true)]
+		[InlineData(false, NotifyCollectionChangedAction.Move, false)]
 		[InlineData(true, NotifyCollectionChangedAction.Replace, false)]
 		[InlineData(true, NotifyCollectionChangedAction.Add, false)]
 		public Task GroupedReorderOvertakesOnlyDisjointEditsInOtherGroups(bool crossGroup, NotifyCollectionChangedAction action, bool insertInEarlierGroup)
@@ -942,6 +943,8 @@ namespace Microsoft.Maui.DeviceTests
 							else
 								third.Add("x");
 						}
+						else if (action == NotifyCollectionChangedAction.Move)
+							third.Move(0, 1);
 						else
 							third[0] = "x";
 					}).GetAwaiter().GetResult();
@@ -966,6 +969,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(new[] { moveEvent, action switch
 					{
 						NotifyCollectionChangedAction.Add => $"insert:6:1|{moved},e,f,x",
+						NotifyCollectionChangedAction.Move => $"move:4:5:1|{moved},f,e",
 						_ => $"change:4:1|{moved},x,f",
 					} }, observer.Events);
 					Assert.Equal(first.Concat(second).Concat(third), Items(adapter.ItemsSource));

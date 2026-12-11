@@ -59,6 +59,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			int _unsupported;
 			int _nonUnique;
 			int _shiftCount;
+			int _moveCount;
 			bool _groupMembershipChanged;
 
 			internal void InvalidateGroupMembership() => _groupMembershipChanged = true;
@@ -66,7 +67,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			static bool IsSupported(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change) =>
 				snapshot is { IsGroupedRoot: false } && change is not null &&
 				(change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
-					{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 } || IsIndexedReplacement(change));
+					{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 } ||
+					IsIndexedReplacement(change) || IsIndexedMove(change));
 
 			internal void Enqueue(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change)
 			{
@@ -81,7 +83,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_unverified.Add(child);
 				}
 				child.Update(change!, add: true);
-				if (change!.Action != NotifyCollectionChangedAction.Replace)
+				if (change!.Action == NotifyCollectionChangedAction.Move)
+					_moveCount++;
+				else if (change.Action != NotifyCollectionChangedAction.Replace)
 					_shiftCount++;
 			}
 
@@ -94,7 +98,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				var child = _children[snapshot!];
 				child.Update(change!, add: false);
-				if (change!.Action != NotifyCollectionChangedAction.Replace)
+				if (change!.Action == NotifyCollectionChangedAction.Move)
+					_moveCount--;
+				else if (change.Action != NotifyCollectionChangedAction.Replace)
 					_shiftCount--;
 				if (child.Count == 0)
 				{
@@ -108,7 +114,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				bool allowOtherGroupShifts, int reorderGroupIndex)
 			{
 				// Wait for all queued root edits before revalidating group membership.
-				if (_unsupported != 0)
+				if (_unsupported != 0 || (_moveCount != 0 && reorderGroupIndex < 0))
 					return false;
 				if (grouped is null)
 					return _children.Count == 0 || (_children.Count == 1 &&
@@ -145,7 +151,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return _nonUnique == 0 && grouped.IsUniqueGroupSnapshot(snapshot);
 				if (_children.Count > 1 && _nonUnique != 0)
 					return false;
-				return child.CanOvertake(start, end);
+				return child.MoveCount == 0 && child.CanOvertake(start, end);
 
 				void VerifyGroup(ChildBacklog other)
 				{
@@ -165,6 +171,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				internal int Count { get; private set; }
 				internal bool IsNonUnique { get; set; }
 				internal long ShiftCount => _enqueuedShifts - _deliveredShifts;
+				internal int MoveCount { get; private set; }
 
 				internal void Update(NotifyCollectionChangedEventArgs change, bool add)
 				{
@@ -173,6 +180,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (change.Action == NotifyCollectionChangedAction.Replace)
 					{
 						UpdateReplacementIndices(_replacements ??= new(), change, delta);
+						return;
+					}
+					if (change.Action == NotifyCollectionChangedAction.Move)
+					{
+						MoveCount += delta;
 						return;
 					}
 					var index = change.Action == NotifyCollectionChangedAction.Add ? change.NewStartingIndex : change.OldStartingIndex;
@@ -822,6 +834,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(allowOtherGroupShifts || (_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0) ||
 					(reorderGroupIndex >= 0 && grouped.GetUniqueGroupIndex(other) > reorderGroupIndex));
 		}
+
+		static bool IsIndexedMove(NotifyCollectionChangedEventArgs change) =>
+			change is { Action: NotifyCollectionChangedAction.Move, OldStartingIndex: >= 0, NewStartingIndex: >= 0,
+				NewItems.Count: > 0 };
 
 		static bool IsIndexedReplacement(NotifyCollectionChangedEventArgs change) =>
 			change.Action == NotifyCollectionChangedAction.Replace &&
