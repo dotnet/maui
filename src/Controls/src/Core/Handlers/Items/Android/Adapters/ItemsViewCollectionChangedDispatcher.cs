@@ -65,12 +65,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var end = Math.Max(from, to) + 1;
 			lock (_pending)
 			{
-				foreach (var pending in _pending)
-				{
-					if (!ReferenceEquals(snapshot, pending.Snapshot) || pending.Change is not { } change ||
-						!IsDisjointReplacement(change, start, end))
-						return false;
-				}
+				if (!CanOvertake(snapshot, start, end, allowTrailingRemoval: false))
+					return false;
 
 				_reorderAhead = (snapshot, snapshot[from], from, to, 0);
 			}

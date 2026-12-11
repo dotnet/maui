@@ -832,7 +832,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 1, false)]
 		[InlineData(true, 0, true)]
 		[InlineData(true, 1, false)]
-		public Task NativeReorderOnlyOvertakesPendingReplacementOutsideDraggedRange(bool grouped, int replacedIndex, bool moved)
+		[InlineData(false, 3, true)]
+		public Task NativeReorderOnlyOvertakesPendingChangesOutsideDraggedRange(bool grouped, int changedIndex, bool moved)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
@@ -850,15 +851,23 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Layout(recycler);
-					Task.Run(() => items[replacedIndex] = "x").GetAwaiter().GetResult();
+					var append = changedIndex == items.Count;
+					Task.Run(() =>
+					{
+						if (append)
+							items.Add("x");
+						else
+							items[changedIndex] = "x";
+					}).GetAwaiter().GetResult();
 					Assert.Empty(observer.Events);
 					Assert.Equal(moved, adapter.OnItemMove(1, 2));
-					Assert.Equal(moved ? new[] { "x", "c", "b" } : new[] { "a", "x", "c" }, items);
+					Assert.Equal(append ? new[] { "a", "c", "b", "x" } :
+						moved ? new[] { "x", "c", "b" } : new[] { "a", "x", "c" }, items);
 					Assert.Equal(moved ? 1 : 0, completed);
 					Assert.Equal(moved ? new[] { "move:1:2:1|a,c,b" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					Assert.Equal(items, Items(adapter.ItemsSource));
-					Assert.Equal(moved ? new[] { "move:1:2:1|a,c,b", "change:0:1|x,c,b" } :
+					Assert.Equal(moved ? new[] { "move:1:2:1|a,c,b", append ? "insert:3:1|a,c,b,x" : "change:0:1|x,c,b" } :
 						new[] { "change:1:1|a,x,c" }, observer.Events);
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
@@ -893,9 +902,9 @@ namespace Microsoft.Maui.DeviceTests
 						AssertItems(source, "a", "b", "c");
 						Assert.Empty(observer.Events);
 
-						items.Add("d");
+						items.Insert(1, "d");
 						Assert.False(adapter.OnItemMove(0, 2));
-						Assert.Equal(new[] { "a", "b", "c", "d" }, items);
+						Assert.Equal(new[] { "a", "d", "b", "c" }, items);
 						AssertItems(source, "a", "b", "c");
 						Assert.Empty(observer.Events);
 					});
@@ -905,21 +914,21 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.False(recyclerView.IsComputingLayout);
 					// Layout has ended, but a native move must not overtake the queued Add.
 					Assert.False(adapter.OnItemMove(0, 2));
-					Assert.Equal(new[] { "a", "b", "c", "d" }, items);
+					Assert.Equal(new[] { "a", "d", "b", "c" }, items);
 					AssertItems(source, "a", "b", "c");
 					Assert.Empty(observer.Events);
 
 					await observer.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 					await DispatchBarrier(view);
-					Assert.Equal(new[] { "insert:3:1|a,b,c,d" }, observer.Events);
+					Assert.Equal(new[] { "insert:1:1|a,d,b,c" }, observer.Events);
 					Assert.True(adapter.OnItemMove(0, 2));
 					// Ordinary native reorder must update both lists and notify synchronously.
-					Assert.Equal(new[] { "b", "c", "a", "d" }, items);
-					AssertItems(source, "b", "c", "a", "d");
+					Assert.Equal(new[] { "d", "b", "a", "c" }, items);
+					AssertItems(source, "d", "b", "a", "c");
 					Assert.Equal(new[]
 					{
-						"insert:3:1|a,b,c,d",
-						"move:0:2:1|b,c,a,d"
+						"insert:1:1|a,d,b,c",
+						"move:0:2:1|d,b,a,c"
 					}, observer.Events);
 					await DispatchBarrier(view);
 					Assert.Equal(2, observer.Events.Count);
