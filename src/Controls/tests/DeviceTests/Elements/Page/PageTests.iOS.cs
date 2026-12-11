@@ -17,6 +17,37 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Page)]
 	public partial class PageTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData(0.5)]
+		[InlineData(1.5)]
+		public async Task InitialScaleUsesPageAnchor(double scale)
+		{
+			var page = new ContentPage
+			{
+				Scale = scale,
+				AnchorX = 0.25,
+				AnchorY = 0.75,
+				Content = new Label { Text = "Scaled content" }
+			};
+
+			await CreateHandlerAndAddToWindow<PageHandler>(page, handler =>
+			{
+				var layer = handler.PlatformView.Layer;
+
+				Assert.True(page.Width > 0);
+				Assert.True(page.Height > 0);
+				Assert.Equal(scale, (double)layer.Transform.M11, 5);
+				Assert.Equal(scale, (double)layer.Transform.M22, 5);
+				Assert.Equal(page.AnchorX, (double)layer.AnchorPoint.X, 5);
+				Assert.Equal(page.AnchorY, (double)layer.AnchorPoint.Y, 5);
+
+				page.Scale = 1;
+
+				Assert.Equal(1, (double)layer.Transform.M11);
+				Assert.Equal(1, (double)layer.Transform.M22);
+			});
+		}
+
 		void SetupBuilder()
 		{
 			EnsureHandlerCreated(builder =>
