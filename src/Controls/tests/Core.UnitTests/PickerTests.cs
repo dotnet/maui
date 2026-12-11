@@ -4116,8 +4116,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(replaceBinding ? "C" : "E", picker.SelectedItem);
 		}
 
-		[Fact]
-		public void ReentrantTypedAncestorItemsRefreshKeepsReplacementItemBinding()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(false, false)]
+		public void ReentrantTypedAncestorItemsRefreshKeepsLatestItemSelection(bool replaceBinding, bool latestItemExists = true)
 		{
 			var picker = new Picker();
 			var parent = new ContentView { Content = picker };
@@ -4133,18 +4136,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			BindableObject.SetInheritedBindingContext(parent, new PickerSelectionContext(new[] { "A", "X" }, "A", 0));
 			Assert.Equal("A", picker.SelectedItem);
 			var next = new PickerSelectionContext(new[] { "B", "C" }, "B", 0);
+			var latest = new PickerSelectionContext(new[] { latestItemExists ? "E" : "D", "F" }, "E", 0);
+			var observedIndexes = new List<int>();
+			picker.SelectedIndexChanged += (_, _) => observedIndexes.Add(picker.SelectedIndex);
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.ItemsSource) && ReferenceEquals(picker.ItemsSource, next.Items))
-					picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
-						BindingMode.OneWay, source: new PickerSelectionContext(null, "C")));
+				{
+					if (replaceBinding)
+						picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
+							BindingMode.OneWay, source: new PickerSelectionContext(null, "C")));
+					else
+						BindableObject.SetInheritedBindingContext(parent, latest);
+				}
 			};
 
 			BindableObject.SetInheritedBindingContext(parent, next);
 
-			Assert.Same(next.Items, picker.ItemsSource);
-			Assert.Equal(1, picker.SelectedIndex);
-			Assert.Equal("C", picker.SelectedItem);
+			var expectedContext = replaceBinding ? next : latest;
+			Assert.Same(expectedContext, picker.BindingContext);
+			Assert.Same(expectedContext.Items, picker.ItemsSource);
+			Assert.Equal(replaceBinding ? 1 : latestItemExists ? 0 : -1, picker.SelectedIndex);
+			Assert.Equal(replaceBinding ? "C" : latestItemExists ? "E" : null, picker.SelectedItem);
+			if (!replaceBinding && latestItemExists)
+				Assert.DoesNotContain(-1, observedIndexes);
 		}
 
 		[Theory]

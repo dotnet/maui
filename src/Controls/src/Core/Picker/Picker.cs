@@ -1363,13 +1363,22 @@ namespace Microsoft.Maui.Controls
 			var index = picker.GetIndexOfItem(newValue);
 			// An available input-only item can update the index in binding order after the list is rebuilt.
 			bool canSelectFromRebuiltItems = newValue is not null && index >= 0 && picker.CanUseRebuiltItemsForSelectionInOrder;
-			if (picker.ShouldDeferSelectionForBindingContext && picker._indexRequest is not { AppliedImmediately: true } &&
-				((picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null &&
-				  !picker.CanApplyInputOnlySelectionInOrder && !picker.CanApplyTwoWayItemBeforeIndex(index) &&
-				  !picker.CanApplyItemBeforeExplicitIndex && !canSelectFromRebuiltItems) ||
-				 (picker._itemsChangedWhileApplyingBindingContext && !canSelectFromRebuiltItems) ||
-				 (index == -1 && newValue is not null &&
-				  picker.GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null && !picker.HasExplicitItemsSourceBinding)))
+			bool deferSelection = false;
+			if (picker.ShouldDeferSelectionForBindingContext)
+			{
+				bool itemMissing = index == -1 && newValue is not null;
+				var itemsContext = picker.GetContext(ItemsSourceProperty);
+				// A nested context can queue its list behind the current ItemsSource callback.
+				deferSelection = picker._indexRequest is { AppliedImmediately: true }
+					? itemMissing && picker.CanSelectBoundItemFromPendingItems(itemsContext, newValue)
+					: (picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null &&
+					   !picker.CanApplyInputOnlySelectionInOrder && !picker.CanApplyTwoWayItemBeforeIndex(index) &&
+					   !picker.CanApplyItemBeforeExplicitIndex && !canSelectFromRebuiltItems) ||
+					  (picker._itemsChangedWhileApplyingBindingContext && !canSelectFromRebuiltItems) ||
+					  (itemMissing && itemsContext?.Bindings.GetValue() is not null && !picker.HasExplicitItemsSourceBinding);
+			}
+
+			if (deferSelection)
 			{
 				picker._selectedItemChangedWhileApplyingBindingContext = true;
 				picker._indexRequestedAfterItemChange = false;
@@ -1382,6 +1391,23 @@ namespace Microsoft.Maui.Controls
 				picker.UpdateSelectedIndex(index);
 			}
 		}
+
+		bool CanSelectBoundItemFromPendingItems(BindablePropertyContext itemsContext, object item)
+		{
+			if (itemsContext?.DelayedSetters is not { Count: > 0 } setters || !HasTwoInputOnlySelectionBindings)
+				return false;
+
+			var itemContext = GetContext(SelectedItemProperty);
+			if (itemContext.Values.GetSpecificity() != itemContext.Bindings.GetSpecificity())
+				return false;
+
+			SetValueArgs pending = null;
+			foreach (var setter in setters)
+				pending = setter;
+
+			return pending?.Value is IList items && items.IndexOf(item) >= 0;
+		}
+
 		void ClampSelectedIndex(int selectedIndex)
 		{
 			var oldIndex = selectedIndex;
