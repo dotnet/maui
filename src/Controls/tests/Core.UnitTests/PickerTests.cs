@@ -2104,14 +2104,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void ItemBindingUpdatesExplicitIndexSourceBeforeLaterTitleBinding(bool bindItems)
+		[InlineData(false, true)]
+		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false)
 		{
-			var source = new PickerSelectionContext(null, selectedIndex: 0);
 			var picker = new Picker();
+			var source = new PickerOptionsHost { Content = picker, Index = 0 };
 			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
 			picker.SetBinding(Picker.TitleProperty, "Caption");
 			picker.SetBinding(Picker.SelectedIndexProperty,
-				new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay, source: source));
+				new Binding(nameof(PickerOptionsHost.Index), BindingMode.TwoWay, source: useAncestor
+					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)) : source));
 			if (bindItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
 					source: new PickerSelectionContext(new[] { "A", "B" })));
@@ -2123,11 +2125,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.BindingContext = new { Choice = "A", Caption = "First" };
 
 			var observed = new List<(string Notification, int Index, int SourceIndex)>();
-			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, source.SelectedIndex));
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, source.Index));
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
-					observed.Add(("Title", picker.SelectedIndex, source.SelectedIndex));
+					observed.Add(("Title", picker.SelectedIndex, source.Index));
 			};
 			picker.BindingContext = new { Choice = "B", Caption = "Second" };
 

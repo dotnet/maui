@@ -715,12 +715,13 @@ namespace Microsoft.Maui.Controls
 			GetContext(SelectedItemProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
 			IsInputOnlySelectionBinding(SelectedIndexProperty);
 
-		bool CanApplyItemBeforeExplicitIndex =>
+		bool CanApplyItemBeforeIndependentIndex =>
 			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null ||
 			 (HasExplicitItemsSourceBinding && !_itemsSourceChangedSinceBindingsCompleted)) &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
-			HasExplicitSource(GetContext(SelectedIndexProperty)?.Bindings.GetValue());
+			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } binding &&
+			(HasExplicitSource(binding) || HasAncestorElementSource(binding));
 
 		bool CanApplyIndexWithFixedIndependentItemSource =>
 			!_itemsChangedWhileApplyingBindingContext && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
@@ -1808,7 +1809,7 @@ namespace Microsoft.Maui.Controls
 					? itemMissing && picker.CanSelectBoundItemFromPendingItems(itemsContext, newValue)
 					: (picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null &&
 					   !picker.CanApplyInputOnlySelectionInOrder && !picker.CanApplyTwoWayItemBeforeIndex(index) &&
-					   !picker.CanApplyItemBeforeExplicitIndex && !canSelectFromRebuiltItems) ||
+					   !picker.CanApplyItemBeforeIndependentIndex && !canSelectFromRebuiltItems) ||
 					  (picker._itemsChangedWhileApplyingBindingContext && !canSelectFromRebuiltItems) ||
 					  (itemMissing && itemsContext?.Bindings.GetValue() is not null && !picker.HasExplicitItemsSourceBinding);
 			}
