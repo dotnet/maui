@@ -447,11 +447,12 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			foreach (var rule in CssSheetParser.Parse(css).Rules)
 				rules.Add(new CompiledCssRule(rule.Selector, rule.Declarations.ToArray(), rule.Media));
 
-			var page = new ContentPage { Content = new StackLayout { Children = { compiled, parsed } } };
+			var page = new ContentPage { Content = compiled };
 			page.Resources.Add(StyleSheet.CreateCompiledEnhancedCss(rules.ToArray(), css));
 			var window = new Window(page);
 			((MockApplication)Application.Current).AddWindow(window);
 			((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
+			CreateWindow(css, parsed, width: 1024);
 			Assert.Equal(Colors.Blue, compiled.TextColor);
 			Assert.Equal(Colors.Blue, parsed.TextColor);
 		}
