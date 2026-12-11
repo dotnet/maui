@@ -46,7 +46,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					weight = token;
 				else if (IsSize(token))
 				{
-					var slash = token.IndexOf("/", StringComparison.Ordinal);
+					var slash = FindLineHeightSeparator(token);
 					size = slash < 0 ? token : token.Substring(0, slash);
 					if (slash >= 0)
 						lineHeight = token.Substring(slash + 1);
@@ -118,12 +118,32 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		static bool IsSize(string token)
 		{
-			var slash = token.IndexOf("/", StringComparison.Ordinal);
+			var slash = FindLineHeightSeparator(token);
 			var size = slash < 0 ? token : token.Substring(0, slash);
 			if (size.StartsWith("calc(", StringComparison.OrdinalIgnoreCase))
 				return true;
 			var resolved = CssValueResolver.ResolveUnits(size);
 			return double.TryParse(resolved, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+		}
+
+		static int FindLineHeightSeparator(string token)
+		{
+			var depth = 0;
+			for (var i = 0; i < token.Length; i++)
+			{
+				switch (token[i])
+				{
+					case '(':
+						depth++;
+						break;
+					case ')' when depth > 0:
+						depth--;
+						break;
+					case '/' when depth == 0:
+						return i;
+				}
+			}
+			return -1;
 		}
 
 		static bool IsBorderStyle(string token)
