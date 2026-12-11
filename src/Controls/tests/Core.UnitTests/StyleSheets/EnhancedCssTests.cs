@@ -542,12 +542,23 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		public void WindowChangesDoNotEvaluateMediaQueriesWhenCssIsDisabled()
 		{
 			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled", true);
-			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsCssEnabled", false);
 			try
 			{
-				var window = new Window(new ContentPage());
+				var label = new Label();
+				var page = new ContentPage { Content = label };
+				page.Resources.Add(StyleSheet.FromString("@media (max-width: 600px) { label { opacity: 0.5; } }"));
+				var window = new Window(page);
+				((IWindow)window).FrameChanged(new Rect(0, 0, 500, 768));
+				Assert.Equal(0.5, label.Opacity);
+
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsCssEnabled", false);
 				((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
-				Assert.Equal(1024, window.Width);
+				Assert.Equal(0.5, label.Opacity);
+
+				// The disabled resize must not consume the breakpoint change.
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsCssEnabled", true);
+				window.EvaluateCssMediaQueries();
+				Assert.Equal(1, label.Opacity);
 			}
 			finally
 			{
