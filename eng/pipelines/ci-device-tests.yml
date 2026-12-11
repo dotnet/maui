@@ -88,13 +88,14 @@ parameters:
 - name: targetFrameworkVersions
   type: object
   default:
-  - tfm: net12.0
-# The net12 mobile workloads no longer supply the Mono runtime packs, so only CoreCLR runs.
+  - tfm: net11.0
 - name: runtimes
   type: object
   default:
   - name: coreclr
     useCoreClr: true
+  - name: mono
+    useCoreClr: false
 
 stages:
 - ${{ each targetFrameworkVersion in parameters.targetFrameworkVersions }}:
