@@ -544,6 +544,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task ReapplyingWindowRootTemplateUpdatesReplacementTitle() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				SetupBuilder();
+				var margin = new Microsoft.UI.Xaml.Thickness(7);
+				var root = new WindowRootView
+				{
+					Template = CreateTemplate(),
+					WindowTitle = "Before replacement",
+					WindowTitleMargin = margin,
+					WindowTitleBarContentControlMinHeight = 43
+				};
+				await root.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => root.AppTitle is { IsLoaded: true, Text: "Before replacement" });
+					var oldTitle = root.AppTitle;
+					var oldControl = root.AppTitleBarContentControl;
+
+					root.Template = CreateTemplate();
+					root.ApplyTemplate();
+
+					await AssertEventually(() => root.AppTitle is { IsLoaded: true, Text: "Before replacement" } &&
+						!ReferenceEquals(root.AppTitle, oldTitle));
+					Assert.NotSame(oldControl, root.AppTitleBarContentControl);
+					Assert.Equal(43d, root.AppTitleBarContentControl.MinHeight);
+					Assert.Equal(margin, root.AppTitleBar.Margin);
+
+					root.WindowTitle = "After replacement";
+					root.WindowTitleBarContentControlMinHeight = 51;
+					Assert.Equal("After replacement", root.AppTitle.Text);
+					Assert.Equal("Before replacement", oldTitle.Text);
+					Assert.Equal(51d, root.AppTitleBarContentControl.MinHeight);
+					Assert.Equal(43d, oldControl.MinHeight);
+				}, MauiContext);
+
+				static Microsoft.UI.Xaml.Controls.ControlTemplate CreateTemplate() =>
+					(Microsoft.UI.Xaml.Controls.ControlTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
+						<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+							xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+							xmlns:maui="using:Microsoft.Maui.Platform" TargetType="maui:WindowRootView">
+							<Grid x:Name="AppTitleBarContainer">
+								<ContentControl x:Name="AppTitleBarContentControl"
+									Tag="MauiAppTitleBarContainerTemplateDefault" Content="Title">
+									<ContentControl.ContentTemplate>
+										<DataTemplate>
+											<Grid x:Name="DefaultAppTitleBar">
+												<TextBlock x:Name="AppTitle" />
+											</Grid>
+										</DataTemplate>
+									</ContentControl.ContentTemplate>
+								</ContentControl>
+							</Grid>
+						</ControlTemplate>
+						""");
+			});
+
 		// MinimizeAndThenMaximizingWorks test moved to UI tests (Issue14142) because 
 		// window activation events don't fire reliably on Helix VMs which run in 
 		// non-interactive Windows sessions.

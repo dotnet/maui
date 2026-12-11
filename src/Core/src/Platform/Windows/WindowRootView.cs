@@ -118,13 +118,7 @@ namespace Microsoft.Maui.Platform
 					return null;
 
 				_appTitleBar = cp.GetFirstDescendant<FrameworkElement>();
-
-				if (_appTitleBar is null)
-				{
-					_appTitleBar = cp;
-				}
-
-				return _appTitleBar;
+				return _appTitleBar ?? cp;
 			}
 		}
 
@@ -155,6 +149,18 @@ namespace Microsoft.Maui.Platform
 
 		protected override void OnApplyTemplate()
 		{
+			if (AppTitleBarContainer is not null)
+				AppTitleBarContainer.Loaded -= OnAppTitleBarContainerLoaded;
+
+			if (AppTitleBarContentControl is { } oldControl)
+			{
+				oldControl.LayoutUpdated -= OnDefaultAppTitleBarLayoutUpdated;
+				oldControl.SizeChanged -= OnAppTitleBarContentControlSizeChanged;
+				if (WindowTitleBarContent is { } customContent && ReferenceEquals(oldControl.Content, customContent))
+					oldControl.Content = null;
+			}
+
+			ResetAppTitleBarControls();
 			base.OnApplyTemplate();
 
 			AppTitleBarContainer = (FrameworkElement)GetTemplateChild("AppTitleBarContainer");
@@ -193,20 +199,24 @@ namespace Microsoft.Maui.Platform
 			if (AppTitleBarContentControl == null)
 				return;
 
-			UpdateDefaultAppTitleBar();
-
-			if (AppTitleBar == null)
-				AppTitleBarContentControl.Loaded += OnAppTitleBarContentControlLoaded;
+			_ = AppTitleBar;
+			if (WindowTitleBarContent is null && _appTitleBar is null)
+			{
+				UpdateDefaultAppTitleBar();
+				AppTitleBarContentControl.LayoutUpdated += OnDefaultAppTitleBarLayoutUpdated;
+			}
 			else
 				LoadAppTitleBarControls();
 
 			OnWindowTitleBarContentSizeChanged?.Invoke(AppTitleBarContentControl, EventArgs.Empty);
-			AppTitleBarContentControl.SizeChanged += (sender, args) =>
-			{
-				OnWindowTitleBarContentSizeChanged?.Invoke(sender, EventArgs.Empty);
-				UpdateTitleBarContentSize();
-			};
+			AppTitleBarContentControl.SizeChanged += OnAppTitleBarContentControlSizeChanged;
 
+			UpdateTitleBarContentSize();
+		}
+
+		void OnAppTitleBarContentControlSizeChanged(object sender, SizeChangedEventArgs e)
+		{
+			OnWindowTitleBarContentSizeChanged?.Invoke(sender, EventArgs.Empty);
 			UpdateTitleBarContentSize();
 		}
 
@@ -274,14 +284,6 @@ namespace Microsoft.Maui.Platform
 				_Width: (int)Math.Round(bounds.Width * scale),
 				_Height: (int)Math.Round(bounds.Height * scale)
 			);
-		}
-
-		void OnAppTitleBarContentControlLoaded(object sender, RoutedEventArgs e)
-		{
-			LoadAppTitleBarControls();
-
-			if (AppTitleBarContentControl != null)
-				AppTitleBarContentControl.Loaded -= OnAppTitleBarContentControlLoaded;
 		}
 
 		void UpdateRootNavigationViewMargins(double margin)
