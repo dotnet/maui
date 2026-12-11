@@ -208,6 +208,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, nameof(IPicker.Items), true)]
 		[InlineData(true, nameof(Picker.ItemsSource), true)]
 		[InlineData(true, null, false, true)]
+		[InlineData(true, nameof(IPicker.Items), false, true)]
 		[InlineData(true, nameof(IPicker.Items), true, true)]
 #endif
 		public async Task PickerHandlersPreserveAncestorIndexOrderWithEquivalentItems(bool material, string customMapping = null,

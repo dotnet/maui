@@ -752,6 +752,7 @@ namespace Microsoft.Maui.Controls
 				 (IsImplicitBinding(itemsSourceBinding) && (itemsSourceBinding == _reattachedItemsSourceBinding ||
 				  GetContext(property)?.Bindings.GetValue() is TypedBindingBase))) &&
 				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+				!_itemsSourceReplacedSelection &&
 				HasTwoInputOnlySelectionBindings)
 				return false;
 
@@ -1082,7 +1083,7 @@ namespace Microsoft.Maui.Controls
 					IsInputOnlySelectionBinding(SelectedIndexProperty) && HasTypedAncestorSource(indexBinding) &&
 					(itemBinding is null || (IsInputOnlySelectionBinding(SelectedItemProperty) && HasTypedAncestorSource(itemBinding))) &&
 					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) &&
-					CanReconcileEquivalentItemsInOrder(singleInputOnlyIndex: itemBinding is null))
+					CanReconcileEquivalentItemsInOrder(inputOnlySelection: true))
 				{
 					var index = SelectedIndex;
 					reconcileEquivalentItemsInOrder = HaveEquivalentItems(oldValue, newValue) ||
@@ -1116,7 +1117,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		bool CanReconcileEquivalentItemsInOrder(bool singleInputOnlyIndex = false)
+		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false)
 		{
 			var handler = Handler;
 #if ANDROID || IOS || MACCATALYST || WINDOWS
@@ -1128,7 +1129,7 @@ namespace Microsoft.Maui.Controls
 			if (handler is IMaterialPickerHandler materialHandler)
 			{
 				// With no writable selection, Material's Items mapper can run in order even when an app wraps it.
-				return singleInputOnlyIndex || materialHandler.HasDefaultSelectionMappings(nameof(ItemsSource));
+				return inputOnlySelection || materialHandler.HasDefaultSelectionMappings(nameof(ItemsSource));
 			}
 #endif
 			// Stock mappers retain the index: Android only refreshes text, Apple echoes
@@ -1142,7 +1143,7 @@ namespace Microsoft.Maui.Controls
 
 #if WINDOWS
 			// A single input-only index has no other selection binding to update during reload.
-			return singleInputOnlyIndex ||
+			return (inputOnlySelection && !HasTwoInputOnlySelectionBindings) ||
 				ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
 #else
 			return true;
@@ -1981,7 +1982,7 @@ namespace Microsoft.Maui.Controls
 #if ANDROID
 				if (IsApplyingBindingContext && _itemsSourceChangedSinceBindingsCompleted &&
 					SelectedIndex != previousIndex && Handler is IMaterialPickerHandler &&
-					GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+					(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || IsInputOnlySelectionBinding(SelectedItemProperty)) &&
 					IsInputOnlySelectionBinding(SelectedIndexProperty))
 					_itemsSourceReplacedSelection = true;
 #endif
