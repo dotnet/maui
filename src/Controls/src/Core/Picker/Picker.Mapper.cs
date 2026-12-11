@@ -38,6 +38,20 @@ namespace Microsoft.Maui.Controls
 				picker._handlerItemsPending = false;
 			}
 
+#if ANDROID
+			if (handler is PickerHandler && view is Picker { IsApplyingBindingContext: true,
+				_itemsSourceChangedSinceBindingsCompleted: true } legacyPicker &&
+				legacyPicker.GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+				legacyPicker.IsInputOnlySelectionBinding(SelectedIndexProperty))
+			{
+				var context = legacyPicker.BindingContext;
+				var index = legacyPicker.SelectedIndex;
+				handler.UpdateValue(nameof(IPicker.Items));
+				if (ReferenceEquals(context, legacyPicker.BindingContext) && index != legacyPicker.SelectedIndex)
+					legacyPicker._itemsSourceReplacedSelection = true;
+				return;
+			}
+#endif
 			handler.UpdateValue(nameof(IPicker.Items));
 		}
 	}

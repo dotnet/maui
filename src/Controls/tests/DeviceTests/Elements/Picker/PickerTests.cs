@@ -113,6 +113,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false)]
 #if ANDROID
 		[InlineData(true, true)]
+		[InlineData(true, true, false, false, false, false)]
+		[InlineData(true, true, false, false, false, true, true)]
 #elif WINDOWS
 		[InlineData(true, false, true)]
 		[InlineData(true, false, true, true)]
@@ -120,7 +122,7 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 		public async Task TypedAncestorIndexPreservesNotificationOrderWithEquivalentItems(bool equivalentItems,
 			bool customItemsMapping = false, bool customSelectedIndexMapping = false, bool bindItem = false,
-			bool customIndexChangesSelection = false)
+			bool customIndexChangesSelection = false, bool customItemsChangesSelection = true, bool useConcreteSetter = false)
 		{
 			var picker = new Picker();
 			var parent = new ContentView
@@ -167,8 +169,13 @@ namespace Microsoft.Maui.DeviceTests
 							{
 								stockMapping(h, view);
 								echoes++;
-								if (customItemsMapping || (customIndexChangesSelection && echoes == 1))
-									view.SelectedIndex = -1;
+								if ((customItemsMapping && customItemsChangesSelection) || (customIndexChangesSelection && echoes == 1))
+								{
+									if (useConcreteSetter)
+										picker.SelectedIndex = -1;
+									else
+										view.SelectedIndex = -1;
+								}
 							}
 						};
 
@@ -189,7 +196,8 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						parent.BindingContext = next;
 
-					var expected = equivalentItems && !customItemsMapping && !customIndexChangesSelection ? (0, (object)"A") :
+					var expected = equivalentItems && !(customItemsMapping && customItemsChangesSelection) &&
+						!customIndexChangesSelection ? (0, (object)"A") :
 						(1, (object)(equivalentItems ? "B" : "D"));
 					Assert.Equal(expected, Assert.Single(observed));
 					Assert.Equal(1, picker.SelectedIndex);

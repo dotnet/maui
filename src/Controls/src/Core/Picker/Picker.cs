@@ -1138,8 +1138,15 @@ namespace Microsoft.Maui.Controls
 			if (handler is not PickerHandler pickerHandler ||
 				!ReferenceEquals(pickerHandler._mapper, PickerHandler.Mapper) ||
 				s_defaultItemsSourceMapping is null ||
-				!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) ||
-				!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))
+				!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping))
+				return false;
+
+#if ANDROID
+			// The stock ItemsSource mapping invokes the legacy Items callback in binding order either way.
+			if (inputOnlySelection && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)
+				return true;
+#endif
+			if (!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))
 				return false;
 
 #if WINDOWS
