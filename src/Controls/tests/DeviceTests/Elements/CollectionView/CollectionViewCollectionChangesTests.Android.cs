@@ -1819,17 +1819,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public Task MainThreadAppendCompatibilitySwitchOvertakesPendingBackgroundReplacement(bool synchronous, bool grouped)
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public Task MainThreadAppendCompatibilitySwitchOvertakesPendingBackgroundReplacement(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
 			view.IsGrouped = grouped;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;

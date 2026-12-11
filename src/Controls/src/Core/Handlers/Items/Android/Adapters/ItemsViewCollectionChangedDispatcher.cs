@@ -695,11 +695,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool CanDeliverAppendInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
 			// Keep queued notification order by default. Apps that need the old immediate
 			// lookup can opt into overtaking background replacements in this snapshot.
-			UsesSynchronousCompatibilityMode &&
 			!_deliveringBackgroundChange && !_deliveringSelection &&
 			change.Action == NotifyCollectionChangedAction.Add && change.NewStartingIndex == snapshot.Count &&
 			HasOnlyBackgroundReplacements(snapshot) &&
 			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled &&
+			(UsesSynchronousCompatibilityMode || _collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView }) &&
 			(_collectionView is { IsGrouped: false } ||
 			 (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true));
 
