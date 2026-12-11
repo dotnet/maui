@@ -11,7 +11,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		public static Selector Parse(CssReader reader, char stopChar = '\0')
-			=> Parse(reader, stopChar, enhanced: false, nesting: 0);
+		{
+			var remaining = 0;
+			return Parse(reader, stopChar, enhanced: false, nesting: 0, ref remaining);
+		}
 
 		/// <summary>
 		/// Parses a selector with the enhanced CSS grammar (<c>MauiEnhancedCssEnabled</c>): pseudo-classes and attribute selectors.
@@ -24,7 +27,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			try
 			{
 				using var reader = new CssReader(new System.IO.StringReader(selector));
-				var result = Parse(reader, '\0', enhanced: true, nesting: 0);
+				var remaining = MaxEnhancedSelectorSteps;
+				var result = Parse(reader, '\0', enhanced: true, nesting: 0, ref remaining);
 				return reader.Peek() > 0 ? Invalid : result;
 			}
 			catch (Exception)
@@ -34,8 +38,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		const int MaxNegationNesting = 32;
+		// All recursive visitors are bounded by the number of parser steps, including inside :not().
+		internal const int MaxEnhancedSelectorSteps = 256;
 
-		static Selector Parse(CssReader reader, char stopChar, bool enhanced, int nesting)
+		static Selector Parse(CssReader reader, char stopChar, bool enhanced, int nesting, ref int remaining)
 		{
 			Selector root = All, workingRoot = All;
 			Operator workingRootParent = null;
@@ -47,6 +53,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			reader.SkipWhiteSpaces();
 			while ((p = reader.Peek()) > 0)
 			{
+				if (enhanced && p != stopChar && remaining-- == 0)
+					return Invalid;
 				switch (unchecked((char)p))
 				{
 					case '*':
@@ -90,7 +98,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 							return Invalid;
 #endif
 						reader.Read();
-						var pseudoClass = ParsePseudoClass(reader, nesting);
+						var pseudoClass = ParsePseudoClass(reader, nesting, ref remaining);
 						if (pseudoClass == null)
 							return Invalid;
 						expectsCompound = false;
@@ -181,7 +189,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return enhanced && expectsCompound ? Invalid : root;
 		}
 
-		static Selector ParsePseudoClass(CssReader reader, int nesting)
+		static Selector ParsePseudoClass(CssReader reader, int nesting, ref int remaining)
 		{
 			if (reader.Peek() == ':')
 				return null;
@@ -206,7 +214,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					if (nesting >= MaxNegationNesting || reader.Peek() != '(')
 						return null;
 					reader.Read();
-					var inner = Parse(reader, ')', enhanced: true, nesting + 1);
+					var inner = Parse(reader, ')', enhanced: true, nesting + 1, ref remaining);
 					if (inner == Invalid || reader.Peek() != ')')
 						return null;
 					reader.Read();

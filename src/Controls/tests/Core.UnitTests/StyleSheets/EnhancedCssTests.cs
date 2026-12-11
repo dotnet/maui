@@ -51,6 +51,17 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			return page;
 		}
 
+		[Fact]
+		public void EnhancedSelectorsAreBoundedWithoutDroppingLaterRules()
+		{
+			var limit = Selector.MaxEnhancedSelectorSteps;
+			var atLimit = string.Concat(System.Linq.Enumerable.Repeat(".example", limit));
+			var label = new Label { StyleClass = ["example"] };
+			CreatePage($"{atLimit} {{ opacity: 0.5; }} {atLimit}.example {{ opacity: 0.25; }} label {{ color: red; }}", label);
+			Assert.Equal(0.5, label.Opacity);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
 		[Theory]
 		[InlineData(1024, "green")]
 		[InlineData(500, "green")]
