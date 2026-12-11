@@ -3229,6 +3229,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TemplatedItemsRemovalReconcilesAfterTwoWaySelectionsReattach(bool hasFollowingItem)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			if (hasFollowingItem)
+				items.Add("C");
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(ItemsTemplateHost.Options), BindingMode.OneWay,
+				source: RelativeBindingSource.TemplatedParent));
+			var host = new ItemsTemplateHost { Options = items, ControlTemplate = new ControlTemplate(() => picker) };
+
+			var previous = new PickerSelectionContext(items, "B", 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var writes = (previous.ItemWrites, previous.IndexWrites);
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var next = new PickerSelectionContext(items, "B", 1) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal((0, "B"), (next.SelectedIndex, next.SelectedItem));
+			Assert.Equal(writes, (previous.ItemWrites, previous.IndexWrites));
+			GC.KeepAlive(host);
+		}
+
+		[Theory]
 		[InlineData(BindingMode.TwoWay, false, true)]
 		[InlineData(BindingMode.TwoWay, true, true)]
 		[InlineData(BindingMode.OneWayToSource, true, false)]
