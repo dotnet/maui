@@ -210,6 +210,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					var downTime = SystemClock.UptimeMillis();
 					using var down = new KeyEvent(downTime, downTime, KeyEventActions.Down, Keycode.Enter, 0);
+					bool releaseHandled;
 					try
 					{
 						dialog.DispatchKeyEvent(down);
@@ -218,9 +219,11 @@ namespace Microsoft.Maui.DeviceTests
 					finally
 					{
 						using var up = new KeyEvent(downTime, SystemClock.UptimeMillis(), KeyEventActions.Up, Keycode.Enter, 0);
-						targetView.DispatchKeyEvent(up);
+						releaseHandled = dialog.DispatchKeyEvent(up);
 						manager.Dismiss();
 					}
+
+					Assert.True(releaseHandled);
 				}
 				finally
 				{
