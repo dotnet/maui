@@ -3334,7 +3334,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(false, true)]
-		public void UnboundItemsReconcileBeforeObserversAfterOutputIndexReattaches(bool inlineItems, bool explicitSource = false)
+		[InlineData(false, false, true)]
+		public void FixedItemsReconcileBeforeObserversAfterOutputIndexReattaches(bool inlineItems, bool explicitSource = false,
+			bool bindItems = false)
 		{
 			var picker = new Picker();
 			var items = new ObservableCollection<string> { "A", "B" };
@@ -3343,6 +3345,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.Items.Add("A");
 				picker.Items.Add("B");
 			}
+			else if (bindItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: new PickerSelectionContext(items)));
 			else
 				picker.ItemsSource = items;
 
