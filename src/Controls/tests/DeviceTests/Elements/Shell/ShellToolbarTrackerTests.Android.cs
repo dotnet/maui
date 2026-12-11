@@ -19,6 +19,61 @@ namespace Microsoft.Maui.DeviceTests
 	public class ShellToolbarTrackerTests : ControlsHandlerTestBase
 	{
 		[Fact]
+		public async Task AssigningCurrentPageRefreshesStaleToolbarState()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				SetupShellHandlers(handlers);
+				handlers.AddHandler<Shell, ShellRenderer>();
+			}));
+
+			var page = new ContentPage();
+			var shell = await InvokeOnMainThreadAsync(() =>
+			{
+				Shell.SetNavBarIsVisible(page, false);
+				return new Shell { FlyoutBehavior = FlyoutBehavior.Disabled, Items = { page } };
+			});
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(page);
+				var shellContext = Assert.IsAssignableFrom<IShellContext>(shell.Handler);
+				var toolbar = new Toolbar(page);
+				ShellToolbarTracker.ApplyToolbarChanges(shell.Toolbar, toolbar);
+				var handler = new ToolbarHandler();
+				handler.SetMauiContext(shell.Handler.MauiContext);
+				handler.SetVirtualView(toolbar);
+
+				var nativeToolbar = handler.PlatformView;
+				using var appBar = new AppBarLayout(shellContext.AndroidContext);
+				appBar.AddView(nativeToolbar);
+				using var tracker = new ShellToolbarTracker(shellContext, nativeToolbar, shellContext.CurrentDrawerLayout);
+				((IShellToolbarTracker)tracker).SetToolbar(toolbar);
+
+				Assert.False(toolbar.IsVisible);
+				Assert.Equal(0, nativeToolbar.LayoutParameters.Height);
+
+				var gradient = new LinearGradientBrush(
+					new GradientStopCollection { new GradientStop(Colors.Yellow, 0), new GradientStop(Colors.Green, 1) },
+					new Point(0, 0),
+					new Point(1, 1));
+				page.Title = "Gradient Shell";
+				Shell.SetBackground(page, gradient);
+				page.ClearValue(Shell.NavBarIsVisibleProperty);
+				Assert.True(shell.Toolbar.IsVisible);
+				Assert.Equal(page.Title, shell.Toolbar.Title);
+				Assert.Same(gradient, shell.Toolbar.BarBackground);
+				Assert.False(toolbar.IsVisible);
+
+				tracker.Page = page;
+
+				Assert.True(toolbar.IsVisible);
+				Assert.Same(gradient, toolbar.BarBackground);
+				Assert.True(nativeToolbar.LayoutParameters.Height > 0);
+				Assert.Equal(page.Title, nativeToolbar.Title);
+			});
+		}
+
+		[Fact]
 		public async Task RetainedToolbarShowsShellActionAddedOnPushedPage()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>

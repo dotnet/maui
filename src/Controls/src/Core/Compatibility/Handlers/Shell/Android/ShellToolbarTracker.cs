@@ -298,6 +298,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					newPage == _shell.GetCurrentShellPage())
 				{
 					shellToolbar.ApplyChanges();
+
+					// The destination may have missed shared state changes before its page was assigned.
+					if (Page == newPage && newPage == _shell?.GetCurrentShellPage() &&
+						_toolbar is Toolbar destination)
+						ApplyToolbarChanges(shellToolbar, destination);
 				}
 			}
 		}
