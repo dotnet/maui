@@ -1293,6 +1293,60 @@ namespace Microsoft.Maui.DeviceTests
 			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepScrollOffset,
 				(view, _) => view.ScrollTo(index, position: ScrollToPosition.Start, animate: false), reachesAppend);
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task QueuedIndexScrollRetainsAppendWhenItsObserverChangesEarlierItems(bool prepend, bool animate)
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
+					onFirstInsert: _ =>
+					{
+						if (prepend)
+							items.Insert(0, "younger");
+						else
+							items.RemoveAt(0);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					var manager = new ReentrantLayoutManager(recycler.Context, () => { });
+					recycler.SetLayoutManager(manager);
+					manager.ScrollToPositionWithOffset(40, 0);
+					Layout(recycler);
+					Assert.True(manager.FindFirstVisibleItemPosition() > 0);
+
+					Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
+					items.Add("appended");
+					Assert.Equal(100, adapter.ItemCount);
+					view.ScrollTo(100, position: ScrollToPosition.Start, animate: animate);
+
+					await DispatchBarrier(view);
+					var expected = prepend ? 101 : 99;
+					Assert.Equal("appended", adapter.ItemsSource.GetItem(expected));
+					Assert.Equal(new[] { "change:99:1|count=100", "insert:100:1|count=101",
+						prepend ? "insert:0:1|count=102" : "remove:0:1|count=100" }, observer.Events);
+					Layout(recycler);
+					Assert.Equal(expected, animate ? manager.LastSmoothScrollTarget : manager.FindLastVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public Task ExplicitScrollToQueuedAppendWinsOverKeepItemsInView() =>
 			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepItemsInView,
