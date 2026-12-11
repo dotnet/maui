@@ -192,7 +192,7 @@ namespace Microsoft.Maui.Platform
 				(allowDuringCreation && !_hasDisconnected && handler.PlatformView is null &&
 					handler is IElementHandlerStateExhibitor { State: ElementHandlerState.Connecting }));
 
-		async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
+		internal async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
 			var version = BeginLoad();
 			_handler.TryGetTarget(out var handler);
