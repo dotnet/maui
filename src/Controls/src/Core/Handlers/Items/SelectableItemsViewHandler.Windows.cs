@@ -5,7 +5,12 @@ using System.Linq;
 using System.Text;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Handlers;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using WASDKListViewSelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode;
 using WASDKSelectionChangedEventArgs = Microsoft.UI.Xaml.Controls.SelectionChangedEventArgs;
 
@@ -17,6 +22,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _ignoreVirtualSelectionChange;
 		ItemActivationOverride _itemClickOverride;
 		int _itemTapConnection;
+		PointerEventHandler _itemPointerPressed;
+		PointerEventHandler _itemPointerEnded;
+		DispatcherQueueHandler _clearEndedItemPointer;
+		(SelectorItem Row, uint PointerId)? _pressedItem;
+		bool _itemPointerEndedPending;
 
 		protected override void ConnectHandler(ListViewBase platformView)
 		{
@@ -42,6 +52,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				newListViewBase.SelectionChanged += PlatformSelectionChanged;
 				newListViewBase.ItemClick += PlatformItemClick;
+				_itemPointerPressed ??= OnItemPointerPressed;
+				_itemPointerEnded ??= OnItemPointerEnded;
+				_clearEndedItemPointer ??= ClearEndedItemPointer;
+				newListViewBase.AddHandler(UIElement.PointerPressedEvent, _itemPointerPressed, true);
+				newListViewBase.AddHandler(UIElement.PointerReleasedEvent, _itemPointerEnded, true);
+				newListViewBase.AddHandler(UIElement.PointerCanceledEvent, _itemPointerEnded, true);
+				newListViewBase.AddHandler(UIElement.PointerCaptureLostEvent, _itemPointerEnded, true);
+				newListViewBase.PreviewKeyDown += OnItemPreviewKeyDown;
 			}
 
 			UpdatePlatformSelection();
@@ -56,6 +74,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				oldListViewBase.SelectionChanged -= PlatformSelectionChanged;
 				oldListViewBase.ItemClick -= PlatformItemClick;
+				if (_itemPointerPressed is not null)
+					oldListViewBase.RemoveHandler(UIElement.PointerPressedEvent, _itemPointerPressed);
+				if (_itemPointerEnded is not null)
+				{
+					oldListViewBase.RemoveHandler(UIElement.PointerReleasedEvent, _itemPointerEnded);
+					oldListViewBase.RemoveHandler(UIElement.PointerCanceledEvent, _itemPointerEnded);
+					oldListViewBase.RemoveHandler(UIElement.PointerCaptureLostEvent, _itemPointerEnded);
+				}
+				oldListViewBase.PreviewKeyDown -= OnItemPreviewKeyDown;
+				ClearItemPointer();
 				_itemClickOverride.Update(oldListViewBase, ListViewBase.IsItemClickEnabledProperty, false);
 				oldListViewBase.ClearValue(ListViewBase.SelectionModeProperty);
 			}
@@ -84,6 +112,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (ListViewBase is ListViewBase listViewBase)
 			{
+				if (!itemsView.IsItemTapEnabled)
+					ClearItemPointer();
 				_itemClickOverride.Update(listViewBase, ListViewBase.IsItemClickEnabledProperty, itemsView.IsItemTapEnabled);
 			}
 		}
@@ -113,13 +143,68 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		void OnItemPointerPressed(object sender, PointerRoutedEventArgs args)
+		{
+			if (sender is ListViewBase list)
+				CaptureItemPointerPress(list, args.OriginalSource as DependencyObject, args.Pointer.PointerId);
+		}
+
+		internal void CaptureItemPointerPress(ListViewBase list, DependencyObject originalSource, uint pointerId)
+		{
+			ClearItemPointer();
+			if (ItemsView is not { IsItemTapEnabled: true, ItemTemplate: null })
+				return;
+
+			for (var current = originalSource; current is not null && !ReferenceEquals(current, list);
+				current = VisualTreeHelper.GetParent(current))
+			{
+				if (current is SelectorItem container && ItemsControl.ItemsControlFromItemContainer(container) == list)
+				{
+					_pressedItem = (container, pointerId);
+					break;
+				}
+			}
+		}
+
+		void OnItemPointerEnded(object sender, PointerRoutedEventArgs args)
+		{
+			if (_itemPointerEndedPending || _pressedItem is not { } press ||
+				press.PointerId != args.Pointer.PointerId || sender is not ListViewBase list)
+				return;
+
+			// ItemClick can follow release in the same input turn, after the release has bubbled.
+			_itemPointerEndedPending = true;
+			if (!list.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, _clearEndedItemPointer))
+				ClearItemPointer();
+		}
+
+		void ClearEndedItemPointer()
+		{
+			if (_itemPointerEndedPending)
+				ClearItemPointer();
+		}
+
+		void ClearItemPointer()
+		{
+			_itemPointerEndedPending = false;
+			_pressedItem = null;
+		}
+
+		void OnItemPreviewKeyDown(object sender, KeyRoutedEventArgs args) => ClearItemPointer();
+
 		internal ItemTappedEventArgs CaptureItemClick(ListViewBase listViewBase, object clickedItem)
 		{
+			var pressedRow = _pressedItem?.Row;
+			ClearItemPointer();
 			if (clickedItem is GroupFooterItemTemplateContext)
 				return null;
 
 			var item = clickedItem is ItemTemplateContext itemPair ? itemPair.Item : clickedItem;
-			var row = ResolveItemRow(listViewBase.Items, clickedItem, GetFocusedIndex(listViewBase));
+			var pressedIndex = pressedRow is not null && ItemsControl.ItemsControlFromItemContainer(pressedRow) == listViewBase
+				? listViewBase.IndexFromContainer(pressedRow) : -1;
+			var row = (uint)pressedIndex < (uint)listViewBase.Items.Count && Equals(listViewBase.Items[pressedIndex], clickedItem)
+				? pressedIndex
+				: ResolveItemRow(listViewBase.Items, clickedItem, GetFocusedIndex(listViewBase));
 
 			if (row < 0)
 				return ItemsView.CreateItemTappedEventArgs(item, null, -1, -1);

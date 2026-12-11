@@ -417,6 +417,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LegacyClickCaptureUsesThePressedRowWithoutFocus()
+		{
+			SetupBuilder();
+			var repeated = new object();
+			var collectionView = new CollectionView { ItemsSource = new[] { repeated, new object(), repeated } };
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.ContainerFromIndex(2) is not null);
+				var lastRow = Assert.IsAssignableFrom<UI.Xaml.Controls.Primitives.SelectorItem>(platform.ContainerFromIndex(2));
+				lastRow.AllowFocusOnInteraction = false;
+				Assert.Equal(FocusState.Unfocused, lastRow.FocusState);
+
+				lastRow.ApplyTemplate();
+				var pointerSource = UI.Xaml.Media.VisualTreeHelper.GetChild(lastRow, 0);
+				handler.CaptureItemPointerPress(platform, pointerSource, pointerId: 1);
+				var tap = handler.CaptureItemClick(platform, repeated);
+				Assert.Same(repeated, tap.Item);
+				Assert.Equal(2, tap.ItemIndex);
+				Assert.Equal(0, handler.CaptureItemClick(platform, repeated).ItemIndex);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
