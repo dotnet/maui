@@ -7,6 +7,9 @@ Microsoft.Maui.Handlers.IContentButtonHandler
 Microsoft.Maui.Handlers.IContentButtonHandler.PlatformView.get -> Google.Android.Material.Card.MaterialCardView!
 Microsoft.Maui.Handlers.IContentButtonHandler.VirtualView.get -> Microsoft.Maui.IContentButton!
 Microsoft.Maui.IContentButton
+Microsoft.Maui.IButton.Menu.get -> Microsoft.Maui.IMenuFlyout?
+static Microsoft.Maui.Handlers.ButtonHandler.MapMenu(Microsoft.Maui.Handlers.IButtonHandler! handler, Microsoft.Maui.IButton! button) -> void
+static Microsoft.Maui.Handlers.ImageButtonHandler.MapMenu(Microsoft.Maui.Handlers.IImageButtonHandler! handler, Microsoft.Maui.IImageButton! button) -> void
 override Microsoft.Maui.Handlers.ContentButtonHandler.ConnectHandler(Google.Android.Material.Card.MaterialCardView! platformView) -> void
 override Microsoft.Maui.Handlers.ContentButtonHandler.CreatePlatformView() -> Google.Android.Material.Card.MaterialCardView!
 override Microsoft.Maui.Handlers.ContentButtonHandler.DisconnectHandler(Google.Android.Material.Card.MaterialCardView! platformView) -> void
@@ -110,3 +113,12 @@ Microsoft.Maui.Platform.MauiTriStateCheckBox
 Microsoft.Maui.Platform.MauiTriStateCheckBox.MauiTriStateCheckBox(Android.Content.Context! context) -> void
 Microsoft.Maui.Platform.MauiTriStateCheckBox.MauiTriStateCheckBox(nint javaReference, Android.Runtime.JniHandleOwnership transfer) -> void
 override Microsoft.Maui.Platform.MauiTriStateCheckBox.Toggle() -> void
+Microsoft.Maui.IPickerClearButton
+Microsoft.Maui.IPickerClearButton.IsClearButtonVisible.get -> bool
+override Microsoft.Maui.Platform.MauiMaterialPicker.DispatchTouchEvent(Android.Views.MotionEvent? e) -> bool
+override Microsoft.Maui.Platform.MauiPicker.DispatchTouchEvent(Android.Views.MotionEvent? e) -> bool
+static Microsoft.Maui.Handlers.PickerHandler.MapIsClearButtonVisible(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+static Microsoft.Maui.Handlers.PickerHandler2.MapIsClearButtonVisible(Microsoft.Maui.Handlers.PickerHandler2! handler, Microsoft.Maui.IPicker! picker) -> void
+override Microsoft.Maui.Platform.ContentViewGroup.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
+override Microsoft.Maui.Platform.LayoutViewGroup.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
+override Microsoft.Maui.Platform.MauiTextView.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void

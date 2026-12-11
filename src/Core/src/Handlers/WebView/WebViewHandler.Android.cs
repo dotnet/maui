@@ -303,7 +303,7 @@ namespace Microsoft.Maui.Handlers
 			for (var i = 0; i < cookies.Count; i++)
 			{
 				var cookie = cookies[i];
-				var cookieString = cookie.ToString();
+				var cookieString = cookie.HttpOnly ? $"{cookie}; HttpOnly" : cookie.ToString();
 				cookieManager.SetCookie(cookie.Domain, cookieString);
 			}
 

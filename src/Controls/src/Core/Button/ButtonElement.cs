@@ -45,7 +45,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="ButtonElementManager">The button element implementation to trigger the commands and events on.</param>
 		public static void ElementClicked(VisualElement visualElement, IButtonElement ButtonElementManager)
 		{
-			if (visualElement.IsEnabled == true)
+			if (visualElement.IsEnabled == true && FlyoutBase.GetMenu(visualElement) == null)
 			{
 				ButtonElementManager.Command?.Execute(ButtonElementManager.CommandParameter);
 				ButtonElementManager.PropagateUpClicked();
