@@ -26,7 +26,8 @@ public class Issue25599_1 : Shell
 
 		var settingsTab = new Tab
 		{
-			Title = "Settings"
+			Title = "Settings",
+			AutomationId = "ReselectionSettingsTab"
 		};
 		var settingsShellContent = new ShellContent
 		{
@@ -82,7 +83,14 @@ public class Issue25599_1MainPage : ContentPage
 		var result = new Label { AutomationId = "ReselectionResult", Text = "Not triggered" };
 		int sectionChanges = 0;
 		int pops = 0;
-		button.Clicked += async (_, _) => await shell.GoToAsync("FirstReselectionRoute/SecondReselectionRoute", animate: false);
+		button.Clicked += async (_, _) =>
+		{
+			sectionChanges = 0;
+			pops = 0;
+			proposal.Text = "Not triggered";
+			result.Text = "Not triggered";
+			await shell.GoToAsync("FirstReselectionRoute/SecondReselectionRoute", animate: false);
+		};
 		shell.Navigating += (_, args) =>
 		{
 			if (args.Source == ShellNavigationSource.ShellSectionChanged)

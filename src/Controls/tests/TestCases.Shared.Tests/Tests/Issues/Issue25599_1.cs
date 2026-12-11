@@ -16,20 +16,18 @@ public class Issue25599_1 : _IssuesUITest
 	public void VerifyNavigatingEventOnTabReselection()
 	{
 		App.WaitForElement("ReselectionHome");
-		App.TapTab("Settings");
+		App.WaitForElementTillPageNavigationSettled("ReselectionSettingsTab");
+		App.Tap("ReselectionSettingsTab");
 		App.WaitForElement("PushButton");
-		// Record any initial section proposal so the assertion measures only the active tap.
-		var previous = App.WaitForElement("ReselectionProposal").GetText()
-			?? throw new AssertionException("The reselection proposal label did not expose text.");
-		int previousCount = previous == "Not triggered" ? 0 : int.Parse(previous.Split(':')[0]);
 		App.Tap("PushButton");
 		App.WaitForElement("SecondReselectionDetail");
-		App.TapTab("Settings");
+		App.WaitForElementTillPageNavigationSettled("ReselectionSettingsTab");
+		App.Tap("ReselectionSettingsTab");
 		App.WaitForElement("PushButton");
-		App.WaitForNoElement("FirstReselectionDetail");
-		App.WaitForNoElement("SecondReselectionDetail");
-		Assert.That(App.WaitForElement("ReselectionProposal").GetText(),
-			Is.EqualTo($"{previousCount + 1}: //SettingsPage/FirstReselectionRoute/SecondReselectionRoute -> //SettingsPage"));
-		Assert.That(App.WaitForElement("ReselectionResult").GetText(), Is.EqualTo("1: PopToRoot, stack 1"));
+		Assert.That(App.WaitForTextEqualToElement("ReselectionProposal",
+			"1: //SettingsPage/FirstReselectionRoute/SecondReselectionRoute -> //SettingsPage"),
+			Is.True, "The active Settings tap should propose one navigation from the deepest page to its root.");
+		Assert.That(App.WaitForTextEqualToElement("ReselectionResult", "1: PopToRoot, stack 1"),
+			Is.True, "Reselecting Settings should report exactly one pop to root and leave only the root on its stack.");
 	}
 }

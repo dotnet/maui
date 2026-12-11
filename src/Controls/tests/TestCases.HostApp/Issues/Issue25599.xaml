@@ -4,7 +4,7 @@
        x:Class="Maui.Controls.Sample.Issues.Issue25599"
        xmlns:local="clr-namespace:Maui.Controls.Sample.Issues">
     <TabBar>
-        <Tab Title="Home" x:Name="FirstTab">
+        <Tab Title="Home" AutomationId="CancelHomeTab" x:Name="FirstTab">
             <ShellContent
             Title="Home" Route="HomeRoot">
             <ShellContent.ContentTemplate>

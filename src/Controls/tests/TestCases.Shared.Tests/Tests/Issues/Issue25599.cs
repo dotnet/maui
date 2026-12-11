@@ -17,10 +17,11 @@ namespace Microsoft.Maui.TestCases.Tests.Issues
 			App.WaitForElement("HomePageButton");
 			App.Tap("HomePageButton");
 			App.WaitForElement("DetailsPageLabel");
-			App.TapTab("Home"); // Tapping already selected tab triggers OnNavigating, which cancels pop-to-root
+			App.WaitForElementTillPageNavigationSettled("CancelHomeTab");
+			App.Tap("CancelHomeTab");
+			Assert.That(App.WaitForTextEqualToElement("CanceledReselection", "1: //HomeRoot/CancelDetail -> //HomeRoot"),
+				Is.True, "Reselecting Home should propose and cancel exactly one navigation to its root.");
 			App.WaitForElement("DetailsPageLabel");
-			App.WaitForNoElement("HomePageLabel");
-			Assert.That(App.WaitForElement("CanceledReselection").GetText(), Is.EqualTo("1: //HomeRoot/CancelDetail -> //HomeRoot"));
 		}
 	}
 }
