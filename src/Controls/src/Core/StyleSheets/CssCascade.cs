@@ -22,6 +22,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	static class CssCascade
 	{
 		static readonly ConditionalWeakTable<Element, ElementState> s_states = new();
+		static readonly ConditionalWeakTable<Element, object> s_parentsWithScopedSiblingRules = new();
+		static readonly object s_scopedSiblingRulesMarker = new();
 		static readonly ConditionalWeakTable<Window, Dictionary<CssMediaQuery, bool>> s_mediaResults = new();
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
@@ -54,10 +56,23 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>Restyles the children of an element when they change, if sibling selectors are in scope.</summary>
 		public static void OnChildrenChanged(Element parent)
 		{
-			if (!s_states.TryGetValue(parent, out var state) || !state.UsesSiblings)
+			var allChildren = s_states.TryGetValue(parent, out var state) && state.UsesSiblings;
+			if (!allChildren && !s_parentsWithScopedSiblingRules.TryGetValue(parent, out _))
 				return;
-			foreach (var child in ((IStyleSelectable)parent).Children)
-				(child as Element)?.ApplyStyleSheets();
+
+			var children = parent.LogicalChildrenInternal;
+			var restyledChild = false;
+			for (var i = 0; i < children.Count; i++)
+			{
+				var child = children[i];
+				if (allChildren || (s_states.TryGetValue(child, out var childState) && childState.UsesSiblings))
+				{
+					restyledChild = true;
+					child.ApplyStyleSheets();
+				}
+			}
+			if (!restyledChild)
+				s_parentsWithScopedSiblingRules.Remove(parent);
 		}
 
 		/// <summary>Restyles a window when the result of an <c>@media</c> condition changes with its size or the app theme.</summary>
@@ -99,6 +114,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (element is VisualElement visualElement)
 				state.Applied = ApplyValues(visualElement, candidates, parentState, previous?.Applied);
 			s_states.AddOrUpdate(element, state);
+			// A child-local sheet can depend on position even when no sheet in the parent's scope does.
+			if (state.UsesSiblings && element.Parent is { } parent
+				&& (!s_states.TryGetValue(parent, out var storedParentState) || !storedParentState.UsesSiblings))
+				s_parentsWithScopedSiblingRules.AddOrUpdate(parent, s_scopedSiblingRulesMarker);
 
 			foreach (var child in ((IVisualTreeElement)element).GetVisualChildren())
 			{

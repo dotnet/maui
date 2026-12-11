@@ -280,6 +280,21 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void FirstChildInItsOwnStylesheetIsReevaluatedWhenSiblingsChange()
+		{
+			var label = new Label();
+			label.Resources.Add(StyleSheet.FromString("label:first-child { opacity: 0.5; }"));
+			var layout = new StackLayout { Children = { label } };
+			Assert.Equal(0.5, label.Opacity);
+
+			layout.Children.Insert(0, new Label());
+			Assert.Equal(1, label.Opacity);
+
+			layout.Children.RemoveAt(0);
+			Assert.Equal(0.5, label.Opacity);
+		}
+
+		[Fact]
 		public void ImportantWinsOverSpecificity()
 		{
 			var label = new Label { StyleId = "x" };
