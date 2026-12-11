@@ -626,7 +626,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool UsesSynchronousCompatibilityMode =>
-			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+			_collectionView is { AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
 
 		bool HasOnlyBackgroundReplacements(MarshalingObservableCollection snapshot) =>
@@ -641,7 +641,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			!_deliveringBackgroundChange && !_deliveringSelection &&
 			change.Action == NotifyCollectionChangedAction.Add && change.NewStartingIndex == snapshot.Count &&
 			HasOnlyBackgroundReplacements(snapshot) &&
-			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled;
+			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled &&
+			(_collectionView is { IsGrouped: false } ||
+			 (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true));
 
 		bool CanDeliverObserverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{
