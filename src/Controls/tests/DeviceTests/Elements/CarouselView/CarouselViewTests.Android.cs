@@ -901,6 +901,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("PrependRepeatedItemWithoutIndex", 5, "D")]
 		[InlineData("PrependRepeatedItemAfterQueuedReplacement", 5, "D")]
 		[InlineData("RemoveWithoutIndex", 1, "D")]
+		[InlineData("MoveWithoutOldIndex", 1, "D")]
+		[InlineData("MoveWithoutOldIndexWithRepeatedTarget", 2, "D")]
+		[InlineData("AmbiguousMoveWithoutOldIndex", 0, "B")]
 		[InlineData("ReplaceWithoutIndexKeepingTarget", 3, "D")]
 		[InlineData("ReorderWithinReplacement", 2, "D")]
 		[InlineData("RemoveSelectedDuplicate", 0, "replacement")]
@@ -908,10 +911,16 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var removeTarget = mutation == "RemoveSelectedDuplicate";
+			var ambiguousMove = mutation == "AmbiguousMoveWithoutOldIndex";
+			var repeatedMove = mutation == "MoveWithoutOldIndexWithRepeatedTarget";
 			var queuedReplacement = mutation == "PrependRepeatedItemAfterQueuedReplacement";
 			var repeatedPrepend = queuedReplacement || mutation == "PrependRepeatedItemWithoutIndex";
-			var repeatedTarget = repeatedPrepend || mutation is "IntroduceEarlierDuplicate" or "PrependWithoutIndexWithDuplicate";
-			var items = repeatedPrepend
+			var repeatedTarget = repeatedPrepend || repeatedMove || mutation is "IntroduceEarlierDuplicate" or "PrependWithoutIndexWithDuplicate";
+			var items = ambiguousMove
+				? new LoopingReplayItems { "A", "B", "C", "D" }
+				: repeatedMove
+				? new LoopingReplayItems { "A", "B", "D", "C" }
+				: repeatedPrepend
 				? new LoopingReplayItems { "A", queuedReplacement ? "B" : "X", "D", "C" }
 				: new LoopingReplayItems { "A", removeTarget || mutation == "PrependWithoutIndexWithDuplicate" ? "D" : "B", "C" };
 			var carousel = new CarouselView
@@ -937,12 +946,19 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
 				var originalAdapter = recycler.GetAdapter();
 
-				if (mutation == "RemoveWithoutIndex")
+				if (mutation is "RemoveWithoutIndex" or "MoveWithoutOldIndex" || repeatedMove || ambiguousMove)
 				{
 					Task.Run(() => items.RemoveAt(0)).GetAwaiter().GetResult();
 					items.Add("D");
-					carousel.Position = 2;
-					items.RemoveWithoutIndex(0);
+					carousel.Position = items.Count - 1;
+					if (mutation == "MoveWithoutOldIndex")
+						items.MoveWithoutOldIndex(0, 2);
+					else if (repeatedMove)
+						items.MoveWithoutOldIndex(0, 3);
+					else if (ambiguousMove)
+						items.MoveWithoutOldIndex(2, 3);
+					else
+						items.RemoveWithoutIndex(0);
 				}
 				else
 				{
@@ -986,6 +1002,14 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class LoopingReplayItems : ObservableCollection<string>
 		{
+			public void MoveWithoutOldIndex(int oldIndex, int newIndex)
+			{
+				var item = Items[oldIndex];
+				Items.RemoveAt(oldIndex);
+				Items.Insert(newIndex, item);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, item, newIndex, -1));
+			}
+
 			public void RemoveWithoutIndex(int index)
 			{
 				var item = Items[index];

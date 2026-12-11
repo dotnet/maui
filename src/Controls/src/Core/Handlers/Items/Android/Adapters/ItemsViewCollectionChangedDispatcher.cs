@@ -190,11 +190,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var replacementIndex = FindUniqueIndex(newItems, item);
 					return replacementIndex >= 0 && FindUniqueIndex(oldItems, item) == offset ? newStart + replacementIndex : -1;
 				case NotifyCollectionChangedAction.Move:
-					if (index >= start && index < end)
-						return newStart + index - start;
-					if (index >= end)
-						index -= end - start;
-					return index >= newStart ? index + newCount : index;
+					return MapMovedIndex(index, start, newStart, newCount);
 				case NotifyCollectionChangedAction.Reset when
 					change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: { } original } reset:
 					if (original is { Action: NotifyCollectionChangedAction.Add, NewItems: { } added })
@@ -210,6 +206,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						}
 					}
 
+					if (original.Action == NotifyCollectionChangedAction.Move)
+						return MapIndexlessMove(index, item, original, before, reset.Items);
 					// An indexless replacement can retain a unique occurrence within its payload.
 					if (HasSnapshotItem(original.OldItems, item) &&
 						(original.Action != NotifyCollectionChangedAction.Replace ||
@@ -220,6 +218,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				default:
 					return -1;
 			}
+		}
+
+		static int MapMovedIndex(int index, int oldStart, int newStart, int count)
+		{
+			if (index >= oldStart && index < oldStart + count)
+				return newStart + index - oldStart;
+			if (index >= oldStart + count)
+				index -= count;
+			return index >= newStart ? index + count : index;
+		}
+
+		static int MapIndexlessMove(int index, object? item, NotifyCollectionChangedEventArgs move, IList? before, IList after)
+		{
+			var uniqueIndex = FindUniqueIndex(after, item);
+			if (uniqueIndex >= 0 || before is null || move.NewItems is not { Count: > 0 } moved ||
+				before.Count != after.Count || move.NewStartingIndex < 0 || move.NewStartingIndex > after.Count - moved.Count)
+				return uniqueIndex;
+
+			var newStart = move.NewStartingIndex;
+			for (var i = 0; i < moved.Count; i++)
+				if (!SameSnapshotItem(after[newStart + i], moved[i]))
+					return -1;
+
+			// Removing the destination range turns recovery of its old location into insertion inference.
+			var remaining = new List<object?>(after.Count - moved.Count);
+			for (var i = 0; i < after.Count; i++)
+				if (i < newStart || i >= newStart + moved.Count)
+					remaining.Add(after[i]);
+
+			var oldStart = MarshalingObservableCollection.FindInsertionIndex(remaining, before, moved);
+			if (oldStart < 0)
+				return -1;
+
+			var mapped = MapMovedIndex(index, oldStart, newStart, moved.Count);
+			return mapped >= 0 && mapped < after.Count && SameSnapshotItem(after[mapped], item) ? mapped : -1;
 		}
 
 		static bool HasSnapshotItem(IList? items, object? item)

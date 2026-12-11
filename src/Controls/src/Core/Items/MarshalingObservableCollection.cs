@@ -121,7 +121,7 @@ namespace Microsoft.Maui.Controls
 				{
 					NotifyCollectionChangedAction.Add when _recoverIndexlessAdd => args,
 					NotifyCollectionChangedAction.Replace when _recoverIndexlessReplace => args,
-					NotifyCollectionChangedAction.Remove when this is OwnedSnapshot => args,
+					NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Move when this is OwnedSnapshot => args,
 					_ => null,
 				};
 				args = new ResetNotifyCollectionChangedEventArgs(items, originalChange);
