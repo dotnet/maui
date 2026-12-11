@@ -80,14 +80,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static bool TryExpandBorder(string value, bool important, List<CssDeclaration> declarations)
 		{
 			string? width = null, color = null;
+			var suppressBorder = false;
 			var remaining = value.AsSpan();
 			while (!remaining.TrimStart().IsEmpty)
 			{
 				var token = CssValueResolver.ReadShorthandToken(ref remaining).ToString();
 				if (IsBorderStyle(token))
 				{
-					if (Is(token, "none") || Is(token, "hidden"))
-						width ??= "0";
+					suppressBorder = Is(token, "none") || Is(token, "hidden");
 					continue;
 				}
 				if (Is(token, "thin"))
@@ -102,6 +102,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					color = token;
 			}
 
+			if (suppressBorder)
+				width = "0";
 			if (width == null && color == null)
 				return false;
 			if (width != null)

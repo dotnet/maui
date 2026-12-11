@@ -330,6 +330,16 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(new SolidColorBrush(Colors.Red), border.Stroke);
 		}
 
+		[Theory]
+		[InlineData("2px none red")]
+		[InlineData("hidden 2px red")]
+		public void BorderSuppressionWinsOverWidth(string value)
+		{
+			var border = new Border();
+			CreatePage($"border {{ border: {value}; }}", border);
+			Assert.Equal(0, border.StrokeThickness);
+		}
+
 		[Fact]
 		public void LengthsInEveryPartOfAValueAreConverted()
 		{
