@@ -367,13 +367,7 @@ namespace Microsoft.Maui.Controls
 				Queue<SetValueArgs> delayQueue = nested ? null : context.DelayedSetters;
 				if (delayQueue != null)
 				{
-					while (delayQueue.Count > 0)
-					{
-						SetValueArgs s = delayQueue.Dequeue();
-						if (s != null)
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
-					}
-
+					ApplyDelayedSetters(delayQueue);
 					context.DelayedSetters = null;
 				}
 			}

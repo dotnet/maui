@@ -154,6 +154,16 @@ namespace Microsoft.Maui.Controls
 			if (bpcontext == null)
 				return;
 
+			if (property.KeepHandlerValueOnShadowedWrite != null && bpcontext.DelayedSetters is { } pending)
+			{
+				// A clear supersedes pending raw writes at the same specificity, not the other queued setters.
+				foreach (var setter in pending)
+				{
+					if (setter is { CoerceOnReplay: true } && setter.Specificity == specificity)
+						setter.IsCanceled = true;
+				}
+			}
+
 			if (bpcontext.IsTyped)
 			{
 				property.ClearTypedValue(this, bpcontext, specificity);
@@ -792,7 +802,14 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (property.CoerceValueForSet is { } coerceForSet)
+			{
+				if (GetShadowedProjectionContext(property, specificity) is { } pendingContext)
+				{
+					SetValueCoreAfterCoerce(property, pendingContext, value, attributes, privateAttributes, specificity, coerceOnReplay: true);
+					return;
+				}
 				value = coerceForSet(this, value, specificity);
+			}
 			else if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
 
@@ -804,6 +821,22 @@ namespace Microsoft.Maui.Controls
 				SetTypedValue(property, (TypedBindablePropertyContext)context, value, attributes, privateAttributes, specificity);
 			else
 				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
+		}
+
+		// A reentrant clear can make a shadowed write effective before the queue is drained.
+		BindablePropertyContext GetShadowedProjectionContext(BindableProperty property, SetterSpecificity specificity)
+		{
+			if (specificity.IsHandler || GetContext(property) is not { } context ||
+				(context.Attributes & BindableContextAttributes.IsBeingSet) == 0 ||
+				property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true)
+				return null;
+
+			var current = context.Values.GetSpecificity();
+			if (current.IsHandler)
+				current = context.Values.GetClearedSpecificity();
+			if (current.IsAnimation || specificity >= current || ReplacesManualValueWithDynamicResource(context, specificity, current))
+				return null;
+			return context;
 		}
 
 		// Out of line so the untyped object path keeps its inlining.
@@ -848,7 +881,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		internal void SetValueCoreAfterCoerce(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity, bool coerceOnReplay = false)
 		{
 			bool currentlyApplying = _applying;
 
@@ -858,7 +891,7 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity));
+				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, coerceOnReplay));
 			}
 			else
 			{
@@ -869,13 +902,7 @@ namespace Microsoft.Maui.Controls
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
 				{
-					while (delayQueue.Count > 0)
-					{
-						SetValueArgs s = delayQueue.Dequeue();
-						if (s != null)
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
-					}
-
+					ApplyDelayedSetters(delayQueue, silent);
 					context.DelayedSetters = null;
 				}
 
@@ -883,16 +910,16 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false)
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false, SetValueArgs deferredProjection = null)
 		{
 			// One body, specialized per store: untyped contexts touch ObjectValues directly, with no per-operation IsTyped branch.
 			if (context.IsTyped)
-				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent);
+				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection);
 			else
-				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent);
+				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent, deferredProjection);
 		}
 
-		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent)
+		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent, SetValueArgs deferredProjection)
 			where TStore : struct, IValueStore
 		{
 			var specificityAndValue = values.GetSpecificityAndValue();
@@ -1008,7 +1035,9 @@ namespace Microsoft.Maui.Controls
 			// A projected selection is still the effective old value during PropertyChanging.
 			if (removeProjection)
 				values.Remove(SetterSpecificity.FromHandler);
-			values.SetValue(specificity, value);
+			values.SetValue(specificity, deferredProjection == null ? value : deferredProjection.Value);
+			if (deferredProjection != null && !IsSameValue(property, value, deferredProjection.Value))
+				values.SetValue(SetterSpecificity.FromHandler, value);
 
 			context.Attributes &= ~BindableContextAttributes.IsDefaultValueCreated;
 
@@ -2119,8 +2148,10 @@ namespace Microsoft.Maui.Controls
 			public readonly BindableProperty Property;
 			public readonly object Value;
 			public readonly SetterSpecificity Specificity;
+			public readonly bool CoerceOnReplay;
+			public bool IsCanceled;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity)
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool coerceOnReplay)
 			{
 				Property = property;
 				Context = context;
@@ -2128,6 +2159,7 @@ namespace Microsoft.Maui.Controls
 				CurrentlyApplying = currentlyApplying;
 				Attributes = attributes;
 				Specificity = specificity;
+				CoerceOnReplay = coerceOnReplay;
 			}
 		}
 	}

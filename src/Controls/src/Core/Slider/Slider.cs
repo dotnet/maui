@@ -123,8 +123,7 @@ namespace Microsoft.Maui.Controls
 			var current = context.Values.GetSpecificity();
 			if (current.IsHandler)
 				current = context.Values.GetClearedSpecificity();
-			canDeferProjection = !current.IsAnimation &&
-				(context.Attributes & BindableContextAttributes.IsBeingSet) == 0;
+			canDeferProjection = !current.IsAnimation;
 			return specificity.Value < current && !ReplacesManualValueWithDynamicResource(context, specificity.Value, current);
 		}
 

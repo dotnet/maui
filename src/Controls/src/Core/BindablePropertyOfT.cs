@@ -301,7 +301,14 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (property.TypedCoerceValueForSet is { } coerceForSet)
+			{
+				if (GetShadowedProjectionContext(property, specificity) is { } pendingContext)
+				{
+					SetValueCoreAfterCoerce(property, pendingContext, BindablePropertyContext<T>.Box(value), flags, SetValuePrivateFlags.Default, specificity, coerceOnReplay: true);
+					return;
+				}
 				value = coerceForSet(this, value, specificity);
+			}
 			else if (property.TypedCoerceValue != null)
 				value = property.TypedCoerceValue(this, value);
 
@@ -443,13 +450,17 @@ namespace Microsoft.Maui.Controls
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		void ApplyDelayedSetters(Queue<SetValueArgs> delayQueue)
+		void ApplyDelayedSetters(Queue<SetValueArgs> delayQueue, bool silent = false)
 		{
 			while (delayQueue.Count > 0)
 			{
 				SetValueArgs s = delayQueue.Dequeue();
-				if (s != null)
-					SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
+				if (s != null && !s.IsCanceled)
+				{
+					object value = s.CoerceOnReplay ? s.Property.CoerceValueForSet(this, s.Value, s.Specificity) : s.Value;
+					SetValueActual(s.Property, s.Context, value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent,
+						deferredProjection: s.CoerceOnReplay ? s : null);
+				}
 			}
 		}
 

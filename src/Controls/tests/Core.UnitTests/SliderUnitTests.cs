@@ -154,8 +154,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(4d, slider.Value);
 		}
 
-		[Fact]
-		public void DeferredStyleValueRemainsSteppedWhenAReentrantClearRevealsIt()
+		[Theory]
+		[InlineData(false, false, 9, 8)]
+		[InlineData(true, false, 3, 4)]
+		[InlineData(false, true, 9, 8)]
+		public void DeferredStyleValueRestoresTheEffectiveRequestAfterAReentrantWrite(bool clearLocal, bool removeStyle, double stepped, double restored)
 		{
 			var slider = new Slider(0, 10, 8);
 			bool appliedStyle = false;
@@ -165,17 +168,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					return;
 
 				appliedStyle = true;
-				slider.Style = new Style(typeof(Slider))
-				{
-					Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
-				};
-				slider.ClearValue(Slider.ValueProperty);
+				slider.Style = CreateStyle(5);
+				slider.Style = CreateStyle(4);
+				if (removeStyle)
+					slider.Style = null;
+				if (clearLocal)
+					slider.ClearValue(Slider.ValueProperty);
 			};
 
 			slider.StepSize = 3;
 
 			Assert.True(appliedStyle);
-			Assert.Equal(3d, slider.Value);
+			Assert.Equal(stepped, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(restored, slider.Value);
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(removeStyle ? 0d : 4d, slider.Value);
+
+			static Style CreateStyle(double value) => new(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = value } }
+			};
 		}
 
 		[Fact]
