@@ -2289,10 +2289,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task PropertySelectionAfterClampedBoundsRestorationScrollsToRequestedItem(bool useCurrentItem)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task PropertySelectionAfterClampedBoundsRestorationScrollsToRequestedItem(bool useCurrentItem, bool resizeDuringDebounce)
 		{
+			if (resizeDuringDebounce && !OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
 			SetupBuilder();
 
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -2352,6 +2358,21 @@ namespace Microsoft.Maui.DeviceTests
 				else
 				{
 					carousel.Position = 2;
+				}
+
+				if (resizeDuringDebounce)
+				{
+					carousel.HeightRequest = 260;
+					bounds = collectionView.Bounds;
+					collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, 260);
+					controller.ViewWillLayoutSubviews();
+					Assert.Equal(2, controller.PositionBeforeBoundsChange);
+
+					collectionView.SetNeedsLayout();
+					collectionView.LayoutIfNeeded();
+					controller.ViewDidLayoutSubviews();
+					collectionView.CollectionViewLayout.InvalidateLayout();
+					collectionView.LayoutIfNeeded();
 				}
 
 				bool IsRequestedItemCentered()

@@ -122,7 +122,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		void CapturePositionBeforeBoundsChange()
 		{
-			if (_positionBeforeBoundsChange < 0)
+			// A completed restoration may still be filtering native callbacks, but a new resize needs a fresh target.
+			if (_positionBeforeBoundsChange < 0 || (!_isRotating && !_isResizing))
 			{
 				// On iOS 26 Position can change before its debounced native scroll starts.
 				if (_scrollDebounce is not null && ItemsView is CarouselView carousel &&
