@@ -341,7 +341,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		base.DisconnectHandler(platformView);
 	}
 
-	CollectionViewSource CreateCollectionViewSource()
+	CollectionViewSource CreateCollectionViewSource(GroupedItemTemplateCollection2? previousUntemplatedRows)
 	{
 		var itemsSource = Element.ItemsSource;
 		var itemTemplate = Element.ItemTemplate;
@@ -387,9 +387,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			HasUntemplatedGroupedRows = true;
 			return new CollectionViewSource
 			{
-				Source = groupable.IsItemTapEnabled
-					? new GroupedItemTemplateCollection2(itemsSource, null, null, null, Element)
-					: FlattenGroupedItemsSource(itemsSource),
+				Source = new GroupedItemTemplateCollection2(itemsSource, null, null, null, Element,
+					observeChanges: groupable.IsItemTapEnabled, previousUntemplatedRows: previousUntemplatedRows),
 				IsSourceGrouped = false
 			};
 		}
@@ -457,6 +456,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		var horizontalOffset = scrollViewer?.HorizontalOffset ?? 0;
 		var verticalOffset = scrollViewer?.VerticalOffset ?? 0;
 
+		var previousUntemplatedRows = preserveViewport && HasUntemplatedGroupedRows ? GroupedRows : null;
+
 		// Save reference before cleanup nulls the field
 		var oldCollectionViewSource = _collectionViewSource;
 
@@ -464,10 +465,10 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		CleanUpCollectionViewSource();
 
 		// Create the new CollectionViewSource
-		_collectionViewSource = CreateCollectionViewSource();
+		_collectionViewSource = CreateCollectionViewSource(previousUntemplatedRows);
 		_itemsSource = _collectionViewSource?.Source as IList;
 
-		if (_collectionViewSource?.Source is INotifyCollectionChanged incc)
+		if (_collectionViewSource?.Source is INotifyCollectionChanged incc and not GroupedItemTemplateCollection2 { ObservesChanges: false })
 		{
 			_itemsChanged ??= ItemsChanged;
 			_itemsChangedProxy = new WeakNotifyCollectionChangedProxy(incc, _itemsChanged);

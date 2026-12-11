@@ -620,7 +620,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
-		public async Task UntemplatedGroupingKeepsScrollOffsetWhenTapObservationChanges(bool useCommand, bool horizontal)
+		public async Task UntemplatedGroupingKeepsScrollOffsetAndSelectionWhenTapObservationChanges(bool useCommand, bool horizontal)
 		{
 			SetupBuilderCollectionView2();
 			var collectionView = new CollectionView
@@ -629,13 +629,17 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 200,
 				WidthRequest = 200,
 				ItemsLayout = new LinearItemsLayout(horizontal ? ItemsLayoutOrientation.Horizontal : ItemsLayoutOrientation.Vertical),
-				ItemsSource = new[] { Enumerable.Range(0, 100).Select(i => $"Item {i}").ToArray() }
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new[] { Enumerable.Range(0, 100).Select(i => new GeneratedRow(i)) }
 			};
 			void OnTap(object sender, ItemTappedEventArgs args) { }
 			var command = new Command(() => { });
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
+				var displayedRow = ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[1];
+				collectionView.SelectedItems.Add(displayedRow);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(displayedRow, item)));
 				var scroller = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
 				Assert.NotNull(scroller);
 				double GetOffset() => horizontal ? scroller.HorizontalOffset : scroller.VerticalOffset;
@@ -660,8 +664,16 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(scroller.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.SetResult()));
 					await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
 					await AssertEventually(() => Math.Abs(GetOffset() - 400) < 1);
+					Assert.Same(displayedRow, ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[1]);
+					Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+					Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
 				}
 			});
+		}
+
+		sealed class GeneratedRow(int index)
+		{
+			public override string ToString() => $"Item {index}";
 		}
 
 		[Fact]

@@ -31,6 +31,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	bool _updatingGroupItems;
 	bool _resetAfterGroupUpdate;
 
+	internal bool ObservesChanges { get; }
+
 	internal sealed class GroupEntry(object group, int occurrence, int itemIndexAdjustment)
 	{
 		public object Group { get; } = group;
@@ -43,7 +45,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	public GroupedItemTemplateCollection2(IEnumerable itemsSource,
 		DataTemplate? itemTemplate, DataTemplate? groupHeaderTemplate, DataTemplate? groupFooterTemplate,
-		BindableObject container, IMauiContext? mauiContext = null)
+		BindableObject container, IMauiContext? mauiContext = null, bool observeChanges = true,
+		GroupedItemTemplateCollection2? previousUntemplatedRows = null)
 	{
 		_itemsSource = itemsSource;
 		_itemTemplate = itemTemplate;
@@ -52,9 +55,13 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		_container = new(container);
 		_mauiContext = mauiContext;
 		_groupsChanged = OnGroupsChanged;
+		ObservesChanges = observeChanges;
 
-		UpdateGroupSubscriptions(RebuildFlatList());
+		var groups = RebuildFlatList(previousUntemplatedRows);
+		if (!observeChanges)
+			return;
 
+		UpdateGroupSubscriptions(groups);
 		if (_itemsSource is INotifyCollectionChanged incc)
 		{
 			_groupsProxy.Subscribe(incc, _groupsChanged);
@@ -171,7 +178,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		_groupSubscriptions.Clear();
 	}
 
-	Dictionary<object, int> RebuildFlatList()
+	Dictionary<object, int> RebuildFlatList(GroupedItemTemplateCollection2? previousUntemplatedRows = null)
 	{
 		Items.Clear();
 		_groupEntries = new();
@@ -179,6 +186,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		_materializedValueGroups = null;
 		var referenceOccurrences = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
 		Dictionary<object, int>? valueOccurrences = null;
+		var previousRow = 0;
 
 		foreach (var group in _itemsSource)
 		{
@@ -225,11 +233,27 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				Items.Add(header);
 			}
 
-			foreach (var item in itemsList)
+			var previousGroup = previousUntemplatedRows is not null && groupIndex < previousUntemplatedRows._groupEntries.Count
+				? previousUntemplatedRows._groupEntries[groupIndex] : null;
+			// A deferred group may generate new instances each time. The observer switch must not
+			// replace displayed rows; observable groups are refreshed on opt-in to catch up on changes.
+			if (previousGroup is not null && itemsList is not ICollection &&
+				(!ObservesChanges || itemsList is not INotifyCollectionChanged) && IsSameGroup(previousGroup.Group, group))
 			{
-				Items.Add(CreateItemRow(item, groupEntry));
-				groupEntry.ItemCount++;
+				groupEntry.ItemCount = previousGroup.ItemCount;
+				for (int i = 0; i < previousGroup.ItemCount; i++)
+					Items.Add(previousUntemplatedRows![previousRow + i]);
 			}
+			else
+			{
+				foreach (var item in itemsList)
+				{
+					Items.Add(CreateItemRow(item, groupEntry));
+					groupEntry.ItemCount++;
+				}
+			}
+
+			previousRow += previousGroup?.ItemCount ?? 0;
 
 			var footer = CreateFooterContext(group);
 			if (footer is not null)
