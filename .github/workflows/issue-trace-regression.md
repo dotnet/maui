@@ -181,6 +181,8 @@ concurrency:
   cancel-in-progress: false
 
 timeout-minutes: 30
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 
 steps:
   - name: Checkout trusted tracing skill

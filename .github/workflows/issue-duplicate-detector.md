@@ -331,6 +331,8 @@ concurrency:
   job-discriminator: ${{ github.run_id }}
 
 timeout-minutes: 15
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 ---
 
 # Issue duplicate detector

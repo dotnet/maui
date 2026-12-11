@@ -118,8 +118,8 @@ namespace Microsoft.Maui.Controls
 				TrackWeakEventProxy(_fillProxy);
 				_fillProxy.Subscribe(fill, _fillChanged);
 
-				OnParentResourcesChanged(this.GetMergedResources());
-				((IElementDefinition)this).AddResourcesChangedListener(fill.OnParentResourcesChanged);
+				RefreshResourcesOnBrushAttachment();
+				AddResourceScopeChangedListener(fill.OnParentResourcesChanged);
 			}
 		}
 

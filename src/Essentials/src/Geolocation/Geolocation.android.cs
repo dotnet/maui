@@ -95,8 +95,8 @@ namespace Microsoft.Maui.Devices.Sensors
 			var listener = new SingleLocationListener(LocationManager, providerInfo.Accuracy, providers);
 			listener.LocationHandler = HandleLocation;
 
-			cancellationToken = Utils.TimeoutToken(cancellationToken, request.Timeout);
-			cancellationToken.Register(Cancel);
+			using var timeoutTokenSource = Utils.TimeoutTokenSource(cancellationToken, request.Timeout);
+			using var cancellationRegistration = timeoutTokenSource.Token.Register(Cancel);
 
 			// start getting location updates
 			// make sure to use a thread with a looper

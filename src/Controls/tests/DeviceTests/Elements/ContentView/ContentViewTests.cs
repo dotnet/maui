@@ -83,6 +83,9 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if !WINDOWS
+		// WinUI measures a natively Collapsed element as zero, and the label's native visibility
+		// follows its hidden ancestor, so this native measurement cannot apply on Windows.
 		[Fact]
 		public async Task HiddenContainerMeasuresVisibleLabel()
 		{
@@ -112,5 +115,6 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(Visibility.Collapsed, ((IView)label).Visibility);
 			});
 		}
+#endif
 	}
 }

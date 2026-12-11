@@ -51,14 +51,10 @@ class SetFieldsForXNamesVisitor : IXamlNodeVisitor
 		var fieldName = (string)(node.Value);
 
 		// XAML Incremental Hot Reload: field declarations are additive-only (see
-		// CodeBehindCodeWriter.ReconcileNamedFieldsForHotReload / issue #38993), so a renamed/reused
-		// x:Name can resolve to a field whose declared (ghost) type can no longer hold the element
-		// actually produced here (e.g. retyped to an unrelated/incompatible type). Assigning to it
-		// would be a straight type-mismatch compile error, so skip the assignment in that case; a
-		// freshly-constructed instance then simply leaves that field at its default value (an
-		// already-live instance from before the edit keeps whatever it was holding - the assignment is
-		// skipped, not reset). Reusing the x:Name on an assignable type (e.g. a derived control) is
-		// still safe and is assigned normally.
+		// CodeBehindCodeWriter.ReconcileNamedFieldsForHotReload / issues #38993, #41442). The current
+		// XAML decides the type of the fields it declares, so the accumulated field normally matches
+		// the element produced here. Defensively skip the assignment if the accumulated field can't
+		// hold it, as that would be a type-mismatch compile error.
 		if (Context.ProjectItem.EnableIncrementalHotReload)
 		{
 			var assemblyName = Context.Compilation.AssemblyName ?? string.Empty;

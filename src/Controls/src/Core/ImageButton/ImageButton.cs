@@ -361,6 +361,8 @@ namespace Microsoft.Maui.Controls
 
 		IImageSource IImageSourcePart.Source => Source;
 
+		IMenuFlyout IButton.Menu => FlyoutBase.GetMenu(this);
+
 		void IButton.Clicked()
 		{
 			(this as IButtonController).SendClicked();

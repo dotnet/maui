@@ -110,9 +110,8 @@ namespace Microsoft.Maui.Media
 
 			tcsUtterances = new TaskCompletionSource<bool>();
 
-			if (cancelToken != default)
-			{
-				cancelToken.Register(() =>
+			using var registration = cancelToken.CanBeCanceled
+				? cancelToken.Register(() =>
 				{
 					try
 					{
@@ -123,8 +122,8 @@ namespace Microsoft.Maui.Media
 					catch
 					{
 					}
-				});
-			}
+				})
+				: default;
 
 			if (!string.IsNullOrWhiteSpace(options?.Locale?.Language))
 			{
