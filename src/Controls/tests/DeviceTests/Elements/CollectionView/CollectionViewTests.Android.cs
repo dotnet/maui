@@ -579,6 +579,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(Element.AutomationId), false)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(Grid), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(VerticalStackLayout), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterGrid))]
@@ -667,6 +668,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, typeof(FooterGrid))]
 		[InlineData(false, false, null, true)]
 		[InlineData(false, false, typeof(HorizontalStackLayout), true)]
+		[InlineData(false, false, typeof(VerticalStackLayout), true)]
 		[InlineData(false, false, null, false, true)]
 		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, bool useTrigger = false)
 		{
@@ -738,7 +740,9 @@ namespace Microsoft.Maui.DeviceTests
 								source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(CollectionView)))
 							: new Binding(nameof(FooterLayout.Height));
 						binding.FallbackValue = 0d;
-						if (useDescendant)
+						if (useDescendant && footerType == typeof(VerticalStackLayout))
+							footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
+						else if (useDescendant)
 							footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 						sizingView.SetBinding(VisualElement.HeightRequestProperty, binding);
 						Assert.Equal(0d, sizingView.HeightRequest);

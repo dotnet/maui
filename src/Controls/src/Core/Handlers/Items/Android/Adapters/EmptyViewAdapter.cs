@@ -650,6 +650,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				HorizontalStackLayout when !hasStatesOrTriggers && element.GetType() == typeof(HorizontalStackLayout) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsPresentationProperty(property) && HasExplicitSource(binding)),
+				VerticalStackLayout when !hasStatesOrTriggers && element.GetType() == typeof(VerticalStackLayout) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
 				VerticalStackLayout when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
 					IsPresentationProperty(property) && HasExplicitSource(binding)),
 				Grid or VerticalStackLayout when element is Grid || element.GetType() == typeof(VerticalStackLayout) =>
