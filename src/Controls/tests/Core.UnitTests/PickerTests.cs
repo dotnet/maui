@@ -3017,6 +3017,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((0, "B"), Assert.Single(observed));
 		}
 
+		[Fact]
+		public void RemovingSelectedNullDuringRebindingClearsIndexBeforeCollectionObservers()
+		{
+			var items = new ObservableCollection<string> { null };
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items),
+				source: new PickerSelectionContext(items)));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "First" };
+			picker.SelectedIndex = 0;
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			var observed = new List<int>();
+			items.CollectionChanged += (_, _) => observed.Add(picker.SelectedIndex);
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(0);
+			};
+
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "Second" };
+
+			Assert.Equal(-1, Assert.Single(observed));
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+		}
+
 		static List<(int, string)> ObserveRemovalDuringContextChange(Picker picker, ObservableCollection<string> items)
 		{
 			var observed = new List<(int, string)>();
