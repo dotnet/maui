@@ -737,11 +737,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ContinuousRangeRecoercionKeepsReentrantValueRequest()
+		public void ContinuousRangeRecoercionRestoresOriginalRequestAfterReentrantWrite()
 		{
 			var slider = new Slider(0, 100, 20);
+			var changes = new List<double>();
 			slider.ValueChanged += (_, e) =>
 			{
+				changes.Add(e.NewValue);
 				if (e.NewValue == 10)
 					slider.Value = 7;
 			};
@@ -750,6 +752,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(7d, slider.Value);
 
 			slider.Maximum = 100;
+			Assert.Equal(20d, slider.Value);
+			Assert.Equal(new[] { 10d, 7d, 20d }, changes);
+		}
+
+		[Fact]
+		public void ContinuousRangeRecoercionKeepsNewRequestWhenCallbackEnablesStepping()
+		{
+			var slider = new Slider(0, 100, 20);
+			slider.ValueChanged += (_, e) =>
+			{
+				if (e.NewValue == 10 && slider.StepSize is null)
+				{
+					slider.StepSize = 3;
+					slider.Value = 7;
+				}
+			};
+
+			slider.Maximum = 10;
+			Assert.Equal(6d, slider.Value);
+
+			slider.StepSize = null;
 			Assert.Equal(7d, slider.Value);
 		}
 

@@ -105,8 +105,8 @@ namespace Microsoft.Maui.Controls
 			// Consume the marker before any notification can make a new Value request.
 			if (_skipNextValueRequest)
 				_skipNextValueRequest = false;
-			// A synchronous binding echo must not replace the request that caused a range or step projection.
-			else if (!shadowed && !equalBindingEcho && !(handlerBindingWrite && _isRecoercingContinuous))
+			// Continuous range updates retain their request throughout reentrant notifications.
+			else if (!shadowed && !equalBindingEcho && (!_isRecoercingContinuous || StepSize.HasValue))
 			{
 				_requestedValue = value;
 				_userSetValue = true;
