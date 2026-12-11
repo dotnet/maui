@@ -8,7 +8,10 @@ namespace Microsoft.Maui.Controls
 #if WINDOWS || ANDROID || IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Compatibility.ImageCellRenderer))]
 #endif
-	public class ImageCell : TextCell
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(["AutomationId", "ImageSource", "Text", "TextColor", "Detail", "DetailColor"], [])]
+#endif
+	public partial class ImageCell : TextCell
 	{
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
 		public static readonly BindableProperty ImageSourceProperty = BindableProperty<ImageSource>.CreateCompatible(nameof(ImageSource), typeof(ImageCell), null,
