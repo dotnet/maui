@@ -21,3 +21,4 @@ Microsoft.Maui.Graphics.Platform.PlatformImage.Save(System.IO.Stream! stream, Mi
 Microsoft.Maui.Graphics.Platform.PlatformImage.SaveAsync(System.IO.Stream! stream, Microsoft.Maui.Graphics.ImageFormat format, Microsoft.Maui.Graphics.ImageSaveOptions? options) -> System.Threading.Tasks.Task!
 Microsoft.Maui.Graphics.Platform.PlatformImageLoadingService.FromStream(System.IO.Stream! stream, Microsoft.Maui.Graphics.ImageLoadOptions? options) -> Microsoft.Maui.Graphics.IImage!
 static Microsoft.Maui.Graphics.Platform.PlatformImage.FromStream(System.IO.Stream! stream, Microsoft.Maui.Graphics.ImageLoadOptions? options) -> Microsoft.Maui.Graphics.IImage!
+override Microsoft.Maui.Graphics.Platform.PlatformCanvas.Dispose() -> void
