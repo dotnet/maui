@@ -158,8 +158,12 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ReplacementNullCurrentItemPositionRedirectCentersRequestedItem() =>
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3, fromNullCurrentItem: true);
 
-		[Fact]
-		public async Task AnimatedReplacementRedirectToOffCenterTargetPreservesAnimation()
+		[Theory]
+		[InlineData(3, false, false)]
+		[InlineData(4, true, false)]
+		[InlineData(4, true, true)]
+		public async Task AnimatedReplacementRedirectToOffCenterTargetPreservesAnimation(
+			int target, bool clampedEdge, bool superseded)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -180,10 +184,11 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Loop = false,
 				WidthRequest = 300,
-				HeightRequest = 200,
+				HeightRequest = clampedEdge ? 300 : 200,
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				PeekAreaInsets = clampedEdge ? new Thickness(0, 20, 0, 20) : Thickness.Zero,
 				ItemsSource = items,
 				IsScrollAnimated = true,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -196,27 +201,65 @@ namespace Microsoft.Maui.DeviceTests
 					!controller.IsScrollInteractionActive());
 				controller.SelectionScrolls.Clear();
 
-				const int target = 3;
+				var changes = new List<object>();
 				carousel.CurrentItemChanged += (_, e) =>
 				{
+					changes.Add(e.CurrentItem);
 					if (e.CurrentItem is null)
 						carousel.Position = target;
 				};
+
+				const int supersedingTarget = 2;
+				if (superseded)
+				{
+					controller.SelectionScrollStarted = () =>
+					{
+						controller.SelectionScrollStarted = null;
+						carousel.Position = supersedingTarget;
+					};
+				}
 
 				carousel.ItemsSource = replacement;
 				Assert.Equal(target, carousel.Position);
 				Assert.Null(carousel.CurrentItem);
 				var collectionView = controller.CollectionView;
-				using var indexPath = controller.GetScrollToIndexPath(target);
+				int expectedPosition = superseded ? supersedingTarget : target;
+				using var indexPath = controller.GetScrollToIndexPath(expectedPosition);
 				await AssertEventually(() =>
-					carousel.Position == target && ReferenceEquals(carousel.CurrentItem, replacement[target]) &&
+					carousel.Position == expectedPosition && ReferenceEquals(carousel.CurrentItem, replacement[expectedPosition]) &&
 					collectionView.CellForItem(indexPath) is TemplatedCell2 { Hidden: false } cell &&
-					cell.PlatformHandler?.VirtualView is View view && ReferenceEquals(view.BindingContext, replacement[target]) &&
-					Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).GetMidY() -
-						collectionView.Bounds.GetMidY())) <= 1);
+					cell.PlatformHandler?.VirtualView is View view && ReferenceEquals(view.BindingContext, replacement[expectedPosition]) &&
+					ReachedDestination(cell));
 
-				Assert.Equal((target, UICollectionViewScrollPosition.CenteredVertically, true),
-					Assert.Single(controller.SelectionScrolls));
+				if (superseded)
+				{
+					Assert.Collection(controller.SelectionScrolls,
+						scroll => Assert.Equal((target, UICollectionViewScrollPosition.CenteredVertically, true), scroll),
+						scroll => Assert.Equal(supersedingTarget, scroll.Item));
+					Assert.DoesNotContain(replacement[target], changes);
+				}
+				else
+				{
+					Assert.Equal((target, UICollectionViewScrollPosition.CenteredVertically, true),
+						Assert.Single(controller.SelectionScrolls));
+				}
+
+				if (clampedEdge)
+				{
+					carousel.IsScrollAnimated = false;
+					carousel.Position = 1;
+					await AssertEventually(() => carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, replacement[1]));
+				}
+
+				bool ReachedDestination(TemplatedCell2 cell)
+				{
+					var centerDelta = cell.ConvertRectToView(cell.Bounds, collectionView).GetMidY() -
+						collectionView.Bounds.GetMidY();
+					return clampedEdge && !superseded
+						? centerDelta > 1 && Math.Abs((double)(collectionView.ContentOffset.Y -
+							(collectionView.ContentSize.Height - collectionView.Bounds.Height + collectionView.AdjustedContentInset.Bottom))) <= 1
+						: Math.Abs((double)centerDelta) <= 1;
+				}
 			});
 		}
 
@@ -763,6 +806,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public List<UICollectionViewScrollPosition> ReplayedAlignments { get; } = new();
 			public List<(int Item, UICollectionViewScrollPosition Alignment, bool Animated)> SelectionScrolls { get; } = new();
+			public Action SelectionScrollStarted { get; set; }
 
 			internal override void ReplayAnimatedScrollToItem(NSIndexPath indexPath, UICollectionViewScrollPosition alignment)
 			{
@@ -774,6 +818,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				SelectionScrolls.Add(((int)indexPath.Item, alignment, animated));
 				base.ScrollToSelection(indexPath, alignment, animated);
+				SelectionScrollStarted?.Invoke();
 			}
 		}
 

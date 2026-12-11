@@ -62,6 +62,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (!carouselViewController2.IsBoundsRestorationRequest(args))
 			{
 				carouselViewController2.CancelPendingBoundsChangeRestoration();
+				carouselViewController2.CancelAnimatedSourceResetScroll();
 			}
 
 			if (VirtualView?.Loop == true)

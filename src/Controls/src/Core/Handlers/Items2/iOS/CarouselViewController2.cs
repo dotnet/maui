@@ -38,6 +38,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		int _section = 0;
 		bool _wasDetachedFromWindow = false;
 		int _gotoPosition = -1;
+		bool _gotoPositionIsSourceReset;
 		bool _gotoPositionIsAnimated;
 		// Bounds of an in-flight animated ScrollTo. Non-looping carousels suppress transient
 		// page notifications between these bounds.
@@ -291,6 +292,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (!_pagingAxisChanged && _animateBoundsSelection)
 			{
 				// Replay after the rotation hook so a selection it redirected can also animate.
+				bool sourceReset = carousel.Position == position &&
+					(_sourceResetDebounceOrigin >= 0 || (_gotoPosition == position && _gotoPositionIsSourceReset));
 				CancelPositionDebounce();
 				var alignment = _boundsScrollToAlignment;
 				CancelBoundsChangeRestoration();
@@ -302,7 +305,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				else
 				{
 					_gotoPosition = -1;
-					ScrollToPosition(position, carousel.Position, true, forceScroll: true);
+					ScrollToPosition(position, carousel.Position, true, forceScroll: true, sourceReset: sourceReset);
 				}
 				return;
 			}
@@ -364,6 +367,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public override void DraggingStarted(UIScrollView scrollView)
 		{
 			DragStartPosition = ItemsView?.Position ?? -1;
+			CancelAnimatedSourceResetScroll();
 			if (_sourceResetDebounceOrigin >= 0)
 			{
 				CancelPositionDebounce();
@@ -703,6 +707,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (ItemsView is CarouselView carousel)
 			{
 				carousel.IsScrolling = isScrolling;
+			}
+		}
+
+		internal void ScrollAnimationEnded(UIScrollView scrollView)
+		{
+			UpdateIsScrolling(false);
+
+			var target = _gotoPosition;
+			if (!_gotoPositionIsSourceReset || target < 0 || !ReferenceEquals(scrollView, CollectionView))
+			{
+				return;
+			}
+
+			if (ItemsView is not CarouselView { CurrentItem: null } carousel || carousel.Position != target ||
+				IsScrollInteractionActive())
+			{
+				CancelAnimatedSourceResetScroll();
+				return;
+			}
+
+			// A clamped edge can be the native destination without producing an integral layout page.
+			if (!_isRotating && !_isResizing && ItemsSource is { } source && IsAtNativeScrollDestination(target))
+			{
+				SetPosition(target, source);
+			}
+		}
+
+		internal void CancelAnimatedSourceResetScroll()
+		{
+			if (_gotoPositionIsSourceReset)
+			{
+				_gotoPosition = -1;
+				_gotoPositionIsSourceReset = false;
 			}
 		}
 
@@ -1095,10 +1132,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		void SetScrollTarget(int position, bool animate = false)
+		void SetScrollTarget(int position, bool animate = false, bool sourceReset = false)
 		{
 			_gotoPosition = position;
 			_gotoPositionIsAnimated = animate;
+			_gotoPositionIsSourceReset = animate && sourceReset && !IsHorizontal;
 			ClearScrollToRange();
 		}
 
@@ -1139,7 +1177,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		}
 
 		void ScrollToPosition(int goToPosition, int carouselPosition, bool animate, bool forceScroll = false,
-			bool supersedePositionDebounce = false)
+			bool supersedePositionDebounce = false, bool sourceReset = false)
 		{
 			if (ItemsView is not CarouselView carousel)
 			{
@@ -1189,7 +1227,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					CancelPositionDebounce();
 				}
 
-				SetScrollTarget(goToPosition, animate);
+				SetScrollTarget(goToPosition, animate, sourceReset);
 
 				// This scroll (Position/CurrentItem changes, loop toggles) bypasses ScrollToRequested,
 				// so it must clear/arm the MacCatalyst pending restore itself; otherwise it is not
@@ -1258,6 +1296,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (position == _gotoPosition)
 				{
 					_gotoPosition = -1;
+					_gotoPositionIsSourceReset = false;
 				}
 				else
 				{
@@ -1509,6 +1548,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				CancelPositionDebounce();
 			}
 
+			CancelAnimatedSourceResetScroll();
 			if (currentItemIndex.Row == _gotoPosition)
 			{
 				_gotoPosition = -1;
@@ -1543,6 +1583,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var carouselPosition = carousel.Position;
 
 			int sourceResetOrigin = _sourceResetDebounceOrigin;
+			if (_gotoPositionIsSourceReset && _gotoPosition >= 0 && carouselPosition != _gotoPosition &&
+				carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount)
+			{
+				// The new request still needs to establish selection in the replacement source.
+				CancelAnimatedSourceResetScroll();
+				sourceResetOrigin = 0;
+			}
+
 			if (_sourceResetPositionSync is { } reset && ReferenceEquals(reset.Source, ItemsSource))
 			{
 				if (carouselPosition == reset.Position)
@@ -1656,7 +1704,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 							bool animate = currentCarousel.AnimatePositionChanges &&
 								(sourceResetOrigin < 0 || !IsAtNativeScrollDestination(updatedCarouselPosition));
 							ScrollToPosition(updatedCarouselPosition, updatedCurrentItemPosition,
-								animate, forceScroll: sourceResetOrigin >= 0);
+								animate, forceScroll: sourceResetOrigin >= 0, sourceReset: sourceResetOrigin >= 0);
 							if (sourceResetOrigin >= 0 && !animate && _gotoPosition == updatedCarouselPosition &&
 								ReferenceEquals(source, ItemsSource) && ReferenceEquals(currentCarousel, ItemsView))
 							{
