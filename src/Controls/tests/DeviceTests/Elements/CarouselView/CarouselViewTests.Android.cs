@@ -856,6 +856,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DirectPlatformScrollDefersQueuedTargetWithoutReenteringScrollHooks()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<AdapterTrackingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = (AdapterTrackingCarouselRecyclerView)handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var args = new ScrollToRequestEventArgs("D", null, ScrollToPosition.Center, false);
+				recycler.TrackedScrollRequest = args;
+
+				Task.Run(() => items[2] = "X").GetAwaiter().GetResult();
+				items.Add("D");
+				Assert.Equal(3, recycler.GetAdapter().ItemCount);
+				((IMauiRecyclerView<CarouselView>)recycler).ScrollTo(args);
+
+				await AssertEventually(() => carousel.Position == 3 && Equals(carousel.CurrentItem, "D") &&
+					GetPlatformPosition(handler) == 3);
+				Assert.Equal(1, recycler.TrackedPlatformScrolls);
+				Assert.Equal(0, recycler.TrackedRequestHooks);
+			});
+		}
+
+		[Fact]
 		public async Task BackgroundInsertionPolicyRetainsPrecedenceAfterObserverScroll()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -1324,9 +1362,14 @@ namespace Microsoft.Maui.DeviceTests
 			public int CustomScrollIndex { get; set; } = -1;
 			public int CustomScrolls { get; private set; }
 			public bool OffsetInRequestHook { get; set; }
+			public ScrollToRequestEventArgs TrackedScrollRequest { get; set; }
+			public int TrackedPlatformScrolls { get; private set; }
+			public int TrackedRequestHooks { get; private set; }
 
 			public override void ScrollTo(ScrollToRequestEventArgs args)
 			{
+				if (ReferenceEquals(args, TrackedScrollRequest))
+					TrackedPlatformScrolls++;
 				base.ScrollTo(args);
 				if (!OffsetInRequestHook)
 					ApplyOffset(args);
@@ -1334,6 +1377,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			protected override void ScrollToRequested(object sender, ScrollToRequestEventArgs args)
 			{
+				if (ReferenceEquals(args, TrackedScrollRequest))
+					TrackedRequestHooks++;
 				base.ScrollToRequested(sender, args);
 				if (OffsetInRequestHook)
 					ApplyOffset(args);
