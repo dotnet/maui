@@ -92,7 +92,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 1, true, 20)]
 		[InlineData(false, 2, false, 20)]
 		[InlineData(false, 2, true, 20)]
-		public async Task ReplacingSourceWithSingletonDefersSelection(bool loop, int initialItemCount, bool assignCurrentItem, int horizontalPeek)
+		[InlineData(false, 2, false, 0, true, 1)]
+		[InlineData(false, 2, true, 0, true, 1)]
+		public async Task ReplacingSourceWithSingletonDefersSelection(bool loop, int initialItemCount, bool assignCurrentItem,
+			int horizontalPeek, bool vertical = false, int initialPosition = 0)
 		{
 			SetupBuilder();
 			var items = initialItemCount == 1 ? new[] { "First" } : new[] { "First", "Second" };
@@ -100,6 +103,7 @@ namespace Microsoft.Maui.DeviceTests
 			var carousel = new CarouselView
 			{
 				Loop = loop,
+				Position = initialPosition,
 				PeekAreaInsets = new Thickness(horizontalPeek, 0),
 				WidthRequest = 300,
 				HeightRequest = 200,
@@ -107,12 +111,16 @@ namespace Microsoft.Maui.DeviceTests
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
+			if (vertical)
+			{
+				carousel.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None };
+			}
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
 			{
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
-				await AssertEventually(() => controller.InitialPositionSet && carousel.Position == 0 &&
-					ReferenceEquals(carousel.CurrentItem, items[0]) && !controller.IsScrollInteractionActive());
+				await AssertEventually(() => controller.InitialPositionSet && carousel.Position == initialPosition &&
+					ReferenceEquals(carousel.CurrentItem, items[initialPosition]) && !controller.IsScrollInteractionActive());
 
 				var changes = new List<object>();
 				var commandItems = new List<object>();
@@ -143,7 +151,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
 					var bounds = collectionView.Bounds;
-					return Math.Abs((double)(frame.X + frame.Width / 2 - (bounds.X + bounds.Width / 2))) <= 1;
+					return Math.Abs((double)(vertical ? frame.GetMidY() - bounds.GetMidY() : frame.GetMidX() - bounds.GetMidX())) <= 1;
 				});
 				Assert.Equal(new object[] { null, replacement[0] }, changes);
 				Assert.Equal(new object[] { null, replacement[0] }, commandItems);
