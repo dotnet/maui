@@ -171,7 +171,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// Stop listening for ScrollTo requests
-			oldElement.ScrollToRequested -= ScrollToRequested;
+			oldElement.ScrollToRequested -= OnScrollToRequested;
 
 			DetachScrollAnchor();
 
@@ -236,7 +236,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			UpdateBackground();
 
 			// Listen for ScrollTo requests
-			ItemsView.ScrollToRequested += ScrollToRequested;
+			ItemsView.ScrollToRequested += OnScrollToRequested;
 
 			// Listen for ScrollTo requests
 			AddOrUpdateScrollListener();
@@ -676,7 +676,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_replayingScroll = (args, requestId);
 			try
 			{
-				ScrollTo(args);
+				ScrollToRequested(ItemsView, args);
 			}
 			finally
 			{
@@ -981,11 +981,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		void OnScrollToRequested(object sender, ScrollToRequestEventArgs args)
+		{
+			// Defer the whole CollectionView hook, including any code an override runs after base.
+			if (ItemsView is not CollectionView || !TryDeferScroll(args))
+				ScrollToRequested(sender, args);
+		}
+
 		protected virtual void ScrollToRequested(object sender, ScrollToRequestEventArgs args)
 		{
 			(GetSnapManager()?.GetCurrentSnapHelper() as SingleSnapHelper)?.ResetCurrentTargetPosition();
-			// Defer before calling ScrollTo so the base scroll and its customization run together.
-			if (!TryDeferScroll(args))
+			if (ItemsView is not CarouselView || !TryDeferScroll(args))
 				ScrollTo(args);
 		}
 

@@ -2478,8 +2478,10 @@ namespace Microsoft.Maui.DeviceTests
 			ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
 		};
 
-		[Fact]
-		public Task QueuedScrollCallsCollectionViewOverrideOnceWithItsOffset()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task QueuedScrollCallsCollectionViewOverrideOnceWithItsOffset(bool useRequestHook)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var view = CreateCollectionView(items);
@@ -2488,6 +2490,7 @@ namespace Microsoft.Maui.DeviceTests
 			return WithRecyclerView(view, async (handler, _) =>
 			{
 				var recycler = Assert.IsType<OffsetCollectionRecyclerView>(handler.PlatformView);
+				recycler.OffsetInRequestHook = useRequestHook;
 				var manager = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
 				Layout(recycler);
 
@@ -2514,10 +2517,24 @@ namespace Microsoft.Maui.DeviceTests
 				IGroupableItemsViewSource>(context, getLayout, getAdapter)
 		{
 			public int CustomScrolls { get; private set; }
+			public bool OffsetInRequestHook { get; set; }
 
 			public override void ScrollTo(ScrollToRequestEventArgs args)
 			{
 				base.ScrollTo(args);
+				if (!OffsetInRequestHook)
+					ApplyOffset(args);
+			}
+
+			protected override void ScrollToRequested(object sender, ScrollToRequestEventArgs args)
+			{
+				base.ScrollToRequested(sender, args);
+				if (OffsetInRequestHook)
+					ApplyOffset(args);
+			}
+
+			void ApplyOffset(ScrollToRequestEventArgs args)
+			{
 				if (args.Index == 60 && GetLayoutManager() is LinearLayoutManager manager)
 				{
 					CustomScrolls++;
