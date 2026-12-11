@@ -807,12 +807,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0, true)]
-		[InlineData(1, false)]
-		public Task NativeReorderOnlyOvertakesPendingReplacementOutsideDraggedRange(int replacedIndex, bool moved)
+		[InlineData(false, 0, true)]
+		[InlineData(false, 1, false)]
+		[InlineData(true, 0, true)]
+		[InlineData(true, 1, false)]
+		public Task NativeReorderOnlyOvertakesPendingReplacementOutsideDraggedRange(bool grouped, int replacedIndex, bool moved)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
-			var view = CreateCollectionView(items);
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
 			view.CanReorderItems = true;
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;

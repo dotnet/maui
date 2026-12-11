@@ -46,11 +46,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal bool HasPendingMainThreadChangesBeforeIndexScroll =>
 			_pendingMainThreadChangeCount > _pendingReentrantReplacementCount;
 		internal bool IsReorderingAhead => _reorderAhead is not null;
+		internal bool CanAttemptReorderAhead => !IsReorderingAhead && !_deliveringBackgroundChange &&
+			!_deliveringSelection && !_disposed && !_dispatcher.IsDispatchRequired && _recyclerView?.IsComputingLayout != true;
 
 		internal bool TryBeginReorderAhead(MarshalingObservableCollection snapshot, int from, int to)
 		{
-			if (IsReorderingAhead || _deliveringBackgroundChange || _deliveringSelection || _disposed ||
-				_dispatcher.IsDispatchRequired || _recyclerView?.IsComputingLayout == true ||
+			if (!CanAttemptReorderAhead ||
 				(uint)from >= (uint)snapshot.Count || (uint)to >= (uint)snapshot.Count)
 				return false;
 

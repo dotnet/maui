@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (itemsView.IsGrouped)
 			{
-				if (CollectionChangedDispatcher.IsDispatchRequired)
+				if (CollectionChangedDispatcher.IsDispatchRequired && !CollectionChangedDispatcher.CanAttemptReorderAhead)
 					return false;
 
 				var (fromGroupIndex, fromIndex) = itemsSource.GetGroupAndIndex(fromPosition);
@@ -73,17 +73,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 				}
 
-				if (fromItemIndex < 0 || fromItemIndex >= fromList.Count)
+				if (fromList == null || fromItemIndex < 0 || fromItemIndex >= fromList.Count)
 				{
 					return false;
 				}
 
-				if (toItemIndex < 0 || toItemIndex > toList.Count)
+				if (toList == null || toItemIndex < 0 || toItemIndex > toList.Count)
 				{
 					return false;
 				}
 
-				if (fromList != null && toList != null)
+				var reorderAhead = CollectionChangedDispatcher.IsDispatchRequired;
+				if (reorderAhead && (fromGroupIndex != toGroupIndex ||
+					fromItemsSource is not ObservableItemsSource { Snapshot: { } snapshot } ||
+					!CollectionChangedDispatcher.TryBeginReorderAhead(snapshot, fromItemIndex, toItemIndex)))
+					return false;
+
+				try
 				{
 					var fromItem = fromList[fromItemIndex];
 					SetObserveChanges(fromItemsSource, false);
@@ -97,11 +103,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 
 					NotifyItemMoved(fromPosition, toPosition);
+				}
+				finally
+				{
 					SetObserveChanges(fromItemsSource, true);
 					SetObserveChanges(toItemsSource, true);
-					itemsView.SendReorderCompleted();
-					return true;
+					if (reorderAhead)
+						CollectionChangedDispatcher.EndReorderAhead();
 				}
+				itemsView.SendReorderCompleted();
+				return true;
 			}
 			else if (itemsView.ItemsSource is IList list)
 			{
