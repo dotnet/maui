@@ -146,8 +146,10 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			App.WaitForNoElement(() => App.GetAlert());
 
-			var textAfterClick = remote.GetEventLabel().GetText();
-			ClassicAssert.AreEqual($"Event: {test} (SUCCESS 1)", textAfterClick);
+			// On Mac Catalyst the action sheet's result can be delivered after it leaves the
+			// accessibility tree, so wait for the event label instead of reading it once.
+			App.RetryAssert(() =>
+				ClassicAssert.AreEqual($"Event: {test} (SUCCESS 1)", remote.GetEventLabel().GetText()));
 		}
 	}
 }

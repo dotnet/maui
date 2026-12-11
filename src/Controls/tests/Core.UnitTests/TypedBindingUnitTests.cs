@@ -1223,6 +1223,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TypedBindingOnBindingContextClearsWithInheritedContext()
+		{
+			var label = new Label();
+			label.SetBinding(BindableObject.BindingContextProperty, new TypedBinding<string, string>(s => (s, true), null, null));
+			var parent = new StackLayout { Children = { label }, BindingContext = "item" };
+			Assert.Equal("item", label.BindingContext);
+
+			parent.BindingContext = null;
+
+			Assert.Null(label.BindingContext);
+		}
+
+		[Fact]
 		public void SetBindingContextAfterContextBindingAndInnerBindings()
 		{
 			var label = new Label();
