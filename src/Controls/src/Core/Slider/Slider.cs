@@ -87,11 +87,17 @@ namespace Microsoft.Maui.Controls
 
 		double CoerceSliderValue(double value, SetterSpecificity? specificity)
 		{
+			bool shadowed = IsShadowedValueWrite(specificity, out bool canDeferProjection);
+			// A clear projects the newly revealed setter. A queued write or animation release may become
+			// effective without going through a clear.
+			if (shadowed && canDeferProjection)
+				return value;
+
 			// Consume the marker before any notification can make a new Value request.
 			if (_skipNextValueRequest)
 				_skipNextValueRequest = false;
 			// A synchronous binding echo must not replace the request that caused a range or step projection.
-			else if (!IsShadowedValueWrite(specificity) &&
+			else if (!shadowed &&
 				!((_isRecoercingContinuous || PreservesStepProjection) &&
 					IsApplyingBinding && specificity is { IsHandler: true } && value == Value))
 			{
@@ -104,14 +110,17 @@ namespace Microsoft.Maui.Controls
 			return coerced == value ? value : coerced;
 		}
 
-		bool IsShadowedValueWrite(SetterSpecificity? specificity)
+		bool IsShadowedValueWrite(SetterSpecificity? specificity, out bool canDeferProjection)
 		{
+			canDeferProjection = false;
 			if (!specificity.HasValue || !PreservesStepProjection || GetContext(ValueProperty) is not { } context)
 				return false;
 
 			var current = context.Values.GetSpecificity();
 			if (current.IsHandler)
 				current = context.Values.GetClearedSpecificity();
+			canDeferProjection = !current.IsAnimation &&
+				(context.Attributes & BindableContextAttributes.IsBeingSet) == 0;
 			return specificity.Value < current && !ReplacesManualValueWithDynamicResource(context, specificity.Value, current);
 		}
 

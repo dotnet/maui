@@ -118,16 +118,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(nativeInput ? 9d : 4d, slider.Value);
 		}
 
-		[Fact]
-		public void ClearingLocalValueSnapsRevealedStyleValueBeforeNotifying()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingLocalValueSnapsRevealedStyleValueBeforeNotifying(bool applyStyleWhileStepped)
 		{
-			var slider = new Slider { Maximum = 10 };
-			slider.Style = new Style(typeof(Slider))
+			var slider = new Slider(0, 10, 8);
+			var style = new Style(typeof(Slider))
 			{
 				Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
 			};
-			slider.Value = 8;
+			if (!applyStyleWhileStepped)
+			{
+				slider.Style = style;
+				slider.Value = 8;
+			}
 			slider.StepSize = 3;
+			if (applyStyleWhileStepped)
+				slider.Style = style;
 			Assert.Equal(9d, slider.Value);
 
 			var changes = new List<(double Old, double New, double Effective)>();
@@ -143,6 +151,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			slider.Value = 8;
 			slider.ClearValue(Slider.ValueProperty);
 			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
+		public void DeferredStyleValueRemainsSteppedWhenAReentrantClearRevealsIt()
+		{
+			var slider = new Slider(0, 10, 8);
+			bool appliedStyle = false;
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName != nameof(Slider.Value) || appliedStyle)
+					return;
+
+				appliedStyle = true;
+				slider.Style = new Style(typeof(Slider))
+				{
+					Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+				};
+				slider.ClearValue(Slider.ValueProperty);
+			};
+
+			slider.StepSize = 3;
+
+			Assert.True(appliedStyle);
+			Assert.Equal(3d, slider.Value);
 		}
 
 		[Fact]
