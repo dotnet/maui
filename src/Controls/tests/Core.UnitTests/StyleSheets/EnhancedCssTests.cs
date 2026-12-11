@@ -389,6 +389,49 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void MarginAndPaddingLonghandsComposeWithAggregates()
+		{
+			var label = new Label { StyleClass = ["a"] };
+			CreatePage("label { margin: 10; padding: 5; } .a { margin-left: 20; padding-top: 15; }", label);
+			Assert.Equal(new Thickness(20, 10, 10, 10), label.Margin);
+			Assert.Equal(new Thickness(5, 15, 5, 5), label.Padding);
+
+			label.StyleClass = [];
+			Assert.Equal(new Thickness(10), label.Margin);
+			Assert.Equal(new Thickness(5), label.Padding);
+		}
+
+		[Fact]
+		public void MarginLonghandUsesLowerPrioritySidesWhenLocalMarginIsCleared()
+		{
+			Application.Current.Resources.Add(new Controls.Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = View.MarginProperty, Value = new Thickness(10, 20, 30, 40) } }
+			});
+			var label = new Label { Margin = new Thickness(99) };
+			CreatePage("label { margin-left: 1; }", label);
+			Assert.Equal(new Thickness(99), label.Margin);
+
+			label.ClearValue(View.MarginProperty);
+			Assert.Equal(new Thickness(1, 20, 30, 40), label.Margin);
+		}
+
+		[Fact]
+		public void InheritedMarginAndPaddingLonghandsUseParentAggregateSides()
+		{
+			var label = new Label();
+			var border = new Border
+			{
+				Margin = new Thickness(10, 20, 30, 40),
+				Padding = new Thickness(4, 5, 6, 7),
+				Content = label
+			};
+			CreatePage("label { margin: 1; margin-left: inherit; padding: 2; padding-top: inherit; }", border);
+			Assert.Equal(new Thickness(10, 1, 1, 1), label.Margin);
+			Assert.Equal(new Thickness(2, 5, 2, 2), label.Padding);
+		}
+
+		[Fact]
 		public void InheritedPropertiesFlowToDescendantsAddedLater()
 		{
 			var layout = new StackLayout { StyleClass = ["text"] };

@@ -277,7 +277,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			{
 				if (candidate.Name.StartsWith("--", StringComparison.Ordinal))
 					continue;
-				if (stylable.GetProperty(candidate.Name, inheriting: false) is { } property)
+				var name = candidate.Name switch
+				{
+					"margin-left" or "margin-top" or "margin-right" or "margin-bottom" => "margin",
+					"padding-left" or "padding-top" or "padding-right" or "padding-bottom" => "padding",
+					_ => candidate.Name
+				};
+				if (stylable.GetProperty(name, inheriting: false) is { } property)
 					Add(property, candidate);
 			}
 			if (parentState.Inherited != null)
@@ -295,7 +301,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			{
 				foreach (var pair in byProperty)
 				{
-					if (TryGetValue(element, pair.Key, pair.Value, parentState, out var value))
+					var oldSpecificity = previous != null && previous.TryGetValue(pair.Key, out var old) ? old.Specificity : default;
+					if (TryGetValue(element, pair.Key, pair.Value, parentState, oldSpecificity, out var value))
 						(applied ??= new Dictionary<BindableProperty, AppliedValue>())[pair.Key] = value;
 				}
 			}
@@ -320,11 +327,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return applied;
 		}
 
-		static bool TryGetValue(VisualElement element, BindableProperty property, List<Candidate> candidates, ElementState parentState, out AppliedValue applied)
+		static bool TryGetValue(VisualElement element, BindableProperty property, List<Candidate> candidates, ElementState parentState,
+			SetterSpecificity oldSpecificity, out AppliedValue applied)
 		{
 			// font-style and font-weight both set FontAttributes: each contributes its flag.
 			if (property == FontElement.FontAttributesProperty)
 				return TryGetFontAttributes(element, property, candidates, parentState, out applied);
+			if (property == View.MarginProperty || property == PaddingElement.PaddingProperty)
+				return TryGetThickness(element, property, candidates, parentState, oldSpecificity, out applied);
 
 			foreach (var candidate in candidates)
 			{
@@ -336,6 +346,87 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 			applied = default;
 			return false;
+		}
+
+		static bool TryGetThickness(VisualElement element, BindableProperty property, List<Candidate> candidates,
+			ElementState parentState, SetterSpecificity oldSpecificity, out AppliedValue applied)
+		{
+			double? left = null, top = null, right = null, bottom = null;
+			SetterSpecificity? specificity = null;
+			var aggregate = property == View.MarginProperty ? "margin" : "padding";
+			var stylable = (IStylable)element;
+			foreach (var candidate in candidates)
+			{
+				if (candidate.Name == aggregate)
+				{
+					if (!TryConvert(element, property, candidate, parentState, out var converted) || converted is not Thickness thickness)
+						continue;
+					left ??= thickness.Left;
+					top ??= thickness.Top;
+					right ??= thickness.Right;
+					bottom ??= thickness.Bottom;
+				}
+				else
+				{
+					if (stylable.GetProperty(candidate.Name, inheriting: false) is not { } sideProperty)
+						continue;
+					ref var side = ref left;
+					if (candidate.Name.EndsWith("-top", StringComparison.Ordinal))
+						side = ref top;
+					else if (candidate.Name.EndsWith("-right", StringComparison.Ordinal))
+						side = ref right;
+					else if (candidate.Name.EndsWith("-bottom", StringComparison.Ordinal))
+						side = ref bottom;
+
+					if (side.HasValue)
+						continue;
+					if (IsKeyword(candidate.Value, "inherit") && element.Parent is IStylable parent
+						&& parent.GetProperty(aggregate, inheriting: false) is { } parentProperty
+						&& ((BindableObject)parent).GetValue(parentProperty) is Thickness parentThickness)
+					{
+						side = candidate.Name.EndsWith("-left", StringComparison.Ordinal) ? parentThickness.Left
+							: candidate.Name.EndsWith("-top", StringComparison.Ordinal) ? parentThickness.Top
+							: candidate.Name.EndsWith("-right", StringComparison.Ordinal) ? parentThickness.Right : parentThickness.Bottom;
+					}
+					else if (TryConvert(element, sideProperty, candidate, parentState, out var converted) && converted is double length)
+						side = length;
+					else
+						continue;
+				}
+
+				specificity ??= candidate.GetSpecificity();
+				if (left.HasValue && top.HasValue && right.HasValue && bottom.HasValue)
+					break;
+			}
+
+			if (specificity is not { } winner)
+			{
+				applied = default;
+				return false;
+			}
+
+			Thickness fallback = default;
+			if (!left.HasValue || !top.HasValue || !right.HasValue || !bottom.HasValue)
+			{
+				fallback = (Thickness)property.GetDefaultValue(element);
+				if (element.GetContext(property) is { } context)
+				{
+					// Fill unspecified sides without baking a higher-priority value into the CSS slot.
+					var values = context.Values;
+					var topKey = values.GetSpecificity();
+					var nextKey = values.GetClearedSpecificity();
+					var implicitStyle = new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0);
+					if (topKey < winner && topKey != oldSpecificity && values.GetValue() is Thickness topValue)
+						fallback = topValue;
+					else if (nextKey < winner && nextKey != oldSpecificity && values.GetClearedValue() is Thickness nextValue)
+						fallback = nextValue;
+					else if (values.GetValue(implicitStyle) is Thickness implicitValue)
+						fallback = implicitValue;
+				}
+			}
+			applied = new AppliedValue(winner, new Thickness(left ?? fallback.Left, top ?? fallback.Top,
+				right ?? fallback.Right, bottom ?? fallback.Bottom));
+			return true;
 		}
 
 		static bool TryGetFontAttributes(VisualElement element, BindableProperty property, List<Candidate> candidates, ElementState parentState, out AppliedValue applied)
