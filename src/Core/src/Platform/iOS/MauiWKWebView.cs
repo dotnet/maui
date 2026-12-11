@@ -221,13 +221,14 @@ namespace Microsoft.Maui.Platform
 								if (requestUri.Scheme != Uri.UriSchemeHttp && requestUri.Scheme != Uri.UriSchemeHttps)
 									return;
 
-								if (cookies.GetCookies(requestUri).Count != 0)
+								if (attachedView.Configuration.WebsiteDataStore.Handle == Configuration.WebsiteDataStore.Handle)
 								{
-									if (attachedView.Configuration.WebsiteDataStore.Handle != Configuration.WebsiteDataStore.Handle ||
-										!await handler.SyncPlatformCookiesAsync(requestUri.AbsoluteUri, OwnsIndependentLoad) ||
+									if (!await handler.SyncPlatformCookiesAsync(requestUri.AbsoluteUri, OwnsIndependentLoad) ||
 										!OwnsIndependentLoad())
 										return;
 								}
+								else if (cookies.GetCookies(requestUri).Count != 0)
+									return;
 							}
 
 							LoadRequest(CreateRequest(new NSUrl(requestUri.AbsoluteUri), null));

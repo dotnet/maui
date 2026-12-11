@@ -121,6 +121,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, null)]
 		[InlineData(true, "other")]
 		[InlineData(true, "second")]
+		[InlineData(true, "clear")]
 		public async Task SecondNativeManagedMauiWebViewLoadsPlainHttpsWithoutAttachedHeaders(bool withCookies, string cookieHost)
 		{
 			await InvokeOnMainThreadAsync(async () =>
@@ -130,14 +131,26 @@ namespace Microsoft.Maui.DeviceTests
 				const string header = "X-Maui-Test";
 				var webView = new Controls.WebView { Cookies = withCookies ? new CookieContainer() : null };
 				if (cookieHost is not null)
-					webView.Cookies!.Add(new Uri(cookieHost == "second" ? url : $"https://other.{host}/"),
+					webView.Cookies!.Add(new Uri(cookieHost is "second" or "clear" ? url : $"https://other.{host}/"),
 						new Cookie("MauiSecondary", "present", "/"));
 				var handler = CreateHandler(webView);
 				var secondView = new MauiWebView(handler);
 				try
 				{
-					if (cookieHost == "second")
-						await AttachAndRun(handler.PlatformView, async () => await handler.PlatformView.EnsureCoreWebView2Async());
+					if (cookieHost is "second" or "clear")
+					{
+						await AttachAndRun(handler.PlatformView, async () =>
+						{
+							await handler.PlatformView.EnsureCoreWebView2Async();
+							if (cookieHost == "clear")
+							{
+								await handler.SyncPlatformCookies(url);
+								var cookies = await handler.PlatformView.CoreWebView2.CookieManager.GetCookiesAsync(url);
+								Assert.Contains(cookies, cookie => cookie.Name == "MauiSecondary");
+								webView.Cookies = new CookieContainer();
+							}
+						});
+					}
 
 					await AttachAndRun(secondView, async () =>
 					{
@@ -169,6 +182,11 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							var cookies = await core.CookieManager.GetCookiesAsync(url);
 							Assert.Equal("present", Assert.Single(cookies, cookie => cookie.Name == "MauiSecondary").Value);
+						}
+						else if (cookieHost == "clear")
+						{
+							var cookies = await core.CookieManager.GetCookiesAsync(url);
+							Assert.DoesNotContain(cookies, cookie => cookie.Name == "MauiSecondary");
 						}
 						Assert.Equal("\"second HTTPS view\"", await secondView.ExecuteScriptAsync("document.body.innerText"));
 						Assert.Same(pending, state.PendingScope);
