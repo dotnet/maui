@@ -336,18 +336,23 @@ namespace Microsoft.Maui.Platform
 		{
 			if (AppTitleBarContentControl is { Tag: "MauiAppTitleBarContainerTemplateDefault" } control)
 			{
-				if (property is null || property == WindowTitleBarContentControlMinHeightProperty)
+				if ((property is null || property == WindowTitleBarContentControlMinHeightProperty) &&
+					control.GetBindingExpression(MinHeightProperty) is null)
 					control.MinHeight = WindowTitleBarContentControlMinHeight;
-				if (property is null || property == WindowTitleBarContentControlVisibilityProperty)
+				if ((property is null || property == WindowTitleBarContentControlVisibilityProperty) &&
+					control.GetBindingExpression(VisibilityProperty) is null)
 					control.Visibility = WindowTitleBarContentControlVisibility;
 			}
 
 			if (_appTitleBar is not Grid { Name: "DefaultAppTitleBar" } titleBar)
 				return;
 
-			if (property is null || property == WindowTitleMarginProperty)
+			if ((property is null || property == WindowTitleMarginProperty) &&
+				titleBar.GetBindingExpression(MarginProperty) is null)
 				titleBar.Margin = WindowTitleMargin;
-			if (AppFontIcon is not null && (property is null || property == WindowTitleIconVisibilityProperty))
+			if (AppFontIcon is not null &&
+				(property is null || property == WindowTitleIconVisibilityProperty) &&
+				AppFontIcon.GetBindingExpression(VisibilityProperty) is null)
 				AppFontIcon.Visibility = WindowTitleIconVisibility;
 			if (AppTitle is not null)
 			{

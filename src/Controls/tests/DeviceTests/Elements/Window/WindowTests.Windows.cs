@@ -607,6 +607,75 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UpdatingWindowTitleBarPreservesNativeBindings()
+		{
+			SetupBuilder();
+			var window = new Window(new ContentPage());
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				var root = GetWindowRootView(handler);
+				await AssertEventually(() => root.AppTitle is { IsLoaded: true } &&
+					root.AppTitleBar is Microsoft.UI.Xaml.Controls.Grid { IsLoaded: true });
+				var control = Assert.IsType<Microsoft.UI.Xaml.Controls.ContentControl>(root.AppTitleBarContentControl);
+				var grid = Assert.IsType<Microsoft.UI.Xaml.Controls.Grid>(root.AppTitleBar);
+				var icon = Assert.IsType<Microsoft.UI.Xaml.Controls.Image>(grid.FindName("AppFontIcon"));
+				root.UpdateAppTitleBar(32, true, default);
+				root.WindowTitleIconVisibility = Microsoft.UI.Xaml.Visibility.Visible;
+				var source = new Microsoft.UI.Xaml.Controls.Border
+				{
+					MinHeight = 60,
+					Margin = new Microsoft.UI.Xaml.Thickness(3)
+				};
+				var minHeight = Microsoft.UI.Xaml.FrameworkElement.MinHeightProperty;
+				var margin = Microsoft.UI.Xaml.FrameworkElement.MarginProperty;
+				var visibility = Microsoft.UI.Xaml.UIElement.VisibilityProperty;
+				var visible = Microsoft.UI.Xaml.Visibility.Visible;
+				var collapsed = Microsoft.UI.Xaml.Visibility.Collapsed;
+				control.SetBinding(minHeight, CreateBinding(nameof(source.MinHeight)));
+				control.SetBinding(visibility, CreateBinding(nameof(source.Visibility)));
+				grid.SetBinding(margin, CreateBinding(nameof(source.Margin)));
+				icon.SetBinding(visibility, CreateBinding(nameof(source.Visibility)));
+				await AssertEventually(() => control.MinHeight == 60 &&
+					control.Visibility == visible && grid.Margin.Equals(source.Margin) && icon.Visibility == visible);
+
+				root.UpdateAppTitleBar(0, false, new Microsoft.UI.Xaml.Thickness(7));
+				root.WindowTitleIconVisibility = collapsed;
+				Assert.Equal(0d, root.WindowTitleBarContentControlMinHeight);
+				Assert.Equal(collapsed, root.WindowTitleBarContentControlVisibility);
+				AssertNativeBindings();
+
+				root.UpdateAppTitleBar(32, true, default);
+				Assert.Equal(32d, root.WindowTitleBarContentControlMinHeight);
+				AssertNativeBindings();
+
+				source.MinHeight = 72;
+				source.Margin = new Microsoft.UI.Xaml.Thickness(9);
+				source.Visibility = collapsed;
+				await AssertEventually(() => control.MinHeight == 72 &&
+					control.Visibility == collapsed && grid.Margin.Equals(source.Margin) && icon.Visibility == collapsed);
+
+				Microsoft.UI.Xaml.Data.Binding CreateBinding(string path) => new()
+				{
+					Source = source,
+					Path = new Microsoft.UI.Xaml.PropertyPath(path),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay
+				};
+
+				void AssertNativeBindings()
+				{
+					Assert.NotNull(control.GetBindingExpression(minHeight));
+					Assert.NotNull(control.GetBindingExpression(visibility));
+					Assert.NotNull(grid.GetBindingExpression(margin));
+					Assert.NotNull(icon.GetBindingExpression(visibility));
+					Assert.Equal(60d, control.MinHeight);
+					Assert.Equal(visible, control.Visibility);
+					Assert.Equal(source.Margin, grid.Margin);
+					Assert.Equal(visible, icon.Visibility);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReplacingNativeTitleBarContentTemplateUpdatesRestoredTitle()
 		{
 			SetupBuilder();
