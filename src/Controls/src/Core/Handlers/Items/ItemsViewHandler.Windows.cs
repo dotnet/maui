@@ -140,6 +140,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			// A looping CarouselView has no first or last item to keep in view.
+			if (ItemsView is CarouselView { Loop: true })
+			{
+				return;
+			}
+
 			bool isReset = @event?.CollectionChange == global::Windows.Foundation.Collections.CollectionChange.Reset;
 			bool isGrouped = CollectionViewSource?.IsSourceGrouped == true;
 

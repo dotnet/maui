@@ -216,6 +216,54 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, true)]
+		[InlineData(ItemsLayoutOrientation.Vertical, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, true)]
+		public async Task LoopScrollsBackwardFromInitialItemAndForwardAgain(
+			ItemsLayoutOrientation orientation, bool setCurrentItem)
+		{
+			SetupBuilder();
+			var items = new[] { "Apple", "Banana", "Cherry", "Date", "Orange" };
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, orientation);
+			carouselView.WidthRequest = 100;
+			carouselView.HeightRequest = 100;
+			carouselView.PeekAreaInsets = orientation == ItemsLayoutOrientation.Vertical
+				? new Thickness(0, 100)
+				: new Thickness(100, 0);
+			carouselView.ItemTemplate = new DataTemplate(() =>
+			{
+				var label = new Label { FontSize = 24 };
+				label.SetBinding(Label.TextProperty, ".");
+				return label;
+			});
+			if (setCurrentItem)
+				carouselView.CurrentItem = items[0];
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialPhysicalPosition = await WaitForInitialPositionAsync(handler, scrollViewer);
+				await DrainDispatcherQueueAsync(scrollViewer);
+				initialPhysicalPosition = GetCenteredPhysicalPosition(handler, scrollViewer, 0);
+				Assert.True(initialPhysicalPosition >= items.Length, "Looping must leave native items before the initial item.");
+
+				var container = (WFrameworkElement)handler.PlatformView.ContainerFromIndex(initialPhysicalPosition);
+				var itemLength = GetItemLength(container, orientation);
+				var initialOffset = GetOffset(scrollViewer, orientation);
+				Assert.True(initialOffset >= itemLength);
+
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset - itemLength, orientation);
+				Assert.Equal(items.Length - 1, carouselView.Position);
+				Assert.Same(items[items.Length - 1], carouselView.CurrentItem);
+
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset, orientation);
+				Assert.Equal(0, carouselView.Position);
+				Assert.Same(items[0], carouselView.CurrentItem);
+			});
+		}
+
 		[Fact]
 		public async Task VerticalLoopScrollsBackwardFromFirstItemAndWrapsForwardAgain()
 		{

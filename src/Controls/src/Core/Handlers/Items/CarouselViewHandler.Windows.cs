@@ -569,6 +569,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			try
 			{
 				base.ScrollIntoViewForItemsUpdate(item, alignment);
+				ListViewBase.UpdateLayout();
 			}
 			finally
 			{
@@ -588,7 +589,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (itemsView.Loop)
 			{
-				var currentItemPosition = itemsView.CurrentItem is null ? -1 : GetItemPositionInCarousel(itemsView.CurrentItem);
+				var currentItemPosition = itemsView.CurrentItem is null
+					? -1
+					: GetItemPositionInCarousel(itemsView.CurrentItem);
 				if (currentItemPosition >= 0)
 					SetCarouselViewPosition(currentItemPosition);
 				else
@@ -602,7 +605,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
-				if (ItemsView.CurrentItem != null)
+				if (itemsView.CurrentItem != null)
 					UpdateCurrentItem();
 				else
 					UpdatePosition();
@@ -1264,7 +1267,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (collectionChangeVersion != _collectionChangeVersion)
 					return;
 
-				if (currentItemOverridden)
+				// ItemsViewHandler skips its first/last-item ScrollIntoView for a looping CarouselView,
+				// so scroll to the kept item here using the loop-aware centering path.
+				var keepsLoopedItemInView = itemsView.Loop
+					&& itemsView.CurrentItem is not null
+					&& itemsView.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView;
+
+				if (currentItemOverridden || keepsLoopedItemInView)
 				{
 					_collectionCurrentItemOverride = itemsView.CurrentItem;
 					QueueCollectionCurrentItemOverrideScroll(
