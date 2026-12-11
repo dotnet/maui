@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -26,6 +27,214 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.TabbedPage)]
 	public partial class TabbedPageTests : ControlsHandlerTestBase
 	{
+		[Theory]
+		[InlineData("TabBarNavigationViewMenuItem")]
+		[InlineData("ShellFlyoutBaseShellItemTemplate")]
+		[InlineData("ShellFlyoutMenuItemTemplate")]
+		public async Task NavigationTemplateUpdatesAndRecyclesItsViewModel(string templateKey)
+		{
+			SetupBuilder();
+			var button = new Button { Text = "Navigation item host" };
+			await CreateHandlerAndAddToWindow<ButtonHandler>(button, async handler =>
+			{
+				var template = Assert.IsType<Microsoft.UI.Xaml.DataTemplate>(UI.Xaml.Application.Current.Resources[templateKey]);
+				var item = Assert.IsAssignableFrom<Microsoft.UI.Xaml.Controls.NavigationViewItem>(template.LoadContent());
+				var shellItem = item is Controls.Platform.ShellNavigationViewItem;
+				var originalContent = item.Content;
+				if (shellItem)
+					item.IsSelected = true;
+				else
+					item.Resources[typeof(UI.Xaml.Controls.InfoBadge)] = new UI.Xaml.Style(typeof(UI.Xaml.Controls.InfoBadge))
+					{
+						Setters = { new UI.Xaml.Setter(UI.Xaml.FrameworkElement.WidthProperty, 123d) },
+					};
+				var model = new NavigationViewItemViewModel { Content = "First", IsEnabled = true, Data = button };
+				item.DataContext = model;
+				handler.PlatformView.Content = item;
+				await item.OnLoadedAsync();
+
+				var children = new System.Collections.ObjectModel.ObservableCollection<NavigationViewItemViewModel>();
+				model.MenuItemsSource = children;
+				Assert.Same(children, item.MenuItemsSource);
+				if (shellItem)
+				{
+					var child = Assert.IsType<Controls.Platform.ShellFlyoutItemView>(item.Content);
+					Assert.Same(originalContent, child);
+					Assert.True(item.IsSelected);
+					Assert.True(child.IsSelected);
+					item.IsSelected = false;
+					Assert.False(child.IsSelected);
+					item.IsSelected = true;
+					var newChild = new Controls.Platform.ShellFlyoutItemView();
+					item.Content = newChild;
+					Assert.True(newChild.IsSelected);
+				}
+				else
+				{
+					model.Content = "Updated";
+					model.AutomationId = "UpdatedId";
+					var nativeBackground = new WSolidColorBrush(UI.Colors.Green);
+					item.Background = nativeBackground;
+					item.IsEnabled = false;
+					UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(item, UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+					await Task.Run(() => model.BadgeText = "7");
+					await AssertionExtensions.AssertEventually(() => item.InfoBadge.Value == 7);
+					Assert.Same(nativeBackground, item.Background);
+					Assert.False(item.IsEnabled);
+					Assert.Equal(UI.Xaml.Automation.Peers.AccessibilityView.Raw,
+						UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(item));
+					var badgeBackground = new WSolidColorBrush(UI.Colors.Red);
+					var badgeForeground = new WSolidColorBrush(UI.Colors.Blue);
+					model.BadgeBackground = badgeBackground;
+					model.BadgeForeground = badgeForeground;
+					model.IsEnabled = false;
+					model.IsSelected = true;
+					Assert.Equal("Updated", item.Content);
+					Assert.Equal("UpdatedId", Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(item));
+					Assert.Equal(7, item.InfoBadge.Value);
+					Assert.Equal(UI.Xaml.Visibility.Visible, item.InfoBadge.Visibility);
+					Assert.Same(badgeBackground, item.InfoBadge.Background);
+					Assert.Same(badgeForeground, item.InfoBadge.Foreground);
+					model.BadgeBackground = null;
+					model.BadgeForeground = null;
+					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue,
+						item.InfoBadge.ReadLocalValue(UI.Xaml.Controls.Control.BackgroundProperty));
+					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue,
+						item.InfoBadge.ReadLocalValue(UI.Xaml.Controls.Control.ForegroundProperty));
+					await AssertEventually(() => item.InfoBadge.Width == 123d &&
+						item.InfoBadge.Background is not null && item.InfoBadge.Foreground is not null);
+					Assert.False(item.IsEnabled);
+					Assert.True(item.IsSelected);
+					item.IsSelected = false;
+					Assert.False(model.IsSelected);
+					model.IsSelected = true;
+					Assert.True(item.IsSelected);
+				}
+
+				var replacement = new NavigationViewItemViewModel { Content = "Replacement", IsEnabled = true, Data = button };
+				item.DataContext = replacement;
+				model.MenuItemsSource = new();
+				model.Content = "Obsolete";
+				Assert.Null(item.MenuItemsSource);
+				UI.Xaml.Controls.Border appearance = null;
+				if (!shellItem)
+				{
+					Assert.Equal("Replacement", item.Content);
+					appearance = new UI.Xaml.Controls.Border { Background = new WSolidColorBrush(UI.Colors.Red) };
+					item.SetBinding(UI.Xaml.Controls.Control.BackgroundProperty, new UI.Xaml.Data.Binding
+					{
+						Source = appearance,
+						Path = new UI.Xaml.PropertyPath(nameof(appearance.Background))
+					});
+					Assert.Same(appearance.Background, item.Background);
+					replacement.SelectedBackground = new WSolidColorBrush(UI.Colors.Blue);
+					replacement.IsSelected = true;
+					Assert.Same(appearance.Background, item.Background);
+				}
+				var unloaded = item.OnUnloadedAsync();
+				handler.PlatformView.Content = null;
+				await unloaded;
+				Assert.False(item.IsLoaded);
+				replacement.MenuItemsSource = children;
+				Assert.Null(item.MenuItemsSource);
+				handler.PlatformView.Content = item;
+				await item.OnLoadedAsync();
+				Assert.Same(children, item.MenuItemsSource);
+				AssertionExtensions.InvokeStaleObserverUnload(typeof(Controls.Platform.NavigationViewItemBinding), item);
+				replacement.MenuItemsSource = new();
+				Assert.Same(replacement.MenuItemsSource, item.MenuItemsSource);
+				if (!shellItem)
+				{
+					Assert.False(item.IsEnabled);
+					Assert.Equal(UI.Xaml.Automation.Peers.AccessibilityView.Raw,
+						UI.Xaml.Automation.AutomationProperties.GetAccessibilityView(item));
+					Assert.Same(appearance.Background, item.Background);
+					appearance.Background = new WSolidColorBrush(UI.Colors.Yellow);
+					Assert.NotNull(item.GetBindingExpression(UI.Xaml.Controls.Control.BackgroundProperty));
+					Assert.Same(appearance.Background, item.Background);
+
+					var selection = new UI.Xaml.Controls.ToggleSwitch { IsOn = true };
+					item.SetBinding(UI.Xaml.Controls.NavigationViewItem.IsSelectedProperty, new UI.Xaml.Data.Binding
+					{
+						Source = selection,
+						Path = new UI.Xaml.PropertyPath(nameof(selection.IsOn)),
+						Mode = UI.Xaml.Data.BindingMode.TwoWay
+					});
+					selection.IsOn = false;
+					Assert.False(item.IsSelected);
+					Assert.True(replacement.IsSelected);
+					replacement.IsSelected = false;
+					replacement.IsSelected = true;
+					Assert.NotNull(item.GetBindingExpression(UI.Xaml.Controls.NavigationViewItem.IsSelectedProperty));
+					Assert.False(item.IsSelected);
+
+					var badgeSource = new UI.Xaml.Controls.InfoBadge { Value = 19 };
+					var badge = new UI.Xaml.Controls.InfoBadge();
+					badge.SetBinding(UI.Xaml.Controls.InfoBadge.ValueProperty, new UI.Xaml.Data.Binding
+					{
+						Source = badgeSource,
+						Path = new UI.Xaml.PropertyPath(nameof(badgeSource.Value))
+					});
+					item.InfoBadge = badge;
+					replacement.BadgeText = "7";
+					Assert.Equal(19, badge.Value);
+					badgeSource.Value = 20;
+					Assert.Equal(20, badge.Value);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task PageControlTitleViewUsesDefaultTemplateConverter()
+		{
+			SetupBuilder();
+			var button = new Button { Text = "Title view host" };
+			await CreateHandlerAndAddToWindow<ButtonHandler>(button, async handler =>
+			{
+				var control = new Controls.Platform.PageControl();
+				handler.PlatformView.Content = control;
+				await control.OnLoadedAsync();
+				control.ApplyTemplate();
+
+				var presenter = Assert.IsType<WContentPresenter>(control.GetDescendantByName<WContentPresenter>("TitleViewContent"));
+				Assert.IsAssignableFrom<UI.Xaml.Data.IValueConverter>(presenter.Tag);
+
+				var converter = new TestTitleViewConverter();
+				presenter.Tag = converter;
+				var view = new Label { Text = "Title" };
+				control.TitleView = view;
+				Assert.Same(view, converter.Value);
+				Assert.Same(converter.Result, presenter.Content);
+
+				var native = new UI.Xaml.Controls.ContentControl { Content = "Native title" };
+				presenter.SetBinding(WContentPresenter.ContentProperty, new UI.Xaml.Data.Binding
+				{
+					Source = native,
+					Path = new UI.Xaml.PropertyPath(nameof(native.Content))
+				});
+				control.TitleView = new Label { Text = "Other title" };
+				Assert.Same(view, converter.Value);
+				Assert.NotNull(presenter.GetBindingExpression(WContentPresenter.ContentProperty));
+				native.Content = "Updated native title";
+				Assert.Equal("Updated native title", presenter.Content);
+			});
+		}
+
+		sealed class TestTitleViewConverter : UI.Xaml.Data.IValueConverter
+		{
+			public object Value { get; private set; }
+			public object Result { get; } = new UI.Xaml.Controls.Border();
+
+			public object Convert(object value, Type targetType, object parameter, string language)
+			{
+				Value = value;
+				return Result;
+			}
+
+			public object ConvertBack(object value, Type targetType, object parameter, string language) =>
+				throw new NotSupportedException();
+		}
+
 		[Fact(DisplayName = "Toolbar Visible When Pushing To TabbedPage")]
 		public async Task ToolbarVisibleWhenPushingToTabbedPage()
 		{

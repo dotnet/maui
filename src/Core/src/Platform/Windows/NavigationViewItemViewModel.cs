@@ -77,7 +77,8 @@ namespace Microsoft.Maui.Platform
 		}
 	}
 
-	internal class NavigationViewItemViewModel : INotifyPropertyChanged
+	[WinRT.GeneratedBindableCustomProperty]
+	internal partial class NavigationViewItemViewModel : INotifyPropertyChanged
 	{
 		public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -266,6 +267,7 @@ namespace Microsoft.Maui.Platform
 			set
 			{
 				_isSelected = value;
+				OnPropertyChanged(nameof(IsSelected));
 				OnPropertyChanged(nameof(Background));
 				OnPropertyChanged(nameof(TitleColor));
 				UpdateForeground();
