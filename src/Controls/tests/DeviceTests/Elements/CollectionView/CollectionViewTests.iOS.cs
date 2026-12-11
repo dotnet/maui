@@ -374,44 +374,67 @@ namespace Microsoft.Maui.DeviceTests
 
 			const double emptyWidth = 200;
 			const double supplementaryWidth = 200;
+			Label realizedTemplate = null;
 			var collectionView = new CollectionView
 			{
 				FlowDirection = flowDirection,
 				WidthRequest = 320,
 				HeightRequest = 240,
+				ItemsSource = Array.Empty<string>(),
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
 				Header = new Label { Text = "Header", WidthRequest = supplementaryWidth },
 				Footer = new Label { Text = "Footer", WidthRequest = supplementaryWidth },
 				EmptyView = "Empty",
-				EmptyViewTemplate = new DataTemplate(() => new Label { Text = "Empty", WidthRequest = emptyWidth })
+				EmptyViewTemplate = new DataTemplate(() => realizedTemplate = new Label
+				{
+					Text = "Empty",
+					WidthRequest = emptyWidth
+				})
 			};
 			var container = new Grid { Padding = new Thickness(0, 60, 0, 0), Children = { collectionView } };
+			var initialFrame = collectionView.Frame;
 
 			await CreateHandlerAndAddToWindow<LayoutHandler>(container, async _ =>
 			{
+				await WaitForUIUpdate(initialFrame, collectionView);
 				var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
 				var platformView = handler.Controller.CollectionView;
 				var expectedDirection = flowDirection == FlowDirection.RightToLeft
 					? UIUserInterfaceLayoutDirection.RightToLeft
 					: UIUserInterfaceLayoutDirection.LeftToRight;
 				Assert.Equal(expectedDirection, platformView.EffectiveUserInterfaceLayoutDirection);
+				Assert.True(platformView.Frame.Y > 0, $"Expected a collection offset within its parent, got {platformView.Frame}.");
+
+				CGRect? GetTemplateFrame()
+				{
+					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+					return empty is { Hidden: false } && empty.Superview == platformView
+						&& ReferenceEquals(empty, realizedTemplate?.Handler?.PlatformView)
+						? empty.ConvertRectToView(empty.Bounds, platformView)
+						: null;
+				}
 
 				await AssertEventually(() =>
 				{
-					var inset = platformView.AdjustedContentInset;
-					platformView.SetContentOffset(new CGPoint(-inset.Left, -inset.Top), false);
-					platformView.SetNeedsLayout();
 					platformView.LayoutIfNeeded();
 
 					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, UICollectionElementKindSectionKey.Header);
-					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
-					return platformView.Frame.Y > 0
-						&& header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
-						&& empty is UILabel { Hidden: false, Text: "Empty" }
-						&& empty.Superview == platformView && empty.Bounds.Height > 0
-						&& Math.Abs((double)empty.Bounds.Width - emptyWidth) < 1
-						&& Math.Abs((double)(empty.Center.X - empty.Bounds.Width / 2 - header.Frame.Right)) < 1
-						&& Math.Abs((double)(empty.Center.Y - empty.Bounds.Height / 2)) < 1;
+					return header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
+						&& GetTemplateFrame().HasValue;
+				}, message: "The header should self-size and the EmptyViewTemplate root should be attached directly.");
+
+				bool TemplateFollowsHeader(UICollectionViewLayoutAttributes header, CGRect frame) =>
+					header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
+					&& frame.Height > 0 && Math.Abs((double)frame.Width - emptyWidth) < 1
+					&& Math.Abs((double)(frame.X - header.Frame.Right)) < 1
+					&& Math.Abs((double)frame.Y) < 1;
+
+				await AssertEventually(() =>
+				{
+					platformView.LayoutIfNeeded();
+
+					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, UICollectionElementKindSectionKey.Header);
+					return GetTemplateFrame() is CGRect frame && TemplateFollowsHeader(header, frame);
 				}, message: "In an offset parent the direct template should start after the sized header at collection-local Y=0.");
 
 				await AssertEventually(() =>
@@ -426,17 +449,13 @@ namespace Microsoft.Maui.DeviceTests
 					var layout = platformView.CollectionViewLayout;
 					var header = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
 					var footer = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer);
-					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
 
-					return header is not null && footer is not null && empty is not null && !empty.Hidden
+					return GetTemplateFrame() is CGRect frame && TemplateFollowsHeader(header, frame)
+						&& footer is not null
 						&& Math.Abs((double)footer.Frame.Width - supplementaryWidth) < 1
 						&& header.Frame.Width + footer.Frame.Width >= platformView.Bounds.Width
 						&& endOffset > -inset.Left && footer.Frame.IntersectsWith(platformView.Bounds)
-						&& Math.Abs((double)empty.Bounds.Width - emptyWidth) < 1
-						&& empty.Bounds.Height > 0
-						&& Math.Abs((double)(empty.Center.X - empty.Bounds.Width / 2 - header.Frame.Right)) < 1
-						&& Math.Abs((double)(empty.Center.Y - empty.Bounds.Height / 2)) < 1
-						&& Math.Abs((double)(footer.Frame.X - empty.Center.X - empty.Bounds.Width / 2)) < 1
+						&& Math.Abs((double)(footer.Frame.X - frame.Right)) < 1
 						&& platformView.ContentSize.Width >= footer.Frame.Right - 1;
 				}, message: "Horizontal EmptyView should reserve the template root's requested width even without free viewport space.");
 			});
