@@ -1,6 +1,7 @@
 ﻿#nullable disable
 using System;
 using Microsoft.Maui.Controls.Compatibility;
+using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
@@ -8,12 +9,17 @@ namespace Microsoft.Maui.Controls
 	{
 		internal static new void RemapForControls()
 		{
+			PropertyMapper.RegisterFrameworkMappings(EditorHandler.Mapper, RemapPropertiesForControls);
+		}
+
+		static void RemapPropertiesForControls(IPropertyMapper<IEditor, IEditorHandler> mapper)
+		{
 			// Adjust the mappings to preserve Controls.Editor legacy behaviors
 #if WINDOWS
-			EditorHandler.Mapper.ReplaceMapping<Editor, IEditorHandler>(PlatformConfiguration.WindowsSpecific.InputView.DetectReadingOrderFromContentProperty.PropertyName, MapDetectReadingOrderFromContent);
+			mapper.ReplaceMapping<Editor, IEditorHandler>(PlatformConfiguration.WindowsSpecific.InputView.DetectReadingOrderFromContentProperty.PropertyName, MapDetectReadingOrderFromContent);
 #endif
-			EditorHandler.Mapper.ReplaceMapping<Editor, IEditorHandler>(nameof(Text), MapText);
-			EditorHandler.Mapper.ReplaceMapping<Editor, IEditorHandler>(nameof(TextTransform), MapText);
+			mapper.ReplaceMapping<Editor, IEditorHandler>(nameof(Text), MapText);
+			mapper.ReplaceMapping<Editor, IEditorHandler>(nameof(TextTransform), MapText);
 
 #if ANDROID
 			if (RuntimeFeature.IsMaterial3Enabled)
@@ -26,12 +32,12 @@ namespace Microsoft.Maui.Controls
 #endif
 
 #if IOS || ANDROID
-			EditorHandler.Mapper.AppendToMapping(nameof(VisualElement.IsFocused), InputView.MapIsFocused);
-			EditorHandler.Mapper.AppendToMapping(nameof(VisualElement.IsVisible), InputView.MapIsVisible);
+			mapper.AppendToMapping(nameof(VisualElement.IsFocused), InputView.MapIsFocused);
+			mapper.AppendToMapping(nameof(VisualElement.IsVisible), InputView.MapIsVisible);
 #endif
 
 #if IOS || MACCATALYST
-			EditorHandler.Mapper.AppendToMapping<Editor, IEditorHandler>(nameof(AutoSize), MapAutoSize);
+			mapper.AppendToMapping<Editor, IEditorHandler>(nameof(AutoSize), MapAutoSize);
 #endif
 
 #if ANDROID

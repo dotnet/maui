@@ -1070,6 +1070,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Image", false)]
 	[InlineData("Image", true)]
 	[InlineData("Entry", false)]
+	[InlineData("Editor", false)]
+	[InlineData("Editor", true)]
 	public Task BindableLayoutExcludedStockItemsDoNotRescanAncestorAndRecoverTheirRole(string control, bool transparent) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1083,6 +1085,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				{
 					"Image" => new Image(),
 					"Entry" => new Entry { Placeholder = "Action" },
+					"Editor" => new Editor { Text = "Action" },
 					_ => new Button { Text = "Action" },
 				};
 				if (templateItem is Image)
@@ -1117,17 +1120,19 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				"Image" => Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView),
 				"Entry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
+				"Editor" => Assert.IsType<MauiTextView>(Assert.IsType<EditorHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
-			var nativeRoot = control == "Button" ? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
+			var nativeRoot = control == "Button" || (control == "Editor" && itemHandler.HasContainer)
+				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Equal(!transparent, nativeItem.Hidden);
 			Assert.Equal(!transparent, nativeRoot.Hidden);
 			if (transparent)
 				Assert.Equal(0d, (double)nativeRoot.Alpha);
 
-			var transparentImage = transparent ? Assert.IsType<Image>(item) : null;
-			if (transparentImage is not null)
-				transparentImage.Opacity = 1;
+			var transparentItem = transparent ? Assert.IsAssignableFrom<VisualElement>(item) : null;
+			if (transparentItem is not null)
+				transparentItem.Opacity = 1;
 			else
 				items[0] = true;
 			Assert.Same(item, boundLayout[0]);
@@ -1138,8 +1143,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 
-			if (transparentImage is not null)
-				transparentImage.Opacity = 0;
+			if (transparentItem is not null)
+				transparentItem.Opacity = 0;
 			else
 				items[0] = false;
 			Assert.Same(item, boundLayout[0]);
@@ -1192,8 +1197,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
-	[Fact]
-	public Task HiddenEntryWithCustomMappingStillRefreshesAncestorAccessibilityRole() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task HiddenTextInputWithCustomMappingStillRefreshesAncestorAccessibilityRole(bool useEditor) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sibling = new BoxView();
@@ -1204,17 +1211,29 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var handler = CreateHandler<ContentViewHandler>(host);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper).TrackFrameworkMappings();
-			mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
-			var entryHandler = new EntryHandler(mapper);
-			entryHandler.SetMauiContext(handler.MauiContext!);
-			var entry = new Entry { IsVisible = false };
-			entry.Handler = entryHandler;
-			Assert.True(entryHandler.PlatformView.Hidden);
+			VisualElement textInput;
+			IViewHandler textInputHandler;
+			if (useEditor)
+			{
+				var mapper = new PropertyMapper<IEditor, IEditorHandler>(EditorHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+				textInput = new Editor { IsVisible = false };
+				textInputHandler = new EditorHandler(mapper);
+			}
+			else
+			{
+				var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+				textInput = new Entry { IsVisible = false };
+				textInputHandler = new EntryHandler(mapper);
+			}
+			textInputHandler.SetMauiContext(handler.MauiContext!);
+			textInput.Handler = textInputHandler;
+			Assert.True(Assert.IsAssignableFrom<UIView>(textInputHandler.PlatformView).Hidden);
 			Assert.True(nativeSibling.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			layout.Insert(1, entry);
+			layout.Insert(1, textInput);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});

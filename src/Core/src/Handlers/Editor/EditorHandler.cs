@@ -34,7 +34,7 @@ namespace Microsoft.Maui.Handlers
 #if IOS
 			[nameof(IEditor.IsEnabled)] = MapIsEnabled,
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IEditor, IEditorHandler> CommandMapper = new(ViewCommandMapper)
 		{
