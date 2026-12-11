@@ -4269,7 +4269,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithImplicitItems(bool replaceItems)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithImplicitItems(bool replaceItems, bool bindItemsLast = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = new Picker();
@@ -4278,7 +4280,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				BindingContext = new PickerSelectionContext(items, "A", 0),
 				Content = picker
 			};
-			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			if (!bindItemsLast)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			var observed = new List<(int Index, object Item)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
@@ -4295,12 +4298,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Mode = BindingMode.OneWay,
 				Source = source
 			});
+			if (bindItemsLast)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			(int Index, object Item)? selectionAfterAncestorCallbacks = null;
+			picker.BindingContextChanged += (_, _) => selectionAfterAncestorCallbacks = (picker.SelectedIndex, picker.SelectedItem);
 			Assert.Equal("A", picker.SelectedItem);
 
 			var nextItems = replaceItems ? new ObservableCollection<string> { "A", "C" } : items;
 			parent.BindingContext = new PickerSelectionContext(nextItems, replaceItems ? "C" : "B", 1);
 
 			Assert.Equal((replaceItems ? 1 : 0, replaceItems ? (object)"C" : "A"), Assert.Single(observed));
+			Assert.Equal((1, replaceItems ? (object)"C" : "B"), selectionAfterAncestorCallbacks);
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal(replaceItems ? "C" : "B", picker.SelectedItem);
 		}

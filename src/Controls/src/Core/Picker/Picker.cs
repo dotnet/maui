@@ -293,6 +293,7 @@ namespace Microsoft.Maui.Controls
 		BindingBase _reattachedItemBinding;
 		BindingBase _reattachedIndexBinding;
 		BindingBase _reattachedItemsSourceBinding;
+		bool _reattachedIndexBeforeItem;
 		bool _indexRequestedAfterItemBinding;
 		bool _indexRequestedAfterItemChange;
 		bool _manualIndexAfterBindingRequest;
@@ -505,23 +506,44 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 			else if (property == SelectedIndexProperty)
+			{
 				_reattachedIndexBinding = binding;
+				_reattachedIndexBeforeItem = _reattachedItemBinding is null;
+			}
 			else if (property == ItemsSourceProperty)
 			{
 				_reattachedItemsSourceBinding = binding;
 				if (_itemsSourceChangedSinceBindingsCompleted && !HasExplicitSource(binding) && !HasSelfSource(binding) &&
-					binding == GetContext(ItemsSourceProperty)?.Bindings.GetValue() &&
-					_reattachedItemBinding is TypedBindingBase
-					{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } itemBinding &&
-					GetContext(SelectedItemProperty) is { } itemContext && itemBinding == itemContext.Bindings.GetValue() &&
-					IsInputOnlySelectionBinding(SelectedItemProperty) && GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)
+					binding == GetContext(ItemsSourceProperty)?.Bindings.GetValue())
 				{
-					// The item binding may have run before we knew that its items were being replaced.
-					var specificity = itemContext.Bindings.GetSpecificity();
-					itemBinding.Unapply(fromBindingContextChanged: true);
-					itemBinding.Apply(BindingContext, this, SelectedItemProperty, fromBindingContextChanged: true, specificity);
+					if (IsImplicitBinding(binding) && HasTwoInputOnlySelectionBindings)
+					{
+						// Earlier ancestor bindings may have waited to see whether the items were replaced.
+						var context = BindingContext;
+						bool indexFirst = _reattachedIndexBeforeItem;
+						if (indexFirst)
+							RefreshReattachedAncestorSelection(SelectedIndexProperty, _reattachedIndexBinding);
+						if (ReferenceEquals(context, BindingContext))
+							RefreshReattachedAncestorSelection(SelectedItemProperty, _reattachedItemBinding);
+						if (!indexFirst && ReferenceEquals(context, BindingContext))
+							RefreshReattachedAncestorSelection(SelectedIndexProperty, _reattachedIndexBinding);
+					}
+					else if (GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null && IsInputOnlySelectionBinding(SelectedItemProperty))
+						RefreshReattachedAncestorSelection(SelectedItemProperty, _reattachedItemBinding);
 				}
 			}
+		}
+
+		void RefreshReattachedAncestorSelection(BindableProperty property, BindingBase binding)
+		{
+			if (binding is not TypedBindingBase
+				{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } ||
+				GetContext(property) is not { } context || binding != context.Bindings.GetValue())
+				return;
+
+			var specificity = context.Bindings.GetSpecificity();
+			binding.Unapply(fromBindingContextChanged: true);
+			binding.Apply(BindingContext, this, property, fromBindingContextChanged: true, specificity);
 		}
 
 		(bool ImplicitWrite, bool IndependentWrite) GetSelectionBindingWrites(BindingBase binding, BindingMode defaultMode)
@@ -567,6 +589,9 @@ namespace Microsoft.Maui.Controls
 
 		static bool HasExplicitSource(BindingBase binding) => binding is
 			Binding { Source: not (null or RelativeBindingSource) } or TypedBindingBase { Source: not (null or RelativeBindingSource) };
+
+		static bool IsImplicitBinding(BindingBase binding) => binding is
+			Binding { Source: null } or TypedBindingBase { Source: null };
 
 		static bool HasAncestorElementSource(BindingBase binding) => binding is
 			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } } or
@@ -625,11 +650,11 @@ namespace Microsoft.Maui.Controls
 		internal bool NeedsEarlyAncestorSourceRefresh(BindableProperty property)
 		{
 			var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-			bool implicitItemsReattached = itemsSourceBinding is Binding { Source: null } or TypedBindingBase { Source: null } &&
-				itemsSourceBinding == _reattachedItemsSourceBinding;
 			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
 				(itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
-				 (!_itemsSourceChangedSinceBindingsCompleted && (HasSelfSource(itemsSourceBinding) || implicitItemsReattached))) &&
+				 (!_itemsSourceChangedSinceBindingsCompleted && (HasSelfSource(itemsSourceBinding) ||
+				  (IsImplicitBinding(itemsSourceBinding) && (itemsSourceBinding == _reattachedItemsSourceBinding ||
+				   GetContext(property)?.Bindings.GetValue() is TypedBindingBase))))) &&
 				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 				HasTwoInputOnlySelectionBindings)
 				return false;
@@ -1204,6 +1229,7 @@ namespace Microsoft.Maui.Controls
 			_reattachedItemBinding = null;
 			_reattachedIndexBinding = null;
 			_reattachedItemsSourceBinding = null;
+			_reattachedIndexBeforeItem = false;
 			_indexRequestedAfterItemBinding = false;
 			_indexRequestedAfterItemChange = false;
 			_manualIndexAfterBindingRequest = false;
