@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Data.Common;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Principal;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Maps;
@@ -18,6 +19,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class MapTests : BaseTestFixture
 	{
+		[Fact, Category(TestCategory.Memory)]
+		public async Task ItemsSourceDoesNotKeepMapAlive()
+		{
+			var source = new ObservableCollection<int> { 1 };
+			var reference = CreateMapWithSource(source);
+
+			Assert.False(await reference.WaitForCollect(), "A long-lived ItemsSource must not retain its Map.");
+			GC.KeepAlive(source);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateMapWithSource(ObservableCollection<int> source)
+		{
+			var map = new Map { ItemTemplate = GetItemTemplate(), ItemsSource = source };
+			Assert.Single(map.Pins);
+			return new(map);
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public async Task ClearedMapElementsDoNotKeepMapAlive()
+		{
+			var polygon = new Polygon();
+			var reference = CreateMapAndClearElements(polygon);
+
+			Assert.False(await reference.WaitForCollect(), "A cleared MapElement must not retain its Map.");
+			GC.KeepAlive(polygon);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static WeakReference CreateMapAndClearElements(Polygon polygon)
+		{
+			var map = new Map();
+			map.MapElements.Add(polygon);
+			map.MapElements.Clear();
+			Assert.Empty(map.MapElements);
+			return new(map);
+		}
+
 		[Fact]
 		public void AddPin()
 		{

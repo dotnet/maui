@@ -357,13 +357,11 @@ namespace Microsoft.Maui.Controls
 
 			if (possibleRoutePaths.Count == 0)
 			{
-				foreach (var routeKey in routeKeys)
+				var originalString = originalRequest.OriginalString;
+				if (routeKeys.Contains(originalString))
 				{
-					if (routeKey == originalRequest.OriginalString)
-					{
-						var builder = new RouteRequestBuilder(routeKey, routeKey, null, new List<string>(1) { routeKey });
-						return new List<RouteRequestBuilder> { builder };
-					}
+					var builder = new RouteRequestBuilder(originalString, originalString, null, new List<string>(1) { originalString });
+					return new List<RouteRequestBuilder> { builder };
 				}
 
 				if (!relativeMatch)
@@ -384,7 +382,7 @@ namespace Microsoft.Maui.Controls
 
 		static List<RouteRequestBuilder> ProcessRelativeRoute(
 			Shell shell,
-			HashSet<string> routeKeys,
+			RouteKeyIndex routeKeys,
 			List<string> segments,
 			bool enableRelativeShellRoutes,
 			Uri originalRequest)
@@ -469,7 +467,7 @@ namespace Microsoft.Maui.Controls
 			List<string> segments,
 			Uri startingFrom,
 			NodeLocation currentLocation,
-			HashSet<string> routeKeys)
+			RouteKeyIndex routeKeys)
 		{
 			List<RouteRequestBuilder> pureGlobalRoutesMatch = new List<RouteRequestBuilder>();
 			string newPath = String.Join(_pathSeparator, segments);
@@ -572,8 +570,34 @@ namespace Microsoft.Maui.Controls
 			return paths;
 		}
 
-		static bool FindAndAddSegmentMatch(RouteRequestBuilder possibleRoutePath, HashSet<string> routeKeys)
+		[ThreadStatic]
+		static List<int> s_routeKeyCandidates;
+
+		[ThreadStatic]
+		static List<List<int>> s_childRouteKeyCandidateBuffers;
+		[ThreadStatic]
+		static int s_childRouteKeyCandidateBufferDepth;
+
+		static List<int> GetChildRouteKeyCandidates()
 		{
+			var buffers = s_childRouteKeyCandidateBuffers ??= new List<List<int>>();
+			int depth = s_childRouteKeyCandidateBufferDepth++;
+			if (depth == buffers.Count)
+				buffers.Add(new List<int>());
+
+			var candidates = buffers[depth];
+			candidates.Clear();
+			return candidates;
+		}
+
+		static bool FindAndAddSegmentMatch(RouteRequestBuilder possibleRoutePath, RouteKeyIndex routeKeys)
+		{
+			if (possibleRoutePath.IsFullMatch)
+				return false;
+
+			var remainingSegments = possibleRoutePath.RemainingSegments;
+			var candidates = GetSegmentMatchCandidates(possibleRoutePath, remainingSegments, routeKeys);
+			List<(NodeLocation Node, RouteRequestBuilder Builder, List<string> Remaining)> leafSearches = null;
 			// Two-pass match enforces literal-route precedence over templated
 			// routes (the same priority ASP.NET Core / Blazor use). Pass 0
 			// considers only purely-literal route keys; pass 1 considers
@@ -591,36 +615,15 @@ namespace Microsoft.Maui.Controls
 				int bestSegmentCount = int.MaxValue;
 
 				// First search by collapsing global routes if user is registering routes like "route1/route2/route3"
-				foreach (var routeKey in routeKeys)
+				foreach (var ordinal in candidates)
 				{
-					bool isTemplate = Routing.IsTemplateRoute(routeKey);
+					var routeKey = routeKeys[ordinal];
+					bool isTemplate = Routing.TryGetRouteTemplate(routeKey, out var routeTemplate);
 					if (isTemplate != acceptingTemplates)
 						continue;
 
-					var collapsedRoutes = CollapsePath(routeKey, possibleRoutePath.SegmentsMatched, true);
-					var collapsedRoute = String.Join(_pathSeparator, collapsedRoutes);
-
-					if (routeKey.StartsWith("//", StringComparison.Ordinal))
-					{
-						var routeKeyPaths =
-							routeKey.Split(_pathSeparators, StringSplitOptions.RemoveEmptyEntries);
-
-						if (routeKeyPaths[0] == collapsedRoutes[0])
-							collapsedRoute = "//" + collapsedRoute;
-					}
-
-					Dictionary<string, string> capturedParameters = isTemplate
-						? new Dictionary<string, string>(StringComparer.Ordinal)
-						: null;
-
-					// Look up template by original routeKey (not collapsed route)
-					// so constraints/defaults/catch-all are still applied after
-					// CollapsePath strips prefix segments.
-					RouteTemplate routeTemplate = null;
-					if (isTemplate)
-						Routing.TryGetRouteTemplate(routeKey, out routeTemplate);
-
-					string collapsedMatch = possibleRoutePath.GetNextSegmentMatch(collapsedRoute, capturedParameters, routeTemplate);
+					string collapsedMatch = GetGlobalRouteMatch(routeKey, possibleRoutePath, remainingSegments, routeTemplate,
+						false, out var capturedParameters, out int segmentCount);
 					if (!String.IsNullOrWhiteSpace(collapsedMatch))
 					{
 						if (acceptingTemplates)
@@ -629,7 +632,6 @@ namespace Microsoft.Maui.Controls
 							return true;
 						}
 
-						int segmentCount = RetrievePaths(collapsedMatch).Length;
 						if (segmentCount < bestSegmentCount)
 						{
 							bestRouteKey = routeKey;
@@ -653,44 +655,36 @@ namespace Microsoft.Maui.Controls
 					if ((possibleRoutePath.Shell != null) &&
 						(possibleRoutePath.Item == null || possibleRoutePath.Section == null || possibleRoutePath.Content == null))
 					{
-						var nextNode = possibleRoutePath.GetNodeLocation().WalkToNextNode();
-
-						while (nextNode != null)
+						if (leafSearches == null)
 						{
-							// This means we've jumped to a branch that no longer corresponds with the route path we are searching
-							if ((possibleRoutePath.Item != null && nextNode.Item != possibleRoutePath.Item) ||
-								(possibleRoutePath.Section != null && nextNode.Section != possibleRoutePath.Section) ||
-								(possibleRoutePath.Content != null && nextNode.Content != possibleRoutePath.Content))
+							leafSearches = new();
+							var nextNode = possibleRoutePath.GetNodeLocation().WalkToNextNode();
+							while (nextNode != null)
 							{
+								// Don't search a branch outside the already matched Shell nodes.
+								if ((possibleRoutePath.Item == null || nextNode.Item == possibleRoutePath.Item) &&
+									(possibleRoutePath.Section == null || nextNode.Section == possibleRoutePath.Section) &&
+									(possibleRoutePath.Content == null || nextNode.Content == possibleRoutePath.Content))
+								{
+									var leafSearch = new RouteRequestBuilder(possibleRoutePath);
+									if (leafSearch.AddMatch(nextNode))
+										leafSearches.Add((nextNode, leafSearch, leafSearch.RemainingSegments));
+								}
+
 								nextNode = nextNode.WalkToNextNode();
-								continue;
 							}
+						}
 
-							var leafSearch = new RouteRequestBuilder(possibleRoutePath);
-							if (!leafSearch.AddMatch(nextNode))
-							{
-								nextNode = nextNode.WalkToNextNode();
-								continue;
-							}
-
-							var collapsedLeafRoute = String.Join(_pathSeparator, CollapsePath(routeKey, leafSearch.SegmentsMatched, true));
-
-							if (routeKey.StartsWith("//", StringComparison.Ordinal))
-								collapsedLeafRoute = "//" + collapsedLeafRoute;
-
-							Dictionary<string, string> leafCaptured = isTemplate
-								? new Dictionary<string, string>(StringComparer.Ordinal)
-								: null;
-
-							string segmentMatch = leafSearch.GetNextSegmentMatch(collapsedLeafRoute, leafCaptured, routeTemplate);
+						foreach (var leafSearch in leafSearches)
+						{
+							string segmentMatch = GetGlobalRouteMatch(routeKey, leafSearch.Builder, leafSearch.Remaining, routeTemplate,
+								true, out var leafCaptured, out _);
 							if (!String.IsNullOrWhiteSpace(segmentMatch))
 							{
-								possibleRoutePath.AddMatch(nextNode);
+								possibleRoutePath.AddMatch(leafSearch.Node);
 								possibleRoutePath.AddGlobalRoute(routeKey, segmentMatch, leafCaptured);
 								return true;
 							}
-
-							nextNode = nextNode.WalkToNextNode();
 						}
 					}
 				}
@@ -712,7 +706,173 @@ namespace Microsoft.Maui.Controls
 			return false;
 		}
 
-		internal static void ExpandOutGlobalRoutes(List<RouteRequestBuilder> possibleRoutePaths, HashSet<string> routeKeys)
+		// Only keys whose first segment is already matched or still remaining can produce a
+		// match below (directly or through a leaf search, whose matched and remaining segments
+		// come from the same two lists). The candidates keep the keys' enumeration order, so
+		// first-match and tie-breaking behave exactly as when every key is scanned.
+		static List<int> GetSegmentMatchCandidates(RouteRequestBuilder possibleRoutePath, List<string> remainingSegments, RouteKeyIndex routeKeys)
+		{
+			var candidates = s_routeKeyCandidates ??= new List<int>();
+			candidates.Clear();
+
+			routeKeys.AddAlwaysProbedCandidates(candidates);
+
+			var matched = possibleRoutePath.SegmentsMatched;
+			for (int i = 0; i < matched.Count; i++)
+				routeKeys.AddMatchCandidates(matched[i], candidates);
+
+			if (remainingSegments != null)
+			{
+				for (int i = 0; i < remainingSegments.Count; i++)
+					routeKeys.AddMatchCandidates(remainingSegments[i], candidates);
+			}
+
+			RouteKeyIndex.Normalize(candidates);
+			return candidates;
+		}
+
+		internal static ReadOnlySpan<char> NextRouteSegment(ref ReadOnlySpan<char> path)
+		{
+			int start = 0;
+			while (start < path.Length && (path[start] == '/' || path[start] == '\\'))
+				start++;
+			int end = start;
+			while (end < path.Length && path[end] != '/' && path[end] != '\\')
+				end++;
+			var segment = path.Slice(start, end - start);
+			while (end < path.Length && (path[end] == '/' || path[end] == '\\'))
+				end++;
+			path = path.Slice(end);
+			return segment;
+		}
+
+		static string GetGlobalRouteMatch(string routeKey, RouteRequestBuilder builder, List<string> remainingSegments,
+			RouteTemplate template, bool leaf, out Dictionary<string, string> captures, out int segmentCount)
+		{
+			captures = null;
+			segmentCount = 0;
+			if (remainingSegments == null)
+				return String.Empty;
+
+			if (template == null && RouteTemplate.ContainsTemplateSyntax(routeKey))
+			{
+				// Normalized backslash registrations can lack parsed metadata. Preserve the
+				// legacy template fallback, including its allocations, for this uncommon path.
+				var collapsedRoutes = CollapsePath(routeKey, builder.SegmentsMatched, true);
+				var collapsedRoute = String.Join(_pathSeparator, collapsedRoutes);
+				if (routeKey.StartsWith("//", StringComparison.Ordinal) &&
+					(leaf || RetrievePaths(routeKey)[0] == collapsedRoutes[0]))
+					collapsedRoute = "//" + collapsedRoute;
+				string match = builder.GetNextSegmentMatch(collapsedRoute);
+				segmentCount = RetrievePaths(match).Length;
+				return match;
+			}
+
+			var path = routeKey.AsSpan();
+			int start = 0;
+			while (start < path.Length && (path[start] == '/' || path[start] == '\\'))
+				start++;
+			var collapsedPath = path.Slice(start);
+			var segment = NextRouteSegment(ref path);
+			var firstSegment = segment;
+			int templateOffset = 0;
+			var matched = builder.SegmentsMatched;
+			int stackIndex = 0;
+			for (; stackIndex < matched.Count; stackIndex++)
+			{
+				if (Routing.IsUserDefined(matched[stackIndex]) && segment.SequenceEqual(matched[stackIndex].AsSpan()))
+					break;
+			}
+
+			// Keep the last registered segment, even when the entire prefix is already on the stack.
+			while (!path.IsEmpty && stackIndex < matched.Count)
+			{
+				if (!Routing.IsUserDefined(matched[stackIndex]))
+				{
+					stackIndex++;
+					continue;
+				}
+				if (!segment.SequenceEqual(matched[stackIndex].AsSpan()) &&
+					!(template != null && template.Segments[templateOffset].IsParameter))
+					break;
+				collapsedPath = path;
+				segment = NextRouteSegment(ref path);
+				templateOffset++;
+				stackIndex++;
+			}
+
+			bool absolute = routeKey.StartsWith("//", StringComparison.Ordinal) &&
+				(leaf || firstSegment.SequenceEqual(segment));
+			if (absolute)
+			{
+				if (matched.Count > 0 && !segment.SequenceEqual(matched[0].AsSpan()))
+					return String.Empty;
+				// Absolute registrations also validate the already matched URI prefix.
+				var collapsed = "//" + String.Join(_pathSeparator, CollapsePath(routeKey, matched, true));
+				captures = template == null ? null : new Dictionary<string, string>(StringComparer.Ordinal);
+				string match = builder.GetNextSegmentMatch(collapsed, captures, template);
+				segmentCount = RetrievePaths(match).Length;
+				return match;
+			}
+
+			path = collapsedPath;
+			int templateIndex = templateOffset;
+			while (!path.IsEmpty)
+			{
+				segment = NextRouteSegment(ref path);
+				string next = segmentCount < remainingSegments.Count ? remainingSegments[segmentCount] : null;
+				var parameter = template != null ? template.Segments[templateIndex++] : default;
+				if (!parameter.IsParameter)
+				{
+					if (next == null || !segment.SequenceEqual(next.AsSpan()))
+						return String.Empty;
+					segmentCount++;
+				}
+				else if (parameter.IsCatchAll)
+				{
+					if (!String.IsNullOrEmpty(parameter.Constraint))
+					{
+						string value = String.Join(_pathSeparator, remainingSegments.Skip(segmentCount).Select(Uri.UnescapeDataString));
+						if (!RouteTemplate.SatisfiesConstraint(parameter.Constraint, value))
+							return String.Empty;
+					}
+					segmentCount = remainingSegments.Count;
+					break;
+				}
+				else if (next != null)
+				{
+					var decoded = Uri.UnescapeDataString(next);
+					var value = decoded.AsSpan();
+					if (parameter.IsMixed)
+					{
+						if (value.Length <= parameter.Prefix.Length + parameter.Suffix.Length ||
+							!value.StartsWith(parameter.Prefix.AsSpan(), StringComparison.Ordinal) ||
+							!value.EndsWith(parameter.Suffix.AsSpan(), StringComparison.Ordinal))
+							return String.Empty;
+						value = value.Slice(parameter.Prefix.Length, value.Length - parameter.Prefix.Length - parameter.Suffix.Length);
+					}
+					if (!String.IsNullOrEmpty(parameter.Constraint) &&
+						!RouteTemplate.SatisfiesConstraint(parameter.Constraint, parameter.IsMixed ? value.ToString() : decoded))
+						return String.Empty;
+					segmentCount++;
+				}
+				else if (!parameter.IsOptional)
+				{
+					return String.Empty;
+				}
+			}
+
+			if (segmentCount == 0)
+				return String.Empty;
+			if (template == null)
+				return String.Join(_pathSeparator, remainingSegments.GetRange(0, segmentCount));
+
+			// Materialize template captures only after the literal/parameter comparison succeeds.
+			captures = new Dictionary<string, string>(StringComparer.Ordinal);
+			return builder.GetNextSegmentMatch(collapsedPath.ToString(), captures, template);
+		}
+
+		internal static void ExpandOutGlobalRoutes(List<RouteRequestBuilder> possibleRoutePaths, RouteKeyIndex routeKeys)
 		{
 			foreach (var possibleRoutePath in possibleRoutePaths)
 			{
@@ -757,15 +917,20 @@ namespace Microsoft.Maui.Controls
 		internal static List<RouteRequestBuilder> GetBestMatches(List<RouteRequestBuilder> possibleRoutePaths)
 		{
 			List<RouteRequestBuilder> bestMatches = new List<RouteRequestBuilder>();
+			bool hasRepeatedBuilder = false;
 			foreach (var match in possibleRoutePaths)
 			{
 				if (match.IsFullMatch)
 				{
 					bool matchFound = false;
+					bool alreadyAdded = false;
 
 					// remove duplicates
 					foreach (var bestMatch in bestMatches)
 					{
+						if (ReferenceEquals(bestMatch, match))
+							alreadyAdded = true;
+
 						if (bestMatch.Item == match.Item &&
 							bestMatch.Section == match.Section &&
 							bestMatch.Content == match.Content &&
@@ -786,7 +951,31 @@ namespace Microsoft.Maui.Controls
 					}
 
 					if (!matchFound)
+					{
+						hasRepeatedBuilder |= alreadyAdded;
 						bestMatches.Add(match);
+					}
+				}
+			}
+
+			if (bestMatches.Count > 1 && !hasRepeatedBuilder)
+			{
+				bool equalSpecificity = true;
+				int matchedParts = bestMatches[0].MatchedParts;
+				for (int i = 1; i < bestMatches.Count; i++)
+				{
+					if (bestMatches[i].MatchedParts != matchedParts)
+					{
+						equalSpecificity = false;
+						break;
+					}
+				}
+
+				if (equalSpecificity)
+				{
+					// Every pair ties; keep the reverse order produced by the pairwise pass.
+					bestMatches.Reverse();
+					return bestMatches;
 				}
 			}
 
@@ -987,7 +1176,7 @@ namespace Microsoft.Maui.Controls
 			IEnumerable items = null;
 			if (depthToStart > myDepth)
 			{
-				items = GetItems(node);
+				items = GetItems(node, ignoreGlobalRoutes);
 				if (items == null)
 					return;
 
@@ -1028,7 +1217,7 @@ namespace Microsoft.Maui.Controls
 					possibleRoutePaths.Add(builder);
 			}
 
-			items = GetItems(node);
+			items = GetItems(node, ignoreGlobalRoutes);
 			if (items == null)
 				return;
 
@@ -1058,7 +1247,7 @@ namespace Microsoft.Maui.Controls
 			throw new ArgumentException($"{node}", nameof(node));
 		}
 
-		static IEnumerable GetItems(object node)
+		static IEnumerable GetItems(object node, bool ignoreGlobalRoutes)
 		{
 			IEnumerable results = null;
 			switch (node)
@@ -1086,22 +1275,28 @@ namespace Microsoft.Maui.Controls
 			foreach (var result in results)
 				yield return result;
 
-			if (node is GlobalRouteItem)
+			if (ignoreGlobalRoutes || node is GlobalRouteItem)
 				yield break;
 
 			var keys = Routing.GetRouteKeys();
-			string route = GetRoute(node);
-			foreach (var key in keys)
+			var candidates = GetChildRouteKeyCandidates();
+			try
 			{
-				if (key.StartsWith(_pathSeparator, StringComparison.Ordinal) && !(node is Shell))
-					continue;
+				keys.AddChildCandidates(GetRoute(node) ?? string.Empty, node is Shell, ref candidates);
+				if (candidates.Count == 0)
+					yield break;
 
-				var segments = RetrievePaths(key);
+				RouteKeyIndex.Normalize(candidates);
 
-				if (segments[0] == route)
+				foreach (var ordinal in candidates)
 				{
+					var key = keys[ordinal];
 					yield return new GlobalRouteItem(key, key);
 				}
+			}
+			finally
+			{
+				s_childRouteKeyCandidateBufferDepth--;
 			}
 		}
 
