@@ -68,3 +68,5 @@ static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.I
 Microsoft.Maui.IPickerClearButton
 Microsoft.Maui.IPickerClearButton.IsClearButtonVisible.get -> bool
 static Microsoft.Maui.Handlers.PickerHandler.MapIsClearButtonVisible(Microsoft.Maui.Handlers.IPickerHandler! handler, Microsoft.Maui.IPicker! picker) -> void
+Microsoft.Maui.IWebViewRequestDelegate
+Microsoft.Maui.IWebViewRequestDelegate.LoadUrl(string? url, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? headers) -> void

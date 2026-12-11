@@ -1,16 +1,300 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
+using Microsoft.Maui.Storage;
+using Microsoft.Web.WebView2.Core;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewHandlerTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NativeManagedMauiWebViewLoadsHostlessFile(bool withAttachedHandler)
+		{
+			var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.html");
+			try
+			{
+				await File.WriteAllTextAsync(path, "<html><body>standalone file</body></html>");
+				await InvokeOnMainThreadAsync(async () =>
+				{
+					var handler = withAttachedHandler ? CreateHandler(new WebViewStub()) : new WebViewHandler();
+					var platformView = new MauiWebView(handler);
+					try
+					{
+						await AttachAndRun(platformView, async () =>
+						{
+							var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+							platformView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+
+							var uri = new Uri(path);
+							platformView.LoadUrl(uri.AbsoluteUri);
+
+							Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+							Assert.Equal(uri, platformView.Source);
+							Assert.Equal("\"standalone file\"", await platformView.ExecuteScriptAsync("document.body.innerText"));
+							if (!withAttachedHandler)
+								Assert.Null(((IElementHandler)handler).VirtualView);
+						});
+					}
+					finally
+					{
+						platformView.Close();
+						if (withAttachedHandler)
+							((IElementHandler)handler).DisconnectHandler();
+					}
+				});
+			}
+			finally
+			{
+				File.Delete(path);
+			}
+		}
+
+		[Fact]
+		public async Task StandaloneMauiWebViewLoadsHtmlWithoutVirtualView()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = new WebViewHandler();
+				var platformView = new MauiWebView(handler);
+				try
+				{
+					await AttachAndRun(platformView, async () =>
+					{
+						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						platformView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+
+						platformView.LoadHtml("<html><body>standalone</body></html>", null);
+
+						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+						Assert.Equal("\"standalone\"", await platformView.ExecuteScriptAsync("document.body.innerText"));
+						Assert.Null(((IElementHandler)handler).VirtualView);
+					});
+				}
+				finally
+				{
+					platformView.Close();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SecondNativeManagedMauiWebViewLoadsHtml()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler(new WebViewStub());
+				var secondView = new MauiWebView(handler);
+				try
+				{
+					await AttachAndRun(secondView, async () =>
+					{
+						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						secondView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+
+						secondView.LoadHtml("<html><body>second view</body></html>", null);
+
+						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+						Assert.Equal("\"second view\"", await secondView.ExecuteScriptAsync("document.body.innerText"));
+					});
+				}
+				finally
+				{
+					secondView.Close();
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, null)]
+		[InlineData(true, null)]
+		[InlineData(true, "other")]
+		[InlineData(true, "second")]
+		public async Task SecondNativeManagedMauiWebViewLoadsPlainHttpsWithoutAttachedHeaders(bool withCookies, string cookieHost)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var host = $"{Guid.NewGuid():N}.example.test";
+				var url = $"https://{host}/second";
+				const string header = "X-Maui-Test";
+				var webView = new Controls.WebView { Cookies = withCookies ? new CookieContainer() : null };
+				if (cookieHost is not null)
+					webView.Cookies!.Add(new Uri(cookieHost == "second" ? url : $"https://other.{host}/"),
+						new Cookie("MauiSecondary", "present", "/"));
+				var handler = CreateHandler(webView);
+				var secondView = new MauiWebView(handler);
+				try
+				{
+					if (cookieHost == "second")
+						await AttachAndRun(handler.PlatformView, async () => await handler.PlatformView.EnsureCoreWebView2Async());
+
+					await AttachAndRun(secondView, async () =>
+					{
+						await secondView.EnsureCoreWebView2Async();
+						var core = secondView.CoreWebView2;
+						core.AddWebResourceRequestedFilter(url, CoreWebView2WebResourceContext.Document);
+						using var html = new MemoryStream("<html><head><link rel='icon' href='data:,'></head><body>second HTTPS view</body></html>"u8.ToArray());
+						var request = new TaskCompletionSource<CoreWebView2WebResourceRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+						core.WebResourceRequested += (sender, args) =>
+						{
+							args.Response = sender.Environment.CreateWebResourceResponse(
+								html.AsRandomAccessStream(), 200, "OK", "Content-Type: text/html");
+							request.TrySetResult(args.Request);
+						};
+						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						secondView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+						var state = handler.GetOrCreateRequestHeaders();
+						state.BeginRequest(url, new Dictionary<string, string> { [header] = "attached" });
+						state.OnNavigationStarting(1, url, isRedirected: false, canceled: false);
+						var pending = state.PendingScope;
+						Assert.NotNull(pending);
+
+						secondView.LoadUrl(url);
+
+						var requested = await request.Task.WaitAsync(TimeSpan.FromSeconds(10));
+						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+						Assert.False(requested.Headers.Contains(header));
+						if (cookieHost == "second")
+						{
+							var cookies = await core.CookieManager.GetCookiesAsync(url);
+							Assert.Equal("present", Assert.Single(cookies, cookie => cookie.Name == "MauiSecondary").Value);
+						}
+						Assert.Equal("\"second HTTPS view\"", await secondView.ExecuteScriptAsync("document.body.innerText"));
+						Assert.Same(pending, state.PendingScope);
+					});
+				}
+				finally
+				{
+					secondView.Close();
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData("appdir-subresource-test.html")]
+		[InlineData("https://appdir/appdir-subresource-test.html")]
+		public async Task SecondNativeManagedMauiWebViewLoadsAppDir(string url)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler(new WebViewStub());
+				var secondView = new MauiWebView(handler);
+				try
+				{
+					await AttachAndRun(secondView, async () =>
+					{
+						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						secondView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+
+						secondView.LoadUrl(url);
+
+						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+						Assert.Equal(new Uri("https://appdir/appdir-subresource-test.html"), secondView.Source);
+					});
+				}
+				finally
+				{
+					secondView.Close();
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task PreinitializedMauiWebViewRaisesNavigatingAfterConnecting()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = new PreinitializedWebViewHandler();
+				handler.SetMauiContext(MauiContext);
+				var platformView = handler.NativeView;
+
+				await AttachAndRun(platformView, async () =>
+				{
+					await platformView.EnsureCoreWebView2Async();
+					var navigating = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+					var webView = new WebViewStub
+					{
+						NavigatingDelegate = (_, url) =>
+						{
+							navigating.TrySetResult(url);
+							return false;
+						}
+					};
+
+					try
+					{
+						handler.SetVirtualView(webView);
+						platformView.LoadHtml("<html><body>connected</body></html>", null);
+						var url = await navigating.Task.WaitAsync(TimeSpan.FromSeconds(10));
+						Assert.StartsWith("data:text/html", url);
+					}
+					finally
+					{
+						((IElementHandler)handler).DisconnectHandler();
+					}
+				});
+			});
+		}
+
+		sealed class PreinitializedWebViewHandler : WebViewHandler
+		{
+			public PreinitializedWebViewHandler() => NativeView = new MauiWebView(this);
+
+			public MauiWebView NativeView { get; }
+
+			protected override Microsoft.UI.Xaml.Controls.WebView2 CreatePlatformView() => NativeView;
+		}
+
+		[Fact]
+		public async Task DisconnectDiscardsRequestHeadersBeforeHandlerReuse()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string url = "https://example.test/page";
+				var handler = CreateHandler(new WebViewStub());
+				var platformView = handler.PlatformView;
+				Assert.Null(handler.RequestHeaders);
+				var state = handler.GetOrCreateRequestHeaders();
+				var headers = new Dictionary<string, string> { ["X-Maui-Test"] = "first" };
+				state.BeginRequest(url, headers);
+				state.OnNavigationStarting(1, url, isRedirected: false, canceled: false);
+				state.OnWindowsContentLoading(1, url);
+				state.BeginRequest(url, headers);
+				state.OnNavigationStarting(2, url, isRedirected: false, canceled: false);
+
+				try
+				{
+					Assert.NotNull(state.GetReloadHeaders(url));
+					Assert.NotNull(state.GetPendingHeaders(url));
+
+					((IElementHandler)handler).DisconnectHandler();
+					handler.SetVirtualView(new WebViewStub());
+
+					Assert.Null(handler.RequestHeaders);
+				}
+				finally
+				{
+					var currentPlatformView = ((IElementHandler)handler).PlatformView as Microsoft.UI.Xaml.Controls.WebView2;
+					((IElementHandler)handler).DisconnectHandler();
+					currentPlatformView?.Close();
+					platformView.Close();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
