@@ -10,7 +10,9 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// </summary>
 	[ContentProperty(nameof(Items))]
 	[AcceptEmptyServiceProvider]
+#if !NETSTANDARD
 	[RequiresDynamicCode("ArrayExtension is not AOT safe.")]
+#endif
 	public class ArrayExtension : IMarkupExtension<Array>
 	{
 		/// <summary>
