@@ -185,7 +185,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (_rotationRequestPendingAfterInteraction)
 			{
 				CancelBoundsChangeRestoration();
-				SendSettledRotationScrollRequest(deferNativeScroll: true);
+				SendRotationScrollRequestWithoutRestoration(deferNativeScroll: true);
 			}
 			else if (restoreBounds)
 			{
@@ -193,19 +193,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 			else if (orientationChangePending)
 			{
-				SendSettledRotationScrollRequest(IsScrollInteractionActive());
+				SendRotationScrollRequestWithoutRestoration(IsScrollInteractionActive());
 			}
 		}
 
-		void SendSettledRotationScrollRequest(bool deferNativeScroll)
+		void SendRotationScrollRequestWithoutRestoration(bool deferNativeScroll)
 		{
-			if (InitialPositionSet && _gotoPosition < 0 && _scrollToTarget < 0 &&
-				ItemsView is CarouselView carousel && ItemsSource is { } source &&
-				carousel.Position >= 0 && carousel.Position < source.ItemCount &&
-				carousel.Position == _lastSyncedPosition)
+			if (InitialPositionSet && ItemsView is CarouselView carousel && carousel.Position >= 0)
 			{
-				// Keep the rotation request extensibility points without arming selection deferral.
+				// The notification is independent of whether the built-in handler can recenter safely.
+				deferNativeScroll = deferNativeScroll || _gotoPosition >= 0 || _scrollToTarget >= 0 ||
+					_scrollDebounce is not null ||
+					ItemsSource is not { } source || carousel.Position >= source.ItemCount ||
+					carousel.Position != _lastSyncedPosition;
 				SendRotationScrollRequest(carousel, carousel.Position, deferNativeScroll);
+			}
+		}
+
+		void CancelUnavailableBoundsRestoration()
+		{
+			bool notifyRotation = _isRotating;
+			CancelBoundsChangeRestoration();
+			if (notifyRotation)
+			{
+				SendRotationScrollRequestWithoutRestoration(deferNativeScroll: true);
 			}
 		}
 
@@ -231,7 +242,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			if (ItemsView is not CarouselView carousel || ItemsSource is null || ItemsSource.ItemCount == 0)
 			{
-				CancelBoundsChangeRestoration();
+				CancelUnavailableBoundsRestoration();
 				return;
 			}
 
@@ -240,7 +251,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				: carousel.Position;
 			if (position < 0 || position >= ItemsSource.ItemCount)
 			{
-				CancelBoundsChangeRestoration();
+				CancelUnavailableBoundsRestoration();
 				return;
 			}
 
@@ -257,7 +268,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var indexPath = GetScrollToIndexPath(position);
 			if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
 			{
-				CancelBoundsChangeRestoration();
+				CancelUnavailableBoundsRestoration();
 				return;
 			}
 

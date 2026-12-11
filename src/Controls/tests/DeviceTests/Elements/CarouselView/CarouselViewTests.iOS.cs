@@ -1515,6 +1515,94 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public async Task OrientationNotificationRaisesScrollRequestWithoutInterruptingSelection(bool emptySource, bool resize)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<ScrollRequestCarouselView, ScrollRequestCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var carousel = new ScrollRequestCarouselView
+			{
+				Loop = false,
+				WidthRequest = 200,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsSource = items,
+				IsScrollAnimated = true,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<ScrollRequestCarouselViewHandler>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
+				controller.UpdateResizeState();
+
+				if (emptySource)
+				{
+					carousel.ItemsSource = Array.Empty<string>();
+					Assert.Null(carousel.CurrentItem);
+				}
+				else
+				{
+					carousel.CurrentItem = items[3];
+					var pendingPosition = typeof(CarouselViewController2).GetField("_gotoPosition", BindingFlags.Instance | BindingFlags.NonPublic);
+					Assert.NotNull(pendingPosition);
+					Assert.Equal(3, (int)pendingPosition.GetValue(controller));
+				}
+				Assert.Equal(0, carousel.Position);
+
+				var requests = new List<ScrollToRequestEventArgs>();
+				carousel.ScrollRequests.Clear();
+				handler.ScrollRequests.Clear();
+				carousel.ScrollToRequested += (_, args) =>
+				{
+					Assert.True(controller.ShouldDeferBoundsRestorationScroll(args));
+					requests.Add(args);
+				};
+
+				NSNotificationCenter.DefaultCenter.PostNotificationName(
+					UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+				if (resize)
+				{
+					var bounds = controller.CollectionView.Bounds;
+					carousel.HeightRequest = (double)bounds.Height - 40;
+					controller.CollectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+					controller.UpdateResizeState();
+					Assert.True(controller.IsRotatingOrResizing());
+					if (!emptySource)
+						Assert.Equal(3, controller.PositionBeforeBoundsChange);
+				}
+				controller.ViewDidLayoutSubviews();
+				controller.ViewDidLayoutSubviews();
+
+				var request = Assert.Single(requests);
+				Assert.Equal(!emptySource && resize ? 3 : 0, request.Index);
+				Assert.Equal(-1, request.GroupIndex);
+				Assert.Equal(ScrollToPosition.Center, request.ScrollToPosition);
+				Assert.False(request.IsAnimated);
+				Assert.Same(request, Assert.Single(carousel.ScrollRequests));
+				Assert.Same(request, Assert.Single(handler.ScrollRequests));
+
+				if (!emptySource)
+				{
+					await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, items[3]));
+				}
+			});
+		}
+
 		public class ScrollRequestCarouselView : CarouselView
 		{
 			public List<ScrollToRequestEventArgs> ScrollRequests { get; } = new();
