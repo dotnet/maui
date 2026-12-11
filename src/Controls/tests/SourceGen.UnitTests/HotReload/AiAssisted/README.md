@@ -142,7 +142,7 @@ This 28-row issue-research ledger predates the Wave-2 test IDs. Its legacy `RT-*
 | XIHR-06 | [#36482](https://github.com/dotnet/maui/issues/36482) | Existing baseline + Wave-2 guards | Four baseline `DataTemplate_HotReload_*` pipeline tests plus TS-01..04 | Construction/source guards pass; future template/selector realization remains deferred under #36482. |
 | XIHR-07 | [#34027](https://github.com/dotnet/maui/issues/34027) | Rejected/non-HR | MSBuild/IDE contract | No edit-derived SG test. |
 | XIHR-08 | [#35931](https://github.com/dotnet/maui/issues/35931) | Deferred integration/device | Android `dotnet watch` test | Must assert rendered Label changes after watch dispatch. |
-| XIHR-09 | [#21083](https://github.com/dotnet/maui/issues/21083) | Rejected/non-HR | Historical compiled XAML/VisualDiagnostics suite | Debug SourceInfo is not XIHR UC behavior. |
+| XIHR-09 | [#21083](https://github.com/dotnet/maui/issues/21083) | Rejected/non-HR | XamlC/VisualDiagnostics suite | Debug XamlC SourceInfo is not XIHR UC behavior. |
 | SPEC-01 | [#35404](https://github.com/dotnet/maui/issues/35404) | Rejected/non-HR | Cross-tool gauntlet | Checklist only; no single SG test. |
 | RT-01 | [#618](https://github.com/dotnet/maui/issues/618) | Existing adequate | `StyleTests.InvalidateStyleReapplies*` | Framework object-model assertions pass. |
 | RT-02 | [#34722](https://github.com/dotnet/maui/issues/34722) | Existing adequate | `VisualStateManagerTests.InvalidateVisualStates*` | Framework object-model assertions pass. |
