@@ -346,39 +346,49 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				return offset + snapshotIndex;
 
 			var isValueType = item?.GetType().IsValueType == true;
-			if (items is IList list)
+			if (items is not INotifyCollectionChanged)
 			{
-				if (items is not INotifyCollectionChanged)
+				var projectedOccurrence = 0;
+				var projectedMatches = 0;
+				var firstRow = rowIndex - snapshotIndex;
+				for (var i = 0; i < group.ItemCount; i++)
 				{
-					var projectedOccurrence = 0;
-					var projectedMatches = 0;
-					var firstRow = rowIndex - snapshotIndex;
-					for (var i = 0; i < group.ItemCount; i++)
+					var row = rows[firstRow + i];
+					if (IsSameItem(row is ItemTemplateContext2 context ? context.Item : row, item, isValueType))
 					{
-						var row = rows[firstRow + i];
-						if (IsSameItem(row is ItemTemplateContext2 context ? context.Item : row, item, isValueType))
-						{
-							if (i < snapshotIndex)
-								projectedOccurrence++;
-							projectedMatches++;
-						}
+						if (i < snapshotIndex)
+							projectedOccurrence++;
+						projectedMatches++;
 					}
-
-					var liveMatches = 0;
-					var resolvedIndex = -1;
-					for (var i = 0; i < list.Count; i++)
-					{
-						if (IsSameItem(list[i], item, isValueType) && liveMatches++ == projectedOccurrence)
-							resolvedIndex = i;
-					}
-
-					// A silent insertion or removal of indistinguishable rows makes their identity unknown.
-					return liveMatches == projectedMatches && resolvedIndex >= 0 ? offset + resolvedIndex : -1;
 				}
 
-				if ((uint)snapshotIndex < (uint)list.Count && IsSameItem(list[snapshotIndex], item, isValueType))
-					return offset + snapshotIndex;
+				var liveMatches = 0;
+				var resolvedIndex = -1;
+				if (items is IList list)
+				{
+					for (var i = 0; i < list.Count; i++)
+						MatchOccurrence(list[i], i);
+				}
+				else
+				{
+					var i = 0;
+					foreach (var current in items)
+						MatchOccurrence(current, i++);
+				}
+
+				// A silent insertion or removal of indistinguishable rows makes their identity unknown.
+				return liveMatches == projectedMatches && resolvedIndex >= 0 ? offset + resolvedIndex : -1;
+
+				void MatchOccurrence(object? current, int index)
+				{
+					if (IsSameItem(current, item, isValueType) && liveMatches++ == projectedOccurrence)
+						resolvedIndex = index;
+				}
 			}
+
+			if (items is IList notifyingList && (uint)snapshotIndex < (uint)notifyingList.Count &&
+				IsSameItem(notifyingList[snapshotIndex], item, isValueType))
+				return offset + snapshotIndex;
 
 			var index = 0;
 			var firstMatch = -1;

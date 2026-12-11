@@ -975,14 +975,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public async Task GroupedItemTappedTracksRepeatedOccurrenceAfterSilentEdits(bool templated, bool insertIdenticalItem)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		public async Task GroupedItemTappedTracksRepeatedOccurrenceAfterSilentEdits(bool templated, bool insertIdenticalItem, bool linked)
 		{
 			SetupBuilderCollectionView2();
 			var item = new object();
-			var group = new List<object> { item, item };
+			ICollection group = linked ? new LinkedList<object>(new[] { item, item }) : new List<object> { item, item };
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
@@ -994,7 +997,11 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
-				group.Insert(0, insertIdenticalItem ? item : new object());
+				var inserted = insertIdenticalItem ? item : new object();
+				if (group is LinkedList<object> linkedGroup)
+					linkedGroup.AddFirst(inserted);
+				else
+					((IList)group).Insert(0, inserted);
 				handler.ReportItemTapped(1);
 				await AssertEventually(() => taps.Count == 1);
 
