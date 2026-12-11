@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 
 using Microsoft.Maui.Handlers;
@@ -493,6 +494,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(20d, target.Value);
 			Assert.Equal(20d, source.Value);
 			Assert.Equal(new[] { 10d, 20d }, changes);
+		}
+
+		[Fact]
+		public void ContinuousSliderRestoresRequestWhenTwoWaySourceNormalizesValue()
+		{
+			var source = new NormalizingSliderSource { Value = 18 };
+			var target = new Slider(0, 100, source.Value);
+			target.SetBinding(Slider.ValueProperty, new Binding(nameof(source.Value), source: source));
+			var changes = new List<double>();
+			target.ValueChanged += (_, e) => changes.Add(e.NewValue);
+
+			target.Maximum = 10;
+			Assert.Equal(9d, source.Value);
+			Assert.Equal(9d, target.Value);
+
+			target.Maximum = 100;
+			Assert.Equal(18d, source.Value);
+			Assert.Equal(18d, target.Value);
+			Assert.Equal(18d, changes[^1]);
+		}
+
+		sealed class NormalizingSliderSource : INotifyPropertyChanged
+		{
+			double _value;
+
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public double Value
+			{
+				get => _value;
+				set
+				{
+					double normalized = Math.Floor(value / 3) * 3;
+					if (_value == normalized)
+						return;
+
+					_value = normalized;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+				}
+			}
 		}
 
 		[Fact]

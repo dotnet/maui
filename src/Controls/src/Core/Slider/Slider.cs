@@ -98,8 +98,8 @@ namespace Microsoft.Maui.Controls
 				_skipNextValueRequest = false;
 			// A synchronous binding echo must not replace the request that caused a range or step projection.
 			else if (!shadowed &&
-				!((_isRecoercingContinuous || PreservesStepProjection) &&
-					IsApplyingBinding && specificity is { IsHandler: true } && value == Value))
+				!(IsApplyingBinding && specificity is { IsHandler: true } &&
+					(_isRecoercingContinuous || (PreservesStepProjection && value == Value))))
 			{
 				_requestedValue = value;
 				_userSetValue = true;
