@@ -64,7 +64,7 @@ public class Issue41250 : _IssuesUITest
 			var appId = App.GetAppId();
 			driver.TerminateApp(appId);
 			await RunAdbAsync(serial!, "settings", "put", "global", AnimatorScale, scale);
-			driver.ActivateApp(appId);
+			LaunchAppWithTest();
 			base.TryToResetTestState();
 		}
 	}
