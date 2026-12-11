@@ -37,6 +37,25 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			Assert.Empty(task.ImagesToImport);
 		}
 
+		[Theory]
+		[InlineData("")]
+		[InlineData("App.proj")]
+		public void DuplicateWithoutReferencedProjectOriginIsPreserved(string sourceProject)
+		{
+			var appImage = new TaskItem(Path.Combine(AppContext.BaseDirectory, "images", "camera.svg"));
+			var importedImage = new TaskItem(appImage);
+			importedImage.SetMetadata("MSBuildSourceProjectFile", sourceProject);
+			var task = new FilterDuplicateMauiImagesTask
+			{
+				ProjectFile = "App.proj",
+				ProjectImages = new[] { appImage },
+				ImportedImages = new[] { importedImage },
+			};
+
+			Assert.True(task.Execute());
+			Assert.Same(importedImage, Assert.Single(task.ImagesToImport));
+		}
+
 		[Fact]
 		public void InvalidSettingsDoNotThrow()
 		{
