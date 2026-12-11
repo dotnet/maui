@@ -1,0 +1,112 @@
+<ContentView x:Class="MauiApp1.RulesPanel" xmlns:local="clr-namespace:MauiApp1">
+  <ContentView.Resources>
+    <Color x:Key="ArmedColor">Red</Color>
+    <x:Double x:Key="ArmedSize">40</x:Double>
+    <Style x:Key="BaseCard" TargetType="Label">
+      <Setter Property="TextColor" Value="Navy" />
+      <Setter Property="Margin" Value="4,6" />
+      <Setter Property="Padding" Value="8" />
+      <Setter Property="FontSize" Value="18" />
+    </Style>
+    <Style x:Key="MissionCard" TargetType="Label" BasedOn="{StaticResource BaseCard}">
+      <Setter Property="Background" Value="LightBlue" />
+      <Style.Triggers>
+        <Trigger TargetType="Label" Property="IsEnabled" Value="False">
+          <Setter Property="Background" Value="Salmon" />
+          <Setter Property="Margin" Value="10,12" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+  </ContentView.Resources>
+  <VerticalStackLayout Spacing="8">
+    <Label Text="02 / Launch interlocks" FontSize="22" TextColor="SteelBlue" />
+    <Button Text="Toggle alerts" Clicked="ToggleAlerts" />
+    <Label x:Name="Numeric" Text="numeric idle" FontSize="18" Style="{StaticResource BaseCard}">
+      <Label.Triggers>
+        <Trigger TargetType="Label" Property="FontSize" Value="40">
+          <Setter Property="Text" Value="numeric armed" />
+          <Setter Property="TextColor" Value="Red" />
+          <Setter Property="Margin" Value="9,11" />
+        </Trigger>
+      </Label.Triggers>
+    </Label>
+    <Label x:Name="Colored" Text="color idle" TextColor="Navy">
+      <Label.Triggers>
+        <Trigger TargetType="Label" Property="TextColor" Value="Red">
+          <Setter Property="Text" Value="color armed" />
+          <Setter Property="Padding" Value="7" />
+        </Trigger>
+      </Label.Triggers>
+    </Label>
+    <Label x:Name="Typed" Text="typed idle" FontSize="18">
+      <Label.Triggers>
+        <Trigger TargetType="Label" Property="FontSize" Value="{StaticResource ArmedSize}">
+          <Setter Property="Text" Value="typed armed" />
+        </Trigger>
+      </Label.Triggers>
+    </Label>
+    <Label x:Name="TypedColor" Text="typed color idle" TextColor="Navy">
+      <Label.Triggers>
+        <Trigger TargetType="Label" Property="TextColor" Value="{StaticResource ArmedColor}">
+          <Setter Property="Text" Value="typed color armed" />
+        </Trigger>
+      </Label.Triggers>
+    </Label>
+    <Label x:Name="Multi" Text="multi idle" FlowDirection="LeftToRight" Margin="0" TextColor="Navy">
+      <Label.Triggers>
+        <MultiTrigger TargetType="Label">
+          <MultiTrigger.Conditions>
+            <PropertyCondition Property="FlowDirection" Value="RightToLeft" />
+            <PropertyCondition Property="Margin" Value="1,2" />
+          </MultiTrigger.Conditions>
+          <Setter Property="Text" Value="multi armed" />
+          <Setter Property="Background" Value="Orange" />
+        </MultiTrigger>
+      </Label.Triggers>
+    </Label>
+    <Label x:Name="MultiTyped" Text="typed multi idle" TextColor="Navy" FontSize="18">
+      <Label.Triggers>
+        <MultiTrigger TargetType="Label">
+          <MultiTrigger.Conditions>
+            <PropertyCondition Property="TextColor" Value="{StaticResource ArmedColor}" />
+            <PropertyCondition Property="FontSize" Value="{StaticResource ArmedSize}" />
+          </MultiTrigger.Conditions>
+          <Setter Property="Text" Value="typed multi armed" />
+        </MultiTrigger>
+      </Label.Triggers>
+    </Label>
+    <Label x:Name="Styled" Text="Based-on style / enable interlock" Style="{StaticResource MissionCard}" />
+    <Label x:Name="Vsm" Text="Visual state: nominal" TextColor="Navy" Padding="4">
+      <VisualStateManager.VisualStateGroups>
+        <VisualStateGroup Name="Flight">
+          <VisualState Name="Nominal">
+            <VisualState.Setters>
+              <Setter Property="Text" Value="Visual state: nominal" />
+            </VisualState.Setters>
+          </VisualState>
+          <VisualState Name="Alert">
+            <VisualState.Setters>
+              <Setter Property="Text" Value="Visual state: ALERT" />
+              <Setter Property="TextColor" Value="Red" />
+              <Setter Property="Padding" Value="12,14" />
+            </VisualState.Setters>
+          </VisualState>
+        </VisualStateGroup>
+      </VisualStateManager.VisualStateGroups>
+    </Label>
+    <local:SignalLabel x:Name="Signal" Signal="score:7" TextColor="Navy">
+      <local:SignalLabel.Triggers>
+        <Trigger TargetType="local:SignalLabel" Property="Signal" Value="score:9">
+          <Setter Property="TextColor" Value="Red" />
+        </Trigger>
+      </local:SignalLabel.Triggers>
+    </local:SignalLabel>
+    <local:SignalLabel x:Name="StyledSignal">
+      <local:SignalLabel.Style>
+        <Style TargetType="local:SignalLabel">
+          <Setter Property="Signal" Value="score:5" />
+        </Style>
+      </local:SignalLabel.Style>
+    </local:SignalLabel>
+  </VerticalStackLayout>
+</ContentView>

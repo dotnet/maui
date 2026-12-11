@@ -1,0 +1,87 @@
+<ContentView x:Class="MauiApp1.ThemesPanel" xmlns:local="clr-namespace:MauiApp1">
+  <ContentView.Resources>
+    <Color x:Key="LightInk">Navy</Color>
+    <Color x:Key="DarkInk">Gold</Color>
+    <x:String x:Key="AndroidCaption">Android flight deck</x:String>
+    <x:Double x:Key="ResourceFontSize">23</x:Double>
+    <Thickness x:Key="WideMargin">8,12</Thickness>
+    <Style x:Key="ThemeStyle" TargetType="Label">
+      <Setter Property="TextColor" Value="{AppThemeBinding Light=Teal, Dark=Coral}" />
+      <Setter Property="FontSize" Value="{OnPlatform Android=22, Default=12}" />
+      <Setter Property="Padding" Value="{OnIdiom Phone='3,5', Tablet='7,9', Default='3,5'}" />
+    </Style>
+  </ContentView.Resources>
+  <VerticalStackLayout Spacing="10">
+    <Label Text="03 / Flight deck appearance" FontSize="22" TextColor="SteelBlue" />
+    <Button Text="Toggle theme" Clicked="ToggleTheme" />
+    <Label x:Name="ThemeState" Text="Theme unknown" TextColor="SteelBlue" />
+    <Label x:Name="Literal" Text="Literal theme colors" Padding="8"
+           TextColor="{AppThemeBinding Light=Navy, Dark=Gold}"
+           Background="{AppThemeBinding Light=AliceBlue, Dark=#263445}"
+           Margin="{AppThemeBinding Light='2,4', Dark='6,8'}" />
+    <Label x:Name="Resource" Text="Static resource theme"
+           TextColor="{AppThemeBinding Light={StaticResource LightInk}, Dark={StaticResource DarkInk}}" />
+    <Label x:Name="ObjectTheme" Text="Property-element colors">
+      <Label.TextColor>
+        <AppThemeBinding>
+          <AppThemeBinding.Light><Color>Navy</Color></AppThemeBinding.Light>
+          <AppThemeBinding.Dark><Color>Gold</Color></AppThemeBinding.Dark>
+        </AppThemeBinding>
+      </Label.TextColor>
+    </Label>
+    <Label x:Name="ExtendedFont" Text="Named size: extended converter"
+           FontSize="{AppThemeBinding Light=Small, Dark=Large}" TextColor="SteelBlue" />
+    <Label x:Name="StaticObject" Text="x:Static retains extension"
+           TextColor="{AppThemeBinding Light={x:Static Colors.Navy}, Dark={x:Static Colors.Gold}}" />
+    <Label x:Name="StyledTheme" Text="Theme binding inside style" Style="{StaticResource ThemeStyle}" />
+    <Label x:Name="Platform" Text="{OnPlatform Android='Android flight deck', Default='Other'}"
+           Margin="{OnPlatform Android='4,6', Default='1'}"
+           FontSize="{OnPlatform Android=Large, Default=Small}" TextColor="SteelBlue" />
+    <Label x:Name="PlatformResource" Text="{OnPlatform Android={StaticResource AndroidCaption}, Default='Other'}"
+           Margin="{OnPlatform Android={StaticResource WideMargin}, Default='1'}" TextColor="SteelBlue" />
+    <Label x:Name="Idiom" Text="{OnIdiom Phone=Phone, Tablet=Tablet, Default=Other}"
+           FontSize="{OnIdiom Phone=Small, Tablet=Large, Default=Small}"
+           Padding="{OnIdiom Phone='2,4', Tablet='6,8', Default='2,4'}" TextColor="SteelBlue" />
+    <Label x:Name="PlatformObject" Text="Generic platform object" TextColor="SteelBlue">
+      <Label.Margin>
+        <OnPlatform x:TypeArguments="Thickness" Default="1">
+          <On Platform="Android" Value="3,7" />
+        </OnPlatform>
+      </Label.Margin>
+    </Label>
+    <Label x:Name="IdiomObject" Text="Generic idiom object" TextColor="SteelBlue">
+      <Label.Margin>
+        <OnIdiom x:TypeArguments="Thickness" Phone="3,5" Tablet="7,9" Default="1" />
+      </Label.Margin>
+    </Label>
+    <Label x:Name="IdiomResource" Text="{OnIdiom Phone={StaticResource AndroidCaption}, Tablet={StaticResource AndroidCaption}, Default=Other}"
+           Margin="{OnIdiom Phone={StaticResource WideMargin}, Tablet={StaticResource WideMargin}, Default='1'}"
+           FontSize="{OnIdiom Phone={StaticResource ResourceFontSize}, Tablet={StaticResource ResourceFontSize}, Default=12}"
+           TextColor="SteelBlue" />
+    <Button x:Name="IdiomFontButton" Text="Button named size"
+            FontSize="{OnIdiom Phone=Small, Tablet=Large, Default=Small}" />
+    <Button x:Name="IdiomStyledButton" Text="Style named size">
+      <Button.Style>
+        <Style TargetType="Button">
+          <Setter Property="FontSize" Value="{OnIdiom Phone=Small, Tablet=Large, Default=Small}" />
+        </Style>
+      </Button.Style>
+    </Button>
+    <Label x:Name="VsmTheme" Text="Visual-state theme binding" TextColor="SteelBlue">
+      <VisualStateManager.VisualStateGroups>
+        <VisualStateGroup Name="ThemeModes">
+          <VisualState Name="Rest" />
+          <VisualState Name="Themed">
+            <VisualState.Setters>
+              <Setter Property="TextColor" Value="{AppThemeBinding Light=Navy, Dark=Gold}" />
+            </VisualState.Setters>
+          </VisualState>
+        </VisualStateGroup>
+      </VisualStateManager.VisualStateGroups>
+    </Label>
+    <local:SignalLabel x:Name="CustomTheme" Signal="{AppThemeBinding Light=score:7, Dark=score:9}" TextColor="SteelBlue" />
+    <local:SignalLabel x:Name="CustomPlatform" Signal="{OnPlatform Android=score:11, Default=score:1}" TextColor="SteelBlue" />
+    <local:SignalLabel x:Name="CustomIdiom" Signal="{OnIdiom Phone=score:13, Tablet=score:17, Default=score:1}" TextColor="SteelBlue" />
+    <Image x:Name="ThemeImage" Source="{AppThemeBinding Light=dotnet_bot.png, Dark=dotnet_bot.png}" HeightRequest="50" />
+  </VerticalStackLayout>
+</ContentView>

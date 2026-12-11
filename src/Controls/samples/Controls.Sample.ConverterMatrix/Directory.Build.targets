@@ -1,0 +1,3 @@
+<Project>
+  <!-- Standalone package-based app: stop MSBuild from importing the repository's build settings. -->
+</Project>

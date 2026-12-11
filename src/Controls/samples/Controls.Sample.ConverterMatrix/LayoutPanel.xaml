@@ -1,0 +1,49 @@
+<ContentView x:Class="MauiApp1.LayoutPanel">
+  <VerticalStackLayout Spacing="10">
+    <Label Text="01 / Adaptive mission board" FontSize="22" TextColor="SteelBlue" />
+    <Button Text="Toggle layout" Clicked="ToggleLayout" />
+    <Label x:Name="LayoutState" Text="Expanded • Auto / * / 2* / 48" TextColor="SteelBlue" />
+    <Grid x:Name="Board" HeightRequest="260" ColumnSpacing="0" RowSpacing="0" BackgroundColor="#D8E5EF">
+      <Grid.RowDefinitions>
+        <RowDefinition x:Name="AutoRow" Height="Auto" />
+        <RowDefinition x:Name="StarRow" Height="*" />
+        <RowDefinition x:Name="WeightedRow" Height="2*" />
+        <RowDefinition x:Name="FixedRow" Height="48" />
+      </Grid.RowDefinitions>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition x:Name="AutoCol" Width="Auto" />
+        <ColumnDefinition x:Name="StarCol" Width="*" />
+        <ColumnDefinition x:Name="WeightedCol" Width="2*" />
+        <ColumnDefinition x:Name="FixedCol" Width="48" />
+      </Grid.ColumnDefinitions>
+      <Label x:Name="AutoCell" Text="A" BackgroundColor="LightBlue" />
+      <BoxView x:Name="StarCell" Grid.Row="1" Grid.Column="1" Color="Teal" />
+      <BoxView x:Name="WeightedCell" Grid.Row="2" Grid.Column="2" Color="Coral" />
+      <BoxView x:Name="FixedCell" Grid.Row="3" Grid.Column="3" Color="SlateBlue" />
+    </Grid>
+    <Border x:Name="Card" Padding="8,12,16,20" Margin="2,4" Background="AliceBlue"
+            Stroke="SteelBlue" StrokeThickness="2">
+      <Border.StrokeShape><RoundRectangle x:Name="RoundShape" CornerRadius="4,8,12,16" /></Border.StrokeShape>
+      <Grid ColumnDefinitions="72,*">
+        <Image x:Name="Bot" Source="dotnet_bot.png" HeightRequest="64" />
+        <VerticalStackLayout Grid.Column="1">
+          <Label Text="Flight card" TextColor="Navy" />
+          <Entry x:Name="Email" Placeholder="Pilot email" Keyboard="Email" TextColor="Navy" />
+        </VerticalStackLayout>
+      </Grid>
+    </Border>
+    <Grid ColumnDefinitions="*,*" HeightRequest="65">
+      <Path x:Name="RouteShape" Data="M 0,0 L 50,0 L 25,40 Z" Fill="Orange"
+            Stroke="Navy" StrokeThickness="2" StrokeDashArray="2,3" />
+      <Polygon x:Name="Triangle" Grid.Column="1" Points="0,40 25,0 50,40" Fill="Teal" />
+    </Grid>
+    <Grid x:Name="PlatformGrid">
+      <Grid.Style>
+        <Style TargetType="Grid">
+          <Setter Property="ColumnDefinitions" Value="{OnPlatform Android='*,2*', Default='*'}" />
+          <Setter Property="RowDefinitions" Value="{OnIdiom Phone='Auto,*', Tablet='Auto,2*', Default='Auto,*'}" />
+        </Style>
+      </Grid.Style>
+    </Grid>
+  </VerticalStackLayout>
+</ContentView>

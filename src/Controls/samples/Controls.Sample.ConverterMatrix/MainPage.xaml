@@ -1,0 +1,25 @@
+<ContentPage x:Class="MauiApp1.MainPage" xmlns:local="clr-namespace:MauiApp1"
+             Title="Converter Observatory" BackgroundColor="{AppThemeBinding Light=#F4F7FB, Dark=#101B2A}">
+  <Grid RowDefinitions="Auto,Auto,*" Padding="16" RowSpacing="10">
+    <VerticalStackLayout>
+      <Label Text="CONVERTER OBSERVATORY" FontSize="24" FontAttributes="Bold"
+             TextColor="{AppThemeBinding Light=#16324F, Dark=#B8DCFF}" />
+      <Label Text="NativeAOT • source-generated XAML • branch 481624d512" FontSize="12"
+             TextColor="{AppThemeBinding Light=#526575, Dark=#C1CDD9}" />
+      <Label x:Name="Summary" Text="Waiting for layout…" FontSize="16" TextColor="Teal" AutomationId="Summary" />
+    </VerticalStackLayout>
+    <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*" ColumnSpacing="5">
+      <Button Text="Layout" Clicked="ShowLayout" />
+      <Button Grid.Column="1" Text="Rules" Clicked="ShowRules" />
+      <Button Grid.Column="2" Text="Themes" Clicked="ShowThemes" />
+      <Button Grid.Column="3" Text="Run matrix" Clicked="RunClicked" />
+    </Grid>
+    <ScrollView x:Name="Scroller" Grid.Row="2">
+      <VerticalStackLayout>
+        <local:LayoutPanel x:Name="LayoutScreen" />
+        <local:RulesPanel x:Name="RulesScreen" IsVisible="False" />
+        <local:ThemesPanel x:Name="ThemesScreen" IsVisible="False" />
+      </VerticalStackLayout>
+    </ScrollView>
+  </Grid>
+</ContentPage>
