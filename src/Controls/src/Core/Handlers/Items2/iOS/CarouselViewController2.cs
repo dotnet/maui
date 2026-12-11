@@ -452,12 +452,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				var scrollTarget = NotifyReset(CarouselView.CurrentItemProperty, null);
 				// The null notification can synchronously start a scroll into the replacement source.
 				// Leave that request (or a selection already committed by UIKit) in control.
-				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
-					_gotoPosition >= 0 || _scrollToTarget >= 0 || _sourceResetDebounceOrigin >= 0 ||
+				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource))
+				{
+					_isUpdating = false;
+					return;
+				}
+
+				if (_gotoPosition >= 0 || _scrollToTarget >= 0 || _sourceResetDebounceOrigin >= 0 ||
 					(carousel.CurrentItem is { } currentItem &&
 						resetSource.ItemCount > 0 &&
 						GetIndexForItem(currentItem).Row == carousel.Position))
 				{
+					// When CurrentItem supersedes Position, detaching before arrival must not
+					// mistake that superseded Position for an edit made while detached.
+					if (InitialPositionSet && _gotoPosition >= 0 &&
+						(_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset) &&
+						!_sourceResetTargetFromPosition)
+					{
+						_lastSyncedPosition = carousel.Position;
+					}
+
 					_isUpdating = false;
 					return;
 				}

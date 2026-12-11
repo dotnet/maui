@@ -2973,9 +2973,15 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ReattachPreservesCurrentItemRedirectFromReplacementPositionReset()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task ReattachPreservesCurrentItemRedirectFromSourceReset(bool fromNullCurrentItem, bool editPositionWhileDetached)
 		{
+			Assert.SkipWhen(fromNullCurrentItem && !OperatingSystem.IsIOSVersionAtLeast(26),
+				"The null callback scenario depends on the iOS 26 Position debounce.");
+
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
@@ -2993,21 +2999,37 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
 			{
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
-				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[4]));
+				await AssertEventually(() => controller.InitialPositionSet && carousel.Position == 4 &&
+					ReferenceEquals(carousel.CurrentItem, items[4]));
 
 				bool redirected = false;
-				carousel.PositionChanged += (_, e) =>
+				if (fromNullCurrentItem)
 				{
-					if (!redirected && e.CurrentPosition == 0 && carousel.CurrentItem is null)
+					carousel.CurrentItemChanged += (_, e) =>
 					{
-						redirected = true;
-						carousel.CurrentItem = replacement[3];
-					}
-				};
+						if (!redirected && e.CurrentItem is null)
+						{
+							redirected = true;
+							carousel.Position = 1;
+							carousel.CurrentItem = replacement[3];
+						}
+					};
+				}
+				else
+				{
+					carousel.PositionChanged += (_, e) =>
+					{
+						if (!redirected && e.CurrentPosition == 0 && carousel.CurrentItem is null)
+						{
+							redirected = true;
+							carousel.CurrentItem = replacement[3];
+						}
+					};
+				}
 
 				carousel.ItemsSource = replacement;
 				Assert.True(redirected);
-				Assert.Equal(0, carousel.Position);
+				Assert.Equal(fromNullCurrentItem ? 1 : 0, carousel.Position);
 				Assert.Same(replacement[3], carousel.CurrentItem);
 
 				var platformView = handler.PlatformView;
@@ -3015,10 +3037,16 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotNull(parent);
 				platformView.RemoveFromSuperview();
 				Assert.False(controller.InitialPositionSet);
+				var expectedPosition = editPositionWhileDetached ? 2 : 3;
+				if (editPositionWhileDetached)
+				{
+					carousel.Position = expectedPosition;
+				}
+
 				parent.AddSubview(platformView);
 
 				await AssertEventually(() => controller.InitialPositionSet &&
-					carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, replacement[3]));
+					carousel.Position == expectedPosition && ReferenceEquals(carousel.CurrentItem, replacement[expectedPosition]));
 			});
 		}
 
