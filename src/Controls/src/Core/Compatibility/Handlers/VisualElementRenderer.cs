@@ -367,6 +367,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 #pragma warning restore CS0618
 				bool wasWrapperNonTransparent = opacityView is not null && Alpha > 0;
 				bool wasNativeNonTransparent = opacityView?.Alpha > 0;
+				bool mayBecomeTransparent = opacityView is not null && element is IView view && (float)view.Opacity <= 0;
+				bool wasAccessible = mayBecomeTransparent && wasWrapperNonTransparent
+					&& ContentSemantics.IsAccessibleSubtree(this, opacityView!);
 				bool isVisibility = property is nameof(IView.Visibility) or nameof(VisualElement.IsVisible);
 				bool isAutomationRole = property == AutomationProperties.IsInAccessibleTreeProperty.PropertyName;
 				var previousView = isSemantics ? ((IElementHandler)this).PlatformView as PlatformView : null;
@@ -387,10 +390,16 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (!affectsRole || !ReferenceEquals(Element, element))
 					return;
 
-				if (opacityView is not null && ReferenceEquals(opacityView.Superview, this)
-					&& wasWrapperNonTransparent == (Alpha > 0) && wasNativeNonTransparent == (opacityView.Alpha > 0)
-					&& !ContentSemantics.HasCustomContentRoleProvider(opacityView.Superview))
-					return;
+				if (opacityView is not null && ReferenceEquals(opacityView.Superview, this))
+				{
+					bool isWrapperNonTransparent = Alpha > 0;
+					bool alphaParticipationUnchanged = wasWrapperNonTransparent == isWrapperNonTransparent
+						&& wasNativeNonTransparent == (opacityView.Alpha > 0);
+					if ((alphaParticipationUnchanged || ((!wasWrapperNonTransparent || mayBecomeTransparent)
+						&& !wasAccessible && (!isWrapperNonTransparent || !ContentSemantics.IsAccessibleSubtree(this, opacityView))))
+						&& !ContentSemantics.HasCustomContentRoleProvider(this))
+						return;
+				}
 
 				if (((IElementHandler)this).PlatformView is not PlatformView platformView)
 					return;

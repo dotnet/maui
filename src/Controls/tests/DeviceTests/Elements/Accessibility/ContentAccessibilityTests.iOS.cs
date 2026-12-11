@@ -3424,7 +3424,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
-	public Task PositiveFrameOpacityDoesNotRefreshAttachedAncestor() =>
+	public Task DecorativeFrameOpacityDoesNotRefreshAttachedAncestor() =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var frame = new Frame { Content = new BoxView() };
@@ -3440,7 +3440,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			int updates = handler.SemanticsUpdates;
 			for (int i = 0; i < 10; i++)
-				frame.Opacity = i % 2 == 0 ? 0.75 : 0.5;
+			{
+				frame.Opacity = 0.75;
+				frame.Opacity = 0;
+				Assert.Equal(0d, (double)renderer.Alpha);
+				frame.Opacity = 0.5;
+				Assert.True(renderer.Alpha > 0);
+			}
 			Assert.Equal(updates, handler.SemanticsUpdates);
 
 			frame.Content = new Button { Text = "Frame action" };
