@@ -4,7 +4,7 @@ using PlatformView = WebKit.WKWebView;
 using PlatformView = Android.Webkit.WebView;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.WebView2;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(WKUIDelegate)] = MapWKUIDelegate,
 			[nameof(IWebView.Background)] = MapBackground,
 #endif
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public static CommandMapper<IWebView, IWebViewHandler> CommandMapper = new(ViewCommandMapper)
 		{
