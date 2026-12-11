@@ -631,7 +631,12 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class RecordingWebViewHandler : WebViewHandler
 		{
-			protected override global::Android.Webkit.WebView CreatePlatformView() => new RecordingMauiWebView(this, Context!);
+			protected override global::Android.Webkit.WebView CreatePlatformView()
+			{
+				var platformView = new RecordingMauiWebView(this, Context!);
+				platformView.SetWebViewClient(new Platform.MauiWebViewClient(this));
+				return platformView;
+			}
 		}
 
 		sealed class RecordingMauiWebView(WebViewHandler handler, global::Android.Content.Context context) : Platform.MauiWebView(handler, context)
