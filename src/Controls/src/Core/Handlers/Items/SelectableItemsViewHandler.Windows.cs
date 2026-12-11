@@ -119,10 +119,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return null;
 
 			var item = clickedItem is ItemTemplateContext itemPair ? itemPair.Item : clickedItem;
-			// Match the displayed context, not the first equal item.
-			var row = clickedItem is ItemTemplateContext
-				? IndexOfReference(listViewBase.Items, clickedItem)
-				: GetFocusedRow(listViewBase, clickedItem);
+			var row = ResolveItemRow(listViewBase.Items, clickedItem, GetFocusedIndex(listViewBase));
 
 			if (row < 0)
 				return ItemsView.CreateItemTappedEventArgs(item, null, -1, -1);
@@ -152,21 +149,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return ItemsView.CreateItemTappedEventArgs(item, null, -1, -1);
 		}
 
-		// Without an item template the items themselves are shown; the clicked row has focus
-		static int GetFocusedRow(ListViewBase listViewBase, object clickedItem)
+		static int GetFocusedIndex(ListViewBase listViewBase)
 		{
 			if (listViewBase.XamlRoot is not null &&
 				Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(listViewBase.XamlRoot) is Microsoft.UI.Xaml.Controls.Primitives.SelectorItem container &&
 				ItemsControl.ItemsControlFromItemContainer(container) == listViewBase)
 			{
-				var index = listViewBase.IndexFromContainer(container);
-				if (index >= 0 && Equals(listViewBase.Items[index], clickedItem))
-				{
-					return index;
-				}
+				return listViewBase.IndexFromContainer(container);
 			}
 
 			return -1;
+		}
+
+		internal static int ResolveItemRow(System.Collections.Generic.IList<object> items, object clickedItem, int focusedIndex)
+		{
+			var templated = clickedItem is ItemTemplateContext;
+			if ((uint)focusedIndex < (uint)items.Count &&
+				(templated ? ReferenceEquals(items[focusedIndex], clickedItem) : Equals(items[focusedIndex], clickedItem)))
+			{
+				return focusedIndex;
+			}
+
+			// A pointer activation can come from a different row than the focused one.
+			return templated ? IndexOfReference(items, clickedItem) : -1;
 		}
 
 		static int Count(System.Collections.IEnumerable items)

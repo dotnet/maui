@@ -365,6 +365,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task LegacyTemplatedClickUsesVerifiedFocusBeforeScanningRows() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var template = new DataTemplate(() => new Label());
+				var first = new ItemTemplateContext(template, "A", collectionView);
+				var clicked = new ItemTemplateContext(template, "A", collectionView);
+				var rows = new EnumerationTrackingRows(first, clicked);
+
+				Assert.Equal(1, SelectableItemsViewHandler<CollectionView>.ResolveItemRow(rows, clicked, 1));
+				Assert.Equal(0, rows.EnumerationCount);
+				Assert.Equal(1, SelectableItemsViewHandler<CollectionView>.ResolveItemRow(rows, clicked, 0));
+			});
+
+		sealed class EnumerationTrackingRows(params object[] items) : List<object>(items), IEnumerable
+		{
+			public int EnumerationCount { get; private set; }
+
+			IEnumerator IEnumerable.GetEnumerator()
+			{
+				EnumerationCount++;
+				return base.GetEnumerator();
+			}
+		}
+
+		[Fact]
 		public async Task LegacyClickCaptureUsesTheDisplayedDeferredGroup()
 		{
 			SetupBuilder();
