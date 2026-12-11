@@ -27,6 +27,7 @@ namespace Microsoft.Maui
 		// applies to hosts that don't import those targets.
 		const bool EnableAspireByDefault = false;
 		const bool IsMaterial3EnabledByDefault = false;
+		const bool IsAppCompatLabelEnabledByDefault = false;
 		const bool IsCssEnabledByDefault = true;
 		const bool IsWindowsCollectionView2HandlerEnabledByDefault = true;
 		const bool IsiOSShellHandlerEnabledByDefault = false;
@@ -107,6 +108,13 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsMaterial3Enabled)}", out bool isEnabled)
 				? isEnabled
 				: IsMaterial3EnabledByDefault;
+
+		// When true, LabelHandler on Android creates the AppCompat MauiTextView instead of a plain TextView
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsAppCompatLabelEnabled)}")]
+		internal static bool IsAppCompatLabelEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsAppCompatLabelEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsAppCompatLabelEnabledByDefault;
 
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionView2HandlerEnabled)}")]
 		public static bool IsWindowsCollectionView2HandlerEnabled =>
