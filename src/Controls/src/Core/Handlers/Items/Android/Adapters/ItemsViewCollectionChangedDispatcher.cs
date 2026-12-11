@@ -58,6 +58,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			readonly List<ChildBacklog> _unverified = new();
 			int _unsupported;
 			int _nonUnique;
+			int _shiftCount;
+			bool _groupMembershipChanged;
+
+			internal void InvalidateGroupMembership() => _groupMembershipChanged = true;
 
 			static bool IsSupported(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change) =>
 				snapshot is { IsGroupedRoot: false } && change is not null &&
@@ -77,6 +81,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_unverified.Add(child);
 				}
 				child.Update(change!, add: true);
+				if (change!.Action != NotifyCollectionChangedAction.Replace)
+					_shiftCount++;
 			}
 
 			internal void Dequeue(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change)
@@ -88,6 +94,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				var child = _children[snapshot!];
 				child.Update(change!, add: false);
+				if (change!.Action != NotifyCollectionChangedAction.Replace)
+					_shiftCount--;
 				if (child.Count == 0)
 				{
 					_children.Remove(snapshot!);
@@ -96,27 +104,48 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			internal bool CanOvertake(ObservableGroupedSource? grouped, MarshalingObservableCollection snapshot, int start, int end)
+			internal bool CanOvertake(ObservableGroupedSource? grouped, MarshalingObservableCollection snapshot, int start, int end,
+				bool allowOtherGroupShifts)
 			{
+				// Wait for all queued root edits before revalidating group membership.
 				if (_unsupported != 0)
 					return false;
 				if (grouped is null)
 					return _children.Count == 0 || (_children.Count == 1 &&
 						_children.TryGetValue(snapshot, out var onlyChild) && onlyChild.CanOvertake(start, end));
 
-				foreach (var other in _unverified)
-					if (other.Count != 0 && !grouped.IsUniqueGroupSnapshot(other.Snapshot))
+				if (_groupMembershipChanged)
+				{
+					// Root edits can change which wrappers are unique, but not the queued edits on each wrapper.
+					_nonUnique = 0;
+					foreach (var other in _children.Values)
+						VerifyGroup(other);
+					_groupMembershipChanged = false;
+				}
+				else
+					for (int i = 0; i < _unverified.Count; i++)
 					{
-						other.IsNonUnique = true;
-						_nonUnique++;
+						var other = _unverified[i];
+						if (other.Count != 0)
+							VerifyGroup(other);
 					}
 				_unverified.Clear();
 
-				if (!_children.TryGetValue(snapshot, out var child))
+				_children.TryGetValue(snapshot, out var child);
+				if (!allowOtherGroupShifts && _shiftCount != (child?.ShiftCount ?? 0))
+					return false;
+				if (child is null)
 					return _nonUnique == 0 && grouped.IsUniqueGroupSnapshot(snapshot);
 				if (_children.Count > 1 && _nonUnique != 0)
 					return false;
 				return child.CanOvertake(start, end);
+
+				void VerifyGroup(ChildBacklog other)
+				{
+					other.IsNonUnique = !grouped.IsUniqueGroupSnapshot(other.Snapshot);
+					if (other.IsNonUnique)
+						_nonUnique++;
+				}
 			}
 
 			sealed class ChildBacklog(MarshalingObservableCollection snapshot)
@@ -128,6 +157,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				internal MarshalingObservableCollection Snapshot { get; } = snapshot;
 				internal int Count { get; private set; }
 				internal bool IsNonUnique { get; set; }
+				internal long ShiftCount => _enqueuedShifts - _deliveredShifts;
 
 				internal void Update(NotifyCollectionChangedEventArgs change, bool add)
 				{
@@ -173,7 +203,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void InvalidateGroupedBacklog()
 		{
 			lock (_pending)
-				_indexedBacklog = null;
+				_indexedBacklog?.InvalidateGroupMembership();
 		}
 
 		// A pending selection must see the snapshot before any younger observer-triggered change.
@@ -735,7 +765,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowOtherGroups: true);
 		}
 
-		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false)
+		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false,
+			bool allowOtherGroupShifts = true)
 		{
 			if (_pending.Count != _pendingChangeCount)
 				return false;
@@ -773,10 +804,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				foreach (var pending in _pending)
 					_indexedBacklog.Enqueue(pending.Snapshot, pending.Change);
 			}
-			return _indexedBacklog.CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end);
+			return _indexedBacklog.CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end,
+				allowOtherGroupShifts);
 
 			bool CanOvertakeOtherGroup(MarshalingObservableCollection? other) =>
 				allowOtherGroups && GroupedSource is { } grouped && !snapshot.IsGroupedRoot &&
+				(allowOtherGroupShifts || (_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0)) &&
 				other is { IsGroupedRoot: false } && !ReferenceEquals(snapshot.OriginalCollection, other.OriginalCollection) &&
 				grouped.IsUniqueGroupSnapshot(snapshot) && grouped.IsUniqueGroupSnapshot(other);
 		}

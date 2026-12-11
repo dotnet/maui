@@ -1711,6 +1711,50 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void RootChangesDoNotRescanQueuedChildChanges(bool moveGroups)
+		{
+			const int backlogLength = 128;
+			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
+			using var collectionDispatcher = new ItemsViewCollectionChangedDispatcher(dispatcher);
+			var first = new ObservableCollection<int> { 0 };
+			var second = new ObservableCollection<int> { 1 };
+			var groups = new ObservableCollection<ObservableCollection<int>> { first, second };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			var notifier = new RootChangeNotifier();
+			using var groupedSource = new ObservableGroupedSource(view, notifier, collectionDispatcher);
+			var firstSnapshot = ((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(0)).Snapshot;
+			var secondSnapshot = ((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(1)).Snapshot;
+			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
+			var countedItems = new CountedReplacementItems { "item" };
+			var childChange = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, countedItems, countedItems, 0);
+			var observerChange = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, 2, 0, 0);
+			var observerCalls = 0;
+			notifier.OnChange = () =>
+			{
+				var callsBefore = observerCalls;
+				changeDispatcher.DispatchChange(() => observerCalls++, true, observerChange, firstSnapshot);
+				Assert.Equal(callsBefore, observerCalls);
+			};
+			for (int i = 0; i < backlogLength; i++)
+			{
+				if (moveGroups)
+					groups.Move(0, 1);
+				else
+					groups[1] = second;
+				changeDispatcher.DispatchChange(() => { }, true, childChange, secondSnapshot);
+			}
+
+			dispatcher.IsDispatchRequired = false;
+			var readsBeforeDrain = countedItems.CountReads;
+			dispatcher.RunPending();
+			Assert.Equal(backlogLength, observerCalls);
+			Assert.InRange(countedItems.CountReads - readsBeforeDrain, 0, 12 * backlogLength);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
 		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundEdits(bool overlap, bool insert)
@@ -3299,6 +3343,19 @@ namespace Microsoft.Maui.DeviceTests
 
 			public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();
 			public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+		}
+
+		sealed class RootChangeNotifier : ICollectionChangedNotifier
+		{
+			public Action OnChange { get; set; }
+			public void NotifyItemChanged(IItemsViewSource source, int startIndex) => OnChange();
+			public void NotifyItemRangeChanged(IItemsViewSource source, int start, int count) => OnChange();
+			public void NotifyDataSetChanged(bool itemsInserted) => throw new NotSupportedException();
+			public void NotifyItemInserted(IItemsViewSource source, int startIndex) => throw new NotSupportedException();
+			public void NotifyItemMoved(IItemsViewSource source, int fromPosition, int toPosition) => throw new NotSupportedException();
+			public void NotifyItemRangeInserted(IItemsViewSource source, int startIndex, int count) => throw new NotSupportedException();
+			public void NotifyItemRangeRemoved(IItemsViewSource source, int start, int count) => throw new NotSupportedException();
+			public void NotifyItemRemoved(IItemsViewSource source, int startIndex) => throw new NotSupportedException();
 		}
 
 		sealed class CountedReplacementItems : List<object>, IList
