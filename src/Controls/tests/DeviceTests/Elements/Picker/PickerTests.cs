@@ -192,6 +192,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public string[] Items { get; } = items;
 			public int Index { get; } = index;
+			public string Item => Items[Index];
 		}
 
 		public sealed class InheritedPickerHandler : PickerHandler
@@ -206,9 +207,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, nameof(Picker.ItemsSource))]
 		[InlineData(true, nameof(IPicker.Items), true)]
 		[InlineData(true, nameof(Picker.ItemsSource), true)]
+		[InlineData(true, null, false, true)]
+		[InlineData(true, nameof(IPicker.Items), true, true)]
 #endif
 		public async Task PickerHandlersPreserveAncestorIndexOrderWithEquivalentItems(bool material, string customMapping = null,
-			bool changesSelection = false)
+			bool changesSelection = false, bool bindItem = false)
 		{
 			var picker = new Picker();
 			var parent = new ContentView
@@ -219,11 +222,15 @@ namespace Microsoft.Maui.DeviceTests
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorIndexContext));
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<AncestorIndexContext, string>(
+					model => (model.Item, true), null, null) { Mode = BindingMode.OneWay, Source = source });
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<AncestorIndexContext, int>(
 				model => (model.Index, true), null, null)
 			{
 				Mode = BindingMode.OneWay,
-				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorIndexContext))
+				Source = source
 			});
 
 			void ChangeContext()
