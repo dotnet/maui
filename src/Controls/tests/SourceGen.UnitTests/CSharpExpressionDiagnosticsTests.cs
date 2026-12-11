@@ -11,6 +11,145 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 
 public class CSharpExpressionDiagnosticsTests : SourceGenXamlInitializeComponentTestBase
 {
+	[Theory]
+	[InlineData("<Label Text=\"{$'{local:Helper.Greeting + local:Helper.Greeting}'}\" />", "global::Repro.Helper.Greeting + global::Repro.Helper.Greeting")]
+	[InlineData("<Label Text=\"{Name + $'{local:Helper.Greeting + local:Helper.Greeting}'}\" />", "global::Repro.Helper.Greeting + global::Repro.Helper.Greeting")]
+	[InlineData("<Label Text=\"{$'{local:Helper.Seven + local:Helper.Seven:D2}'}\" />", "global::Repro.Helper.Seven + global::Repro.Helper.Seven):D2")]
+	[InlineData("<Label Text=\"{$'{local:Helper.Seven + local:Helper.Seven + local:Helper.Seven + local:Helper.Seven + local:Helper.Seven}'}\" />", "global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven + global::Repro.Helper.Seven")]
+	[InlineData("<Label IsVisible=\"{(local:Helper.Seven) &gt; Count}\" />", "(global::Repro.Helper.Seven) > __source.Count")]
+	public void XmlnsPrefixedTypes_InInterpolationOrParentheses_CompileCleanly(string labelXaml, string expected)
+	{
+		var xaml =
+$"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Repro"
+             x:Class="Repro.PrefixedExpressionsPage"
+             x:DataType="local:Model">
+    {labelXaml}
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Repro;
+
+public static class Helper
+{
+	public static string Greeting => "Hello";
+	public static int Seven => 7;
+}
+
+public class Model : INotifyPropertyChanged
+{
+	public string Name { get; set; } = "";
+	public int Count { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class PrefixedExpressionsPage : ContentPage
+{
+	public PrefixedExpressionsPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains(expected, output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void MalformedClrNamespace_DoesNotReintroduceXmlnsPrefixDuringFallback()
+	{
+		var xaml =
+"""
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:local:Helper"
+             x:Class="Repro.MalformedXmlnsPage">
+    <Label Text="{= local:Helper.Greeting}" />
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace Repro;
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class MalformedXmlnsPage : ContentPage
+{
+	public MalformedXmlnsPage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind, assertNoCompilationErrors: false);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains("local:Helper.Greeting", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("global::local:Helper.Helper.Greeting", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("Items?.Count", "int?")]
+	[InlineData(".Items?.Count", "int?")]
+	[InlineData("BindingContext.Items?.Count", "int?")]
+	[InlineData("Child?.Items.Count", "int?")]
+	[InlineData("Child?.OptionalCount", "int?")]
+	[InlineData("Child?.Position.X", "double?")]
+	[InlineData("Child?.Name", "string")]
+	[InlineData("Items.Count", "int")]
+	public void ConditionalAccess_ResultTypePreservesNullability(string expression, string expectedType)
+	{
+		var xaml =
+$$"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.ConditionalAccessPage"
+             x:DataType="local:ConditionalAccessViewModel">
+    <Label Text="{ {{expression}} }" />
+</ContentPage>
+""";
+		var codeBehind =
+"""
+using System.Collections.Generic;
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+
+namespace TestApp;
+
+public class ConditionalAccessViewModel : INotifyPropertyChanged
+{
+	public List<string> Items { get; set; } = new();
+	public ConditionalAccessViewModel? Child { get; set; }
+	public int? OptionalCount => null;
+	public Microsoft.Maui.Graphics.Point Position { get; set; }
+	public string Name => "";
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class ConditionalAccessPage : ContentPage
+{
+	public ConditionalAccessPage() => InitializeComponent();
+}
+""";
+		var (result, output) = RunGenerator(xaml, codeBehind);
+
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains($"TypedBinding<global::TestApp.ConditionalAccessViewModel, {expectedType}>", output, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void AmbiguousMember_ReportsMAUIX2008()
 	{
@@ -551,7 +690,8 @@ public partial class ReadOnlyStructIntermediatePage : ContentPage
 
 		Assert.NotNull(output);
 		Assert.Contains("TypedBinding<global::TestApp.ReadOnlyStructViewModel, double>", output, StringComparison.Ordinal);
-		Assert.Matches(@"__source\s*=>\s*\(__source\.ReadOnlyMargin\.Top,\s*true\),\s*null,", output);
+		// Line info repeats the #line directive before each generated line of the binding.
+		Assert.Matches(@"__source\s*=>\s*\(__source\.ReadOnlyMargin\.Top,\s*true\),(?:\s*#line [^\n]*)?\s*null,", output);
 		Assert.DoesNotContain("__source.ReadOnlyMargin.Top = __value", output, StringComparison.Ordinal);
 	}
 
@@ -3427,6 +3567,126 @@ namespace Repro.Views
 		Assert.Contains("this.Format(global::Repro.Resources.Labels.Empty)", output, StringComparison.Ordinal);
 		Assert.Contains("this.Format(local:", output, StringComparison.Ordinal);
 		Assert.DoesNotContain("global::Repro.Resources.Holder.Gold", output, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("Child.Inner.Name + Child?.Inner.Name", "__source.Child.Inner")]
+	[InlineData("Child?.Inner.Name + Child.Inner.Name", "__source.Child?.Inner")]
+	[InlineData("Child?.Inner?.Name + Child.Inner.Name", "__source.Child?.Inner")]
+	public void MixedConditionalPaths_SubscribeOnce(string expression, string expectedParent)
+	{
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+"""
+namespace TestApp;
+public class Node
+{
+	public Node Child { get; set; }
+	public Node Inner { get; set; }
+	public string Name { get; set; }
+}
+""", cancellationToken: TestContext.Current.CancellationToken));
+		var analysis = ExpressionAnalyzer.Analyze(expression,
+			dataType: compilation.GetTypeByMetadataName("TestApp.Node"), compilation: compilation);
+
+		Assert.Equal(3, analysis.Handlers.Count);
+		var handler = Assert.Single(analysis.Handlers, h => h.PropertyName == "Name");
+		Assert.Equal(expectedParent, handler.ParentExpression);
+		Assert.Contains(expectedParent.Contains("?.", StringComparison.Ordinal) ? " is { } __p0" : " is var __p0",
+			ExpressionAnalyzer.GetHandlerPartGetterBody(handler), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void NullableConditionalPaths_KeepDistinctReceivers()
+	{
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+"""
+namespace TestApp;
+public class ViewModel { public Holder? Child { get; set; } }
+public struct Holder
+{
+	public Node Value { get; set; }
+	public string Name { get; set; }
+}
+public class Node { public string Name { get; set; } }
+""", cancellationToken: TestContext.Current.CancellationToken));
+		var analysis = ExpressionAnalyzer.Analyze("Child.Value.Name + Child?.Value.Name",
+			dataType: compilation.GetTypeByMetadataName("TestApp.ViewModel"), compilation: compilation);
+
+		var handlers = analysis.Handlers.Where(h => h.PropertyName == "Name").ToArray();
+		Assert.Equal(2, handlers.Length);
+		Assert.Equal("__source.Child.Value", handlers[0].ParentExpression);
+		Assert.Equal("__source.Child?.Value", handlers[1].ParentExpression);
+	}
+
+	[Fact]
+	public void NullableValueSegment_HandlerGettersCompile()
+	{
+		// Issue #41381: handler part getters read the chain null-safely. They must keep each member's
+		// declared type, so an explicit `.Value` on a Nullable<T> member still compiles (no CS1061).
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.NullableValuePage"
+             x:DataType="local:NullableValueViewModel">
+    <VerticalStackLayout>
+        <Label Text="{Timestamp.Value.Year}" />
+        <Label Text="{Timestamp?.Date.Year ?? 0}" />
+        <Label Text="{Timestamp?.Date.Date.Year ?? 0}" />
+        <Label Text="{Child?.Timestamp?.Date.Year ?? 0}" />
+        <Label Text="{Child?.Location.X ?? -1}" />
+    </VerticalStackLayout>
+</ContentPage>
+""";
+
+		var codeBehind =
+"""
+using System;
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Xaml;
+using Microsoft.Maui.Graphics;
+
+namespace TestApp;
+
+public class NullableValueChild
+{
+	public Point Location { get; set; }
+	public DateTime? Timestamp { get; set; }
+}
+
+public class NullableValueViewModel : INotifyPropertyChanged
+{
+	public DateTime? Timestamp { get; set; }
+	public NullableValueChild? Child { get; set; }
+	public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+[XamlProcessing(XamlInflator.SourceGen)]
+public partial class NullableValuePage : ContentPage
+{
+	public NullableValuePage() => InitializeComponent();
+}
+""";
+
+		var (result, output) = RunGenerator(xaml, codeBehind);
+		Assert.Empty(result.Diagnostics);
+		Assert.NotNull(output);
+		Assert.Contains("__p0!.Value is var __p1", output!, StringComparison.Ordinal);
+
+		var generatedTrees = result.Results.Single().GeneratedSources
+			.Select(gs => CSharpSyntaxTree.ParseText(gs.SourceText.ToString(), path: gs.HintName, cancellationToken: TestContext.Current.CancellationToken))
+			.ToArray();
+		var compilation = CreateMauiCompilation()
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(codeBehind, path: "CodeBehind.cs", cancellationToken: TestContext.Current.CancellationToken))
+			.AddSyntaxTrees(generatedTrees);
+		var compileErrors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
+			.Where(d => d.Severity == DiagnosticSeverity.Error
+				&& d.Location.SourceTree?.FilePath.EndsWith(".xsg.cs", StringComparison.Ordinal) == true)
+			.ToArray();
+		Assert.Empty(compileErrors);
 	}
 
 	static void AssertEachSetBindingContains(string output, int expectedCount, string requiredSnippet, params string[] expectedBindingExpressions)

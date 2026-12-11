@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -348,7 +349,7 @@ internal static class ExpressionAnalyzer
 				transformedExpression, sourceParameterName, dataType, seenCaptures, compilation, rootType);
 		}
 
-		var handlers = ExtractHandlers(handlerExpression, sourceParameterName, staticInvocationReceivers);
+		var handlers = ExtractHandlers(handlerExpression, sourceParameterName, dataType, staticInvocationReceivers);
 
 		// Filter handlers to only include:
 		// 1. Top-level handlers (parent == __source) where property exists on DataType.
@@ -383,7 +384,7 @@ internal static class ExpressionAnalyzer
 
 				var afterSource = h.ParentExpression.Substring(sourcePrefix.Length);
 				var dotIdx = afterSource.IndexOf('.');
-				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx) : afterSource;
+				var rootIdent = dotIdx >= 0 ? afterSource.Substring(0, dotIdx).TrimEnd('?') : afterSource;
 				return MemberResolver.HasMember(dataType, rootIdent, includeMethods: false, compilation);
 			}).ToList();
 		}
@@ -429,7 +430,8 @@ internal static class ExpressionAnalyzer
 		if (!handler.ParentExpression.StartsWith(sourcePrefix, StringComparison.Ordinal))
 			return chain;
 
-		chain.AddRange(handler.ParentExpression.Substring(sourcePrefix.Length).Split('.'));
+		foreach (var segment in handler.ParentExpression.Substring(sourcePrefix.Length).Split('.'))
+			chain.Add(segment.TrimEnd('?'));
 		chain.Add(handler.PropertyName);
 		return chain;
 	}
@@ -528,12 +530,9 @@ internal static class ExpressionAnalyzer
 				if (capturedIdentifiers.Contains(identifierName))
 					continue;
 
-				// Skip if it's the right side of a member access (e.g., User.Name - skip "Name")
-				if (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier)
-					continue;
-
-				// Skip if it's the member after a null-conditional (e.g., Child?.Name - skip "Name")
-				if (identifier.Parent is MemberBindingExpressionSyntax memberBinding && memberBinding.Name == identifier)
+				// Member names after `.` or `?.` are not root identifiers.
+				if (identifier.Parent is MemberBindingExpressionSyntax
+					|| (identifier.Parent is MemberAccessExpressionSyntax memberAccess && memberAccess.Name == identifier))
 					continue;
 
 				// Skip if it's part of a global:: alias-qualified name
@@ -708,8 +707,10 @@ internal static class ExpressionAnalyzer
 	/// </summary>
 	/// <param name="expression">The C# expression (e.g., "User.Address.City")</param>
 	/// <param name="sourceParameterName">The lambda parameter name (e.g., "__source")</param>
+	/// <param name="dataType">The source type used to identify equivalent subscription paths.</param>
+	/// <param name="staticInvocationReceivers">Positions of receivers resolved to static method calls.</param>
 	/// <returns>List of handlers for INPC subscription</returns>
-	public static List<BindingHandler> ExtractHandlers(string expression, string sourceParameterName = "__source",
+	public static List<BindingHandler> ExtractHandlers(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null,
 		HashSet<int>? staticInvocationReceivers = null)
 	{
 		var handlers = new List<BindingHandler>();
@@ -721,8 +722,8 @@ internal static class ExpressionAnalyzer
 		var tree = CSharpSyntaxTree.ParseText(expression, new CSharpParseOptions(kind: SourceCodeKind.Script));
 		var root = tree.GetRoot();
 
-		// Find all member access expressions
-		var memberAccesses = new List<MemberAccessExpressionSyntax>();
+		// Find all member access expressions (including null-conditional `?.X` member bindings)
+		var memberAccesses = new List<ExpressionSyntax>();
 		var identifiers = new List<IdentifierNameSyntax>();
 		CollectExpressions(root, memberAccesses, identifiers);
 
@@ -744,12 +745,8 @@ internal static class ExpressionAnalyzer
 		// Handle bare identifiers (e.g., just "Name") that are not part of a member access or alias qualifier
 		foreach (var identifier in identifiers)
 		{
-			// Skip if this identifier is part of a member access expression or global:: alias
-			if (identifier.Parent is MemberAccessExpressionSyntax || identifier.Parent is AliasQualifiedNameSyntax)
-				continue;
-
-			// Skip the member after a null-conditional (Child?.Name): it belongs to Child, not to the source
-			if (identifier.Parent is MemberBindingExpressionSyntax)
+			// Skip if this identifier is part of a member access, a null-conditional member binding (`?.Name`), or a global:: alias
+			if (identifier.Parent is MemberAccessExpressionSyntax || identifier.Parent is MemberBindingExpressionSyntax || identifier.Parent is AliasQualifiedNameSyntax)
 				continue;
 
 			// Skip if this identifier is the method name in an invocation
@@ -769,17 +766,86 @@ internal static class ExpressionAnalyzer
 		}
 
 		// Deduplicate handlers (same parent + property)
-		return DeduplicateHandlers(handlers);
+		return DeduplicateHandlers(handlers, sourceParameterName, dataType);
 	}
 
 	/// <summary>
-	/// Recursively collects all MemberAccessExpressionSyntax and IdentifierNameSyntax nodes.
+	/// Returns the body of the part getter lambda emitted for a handler.
+	/// TypedBinding stops subscribing at the first part that evaluates to null, and skips parts that
+	/// aren't INotifyPropertyChanged. Members reached through `?.` are expected to be null, and a null
+	/// part on one path (e.g. A in "A?.Name ?? B?.Name") must not prevent subscribing to another path.
+	/// So nested parts are read null-safely, and a null intermediate yields a non-null object that
+	/// doesn't implement INotifyPropertyChanged, which TypedBinding skips instead of stopping.
+	/// Use a `{ }` pattern for a `?.` receiver to unwrap Nullable&lt;T&gt; as C# does. For an ordinary
+	/// `.` receiver, `is var` preserves the declared type for accesses such as explicit `.Value`.
+	/// e.g. "__source.A.B" becomes
+	/// "__source.A is var __p0 &amp;&amp; (object?)__p0 != null &amp;&amp; __p0!.B is var __p1 &amp;&amp; (object?)__p1 != null ? __p1! : (object)\"\"".
 	/// </summary>
-	private static void CollectExpressions(SyntaxNode node, List<MemberAccessExpressionSyntax> memberAccesses, List<IdentifierNameSyntax> identifiers)
+	public static string GetHandlerPartGetterBody(BindingHandler handler, string sourceParameterName = "__source")
 	{
-		if (node is MemberAccessExpressionSyntax memberAccess)
+		var parent = handler.ParentExpression;
+		if (!parent.StartsWith(sourceParameterName + ".", StringComparison.Ordinal))
+			return parent;
+
+		var members = parent.Substring(sourceParameterName.Length + 1).Split('.');
+		var sb = new StringBuilder();
+		var current = sourceParameterName;
+		for (var i = 0; i < members.Length; i++)
 		{
-			memberAccesses.Add(memberAccess);
+			if (i > 0)
+				sb.Append(" && ");
+			var member = members[i];
+			var isConditionalReceiver = member.EndsWith("?", StringComparison.Ordinal);
+			sb.Append(current).Append(i > 0 ? "!." : ".")
+				.Append(member, 0, isConditionalReceiver ? member.Length - 1 : member.Length)
+				.Append(isConditionalReceiver ? " is { } __p" : " is var __p").Append(i);
+			current = "__p" + i;
+			if (!isConditionalReceiver)
+				sb.Append(" && (object?)").Append(current).Append(" != null");
+		}
+		sb.Append(" ? ").Append(current).Append("! : (object)\"\"");
+		return sb.ToString();
+	}
+
+	private static string GetHandlerKey(BindingHandler handler, string sourceParameterName, ITypeSymbol? dataType)
+	{
+		var prefix = sourceParameterName + ".";
+		if (dataType == null || handler.ParentExpression.IndexOf('?') < 0
+			|| !handler.ParentExpression.StartsWith(prefix, StringComparison.Ordinal))
+			return handler.ParentExpression + "|" + handler.PropertyName;
+
+		var key = new StringBuilder(sourceParameterName);
+		ITypeSymbol? currentType = dataType;
+		foreach (var segment in handler.ParentExpression.Substring(prefix.Length).Split('.'))
+		{
+			var name = segment.TrimEnd('?');
+			currentType = currentType?.GetAllMembers(name, context: null).FirstOrDefault() switch
+			{
+				IPropertySymbol property => property.Type,
+				IFieldSymbol field => field.Type,
+				_ => null
+			};
+			key.Append('.').Append(name);
+			if (segment.EndsWith("?", StringComparison.Ordinal))
+			{
+				// Only reference receivers have equivalent ordinary and conditional accesses.
+				if (currentType?.IsReferenceType != true)
+					key.Append('?');
+				if (currentType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+					currentType = nullable.TypeArguments[0];
+			}
+		}
+		return key.Append('|').Append(handler.PropertyName).ToString();
+	}
+
+	/// <summary>
+	/// Recursively collects all MemberAccessExpressionSyntax, MemberBindingExpressionSyntax and IdentifierNameSyntax nodes.
+	/// </summary>
+	private static void CollectExpressions(SyntaxNode node, List<ExpressionSyntax> memberAccesses, List<IdentifierNameSyntax> identifiers)
+	{
+		if (node is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax)
+		{
+			memberAccesses.Add((ExpressionSyntax)node);
 		}
 		else if (node is IdentifierNameSyntax identifier
 			&& identifier.Parent is not AliasQualifiedNameSyntax
@@ -795,22 +861,34 @@ internal static class ExpressionAnalyzer
 	}
 
 	/// <summary>
-	/// Builds a property chain from a member access expression.
-	/// Returns the chain from root to leaf (e.g., ["User", "Address", "City"]).
+	/// Builds a property chain from a member access or null-conditional member binding expression.
+	/// Returns the chain from root to leaf, preserving the access operator before each member.
 	/// </summary>
-	private static List<string> BuildPropertyChain(MemberAccessExpressionSyntax memberAccess, HashSet<int>? staticInvocationReceivers)
+	private static List<(string Name, bool IsConditional)> BuildPropertyChain(ExpressionSyntax memberAccess, HashSet<int>? staticInvocationReceivers)
 	{
-		var chain = new List<string>();
-		ExpressionSyntax current = memberAccess;
+		var chain = new List<(string Name, bool IsConditional)>();
+		ExpressionSyntax? current = memberAccess;
 
-		while (current is MemberAccessExpressionSyntax ma)
+		while (true)
 		{
-			// Only include if accessing a simple name (property/field)
-			if (ma.Name is SimpleNameSyntax simpleName)
+			if (current is MemberAccessExpressionSyntax ma)
 			{
-				chain.Insert(0, simpleName.Identifier.Text);
+				// Only include if accessing a simple name (property/field)
+				if (ma.Name is SimpleNameSyntax simpleName)
+				{
+					chain.Insert(0, (simpleName.Identifier.Text, false));
+				}
+				current = ma.Expression;
 			}
-			current = ma.Expression;
+			else if (current is MemberBindingExpressionSyntax mb)
+			{
+				chain.Insert(0, (mb.Name.Identifier.Text, true));
+				current = GetMemberBindingTarget(mb);
+			}
+			else
+			{
+				break;
+			}
 		}
 
 		// The root should be an identifier (the first property after the source) or global::Namespace root
@@ -818,20 +896,36 @@ internal static class ExpressionAnalyzer
 		{
 			if (staticInvocationReceivers?.Contains(rootIdentifier.SpanStart) == true)
 				return [];
-			chain.Insert(0, rootIdentifier.Identifier.Text);
+			chain.Insert(0, (rootIdentifier.Identifier.Text, false));
 		}
 		else if (current is AliasQualifiedNameSyntax aliasQualified)
 		{
-			chain.Insert(0, aliasQualified.ToString());
+			chain.Insert(0, (aliasQualified.ToString(), false));
 		}
 
 		return chain;
 	}
 
 	/// <summary>
+	/// Returns the expression a null-conditional member binding (`?.Name`) is applied to,
+	/// i.e. the Expression of the closest enclosing ConditionalAccessExpression whose WhenNotNull contains it.
+	/// For "A?.B?.C", `.C` binds to `.B`, and `.B` binds to `A`.
+	/// </summary>
+	private static ExpressionSyntax? GetMemberBindingTarget(MemberBindingExpressionSyntax memberBinding)
+	{
+		SyntaxNode child = memberBinding;
+		for (var parent = memberBinding.Parent; parent is not null; child = parent, parent = parent.Parent)
+		{
+			if (parent is ConditionalAccessExpressionSyntax conditionalAccess && conditionalAccess.WhenNotNull == child)
+				return conditionalAccess.Expression;
+		}
+		return null;
+	}
+
+	/// <summary>
 	/// Adds handlers for each level of a property chain.
 	/// </summary>
-	private static void AddHandlersForChain(List<BindingHandler> handlers, List<string> chain, string sourceParameterName)
+	private static void AddHandlersForChain(List<BindingHandler> handlers, List<(string Name, bool IsConditional)> chain, string sourceParameterName)
 	{
 		if (chain.Count == 0)
 			return;
@@ -846,26 +940,25 @@ internal static class ExpressionAnalyzer
 		var parentPath = sourceParameterName;
 		for (int i = 0; i < chain.Count; i++)
 		{
-			var propertyName = chain[i];
+			var (propertyName, isConditional) = chain[i];
 			handlers.Add(new BindingHandler(parentPath, propertyName));
 
 			// Build up the parent path for the next level
-			parentPath = parentPath + "." + propertyName;
+			parentPath += (isConditional && i > 0 ? "?." : ".") + propertyName;
 		}
 	}
 
 	/// <summary>
-	/// Removes duplicate handlers (same parent expression and property name).
+	/// Removes duplicate subscriptions while preserving the first handler's getter semantics.
 	/// </summary>
-	private static List<BindingHandler> DeduplicateHandlers(List<BindingHandler> handlers)
+	private static List<BindingHandler> DeduplicateHandlers(List<BindingHandler> handlers, string sourceParameterName, ITypeSymbol? dataType)
 	{
 		var seen = new HashSet<string>();
 		var result = new List<BindingHandler>();
 
 		foreach (var handler in handlers)
 		{
-			var key = handler.ParentExpression + "|" + handler.PropertyName;
-			if (seen.Add(key))
+			if (seen.Add(GetHandlerKey(handler, sourceParameterName, dataType)))
 			{
 				result.Add(handler);
 			}

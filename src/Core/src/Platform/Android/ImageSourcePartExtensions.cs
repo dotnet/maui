@@ -48,6 +48,10 @@ namespace Microsoft.Maui.Platform
 				{
 					if (destinationImageView is not null)
 					{
+						// An empty source can still produce a drawable through a registered service.
+						if (imageSource.IsEmpty)
+							PlatformGlide.ClearImageView(destinationImageView);
+
 						result = await service.LoadDrawableAsync(imageSource, destinationImageView, cancellationToken);
 					}
 					else

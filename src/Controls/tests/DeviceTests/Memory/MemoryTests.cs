@@ -1025,6 +1025,48 @@ public class MemoryTests : ControlsHandlerTestBase
 		return references;
 	}
 
+#if IOS || MACCATALYST
+	// Only the iOS window stub destroys the window when the test ends.
+	[Fact("Destroyed Window With Initialized Overlay Does Not Leak")]
+	public async Task DestroyedWindowWithInitializedOverlayDoesNotLeak()
+	{
+		SetupBuilder();
+
+		var references = await CreateWindowWithInitializedOverlayReferencesAsync();
+
+		await AssertionExtensions.WaitForGC([.. references]);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task<List<WeakReference>> CreateWindowWithInitializedOverlayReferencesAsync()
+	{
+		var references = new List<WeakReference>();
+
+		var page = new ContentPage();
+		var window = new Window(page);
+		await CreateHandlerAndAddToWindow(window, async () =>
+		{
+			await OnLoadedAsync(page);
+
+			// WindowHandler initializes the overlay as it maps content, the stub doesn't (a no-op with diagnostics disabled).
+			window.VisualDiagnosticsOverlay.Initialize();
+			references.Add(new(window));
+			references.Add(new(window.Handler));
+			references.Add(new(window.VisualDiagnosticsOverlay));
+
+			if (MauiContext.Services.GetService<IApplication>() is ApplicationStub app)
+			{
+				app.SetWindow(null);
+			}
+		});
+
+		Assert.True(window.IsDestroyed);
+		Assert.False(window.VisualDiagnosticsOverlay.IsPlatformViewInitialized);
+
+		return references;
+	}
+#endif
+
 	[Fact("VisualDiagnosticsOverlay Does Not Leak"
 #if IOS || MACCATALYST
 		, Skip = "Fails with 'MauiContext should have been set on parent.'"
