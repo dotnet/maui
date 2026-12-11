@@ -389,6 +389,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task InitialSidebarDisplayModeMappingHasPlatformView()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new ContentPage()), async windowHandler =>
+			{
+				var context = windowHandler.MauiContext;
+				var layout = context.GetNavigationRootManager().RootView.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
+				await AssertEventually(() => layout.Width > 0);
+
+				const string description = "Mapped sidebar";
+				var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+				mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (handler, _) =>
+					Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView).ContentDescription = description);
+				var tabHandler = new TabbedViewHandler(mapper);
+				tabHandler.SetMauiContext(context);
+				var tabs = CreateBasicTabbedPage();
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				try
+				{
+					tabs.Handler = tabHandler;
+					Assert.NotNull(layout.GetFirstChildOfType<NavigationView>());
+					Assert.Equal(description, tabHandler.PlatformView.ContentDescription);
+				}
+				finally
+				{
+					tabs.Handler = null;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReturningToSidebarTabbedPageReappliesDisplayModeAndAppearanceMappings()
 		{
 			const string description = "Custom tab navigation";

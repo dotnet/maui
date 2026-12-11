@@ -525,7 +525,8 @@ internal class TabbedViewManager
                         ReplayAppearance(nameof(TabbedPage.SelectedTabColor));
                         ReplayAppearance(nameof(TabbedPage.UnselectedTabColor));
                     }
-                    if (replayDisplayModeMapping)
+                    // The initial handler mappings run after CreatePlatformView returns.
+                    if (replayDisplayModeMapping && handler.PlatformView is not null)
                         ReplayAppearance(nameof(TabbedPage.TabBarDisplayMode));
 
                     void ReplayAppearance(string property)
