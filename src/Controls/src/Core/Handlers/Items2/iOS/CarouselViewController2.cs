@@ -403,9 +403,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 			bool settledLoopReset = current?.Loop == true && !needsResetForSelection;
 			bool deferSettledSelection = settledLoopReset || (!needsResetForSelection && resetNativeOffset);
-			bool wasResettingSourceOffset = _isResettingSourceOffset;
 			bool wasReloadingDeferredSelection = _isReloadingDeferredSelection;
-			_isResettingSourceOffset |= settledLoopReset && ItemsSource?.ItemCount == 1;
 			_isReloadingDeferredSelection |= deferSettledSelection;
 			try
 			{
@@ -413,7 +411,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 			finally
 			{
-				_isResettingSourceOffset = wasResettingSourceOffset;
 				_isReloadingDeferredSelection = wasReloadingDeferredSelection;
 			}
 			//we don't need to Subscribe because base calls CreateItemsViewSource
@@ -464,8 +461,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				// Native offset repair must not publish the default selection before the app can redirect it.
-				bool deferSelection = (!carousel.Loop && !needsResetForSelection) ||
-					(deferSettledSelection && resetSource.ItemCount == 1);
+				bool deferSelection = !needsResetForSelection;
 				if (resetNativeOffset || carousel.Loop)
 				{
 					ScrollToFirstItemAfterSourceReset(publishSelection: !deferSelection);
@@ -1260,7 +1256,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			// Ignore selection callbacks while a settled reload is being prepared.
-			if (_isReloadingDeferredSelection && (ItemsView?.Loop == false || ItemsSource?.ItemCount == 1))
+			if (_isReloadingDeferredSelection)
 			{
 				return;
 			}

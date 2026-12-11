@@ -22,23 +22,25 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
-		[InlineData(false, 0, 0, 0)]
-		[InlineData(true, 0, 0, 0)]
-		[InlineData(false, 20, 0, 0)]
-		[InlineData(true, 20, 0, 0)]
-		[InlineData(false, 0, 20, -20)]
-		[InlineData(true, 0, 20, -20)]
-		[InlineData(false, 0, 20, 20)]
-		[InlineData(true, 0, 20, 20)]
+		[InlineData(false, 0, 0, 0, false)]
+		[InlineData(true, 0, 0, 0, false)]
+		[InlineData(false, 20, 0, 0, false)]
+		[InlineData(true, 20, 0, 0, false)]
+		[InlineData(false, 0, 20, -20, false)]
+		[InlineData(true, 0, 20, -20, false)]
+		[InlineData(false, 0, 20, 20, false)]
+		[InlineData(true, 0, 20, 20, false)]
+		[InlineData(false, 0, 0, 0, true)]
+		[InlineData(true, 0, 0, 0, true)]
 		public async Task SourceReplacementAtFirstPageDoesNotSelectReplacementItemInsideSetter(
-			bool redirectSelection, int verticalPeek, int leftPeek, int rightPeek)
+			bool redirectSelection, int verticalPeek, int leftPeek, int rightPeek, bool loop)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third" };
 			var replacement = new[] { "New First", "New Second", "New Third" };
 			var carousel = new CarouselView
 			{
-				Loop = false,
+				Loop = loop,
 				PeekAreaInsets = new Thickness(leftPeek, verticalPeek, rightPeek, verticalPeek),
 				WidthRequest = 300,
 				HeightRequest = 200,
@@ -50,8 +52,8 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
 			{
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
-				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]) &&
-					!controller.IsScrollInteractionActive());
+				await AssertEventually(() => controller.InitialPositionSet && carousel.Position == 0 &&
+					ReferenceEquals(carousel.CurrentItem, items[0]) && !controller.IsScrollInteractionActive());
 
 				var changes = new List<object>();
 				var commandItems = new List<object>();
@@ -71,6 +73,8 @@ namespace Microsoft.Maui.DeviceTests
 				else
 				{
 					await AssertEventually(() => ReferenceEquals(carousel.CurrentItem, replacement[0]));
+					Assert.Equal(new object[] { null, replacement[0] }, changes);
+					Assert.Equal(new object[] { null, replacement[0] }, commandItems);
 				}
 			});
 		}
