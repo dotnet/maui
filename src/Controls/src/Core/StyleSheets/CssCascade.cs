@@ -24,13 +24,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static readonly ConditionalWeakTable<Element, ElementState> s_states = new();
 		static readonly ConditionalWeakTable<Element, object> s_parentsWithScopedSiblingRules = new();
 		static readonly object s_scopedSiblingRulesMarker = new();
-		static readonly ConditionalWeakTable<Window, Dictionary<CssMediaQuery, bool>> s_mediaResults = new();
+		static readonly ConditionalWeakTable<Window, MediaState> s_mediaResults = new();
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
 		{
 			var parentState = element.Parent is { } parent ? GetComputedState(parent) : ElementState.Empty;
-			Walk(element, sheets, parentState, new Context(FindWindow(element)));
+			Walk(element, sheets, parentState, element is Window window ? StartWindowWalk(window) : new Context(FindWindow(element)));
 		}
 
 		/// <summary>Restyles an element when its <c>:hover</c>, <c>:focus</c>, <c>:enabled</c> or <c>:disabled</c> state changes.</summary>
@@ -78,14 +78,32 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>Restyles a window when the result of an <c>@media</c> condition changes with its size or the app theme.</summary>
 		public static void OnWindowChanged(Window window)
 		{
-			if (!s_mediaResults.TryGetValue(window, out var results) || results.Count == 0)
+			if (!s_mediaResults.TryGetValue(window, out var state) || state.Results.Count == 0)
 				return;
-			var context = new Context(window);
-			var changed = false;
-			foreach (var query in new List<CssMediaQuery>(results.Keys))
-				changed |= results[query] != context.Matches(query);
+			var changed = state.HasPartialTransition;
+			if (!changed)
+			{
+				var context = new Context(window);
+				foreach (var (query, previous) in state.Results)
+				{
+					if (previous == context.Evaluate(query))
+						continue;
+					changed = true;
+					break;
+				}
+			}
 			if (changed)
 				window.ApplyStyleSheets();
+		}
+
+		static Context StartWindowWalk(Window window)
+		{
+			if (s_mediaResults.TryGetValue(window, out var state))
+			{
+				state.Results.Clear();
+				state.HasPartialTransition = false;
+			}
+			return new Context(window);
 		}
 
 		static Window? FindWindow(Element element)
@@ -132,7 +150,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						childSheets.AddRange(sheets);
 					childSheets.AddRange(ownSheets);
 				}
-				Walk(childElement, childSheets, state, child is Window window ? new Context(window) : context);
+				Walk(childElement, childSheets, state, child is Window window ? StartWindowWalk(window) : context);
 			}
 		}
 
@@ -525,6 +543,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		internal static bool IsKeyword(string value, string keyword) => string.Equals(value, keyword, StringComparison.OrdinalIgnoreCase);
 
+		sealed class MediaState
+		{
+			public Dictionary<CssMediaQuery, bool> Results { get; } = new();
+			public bool HasPartialTransition { get; set; }
+		}
+
 		sealed class Context
 		{
 			readonly Window? _window;
@@ -536,13 +560,24 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				_theme = Application.Current?.RequestedTheme ?? AppTheme.Unspecified;
 			}
 
-			public bool Matches(CssMediaQuery query)
+			public bool Evaluate(CssMediaQuery query)
 			{
 				// Until the window has a size, and for elements that aren't in a window, @media rules don't apply.
-				if (_window == null)
-					return false;
-				var matches = _window.Width > 0 && _window.Height > 0 && query.Matches(_window.Width, _window.Height, _theme);
-				s_mediaResults.GetValue(_window, static _ => new Dictionary<CssMediaQuery, bool>())[query] = matches;
+				return _window != null && _window.Width > 0 && _window.Height > 0 && query.Matches(_window.Width, _window.Height, _theme);
+			}
+
+			public bool Matches(CssMediaQuery query)
+			{
+				var matches = Evaluate(query);
+				if (_window != null)
+				{
+					var state = s_mediaResults.GetValue(_window, static _ => new MediaState());
+					if (!state.Results.TryGetValue(query, out var previous))
+						state.Results.Add(query, matches);
+					else if (previous != matches)
+						// A partial walk can observe a transition even if the window returns to its old size.
+						state.HasPartialTransition = true;
+				}
 				return matches;
 			}
 		}

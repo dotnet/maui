@@ -109,6 +109,44 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void PartialRestyleDuringSizeChangedDoesNotHideMediaTransition()
+		{
+			var first = new Label();
+			var second = new Label();
+			var (window, _) = CreateWindow("@media (min-width: 768px) { label { opacity: 0.5; } }",
+				new StackLayout { Children = { first, second } }, width: 500);
+			window.SizeChanged += (_, _) => first.StyleClass = ["changed"];
+
+			((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
+			Assert.Equal(0.5, first.Opacity);
+			Assert.Equal(0.5, second.Opacity);
+
+			((IWindow)window).FrameChanged(new Rect(0, 0, 500, 768));
+			Assert.Equal(1, second.Opacity);
+		}
+
+		[Fact]
+		public void PartialRestyleIsReconciledWhenSizeChangedRestoresTheOriginalWidth()
+		{
+			var label = new Label();
+			var (window, _) = CreateWindow("@media (min-width: 768px) { label { opacity: 0.5; } }",
+				label, width: 500);
+			window.SizeChanged += (_, _) =>
+			{
+				if (window.Width == 1024)
+				{
+					label.StyleClass = ["changed"];
+					Assert.Equal(0.5, label.Opacity);
+					window.Width = 500;
+				}
+			};
+
+			((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
+
+			Assert.Equal(1, label.Opacity);
+		}
+
+		[Fact]
 		public void LaterSheetsWithinTheNearestScopeWin()
 		{
 			var label = new Label();
