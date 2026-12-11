@@ -63,7 +63,7 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
 
         if (slider is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
         {
-            SliderSteps.ApplyInput(this, stepped, steps.AtPosition(e.P1));
+            steps.ApplyInput(this, steps.AtPosition(e.P1));
             return;
         }
 

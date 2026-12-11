@@ -184,7 +184,7 @@ namespace Microsoft.Maui.Handlers
 
 			if (VirtualView is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
 			{
-				SliderSteps.ApplyInput(this, stepped, steps.Snap(e.NewValue));
+				steps.ApplyInput(this, steps.Snap(e.NewValue));
 				return;
 			}
 

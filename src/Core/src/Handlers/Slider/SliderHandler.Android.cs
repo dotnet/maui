@@ -84,7 +84,7 @@ namespace Microsoft.Maui.Handlers
 			double position = progress / SliderExtensions.PlatformMaxValue;
 			if (slider is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
 			{
-				SliderSteps.ApplyInput(this, stepped, steps.AtPosition(position));
+				steps.ApplyInput(this, steps.AtPosition(position));
 				return;
 			}
 

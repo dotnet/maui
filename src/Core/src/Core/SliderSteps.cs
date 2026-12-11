@@ -43,15 +43,19 @@ namespace Microsoft.Maui
 			return true;
 		}
 
-		internal static void ApplyInput(IElementHandler? handler, ISteppedSlider slider, double value)
+		internal void ApplyInput(IElementHandler? handler, double value)
 		{
-			double previous = slider.Value;
-			slider.SetStepValue(value);
+			double previous = _slider.Value;
+			_slider.SetStepValue(value, this);
 
 			// A managed Value change maps automatically. Otherwise correct the native position explicitly.
-			if (slider.Value == previous && handler is not null && handler.VirtualView == slider)
+			if (_slider.Value == previous && handler is not null && handler.VirtualView == _slider)
 				handler.UpdateValue(nameof(ISlider.Value));
 		}
+
+		internal bool MatchesExactGrid(ISteppedSlider slider) =>
+			ReferenceEquals(_slider, slider) && NeedsExactArithmetic(_maximum - _minimum) &&
+			_minimum == slider.Minimum && _maximum == slider.Maximum && _width == slider.StepSize;
 
 		internal double Position(double value)
 		{

@@ -419,6 +419,80 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void DenseGridInputDoesNotSnapTwice()
+		{
+			const double min = 1_000_000_000;
+			var slider = new Slider(min, min + 10, min) { StepSize = 0.000001 };
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+
+			Measure(repeatSnap: false);
+			Measure(repeatSnap: true);
+			long inputBytes = Measure(repeatSnap: false);
+			long repeatedSnapBytes = Measure(repeatSnap: true);
+
+			Assert.Equal(min + 7.654321, slider.Value);
+			Assert.True(inputBytes > 0 && inputBytes < repeatedSnapBytes * 3 / 4,
+				$"Input allocated {inputBytes} bytes compared with {repeatedSnapBytes} bytes for two snaps.");
+
+			long Measure(bool repeatSnap)
+			{
+				long minimumBytes = long.MaxValue;
+				for (int attempt = 0; attempt < 3; attempt++)
+				{
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < 100; i++)
+					{
+						double stop = steps.AtPosition(i % 2 == 0 ? 0.12345678 : 0.76543212);
+						if (repeatSnap)
+							((ISteppedSlider)slider).SetStepValue(stop);
+						else
+							steps.ApplyInput(null, stop);
+					}
+					minimumBytes = Math.Min(minimumBytes, GC.GetAllocatedBytesForCurrentThread() - before);
+				}
+				return minimumBytes;
+			}
+		}
+
+		[Theory]
+		[InlineData(8, 1, 10, 4, 9)]
+		[InlineData(10, 0, 16, 4, 12)]
+		[InlineData(4, 0, 10, 8, 8)]
+		public void NativeInputResnapsWhenTheGridChanges(int stop, int newMin, int newMax, int newWidth, int expected)
+		{
+			const double min = 1_000_000_000;
+			double unit = Math.BitIncrement(min) - min;
+			var slider = new Slider(min, min + 10 * unit, min) { StepSize = 4 * unit };
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+			double selection = steps.Snap(min + stop * unit);
+
+			slider.Minimum = min + newMin * unit;
+			slider.Maximum = min + newMax * unit;
+			slider.StepSize = newWidth * unit;
+			steps.ApplyInput(null, selection);
+
+			Assert.Equal(min + expected * unit, slider.Value);
+		}
+
+		[Fact]
+		public void NativeInputCoercesAfterReentrantGridChange()
+		{
+			const double min = 1_000_000_000;
+			double unit = Math.BitIncrement(min) - min;
+			var slider = new Slider(min, min + 10 * unit, min) { StepSize = 4 * unit };
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+			slider.ValueChanged += (_, e) =>
+			{
+				if (e.NewValue == min + 4 * unit)
+					slider.StepSize = 8 * unit;
+			};
+
+			steps.ApplyInput(null, steps.Snap(min + 4 * unit));
+
+			Assert.Equal(min + 8 * unit, slider.Value);
+		}
+
+		[Fact]
 		public void DenseGridUsesNewBoundsAndStepAfterChanges()
 		{
 			const double min = 1_000_000_000;

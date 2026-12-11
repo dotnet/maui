@@ -46,6 +46,7 @@ namespace Microsoft.Maui.Controls
 		bool _isRecoercingContinuous;
 		bool _skipNextValueRequest;
 		bool _hasStepped;
+		bool _skipNextStepSnap;
 
 		/// <summary>Bindable property for <see cref="Minimum"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty MinimumProperty = BindableProperty<double>.CreateCompatible(
@@ -87,6 +88,9 @@ namespace Microsoft.Maui.Controls
 
 		double CoerceSliderValue(double value, SetterSpecificity? specificity)
 		{
+			// Only the native input write may reuse its stop, not writes from its notifications.
+			bool alreadySnapped = _skipNextStepSnap;
+			_skipNextStepSnap = false;
 			bool shadowed = IsShadowedValueWrite(specificity, out bool canDeferProjection);
 			// A clear projects the newly revealed setter. A queued write or animation release may become
 			// effective without going through a clear.
@@ -105,7 +109,7 @@ namespace Microsoft.Maui.Controls
 				_userSetValue = true;
 			}
 			var coerced = value.Clamp(Minimum, Maximum);
-			if (SliderSteps.TryCreate(this, out var steps))
+			if (!alreadySnapped && SliderSteps.TryCreate(this, out var steps))
 				coerced = steps.Snap(coerced);
 			return coerced == value ? value : coerced;
 		}
@@ -358,10 +362,20 @@ namespace Microsoft.Maui.Controls
 
 		IImageSource ISlider.ThumbImageSource => ThumbImageSource;
 
-		void ISteppedSlider.SetStepValue(double value)
+		void ISteppedSlider.SetStepValue(double value, SliderSteps steps)
 		{
-			if (Value != value)
+			if (Value == value)
+				return;
+
+			_skipNextStepSnap = steps.MatchesExactGrid(this);
+			try
+			{
 				SetValue(ValueProperty, value, SetterSpecificity.FromHandler);
+			}
+			finally
+			{
+				_skipNextStepSnap = false;
+			}
 		}
 
 		void ISlider.DragCompleted()
