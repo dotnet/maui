@@ -2589,7 +2589,9 @@ namespace Microsoft.Maui.DeviceTests
 				await DispatchBarrier(view);
 				Layout(recycler);
 				var vertical = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
-				Assert.Equal(101, adapter.ItemCount);
+				var activeAdapter = Assert.IsAssignableFrom<RecyclerView.Adapter>(recycler.GetAdapter());
+				Assert.NotSame(adapter, activeAdapter);
+				Assert.Equal(101, activeAdapter.ItemCount);
 				if (!scrollFirst && toEdge)
 					Assert.Equal(100, vertical.FindLastVisibleItemPosition());
 				else
