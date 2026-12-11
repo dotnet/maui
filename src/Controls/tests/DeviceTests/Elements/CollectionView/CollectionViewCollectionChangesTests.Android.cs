@@ -909,10 +909,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0, true)]
-		[InlineData(1, false)]
-		[InlineData(2, false)]
-		public Task NativeCrossGroupReorderOvertakesOnlyDisjointChildChanges(int replacedIndex, bool movesInline)
+		[InlineData(0, true, false)]
+		[InlineData(1, false, false)]
+		[InlineData(2, false, false)]
+		[InlineData(1, false, true)]
+		public Task NativeCrossGroupReorderOvertakesOnlyDisjointChildChanges(int replacedIndex, bool movesInline, bool replaceDestination)
 		{
 			var first = new ObservableCollection<string> { "a", "b", "c" };
 			var second = new ObservableCollection<string> { "d", "e", "f" };
@@ -930,12 +931,24 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Layout(recycler);
-					Task.Run(() => first[replacedIndex] = "x").GetAwaiter().GetResult();
+					Task.Run(() => (replaceDestination ? second : first)[replacedIndex] = "x").GetAwaiter().GetResult();
 					Assert.Equal(movesInline, adapter.OnItemMove(1, 3));
 					Assert.Equal(movesInline ? 1 : 0, completed);
 					Assert.Equal(movesInline ? new[] { "move:1:3:1|a,c,d,b,e,f" } : Array.Empty<string>(), observer.Events);
+					if (replaceDestination)
+						AssertItems(adapter.ItemsSource, "a", "b", "c", "d", "e", "f");
 
 					await DispatchBarrier(view);
+					if (replaceDestination)
+					{
+						Assert.Equal(new[] { "change:4:1|a,b,c,d,x,f" }, observer.Events);
+						Assert.Equal(first.Concat(second), Items(adapter.ItemsSource));
+						Assert.Equal(0, completed);
+						Layout(recycler);
+						Assert.False(observer.NotifiedDuringLayout);
+						return;
+					}
+
 					if (!movesInline)
 						Assert.True(adapter.OnItemMove(1, 3));
 					Assert.Equal(new[] { replacedIndex == 0 ? "x" : "a", replacedIndex == 2 ? "x" : "c" }, first);
