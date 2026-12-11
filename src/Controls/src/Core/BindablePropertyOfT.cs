@@ -339,15 +339,19 @@ namespace Microsoft.Maui.Controls
 			bool keepHandlerValue = property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true;
 			bool removeHandlerValue = context.GetSpecificity() == SetterSpecificity.FromHandler
 				&& (!keepHandlerValue || specificity >= context.GetClearedSpecificity());
+			if (keepHandlerValue && (removeHandlerValue || context.Count == 0 || specificity == context.GetSpecificity()))
+			{
+				ClearProjectedValue(property, context, specificity, original, removeHandlerValue);
+				return;
+			}
+
 			if (removeHandlerValue)
 				context.Remove(SetterSpecificity.FromHandler);
 
 			// Removing a lower or absent specificity leaves the effective value unchanged.
-			bool clearsTopValue = context.Count == 0 || specificity == context.GetSpecificity();
-			T revealedValue = clearsTopValue ? context.GetClearedValue() : context.GetValue();
-			T newValue = revealedValue;
-			if (keepHandlerValue && (clearsTopValue || removeHandlerValue))
-				newValue = property.TypedCoerceValue(this, revealedValue);
+			T newValue = context.Count == 0 || specificity == context.GetSpecificity()
+				? context.GetClearedValue()
+				: context.GetValue();
 
 			bool changed = !IsSameValue(property, newValue, original);
 			if (changed)
@@ -358,13 +362,7 @@ namespace Microsoft.Maui.Controls
 
 			context.Remove(specificity);
 
-			if (keepHandlerValue)
-			{
-				// Keep the newly revealed setter intact under the projected value.
-				if (!IsSameValue(property, newValue, revealedValue))
-					context.SetValue(SetterSpecificity.FromHandler, newValue);
-			}
-			else
+			if (!keepHandlerValue)
 			{
 				// Some coercers (e.g. IsEnabled) perform side effects even when their result is unused.
 				if (property.TypedCoerceValueForSet is { } coerceForSet)
@@ -375,6 +373,47 @@ namespace Microsoft.Maui.Controls
 
 			if (changed)
 				OnBindablePropertySet(property, original, newValue);
+			else if (_tracksPropertySets)
+				OnBindablePropertySetCompleted(property, false);
+		}
+
+		void ClearProjectedValue<T>(BindableProperty<T> property, BindablePropertyContext<T> context, SetterSpecificity specificity, T original, bool removeHandlerValue)
+		{
+			T revealed = removeHandlerValue ? context.GetValueAfterRemovingHandlerAnd(specificity) : context.GetClearedValue();
+			T projected = property.TypedCoerceValue(this, revealed);
+			bool notifiedChanging = !IsSameValue(property, projected, original);
+			if (notifiedChanging)
+			{
+				// Leave the current value visible until the notification returns. Grid changes made by subscribers
+				// are folded into this clear, rather than writing a separate handler value over the revealed setter.
+				bool wasNotifying = (context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) != 0;
+				context.Attributes |= BindableContextAttributes.IsNotifyingProjectedClear;
+				try
+				{
+					property.TypedPropertyChanging?.Invoke(this, original, projected);
+					NotifyPropertyChanging(property);
+				}
+				finally
+				{
+					if (!wasNotifying)
+						context.Attributes &= ~BindableContextAttributes.IsNotifyingProjectedClear;
+				}
+			}
+
+			if (removeHandlerValue)
+				context.Remove(SetterSpecificity.FromHandler);
+			context.Remove(specificity);
+			if (notifiedChanging)
+			{
+				revealed = context.GetValue();
+				projected = property.TypedCoerceValue(this, revealed);
+			}
+
+			if (!IsSameValue(property, projected, revealed))
+				context.SetValue(SetterSpecificity.FromHandler, projected);
+
+			if (!IsSameValue(property, original, projected))
+				OnBindablePropertySet(property, original, projected);
 			else if (_tracksPropertySets)
 				OnBindablePropertySetCompleted(property, false);
 		}
@@ -553,6 +592,11 @@ namespace Microsoft.Maui.Controls
 
 			/// <summary>Returns what the value would be if the current value was removed.</summary>
 			public T GetClearedValue() => Count >= 2 ? _second : default;
+
+			public T GetValueAfterRemovingHandlerAnd(SetterSpecificity specificity)
+				=> specificity == GetClearedSpecificity()
+					? Count >= 3 ? Unbox(Rare.Overflow.GetValue()) : default
+					: GetClearedValue();
 
 			public void SetValue(SetterSpecificity specificity, T value)
 			{

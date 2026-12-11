@@ -166,6 +166,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(5d, slider.Value);
 		}
 
+		[Theory]
+		[InlineData(2d)]
+		[InlineData(null)]
+		public void ClearingLocalValueUsesStepSizeChangedDuringPropertyChanging(double? newStepSize)
+		{
+			var slider = new Slider { Maximum = 10 };
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+			};
+			slider.Value = 8;
+			slider.StepSize = 3;
+			Assert.Equal(9d, slider.Value);
+
+			var valuesWhileChanging = new List<double>();
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName != nameof(Slider.Value))
+					return;
+
+				valuesWhileChanging.Add(slider.Value);
+				if (slider.StepSize == 3)
+					slider.StepSize = newStepSize;
+			};
+			var changes = new List<(double Old, double New, double Effective)>();
+			slider.ValueChanged += (_, e) => changes.Add((e.OldValue, e.NewValue, slider.Value));
+
+			slider.ClearValue(Slider.ValueProperty);
+
+			Assert.Equal(newStepSize, slider.StepSize);
+			Assert.Equal(4d, slider.Value);
+			Assert.Equal(9d, Assert.Single(valuesWhileChanging));
+			Assert.Equal((9d, 4d, 4d), Assert.Single(changes));
+		}
+
 		[Fact]
 		public void RecoercionRetainsValueRequestedFromValueChanged()
 		{

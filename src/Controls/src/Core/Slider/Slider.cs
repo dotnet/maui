@@ -112,6 +112,10 @@ namespace Microsoft.Maui.Controls
 
 		void RecoerceValue(bool stepChanged = false)
 		{
+			if (GetContext(ValueProperty) is { } context &&
+				(context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) != 0)
+				return;
+
 			bool wasRecoercingStep = _recoercingStep;
 			_recoercingStep = stepChanged || StepSize.HasValue;
 			_skipNextValueRequest = true;

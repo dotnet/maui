@@ -1860,6 +1860,7 @@ namespace Microsoft.Maui.Controls
 			// The default slot holds the property's DefaultValue as a placeholder: DefaultValueCreator hasn't run yet
 			// (see BindableProperty.DefersDefaultValueCreation).
 			IsDefaultValueDeferred = 1 << 6,
+			IsNotifyingProjectedClear = 1 << 7,
 		}
 
 		internal abstract class BindablePropertyContext
