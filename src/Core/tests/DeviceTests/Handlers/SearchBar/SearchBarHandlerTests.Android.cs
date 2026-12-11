@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Android.Text;
 using Android.Text.Method;
@@ -518,6 +519,102 @@ namespace Microsoft.Maui.DeviceTests
 			material3 ? CreateHandler<SearchBarHandler2>(searchBar) : CreateHandler<SearchBarHandler>(searchBar);
 
 		[Fact]
+		public Task Material2FocusCallbackRepairsClearButtonForReplacement() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var original = new FocusReplacingSearchBarStub
+				{
+					Text = "search",
+					ClearButtonVisibility = ClearButtonVisibility.PlatformDefault,
+				};
+				var replacement = new SearchBarVisibilityStub
+				{
+					Text = original.Text,
+					ClearButtonVisibility = ClearButtonVisibility.Never,
+				};
+				using var native = new SearchView(MauiContext.Context);
+				native.SetIconifiedByDefault(false);
+				var handler = CreateMaterial2HandlerWithFactoryView(native, original);
+				var editor = Assert.IsAssignableFrom<EditText>(native.FindViewById(Resource.Id.search_src_text));
+				using var layout = new LinearLayout(MauiContext.Context) { Orientation = Orientation.Vertical };
+				using var focusTarget = new Button(MauiContext.Context) { FocusableInTouchMode = true };
+				layout.AddView(focusTarget);
+				layout.AddView(native);
+				try
+				{
+					await layout.AttachAndRun(async () =>
+					{
+						Assert.True(focusTarget.RequestFocus());
+						await AssertEventually(() => focusTarget.HasFocus && !editor.HasFocus);
+						Assert.True(IsClearButtonVisible(handler));
+						original.OnFocused = () => handler.SetVirtualView(replacement);
+
+						Assert.True(editor.RequestFocus());
+						Assert.Same(native, handler.PlatformView);
+						Assert.Same(replacement, handler.VirtualView);
+						Assert.True(replacement.IsFocused);
+
+						var posted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						Assert.True(native.Post(() => posted.SetResult(true)));
+						await posted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.False(IsClearButtonVisible(handler));
+					});
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
+		[Fact]
+		public Task UnattachedMaterial2FactoryViewDoesNotRetainDisconnectedSearchBar() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				using var native = new SearchView(MauiContext.Context);
+				native.SetIconifiedByDefault(false);
+				var reference = DisconnectAfterUnattachedFocus(native);
+				await AssertionExtensions.WaitForGC(reference);
+				Assert.False(reference.IsAlive);
+				GC.KeepAlive(native);
+			});
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		WeakReference DisconnectAfterUnattachedFocus(SearchView native)
+		{
+			var searchBar = new SearchBarVisibilityStub { Text = "search" };
+			var handler = CreateMaterial2HandlerWithFactoryView(native, searchBar);
+			try
+			{
+				var editor = Assert.IsAssignableFrom<EditText>(native.FindViewById(Resource.Id.search_src_text));
+				Assert.False(native.IsAttachedToWindow);
+				Assert.False(searchBar.IsFocused);
+				Assert.True(editor.RequestFocus());
+				Assert.True(searchBar.IsFocused);
+				return new WeakReference(searchBar);
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+		}
+
+		SearchBarHandler CreateMaterial2HandlerWithFactoryView(SearchView native, ISearchBar searchBar)
+		{
+			var previousFactory = SearchBarHandler.PlatformViewFactory;
+			var handler = new SearchBarHandler();
+			try
+			{
+				SearchBarHandler.PlatformViewFactory = _ => native;
+				InitializeViewHandler(searchBar, handler);
+				return handler;
+			}
+			finally
+			{
+				SearchBarHandler.PlatformViewFactory = previousFactory;
+			}
+		}
+
+		[Fact]
 		public Task Material3FocusCallbackUsesAttachedSearchBarReadOnlyPolicy() =>
 			InvokeOnMainThreadAsync(async () =>
 			{
@@ -549,7 +646,7 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 
-		sealed class FocusReplacingSearchBarStub : SearchBarStub, IView, ITextInput
+		sealed class FocusReplacingSearchBarStub : SearchBarVisibilityStub, IView, ITextInput
 		{
 			internal Action OnFocused { get; set; }
 			internal bool TrackReadOnlyReads { get; set; }

@@ -73,6 +73,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(SearchView platformView)
 		{
+			FocusListener.CancelPendingVisibilityUpdate();
 			FocusListener.Handler = null;
 			platformView.SetOnQueryTextFocusChangeListener(null);
 
@@ -358,9 +359,17 @@ namespace Microsoft.Maui.Handlers
 				keyCode == Keycode.A && e.IsCtrlPressed;
 		}
 
-		class FocusChangeListener : Java.Lang.Object, SearchView.IOnFocusChangeListener
+		class FocusChangeListener : Java.Lang.Object, SearchView.IOnFocusChangeListener, Java.Lang.IRunnable
 		{
+			SearchView? _pendingVisibilityView;
+
 			public SearchBarHandler? Handler { get; set; }
+
+			public void CancelPendingVisibilityUpdate()
+			{
+				_pendingVisibilityView?.RemoveCallbacks(this);
+				_pendingVisibilityView = null;
+			}
 
 			public void OnFocusChange(View? v, bool hasFocus)
 			{
@@ -375,12 +384,23 @@ namespace Microsoft.Maui.Handlers
 					v?.HideSoftInputIfReadOnly(virtualView, hasFocus);
 
 				// SearchAutoComplete updates the close button after the external focus listener.
-				platformView.Post(() =>
+				if (Handler == handler &&
+					ReferenceEquals(((IViewHandler)handler).PlatformView, platformView) &&
+					_pendingVisibilityView is null)
 				{
-					if (ReferenceEquals(((IViewHandler)handler).PlatformView, platformView) &&
-						ReferenceEquals(((IViewHandler)handler).VirtualView, virtualView))
-						handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
-				});
+					_pendingVisibilityView = platformView;
+					if (!platformView.Post(this))
+						_pendingVisibilityView = null;
+				}
+			}
+
+			public void Run()
+			{
+				var platformView = _pendingVisibilityView;
+				_pendingVisibilityView = null;
+				if (platformView is not null && Handler is { } handler &&
+					ReferenceEquals(((IViewHandler)handler).PlatformView, platformView))
+					handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
 			}
 		}
 	}
