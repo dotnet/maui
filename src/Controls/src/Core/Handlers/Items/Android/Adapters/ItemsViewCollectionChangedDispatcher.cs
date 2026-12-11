@@ -617,7 +617,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					 CanDeliverAppendInline(snapshot, change) ||
 					 (!_deliveringSelection && (preservesIndices
 						? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
-							UsesSynchronousCompatibilityMode &&
+							UsesSynchronousReplacementCompatibilityMode &&
 							_pendingMainThreadChangeCount == 0)) &&
 							CanDeliverReplacementInline(snapshot, change)
 						: _deliveringBackgroundChange && CanDeliverObserverMoveInline(snapshot, change))));
@@ -682,6 +682,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				throw;
 			}
 		}
+
+		bool UsesSynchronousReplacementCompatibilityMode =>
+			_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } or
+				{ IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView };
 
 		bool UsesSynchronousCompatibilityMode =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None,
