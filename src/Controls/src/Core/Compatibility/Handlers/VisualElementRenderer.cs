@@ -121,7 +121,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 #if IOS || MACCATALYST
 		[ThreadStatic]
-		static IViewHandler? s_rendererMappingAutomationRole;
+		static WeakReference<IViewHandler>? s_rendererMappingAutomationRole;
 		[ThreadStatic]
 		static bool s_mappedAutomationRole;
 #endif
@@ -142,8 +142,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					_mapper.UpdateProperty(this, element, e.PropertyName);
 				}
 #if IOS || MACCATALYST
-				if (ReferenceEquals(s_rendererMappingAutomationRole, this)
-					&& e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
+				if (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
+					&& s_rendererMappingAutomationRole?.TryGetTarget(out var rendererMappingAutomationRole) == true
+					&& ReferenceEquals(rendererMappingAutomationRole, this)
 					&& ((IElementHandler)this).PlatformView is PlatformView nativeView)
 					s_mappedAutomationRole = nativeView.IsAccessibilityElement;
 #endif
@@ -416,7 +417,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			var previousRenderer = s_rendererMappingAutomationRole;
 			bool previousRole = s_mappedAutomationRole;
-			s_rendererMappingAutomationRole = this;
+			s_rendererMappingAutomationRole = new(this);
 			s_mappedAutomationRole = platformView.IsAccessibilityElement;
 			try
 			{
