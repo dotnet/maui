@@ -182,5 +182,16 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsImageDownsamplingEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsImageDownsamplingEnabledByDefault;
+
+		/// <summary>
+		/// On iPhone, wraps overflow NavigationPage controllers to preserve their stacks when opened from More.
+		/// Apps that enumerate the native tab controllers can call
+		/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.WrapiOSMoreNavigationPageControllers", false)</c>
+		/// at startup to keep the NavigationPage controllers directly in the tab list. With that topology,
+		/// UIKit can move content into More, which can disrupt the detail stack and MAUI navigation events.
+		/// </summary>
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(WrapiOSMoreNavigationPageControllers)}")]
+		internal static bool WrapiOSMoreNavigationPageControllers =>
+			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(WrapiOSMoreNavigationPageControllers)}", out bool isEnabled) || isEnabled;
 	}
 }
