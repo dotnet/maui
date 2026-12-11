@@ -76,7 +76,7 @@ partial class BindingBase
 		=> MissingCompiledBinding();
 
 	/// <summary>Creates a compiled binding with a cancellation-aware async getter returning a task and synchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-3)]
 	public static BindingBase Create<TSource, TProperty>(Func<TSource, CancellationToken, Task<TProperty>> getter, Action<TSource, TProperty> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
 		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)

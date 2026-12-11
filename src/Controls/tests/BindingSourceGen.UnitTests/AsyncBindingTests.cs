@@ -975,19 +975,31 @@ public class AsyncBindingTests
 	[InlineData(true, false)]
 	[InlineData(false, true)]
 	[InlineData(true, true)]
-	public void RawTaskGetterPreservesTask(bool create, bool cancellationAware)
+	[InlineData(false, true, true)]
+	[InlineData(true, true, true)]
+	[InlineData(false, true, true, true)]
+	[InlineData(true, true, true, true)]
+	[InlineData(false, true, true, false, true)]
+	[InlineData(true, false, true, false, true)]
+	public void RawTaskGetterPreservesTask(bool create, bool cancellationAware, bool inferredSetter = false, bool valueTask = false, bool methodGroup = false)
 	{
-		var (getter, setter) = cancellationAware
-			? ("static (VM vm, CancellationToken ct) => vm.Value", "static (VM vm, Task<string> value) => vm.LastAssigned = value")
-			: ("static (VM vm) => vm.Value", "static (vm, value) => vm.LastAssigned = value");
+		var getter = cancellationAware ? "static (VM vm, CancellationToken ct) => vm.Value" : "static (VM vm) => vm.Value";
+		var setter = methodGroup ? "VM.Assign"
+			: cancellationAware && !inferredSetter ? "static (VM vm, Task<string> value) => vm.LastAssigned = value"
+			: "static (vm, value) => vm.LastAssigned = value";
+		var taskType = valueTask ? "ValueTask<string>" : "Task<string>";
+		var createTask = valueTask ? "new ValueTask<string>" : "Task.FromResult";
+		var equal = valueTask ? "Equals" : "ReferenceEquals";
 		var source = $$"""
 			using System.Threading;
 			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
 			public sealed class VM
 			{
-				public Task<string> Value { get; } = Task.FromResult("ready");
+				public {{taskType}} Value { get; } = {{createTask}}("ready");
 				public object LastAssigned { get; set; }
+				public static void Assign(VM vm, {{taskType}} value) => vm.LastAssigned = value;
+				public static void Assign(VM vm, object value) => vm.LastAssigned = "wrong overload";
 			}
 			public sealed class Scenario : BindableObject
 			{
@@ -999,10 +1011,10 @@ public class AsyncBindingTests
 					{{(create ? "target.SetBinding(ResultProperty, Binding.Create(" : "target.SetBinding(ResultProperty, ")}}
 						{{getter}}, setter: {{setter}},
 						mode: BindingMode.TwoWay{{(create ? ")" : "")}});
-					var read = ReferenceEquals(vm.Value, target.GetValue(ResultProperty));
-					var edited = Task.FromResult("edited");
+					var read = {{equal}}(vm.Value, target.GetValue(ResultProperty));
+					var edited = {{createTask}}("edited");
 					target.SetValue(ResultProperty, edited);
-					return read && ReferenceEquals(edited, vm.LastAssigned);
+					return read && {{equal}}(edited, vm.LastAssigned);
 				}
 			}
 			""";

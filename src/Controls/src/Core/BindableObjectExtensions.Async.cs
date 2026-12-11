@@ -86,7 +86,7 @@ public static partial class BindableObjectExtensions
 		=> BindingBase.MissingCompiledBinding();
 
 	/// <summary>Sets a compiled binding with a cancellation-aware async getter returning a task and synchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-3)]
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, CancellationToken, Task<TProperty>> getter, Action<TSource, TProperty> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
