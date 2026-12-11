@@ -371,6 +371,7 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 240,
 				IsGrouped = true,
 				ItemsSource = new System.Collections.IEnumerable[] { first, second, first.ToArray() },
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
 				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 50, Text = "Item" }),
 				GroupHeaderTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 32, Text = "Group" }),
 				GroupFooterTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 32, Text = "End of group" })
