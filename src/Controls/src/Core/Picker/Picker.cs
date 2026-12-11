@@ -312,8 +312,8 @@ namespace Microsoft.Maui.Controls
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 				if (itemBinding is not null)
-					return !HasOnlyIndependentSources(itemBinding) ||
-						(indexBinding is not null && !HasOnlyIndependentSources(indexBinding));
+					return !HasOnlyIndependentSources(itemBinding, this) ||
+						(indexBinding is not null && !HasOnlyIndependentSources(indexBinding, this));
 
 				return indexBinding is not null &&
 					(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
@@ -524,15 +524,21 @@ namespace Microsoft.Maui.Controls
 			return binding.HasOutgoingBindingContextSource(this) ? (true, false) : (false, true);
 		}
 
-		static bool HasOnlyIndependentSources(BindingBase binding)
+		static bool HasOnlyIndependentSources(BindingBase binding, Element target = null)
 		{
 			if (binding is not MultiBinding multiBinding)
-				return HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding) || binding is
-					Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } } or
-					TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } };
+			{
+				return HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding) ||
+					binding is Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } } or
+						TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } } ||
+					(target is not null &&
+					 binding is Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } or
+						TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
+					 !binding.HasOutgoingBindingContextSource(target));
+			}
 
 			for (var i = 0; i < multiBinding.Bindings.Count; i++)
-				if (!HasOnlyIndependentSources(multiBinding.Bindings[i]))
+				if (!HasOnlyIndependentSources(multiBinding.Bindings[i], target))
 					return false;
 
 			return multiBinding.Bindings.Count > 0;

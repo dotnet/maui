@@ -2109,6 +2109,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReplacingBoundItemsKeepsOrdinalSelectionWithUnchangedAncestorContext(bool typed)
+		{
+			var owner = new PickerSelectionContext(null, "A");
+			var picker = new Picker { BindingContext = new { Items = new[] { "A", "B" } } };
+			var parent = new ContentView { BindingContext = owner, Content = picker };
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext));
+			picker.SetBinding(Picker.SelectedItemProperty, typed
+				? new TypedBinding<PickerSelectionContext, string>(model => (model.SelectedItem, true),
+					(model, item) => model.SelectedItem = item, null) { Mode = BindingMode.TwoWay, Source = source }
+				: new Binding(nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay, source: source));
+			Assert.Equal(0, picker.SelectedIndex);
+
+			picker.BindingContext = new { Items = new[] { "B", "A" } };
+
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal("B", owner.SelectedItem);
+			GC.KeepAlive(parent);
+		}
+
+		[Theory]
 		[InlineData(false, BindingMode.OneWay)]
 		[InlineData(true, BindingMode.OneWay)]
 		[InlineData(false, BindingMode.TwoWay)]
