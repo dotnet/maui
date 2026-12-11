@@ -86,7 +86,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task DefaultTabsReplaySelectedIndicatorColorBeforeItemsSourceAfterPop(bool customizeItemsSource)
+		public async Task DefaultTabsReplayAppearanceInOrderBeforeItemsSourceAfterPop(bool customizeItemsSource)
 		{
 			var updatedColors = new List<string>();
 			bool customizeOnReturn = false;
@@ -98,6 +98,12 @@ namespace Microsoft.Maui.DeviceTests
 					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (_, _) => updatedColors.Add(nameof(TabbedPage.BarTextColor)));
 					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (_, _) => updatedColors.Add(nameof(TabbedPage.SelectedTabColor)));
 					mapper.AppendToMapping(nameof(TabbedPage.UnselectedTabColor), (_, _) => updatedColors.Add(nameof(TabbedPage.UnselectedTabColor)));
+					mapper.AppendToMapping(nameof(TabbedPage.BarBackgroundColor), (handler, _) =>
+					{
+						updatedColors.Add(nameof(TabbedPage.BarBackgroundColor));
+						if (customizeOnReturn)
+							GetMauiNavigationView(handler.MauiContext).UpdateTopNavigationViewItemSelectedColor(new SolidPaint(Colors.Purple));
+					});
 					mapper.AppendToMapping(nameof(TabbedPage.ItemsSource), (handler, _) =>
 					{
 						if (customizeItemsSource && customizeOnReturn)
@@ -119,14 +125,15 @@ namespace Microsoft.Maui.DeviceTests
 				await navigation.PushAsync(new ContentPage(), false);
 				tabs.UnselectedTabColor = Colors.Green;
 				tabs.SelectedTabColor = Colors.Orange;
+				tabs.BarBackgroundColor = Colors.White;
 				tabs.BarTextColor = Colors.Purple;
 				updatedColors.Clear();
 				customizeOnReturn = true;
 				await navigation.PopAsync(false);
 
-				Assert.Equal((customizeItemsSource ? Colors.Red : Colors.Orange).ToWindowsColor(), ReadIndicator().Color);
+				Assert.Equal((customizeItemsSource ? Colors.Red : Colors.Purple).ToWindowsColor(), ReadIndicator().Color);
 				Assert.Equal(
-					new[] { nameof(TabbedPage.UnselectedTabColor), nameof(TabbedPage.SelectedTabColor), nameof(TabbedPage.BarTextColor) },
+					new[] { nameof(TabbedPage.UnselectedTabColor), nameof(TabbedPage.SelectedTabColor), nameof(TabbedPage.BarBackgroundColor), nameof(TabbedPage.BarTextColor) },
 					updatedColors);
 
 				WSolidColorBrush ReadIndicator() => Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]);
