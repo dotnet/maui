@@ -526,12 +526,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Fact]
+		public void UnequalNativeBindingEchoSnapsAndRetainsTheNormalizedRequest()
+		{
+			const double min = 1_000_000_000;
+			double unit = Math.BitIncrement(min) - min;
+			double stop = min + 4 * unit;
+			double normalized = min + 5 * unit;
+			var source = new EchoingSliderSource { Value = min, Normalize = value => value == stop ? normalized : value };
+			var slider = new Slider(min, min + 10 * unit, min) { StepSize = 4 * unit };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(source.Value), source: source));
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+
+			steps.ApplyInput(null, steps.Snap(stop));
+
+			Assert.Equal(normalized, source.Value);
+			Assert.Equal(stop, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(normalized, slider.Value);
+		}
+
 		sealed class EchoingSliderSource : INotifyPropertyChanged
 		{
 			static readonly PropertyChangedEventArgs s_valueChanged = new(nameof(Value));
 			double _value;
 
 			public int Reads { get; private set; }
+			public Func<double, double> Normalize { get; init; }
 			public event PropertyChangedEventHandler PropertyChanged;
 
 			public double Value
@@ -543,7 +565,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				}
 				set
 				{
-					_value = value;
+					_value = Normalize?.Invoke(value) ?? value;
 					PropertyChanged?.Invoke(this, s_valueChanged);
 				}
 			}
