@@ -938,15 +938,15 @@ namespace Microsoft.Maui.Controls
 			//if the last value was set from handler, override it
 			if (specificity != SetterSpecificity.FromHandler
 				&& originalSpecificity == SetterSpecificity.FromHandler
-				&& (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true || specificity >= context.Values.GetClearedSpecificity()))
+				&& (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) != true
+					|| specificity >= context.Values.GetClearedSpecificity()
+					|| ReplacesManualValueWithDynamicResource(context, specificity, context.Values.GetClearedSpecificity())))
 			{
 				values.Remove(SetterSpecificity.FromHandler);
 				originalSpecificity = values.GetSpecificity();
 			}
 
-			if (specificity == SetterSpecificity.DynamicResourceSetter
-				&& (context.Attributes & BindableContextAttributes.IsDynamicResource) != 0
-				&& originalSpecificity == SetterSpecificity.ManualValueSetter)
+			if (ReplacesManualValueWithDynamicResource(context, specificity, originalSpecificity))
 			{
 				values.Remove(SetterSpecificity.ManualValueSetter);
 				originalSpecificity = values.GetSpecificity();
@@ -1025,6 +1025,11 @@ namespace Microsoft.Maui.Controls
 			}
 
 		}
+
+		internal static bool ReplacesManualValueWithDynamicResource(BindablePropertyContext context, SetterSpecificity incoming, SetterSpecificity current)
+			=> incoming == SetterSpecificity.DynamicResourceSetter
+				&& current == SetterSpecificity.ManualValueSetter
+				&& (context.Attributes & BindableContextAttributes.IsDynamicResource) != 0;
 
 		void OnBindablePropertySet(BindableProperty property, object original, object value, bool didChange, bool willFirePropertyChanged)
 		{

@@ -107,7 +107,7 @@ namespace Microsoft.Maui.Controls
 			var current = context.Values.GetSpecificity();
 			if (current.IsHandler)
 				current = context.Values.GetClearedSpecificity();
-			return specificity.Value < current;
+			return specificity.Value < current && !ReplacesManualValueWithDynamicResource(context, specificity.Value, current);
 		}
 
 		void RecoerceValue(bool stepChanged = false)

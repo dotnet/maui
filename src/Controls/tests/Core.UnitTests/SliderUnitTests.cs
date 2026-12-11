@@ -166,6 +166,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(5d, slider.Value);
 		}
 
+		[Fact]
+		public void ExplicitDynamicResourceReplacesLocalSteppedValue()
+		{
+			var slider = new Slider(0, 10, 4) { Resources = { ["selection"] = 8d } };
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 2d } }
+			};
+			slider.StepSize = 3;
+			Assert.Equal(3d, slider.Value);
+
+			slider.SetDynamicResource(Slider.ValueProperty, "selection");
+			Assert.Equal(9d, slider.Value);
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+			slider.StepSize = 3;
+
+			slider.Resources["selection"] = 5d;
+			Assert.Equal(6d, slider.Value);
+			slider.StepSize = null;
+			Assert.Equal(5d, slider.Value);
+
+			slider.RemoveDynamicResource(Slider.ValueProperty);
+			slider.ClearValue(Slider.ValueProperty, SetterSpecificity.DynamicResourceSetter);
+			Assert.Equal(2d, slider.Value);
+		}
+
 		[Theory]
 		[InlineData(2d)]
 		[InlineData(null)]
