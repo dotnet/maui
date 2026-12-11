@@ -563,6 +563,101 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task TemplatedDeferredGroupRefreshesWithoutTapObserver() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var backing = new List<string> { "A" };
+				var groups = new RefreshableGroups<string> { backing.Where(_ => true) };
+				var owner = new CollectionView();
+				var projection = new GroupedItemTemplateCollection2(
+					groups, new DataTemplate(() => new Label()), null, null, owner);
+				try
+				{
+					backing[0] = "B";
+					groups.Add(new[] { "C" });
+
+					Assert.Equal(new[] { "B", "C" },
+						projection.Cast<ItemTemplateContext2>().Select(context => context.Item));
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Fact]
+		public Task TapObserverPreservesNotifyingDeferredGroupAcrossKnownOuterEdit() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ProjectingNotifyingGroup(1);
+				var groups = new ObservableCollection<IEnumerable> { group };
+				var owner = new CollectionView();
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(
+					groups, new DataTemplate(() => new Label()), null, null, owner);
+				try
+				{
+					var displayedRow = Assert.IsType<ItemTemplateContext2>(projection[0]);
+					groups.Insert(0, new[] { new GeneratedRow(2) });
+
+					Assert.Same(displayedRow, projection[1]);
+					Assert.Equal(1, displayedRow.GroupEntry?.SourceIndex);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ChildResetPreservesOnlyUnaffectedDeferredGroups(bool templated) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var unaffected = Enumerable.Range(0, 1).Select(i => new GeneratedRow(i));
+				var changed = new ProjectingNotifyingGroup(1);
+				var groups = new ObservableCollection<IEnumerable> { unaffected, changed };
+				var owner = new CollectionView();
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(
+					groups, templated ? new DataTemplate(() => new Label()) : null, null, null, owner);
+				try
+				{
+					var unaffectedRow = projection[0];
+					var changedRow = projection[1];
+
+					changed.Refresh();
+
+					Assert.Same(unaffectedRow, projection[0]);
+					Assert.NotSame(changedRow, projection[1]);
+					if (templated)
+						Assert.NotSame(Assert.IsType<ItemTemplateContext2>(changedRow).Item,
+							Assert.IsType<ItemTemplateContext2>(projection[1]).Item);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		sealed class ProjectingNotifyingGroup(int seed) : IEnumerable, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public IEnumerator GetEnumerator()
+			{
+				yield return new GeneratedRow(seed);
+			}
+
+			public void Refresh() =>
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingObservesChangesOnlyWithItemTapEnabled()
 		{
 			SetupBuilderCollectionView2();

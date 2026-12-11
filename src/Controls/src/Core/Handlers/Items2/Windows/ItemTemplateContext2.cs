@@ -37,7 +37,7 @@ internal class ItemTemplateContext2
 	/// <summary>Whether this context represents a group footer.</summary>
 	public bool IsFooter { get; }
 
-	internal GroupedItemTemplateCollection2.GroupEntry? GroupEntry { get; init; }
+	internal GroupedItemTemplateCollection2.GroupEntry? GroupEntry { get; set; }
 
 	public ItemTemplateContext2(DataTemplate mauiDataTemplate, object? item, BindableObject container,
 		double? height = null, double? width = null, Thickness? itemSpacing = null,
