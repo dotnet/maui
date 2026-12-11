@@ -84,6 +84,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DefaultTabsReplaySelectedIndicatorColorAfterPop()
+		{
+			var updatedColors = new List<string>();
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (_, _) => updatedColors.Add(nameof(TabbedPage.BarTextColor)));
+					mapper.AppendToMapping(nameof(TabbedPage.SelectedTabColor), (_, _) => updatedColors.Add(nameof(TabbedPage.SelectedTabColor)));
+					mapper.AppendToMapping(nameof(TabbedPage.UnselectedTabColor), (_, _) => updatedColors.Add(nameof(TabbedPage.UnselectedTabColor)));
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var tabs = CreateBasicTabbedPage();
+			tabs.SelectedTabColor = Colors.Blue;
+			var navigation = new NavigationPage(tabs);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea?.Resources.ContainsKey(key) == true);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), ReadIndicator().Color);
+
+				await navigation.PushAsync(new ContentPage(), false);
+				tabs.UnselectedTabColor = Colors.Green;
+				tabs.SelectedTabColor = Colors.Orange;
+				tabs.BarTextColor = Colors.Purple;
+				updatedColors.Clear();
+				await navigation.PopAsync(false);
+
+				Assert.Equal(Colors.Orange.ToWindowsColor(), ReadIndicator().Color);
+				Assert.Equal(
+					new[] { nameof(TabbedPage.UnselectedTabColor), nameof(TabbedPage.SelectedTabColor), nameof(TabbedPage.BarTextColor) },
+					updatedColors);
+
+				WSolidColorBrush ReadIndicator() => Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[key]);
+			});
+		}
+
+		[Fact]
 		public async Task InitialPaneModeCallbackCanDisconnectTabbedPageHandler()
 		{
 			SetupBuilder();

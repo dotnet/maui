@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Controls
 		bool _mappingInitialBarBackground;
 		bool _replayingAdaptiveBackground;
 		string? _pendingBarBackgroundMapping;
+		List<string>? _pendingTabColorMappings;
 		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		(StackPanel Area, TabBarDisplayModeExtensions.BackgroundSnapshot Background, Brush? Paint, Color? Color)? _topBackgroundBeforeOptIn;
@@ -199,6 +200,7 @@ namespace Microsoft.Maui.Controls
 			_topBackgroundBeforeOptIn = null;
 			_topForegroundBeforeOptIn = null;
 			_pendingBarBackgroundMapping = null;
+			_pendingTabColorMappings = null;
 		}
 
 		void OnTabbedPageAppearing(object? sender, EventArgs e)
@@ -226,6 +228,13 @@ namespace Microsoft.Maui.Controls
 				UpdateMappedItemsSource(navigationView);
 				if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView))
 					return;
+
+				if (_pendingTabColorMappings is not null)
+				{
+					ReplayPendingTabColors(handler, navigationView);
+					if (!ReferenceEquals(Handler, handler) || GetActiveTabNavigationView() != navigationView)
+						return;
+				}
 
 				handler.UpdateValue(nameof(TabBarDisplayMode));
 				if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView))
@@ -397,6 +406,36 @@ namespace Microsoft.Maui.Controls
 			Handler?.UpdateValue(nameof(TabbedPage.BarTextColor));
 			Handler?.UpdateValue(nameof(TabbedPage.SelectedTabColor));
 			Handler?.UpdateValue(nameof(TabbedPage.UnselectedTabColor));
+		}
+
+		bool DeferTabColorMapping(string property)
+		{
+			if (!_hasDisappeared)
+				return false;
+
+			var pending = _pendingTabColorMappings ??= new(3);
+			// Only the latest value of each property can be replayed. Keep those updates in order.
+			pending.Remove(property);
+			pending.Add(property);
+			return true;
+		}
+
+		void ReplayPendingTabColors(IElementHandler handler, MauiNavigationView navigationView)
+		{
+			while (_pendingTabColorMappings is { } pending &&
+				ReferenceEquals(Handler, handler) && GetActiveTabNavigationView() == navigationView)
+			{
+				// Adaptive appearances remap all their colors through TabBarDisplayMode.
+				if (pending.Count == 0 || TabBarDisplayMode != TabBarDisplayMode.Default)
+				{
+					_pendingTabColorMappings = null;
+					return;
+				}
+
+				var property = pending[0];
+				pending.RemoveAt(0);
+				handler.UpdateValue(property);
+			}
 		}
 
 		void OnSelectedMenuItemChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -614,17 +653,24 @@ namespace Microsoft.Maui.Controls
 
 		internal static void MapBarTextColor(ITabbedViewHandler handler, TabbedPage view)
 		{
-			view.UpdateBarTextColor();
+			if (!view.DeferTabColorMapping(nameof(BarTextColor)))
+				view.UpdateBarTextColor();
 		}
 
 		internal static void MapUnselectedTabColor(ITabbedViewHandler handler, TabbedPage view)
 		{
+			if (view.DeferTabColorMapping(nameof(UnselectedTabColor)))
+				return;
+
 			view.GetActiveTabNavigationView()?.UpdateTopNavigationViewItemUnselectedColor(view.UnselectedTabColor?.AsPaint());
 			view.UpdateBarTextColor(updateSelected: false, updateUnselected: view.BarTextColor is null);
 		}
 
 		internal static void MapSelectedTabColor(ITabbedViewHandler handler, TabbedPage view)
 		{
+			if (view.DeferTabColorMapping(nameof(SelectedTabColor)))
+				return;
+
 			view.GetActiveTabNavigationView()?.UpdateTopNavigationViewItemSelectedColor(view.SelectedTabColor?.AsPaint());
 			view.UpdateBarTextColor(updateSelected: view.BarTextColor is null, updateUnselected: false, updateIndicator: true);
 		}
