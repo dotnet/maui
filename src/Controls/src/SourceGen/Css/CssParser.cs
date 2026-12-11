@@ -77,8 +77,7 @@ static class CssParser
 
 	static (List<KeyValuePair<string, string>> Declarations, HashSet<string> ImportantProperties) ParseDeclarations(string block, List<CssDiagnostic> diagnostics, int baseLine)
 	{
-		var declarations = new List<KeyValuePair<string, string>>();
-		var importantProps = new HashSet<string>();
+		var parsed = new List<(string Name, string Value, bool Important)>();
 		block = BlankComments(block);
 		int pos = 0;
 		int line = baseLine;
@@ -150,12 +149,8 @@ static class CssParser
 
 				// Expand shorthands at compile time
 				if (value.IndexOf("var(", StringComparison.Ordinal) >= 0
-					|| !TryExpandShorthand(declarations, importantProps, name, value, important))
-				{
-					declarations.Add(new KeyValuePair<string, string>(name, value));
-					if (important)
-						importantProps.Add(name);
-				}
+					|| !TryExpandShorthand(parsed, name, value, important))
+					parsed.Add((name, value, important));
 			}
 
 			if (pos < block.Length && (block[pos] == ';' || block[pos] == '}'))
@@ -167,6 +162,17 @@ static class CssParser
 			SkipWhiteSpaceAndComments(block, ref pos, ref line, ref col);
 		}
 
+		var importantProps = new HashSet<string>(StringComparer.Ordinal);
+		var normalProps = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var declaration in parsed)
+			(declaration.Important ? importantProps : normalProps).Add(declaration.Name);
+		importantProps.ExceptWith(normalProps);
+
+		// Only names whose occurrences are all important can use the rule-wide list.
+		// Keep mixed declarations in order, marking their importance individually.
+		var declarations = new List<KeyValuePair<string, string>>(parsed.Count);
+		foreach (var (name, value, important) in parsed)
+			declarations.Add(new(name, important && normalProps.Contains(name) ? value + " !important" : value));
 		return (declarations, importantProps);
 	}
 
@@ -197,29 +203,22 @@ static class CssParser
 		return new string(chars);
 	}
 
-	static bool TryExpandShorthand(List<KeyValuePair<string, string>> decls, HashSet<string> importantProps, string name, string value, bool important)
+	static bool TryExpandShorthand(List<(string Name, string Value, bool Important)> decls, string name, string value, bool important)
 	{
 		switch (name)
 		{
 			case "border":
-				ExpandBorderShorthand(decls, importantProps, value, important);
+				ExpandBorderShorthand(decls, value, important);
 				return true;
 			case "font":
-				ExpandFontShorthand(decls, importantProps, value, important);
+				ExpandFontShorthand(decls, value, important);
 				return true;
 			default:
 				return false;
 		}
 	}
 
-	static void AddExpanded(List<KeyValuePair<string, string>> decls, HashSet<string> importantProps, string name, string value, bool important)
-	{
-		decls.Add(new KeyValuePair<string, string>(name, value));
-		if (important)
-			importantProps.Add(name);
-	}
-
-	static void ExpandBorderShorthand(List<KeyValuePair<string, string>> decls, HashSet<string> importantProps, string value, bool important)
+	static void ExpandBorderShorthand(List<(string Name, string Value, bool Important)> decls, string value, bool important)
 	{
 		var parts = value.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
 		foreach (var part in parts)
@@ -228,27 +227,27 @@ static class CssParser
 			if (IsBorderStyle(p))
 				continue;
 			if (IsNumericOrUnit(p))
-				AddExpanded(decls, importantProps, "border-width", p, important);
+				decls.Add(("border-width", p, important));
 			else
-				AddExpanded(decls, importantProps, "border-color", p, important);
+				decls.Add(("border-color", p, important));
 		}
 	}
 
-	static void ExpandFontShorthand(List<KeyValuePair<string, string>> decls, HashSet<string> importantProps, string value, bool important)
+	static void ExpandFontShorthand(List<(string Name, string Value, bool Important)> decls, string value, bool important)
 	{
 		var parts = value.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
 		foreach (var part in parts)
 		{
 			var p = part.Trim();
 			if (p.Equals("italic", StringComparison.OrdinalIgnoreCase) || p.Equals("oblique", StringComparison.OrdinalIgnoreCase))
-				AddExpanded(decls, importantProps, "font-style", p, important);
+				decls.Add(("font-style", p, important));
 			else if (p.Equals("bold", StringComparison.OrdinalIgnoreCase) || p.Equals("normal", StringComparison.OrdinalIgnoreCase)
 				|| p.Equals("bolder", StringComparison.OrdinalIgnoreCase) || p.Equals("lighter", StringComparison.OrdinalIgnoreCase))
-				AddExpanded(decls, importantProps, "font-weight", p, important);
+				decls.Add(("font-weight", p, important));
 			else if (IsNumericOrUnit(p))
-				AddExpanded(decls, importantProps, "font-size", p, important);
+				decls.Add(("font-size", p, important));
 			else
-				AddExpanded(decls, importantProps, "font-family", p, important);
+				decls.Add(("font-family", p, important));
 		}
 	}
 

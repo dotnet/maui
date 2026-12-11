@@ -1,8 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Maui.Controls.SourceGen;
+using Microsoft.Maui.Graphics;
 using Xunit;
 
 using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
@@ -297,6 +300,95 @@ label { font: italic bold 16 Arial; }
 		Assert.Contains("font-weight", compiledSource, StringComparison.Ordinal);
 		Assert.Contains("font-size", compiledSource, StringComparison.Ordinal);
 		Assert.Contains("font-family", compiledSource, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void CompiledCss_DeclaresImportancePerOccurrence()
+	{
+		const string css = "label { color: red !important; color: blue; }";
+		const string fileName = "Cascade.css";
+		var cssFile = new AdditionalCssFile(fileName, css, TargetPath: fileName);
+		var compilation = CreateMauiCompilation(nameof(CompiledCss_DeclaresImportancePerOccurrence));
+		var result = RunGenerator<XamlGenerator>(compilation, cssFile);
+		Assert.Empty(result.Diagnostics);
+		var updated = compilation.AddSyntaxTrees(result.GeneratedTrees);
+		using var stream = new MemoryStream();
+		var emit = updated.Emit(stream);
+		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+
+		var assembly = System.Reflection.Assembly.Load(stream.ToArray());
+		System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
+		var sheet = StyleSheets.StyleSheet.FromResource(fileName, assembly);
+		var label = new Label();
+		var page = new ContentPage();
+		page.Resources.Add(sheet);
+		page.Content = label;
+		Assert.Equal(Colors.Red, label.TextColor);
+	}
+
+	[Fact]
+	public void CompiledCss_DeferredShorthandOccurrencesKeepTheirLonghands()
+	{
+		const string css = """
+			:root { --border-color: red; --border-width: 3px; }
+			button { border: var(--border-color) !important; border: var(--border-width); }
+			button { border-color: blue; }
+			.override-width { border-width: 5px; }
+			""";
+		const string fileName = "DeferredBorder.css";
+		var compilation = CreateMauiCompilation(nameof(CompiledCss_DeferredShorthandOccurrencesKeepTheirLonghands));
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalCssFile(fileName, css, TargetPath: fileName));
+		Assert.Empty(result.Diagnostics);
+		var updated = compilation.AddSyntaxTrees(result.GeneratedTrees);
+		using var stream = new MemoryStream();
+		var emit = updated.Emit(stream);
+		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+
+		var assembly = System.Reflection.Assembly.Load(stream.ToArray());
+		System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
+		var button = new Button();
+		var wider = new Button { StyleClass = new[] { "override-width" } };
+		var page = new ContentPage();
+		page.Resources.Add(StyleSheets.StyleSheet.FromResource(fileName, assembly));
+		page.Content = new VerticalStackLayout { Children = { button, wider } };
+		Assert.Equal(Colors.Red, button.BorderColor);
+		Assert.Equal(3, button.BorderWidth);
+		Assert.Equal(5, wider.BorderWidth);
+	}
+
+	[Fact]
+	public void InlineXamlCss_DeclaresImportancePerOccurrence()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.CascadePage">
+			    <ContentPage.Resources>
+			        <StyleSheet>label { color: red !important; color: blue; }</StyleSheet>
+			    </ContentPage.Resources>
+			    <Label />
+			</ContentPage>
+			""";
+		const string code = """
+			using Microsoft.Maui.Controls;
+			namespace Test;
+			public partial class CascadePage : ContentPage
+			{
+			    public CascadePage() => InitializeComponent();
+			}
+			""";
+		const string path = "CascadePage.xaml";
+		var xamlFile = new AdditionalFile(ToAdditionalText(path, xaml), "Xaml", path, path, path, null, null);
+		var compilation = CreateMauiCompilation(nameof(InlineXamlCss_DeclaresImportancePerOccurrence))
+			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code));
+		var result = RunGenerator<XamlGenerator>(compilation, xamlFile);
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains(result.GeneratedTrees, tree => tree.ToString().Contains("StyleSheet.CreateCompiled", StringComparison.Ordinal));
+		using var stream = new MemoryStream();
+		var emit = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream);
+		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+		var assembly = System.Reflection.Assembly.Load(stream.ToArray());
+		var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(assembly.GetType("Test.CascadePage", throwOnError: true)!));
+		Assert.Equal(Colors.Red, Assert.IsType<Label>(page.Content).TextColor);
 	}
 
 	[Fact]

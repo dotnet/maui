@@ -119,7 +119,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					var important = rule.ImportantProperties is { Length: > 0 }
 						? new HashSet<string>(rule.ImportantProperties, StringComparer.Ordinal) : null;
 					foreach (var decl in rule.Declarations)
-						style.AddParsedDeclaration(decl.Key, decl.Value, important?.Contains(decl.Key) == true);
+					{
+						if (important?.Contains(decl.Key) == true)
+							style.AddParsedDeclaration(decl.Key, decl.Value, important: true);
+						else
+							Style.AddDeclaration(style, decl.Key, decl.Value);
+					}
 				}
 				sheet.Styles[selector] = style;
 				ExtractVariables(sheet, style);
