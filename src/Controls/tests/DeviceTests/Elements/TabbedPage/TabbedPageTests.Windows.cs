@@ -293,6 +293,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReturningToDefaultKeepsForegroundChangedBeforeAutomaticBreakpoint(bool changeBarTextColor)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.SelectedTabColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				const string indicator = "NavigationViewSelectionIndicatorForeground";
+				const string selectedText = "TopNavigationViewItemForegroundSelected";
+				const string selectedPointerOver = "TopNavigationViewItemForegroundSelectedPointerOver";
+				const string unselectedText = "TopNavigationViewItemForeground";
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				nav.Width = nav.MinWidth = nav.MaxWidth = 900;
+				await AssertEventually(() => nav.ActualWidth == 900 && nav.TopNavArea is not null);
+				nav.UpdateTopNavigationViewItemTextColor(new SolidPaint(Colors.Purple));
+				var originalUnselectedBrush = nav.TopNavArea.Resources[unselectedText];
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Automatic;
+				await AssertEventually(() => nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left);
+				tabs.SelectedTabColor = Colors.Orange;
+				if (changeBarTextColor)
+					tabs.BarTextColor = Colors.Green;
+				var liveBrush = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
+				nav.TopNavArea.Resources[selectedPointerOver] = liveBrush;
+				nav.Width = nav.MinWidth = nav.MaxWidth = 800;
+				await AssertEventually(() => nav.ActualWidth == 800 && nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[indicator]).Color);
+				Assert.Equal((changeBarTextColor ? Colors.Green : Colors.Orange).ToWindowsColor(),
+					Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[selectedText]).Color);
+				Assert.Same(liveBrush, nav.TopNavArea.Resources[selectedPointerOver]);
+				if (changeBarTextColor)
+					Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.TopNavArea.Resources[unselectedText]).Color);
+				else
+					Assert.Same(originalUnselectedBrush, nav.TopNavArea.Resources[unselectedText]);
+			});
+		}
+
 		[Fact]
 		public async Task AutomaticTabsStayHiddenWhenNavigationRootResizesOverContentPage()
 		{

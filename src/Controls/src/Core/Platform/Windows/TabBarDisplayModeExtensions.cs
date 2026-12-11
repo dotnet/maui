@@ -133,6 +133,28 @@ namespace Microsoft.Maui.Controls.Platform
 
 			object? GetResource(string key) => _target.Resources.TryGetValue(key, out var value) ? value : DependencyProperty.UnsetValue;
 
+			internal void PreserveLiveValues()
+			{
+				if (_appliedResources is not { } applied)
+					return;
+
+				for (int i = 0; i < _keys.Length; i++)
+				{
+					if ((_appliedMask & (1 << i)) == 0)
+						continue;
+
+					string key = _keys[i];
+					var current = GetResource(key);
+					if (ReferenceEquals(applied[i], current))
+						continue;
+
+					if (ReferenceEquals(current, DependencyProperty.UnsetValue))
+						_resources.Remove(key);
+					else
+						_resources[key] = current;
+				}
+			}
+
 			internal void Restore()
 			{
 				for (int i = 0; i < _keys.Length; i++)

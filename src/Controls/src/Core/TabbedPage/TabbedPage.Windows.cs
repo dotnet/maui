@@ -441,6 +441,8 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			var iconForegrounds = CaptureIconForegrounds(navigationView);
+			// A replay must not turn changes since the last mapping into values to undo.
+			_topForegroundBeforeOptIn?.Foreground.PreserveLiveValues();
 			UpdateMappedTabColors();
 			if (!StillReplaying())
 				return;
