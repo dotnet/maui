@@ -650,12 +650,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
 				StackBase { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
 					(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
-				Grid when !hasStatesOrTriggers && element.GetType() == typeof(Grid) =>
+				Grid when !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
 							property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
-				Grid when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
-					(IsPresentationProperty(property) || property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
 				StackBase when !hasStatesOrTriggers &&
 					(element.GetType() == typeof(HorizontalStackLayout) || element.GetType() == typeof(VerticalStackLayout)) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
