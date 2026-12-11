@@ -250,7 +250,15 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (property.ReturnType == typeof(double) || property.ReturnType == typeof(float)
 				|| property.ReturnType == typeof(int) || property.ReturnType == typeof(Thickness)
 				|| property.ReturnType == typeof(CornerRadius))
-				value = CssValueResolver.ResolveUnits(value);
+			{
+				var normalized = CssValueResolver.ResolveUnits(value);
+				if (ReferenceEquals(value, normalized) && value.AsSpan().TrimStart().StartsWith("calc(".AsSpan(), StringComparison.OrdinalIgnoreCase))
+				{
+					MauiLogger<Style>.Log(LogLevel.Warning, $"Invalid CSS calculation for '{propertyName}'.");
+					return null;
+				}
+				value = normalized;
+			}
 
 			if (propertyName == "overflow-wrap")
 			{
@@ -297,6 +305,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					continue;
 
 				resolvedValue = NormalizeValue(decl.Key, property, resolvedValue);
+				if (resolvedValue == null)
+					continue;
 
 				// !important boosts specificity to max CSS values
 				bool isImportant = style.ImportantDeclarations?.Contains(decl.Key) == true;

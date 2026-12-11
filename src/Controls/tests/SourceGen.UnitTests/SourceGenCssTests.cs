@@ -421,7 +421,7 @@ label { color: red !important; background-color: blue; }
 	{
 		var css =
 """
-label { font-size: 1.5rem; margin: calc(1rem + 4); padding: 20px; }
+label { font-size: 1.5rem; margin: calc((1rem + 2px) + 3px); padding: 20px; }
 """;
 		var compilation = SourceGeneratorDriver.CreateMauiCompilation();
 		var cssFile = new AdditionalCssFile("Units.css", css, ManifestResourceName: "MyApp.Units.css", TargetPath: "Units.css");
@@ -434,8 +434,8 @@ label { font-size: 1.5rem; margin: calc(1rem + 4); padding: 20px; }
 
 		// 1.5rem should be resolved to 24 (1.5 * 16)
 		Assert.Contains("24", compiledSource, StringComparison.Ordinal);
-		// calc(1rem + 4) = calc(16 + 4) = 20
-		Assert.Contains("20", compiledSource, StringComparison.Ordinal);
+		// calc((1rem + 2px) + 3px) = 21
+		Assert.Contains("\"21\"", compiledSource, StringComparison.Ordinal);
 		// raw units should NOT appear
 		Assert.DoesNotContain("1.5rem", compiledSource, StringComparison.Ordinal);
 		Assert.DoesNotContain("calc(", compiledSource, StringComparison.Ordinal);

@@ -1,173 +1,128 @@
-#nullable disable
 using System;
 using System.Globalization;
 
 namespace Microsoft.Maui.Controls.StyleSheets
 {
-	/// <summary>
-	/// Resolves CSS value expressions including calc(), rem, and em units.
-	/// Converts to device-independent pixels (the default MAUI unit).
-	/// </summary>
 	static class CssValueResolver
 	{
-		// Default root font size in device-independent pixels (matches browser default of 16px)
-		internal static double DefaultRootFontSize = 16.0;
+		const double RootFontSize = 16.0;
+		const int MaxCalcNesting = 32;
 
-		/// <summary>
-		/// Attempts to resolve a CSS value that may contain units (rem, em) or calc() expressions.
-		/// Returns the resolved value string if resolution succeeded, or the original value if not applicable.
-		/// </summary>
 		public static string ResolveUnits(string value)
 		{
 			if (string.IsNullOrEmpty(value))
 				return value;
 
-			var trimmed = value.Trim();
-
-			// Handle calc() expressions
-			if (trimmed.StartsWith("calc(", StringComparison.OrdinalIgnoreCase) && trimmed.EndsWith(")", StringComparison.Ordinal))
+			var text = value.AsSpan().Trim();
+			if (text.StartsWith("calc(".AsSpan(), StringComparison.OrdinalIgnoreCase))
 			{
-				var expr = trimmed.Substring(5, trimmed.Length - 6).Trim();
-				if (TryEvaluateCalc(expr, out double result))
+				text = text.Slice(5);
+				if (TryEvaluateSum(ref text, 0, out var result) && text.SequenceEqual(")".AsSpan())
+					&& !double.IsNaN(result) && !double.IsInfinity(result))
 					return result.ToString(CultureInfo.InvariantCulture);
-				return value; // Can't evaluate — leave for runtime
+				return value;
 			}
 
-			// Handle simple unit values: 1.5rem, 2em
-			if (TryParseWithUnit(trimmed, out double resolved))
-				return resolved.ToString(CultureInfo.InvariantCulture);
-
+			if (TryReadUnit(ref text, out var multiplier) && TryParseNumber(text, out var number))
+				return (number * multiplier).ToString(CultureInfo.InvariantCulture);
 			return value;
 		}
 
-		static bool TryParseWithUnit(string value, out double result)
+		static bool TryEvaluateSum(ref ReadOnlySpan<char> text, int depth, out double result)
 		{
-			result = 0;
-
-			if (value.EndsWith("rem", StringComparison.OrdinalIgnoreCase))
-			{
-				if (double.TryParse(value.Substring(0, value.Length - 3).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double num))
-				{
-					result = num * DefaultRootFontSize;
-					return true;
-				}
-			}
-			else if (value.EndsWith("em", StringComparison.OrdinalIgnoreCase))
-			{
-				// em is relative to parent font size; approximate with root font size
-				if (double.TryParse(value.Substring(0, value.Length - 2).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double num))
-				{
-					result = num * DefaultRootFontSize;
-					return true;
-				}
-			}
-			else if (value.EndsWith("px", StringComparison.OrdinalIgnoreCase))
-			{
-				// px maps 1:1 to device-independent pixels in MAUI
-				if (double.TryParse(value.Substring(0, value.Length - 2).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double num))
-				{
-					result = num;
-					return true;
-				}
-			}
-
-			return false;
-		}
-
-		static bool TryEvaluateCalc(string expr, out double result)
-		{
-			result = 0;
-			// Simple expression evaluator: handles "A op B" where A/B can have units
-			// Supports: +, -, *, /
-			// Format: "value_with_unit operator value_with_unit"
-
-			int opIndex = -1;
-			char op = '\0';
-			int parenDepth = 0;
-
-			// Find the operator (+ or - at top level, not inside parens, not part of a number)
-			// Search from the end to handle "1.5rem + 2" (the + after a space)
-			for (int i = expr.Length - 1; i >= 1; i--)
-			{
-				char c = expr[i];
-				if (c == ')')
-					parenDepth++;
-				else if (c == '(')
-					parenDepth--;
-				else if (parenDepth == 0 && (c == '+' || c == '-') && char.IsWhiteSpace(expr[i - 1]))
-				{
-					opIndex = i;
-					op = c;
-					break;
-				}
-			}
-
-			// Try * and / if + and - not found
-			if (opIndex < 0)
-			{
-				parenDepth = 0;
-				for (int i = expr.Length - 1; i >= 1; i--)
-				{
-					char c = expr[i];
-					if (c == ')')
-						parenDepth++;
-					else if (c == '(')
-						parenDepth--;
-					else if (parenDepth == 0 && (c == '*' || c == '/'))
-					{
-						opIndex = i;
-						op = c;
-						break;
-					}
-				}
-			}
-
-			if (opIndex < 0)
-			{
-				// No operator — try to resolve as a single value with unit
-				return TryResolveValue(expr.Trim(), out result);
-			}
-
-			string leftStr = expr.Substring(0, opIndex).Trim();
-			string rightStr = expr.Substring(opIndex + 1).Trim();
-
-			if (!TryResolveValue(leftStr, out double left) || !TryResolveValue(rightStr, out double right))
+			if (!TryEvaluateProduct(ref text, depth, out result))
 				return false;
 
-			switch (op)
+			while (!text.IsEmpty && text[0] is '+' or '-')
 			{
-				case '+':
-					result = left + right;
-					return true;
-				case '-':
-					result = left - right;
-					return true;
-				case '*':
-					result = left * right;
-					return true;
-				case '/':
-					if (right == 0)
-						return false;
-					result = left / right;
-					return true;
+				char op = text[0];
+				text = text.Slice(1);
+				if (!TryEvaluateProduct(ref text, depth, out var right))
+					return false;
+				result = op == '+' ? result + right : result - right;
 			}
-
-			return false;
+			return true;
 		}
 
-		static bool TryResolveValue(string value, out double result)
+		static bool TryEvaluateProduct(ref ReadOnlySpan<char> text, int depth, out double result)
 		{
-			result = 0;
-			if (string.IsNullOrWhiteSpace(value))
+			if (!TryEvaluateOperand(ref text, depth, out result))
 				return false;
 
-			// Try as unit value first
-			if (TryParseWithUnit(value, out result))
+			while (!text.IsEmpty && text[0] is '*' or '/')
+			{
+				char op = text[0];
+				text = text.Slice(1);
+				if (!TryEvaluateOperand(ref text, depth, out var right) || (op == '/' && right == 0))
+					return false;
+				result = op == '*' ? result * right : result / right;
+			}
+			return true;
+		}
+
+		static bool TryEvaluateOperand(ref ReadOnlySpan<char> text, int depth, out double result)
+		{
+			result = 0;
+			text = text.TrimStart();
+			if (text.IsEmpty)
+				return false;
+
+			if (text[0] == '(')
+			{
+				if (depth >= MaxCalcNesting)
+					return false;
+				text = text.Slice(1);
+				if (!TryEvaluateSum(ref text, depth + 1, out result) || text.IsEmpty || text[0] != ')')
+					return false;
+				text = text.Slice(1).TrimStart();
 				return true;
+			}
 
-			// Try as plain number
-			return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
+			int end = text[0] is '+' or '-' ? 1 : 0;
+			for (; end < text.Length; end++)
+			{
+				char c = text[end];
+				if (char.IsWhiteSpace(c) || c is '(' or ')' or '*' or '/'
+					|| ((c is '+' or '-') && (end == 0 || text[end - 1] is not ('e' or 'E'))))
+					break;
+			}
+			var token = text.Slice(0, end);
+			text = text.Slice(end).TrimStart();
+			TryReadUnit(ref token, out var multiplier);
+			if (!TryParseNumber(token, out var number))
+				return false;
+			result = number * multiplier;
+			return true;
 		}
+
+		static bool TryReadUnit(ref ReadOnlySpan<char> text, out double multiplier)
+		{
+			multiplier = 1;
+			if (text.EndsWith("rem".AsSpan(), StringComparison.OrdinalIgnoreCase))
+			{
+				text = text.Slice(0, text.Length - 3);
+				multiplier = RootFontSize;
+			}
+			else if (text.EndsWith("em".AsSpan(), StringComparison.OrdinalIgnoreCase))
+			{
+				text = text.Slice(0, text.Length - 2);
+				multiplier = RootFontSize;
+			}
+			else if (text.EndsWith("px".AsSpan(), StringComparison.OrdinalIgnoreCase))
+				text = text.Slice(0, text.Length - 2);
+			else
+				return false;
+			return true;
+		}
+
+		static bool TryParseNumber(ReadOnlySpan<char> text, out double result)
+			=> double.TryParse(
+#if NETSTANDARD2_0
+				text.ToString(),
+#else
+				text,
+#endif
+				NumberStyles.Float, CultureInfo.InvariantCulture, out result);
 
 		internal static ReadOnlySpan<char> ReadShorthandToken(ref ReadOnlySpan<char> value)
 		{

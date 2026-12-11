@@ -146,7 +146,7 @@ static class CssParser
 				if (name is "font-size" or "margin" or "padding" or "width" or "height"
 					or "min-width" or "max-width" or "min-height" or "max-height" or "border-width"
 					or "border-radius" or "letter-spacing" or "line-height")
-					value = ResolveUnits(value);
+					value = CssValueResolver.ResolveUnits(value);
 
 				// Expand shorthands at compile time
 				if (value.IndexOf("var(", StringComparison.Ordinal) >= 0
@@ -264,109 +264,6 @@ static class CssParser
 		|| v.EndsWith("px", StringComparison.OrdinalIgnoreCase)
 		|| v.EndsWith("rem", StringComparison.OrdinalIgnoreCase)
 		|| v.EndsWith("em", StringComparison.OrdinalIgnoreCase);
-
-	/// <summary>Resolve calc/rem/em at compile time — mirrors runtime CssValueResolver.</summary>
-	static string ResolveUnits(string value)
-	{
-		if (string.IsNullOrEmpty(value))
-			return value;
-
-		var trimmed = value.Trim();
-
-		if (trimmed.StartsWith("calc(", StringComparison.OrdinalIgnoreCase) && trimmed.EndsWith(")", StringComparison.Ordinal))
-		{
-			var expr = trimmed.Substring(5, trimmed.Length - 6).Trim();
-			if (TryEvaluateCalc(expr, out double result))
-				return result.ToString(System.Globalization.CultureInfo.InvariantCulture);
-			return value;
-		}
-
-		if (TryParseWithUnit(trimmed, out double resolved))
-			return resolved.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-		return value;
-	}
-
-	const double DefaultRootFontSize = 16.0;
-
-	static bool TryParseWithUnit(string value, out double result)
-	{
-		result = 0;
-		if (value.EndsWith("rem", StringComparison.OrdinalIgnoreCase))
-		{
-			if (double.TryParse(value.Substring(0, value.Length - 3).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double n))
-			{ result = n * DefaultRootFontSize; return true; }
-		}
-		else if (value.EndsWith("em", StringComparison.OrdinalIgnoreCase))
-		{
-			if (double.TryParse(value.Substring(0, value.Length - 2).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double n))
-			{ result = n * DefaultRootFontSize; return true; }
-		}
-		else if (value.EndsWith("px", StringComparison.OrdinalIgnoreCase))
-		{
-			if (double.TryParse(value.Substring(0, value.Length - 2).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double n))
-			{ result = n; return true; }
-		}
-		return false;
-	}
-
-	static bool TryEvaluateCalc(string expr, out double result)
-	{
-		result = 0;
-		int opIndex = -1;
-		char op = '\0';
-
-		for (int i = expr.Length - 1; i >= 1; i--)
-		{
-			char c = expr[i];
-			if ((c == '+' || c == '-') && char.IsWhiteSpace(expr[i - 1]))
-			{ opIndex = i; op = c; break; }
-		}
-		if (opIndex < 0)
-		{
-			for (int i = expr.Length - 1; i >= 1; i--)
-			{
-				char c = expr[i];
-				if (c == '*' || c == '/')
-				{ opIndex = i; op = c; break; }
-			}
-		}
-		if (opIndex < 0)
-			return TryResolveCalcValue(expr.Trim(), out result);
-
-		if (!TryResolveCalcValue(expr.Substring(0, opIndex).Trim(), out double left)
-			|| !TryResolveCalcValue(expr.Substring(opIndex + 1).Trim(), out double right))
-			return false;
-
-		switch (op)
-		{
-			case '+':
-				result = left + right;
-				return true;
-			case '-':
-				result = left - right;
-				return true;
-			case '*':
-				result = left * right;
-				return true;
-			case '/':
-				if (right == 0)
-					return false;
-				result = left / right;
-				return true;
-		}
-		return false;
-	}
-
-	static bool TryResolveCalcValue(string value, out double result)
-	{
-		result = 0;
-		if (string.IsNullOrWhiteSpace(value))
-			return false;
-		if (TryParseWithUnit(value, out result))
-			return true;
-		return double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out result);
-	}
 
 	static void ParseAtRule(string css, ref int pos, ref int line, ref int col,
 		List<CssRule> rules, List<CssMediaGroup> mediaGroups, List<CssDiagnostic> diagnostics)

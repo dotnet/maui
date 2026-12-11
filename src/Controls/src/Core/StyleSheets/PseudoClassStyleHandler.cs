@@ -107,6 +107,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					continue;
 
 				resolvedValue = Style.NormalizeValue(decl.Key, property, resolvedValue);
+				if (resolvedValue == null)
+					continue;
 
 				object value;
 				try
