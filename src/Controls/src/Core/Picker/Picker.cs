@@ -669,7 +669,8 @@ namespace Microsoft.Maui.Controls
 						return true;
 
 					if (item is not null)
-						return !IsInputOnlySelectionBinding(SelectedItemProperty) || !HasUnchangedSelectionForItemsReload;
+						return !IsInputOnlySelectionBinding(SelectedItemProperty) ||
+							!HasUnchangedSelectionForItemsReload(allowUnselected: itemsSourceBinding is TypedBindingBase);
 
 					return itemsSourceBinding is not TypedBindingBase;
 				}
@@ -704,20 +705,20 @@ namespace Microsoft.Maui.Controls
 			// A native index echo must not select a replacement while an item binding owns the selection.
 			(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
 			 (SelectedIndex < Items.Count && IsInputOnlySelectionBinding(SelectedItemProperty)) ||
-			 HasUnchangedSelectionForItemsReload) &&
+			 HasUnchangedSelectionForItemsReload()) &&
 			CanMapIndexInBindingOrder();
 
-		bool HasUnchangedSelectionForItemsReload
+		bool HasUnchangedSelectionForItemsReload(bool allowUnselected = false)
 		{
-			get
-			{
-				if (_hasPendingSelectedIndex || _indexRequest is { AppliedImmediately: false })
-					return false;
+			if (_hasPendingSelectedIndex || _indexRequest is { AppliedImmediately: false })
+				return false;
 
-				var index = SelectedIndex;
-				return index >= 0 && index < Items.Count && ItemsSource is { } items &&
-					SelectedItem is { } item && items.IndexOf(item) == index;
-			}
+			var index = SelectedIndex;
+			if (allowUnselected && index == -1)
+				return SelectedItem is null;
+
+			return index >= 0 && index < Items.Count && ItemsSource is { } items &&
+				SelectedItem is { } item && items.IndexOf(item) == index;
 		}
 
 		bool CanMapIndexInBindingOrder()
@@ -730,7 +731,7 @@ namespace Microsoft.Maui.Controls
 
 		bool CanMapStableTwoWayIndexInBindingOrder(BindingBase binding) =>
 			binding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
-			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null && HasUnchangedSelectionForItemsReload;
+			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null && HasUnchangedSelectionForItemsReload();
 
 		bool CanUseRebuiltItemsForSelectionInOrder =>
 			_itemsResetWhileApplyingBindingContext && _itemBindingApplied &&

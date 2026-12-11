@@ -4639,10 +4639,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
-		public void TypedAncestorItemsSourceRetainsContextNotificationOrderForInputOnlySelection(bool bindItem, bool bindIndex = false)
+		[InlineData(true, true, false)]
+		public void TypedAncestorItemsSourceRetainsContextNotificationOrderForInputOnlySelection(bool bindItem, bool bindIndex = false, bool selected = true)
 		{
-			var previous = new PickerSelectionContext(new[] { "A", "B" }, "A", 0);
-			var next = new PickerSelectionContext(new[] { "A", "C" }, "A", 0);
+			var previous = new PickerSelectionContext(new[] { "A", "B" }, selected ? "A" : null, selected ? 0 : -1);
+			var next = new PickerSelectionContext(new[] { "A", "C" }, selected ? "A" : null, selected ? 0 : -1);
 			var picker = new Picker();
 			var parent = new ContentView { BindingContext = previous, Content = picker };
 			System.Collections.IList itemsAtContextChange = null;
@@ -4663,7 +4664,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(previous.Items, itemsAtContextChange);
 			Assert.Same(next.Items, picker.ItemsSource);
 			if (bindItem || bindIndex)
-				Assert.Equal("A", picker.SelectedItem);
+			{
+				Assert.Equal(next.SelectedItem, picker.SelectedItem);
+				Assert.Equal(next.SelectedIndex, picker.SelectedIndex);
+			}
 		}
 
 		[Theory]
