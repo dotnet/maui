@@ -40,12 +40,25 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapMinimum(ISliderHandler handler, ISlider slider)
 		{
-			handler.PlatformView?.UpdateMinimum(slider);
+			if (slider is ISteppedSlider { StepSize: not null })
+				handler.UpdateValue(nameof(ISlider.Value));
+			else
+				handler.PlatformView?.UpdateMinimum(slider);
 		}
 
 		public static void MapMaximum(ISliderHandler handler, ISlider slider)
 		{
-			handler.PlatformView?.UpdateMaximum(slider);
+			if (slider is ISteppedSlider { StepSize: not null })
+				handler.UpdateValue(nameof(ISlider.Value));
+			else
+				handler.PlatformView?.UpdateMaximum(slider);
+		}
+
+		static void MapSeekBarStepSize(ISliderHandler handler, ISlider slider)
+		{
+			// SeekBar always uses the same native range; only its position needs updating.
+			if (!PropertyMapperPassScope.IsRedundantBulkPassRedirect(handler, nameof(ISteppedSlider.StepSize), nameof(ISlider.Value)))
+				handler.UpdateValue(nameof(ISlider.Value));
 		}
 
 		public static void MapValue(ISliderHandler handler, ISlider slider)

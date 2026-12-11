@@ -22,7 +22,11 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ISlider.ThumbColor)] = MapThumbColor,
 			[nameof(ISlider.ThumbImageSource)] = MapThumbImageSource,
 			[nameof(ISlider.Value)] = MapValue,
+#if ANDROID
+			[nameof(ISteppedSlider.StepSize)] = MapSeekBarStepSize,
+#else
 			[nameof(ISteppedSlider.StepSize)] = MapStepSize,
+#endif
 #if WINDOWS
 			[nameof(ISlider.Background)] = MapBackgroundColor
 #endif

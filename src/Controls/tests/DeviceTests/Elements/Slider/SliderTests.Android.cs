@@ -130,6 +130,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
+		public Task SeekBarStepChangesRespectValueReplacement() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new Slider(0, 10, 3);
+				int calls = 0;
+				slider.GetRendererOverrides<ISlider>()[nameof(ISlider.Value)] = (_, _) => calls++;
+				var native = CreateHandler<SliderHandler>(slider).PlatformView;
+				int progress = native.Max / 2;
+				native.Progress = progress;
+				calls = 0;
+
+				slider.StepSize = 3d;
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(progress, native.Progress);
+				Assert.Equal(1, calls);
+
+				slider.Maximum = 12d;
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(progress, native.Progress);
+				Assert.Equal(2, calls);
+
+				slider.StepSize = null;
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(progress, native.Progress);
+				Assert.Equal(3, calls);
+			});
+
+		[Fact]
 		public Task SeekBarAccessibilityAndRtlKeyUseAdjacentStops() =>
 			InvokeOnMainThreadAsync(() =>
 			{
