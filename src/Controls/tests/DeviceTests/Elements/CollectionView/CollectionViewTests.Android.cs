@@ -684,7 +684,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, typeof(VerticalStackLayout), true)]
 		[InlineData(false, false, null, false, nameof(VisualElement.IsEnabled))]
 		[InlineData(false, false, null, false, nameof(VisualElement.Opacity))]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, string triggerProperty = null)
+		[InlineData(false, false, null, false, nameof(VisualElement.Opacity), true)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, string triggerProperty = null, bool useTriggerAction = false)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -739,12 +740,16 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						bool useOpacity = triggerProperty == nameof(VisualElement.Opacity);
 						var property = useOpacity ? VisualElement.OpacityProperty : VisualElement.IsEnabledProperty;
-						footer.Triggers.Add(new Trigger(typeof(Grid))
+						var trigger = new Trigger(typeof(Grid))
 						{
 							Property = property,
-							Value = useOpacity ? (object)0.5d : false,
-							Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
-						});
+							Value = useOpacity ? (object)0.5d : false
+						};
+						if (useTriggerAction)
+							trigger.EnterActions.Add(new SetFooterHeightAction());
+						else
+							trigger.Setters.Add(new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d });
+						footer.Triggers.Add(trigger);
 						footer.SetBinding(property, new Binding(useOpacity ? "." : nameof(FooterLayout.IsEnabled))
 						{
 							FallbackValue = useOpacity ? (object)1d : true
@@ -794,6 +799,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		sealed record FooterLayout(double Height, bool IsEnabled);
+
+		sealed class SetFooterHeightAction : TriggerAction<Grid>
+		{
+			protected override void Invoke(Grid sender) => sender.HeightRequest = 48;
+		}
 
 		sealed class EmptyViewSideTemplateSelector(DataTemplate template) : DataTemplateSelector
 		{
