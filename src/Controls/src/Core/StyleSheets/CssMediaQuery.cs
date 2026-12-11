@@ -76,14 +76,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					return query;
 				}
 
-				var i = 0;
-				if (IsKeyword(tokens[i], "not"))
-				{
-					query._negated = true;
-					i++;
-				}
-				else if (IsKeyword(tokens[i], "only"))
-					i++;
+				query._negated = IsKeyword(tokens[0], "not");
+				var hasModifier = query._negated || IsKeyword(tokens[0], "only");
+				var i = hasModifier ? 1 : 0;
 
 				var expectFeature = true;
 				if (i < tokens.Count && tokens[i][0] != '(')
@@ -92,9 +87,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					query._typeMatches = IsKeyword(type, "all") || IsKeyword(type, "screen");
 					expectFeature = false;
 				}
-				else if (query._negated)
+				else if (hasModifier)
 				{
-					// "not" requires a media type in Media Queries Level 3.
 					query._invalid = true;
 					return query;
 				}
@@ -115,8 +109,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					query._features.Add(feature);
 					expectFeature = false;
 				}
-				if (expectFeature && query._features.Count > 0)
-					query._invalid = true;
+				query._invalid = expectFeature;
 				return query;
 			}
 

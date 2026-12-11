@@ -181,6 +181,22 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Blue, second.TextColor);
 		}
 
+		[Theory]
+		[InlineData("screen and", 1)]
+		[InlineData("only", 1)]
+		[InlineData("only (min-width: 1px)", 1)]
+		[InlineData("not print and", 1)]
+		[InlineData("screen and, print", 1)]
+		[InlineData("screen and, (min-width: 1px)", 0.5)]
+		[InlineData("screen", 0.5)]
+		[InlineData("only screen and (min-width: 1px)", 0.5)]
+		public void MediaQueryRequiresCompleteTerms(string condition, double expectedOpacity)
+		{
+			var label = new Label();
+			CreateWindow($"@media {condition} {{ label {{ opacity: 0.5; }} }}", label);
+			Assert.Equal(expectedOpacity, label.Opacity);
+		}
+
 		[Fact]
 		public void CustomPropertiesAreScopedToTheElementsTheyAreDeclaredOn()
 		{
