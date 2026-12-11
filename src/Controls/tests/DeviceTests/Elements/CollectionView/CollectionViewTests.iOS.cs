@@ -212,7 +212,14 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task ReentrantNativeScrollSupersedesGroupHeaderCorrection(bool duringCorrection)
+		public Task ReentrantNativeScrollSupersedesGroupHeaderCorrection(bool duringCorrection) =>
+			CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(duringCorrection);
+
+		[Fact]
+		public Task ThresholdNativeScrollSupersedesGroupHeaderCorrection() =>
+			CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(duringCorrection: false, fromThreshold: true);
+
+		async Task CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(bool duringCorrection, bool fromThreshold = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -244,7 +251,7 @@ namespace Microsoft.Maui.DeviceTests
 				bool inCorrectionLayout = false;
 				double offsetBeforeReplacement = 0;
 				double offsetAfterReplacement = 0;
-				void ReplaceOffset(object sender, ItemsViewScrolledEventArgs args)
+				void ReplaceOffset()
 				{
 					if (replaced || (duringCorrection
 						? !inCorrectionLayout
@@ -257,7 +264,17 @@ namespace Microsoft.Maui.DeviceTests
 					offsetAfterReplacement = native.ContentOffset.Y;
 				}
 
-				collectionView.Scrolled += ReplaceOffset;
+				EventHandler replaceFromThreshold = (_, _) => ReplaceOffset();
+				EventHandler<ItemsViewScrolledEventArgs> replaceFromScrolled = (_, _) => ReplaceOffset();
+				if (fromThreshold)
+				{
+					collectionView.RemainingItemsThreshold = int.MaxValue;
+					collectionView.RemainingItemsThresholdReached += replaceFromThreshold;
+				}
+				else
+				{
+					collectionView.Scrolled += replaceFromScrolled;
+				}
 				try
 				{
 					collectionView.ScrollToGroup(1, animate: false);
@@ -308,7 +325,8 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					native.AfterNextLayout = null;
-					collectionView.Scrolled -= ReplaceOffset;
+					collectionView.Scrolled -= replaceFromScrolled;
+					collectionView.RemainingItemsThresholdReached -= replaceFromThreshold;
 				}
 			});
 		}

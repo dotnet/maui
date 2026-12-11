@@ -82,43 +82,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			try
 			{
 				itemsView.SendScrolled(itemsViewScrolledEventArgs);
+
+				PreviousHorizontalOffset = (float)contentOffsetX;
+				PreviousVerticalOffset = (float)contentOffsetY;
+
+				if (!visibleItems || viewController.ItemsSource != source || _notifyingThreshold)
+					return;
+
+				// Collection updates can synchronously scroll and reach the threshold again.
+				_notifyingThreshold = true;
+				try
+				{
+					switch (itemsView.RemainingItemsThreshold)
+					{
+						case -1:
+							return;
+						case 0:
+							if (lastVisibleItemIndex == source.ItemCount - 1)
+								itemsView.SendRemainingItemsThresholdReached();
+							break;
+						default:
+							if (source.ItemCount - 1 - lastVisibleItemIndex <= itemsView.RemainingItemsThreshold)
+								itemsView.SendRemainingItemsThresholdReached();
+							break;
+					}
+				}
+				finally
+				{
+					_notifyingThreshold = false;
+				}
 			}
 			finally
 			{
 				viewController.ScrolledNotificationDepth--;
 				_notifyingScrolledRequest = previousNotifyingRequest;
-			}
-
-			PreviousHorizontalOffset = (float)contentOffsetX;
-			PreviousVerticalOffset = (float)contentOffsetY;
-
-			if (!visibleItems || viewController.ItemsSource != source ||
-				_notifyingThreshold)
-			{
-				return;
-			}
-
-			// Collection updates can synchronously scroll and reach the threshold again.
-			_notifyingThreshold = true;
-			try
-			{
-				switch (itemsView.RemainingItemsThreshold)
-				{
-					case -1:
-						return;
-					case 0:
-						if (lastVisibleItemIndex == source.ItemCount - 1)
-							itemsView.SendRemainingItemsThresholdReached();
-						break;
-					default:
-						if (source.ItemCount - 1 - lastVisibleItemIndex <= itemsView.RemainingItemsThreshold)
-							itemsView.SendRemainingItemsThresholdReached();
-						break;
-				}
-			}
-			finally
-			{
-				_notifyingThreshold = false;
 			}
 		}
 
