@@ -14,7 +14,7 @@ using AWebView = Android.Webkit.WebView;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiSwipeRefreshLayout : SwipeRefreshLayout, IVisualTreeElementProvidable
+	public class MauiSwipeRefreshLayout : SwipeRefreshLayout
 	{
 		readonly Context _context;
 		AView? _contentView;
@@ -41,14 +41,26 @@ namespace Microsoft.Maui.Platform
 			set;
 		}
 
-		IVisualTreeElement? IVisualTreeElementProvidable.GetElement() => CrossPlatformLayout as IVisualTreeElement;
+		// SwipeRefreshLayout measures and lays out its target (the content) to fill the area inside its padding.
+		// While base.OnMeasure/OnLayout run, report the space around the content's MAUI frame as that padding,
+		// so the content keeps the size MAUI gives it instead of also being sized to the whole RefreshView.
+		bool _useContentFrameAsPadding;
+
+		public override int PaddingLeft => _useContentFrameAsPadding ? _contentView!.Left : base.PaddingLeft;
+		public override int PaddingTop => _useContentFrameAsPadding ? _contentView!.Top : base.PaddingTop;
+		public override int PaddingRight => _useContentFrameAsPadding ? MeasuredWidth - _contentView!.Right : base.PaddingRight;
+		public override int PaddingBottom => _useContentFrameAsPadding ? MeasuredHeight - _contentView!.Bottom : base.PaddingBottom;
+
+		bool CanUseContentFrameAsPadding => CrossPlatformLayout is not null && _contentView?.IsLaidOut == true;
 
 		public override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 		{
 			// Always call base.OnMeasure — unlike ContentViewGroup/LayoutViewGroup,
 			// SwipeRefreshLayout.onMeasure internally measures its spinner indicator
 			// (mCircleView). Skipping this leaves the spinner at 0x0, making it invisible.
+			_useContentFrameAsPadding = CanUseContentFrameAsPadding;
 			base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
+			_useContentFrameAsPadding = false;
 
 			if (CrossPlatformLayout is null)
 			{
@@ -82,17 +94,18 @@ namespace Microsoft.Maui.Platform
 
 		protected override void OnLayout(bool changed, int left, int top, int right, int bottom)
 		{
+			if (CrossPlatformLayout is not null)
+			{
+				var destination = _context.ToCrossPlatformRectInReferenceFrame(left, top, right, bottom);
+				CrossPlatformLayout.CrossPlatformArrange(destination);
+			}
+
 			// Always call base.OnLayout — SwipeRefreshLayout.onLayout positions the
 			// spinner indicator (mCircleView) centered horizontally. Without this,
 			// the spinner won't appear or will be mispositioned.
+			_useContentFrameAsPadding = CanUseContentFrameAsPadding;
 			base.OnLayout(changed, left, top, right, bottom);
-			if (CrossPlatformLayout is null)
-			{
-				return;
-			}
-
-			var destination = _context.ToCrossPlatformRectInReferenceFrame(left, top, right, bottom);
-			CrossPlatformLayout?.CrossPlatformArrange(destination);
+			_useContentFrameAsPadding = false;
 		}
 
 		public bool RefreshEnabled
@@ -101,19 +114,13 @@ namespace Microsoft.Maui.Platform
 			set => _refreshEnabled = value;
 		}
 
-		public void UpdateContent(IView? content, IMauiContext? mauiContext) =>
-			UpdateContent(content, mauiContext, forHandler: false);
-
-		internal void UpdateContentForHandler(IView? content, IMauiContext? mauiContext) =>
-			UpdateContent(content, mauiContext, forHandler: true);
-
-		void UpdateContent(IView? content, IMauiContext? mauiContext, bool forHandler)
+		public void UpdateContent(IView? content, IMauiContext? mauiContext)
 		{
 			_contentView?.RemoveFromParent();
 
 			if (content != null && mauiContext != null)
 			{
-				_contentView = forHandler ? content.ToPlatformForHandler(mauiContext) : content.ToPlatform(mauiContext);
+				_contentView = content.ToPlatform(mauiContext);
 				var layoutParams = new LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent);
 				AddView(_contentView, layoutParams);
 			}

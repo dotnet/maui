@@ -203,15 +203,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				? HorizontalSupplementaryView2.ReuseId
 				: VerticalSupplementaryView2.ReuseId;
 		}
+
+		LayoutFactory2.CustomUICollectionViewCompositionalLayout HorizontalEmptyViewLayout =>
+			IsHorizontal
+			&& ItemsView is not GroupableItemsView { IsGrouped: true }
+			&& CollectionView?.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout
+			&& layout.Configuration.ScrollDirection == UICollectionViewScrollDirection.Horizontal
+				? layout
+				: null;
+
 		internal override CGRect LayoutEmptyView()
 		{
-			var emptyViewFrame = base.LayoutEmptyView();
+			var horizontalLayout = HorizontalEmptyViewLayout;
+			var emptyViewFrame = base.LayoutEmptyView(frameIsCollectionLocal: horizontalLayout is not null);
 
-			// Only the footer this controller binds is tagged, so without a footer there's nothing to find.
-			// The search would go through every visible cell, and this runs on every layout pass.
-			if (ItemsView is not { } itemsView || (itemsView.Footer is null && itemsView.FooterTemplate is null))
+			if (horizontalLayout is not null)
 			{
-				return emptyViewFrame;
+				horizontalLayout.SetEmptyView(emptyViewFrame, IsEmptyViewAttached);
+				if (horizontalLayout.IsEmptyViewAttached)
+				{
+					return emptyViewFrame;
+				}
 			}
 
 			var footerView = CollectionView.ViewWithTag(FooterTag);
@@ -229,20 +241,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected override CGRect DetermineEmptyViewFrame()
 		{
+			if (HorizontalEmptyViewLayout is { } layout)
+			{
+				return DetermineHorizontalEmptyViewFrame(layout);
+			}
+
+			var itemsView = ItemsView;
 			nfloat headerHeight = 0;
-			var headerView = CollectionView.ViewWithTag(HeaderTag);
+			var headerView = itemsView is not null && (itemsView.Header is not null || itemsView.HeaderTemplate is not null)
+				? CollectionView.ViewWithTag(HeaderTag)
+				: null;
 
 			if (headerView != null)
 				headerHeight = headerView.Frame.Height;
 
 			nfloat footerHeight = 0;
-			var footerView = CollectionView.ViewWithTag(FooterTag);
+			var footerView = itemsView is not null && (itemsView.Footer is not null || itemsView.FooterTemplate is not null)
+				? CollectionView.ViewWithTag(FooterTag)
+				: null;
 
 			if (footerView != null)
 				footerHeight = footerView.Frame.Height;
 
 			return new CGRect(CollectionView.Frame.X, CollectionView.Frame.Y + headerHeight, CollectionView.Frame.Width,
 							Math.Abs(CollectionView.Frame.Height - (headerHeight + footerHeight)));
+		}
+
+		CGRect DetermineHorizontalEmptyViewFrame(LayoutFactory2.CustomUICollectionViewCompositionalLayout layout)
+		{
+			var bounds = CollectionView.Bounds;
+
+			// Keep the EmptyView's desired width when the header and footer fill the viewport.
+			var desiredWidth = MeasureEmptyViewWidth(bounds.Size);
+			var width = Math.Max(0, Math.Max(bounds.Width - layout.HeaderWidth - layout.FooterWidth, desiredWidth));
+
+			return new CGRect(layout.HeaderWidth, 0, width, bounds.Height);
 		}
 
 		public override void ViewWillLayoutSubviews()
