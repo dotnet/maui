@@ -9,9 +9,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal sealed class ItemsViewCollectionChangedDispatcher : IDispatcher, MarshalingObservableCollection.ICollectionChangeDispatcher, IDisposable
 	{
+		internal const string SynchronousAppendSwitch = "Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled";
 		readonly IDispatcher _dispatcher;
 		readonly Action _drain;
-		readonly bool _allowObserverMoves;
+		readonly CollectionView? _collectionView;
 		enum PendingKind { FollowUp, Selection, BackgroundChange, MainThreadChange, ReentrantReplacement }
 
 		readonly Queue<(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change, MarshalingObservableCollection? Snapshot)> _pending = new();
@@ -40,7 +41,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		volatile bool _disposed;
 		internal event Action? Disposed;
 
-		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher, bool allowObserverMoves = false)
+		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher, CollectionView? collectionView = null)
 		{
 			_dispatcher = dispatcher;
 			_drain = Drain;
@@ -426,6 +427,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				deliverInline = kind == PendingKind.MainThreadChange &&
 					_recyclerView?.IsComputingLayout != true && snapshot is not null && change is not null &&
 					(TryAcceptReorderChange(snapshot, change) ||
+					 CanDeliverAppendInline(snapshot, change) ||
 					 (_deliveringBackgroundChange && !_deliveringSelection && (preservesIndices
 						? CanDeliverReplacementInline(snapshot, change)
 						: CanDeliverObserverMoveInline(snapshot, change))));
@@ -491,9 +493,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		bool CanDeliverAppendInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
+			// Keep queued notification order by default. Apps that need the old immediate
+			// lookup can opt into overtaking background replacements in this snapshot.
+			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+			!_deliveringBackgroundChange && !_deliveringSelection &&
+			change.Action == NotifyCollectionChangedAction.Add && change.NewStartingIndex == snapshot.Count &&
+			_pendingMainThreadChangeCount == 0 &&
+			_indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) &&
+			_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0 &&
+			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled;
+
 		bool CanDeliverObserverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{
-			if (!_allowObserverMoves || snapshot.IsGroupedRoot || change.Action != NotifyCollectionChangedAction.Move ||
+			if (_collectionView is null || snapshot.IsGroupedRoot || change.Action != NotifyCollectionChangedAction.Move ||
 				change.OldStartingIndex < 0 || change.NewStartingIndex < 0)
 				return false;
 

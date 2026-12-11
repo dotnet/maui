@@ -10,6 +10,13 @@ using System.Text;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.SelectableItemsView"/> that presents a collection of items.</summary>
+	/// <remarks>
+	/// On Android, a UI-thread append may wait behind a background replacement until the pending changes are delivered.
+	/// For ungrouped collections using <see cref="ScrollAnchorMode.None"/> and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,
+	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled", true)</c>
+	/// restores immediate lookup and insertion notification outside native layout when the queue contains only indexed background
+	/// replacements in the same collection. The insertion notification then precedes those replacement notifications.
+	/// </remarks>
 #if IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Items2.CollectionViewHandler2))]
 #elif WINDOWS
