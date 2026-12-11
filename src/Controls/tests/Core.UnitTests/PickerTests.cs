@@ -4216,6 +4216,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SharedBoundItemsReconcileBeforeObserversAfterOutputItemReattaches()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWayToSource);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var previous = new PickerSelectionContext(items) { Caption = "First" };
+			picker.BindingContext = previous;
+			picker.SelectedIndex = 1;
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var next = new PickerSelectionContext(items) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal("B", previous.SelectedItem);
+			Assert.Equal("B", next.SelectedItem);
+		}
+
+		[Fact]
 		public void ManualIndexDuringRebindingWritesToAlreadyAttachedOutputOnlyItemBinding()
 		{
 			var picker = new Picker();
