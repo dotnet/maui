@@ -179,7 +179,7 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						parent.BindingContext = next;
 
-					var expected = equivalentItems && !customItemsMapping && !customSelectedIndexMapping ? (0, (object)"A") :
+					var expected = equivalentItems && !customItemsMapping ? (0, (object)"A") :
 						(1, (object)(equivalentItems ? "B" : "D"));
 					Assert.Equal(expected, Assert.Single(observed));
 					Assert.Equal(1, picker.SelectedIndex);

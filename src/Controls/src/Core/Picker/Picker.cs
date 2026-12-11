@@ -1102,7 +1102,9 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 #if WINDOWS
-			return ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
+			// A single input-only index has no other selection binding to update during reload.
+			return singleInputOnlyIndex ||
+				ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
 #else
 			return true;
 #endif
