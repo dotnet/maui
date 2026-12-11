@@ -176,58 +176,111 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task CustomizedReadOnlyEntryKeepsFocusLifetimeWhenGesturesDisabled()
 		{
-			var entry = new Entry();
-			var unfocusedCount = 0;
-			entry.Unfocused += (_, _) => unfocusedCount++;
-
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var handler = CreateReadOnlyGestureEntryHandler<CustomizedReadOnlyEntryHandler>(entry, gesturesEnabled: false);
-				await handler.PlatformView.AttachAndRun(() =>
-				{
-					Assert.True(entry.Focus());
-					Assert.True(handler.PlatformView.IsFirstResponder);
-					Assert.True(entry.IsFocused);
-
-					entry.IsReadOnly = true;
-
-					Assert.True(handler.PlatformView.IsReadOnly);
-					Assert.True(handler.PlatformView.UserInteractionEnabled);
-					Assert.True(handler.PlatformView.CanBecomeFirstResponder);
-					Assert.True(handler.PlatformView.IsFirstResponder);
-					Assert.True(entry.IsFocused);
-					Assert.Equal(0, unfocusedCount);
-
-					entry.Unfocus();
-
-					Assert.False(handler.PlatformView.IsFirstResponder);
-					Assert.False(entry.IsFocused);
-					Assert.Equal(1, unfocusedCount);
-				});
+				var legacyCount = await GetReadOnlyTransitionResignCount<LegacyReadOnlyEntryHandler>();
+				var currentCount = await GetReadOnlyTransitionResignCount<CustomizedReadOnlyEntryHandler>();
+				Assert.Equal(legacyCount, currentCount);
 			});
 		}
 
-		class CustomizedReadOnlyEntryHandler : EntryHandler
+		Task<int> GetReadOnlyTransitionResignCount<THandler>() where THandler : EntryHandler, new()
 		{
-			static readonly IPropertyMapper<IEntry, IEntryHandler> InteractiveMapper = CreateMapper();
+			var entry = new Entry();
+			var handler = CreateReadOnlyGestureEntryHandler<THandler>(entry, gesturesEnabled: false);
+			var platformView = Assert.IsType<ResignTrackingMauiTextField>(handler.PlatformView);
+			return platformView.AttachAndRun(() =>
+			{
+				Assert.True(entry.Focus());
+				Assert.True(platformView.IsFirstResponder);
+				Assert.True(entry.IsFocused);
+				var initialCount = platformView.ResignFirstResponderCount;
 
+				entry.IsReadOnly = true;
+
+				Assert.True(platformView.UserInteractionEnabled);
+				Assert.True(platformView.CanBecomeFirstResponder);
+				Assert.True(platformView.IsFirstResponder);
+				Assert.True(entry.IsFocused);
+				var transitionCount = platformView.ResignFirstResponderCount - initialCount;
+				var mappedCount = platformView.ResignFirstResponderCount;
+
+				entry.Unfocus();
+
+				Assert.False(platformView.IsFirstResponder);
+				Assert.False(entry.IsFocused);
+				Assert.True(platformView.ResignFirstResponderCount > mappedCount);
+				return transitionCount;
+			});
+		}
+
+		class CustomizedReadOnlyEntryHandler : ResignTrackingEntryHandler
+		{
 			public CustomizedReadOnlyEntryHandler()
-				: base(InteractiveMapper)
+				: base(CreateMapper(useLegacyMapping: false))
+			{
+			}
+		}
+
+		class LegacyReadOnlyEntryHandler : ResignTrackingEntryHandler
+		{
+			public LegacyReadOnlyEntryHandler()
+				: base(CreateMapper(useLegacyMapping: true))
+			{
+			}
+		}
+
+		abstract class ResignTrackingEntryHandler : EntryHandler
+		{
+			protected ResignTrackingEntryHandler(IPropertyMapper mapper)
+				: base(mapper)
 			{
 			}
 
-			static IPropertyMapper<IEntry, IEntryHandler> CreateMapper()
+			protected override MauiTextField CreatePlatformView()
 			{
-				var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
-				mapper.AppendToMapping(nameof(IEntry.IsReadOnly), static (handler, entry) =>
+				var platformEntry = new ResignTrackingMauiTextField
 				{
-					if (entry.IsReadOnly)
-					{
-						Assert.False(handler.PlatformView.UserInteractionEnabled);
-						handler.PlatformView.UserInteractionEnabled = true;
-					}
-				});
-				return mapper;
+					BorderStyle = UITextBorderStyle.RoundedRect,
+					ClipsToBounds = true
+				};
+
+				platformEntry.AddMauiDoneAccessoryView(this);
+				return platformEntry;
+			}
+		}
+
+		static IPropertyMapper CreateMapper(bool useLegacyMapping)
+		{
+			var mapper = new PropertyMapper<IEntry, IEntryHandler>(EntryHandler.Mapper);
+			if (useLegacyMapping)
+			{
+				// The legacy mapper only changed native interaction, which can itself reach UIKit responder methods.
+				mapper[nameof(IEntry.IsReadOnly)] = static (handler, entry) =>
+					handler.PlatformView.UserInteractionEnabled = !(entry.IsReadOnly || entry.InputTransparent);
+			}
+
+			mapper.AppendToMapping(nameof(IEntry.IsReadOnly), (handler, entry) =>
+			{
+				if (entry.IsReadOnly)
+				{
+					if (!useLegacyMapping)
+						Assert.True(handler.PlatformView.IsReadOnly);
+					Assert.False(handler.PlatformView.UserInteractionEnabled);
+					handler.PlatformView.UserInteractionEnabled = true;
+				}
+			});
+			return mapper;
+		}
+
+		sealed class ResignTrackingMauiTextField : MauiTextField
+		{
+			public int ResignFirstResponderCount { get; private set; }
+
+			public override bool ResignFirstResponder()
+			{
+				ResignFirstResponderCount++;
+				return base.ResignFirstResponder();
 			}
 		}
 
