@@ -16,29 +16,57 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PickerHandlerTests
 	{
-		[Fact]
-		public async Task HeaderPreservesReplacementTextBindingAcrossTitleChangesAndReload()
+		[Theory]
+		[InlineData("EqualLocal")]
+		[InlineData("PreexistingBinding")]
+		[InlineData("ReplacementBinding")]
+		public async Task HeaderPreservesNativeTextOverrideAcrossTitleChangesAndReload(string overrideKind)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var template = Assert.IsType<UI.Xaml.DataTemplate>(UI.Xaml.Application.Current.Resources["ComboBoxHeader"]);
 				var header = Assert.IsType<TextBlock>(template.LoadContent());
 				var picker = new NotifyingPickerStub { Title = "Initial title" };
+				var caption = new TextBlock { Text = overrideKind == "EqualLocal" ? picker.Title : "Custom caption" };
+				void BindCaption() => header.SetBinding(TextBlock.TextProperty, new UI.Xaml.Data.Binding
+				{
+					Source = caption,
+					Path = new UI.Xaml.PropertyPath(nameof(TextBlock.Text))
+				});
+				if (overrideKind == "PreexistingBinding")
+					BindCaption();
+
 				header.DataContext = picker;
 				var host = new Border { Child = header };
 				await AssertionExtensions.AttachAndRun(host, async () =>
 				{
-					Assert.Equal(picker.Title, header.Text);
-					var caption = new TextBlock { Text = "Custom caption" };
-					header.SetBinding(TextBlock.TextProperty, new UI.Xaml.Data.Binding
+					Assert.Equal(overrideKind == "PreexistingBinding" ? caption.Text : picker.Title, header.Text);
+					if (overrideKind == "ReplacementBinding")
+						BindCaption();
+					else if (overrideKind == "EqualLocal")
 					{
-						Source = caption,
-						Path = new UI.Xaml.PropertyPath(nameof(TextBlock.Text))
-					});
+						picker.Title = null;
+						picker.NotifyPropertyChanged(nameof(IPicker.Title));
+						Assert.Equal(string.Empty, header.Text);
+						picker.Title = caption.Text;
+						picker.NotifyPropertyChanged(nameof(IPicker.Title));
+						Assert.Equal(caption.Text, header.Text);
+						header.DataContext = null;
+						Assert.Null(header.GetBindingExpression(TextBlock.TextProperty));
+						Assert.Equal(string.Empty, header.Text);
+						header.DataContext = picker;
+						Assert.Equal(picker.Title, header.Text);
+						header.Text = caption.Text;
+					}
+
 					Assert.Equal(caption.Text, header.Text);
 					picker.Title = "Updated title";
 					picker.NotifyPropertyChanged(nameof(IPicker.Title));
 					Assert.Equal(caption.Text, header.Text);
+
+					header.DataContext = null;
+					Assert.Equal(caption.Text, header.Text);
+					header.DataContext = picker;
 
 					var unloaded = header.OnUnloadedAsync();
 					host.Child = null;
@@ -50,9 +78,12 @@ namespace Microsoft.Maui.DeviceTests
 					await loaded;
 
 					Assert.Equal(caption.Text, header.Text);
-					caption.Text = "Updated caption";
-					Assert.NotNull(header.GetBindingExpression(TextBlock.TextProperty));
-					Assert.Equal(caption.Text, header.Text);
+					if (overrideKind != "EqualLocal")
+					{
+						caption.Text = "Updated caption";
+						Assert.NotNull(header.GetBindingExpression(TextBlock.TextProperty));
+						Assert.Equal(caption.Text, header.Text);
+					}
 				}, MauiContext);
 			});
 		}

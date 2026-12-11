@@ -86,7 +86,7 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 					if (rootView is null)
 						TemplatePropertyValues.Clear(title, TextBlock.TextProperty);
 					else
-						TemplatePropertyValues.Set(title, TextBlock.TextProperty, rootView.WindowTitle);
+						TemplatePropertyValues.SetText(title, rootView.WindowTitle);
 				}
 
 				if (property is null || property == WindowRootView.WindowTitleForegroundProperty)

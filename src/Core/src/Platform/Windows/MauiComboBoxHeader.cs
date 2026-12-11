@@ -101,7 +101,7 @@ internal sealed partial class MauiComboBoxHeader : DependencyObject
 			{
 				var all = string.IsNullOrEmpty(property);
 				if (all || property == nameof(IPicker.Title))
-					TemplatePropertyValues.Set(_header, TextBlock.TextProperty, picker.Title);
+					TemplatePropertyValues.SetText(_header, picker.Title);
 				if (all || property == nameof(IPicker.CharacterSpacing))
 					TemplatePropertyValues.Set(_header, TextBlock.CharacterSpacingProperty, picker.CharacterSpacing.ToEm());
 				if (all || property == nameof(IPicker.TitleColor))
