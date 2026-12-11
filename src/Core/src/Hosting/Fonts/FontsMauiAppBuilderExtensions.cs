@@ -31,9 +31,6 @@ namespace Microsoft.Maui.Hosting
 			builder.Services.TryAddSingleton<IEmbeddedFontLoader>(svc => new EmbeddedFontLoader(svc));
 			builder.Services.TryAddSingleton<IFontRegistrar>(svc => new FontRegistrar(svc.GetRequiredService<IEmbeddedFontLoader>(), svc));
 			builder.Services.TryAddSingleton<IFontManager>(svc => new FontManager(svc.GetRequiredService<IFontRegistrar>(), svc));
-#if ANDROID || IOS || MACCATALYST || WINDOWS
-			builder.Services.TryAddSingleton<Graphics.ITextPathService>(svc => new FontManagerTextPathService(svc.GetRequiredService<IFontManager>()));
-#endif
 			if (configureDelegate != null)
 			{
 				builder.Services.AddSingleton<FontsRegistration>(new FontsRegistration(configureDelegate));

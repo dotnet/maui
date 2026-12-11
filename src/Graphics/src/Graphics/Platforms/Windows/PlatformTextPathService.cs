@@ -14,7 +14,6 @@ namespace Microsoft.Maui.Graphics.Platform
 	/// </summary>
 	/// <remarks>
 	/// Fonts are resolved by family name with the same rules as <see cref="PlatformCanvas"/>.
-	/// Use the service registered in a .NET MAUI app to resolve <c>ConfigureFonts</c> aliases.
 	/// </remarks>
 	public sealed class PlatformTextPathService : ITextPathService
 	{
@@ -26,12 +25,6 @@ namespace Microsoft.Maui.Graphics.Platform
 				return new PathF();
 
 			using var format = (font ?? Graphics.Font.Default).ToCanvasTextFormat(fontSize);
-			return CreateTextPath(line, format, origin);
-		}
-
-		/// <summary>Converts a prepared, non-empty single line. The caller keeps ownership of <paramref name="format"/>.</summary>
-		internal static PathF CreateTextPath(string line, CanvasTextFormat format, TextPathOrigin origin)
-		{
 			format.WordWrapping = CanvasWordWrapping.NoWrap;
 
 			// The shared device is owned by Win2D and must not be disposed.

@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Graphics.Platform
 	/// </summary>
 	/// <remarks>
 	/// Fonts are resolved by name with the same rules as <see cref="PlatformCanvas"/>, and bold and italic are applied as
-	/// symbolic traits. Use the service registered in a .NET MAUI app to resolve <c>ConfigureFonts</c> aliases and numeric weights.
+	/// symbolic traits. Intermediate weights do not request a distinct weight trait.
 	/// </remarks>
 	public sealed class PlatformTextPathService : ITextPathService
 	{
@@ -34,15 +34,10 @@ namespace Microsoft.Maui.Graphics.Platform
 			// Returns null when the family has no face with the requested traits; the requested font is used instead.
 			using var styledFont = traits == 0 ? null : requestedFont.WithSymbolicTraits(fontSize, traits, traits);
 
-			return CreateTextPath(line, styledFont ?? requestedFont, origin);
-		}
-
-		/// <summary>Converts a prepared, non-empty single line. The caller keeps ownership of <paramref name="font"/>.</summary>
-		internal static PathF CreateTextPath(string line, CTFont font, TextPathOrigin origin)
-		{
+			var outlineFont = styledFont ?? requestedFont;
 			var path = new PathF();
 
-			using var attributedString = new NSAttributedString(line, new CTStringAttributes { Font = font });
+			using var attributedString = new NSAttributedString(line, new CTStringAttributes { Font = outlineFont });
 			using var ctLine = new CTLine(attributedString);
 
 			// CoreText uses a y-up coordinate space with the baseline at y = 0.
@@ -58,7 +53,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			{
 				using (run)
 				{
-					AppendRun(run, font, baseline, converter);
+					AppendRun(run, outlineFont, baseline, converter);
 				}
 			}
 

@@ -9,8 +9,8 @@ namespace Microsoft.Maui.Graphics.Platform
 	/// An Android implementation of <see cref="ITextPathService"/> based on the native <c>Paint.getTextPath</c> API.
 	/// </summary>
 	/// <remarks>
-	/// Fonts are resolved with the same rules as <see cref="PlatformCanvas"/>; use the service registered in a .NET MAUI app
-	/// to resolve <c>ConfigureFonts</c> aliases. On Android 14 (API 34) and later, outline curves are preserved.
+	/// Fonts are resolved with the same rules as <see cref="PlatformCanvas"/>.
+	/// On Android 14 (API 34) and later, outline curves are preserved.
 	/// Earlier versions do not expose path segments, so outlines are approximated with line segments.
 	/// </remarks>
 	public sealed class PlatformTextPathService : ITextPathService
@@ -22,15 +22,9 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (line.Length == 0)
 				return new PathF();
 
-			// Typefaces can be shared (for example Typeface.Default), so they are not disposed here.
-			return CreateTextPath(line, font?.ToTypeface() ?? Typeface.Default, fontSize, origin);
-		}
-
-		/// <summary>Converts a prepared, non-empty single line using an already resolved typeface.</summary>
-		internal static PathF CreateTextPath(string line, Typeface? typeface, float fontSize, TextPathOrigin origin)
-		{
 			using var paint = new global::Android.Graphics.Paint(PaintFlags.AntiAlias) { TextSize = fontSize };
-			paint.SetTypeface(typeface ?? Typeface.Default);
+			// Typefaces can be shared (for example Typeface.Default), so they are not disposed here.
+			paint.SetTypeface(font?.ToTypeface() ?? Typeface.Default);
 
 			// Paint.Ascent is negative, so the top of the line box is above the baseline.
 			var baseline = origin == TextPathOrigin.TopLeft ? -paint.Ascent() : 0f;

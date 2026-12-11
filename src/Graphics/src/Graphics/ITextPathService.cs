@@ -12,9 +12,9 @@ namespace Microsoft.Maui.Graphics
 	/// so that glyph counters (such as the inside of "O") and overlapping contours are handled as the font intends.
 	/// </para>
 	/// <para>
-	/// In a .NET MAUI app, resolve this service from the application services to use fonts registered through
-	/// <c>ConfigureFonts</c>. Outlines are produced by the native text stack of each platform, so glyph shapes,
-	/// fallback fonts and metrics can differ slightly between platforms.
+	/// The native <c>PlatformTextPathService</c> uses the same font lookup as the platform canvas.
+	/// Use a font name recognized by the platform; aliases registered through <c>ConfigureFonts</c>
+	/// are not resolved. Glyph shapes, fallback fonts and metrics can differ between platforms.
 	/// </para>
 	/// </remarks>
 	public interface ITextPathService
