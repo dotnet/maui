@@ -545,6 +545,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReplacingNativeTitleBarContentTemplateUpdatesRestoredTitle()
+		{
+			SetupBuilder();
+			var window = new Window(new ContentPage()) { Title = "Initial title" };
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				var root = GetWindowRootView(handler);
+				await AssertEventually(() => root.AppTitle is { IsLoaded: true, Text: "Initial title" });
+				var oldTitle = Assert.IsType<Microsoft.UI.Xaml.Controls.TextBlock>(root.AppTitle);
+				var control = Assert.IsType<Microsoft.UI.Xaml.Controls.ContentControl>(root.AppTitleBarContentControl);
+				control.ContentTemplate = (Microsoft.UI.Xaml.DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
+					<DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+						xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+						<Grid x:Name="CustomNativeTitleBar">
+							<TextBlock x:Name="AppTitle" Text="Custom title" Foreground="Red" />
+						</Grid>
+					</DataTemplate>
+					""");
+				await AssertEventually(() => control.GetDescendantByName<Microsoft.UI.Xaml.Controls.Grid>("CustomNativeTitleBar")
+					is { IsLoaded: true });
+				var customGrid = control.GetDescendantByName<Microsoft.UI.Xaml.Controls.Grid>("CustomNativeTitleBar");
+				var customTitle = Assert.IsType<Microsoft.UI.Xaml.Controls.TextBlock>(customGrid.FindName("AppTitle"));
+				var customForeground = customTitle.Foreground;
+
+				window.Title = "Title while custom";
+				var foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Blue);
+				root.WindowTitleForeground = foreground;
+				Assert.Equal("Custom title", customTitle.Text);
+				Assert.Same(customForeground, customTitle.Foreground);
+				Assert.Equal("Initial title", oldTitle.Text);
+
+				control.ContentTemplate = (Microsoft.UI.Xaml.DataTemplate)Microsoft.UI.Xaml.Application.Current.Resources["MauiAppTitleBarTemplateDefault"];
+				await AssertEventually(() => root.AppTitle is { IsLoaded: true, Text: "Title while custom" } &&
+					!ReferenceEquals(root.AppTitle, oldTitle) && ReferenceEquals(root.AppTitle.Foreground, foreground));
+
+				window.Title = "Title after restore";
+				Assert.Equal("Title after restore", root.AppTitle.Text);
+				Assert.Equal("Initial title", oldTitle.Text);
+			});
+		}
+
+		[Fact]
 		public Task ReapplyingWindowRootTemplateUpdatesReplacementTitle() =>
 			InvokeOnMainThreadAsync(async () =>
 			{

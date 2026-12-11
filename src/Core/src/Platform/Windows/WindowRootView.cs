@@ -34,6 +34,9 @@ namespace Microsoft.Maui.Platform
 		MenuBar? _menuBar;
 		ITitleBar? _titleBar;
 		FrameworkElement? _appTitleBar;
+		long _appTitleBarContentTemplateChangedToken;
+		EventHandler<object>? _defaultAppTitleBarLayoutUpdated;
+		bool _waitingForStockAppTitleBar;
 		bool _hasTitleBarImage;
 		ViewManagement.UISettings _viewSettings;
 		public event TypedEventHandler<NavigationView, NavigationViewBackRequestedEventArgs>? BackRequested;
@@ -154,7 +157,8 @@ namespace Microsoft.Maui.Platform
 
 			if (AppTitleBarContentControl is { } oldControl)
 			{
-				oldControl.LayoutUpdated -= OnDefaultAppTitleBarLayoutUpdated;
+				oldControl.UnregisterPropertyChangedCallback(ContentTemplateProperty, _appTitleBarContentTemplateChangedToken);
+				StopWaitingForAppTitleBarLayout(oldControl);
 				oldControl.SizeChanged -= OnAppTitleBarContentControlSizeChanged;
 				if (WindowTitleBarContent is { } customContent && ReferenceEquals(oldControl.Content, customContent))
 					oldControl.Content = null;
@@ -199,11 +203,14 @@ namespace Microsoft.Maui.Platform
 			if (AppTitleBarContentControl == null)
 				return;
 
+			_appTitleBarContentTemplateChangedToken = AppTitleBarContentControl.RegisterPropertyChangedCallback(
+				ContentTemplateProperty, OnAppTitleBarContentTemplateChanged);
+
 			_ = AppTitleBar;
 			if (WindowTitleBarContent is null && _appTitleBar is null)
 			{
 				UpdateDefaultAppTitleBar();
-				AppTitleBarContentControl.LayoutUpdated += OnDefaultAppTitleBarLayoutUpdated;
+				WaitForAppTitleBarLayout(AppTitleBarContentControl);
 			}
 			else
 				LoadAppTitleBarControls();
@@ -365,6 +372,41 @@ namespace Microsoft.Maui.Platform
 			_hasTitleBarImage = false;
 		}
 
+		void OnAppTitleBarContentTemplateChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (WindowTitleBarContent is null && sender is ContentControl control && ReferenceEquals(control, AppTitleBarContentControl))
+			{
+				ResetAppTitleBarControls();
+				if (control.ContentTemplate is null)
+				{
+					WaitForAppTitleBarLayout(control);
+				}
+				else if (Application.Current.Resources.TryGetValue("MauiAppTitleBarTemplateDefault", out var stockTemplate) &&
+					ReferenceEquals(control.ContentTemplate, stockTemplate))
+				{
+					WaitForAppTitleBarLayout(control, waitForStockTemplate: true);
+				}
+				else
+				{
+					StopWaitingForAppTitleBarLayout(control);
+				}
+			}
+		}
+
+		void WaitForAppTitleBarLayout(ContentControl control, bool waitForStockTemplate = false)
+		{
+			StopWaitingForAppTitleBarLayout(control);
+			_waitingForStockAppTitleBar = waitForStockTemplate;
+			control.LayoutUpdated += _defaultAppTitleBarLayoutUpdated ??= OnDefaultAppTitleBarLayoutUpdated;
+		}
+
+		void StopWaitingForAppTitleBarLayout(ContentControl control)
+		{
+			if (_defaultAppTitleBarLayoutUpdated is not null)
+				control.LayoutUpdated -= _defaultAppTitleBarLayoutUpdated;
+			_waitingForStockAppTitleBar = false;
+		}
+
 		void OnDefaultAppTitleBarLayoutUpdated(object? sender, object e)
 		{
 			if (AppTitleBarContentControl is not { } control)
@@ -375,7 +417,11 @@ namespace Microsoft.Maui.Platform
 			if (titleBar is null)
 				return;
 
-			control.LayoutUpdated -= OnDefaultAppTitleBarLayoutUpdated;
+			// The outgoing custom template can still be realized when layout first runs.
+			if (_waitingForStockAppTitleBar && titleBar is not Grid { Name: "DefaultAppTitleBar" })
+				return;
+
+			StopWaitingForAppTitleBarLayout(control);
 			_appTitleBar = titleBar;
 			LoadAppTitleBarControls();
 		}
@@ -538,8 +584,7 @@ namespace Microsoft.Maui.Platform
 					(AppTitleBarContentControl.ContentTemplateSelector is null || AppTitleBarContentControl.Content is not null))
 				{
 					ResetAppTitleBarControls();
-					AppTitleBarContentControl.LayoutUpdated -= OnDefaultAppTitleBarLayoutUpdated;
-					AppTitleBarContentControl.LayoutUpdated += OnDefaultAppTitleBarLayoutUpdated;
+					WaitForAppTitleBarLayout(AppTitleBarContentControl);
 					AppTitleBarContentControl.Content = null;
 					UpdateAppTitleBarTemplate();
 				}
@@ -571,7 +616,7 @@ namespace Microsoft.Maui.Platform
 				// Override the template selector and content
 				if (AppTitleBarContentControl is not null)
 				{
-					AppTitleBarContentControl.LayoutUpdated -= OnDefaultAppTitleBarLayoutUpdated;
+					StopWaitingForAppTitleBarLayout(AppTitleBarContentControl);
 					ResetAppTitleBarControls();
 					AppTitleBarContentControl.ContentTemplateSelector = null;
 					AppTitleBarContentControl.Content = WindowTitleBarContent;
