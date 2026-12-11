@@ -14,18 +14,18 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 	{
 		/// <summary>Bindable property for attached property <c>HeaderIconsEnabled</c>.</summary>
 		public static readonly BindableProperty HeaderIconsEnabledProperty =
-			BindableProperty<bool>.CreateCompatible(nameof(HeaderIconsEnabledProperty), typeof(TabbedPage), true);
+			BindableProperty.Create(nameof(HeaderIconsEnabledProperty), typeof(bool), typeof(TabbedPage), BooleanBoxes.TrueBox);
 
 		/// <summary>Bindable property for attached property <c>HeaderIconsSize</c>.</summary>
 		public static readonly BindableProperty HeaderIconsSizeProperty =
-			BindableProperty<Size>.CreateCompatible(nameof(HeaderIconsSizeProperty), typeof(TabbedPage), new Size(16, 16));
+			BindableProperty.Create(nameof(HeaderIconsSizeProperty), typeof(Size), typeof(TabbedPage), new Size(16, 16));
 
 		/// <summary>Sets whether tab header icons are displayed on Windows.</summary>
 		/// <param name="element">The element to configure.</param>
 		/// <param name="value"><see langword="true"/> to enable header icons.</param>
 		public static void SetHeaderIconsEnabled(BindableObject element, bool value)
 		{
-			element.SetValue((BindableProperty<bool>)HeaderIconsEnabledProperty, value);
+			element.SetValue(HeaderIconsEnabledProperty, BooleanBoxes.Box(value));
 		}
 
 		/// <summary>Gets whether tab header icons are displayed on Windows.</summary>
@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns><see langword="true"/> if header icons are enabled.</returns>
 		public static bool GetHeaderIconsEnabled(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<bool>)HeaderIconsEnabledProperty);
+			return (bool)element.GetValue(HeaderIconsEnabledProperty);
 		}
 
 		/// <summary>Gets whether tab header icons are displayed on Windows.</summary>
@@ -82,7 +82,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <param name="value">The icon size.</param>
 		public static void SetHeaderIconsSize(BindableObject element, Size value)
 		{
-			element.SetValue((BindableProperty<Size>)HeaderIconsSizeProperty, value);
+			element.SetValue(HeaderIconsSizeProperty, value);
 		}
 
 		/// <summary>Gets the size of tab header icons on Windows.</summary>
@@ -90,7 +90,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.WindowsSpecific
 		/// <returns>The icon size.</returns>
 		public static Size GetHeaderIconsSize(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<Size>)HeaderIconsSizeProperty);
+			return (Size)element.GetValue(HeaderIconsSizeProperty);
 		}
 
 		/// <summary>Gets the size of tab header icons on Windows.</summary>

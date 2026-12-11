@@ -811,11 +811,9 @@ namespace Microsoft.Maui.Controls
 
         void OnToolbarItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == ToolbarItem.IsVisibleProperty.PropertyName ||
-                (sender is ToolbarItem { IsVisible: true } &&
-                    (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
-                     e.PropertyName == MenuItem.TextProperty.PropertyName ||
-                     e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName)))
+            if (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
+                e.PropertyName == MenuItem.TextProperty.PropertyName ||
+                e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName)
             {
                 if (!_toolbarUpdatePending)
                 {
@@ -872,8 +870,6 @@ namespace Microsoft.Maui.Controls
             {
                 item.PropertyChanged += OnToolbarItemPropertyChanged;
                 _trackedToolbarItems.Add(item);
-                if (!item.IsVisible)
-                    continue;
 
                 if (item.Order == ToolbarItemOrder.Secondary)
                 {
