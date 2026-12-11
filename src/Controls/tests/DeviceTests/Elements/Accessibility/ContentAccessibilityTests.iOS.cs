@@ -964,6 +964,43 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
+	[Fact]
+	public Task BindableLayoutEmptyGridsDoNotRefreshAncestorAccessibilityRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<int>();
+			var layout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplate(layout, new DataTemplate(static () => new Grid()));
+			BindableLayout.SetItemsSource(layout, items);
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+
+			for (int i = 0; i < 32; i++)
+				items.Add(i);
+
+			Assert.Equal(32, layout.Count);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			for (int i = items.Count - 1; i > 0; i--)
+				items.RemoveAt(i);
+
+			var grid = Assert.IsType<Grid>(Assert.Single(layout));
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var action = new Button { Text = "Action" };
+			grid.Add(action);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			grid.Remove(action);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	[Theory]
 	[InlineData(DecorationWrapper.None)]
 	[InlineData(DecorationWrapper.ContentView)]

@@ -105,7 +105,7 @@ namespace Microsoft.Maui.Handlers
 			if (remainingWrappers == 0)
 				return IsStockShape(child, childPlatformView);
 
-			if (child is ILayout { Count: > 0 } layout
+			if (child is ILayout layout
 				&& child.Handler is LayoutHandler layoutHandler && layoutHandler.GetType() == typeof(LayoutHandler)
 				&& layoutHandler.UsesOnlyFrameworkMappings && ReferenceEquals(layoutHandler.PlatformView, childPlatformView)
 				&& childPlatformView.GetType() == typeof(LayoutView))
