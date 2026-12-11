@@ -106,6 +106,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void EndReorderAhead() => _reorderAhead = null;
 
+		internal void DeliverSelection(Action action)
+		{
+			var wasDeliveringSelection = _deliveringSelection;
+			_deliveringSelection = true;
+			try
+			{
+				action();
+			}
+			finally
+			{
+				_deliveringSelection = wasDeliveringSelection;
+			}
+		}
+
 		internal bool TryDispatchAfterPendingChanges(Action action, bool ordersSelection = false)
 		{
 			lock (_pending)
@@ -412,7 +426,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				deliverInline = kind == PendingKind.MainThreadChange &&
 					_recyclerView?.IsComputingLayout != true && snapshot is not null && change is not null &&
 					(TryAcceptReorderChange(snapshot, change) ||
-					 (_deliveringBackgroundChange && (preservesIndices
+					 (_deliveringBackgroundChange && !_deliveringSelection && (preservesIndices
 						? CanDeliverReplacementInline(snapshot, change)
 						: CanDeliverObserverMoveInline(snapshot, change))));
 				if (!deliverInline)

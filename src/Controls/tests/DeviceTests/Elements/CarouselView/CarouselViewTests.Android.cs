@@ -993,6 +993,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData("MoveDuringCorrectedPosition", 4, "D")]
 		[InlineData("IntroduceEarlierDuplicate", 3, "D")]
 		[InlineData("PrependAfterIndexedScroll", 4, "D")]
 		[InlineData("PrependWithoutIndex", 4, "D")]
@@ -1011,6 +1012,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task LoopingRebuildRetainsTheRequestedOccurrence(string mutation, int expectedPosition, string expectedItem)
 		{
 			SetupBuilder();
+			var moveDuringCorrection = mutation == "MoveDuringCorrectedPosition";
 			var removeTarget = mutation == "RemoveSelectedDuplicate";
 			var removeOtherDuplicate = mutation == "RemoveOtherDuplicateWithoutIndex";
 			var ambiguousMove = mutation == "AmbiguousMoveWithoutOldIndex";
@@ -1050,6 +1052,16 @@ namespace Microsoft.Maui.DeviceTests
 				await recycler.WaitForLayoutOrNonZeroSize();
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
 				var originalAdapter = recycler.GetAdapter();
+				RecyclerView.Adapter adapterDuringCorrection = null;
+				if (moveDuringCorrection)
+					carousel.PositionChanged += (_, args) =>
+					{
+						if (args.CurrentPosition == expectedPosition && adapterDuringCorrection is null)
+						{
+							adapterDuringCorrection = recycler.GetAdapter();
+							items.Move(0, 1);
+						}
+					};
 
 				if (mutation is "RemoveWithoutIndex" or "MoveWithoutOldIndex" || removeOtherDuplicate || repeatedMove || ambiguousMove)
 				{
@@ -1081,6 +1093,8 @@ namespace Microsoft.Maui.DeviceTests
 						carousel.Position = items.Count - 1;
 						if (removeTarget)
 							items.RemoveAt(3);
+						else if (moveDuringCorrection)
+							items.Insert(0, "X");
 						else if (repeatedPrepend || mutation is "PrependWithoutIndex" or "PrependWithoutIndexWithDuplicate")
 							items.PrependWithoutIndex("X");
 						else if (replaceKeepingDuplicate || mutation == "ReplaceWithoutIndexKeepingTarget")
@@ -1102,6 +1116,12 @@ namespace Microsoft.Maui.DeviceTests
 						(repeatedTarget || carousel.Position == expectedPosition) &&
 						Equals(carousel.CurrentItem, expectedItem) && label.Text == expectedItem;
 				});
+				if (moveDuringCorrection)
+				{
+					Assert.NotNull(adapterDuringCorrection);
+					Assert.Same(adapterDuringCorrection, recycler.GetAdapter());
+					Assert.Equal(new[] { "replacement", "X", "B", "C", "D" }, items);
+				}
 			});
 		}
 

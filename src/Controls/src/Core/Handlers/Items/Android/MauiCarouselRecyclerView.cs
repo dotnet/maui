@@ -1478,14 +1478,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (rebuiltAdapter)
 			{
 				// There need not be a realized center cell yet for the new looping adapter.
-				var request = _positionRequest;
-				SetReplayPosition(position);
-				if (ItemsViewAdapter != adapter || Carousel?.Position != position || _positionRequest != request ||
-					_applicationScrollCounter != pending.ScrollCounter || _currentItemUpdateCounter != pending.ItemCounter)
-					return;
+				adapter.CollectionChangedDispatcher.DeliverSelection(() =>
+				{
+					var request = _positionRequest;
+					SetReplayPosition(position);
+					if (!IsReplayTargetCurrent(adapter, request, pending.ScrollCounter, pending.ItemCounter) ||
+						Carousel.Position != position)
+						return;
 
-				UpdateLoopCentering(source.Count);
-				SetCurrentItem(position);
+					UpdateLoopCentering(source.Count);
+					SetCurrentItem(position);
+				});
 			}
 			else
 			{
