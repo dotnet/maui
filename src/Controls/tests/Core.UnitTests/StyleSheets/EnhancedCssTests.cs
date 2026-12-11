@@ -5,6 +5,9 @@ using Microsoft.Maui.Controls.Core.UnitTests;
 using Microsoft.Maui.Graphics;
 using Xunit;
 
+[assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ImportFixtures.App.app.css", "ImportFixtures/App/app.css", null)]
+[assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ImportFixtures.Shared.theme.css", "ImportFixtures/Shared/theme.css", null)]
+
 namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 {
 	// These tests turn on the global MauiEnhancedCssEnabled switch, so they don't run in parallel with other tests.
@@ -537,6 +540,17 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 
 			Application.Current.UserAppTheme = AppTheme.Light;
 			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void ImportsOfEmbeddedTextResourcesAreAppliedBeforeRootRules()
+		{
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			page.Resources.Add(StyleSheet.FromResource("ImportFixtures/App/app.css", typeof(EnhancedCssTests).Assembly));
+
+			Assert.Equal(0.5, label.Opacity);
+			Assert.Equal(Colors.Blue, label.TextColor);
 		}
 
 		[Fact]
