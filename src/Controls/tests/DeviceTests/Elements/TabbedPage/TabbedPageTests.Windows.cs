@@ -179,25 +179,32 @@ namespace Microsoft.Maui.DeviceTests
 			var tabs = CreateBasicTabbedPage();
 			tabs.BarBackgroundColor = Colors.Blue;
 			tabs.SelectedTabColor = Colors.Orange;
+			tabs.Children[0].IconImageSource = new FontImageSource { Glyph = "A" };
 			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
 			{
 				const string key = "NavigationViewSelectionIndicatorForeground";
 				var nav = GetMauiNavigationView(handler.MauiContext);
 				await AssertEventually(() => nav.TopNavArea is not null && nav.PaneContentGrid is not null);
-				var topBrush = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
-				nav.TopNavArea.Resources[key] = topBrush;
+				nav.UpdateTopNavigationViewItemSelectedColor(new SolidPaint(Colors.Purple));
+				var topBrush = nav.TopNavArea.Resources[key];
+				var selected = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+				var iconBrush = Assert.IsType<WSolidColorBrush>(selected.Icon.Foreground);
 
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(selected.Icon.Foreground).Color);
 				var pane = nav.PaneContentGrid;
 				var liveBrush = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
 				pane.Background = liveBrush;
 				pane.Resources[key] = liveBrush;
 				tabs.UnselectedTabColor = Colors.Green;
+				selected.UnselectedForeground = liveBrush;
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
 
 				Assert.Same(liveBrush, pane.Background);
 				Assert.Same(liveBrush, pane.Resources[key]);
 				Assert.Same(topBrush, nav.TopNavArea.Resources[key]);
+				Assert.Same(iconBrush, selected.Icon.Foreground);
+				Assert.Same(liveBrush, selected.UnselectedForeground);
 			});
 		}
 

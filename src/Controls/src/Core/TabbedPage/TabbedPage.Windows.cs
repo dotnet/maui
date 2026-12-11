@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using WApp = Microsoft.UI.Xaml.Application;
+using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WContentPresenter = Microsoft.UI.Xaml.Controls.ContentPresenter;
 using WFrame = Microsoft.UI.Xaml.Controls.Frame;
 using WPage = Microsoft.UI.Xaml.Controls.Page;
@@ -32,6 +33,7 @@ namespace Microsoft.Maui.Controls
 		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
 		(StackPanel Area, TabBarDisplayModeExtensions.BackgroundSnapshot Background, Brush? Paint, Color? Color)? _topBackgroundBeforeOptIn;
 		(StackPanel Area, TabBarDisplayModeExtensions.ForegroundSnapshot Foreground)? _topForegroundBeforeOptIn;
+		Dictionary<NavigationViewItemViewModel, IconForegroundSnapshot>? _iconForegroundsBeforeOptIn;
 		Page? _displayedPage;
 		ObservableCollection<NavigationViewItemViewModel>? _tabItems;
 		WFrame NavigationFrame => _navigationFrame ?? throw new ArgumentNullException(nameof(NavigationFrame));
@@ -199,6 +201,7 @@ namespace Microsoft.Maui.Controls
 			_sidebarAppearanceBeforeOptIn = null;
 			_topBackgroundBeforeOptIn = null;
 			_topForegroundBeforeOptIn = null;
+			_iconForegroundsBeforeOptIn = null;
 			_pendingBarBackgroundMapping = null;
 			_pendingTabColorMappings = null;
 		}
@@ -403,18 +406,90 @@ namespace Microsoft.Maui.Controls
 
 		void UpdateMappedTabAppearance()
 		{
+			if (Handler is not { } handler || GetActiveTabNavigationView() is not { } navigationView)
+				return;
+
+			var mode = TabBarDisplayMode;
 			bool wasReplaying = _replayingAdaptiveBackground;
 			_replayingAdaptiveBackground = true;
 			try
 			{
-				Handler?.UpdateValue(nameof(BarBackground));
+				handler.UpdateValue(nameof(BarBackground));
 			}
 			finally
 			{
 				_replayingAdaptiveBackground = wasReplaying;
 			}
+			if (!StillReplaying())
+				return;
+
+			var iconForegrounds = CaptureIconForegrounds(navigationView);
 			UpdateMappedTabColors();
+			if (!StillReplaying())
+				return;
+
+			if (iconForegrounds is not null && ReferenceEquals(_iconForegroundsBeforeOptIn, iconForegrounds))
+			{
+				foreach (var (item, prior) in iconForegrounds)
+					prior.RecordAppliedValues(item);
+			}
 			_topForegroundBeforeOptIn?.Foreground.RecordAppliedValues();
+
+			bool StillReplaying() => ReferenceEquals(Handler, handler) &&
+				GetActiveTabNavigationView() == navigationView && TabBarDisplayMode == mode;
+		}
+
+		Dictionary<NavigationViewItemViewModel, IconForegroundSnapshot>? CaptureIconForegrounds(MauiNavigationView navigationView)
+		{
+			var previous = _iconForegroundsBeforeOptIn;
+			if (navigationView.MenuItemsSource is not IList<NavigationViewItemViewModel> items)
+				return _iconForegroundsBeforeOptIn = null;
+
+			var captured = new Dictionary<NavigationViewItemViewModel, IconForegroundSnapshot>(items.Count);
+			for (int i = 0; i < items.Count; i++)
+			{
+				var item = items[i];
+				IconForegroundSnapshot? prior = null;
+				previous?.TryGetValue(item, out prior);
+				captured[item] = new(item, prior);
+			}
+			return _iconForegroundsBeforeOptIn = captured;
+		}
+
+		sealed class IconForegroundSnapshot
+		{
+			readonly object? _data;
+			readonly WBrush? _selected;
+			readonly WBrush? _unselected;
+			WBrush? _appliedSelected;
+			WBrush? _appliedUnselected;
+			bool _hasAppliedValues;
+
+			internal IconForegroundSnapshot(NavigationViewItemViewModel item, IconForegroundSnapshot? prior)
+			{
+				_data = item.Data;
+				_selected = prior is { _hasAppliedValues: true } && ReferenceEquals(prior._data, _data) &&
+					ReferenceEquals(prior._appliedSelected, item.SelectedForeground) ? prior._selected : item.SelectedForeground;
+				_unselected = prior is { _hasAppliedValues: true } && ReferenceEquals(prior._data, _data) &&
+					ReferenceEquals(prior._appliedUnselected, item.UnselectedForeground) ? prior._unselected : item.UnselectedForeground;
+			}
+
+			internal void RecordAppliedValues(NavigationViewItemViewModel item)
+			{
+				_appliedSelected = item.SelectedForeground;
+				_appliedUnselected = item.UnselectedForeground;
+				_hasAppliedValues = true;
+			}
+
+			internal void Restore(NavigationViewItemViewModel item)
+			{
+				if (!_hasAppliedValues || !ReferenceEquals(item.Data, _data))
+					return;
+				if (ReferenceEquals(item.SelectedForeground, _appliedSelected))
+					item.SelectedForeground = _selected;
+				if (ReferenceEquals(item.UnselectedForeground, _appliedUnselected))
+					item.UnselectedForeground = _unselected;
+			}
 		}
 
 		void UpdateMappedTabColors()
@@ -655,6 +730,18 @@ namespace Microsoft.Maui.Controls
 			_topForegroundBeforeOptIn = null;
 			if (snapshot is { } prior && ReferenceEquals(prior.Area, navigationView.TopNavArea))
 				prior.Foreground.Restore();
+
+			var iconForegrounds = _iconForegroundsBeforeOptIn;
+			_iconForegroundsBeforeOptIn = null;
+			if (iconForegrounds is not null && navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+			{
+				for (int i = 0; i < items.Count; i++)
+				{
+					var item = items[i];
+					if (iconForegrounds.TryGetValue(item, out var iconForeground))
+						iconForeground.Restore(item);
+				}
+			}
 		}
 
 		MauiNavigationView? GetActiveTabNavigationView() =>
