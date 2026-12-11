@@ -72,6 +72,7 @@ namespace Microsoft.Maui.Controls
 			int leadingPops = ShellUriHandler.CountLeadingDotDotSegments(state.FullLocation);
 
 			bool isRelativePopping = ShellUriHandler.IsTargetRelativePop(shellNavigationParameters);
+			bool isPopping = isRelativePopping || shellNavigationParameters.IsBottomSheetDismissal;
 			var parameters = shellNavigationParameters.Parameters ?? new ShellRouteParameters();
 
 			ShellNavigationSource source = CalculateNavigationSource(_shell, _shell.CurrentState, navigationRequest);
@@ -125,6 +126,16 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
+			if (shellNavigationParameters.DismissalStillApplies is { } dismissalStillApplies && !dismissalStillApplies())
+			{
+				if (registeredPagePushingRoute)
+				{
+					Routing.UnregisterImplicitPageRoute(shellNavigationParameters.PagePushing, pagePushingRoute, previousPagePushingRoute);
+				}
+
+				return;
+			}
+
 			Routing.RegisterImplicitPageRoutes(_shell);
 
 			// The navigation's own page transition, installed now that it runs (after any deferral) and removed when
@@ -132,6 +143,9 @@ namespace Microsoft.Maui.Controls
 			using var transitionScope = new Animations.ShellTransitionScope(_shell, shellNavigationParameters.PageTransition);
 
 			_accumulateNavigatedEvents = true;
+			bool completed = false;
+			bool reachedDestination = false;
+			var previouslyVisiblePage = _shell.CurrentPage;
 			try
 			{
 				var uri = navigationRequest.Request.FullUri;
@@ -211,6 +225,9 @@ namespace Microsoft.Maui.Controls
 					}
 				}
 
+				if (shellNavigationParameters.DismissalStillApplies?.Invoke() == false)
+					return;
+
 				// If we're replacing the whole stack and there are global routes then build the navigation stack before setting the shell section visible
 				if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
 					nextActiveSection != null &&
@@ -219,17 +236,33 @@ namespace Microsoft.Maui.Controls
 					modalStackPreBuilt = true;
 
 					bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;
-					await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping);
+					if (!await nextActiveSection.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, isAnimated, isRelativePopping,
+						shellNavigationParameters.DismissalStillApplies, shellNavigationParameters.DismissalDestinationStillApplies, shellNavigationParameters.IsBottomSheetDismissal))
+						goto UpdateNavigationState;
+
+					if (shellNavigationParameters.DismissalDestinationStillApplies?.Invoke() == false)
+						goto UpdateNavigationState;
 				}
 
 				if (shellItem != null)
 				{
+					var dismissalSelectionStillApplies = modalStackPreBuilt
+						? shellNavigationParameters.DismissalDestinationStillApplies
+						: shellNavigationParameters.DismissalStillApplies;
+
+					// Query callbacks can navigate, invalidating the selections captured by the dismissal.
 					ApplyQueryAttributes(shellItem, parameters, navigationRequest.Request.Section == null, false);
+					if (dismissalSelectionStillApplies?.Invoke() == false)
+						goto UpdateNavigationState;
+
 					bool navigatedToNewShellElement = false;
 
 					if (shellSection != null && shellContent != null)
 					{
-						ApplyQueryAttributes(shellContent, parameters, navigationRequest.Request.GlobalRoutes.Count == 0, isRelativePopping);
+						ApplyQueryAttributes(shellContent, parameters, navigationRequest.Request.GlobalRoutes.Count == 0, isPopping);
+						if (dismissalSelectionStillApplies?.Invoke() == false)
+							goto UpdateNavigationState;
+
 						if (shellSection.CurrentItem != shellContent)
 						{
 							shellSection.SetValueFromRenderer(ShellSection.CurrentItemProperty, shellContent);
@@ -240,6 +273,9 @@ namespace Microsoft.Maui.Controls
 					if (shellSection != null)
 					{
 						ApplyQueryAttributes(shellSection, parameters, navigationRequest.Request.Content == null, false);
+						if (dismissalSelectionStillApplies?.Invoke() == false)
+							goto UpdateNavigationState;
+
 						if (shellItem.CurrentItem != shellSection)
 						{
 							shellItem.SetValueFromRenderer(ShellItem.CurrentItemProperty, shellSection);
@@ -284,7 +320,11 @@ namespace Microsoft.Maui.Controls
 									currentShellSection.Navigation.RemovePage(currentShellSection.Stack[i]);
 							}
 
-							await currentShellSection.PopModalStackToPage(null, animate);
+							if (!await currentShellSection.PopModalStackToPage(null, animate, shellNavigationParameters.DismissalStillApplies))
+								goto UpdateNavigationState;
+
+							if (shellNavigationParameters.DismissalDestinationStillApplies?.Invoke() == false)
+								goto UpdateNavigationState;
 						}
 					}
 
@@ -294,11 +334,12 @@ namespace Microsoft.Maui.Controls
 						// The request's transition scope crosses the dispatch explicitly: a dispatcher that posts a bare callback
 						// (Android) doesn't flow the execution context.
 						var shellFlow = Animations.PageTransitionResolver.CaptureShellFlow();
-						await _shell.Dispatcher.DispatchAsync(() =>
+						if (!await _shell.Dispatcher.DispatchAsync(() =>
 						{
 							using var restored = Animations.PageTransitionResolver.RestoreShellFlow(shellFlow);
 							return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
-						});
+						}))
+							goto UpdateNavigationState;
 					}
 					else if (navigationRequest.Request.GlobalRoutes.Count == 0 &&
 						navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt &&
@@ -308,16 +349,19 @@ namespace Microsoft.Maui.Controls
 						// The request's transition scope crosses the dispatch explicitly: a dispatcher that posts a bare callback
 						// (Android) doesn't flow the execution context.
 						var shellFlow = Animations.PageTransitionResolver.CaptureShellFlow();
-						await _shell.Dispatcher.DispatchAsync(() =>
+						if (!await _shell.Dispatcher.DispatchAsync(() =>
 						{
 							using var restored = Animations.PageTransitionResolver.RestoreShellFlow(shellFlow);
 							return _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
-						});
+						}))
+							goto UpdateNavigationState;
 					}
 				}
 				else
 				{
-					await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping);
+					if (!await _shell.CurrentItem.CurrentItem.GoToAsync(navigationRequest, parameters, _shell.FindMauiContext()?.Services, animate, isRelativePopping,
+						shellNavigationParameters.DismissalStillApplies, shellNavigationParameters.DismissalDestinationStillApplies, shellNavigationParameters.IsBottomSheetDismissal))
+						goto UpdateNavigationState;
 				}
 
 				// Setting the current item isn't an async operation but it triggers an async
@@ -325,18 +369,38 @@ namespace Microsoft.Maui.Controls
 				if (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask != null)
 					await (_shell?.CurrentItem?.CurrentItem?.PendingNavigationTask ?? Task.CompletedTask);
 
+				reachedDestination = true;
+			UpdateNavigationState:
+				// A canceled unwind can leave already-popped pages off the stack.
 				(_shell as IShellController).UpdateCurrentState(source);
+				if (!reachedDestination)
+				{
+					if (_accumulatedEvent is { } pending && pending.Current?.Location != _shell.CurrentState?.Location)
+						_accumulatedEvent = pending.Previous?.Location == _shell.CurrentState?.Location
+							? null
+							: new ShellNavigatedEventArgs(pending.Previous, _shell.CurrentState, source);
+
+					// The batch suppressed Appearing while it expected to pop more pages.
+					if (_shell.CurrentPage is { } visible && visible != previouslyVisiblePage)
+					{
+						var modals = _shell.Navigation.ModalStack;
+						if (modals.Count > 0 && modals[modals.Count - 1] != visible)
+							modals[modals.Count - 1].SendAppearing();
+
+						visible.SendAppearing();
+					}
+				}
+
+				completed = true;
 			}
-			catch
+			finally
 			{
 				// A failed navigation (e.g. the page constructor threw) must not leave the manager
 				// accumulating events, or later navigations stop raising Navigating (#30190).
 				_accumulateNavigatedEvents = false;
-				_accumulatedEvent = null;
-				throw;
+				if (!completed)
+					_accumulatedEvent = null;
 			}
-
-			_accumulateNavigatedEvents = false;
 
 			// this can be null in the event that no navigation actually took place!
 			if (_accumulatedEvent != null)
@@ -668,14 +732,19 @@ namespace Microsoft.Maui.Controls
 			ShellSection shellSection,
 			ShellContent shellContent,
 			IReadOnlyList<Page> sectionStack,
-			IReadOnlyList<Page> modalStack)
+			IReadOnlyList<Page> modalStack,
+			bool isBottomSheetDismissal = false)
 		{
 			var state = GetNavigationState(shellItem, shellSection, shellContent, sectionStack, modalStack);
 			var navStack = shellSection.Navigation.NavigationStack;
 
-			var topNavStackPage =
-				(modalStack?.Count > 0 ? modalStack[modalStack.Count - 1] : null) ??
-				(navStack?.Count > 0 ? navStack[navStack.Count - 1] : null);
+			var topModal = modalStack?.Count > 0 ? modalStack[modalStack.Count - 1] : null;
+			var topNavStackPage = topModal ?? (navStack?.Count > 0 ? navStack[navStack.Count - 1] : null);
+			if (isBottomSheetDismissal && topModal?.Navigation.NavigationStack is { Count: > 1 } modalNavigationStack)
+			{
+				// The route ends at the last pushed page, not the modal that contains it.
+				topNavStackPage = modalNavigationStack[modalNavigationStack.Count - 1];
+			}
 
 			var queryParametersTarget =
 				topNavStackPage as BindableObject ??
@@ -696,7 +765,8 @@ namespace Microsoft.Maui.Controls
 				Animated = false,
 				EnableRelativeShellRoutes = false,
 				DeferredArgs = null,
-				Parameters = routeParameters
+				Parameters = routeParameters,
+				IsBottomSheetDismissal = isBottomSheetDismissal
 			};
 		}
 
