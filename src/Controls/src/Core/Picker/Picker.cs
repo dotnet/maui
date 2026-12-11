@@ -393,6 +393,19 @@ namespace Microsoft.Maui.Controls
 				{
 					if (GetContext(property)?.Bindings.GetSpecificity() == specificity)
 					{
+						if (value is not null && HasTwoInputOnlySelectionBindings &&
+							GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
+							{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
+							GetIndexOfItem(value) < 0)
+						{
+							var bindingContext = BindingContext;
+							var bindingBeforeRefresh = GetContext(property)?.Bindings.GetValue();
+							RefreshTypedAncestorItemsBeforeClamping();
+							if (!ReferenceEquals(bindingContext, BindingContext) ||
+								bindingBeforeRefresh != GetContext(property)?.Bindings.GetValue())
+								return true;
+						}
+
 						_itemBindingApplied = true;
 						_indexRequestedAfterItemBinding = false;
 					}
@@ -436,7 +449,7 @@ namespace Microsoft.Maui.Controls
 			var indexMode = binding.GetRealizedMode(SelectedIndexProperty);
 			var index = (int)value;
 			if (index >= Items.Count && indexMode is BindingMode.OneWay or BindingMode.OneTime &&
-				GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)
+				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || HasTwoInputOnlySelectionBindings))
 			{
 				var bindingContext = BindingContext;
 				RefreshTypedAncestorItemsBeforeClamping();
@@ -583,8 +596,15 @@ namespace Microsoft.Maui.Controls
 				var index = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 				var item = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 				if (index is not null)
-					return item is not null || !IsInputOnlySelectionBinding(SelectedIndexProperty) ||
-						GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not TypedBindingBase;
+				{
+					if (!IsInputOnlySelectionBinding(SelectedIndexProperty))
+						return true;
+
+					if (item is not null)
+						return !IsInputOnlySelectionBinding(SelectedItemProperty) || !HasUnchangedSelectionForItemsReload;
+
+					return GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not TypedBindingBase;
+				}
 
 				return item is not null && !IsInputOnlySelectionBinding(SelectedItemProperty);
 			}

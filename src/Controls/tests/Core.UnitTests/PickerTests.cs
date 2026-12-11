@@ -3955,8 +3955,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.ChangedItemWrites);
 		}
 
-		[Fact]
-		public void TypedAncestorItemsSourceRefreshesBeforeInputIndexCanClampToOutgoingList()
+		[Theory]
+		[InlineData(false, 2)]
+		[InlineData(true, 2)]
+		[InlineData(true, 0)]
+		[InlineData(true, 2, true)]
+		public void TypedAncestorItemsSourceRefreshesWhenInputSelectionNeedsIncomingItems(bool bindItem, int index, bool bindItemFirst = false)
 		{
 			var picker = new Picker();
 			var parent = new ContentView { Content = picker };
@@ -3966,17 +3970,32 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Mode = BindingMode.OneWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 			});
+			void BindItem() => picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			if (bindItemFirst)
+				BindItem();
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
-			parent.BindingContext = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0);
+			if (bindItem && !bindItemFirst)
+				BindItem();
+			parent.BindingContext = new PickerSelectionContext(new[] { "A" }, "A", 0);
+			var nextItems = new[] { "B", "C", "D" };
+			System.Collections.IList itemsAtItemChange = null;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.SelectedItem) && Equals(picker.SelectedItem, nextItems[index]))
+					itemsAtItemChange = picker.ItemsSource;
+			};
 
-			parent.BindingContext = new PickerSelectionContext(new[] { "B", "C", "D" }, selectedIndex: 2);
+			parent.BindingContext = new PickerSelectionContext(nextItems, nextItems[index], index);
 
-			Assert.Equal(2, picker.SelectedIndex);
-			Assert.Equal("D", picker.SelectedItem);
+			Assert.Same(nextItems, itemsAtItemChange);
+			Assert.Equal(index, picker.SelectedIndex);
+			Assert.Equal(nextItems[index], picker.SelectedItem);
 		}
 
-		[Fact]
-		public void ReentrantTypedAncestorItemsRefreshKeepsLatestBoundIndex()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ReentrantTypedAncestorItemsRefreshKeepsLatestBoundIndex(bool replaceBinding)
 		{
 			var picker = new Picker();
 			var parent = new ContentView { Content = picker };
@@ -4083,6 +4102,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(false, true)]
+		[InlineData(true, true)]
 		public void TypedAncestorItemsSourceRetainsContextNotificationOrderForInputOnlySelection(bool bindItem, bool bindIndex = false)
 		{
 			var previous = new PickerSelectionContext(new[] { "A", "B" }, "A", 0);
