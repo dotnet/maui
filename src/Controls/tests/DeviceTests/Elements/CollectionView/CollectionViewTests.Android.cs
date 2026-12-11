@@ -812,10 +812,12 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, typeof(VerticalStackLayout), true)]
 		[InlineData(false, false, null, false, nameof(VisualElement.IsEnabled))]
 		[InlineData(false, false, null, false, nameof(VisualElement.Opacity))]
-		[InlineData(false, false, null, false, nameof(VisualElement.Opacity), true)]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, string triggerProperty = null, bool useTriggerAction = false)
+		[InlineData(false, false, null, false, nameof(VisualElement.Opacity), FooterTriggerMode.EnterAction)]
+		[InlineData(false, false, null, false, nameof(VisualElement.Opacity), FooterTriggerMode.ExitAction)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, string triggerProperty = null, FooterTriggerMode triggerMode = FooterTriggerMode.Setter)
 		{
 			SetupBuilder();
+			bool useExitAction = triggerMode == FooterTriggerMode.ExitAction;
 			var empty = new Grid();
 			double? firstHeight = null;
 			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
@@ -829,7 +831,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
 				BindingContext = useRelativeSource ? model : null,
-				Footer = useRelativeSource ? null : triggerProperty == nameof(VisualElement.Opacity) ? (object)0.5d : model,
+				Footer = useRelativeSource ? null : triggerProperty == nameof(VisualElement.Opacity) ? (object)(useExitAction ? 1d : 0.5d) : model,
 				FooterTemplate = new DataTemplate(() =>
 				{
 					Layout footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
@@ -873,17 +875,19 @@ namespace Microsoft.Maui.DeviceTests
 							Property = property,
 							Value = useOpacity ? (object)0.5d : false
 						};
-						if (useTriggerAction)
+						if (useExitAction)
+							trigger.ExitActions.Add(new SetFooterHeightAction());
+						else if (triggerMode == FooterTriggerMode.EnterAction)
 							trigger.EnterActions.Add(new SetFooterHeightAction());
 						else
 							trigger.Setters.Add(new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d });
 						footer.Triggers.Add(trigger);
 						footer.SetBinding(property, new Binding(useOpacity ? "." : nameof(FooterLayout.IsEnabled))
 						{
-							FallbackValue = useOpacity ? (object)1d : true
+							FallbackValue = useOpacity ? (object)(useExitAction ? 0.5d : 1d) : true
 						});
 						if (useOpacity)
-							Assert.Equal(1d, footer.Opacity);
+							Assert.Equal(useExitAction ? 0.5d : 1d, footer.Opacity);
 						else
 							Assert.True(footer.IsEnabled);
 						Assert.Equal(-1d, footer.HeightRequest);
@@ -927,6 +931,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		sealed record FooterLayout(double Height, bool IsEnabled);
+
+		public enum FooterTriggerMode
+		{
+			Setter,
+			EnterAction,
+			ExitAction
+		}
 
 		sealed class SetFooterHeightAction : TriggerAction<Grid>
 		{
