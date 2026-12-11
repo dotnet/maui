@@ -224,7 +224,7 @@ namespace Microsoft.Maui.Controls
 				var wrapper = new StreamWrapper(
 					stream,
 					owner,
-					canCache: response.Headers.CacheControl?.NoStore != true,
+					canCache: CanReuseResponse(response),
 					expectedLength: length,
 					responseCancellationToken,
 					owner,
@@ -267,6 +267,28 @@ namespace Microsoft.Maui.Controls
 						UriImageLoader.SharedDownloadSlots.Release();
 				}
 			}
+		}
+
+		static bool CanReuseResponse(HttpResponseMessage response)
+		{
+			var headers = response.Headers;
+			var cacheControl = headers.CacheControl;
+			if (cacheControl is { NoStore: true } or { NoCache: true })
+				return false;
+
+			if (cacheControl?.MaxAge is { } maxAge)
+				return maxAge > (headers.Age ?? TimeSpan.Zero);
+
+			if (cacheControl is null)
+			{
+				foreach (var directive in headers.Pragma)
+				{
+					if (string.Equals(directive.Name, "no-cache", StringComparison.OrdinalIgnoreCase))
+						return false;
+				}
+			}
+
+			return response.Content.Headers.Expires is not { } expires || expires > DateTimeOffset.UtcNow;
 		}
 
 		sealed class HttpResponseOwner : IDisposable

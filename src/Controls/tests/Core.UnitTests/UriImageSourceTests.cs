@@ -797,11 +797,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Empty(Directory.GetFiles(cache.Path, "*.tmp", SearchOption.AllDirectories));
 		}
 
-		[Fact]
-		public async Task NoStoreResponseIsReturnedButNotCached()
+		[Theory]
+		[InlineData("Cache-Control: no-store\r\n", false)]
+		[InlineData("Cache-Control: no-cache\r\n", false)]
+		[InlineData("Cache-Control: max-age=0\r\n", false)]
+		[InlineData("Cache-Control: max-age=1\r\nAge: 2\r\n", false)]
+		[InlineData("Pragma: no-cache\r\n", false)]
+		[InlineData("Expires: Thu, 01 Jan 1970 00:00:00 GMT\r\n", false)]
+		[InlineData("Cache-Control: private, max-age=60\r\nExpires: Thu, 01 Jan 1970 00:00:00 GMT\r\n", true)]
+		[InlineData("Cache-Control: s-maxage=0\r\n", true)]
+		public async Task StreamingCacheHonorsImmediateReuseRestrictions(string headers, bool canReuse)
 		{
 			using var cache = new TemporaryDirectory();
-			using var server = new LoopbackHttpServer([1, 2, 3], responseHeaders: "Cache-Control: no-store\r\n");
+			using var server = new LoopbackHttpServer([1, 2, 3], responseHeaders: headers);
 			FileSystem.SetCurrent(new TestFileSystem(cache.Path));
 
 			try
@@ -813,8 +821,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(first));
 				Assert.Equal([1, 2, 3], await ReadAllBytesAsync(second));
-				Assert.Equal(2, server.RequestCount);
-				Assert.False(File.Exists(UriImageSourceCache.GetCachePath(server.Uri, cache.Path)));
+				Assert.Equal(canReuse ? 1 : 2, server.RequestCount);
+				Assert.Equal(canReuse, File.Exists(UriImageSourceCache.GetCachePath(server.Uri, cache.Path)));
 			}
 			finally
 			{
