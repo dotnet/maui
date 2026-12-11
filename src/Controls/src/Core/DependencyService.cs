@@ -30,7 +30,17 @@ namespace Microsoft.Maui.Controls
 		{
 			Initialize();
 
-			var dependencyImplementation = GetDependencyData(typeof(T));
+			DependencyData dependencyImplementation;
+			lock (s_dependencyLock)
+			{
+				Type targetType = typeof(T);
+				if (!DependencyImplementations.TryGetValue(targetType, out dependencyImplementation))
+				{
+					Type implementor = FindImplementor(targetType);
+					DependencyImplementations[targetType] = (dependencyImplementation = implementor != null ? new DependencyData { ImplementorType = implementor } : null);
+				}
+			}
+
 			if (dependencyImplementation == null)
 				return null;
 
@@ -49,28 +59,6 @@ namespace Microsoft.Maui.Controls
 				return (T)dependencyImplementation.GlobalInstance;
 			}
 			return (T)Activator.CreateInstance(dependencyImplementation.ImplementorType);
-		}
-
-		internal static Type GetImplementationType<T>() where T : class
-		{
-			Initialize();
-			var data = GetDependencyData(typeof(T));
-			return data?.GlobalInstance?.GetType() ??
-				(data?.ImplementorType is { IsInterface: false } type ? type : null);
-		}
-
-		static DependencyData GetDependencyData(Type targetType)
-		{
-			lock (s_dependencyLock)
-			{
-				if (!DependencyImplementations.TryGetValue(targetType, out var data))
-				{
-					Type implementor = FindImplementor(targetType);
-					DependencyImplementations[targetType] = data = implementor != null ? new DependencyData { ImplementorType = implementor } : null;
-				}
-
-				return data;
-			}
 		}
 
 		public static void Register<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>() where T : class
@@ -127,14 +115,6 @@ namespace Microsoft.Maui.Controls
 			{
 				if (s_initialized)
 					return;
-
-				// MAUI-hosted apps call SetToInitialized during startup, so this lazy scan only runs when
-				// DependencyService is used before the app is built. The switch lets the trimmer remove it.
-				if (!RuntimeFeature.IsDependencyServiceAssemblyScanningEnabled)
-				{
-					s_initialized = true;
-					return;
-				}
 
 				Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
 				if (Internals.Registrar.ExtraAssemblies != null)
