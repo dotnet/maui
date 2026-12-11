@@ -23,20 +23,21 @@ namespace Microsoft.Maui.Controls
 
 		internal override void OnSealed()
 		{
-			((TriggerBase.SealedList<Condition>)Conditions).IsReadOnly = true;
-			foreach (Condition condition in Conditions)
+			var conditions = (TriggerBase.SealedList<Condition>)Conditions;
+			conditions.IsReadOnly = true;
+			foreach (Condition condition in conditions)
 				condition.ConditionChanged = OnConditionChanged;
 		}
 
 		internal override void SetUp(BindableObject bindable)
 		{
-			foreach (Condition condition in Conditions)
+			foreach (Condition condition in (TriggerBase.SealedList<Condition>)Conditions)
 				condition.SetUp(bindable);
 		}
 
 		internal override void TearDown(BindableObject bindable)
 		{
-			foreach (Condition condition in Conditions)
+			foreach (Condition condition in (TriggerBase.SealedList<Condition>)Conditions)
 				condition.TearDown(bindable);
 		}
 
@@ -52,7 +53,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var oldState = bindable.GetValue((BindableProperty<bool>)_aggregatedStateProperty);
 			var newState = true;
-			foreach (Condition condition in Conditions)
+			foreach (Condition condition in (TriggerBase.SealedList<Condition>)Conditions)
 			{
 				if (!condition.GetState(bindable))
 				{

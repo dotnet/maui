@@ -271,6 +271,7 @@ namespace Microsoft.Maui.Handlers
 				foreach (Cookie cookie in cookies)
 				{
 					var createdCookie = cookieManager.CreateCookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path);
+					createdCookie.IsHttpOnly = cookie.HttpOnly;
 					cookieManager.AddOrUpdateCookie(createdCookie);
 				}
 

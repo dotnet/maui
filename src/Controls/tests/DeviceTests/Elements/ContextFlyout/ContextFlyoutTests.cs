@@ -51,6 +51,87 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CompatibilityRendererPackagesContextFlyoutOnlyWithLegacySwitch(bool useLegacyPackaging)
+		{
+			SetupBuilder(handlers =>
+			{
+				handlers.AddHandler<AutoPackageTarget, AutoPackageRenderer>();
+				handlers.AddHandler<VisualFlyout, LabelHandler>();
+			});
+			var child = new Label { Text = "Ordinary child" };
+			var flyout = new VisualFlyout();
+			var view = new AutoPackageTarget(flyout) { WidthRequest = 150, HeightRequest = 50 };
+			view.AddLogicalChild(child);
+			view.AddLogicalChild(flyout);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string switchName = "Microsoft.Maui.RuntimeFeature.UseLegacyContextFlyoutViewPackaging";
+				var wasEnabled = RuntimeFeature.UseLegacyContextFlyoutViewPackaging;
+				if (useLegacyPackaging)
+					AppContext.SetSwitch(switchName, true);
+
+				try
+				{
+					var renderer = Assert.IsType<AutoPackageRenderer>(CreateHandler(view));
+					Assert.NotNull(child.Handler);
+					if (useLegacyPackaging)
+						Assert.NotNull(flyout.Handler);
+					var expectedChildCount = useLegacyPackaging ? 2 : 1;
+#if ANDROID
+					Assert.Equal(expectedChildCount, renderer.ChildCount);
+					Assert.Same(child.Handler.PlatformView, renderer.GetChildAt(0));
+					if (useLegacyPackaging)
+						Assert.Same(flyout.Handler.PlatformView, renderer.GetChildAt(1));
+#elif WINDOWS
+					Assert.Equal(expectedChildCount, renderer.CachedChildren.Count);
+					Assert.Same(child.Handler.PlatformView, renderer.CachedChildren[0]);
+					if (useLegacyPackaging)
+						Assert.Same(flyout.Handler.PlatformView, renderer.CachedChildren[1]);
+#else
+					var children = renderer.Subviews;
+					Assert.Equal(expectedChildCount, children.Length);
+					Assert.Same(child.Handler.PlatformView, children[0]);
+					if (useLegacyPackaging)
+						Assert.Same(flyout.Handler.PlatformView, children[1]);
+#endif
+				}
+				finally
+				{
+					if (useLegacyPackaging)
+						AppContext.SetSwitch(switchName, wasEnabled);
+				}
+			});
+		}
+
+		// A standard MenuFlyout isn't an IView and never reaches the renderer's conversion.
+		class VisualFlyout : Label, IFlyout
+		{
+		}
+
+		class AutoPackageTarget(VisualFlyout flyout) : View, IContextFlyoutElement
+		{
+			IFlyout IContextFlyoutElement.ContextFlyout => flyout;
+		}
+
+#if WINDOWS
+		class AutoPackageRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.VisualElementRenderer<AutoPackageTarget, Microsoft.UI.Xaml.FrameworkElement>
+#else
+		class AutoPackageRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.VisualElementRenderer<AutoPackageTarget>
+#endif
+		{
+#if ANDROID
+			public AutoPackageRenderer(global::Android.Content.Context context) : base(context)
+			{
+			}
+#endif
+		}
+#endif
+
 		const string MobileContextFlyoutsSwitch = "Microsoft.Maui.RuntimeFeature.AreMobileContextFlyoutsEnabled";
 
 		// Runs the action with context flyouts on iOS and Android turned off, like MauiEnableMobileContextFlyouts=false

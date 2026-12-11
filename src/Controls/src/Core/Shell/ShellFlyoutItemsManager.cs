@@ -9,79 +9,246 @@ namespace Microsoft.Maui.Controls
 	internal class ShellFlyoutItemsManager
 	{
 		readonly Shell _shell;
+		readonly Action _notifyHandler;
 		List<List<Element>> _lastGeneratedFlyoutItems;
-		public event EventHandler FlyoutItemsChanged;
+		EventHandler _flyoutItemsChanged;
 		IShellController ShellController => _shell;
 		ReadOnlyObservableCollectionWithSource<IReadOnlyList<Element>> _flyoutItemsReadonly;
 
-		public IEnumerable FlyoutItems => _flyoutItemsReadonly;
-		public ShellFlyoutItemsManager(Shell shell)
+		// While nothing has read the flyout items or subscribed to changes and the Shell has no handler,
+		// structural changes only mark the grouping as stale. This avoids regenerating the whole grouping
+		// for every item added while a Shell is being constructed.
+		bool _isObserved;
+		bool _isDirty;
+		bool _notifyingChanges;
+		bool _syncingCollection;
+		bool _needsCollectionSync;
+
+		const int SmallWindow = 8;
+		HashSet<Element> _window;
+
+		public event EventHandler FlyoutItemsChanged
+		{
+			add
+			{
+				EnsureUpToDate();
+				_flyoutItemsChanged += value;
+			}
+			remove { _flyoutItemsChanged -= value; }
+		}
+
+		public IEnumerable FlyoutItems
+		{
+			get
+			{
+				EnsureUpToDate();
+				return _flyoutItemsReadonly;
+			}
+		}
+
+		public ShellFlyoutItemsManager(Shell shell, Action notifyHandler = null)
 		{
 			_shell = shell;
+			_notifyHandler = notifyHandler;
 			_flyoutItemsReadonly = new ReadOnlyObservableCollectionWithSource<IReadOnlyList<Element>>();
 		}
 
+		void EnsureUpToDate()
+		{
+			_isObserved = true;
+			if (!_notifyingChanges && !_syncingCollection)
+				ProcessPendingChanges(notify: false);
+		}
 
-		void SyncFlyoutItemsToReadOnlyCollection()
+		void ProcessPendingChanges(bool notify)
+		{
+			if (_isDirty)
+			{
+				_isDirty = false;
+				if (UpdateFlyoutGroupings())
+				{
+					_needsCollectionSync = true;
+					if (notify)
+						NotifyFlyoutItemsChanged();
+				}
+			}
+
+			var wasSyncing = _syncingCollection;
+			_syncingCollection = true;
+			try
+			{
+				while (_needsCollectionSync)
+				{
+					var grouping = _lastGeneratedFlyoutItems;
+					_needsCollectionSync = false;
+					var succeeded = false;
+					try
+					{
+						SyncFlyoutItemsToReadOnlyCollection(grouping);
+						succeeded = true;
+					}
+					finally
+					{
+						if (!succeeded)
+							_needsCollectionSync = true;
+					}
+				}
+			}
+			finally
+			{
+				_syncingCollection = wasSyncing;
+			}
+		}
+
+		void NotifyFlyoutItemsChanged()
+		{
+			var wasNotifying = _notifyingChanges;
+			_notifyingChanges = true;
+			try
+			{
+				_notifyHandler?.Invoke();
+				_flyoutItemsChanged?.Invoke(this, EventArgs.Empty);
+			}
+			finally
+			{
+				_notifyingChanges = wasNotifying;
+			}
+		}
+
+		void SyncFlyoutItemsToReadOnlyCollection(List<List<Element>> grouping)
 		{
 			var flyoutItems = _flyoutItemsReadonly.List;
 
 			// sync the number of groups
-			for (var i = flyoutItems.Count; i < _lastGeneratedFlyoutItems.Count; i++)
-				flyoutItems.Add(new ReadOnlyObservableCollectionWithSource<Element>());
-
-			for (var i = _lastGeneratedFlyoutItems.Count; i < flyoutItems.Count; i++)
-				flyoutItems.RemoveAt(i);
-
-			for (var i = 0; i < _lastGeneratedFlyoutItems.Count; i++)
+			for (var i = flyoutItems.Count; i < grouping.Count; i++)
 			{
-				var source = _lastGeneratedFlyoutItems[i];
-				var dest = ((ReadOnlyObservableCollectionWithSource<Element>)flyoutItems[i]).List;
+				flyoutItems.Add(new ReadOnlyObservableCollectionWithSource<Element>());
+				if (!ReferenceEquals(grouping, _lastGeneratedFlyoutItems))
+					return;
+			}
 
-				for (var j = dest.Count - 1; j >= 0; j--)
+			for (var i = flyoutItems.Count - 1; i >= grouping.Count; i--)
+			{
+				flyoutItems.RemoveAt(i);
+				if (!ReferenceEquals(grouping, _lastGeneratedFlyoutItems))
+					return;
+			}
+
+			for (var i = 0; i < grouping.Count; i++)
+			{
+				SyncGroup(grouping, grouping[i], ((ReadOnlyObservableCollectionWithSource<Element>)flyoutItems[i]).List);
+				if (!ReferenceEquals(grouping, _lastGeneratedFlyoutItems))
+					return;
+			}
+		}
+
+		// Brings dest in line with source using the fewest collection changes we can find cheaply.
+		// Elements are unique within a group, so the common prefix and suffix are identical on both sides
+		// and only the window between them needs to be diffed. A typical structural change (one item added,
+		// removed or hidden) produces a window of one item, so syncing a group is O(n) with no allocations.
+		void SyncGroup(List<List<Element>> grouping, List<Element> source, ObservableCollection<Element> dest)
+		{
+			var min = Math.Min(source.Count, dest.Count);
+			var start = 0;
+			while (start < min && Equals(source[start], dest[start]))
+				start++;
+
+			if (start == source.Count && start == dest.Count)
+				return;
+
+			var suffix = 0;
+			while (suffix < min - start && Equals(source[source.Count - 1 - suffix], dest[dest.Count - 1 - suffix]))
+				suffix++;
+
+			var sourceEnd = source.Count - suffix;
+			var useSets = sourceEnd - start > SmallWindow || dest.Count - suffix - start > SmallWindow;
+			// Nested collection notifications can synchronize a newer grouping before this pass returns.
+			var window = useSets ? _window ?? new HashSet<Element>() : null;
+			if (window is not null && ReferenceEquals(_window, window))
+				_window = null;
+
+			try
+			{
+				if (window is not null)
+				{
+					for (var j = start; j < sourceEnd; j++)
+						window.Add(source[j]);
+				}
+
+				for (var j = dest.Count - suffix - 1; j >= start; j--)
 				{
 					var item = dest[j];
-					if (!source.Contains(item))
+					if (window is not null ? !window.Contains(item) : source.IndexOf(item, start, sourceEnd - start) < 0)
+					{
 						dest.RemoveAt(j);
+						if (!ReferenceEquals(grouping, _lastGeneratedFlyoutItems))
+							return;
+					}
 				}
 
-				for (var j = 0; j < source.Count; j++)
+				if (window is not null)
+				{
+					window.Clear();
+					for (var j = start; j < dest.Count - suffix; j++)
+						window.Add(dest[j]);
+				}
+
+				for (var j = start; j < sourceEnd; j++)
 				{
 					var item = source[j];
-					var destIndex = dest.IndexOf(item);
 
-					if (destIndex == -1)
-					{
-						if (j < dest.Count)
-							dest.Insert(j, item);
-						else
-							dest.Add(item);
-					}
+					if (j < dest.Count && Equals(dest[j], item))
+						continue;
+
+					var destIndex = window is null || window.Contains(item)
+						? IndexOf(dest, item, j + 1, dest.Count - suffix)
+						: -1;
+
+					if (destIndex >= 0)
+						dest.Move(destIndex, j);
+					else if (j < dest.Count)
+						dest.Insert(j, item);
 					else
-					{
-						if (j < dest.Count)
-						{
-							if (destIndex != j)
-								dest.Move(destIndex, j);
-						}
-						else
-							dest.Add(item);
-					}
+						dest.Add(item);
+
+					if (!ReferenceEquals(grouping, _lastGeneratedFlyoutItems))
+						return;
 				}
+			}
+			finally
+			{
+				if (window is not null)
+				{
+					window.Clear();
+					_window = window;
+				}
+			}
+
+			static int IndexOf(ObservableCollection<Element> list, Element item, int from, int to)
+			{
+				for (var k = from; k < to; k++)
+				{
+					if (Equals(list[k], item))
+						return k;
+				}
+
+				return -1;
 			}
 		}
 
 		public void CheckIfFlyoutItemsChanged()
 		{
-			if (UpdateFlyoutGroupings())
-			{
-				FlyoutItemsChanged?.Invoke(this, EventArgs.Empty);
-				SyncFlyoutItemsToReadOnlyCollection();
-			}
+			_isDirty = true;
+			if (!_isObserved && _shell.Handler is null)
+				return;
+
+			ProcessPendingChanges(notify: true);
 		}
 
 		public List<List<Element>> GenerateFlyoutGrouping()
 		{
+			EnsureUpToDate();
+
 			if (_lastGeneratedFlyoutItems == null)
 				UpdateFlyoutGroupings();
 
@@ -187,7 +354,7 @@ namespace Microsoft.Maui.Controls
 						break;
 					}
 
-					for (var j = 0; j > topLevelNew.Count; j++)
+					for (var j = 0; j < topLevelNew.Count; j++)
 					{
 						if (topLevelNew[j] != topLevelPrevious[j])
 						{

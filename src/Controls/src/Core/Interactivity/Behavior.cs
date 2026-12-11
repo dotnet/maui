@@ -1,6 +1,5 @@
 #nullable disable
 using System;
-using System.Collections.Generic;
 
 namespace Microsoft.Maui.Controls
 {
@@ -24,7 +23,7 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		protected Type AssociatedType { get; }
 
-		List<WeakReference<BindableObject>> _attachedTo;
+		WeakList<BindableObject> _attachedTo;
 
 		/// <summary>
 		/// The element this behavior is attached to when it is attached to exactly one element, otherwise null.
@@ -39,14 +38,8 @@ namespace Microsoft.Maui.Controls
 					return null;
 
 				BindableObject single = null;
-				for (int i = _attachedTo.Count - 1; i >= 0; i--)
+				foreach (var attached in _attachedTo)
 				{
-					if (!_attachedTo[i].TryGetTarget(out var attached))
-					{
-						_attachedTo.RemoveAt(i);
-						continue;
-					}
-
 					if (single is not null)
 						return null;
 					single = attached;
@@ -63,7 +56,7 @@ namespace Microsoft.Maui.Controls
 			if (!AssociatedType.IsInstanceOfType(bindable))
 				throw new InvalidOperationException("bindable not an instance of AssociatedType");
 
-			(_attachedTo ??= new()).Add(new WeakReference<BindableObject>(bindable));
+			(_attachedTo ??= new()).Add(bindable);
 			// Resolve RelativeSource bindings before OnAttachedTo, so the behavior can read their values there.
 			ReapplyRelativeSourceBindings();
 			OnAttachedTo(bindable);
@@ -76,15 +69,7 @@ namespace Microsoft.Maui.Controls
 			if (_attachedTo is null)
 				return;
 
-			for (int i = _attachedTo.Count - 1; i >= 0; i--)
-			{
-				if (!_attachedTo[i].TryGetTarget(out var attached) || ReferenceEquals(attached, bindable))
-				{
-					_attachedTo.RemoveAt(i);
-					if (attached is not null)
-						break;
-				}
-			}
+			_attachedTo.Remove(bindable);
 
 			ReapplyRelativeSourceBindings();
 		}
