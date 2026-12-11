@@ -38,7 +38,9 @@ namespace Microsoft.Maui.Platform
 			if (value is null || value == DependencyProperty.UnsetValue)
 				return DependencyProperty.UnsetValue;
 
-			return s_headers.GetValue((IPicker)value, static picker => new PickerHeader(picker));
+			return value is IPicker picker
+				? s_headers.GetValue(picker, static key => new PickerHeader(key))
+				: value;
 		}
 
 		public object ConvertBack(object value, Type targetType, object parameter, string language) =>
