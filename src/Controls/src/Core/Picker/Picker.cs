@@ -1142,8 +1142,8 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 #if WINDOWS
-			// A single input-only index has no other selection binding to update during reload.
-			return (inputOnlySelection && !HasTwoInputOnlySelectionBindings) ||
+			// The stock Items mapper cannot write to an outgoing model through input-only selection.
+			return inputOnlySelection ||
 				ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
 #else
 			return true;
@@ -1975,16 +1975,21 @@ namespace Microsoft.Maui.Controls
 					value == SelectedIndex && value >= Items.Count)
 					return;
 
-#if ANDROID
+#if ANDROID || WINDOWS
 				var previousIndex = SelectedIndex;
 #endif
 				SetSelectedIndexFromHandler(value);
+#if ANDROID || WINDOWS
+				if (IsApplyingBindingContext && _itemsSourceChangedSinceBindingsCompleted && SelectedIndex != previousIndex)
+				{
 #if ANDROID
-				if (IsApplyingBindingContext && _itemsSourceChangedSinceBindingsCompleted &&
-					SelectedIndex != previousIndex && Handler is IMaterialPickerHandler &&
-					(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || IsInputOnlySelectionBinding(SelectedItemProperty)) &&
-					IsInputOnlySelectionBinding(SelectedIndexProperty))
-					_itemsSourceReplacedSelection = true;
+					if (Handler is IMaterialPickerHandler && IsInputOnlySelectionBinding(SelectedIndexProperty) &&
+						(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || IsInputOnlySelectionBinding(SelectedItemProperty)))
+#else
+					if (Handler is PickerHandler && HasTwoInputOnlySelectionBindings)
+#endif
+						_itemsSourceReplacedSelection = true;
+				}
 #endif
 			}
 		}
