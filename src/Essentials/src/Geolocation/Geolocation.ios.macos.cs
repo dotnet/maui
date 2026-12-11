@@ -58,8 +58,8 @@ namespace Microsoft.Maui.Devices.Sensors
 			var listener = new SingleLocationListener();
 			listener.LocationHandler += HandleLocation;
 
-			using var timeoutTokenSource = Utils.TimeoutTokenSource(cancellationToken, request.Timeout);
-			using var cancellationRegistration = timeoutTokenSource.Token.Register(Cancel);
+			cancellationToken = Utils.TimeoutToken(cancellationToken, request.Timeout);
+			cancellationToken.Register(Cancel);
 
 			manager.DesiredAccuracy = request.PlatformDesiredAccuracy;
 			manager.Delegate = listener;
