@@ -9,6 +9,9 @@ using Microsoft.Maui.Handlers;
 #if WINDOWS || ANDROID
 using Microsoft.Maui.Hosting;
 #endif
+#if ANDROID
+using Microsoft.Maui.Platform;
+#endif
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
@@ -196,6 +199,40 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 
 #if ANDROID
+		[Fact]
+		public async Task SecondPlainAndroidWebViewAllowsNativeLinkNavigation()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(
+				request.Path == "/first" ? "<a href='/next'>Next</a>" : "next"));
+			var firstUrl = $"{server.Origin}/first";
+			var nextUrl = $"{server.Origin}/next";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
+			var nextLoaded = WaitForNavigatedAsync(webView, nextUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				using var view = new global::Android.Webkit.WebView(handler.PlatformView.Context!);
+				using var client = new MauiWebViewClient(handler);
+				view.SetWebViewClient(client);
+				view.Settings!.JavaScriptEnabled = true;
+				try
+				{
+					view.LoadUrl(firstUrl);
+					await firstLoaded;
+					view.EvaluateJavascript("document.querySelector('a').click()", null);
+					await nextLoaded;
+					Assert.Single(server.RequestsFor("/next"));
+				}
+				finally
+				{
+					view.Destroy();
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ReentrantUrlSourceWinsDuringInitialNavigation()
 		{
