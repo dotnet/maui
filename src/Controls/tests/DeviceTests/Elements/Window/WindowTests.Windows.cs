@@ -545,6 +545,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UpdatingWindowTitleForegroundPreservesNativeBinding()
+		{
+			SetupBuilder();
+			var window = new Window(new ContentPage());
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				var root = GetWindowRootView(handler);
+				await AssertEventually(() => root.AppTitle is { IsLoaded: true });
+				var text = root.AppTitle;
+				var brand = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+				var source = new Microsoft.UI.Xaml.Controls.ContentControl { Foreground = brand };
+				var foregroundProperty = Microsoft.UI.Xaml.Controls.TextBlock.ForegroundProperty;
+				text.SetBinding(foregroundProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new Microsoft.UI.Xaml.PropertyPath(nameof(source.Foreground)),
+					Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay
+				});
+				await AssertEventually(() => ReferenceEquals(brand, text.Foreground));
+
+				// Exercise the same dependency-property update as window activation.
+				root.WindowTitleForeground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Blue);
+				Assert.NotNull(text.GetBindingExpression(foregroundProperty));
+				Assert.Same(brand, text.Foreground);
+
+				var updatedBrand = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Green);
+				source.Foreground = updatedBrand;
+				await AssertEventually(() => ReferenceEquals(updatedBrand, text.Foreground));
+			});
+		}
+
+		[Fact]
 		public async Task ReplacingNativeTitleBarContentTemplateUpdatesRestoredTitle()
 		{
 			SetupBuilder();

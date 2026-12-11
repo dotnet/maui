@@ -353,7 +353,8 @@ namespace Microsoft.Maui.Platform
 			{
 				if (property is null || property == WindowTitleProperty)
 					AppTitle.Text = WindowTitle ?? string.Empty;
-				if (property is null || property == WindowTitleForegroundProperty)
+				if ((property is null || property == WindowTitleForegroundProperty) &&
+					AppTitle.GetBindingExpression(TextBlock.ForegroundProperty) is null)
 					AppTitle.Foreground = WindowTitleForeground;
 			}
 		}
