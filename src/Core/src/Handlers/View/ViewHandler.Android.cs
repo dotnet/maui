@@ -12,7 +12,10 @@ namespace Microsoft.Maui.Handlers
 		{
 			// An app-supplied view can already be attached when an initial mapper requests focus.
 			if (platformView is not null)
+			{
+				PlatformFocusTracker.StartTracking(platformView, this);
 				RememberAttachedForFocusTracking(platformView);
+			}
 		}
 
 		partial void ConnectedHandler(PlatformView platformView)
@@ -37,6 +40,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				PlatformFocusTracker.Remember(platformView, handler);
 				PlatformFocusTracker.Observe(platformView);
+				PlatformFocusTracker.SubscribeToFocusChangesIfNeeded(platformView);
 			}
 		}
 
@@ -48,7 +52,7 @@ namespace Microsoft.Maui.Handlers
 
 		partial void DisconnectingHandler(PlatformView platformView)
 		{
-			PlatformFocusTracker.Forget(platformView, this);
+			PlatformFocusTracker.StopTracking(platformView, this);
 
 			if (platformView.IsAlive())
 			{
@@ -57,7 +61,7 @@ namespace Microsoft.Maui.Handlers
 				if (ViewCompat.GetAccessibilityDelegate(platformView) is MauiAccessibilityDelegateCompat ad)
 				{
 					ad.Handler = null;
-					ViewCompat.SetAccessibilityDelegate(platformView, null);
+					ViewCompat.SetAccessibilityDelegate(platformView, ad.WrappedDelegate);
 				}
 			}
 
@@ -198,7 +202,7 @@ namespace Microsoft.Maui.Handlers
 			if (handler.PlatformView == null)
 				return;
 
-			AccessibilityDelegateCompat? accessibilityDelegate = null;
+			MauiAccessibilityDelegateCompat? accessibilityDelegate = null;
 			if (handler.PlatformView is View viewPlatform)
 				accessibilityDelegate = ViewCompat.GetAccessibilityDelegate(viewPlatform) as MauiAccessibilityDelegateCompat;
 
@@ -215,7 +219,8 @@ namespace Microsoft.Maui.Handlers
 			// the use of our MauiAccessibilityDelegateCompat
 			if (!string.IsNullOrWhiteSpace(hint) ||
 				!string.IsNullOrWhiteSpace(desc) ||
-				!string.IsNullOrWhiteSpace(view.AutomationId))
+				!string.IsNullOrWhiteSpace(view.AutomationId) ||
+				view is IButton { Menu: not null })
 			{
 				if (accessibilityDelegate == null)
 				{
@@ -239,7 +244,8 @@ namespace Microsoft.Maui.Handlers
 			}
 			else if (accessibilityDelegate != null)
 			{
-				ViewCompat.SetAccessibilityDelegate(platformView, null);
+				ViewCompat.SetAccessibilityDelegate(platformView, accessibilityDelegate.WrappedDelegate);
+				accessibilityDelegate.Handler = null;
 			}
 		}
 

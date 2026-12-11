@@ -99,9 +99,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			{
 				switch (trigger)
 				{
-					case "Spacing": grid.RowSpacing = 10; break;
-					case "Definition": row.Height = new GridLength(60); break;
-					case "VirtualChildRow": grid.SetRow(virtualChild, 1); break;
+					case "Spacing":
+						grid.RowSpacing = 10;
+						break;
+					case "Definition":
+						row.Height = new GridLength(60);
+						break;
+					case "VirtualChildRow":
+						grid.SetRow(virtualChild, 1);
+						break;
 				}
 			}
 
@@ -482,6 +488,85 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 
 			// Ensure that the ColumnDefinition isn't collected during the test
 			GC.KeepAlive(columnDefinition);
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public async Task SharedDefinitionsDoNotRetainCollectionsOfCollectedGrids()
+		{
+			// Long-lived definitions shared by many grids, like a static RowDefinition in C# markup.
+			var row = new RowDefinition();
+			var column = new ColumnDefinition();
+			var collections = CreateGridsSharingDefinitions(row, column, 10);
+
+			foreach (var collection in collections)
+			{
+				Assert.False(await collection.WaitForCollect(), "Definition collection of a collected Grid should not be alive!");
+			}
+
+			await TestHelpers.Collect();
+			Assert.Equal(0, CountSizeChangedHandlers(row));
+			Assert.Equal(0, CountSizeChangedHandlers(column));
+
+			GC.KeepAlive(row);
+			GC.KeepAlive(column);
+		}
+
+		[Fact, Category(TestCategory.Memory)]
+		public async Task GridsSharingDefinitionsWithCollectedGridsAreStillInvalidated()
+		{
+			var row = new RowDefinition();
+			var column = new ColumnDefinition();
+
+			// The first grid subscribes before the definitions are shared, the last one after.
+			var first = new Grid { RowDefinitions = { row, new RowDefinition() }, ColumnDefinitions = { column } };
+			var collections = CreateGridsSharingDefinitions(row, column, 10);
+			var last = new Grid { RowDefinitions = { row, row }, ColumnDefinitions = { column } };
+
+			foreach (var collection in collections)
+			{
+				Assert.False(await collection.WaitForCollect(), "Definition collection of a collected Grid should not be alive!");
+			}
+
+			await TestHelpers.Collect();
+			Assert.Equal(3, CountSizeChangedHandlers(row));
+			Assert.Equal(2, CountSizeChangedHandlers(column));
+
+			var firstHandler = ListenForInvalidation(first);
+			var lastHandler = ListenForInvalidation(last);
+			row.Height = new GridLength(42);
+			AssertInvalidated(firstHandler);
+			AssertInvalidated(lastHandler);
+
+			firstHandler = ListenForInvalidation(first);
+			lastHandler = ListenForInvalidation(last);
+			column.Width = new GridLength(42);
+			AssertInvalidated(firstHandler);
+			AssertInvalidated(lastHandler);
+
+			last.RowDefinitions.RemoveAt(0);
+			first.RowDefinitions.Remove(row);
+			Assert.Equal(1, CountSizeChangedHandlers(row));
+			last.RowDefinitions[0] = new RowDefinition();
+			Assert.Equal(0, CountSizeChangedHandlers(row));
+
+			GC.KeepAlive(first);
+			GC.KeepAlive(last);
+		}
+
+		static int CountSizeChangedHandlers(IDefinitionSizeChangedSource definition)
+			=> definition.SizeChangedHandlers?.GetInvocationList().Length ?? 0;
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static List<WeakReference> CreateGridsSharingDefinitions(RowDefinition row, ColumnDefinition column, int count)
+		{
+			var collections = new List<WeakReference>();
+			for (int i = 0; i < count; i++)
+			{
+				var grid = new Grid { RowDefinitions = { row }, ColumnDefinitions = { column } };
+				collections.Add(new(grid.RowDefinitions));
+				collections.Add(new(grid.ColumnDefinitions));
+			}
+			return collections;
 		}
 
 		[Fact]

@@ -4,7 +4,7 @@ using System;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>An <see cref="Microsoft.Maui.Controls.IDefinition"/> that defines properties for a column in a <see cref="Microsoft.Maui.Controls.Grid"/>.</summary>
-	public sealed class ColumnDefinition : BindableObject, IDefinition, IGridColumnDefinition
+	public sealed class ColumnDefinition : BindableObject, IDefinition, IDefinitionSizeChangedSource, IGridColumnDefinition
 	{
 
 		/// <summary>Bindable property for <see cref="Width"/>.</summary>
@@ -32,6 +32,11 @@ namespace Microsoft.Maui.Controls
 		internal double MinimumWidth { get; set; } = -1;
 
 		public event EventHandler SizeChanged;
+
+		EventHandler IDefinitionSizeChangedSource.SizeChangedHandlers => SizeChanged;
+
+		bool IDefinitionSizeChangedSource.TryRemoveSizeChangedHandler(EventHandler handler)
+			=> DefinitionSizeChangedSource.TryRemove(ref SizeChanged, handler);
 
 		void OnSizeChanged() => SizeChanged?.Invoke(this, EventArgs.Empty);
 	}

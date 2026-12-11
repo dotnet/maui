@@ -68,6 +68,9 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(MaterialButton platformView)
 		{
+			_menu?.Dispose();
+			_menu = null;
+
 			ClickListener.Handler = null;
 			platformView.SetOnClickListener(null);
 
@@ -280,7 +283,10 @@ namespace Microsoft.Maui.Handlers
 
 			public void OnClick(AView? v)
 			{
-				ButtonHandler.OnClick(Handler?.VirtualView, v);
+				if (Handler?._menu is { } menu)
+					menu.Show();
+				else
+					ButtonHandler.OnClick(Handler?.VirtualView, v);
 			}
 		}
 
