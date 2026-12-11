@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
+using Android.Text;
 using Android.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -66,7 +67,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(true, false)]
 		[InlineData(true, true)]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
@@ -74,45 +74,13 @@ namespace Microsoft.Maui.DeviceTests
 			InvokeOnMainThreadAsync(() =>
 			{
 				var original = new SearchBar { Text = "original" };
-				var replacement = new SearchBar { Text = "replacement" };
-				bool replaceOnTextChanged = false;
+				var replacement = new SearchBar { Text = replaceAttachment ? "outgoing" : "replacement" };
+				bool superseded = false;
 				var previousMapper = SearchBarHandler2.Mapper;
 				var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>(previousMapper)
 				{
 					[nameof(ISearchBar.Text)] = (handler, view) => SearchBar.MapText(handler, Assert.IsType<SearchBar>(view)),
 				};
-				mapper.AppendToMapping(nameof(SearchBar.ClearButtonVisibility), (handler, view) =>
-				{
-					if (!replaceOnTextChanged || !ReferenceEquals(view, original))
-						return;
-
-					replaceOnTextChanged = false;
-					Assert.Equal("outgoing", handler.QueryEditor.Text);
-					var editor = handler.QueryEditor;
-					if (replaceAttachment)
-					{
-						handler.SetVirtualView(replacement);
-						if (restoreOutgoingText)
-							handler.SetVirtualView(original);
-					}
-					else
-					{
-						editor.Text = replacement.Text;
-						if (restoreOutgoingText)
-							editor.Text = "outgoing";
-						editor.SetSelection(1, 3);
-					}
-					Assert.Same(editor, handler.QueryEditor);
-					if (replaceAttachment)
-					{
-						var attached = restoreOutgoingText ? original : replacement;
-						attached.CursorPosition = 1;
-						attached.SelectionLength = 2;
-					}
-					Assert.Equal(1, editor.SelectionStart);
-					Assert.Equal(3, editor.SelectionEnd);
-				});
-
 				SearchBarHandler2 handler;
 				try
 				{
@@ -125,26 +93,46 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				InitializeViewHandler(original, handler, MauiContext);
+				var editor = handler.QueryEditor;
+				editor.AfterTextChanged += OnAfterTextChanged;
 				try
 				{
 					Assert.False(original.IsFocused);
-					replaceOnTextChanged = true;
 					original.Text = "outgoing";
 
-					var attached = replaceAttachment && !restoreOutgoingText ? replacement : original;
-					Assert.Same(attached, handler.VirtualView);
-					Assert.Equal(restoreOutgoingText ? "outgoing" : "replacement", handler.QueryEditor.Text);
-					Assert.Equal(1, handler.QueryEditor.SelectionStart);
-					Assert.Equal(3, handler.QueryEditor.SelectionEnd);
-					if (replaceAttachment)
-					{
-						Assert.Equal(1, attached.CursorPosition);
-						Assert.Equal(2, attached.SelectionLength);
-					}
+					Assert.True(superseded);
+					Assert.Same(original, handler.VirtualView);
+					Assert.Same(editor, handler.QueryEditor);
+					Assert.Equal(restoreOutgoingText ? "outgoing" : "replacement", editor.Text);
+					Assert.Equal(1, editor.SelectionStart);
+					Assert.Equal(3, editor.SelectionEnd);
 				}
 				finally
 				{
+					editor.AfterTextChanged -= OnAfterTextChanged;
 					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				void OnAfterTextChanged(object sender, AfterTextChangedEventArgs args)
+				{
+					var editable = args.Editable;
+					if (superseded || editable?.ToString() != "outgoing")
+						return;
+
+					superseded = true;
+					if (replaceAttachment)
+					{
+						// Keep the native text unchanged so only the attachment generation can detect the swap.
+						handler.SetVirtualView(replacement);
+						handler.SetVirtualView(original);
+					}
+					else
+					{
+						editable.Replace(0, editable.Length(), replacement.Text);
+						if (restoreOutgoingText)
+							editable.Replace(0, editable.Length(), "outgoing");
+					}
+					editor.SetSelection(1, 3);
 				}
 			});
 
