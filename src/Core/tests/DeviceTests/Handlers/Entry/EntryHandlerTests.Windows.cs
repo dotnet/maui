@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 using NativeTextAlignment = Microsoft.UI.Xaml.TextAlignment;
 using NativeVerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment;
@@ -18,6 +19,30 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryHandlerTests
 	{
+		[Fact]
+		public async Task ReenablingEntryDeleteButtonExpandsZeroWidthColumn()
+		{
+			var entry = new EntryStub { Text = "entry", ClearButtonVisibility = ClearButtonVisibility.WhileEditing };
+			await AttachAndRun(entry, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.IsLoaded);
+				var editor = handler.PlatformView;
+				var deleteButton = Assert.IsAssignableFrom<Button>(editor.GetDescendantByName<Button>("DeleteButton"));
+				var column = Assert.IsAssignableFrom<Grid>(deleteButton.Parent).ColumnDefinitions[Grid.GetColumn(deleteButton)];
+				column.Width = new Microsoft.UI.Xaml.GridLength(0);
+
+				entry.ClearButtonVisibility = ClearButtonVisibility.Never;
+				handler.UpdateValue(nameof(IEntry.ClearButtonVisibility));
+				Assert.False(deleteButton.IsEnabled);
+				Assert.Equal(0d, column.Width.Value);
+
+				entry.ClearButtonVisibility = ClearButtonVisibility.WhileEditing;
+				handler.UpdateValue(nameof(IEntry.ClearButtonVisibility));
+				Assert.True(deleteButton.IsEnabled);
+				Assert.True(column.Width.IsAuto);
+			});
+		}
+
 		[Theory(DisplayName = "VerticalTextAlignment Works Correctly with hidden Entry")]
 		[InlineData(TextAlignment.Start)]
 		[InlineData(TextAlignment.Center)]

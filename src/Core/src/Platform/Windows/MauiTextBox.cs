@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 
 namespace Microsoft.Maui.Platform
@@ -12,11 +13,79 @@ namespace Microsoft.Maui.Platform
 		const string PlaceholderTextContentPresenterName = "PlaceholderTextContentPresenter";
 		const string DeleteButtonElementName = "DeleteButton";
 		static readonly ConditionalWeakTable<FrameworkElement, TextBoxTemplateCache> s_templateCaches = new();
+		static readonly ConditionalWeakTable<ColumnDefinition, DeleteButtonColumnState> s_deleteButtonColumns = new();
+		static readonly ConditionalWeakTable<Button, DeleteButtonState> s_searchDeleteButtons = new();
+		static readonly DependencyProperty SuppressedBindingProperty = DependencyProperty.RegisterAttached(
+			"SuppressedBinding", typeof(Binding), typeof(MauiTextBox), new PropertyMetadata(null));
+
+		internal static Binding? GetSuppressedBinding(Binding? binding) =>
+			binding?.GetValue(SuppressedBindingProperty) as Binding;
+
+		internal static void SetSuppressedBinding(DependencyObject target, DependencyProperty property, object value, Binding original)
+		{
+			// Keep the original binding alive only while the native property owns the override.
+			var binding = new Binding { Source = value, Mode = BindingMode.OneWay };
+			binding.SetValue(SuppressedBindingProperty, original);
+			BindingOperations.SetBinding(target, property, binding);
+		}
+
+		sealed class DeleteButtonState
+		{
+			public ButtonPropertyState? IsEnabled;
+			public ButtonPropertyState? Visibility;
+		}
+
+		readonly record struct ButtonPropertyState(object LocalValue, Binding? Binding, object AppliedValue, bool AppliedBinding)
+		{
+			public static ButtonPropertyState Capture(Button button, DependencyProperty property) =>
+				Capture(button.ReadLocalValue(property), button.GetBindingExpression(property)?.ParentBinding);
+
+			static ButtonPropertyState Capture(object localValue, Binding? binding) =>
+				new(binding is null ? localValue : DependencyProperty.UnsetValue, binding, DependencyProperty.UnsetValue, false);
+
+			public bool OwnsValue(Button button, DependencyProperty property) =>
+				AppliedBinding
+					? GetSuppressedBinding(button.GetBindingExpression(property)?.ParentBinding) is not null
+					: button.GetBindingExpression(property) is null && object.Equals(button.ReadLocalValue(property), AppliedValue);
+
+			public void Restore(Button button, DependencyProperty property)
+			{
+				var binding = GetSuppressedBinding(button.GetBindingExpression(property)?.ParentBinding) ?? Binding;
+				if (binding is not null)
+					button.SetBinding(property, binding);
+				else if (LocalValue == DependencyProperty.UnsetValue)
+					button.ClearValue(property);
+				else
+					button.SetValue(property, LocalValue);
+			}
+		}
+
+		sealed class DeleteButtonColumnState(object localValue, Binding? binding)
+		{
+			public object LocalValue { get; } = binding is null ? localValue : DependencyProperty.UnsetValue;
+			public Binding? Binding { get; set; } = binding;
+			public bool Applied { get; set; }
+			public bool AppliedBinding { get; set; }
+
+			public bool OwnsWidth(ColumnDefinition column)
+			{
+				var local = column.ReadLocalValue(ColumnDefinition.WidthProperty);
+				if (AppliedBinding)
+					return GetSuppressedBinding((local as BindingExpression)?.ParentBinding) is not null;
+
+				return Applied ? local is UI.Xaml.GridLength width && width.Equals(new UI.Xaml.GridLength(0))
+					: local == DependencyProperty.UnsetValue;
+			}
+		}
 
 		sealed class TextBoxTemplateCache
 		{
 			public WeakReference<ScrollViewer>? ContentElement { get; set; }
 			public int ContentElementSearchCount { get; set; }
+			public int SearchDeleteButtonUpdateVersion { get; set; }
+			public bool HasPendingSearchDeleteButtonUpdate { get; set; }
+			public WeakReference<ColumnDefinition>? DeleteButtonColumn { get; set; }
+			public WeakReference<Button>? SuppressedDeleteButton { get; set; }
 		}
 
 		public static void InvalidateAttachedProperties(DependencyObject obj)
@@ -102,32 +171,239 @@ namespace Microsoft.Maui.Platform
 			"IsDeleteButtonEnabled", typeof(bool), typeof(MauiTextBox),
 			new PropertyMetadata(true, OnIsDeleteButtonEnabledPropertyChanged));
 
-		static void OnIsDeleteButtonEnabledPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs? e = null)
+		internal static void OnIsDeleteButtonEnabledPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs? e = null)
 		{
-			if (d is not FrameworkElement element)
+			if (d is AutoSuggestBox searchBox)
 			{
+				var cache = s_templateCaches.GetOrCreateValue(searchBox);
+				cache.HasPendingSearchDeleteButtonUpdate = true;
+				try
+				{
+					UpdateDeleteButton(searchBox, cache);
+				}
+				finally
+				{
+					// A nested pass supersedes the outgoing pass, even after it returns.
+					cache.HasPendingSearchDeleteButtonUpdate = false;
+				}
+			}
+			else if (d is FrameworkElement element)
+				UpdateDeleteButton(element);
+		}
+
+		internal static bool HasPendingSearchDeleteButtonUpdate(AutoSuggestBox searchBox) =>
+			s_templateCaches.TryGetValue(searchBox, out var cache) && cache.HasPendingSearchDeleteButtonUpdate;
+
+		static void UpdateDeleteButton(FrameworkElement element, TextBoxTemplateCache? cache = null)
+		{
+			// Reentrant mappings must apply their native state before their app mappings run.
+			// Stop an older update when a native write has already triggered a newer pass.
+			var version = cache is null ? 0 : ++cache.SearchDeleteButtonUpdateVersion;
+			var deleteButton = element.GetDescendantByName<Button>(DeleteButtonElementName);
+			if (cache is not null && cache.SuppressedDeleteButton is { } previousButton &&
+				(!previousButton.TryGetTarget(out var previous) || previous != deleteButton))
+			{
+				ReleaseDeleteButton(cache, version);
+				if (version != cache.SearchDeleteButtonUpdateVersion)
+					return;
+			}
+
+			if (deleteButton is null)
+			{
+				if (cache is not null)
+					ReleaseDeleteButtonColumn(cache);
 				return;
 			}
 
-			Button? deleteButton = element.GetDescendantByName<Button>(DeleteButtonElementName);
-
-			// Adjust the second column's width to 'Auto' when the delete button is enabled, and set it to zero when disabled.
-			// Disables the delete button when ClearButtonVisibility is set to Never, and enables it otherwise.
-			// In WinUI, they set the opacity to '0' when the button is disabled. Here, we use IsEnabled to manage visibility.
-			if (deleteButton?.Parent is Grid rootGrid && rootGrid.ColumnDefinitions.Count > 1)
+			var enabled = GetIsDeleteButtonEnabled(element);
+			var grid = deleteButton.Parent as Grid;
+			var columns = grid?.ColumnDefinitions;
+			var index = columns is { Count: > 1 } ? Grid.GetColumn(deleteButton) : -1;
+			if (cache is null)
 			{
-				int deleteButtonColumnIndex = Grid.GetColumn(deleteButton);
-				if (GetIsDeleteButtonEnabled(element))
+				// Preserve the native TextBox behavior used by Entry.
+				if (columns is not null && index >= 0 && index < columns.Count)
 				{
-					rootGrid.ColumnDefinitions[deleteButtonColumnIndex].Width = new UI.Xaml.GridLength(1, UI.Xaml.GridUnitType.Auto);
-					deleteButton.IsEnabled = true;
+					columns[index].Width = enabled ? new(1, UI.Xaml.GridUnitType.Auto) : new(0);
+					deleteButton.IsEnabled = enabled;
 				}
-				else
+
+				return;
+			}
+
+			var column = !enabled && grid is not null && columns is not null && index >= 0 && index < columns.Count &&
+				IsDedicatedDeleteButtonColumn(grid, deleteButton, index) ? columns[index] : null;
+			if (cache.DeleteButtonColumn is { } tracked &&
+				(!tracked.TryGetTarget(out var previousColumn) || previousColumn != column))
+			{
+				ReleaseDeleteButtonColumn(cache);
+				if (version != cache.SearchDeleteButtonUpdateVersion)
+					return;
+			}
+
+			if (column is not null)
+			{
+				cache.DeleteButtonColumn ??= new(column);
+				if (!s_deleteButtonColumns.TryGetValue(column, out var state) || !state.OwnsWidth(column))
 				{
-					rootGrid.ColumnDefinitions[deleteButtonColumnIndex].Width = new UI.Xaml.GridLength(0);
-					deleteButton.IsEnabled = false;
+					var property = ColumnDefinition.WidthProperty;
+					var localValue = column.ReadLocalValue(property);
+					var binding = (localValue as BindingExpression)?.ParentBinding;
+					s_deleteButtonColumns.Remove(column);
+					state = new DeleteButtonColumnState(localValue, binding);
+					s_deleteButtonColumns.Add(column, state);
+					if (binding is not null)
+					{
+						column.ClearValue(property);
+						if (version != cache.SearchDeleteButtonUpdateVersion)
+							return;
+
+						localValue = column.ReadLocalValue(property);
+						if (localValue != DependencyProperty.UnsetValue)
+						{
+							s_deleteButtonColumns.Remove(column);
+							state = new DeleteButtonColumnState(localValue, (localValue as BindingExpression)?.ParentBinding);
+							s_deleteButtonColumns.Add(column, state);
+						}
+					}
+				}
+
+				if (!state.Applied)
+				{
+					state.Applied = true;
+					var binding = state.Binding;
+					state.Binding = null;
+					state.AppliedBinding = binding is not null;
+					if (binding is not null)
+						SetSuppressedBinding(column, ColumnDefinition.WidthProperty, new UI.Xaml.GridLength(0), binding);
+					else
+						column.Width = new UI.Xaml.GridLength(0);
 				}
 			}
+
+			if (version != cache.SearchDeleteButtonUpdateVersion)
+				return;
+
+			if (enabled)
+			{
+				ReleaseDeleteButton(cache, version);
+			}
+			else
+			{
+				cache.SuppressedDeleteButton ??= new(deleteButton);
+				var state = s_searchDeleteButtons.GetOrCreateValue(deleteButton);
+				SuppressButtonProperty(deleteButton, Control.IsEnabledProperty, false, ref state.IsEnabled, cache, version);
+				if (version != cache.SearchDeleteButtonUpdateVersion)
+					return;
+
+				SuppressButtonProperty(deleteButton, UIElement.VisibilityProperty, UI.Xaml.Visibility.Collapsed, ref state.Visibility, cache, version);
+			}
+		}
+
+		static void ReleaseDeleteButton(TextBoxTemplateCache cache, int version)
+		{
+			if (cache.SuppressedDeleteButton?.TryGetTarget(out var button) == true &&
+				s_searchDeleteButtons.TryGetValue(button, out var state))
+			{
+				RestoreButtonProperty(button, Control.IsEnabledProperty, ref state.IsEnabled);
+				if (version != cache.SearchDeleteButtonUpdateVersion)
+					return;
+
+				RestoreButtonProperty(button, UIElement.VisibilityProperty, ref state.Visibility);
+				if (version != cache.SearchDeleteButtonUpdateVersion)
+					return;
+
+				s_searchDeleteButtons.Remove(button);
+			}
+
+			cache.SuppressedDeleteButton = null;
+		}
+
+		static void RestoreButtonProperty(Button button, DependencyProperty property, ref ButtonPropertyState? saved)
+		{
+			if (saved is { } original)
+			{
+				// A nested update can now recapture this property without losing the other snapshot.
+				saved = null;
+				if (original.OwnsValue(button, property))
+					original.Restore(button, property);
+			}
+		}
+
+		static void SuppressButtonProperty(Button button, DependencyProperty property, object value,
+			ref ButtonPropertyState? saved, TextBoxTemplateCache cache, int version)
+		{
+			if (saved is { } original && original.OwnsValue(button, property) && object.Equals(original.AppliedValue, value))
+				return;
+
+			if (saved is not { } snapshot || !snapshot.OwnsValue(button, property))
+			{
+				snapshot = ButtonPropertyState.Capture(button, property);
+				saved = snapshot;
+				if (snapshot.Binding is not null)
+				{
+					button.ClearValue(property);
+					if (version != cache.SearchDeleteButtonUpdateVersion)
+						return;
+
+					// Clearing a binding can synchronously install a new value source.
+					var replacement = ButtonPropertyState.Capture(button, property);
+					if (replacement.LocalValue != DependencyProperty.UnsetValue || replacement.Binding is not null)
+						snapshot = replacement;
+				}
+			}
+
+			saved = snapshot with { AppliedValue = value, AppliedBinding = snapshot.Binding is not null, Binding = null };
+			if (snapshot.Binding is { } binding)
+				SetSuppressedBinding(button, property, value, binding);
+			else
+				button.SetValue(property, value);
+		}
+
+		static bool IsDedicatedDeleteButtonColumn(Grid grid, Button deleteButton, int index)
+		{
+			if (Grid.GetColumnSpan(deleteButton) != 1)
+				return false;
+
+			var columnCount = grid.ColumnDefinitions.Count;
+			var children = grid.Children;
+			// WinUI's spanning background and placeholder can share a dedicated button column,
+			// but a spanning editor needs the space in every column it occupies.
+			for (int i = 0; i < children.Count; i++)
+			{
+				if (children[i] is not FrameworkElement child || child == deleteButton)
+					continue;
+
+				var first = Math.Min(Grid.GetColumn(child), columnCount - 1);
+				var span = Math.Min(Grid.GetColumnSpan(child), columnCount - first);
+				if (index >= first && index < first + span &&
+					(span == 1 || child.Name == ContentElementName || GetContentElement(child) is not null))
+					return false;
+			}
+
+			return true;
+		}
+
+		static void ReleaseDeleteButtonColumn(TextBoxTemplateCache cache)
+		{
+			var tracked = cache.DeleteButtonColumn;
+			cache.DeleteButtonColumn = null;
+			if (tracked?.TryGetTarget(out var column) != true ||
+				!s_deleteButtonColumns.TryGetValue(column, out var state))
+				return;
+
+			s_deleteButtonColumns.Remove(column);
+			if (!state.OwnsWidth(column))
+				return;
+
+			var property = ColumnDefinition.WidthProperty;
+			var binding = GetSuppressedBinding((column.ReadLocalValue(property) as BindingExpression)?.ParentBinding) ?? state.Binding;
+			if (binding is not null)
+				BindingOperations.SetBinding(column, property, binding);
+			else if (state.LocalValue is UI.Xaml.GridLength width)
+				column.Width = width;
+			else
+				column.ClearValue(property);
 		}
 	}
 }
