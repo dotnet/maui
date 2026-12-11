@@ -36,8 +36,8 @@ keeps being parsed at runtime, where it fails as before.
 
 | Id | Severity | Meaning |
 |-|-|-|
-| MAUIG1050 | Warning | The runtime parser rejects the stylesheet, so it throws when it is loaded. It isn't compiled. |
-| MAUIG1051 | Info | Part of the stylesheet is silently ignored by the runtime parser, for example a last declaration without a terminating `;` (`label { color: red }`), or a rule that isn't closed. |
+| `MAUIG1050` | Warning | The runtime parser rejects the stylesheet, so it throws when it is loaded. It isn't compiled. |
+| `MAUIG1051` | Info | Part of the stylesheet is silently ignored by the runtime parser, for example a last declaration without a terminating `;` (`label { color: red }`), or a rule that isn't closed. |
 
 ## Runtime APIs
 
