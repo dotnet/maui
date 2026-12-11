@@ -130,7 +130,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (changes is not null)
 				for (var i = changes.Count - 1; i >= start; i--)
 					if (changes[i] is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs
-						{ OriginalChange.Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or NotifyCollectionChangedAction.Remove })
+						{ OriginalChange.Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or
+							NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace })
 						return (new List<object?>(snapshot), i);
 
 			return (null, -1);
@@ -226,17 +227,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				case NotifyCollectionChangedAction.Remove:
 					return index >= end ? index - (end - start) : index >= start ? -1 : index;
 				case NotifyCollectionChangedAction.Replace:
-					if (index >= end)
-						return index + newCount - (end - start);
-					if (index < start)
-						return index;
-					var offset = index - start;
-					if (change.OldItems is not { } oldItems || change.NewItems is not { } newItems)
-						return -1;
-					if (offset < newCount && SameSnapshotItem(newItems[offset], item))
-						return index;
-					var replacementIndex = FindUniqueIndex(newItems, item);
-					return replacementIndex >= 0 && FindUniqueIndex(oldItems, item) == offset ? newStart + replacementIndex : -1;
+					return MapReplacementIndex(index, item, start, newStart, change.OldItems!, change.NewItems!);
 				case NotifyCollectionChangedAction.Move:
 					return MapMovedIndex(index, start, newStart, newCount);
 				case NotifyCollectionChangedAction.Reset when
@@ -265,7 +256,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							return mapped >= 0 && mapped < reset.Items.Count && SameSnapshotItem(reset.Items[mapped], item) ? mapped : -1;
 						}
 					}
-					// An indexless replacement can retain a unique occurrence within its payload.
+					if (before is not null && original.Action == NotifyCollectionChangedAction.Replace)
+					{
+						var replacement = MarshalingObservableCollection.FindReplacementIndex(before, reset.Items, original);
+						if (replacement >= 0)
+						{
+							var mapped = MapReplacementIndex(index, item, replacement, replacement, original.OldItems!, original.NewItems!);
+							return mapped >= 0 && mapped < reset.Items.Count && SameSnapshotItem(reset.Items[mapped], item) ? mapped : -1;
+						}
+					}
+
+					// If we cannot locate the replacement, fall back to a unique occurrence in the whole snapshot.
 					if (HasSnapshotItem(original.OldItems, item) &&
 						(original.Action != NotifyCollectionChangedAction.Replace ||
 						 FindUniqueIndex(original.OldItems!, item) < 0 ||
@@ -275,6 +276,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				default:
 					return -1;
 			}
+		}
+
+		static int MapReplacementIndex(int index, object? item, int oldStart, int newStart, IList oldItems, IList newItems)
+		{
+			if (index >= oldStart + oldItems.Count)
+				return index + newItems.Count - oldItems.Count;
+			if (index < oldStart)
+				return index;
+
+			var offset = index - oldStart;
+			if (offset < newItems.Count && SameSnapshotItem(newItems[offset], item))
+				return index;
+
+			var replacementIndex = FindUniqueIndex(newItems, item);
+			return replacementIndex >= 0 && FindUniqueIndex(oldItems, item) == offset ? newStart + replacementIndex : -1;
 		}
 
 		static int MapMovedIndex(int index, int oldStart, int newStart, int count)

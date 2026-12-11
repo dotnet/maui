@@ -292,19 +292,24 @@ namespace Microsoft.Maui.Controls
 
 		NotifyCollectionChangedEventArgs RecoverReplace(IList items, NotifyCollectionChangedEventArgs change)
 		{
+			var index = FindReplacementIndex(this, items, change);
+			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, change.NewItems, change.OldItems, index);
+		}
+
+		internal static int FindReplacementIndex(IList before, IList after, NotifyCollectionChangedEventArgs change)
+		{
 			var length = change.NewItems.Count;
-			if (change.OldItems.Count != length || length == 0 || items.Count != Count || length > Count)
-				return null;
+			if (change.OldItems.Count != length || length == 0 || after.Count != before.Count || length > before.Count)
+				return -1;
 
 			// Include any unchanged edge items from the original notification, which may need to rebind.
-			var lastStart = Math.Min(MatchingPrefix(this, items), Count - length);
-			var end = Count - 1;
-			while (end >= 0 && SameItem(this[end], items[end]))
+			var lastStart = Math.Min(MatchingPrefix(before, after), before.Count - length);
+			var end = before.Count - 1;
+			while (end >= 0 && SameItem(before[end], after[end]))
 				end--;
 
-			var index = FindUniqueMatch(new MatchSequence(this, items), new MatchSequence(change.OldItems, change.NewItems),
+			return FindUniqueMatch(new MatchSequence(before, after), new MatchSequence(change.OldItems, change.NewItems),
 				Math.Max(0, end - length + 1), lastStart);
-			return index < 0 ? null : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, change.NewItems, change.OldItems, index);
 		}
 
 		NotifyCollectionChangedEventArgs RecoverAdd(IList items, IList added, bool preserveSynchronousInsert)

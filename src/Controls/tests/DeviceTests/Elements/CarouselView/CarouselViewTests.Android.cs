@@ -951,6 +951,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("MoveWithoutOldIndexWithRepeatedTarget", 2, "D")]
 		[InlineData("AmbiguousMoveWithoutOldIndex", 0, "B")]
 		[InlineData("ReplaceWithoutIndexKeepingTarget", 3, "D")]
+		[InlineData("ReplaceWithoutIndexKeepingDuplicateTarget", 3, "D")]
 		[InlineData("ReorderWithinReplacement", 2, "D")]
 		[InlineData("RemoveSelectedDuplicate", 0, "replacement")]
 		public async Task LoopingRebuildRetainsTheRequestedOccurrence(string mutation, int expectedPosition, string expectedItem)
@@ -962,19 +963,22 @@ namespace Microsoft.Maui.DeviceTests
 			var repeatedMove = mutation == "MoveWithoutOldIndexWithRepeatedTarget";
 			var queuedReplacement = mutation == "PrependRepeatedItemAfterQueuedReplacement";
 			var repeatedPrepend = queuedReplacement || mutation == "PrependRepeatedItemWithoutIndex";
-			var repeatedTarget = repeatedPrepend || repeatedMove || removeOtherDuplicate || mutation is "IntroduceEarlierDuplicate" or "PrependWithoutIndexWithDuplicate";
+			var replaceKeepingDuplicate = mutation == "ReplaceWithoutIndexKeepingDuplicateTarget";
+			var repeatedTarget = repeatedPrepend || repeatedMove || removeOtherDuplicate || replaceKeepingDuplicate ||
+				mutation is "IntroduceEarlierDuplicate" or "PrependWithoutIndexWithDuplicate";
 			var items = ambiguousMove
 				? new LoopingReplayItems { "A", "B", "C", "D" }
 				: repeatedMove
 				? new LoopingReplayItems { "A", "B", "D", "C" }
 				: repeatedPrepend
 				? new LoopingReplayItems { "A", queuedReplacement ? "B" : "X", "D", "C" }
-				: new LoopingReplayItems { "A", removeTarget || removeOtherDuplicate || mutation == "PrependWithoutIndexWithDuplicate" ? "D" : "B", "C" };
+				: new LoopingReplayItems { "A", removeTarget || removeOtherDuplicate || replaceKeepingDuplicate ||
+					mutation == "PrependWithoutIndexWithDuplicate" ? "D" : "B", "C" };
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
 				Loop = true,
-				ItemsUpdatingScrollMode = removeTarget || mutation == "ReplaceWithoutIndexKeepingTarget"
+				ItemsUpdatingScrollMode = removeTarget || replaceKeepingDuplicate || mutation == "ReplaceWithoutIndexKeepingTarget"
 					? ItemsUpdatingScrollMode.KeepItemsInView
 					: ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
@@ -1025,7 +1029,7 @@ namespace Microsoft.Maui.DeviceTests
 							items.RemoveAt(3);
 						else if (repeatedPrepend || mutation is "PrependWithoutIndex" or "PrependWithoutIndexWithDuplicate")
 							items.PrependWithoutIndex("X");
-						else if (mutation == "ReplaceWithoutIndexKeepingTarget")
+						else if (replaceKeepingDuplicate || mutation == "ReplaceWithoutIndexKeepingTarget")
 							items.ReplaceFirstOfPairWithoutIndex(2, "X");
 						else if (mutation == "ReorderWithinReplacement")
 							items.SwapAdjacentWithReplace(2);
