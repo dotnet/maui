@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1118,6 +1119,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			using var restored = await UriImageSourceCache.GetStreamAsync(secondUri, TimeSpan.FromDays(1), Download, cache.Path, default);
 			Assert.True(restored.CanSeek);
 			Assert.True(File.Exists(secondPath));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AbandonedTemporaryStreamReleasesCacheSpace(bool publishFailure)
+		{
+			using var cache = new TemporaryDirectory();
+			var uri = new Uri("https://example.com/first.png");
+			var nextUri = new Uri(uri, "/next.png");
+			byte[] data = new byte[16 * 1024 * 1024];
+			var path = AbandonTemporaryStream(cache.Path, uri, data, publishFailure);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+
+			var validity = TimeSpan.FromDays(1);
+			using var stream = await UriImageSourceCache.GetStreamAsync(
+				nextUri, validity, _ => Task.FromResult<Stream>(new MemoryStream(data)), cache.Path, default);
+
+			Assert.IsType<FileStream>(stream);
+			Assert.True(File.Exists(UriImageSourceCache.GetCachePath(nextUri, cache.Path)));
+			Assert.False(File.Exists(path));
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static string AbandonTemporaryStream(string cacheDirectory, Uri uri, byte[] data, bool publishFailure)
+		{
+			var path = UriImageSourceCache.GetCachePath(uri, cacheDirectory);
+			if (publishFailure)
+				Directory.CreateDirectory(path);
+			var stream = UriImageSourceCache.GetStreamAsync(
+				uri, TimeSpan.FromDays(1), _ => Task.FromResult<Stream>(new MemoryStream(data)), cacheDirectory, default,
+				maxCacheEntrySize: publishFailure ? data.Length : data.Length - 1).GetAwaiter().GetResult();
+			Assert.Equal(publishFailure, stream.CanSeek);
+			var temporaryPath = Assert.Single(Directory.EnumerateFiles(Path.GetDirectoryName(path), "*.tmp"));
+			Assert.True(new FileInfo(temporaryPath).Length > UriImageSourceCache.MaxTemporaryCacheSize - data.Length);
+			GC.KeepAlive(stream);
+			return temporaryPath;
 		}
 
 		sealed class ChunkedMemoryStream(byte[] data) : MemoryStream(data)

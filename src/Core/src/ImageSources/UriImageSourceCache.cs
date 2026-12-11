@@ -157,7 +157,8 @@ namespace Microsoft.Maui
 							copyResult.FileBytes,
 							copyResult.Overflow,
 							downloaded,
-							reservation);
+							reservation,
+							cacheError);
 						temporaryPath = null;
 						reservation = null;
 						return temporaryStream;
@@ -609,14 +610,13 @@ namespace Microsoft.Maui
 			readonly FileStream? _fileStream;
 			readonly MemoryStream _overflowStream;
 			readonly Stream _networkStream;
-			readonly IDisposable _reservation;
-			readonly string _path;
+			readonly TemporaryFileLease _lease;
+			readonly Action<Exception>? _cacheError;
 			long _fileBytesRemaining;
 			int _currentStream;
 
-			public TemporaryAndNetworkStream(string path, long fileBytes, byte[] overflow, Stream networkStream, IDisposable reservation)
+			public TemporaryAndNetworkStream(string path, long fileBytes, byte[] overflow, Stream networkStream, TemporaryCacheReservation reservation, Action<Exception>? cacheError)
 			{
-				_path = path;
 				if (fileBytes > 0)
 				{
 					if (new FileInfo(path).Length < fileBytes)
@@ -626,7 +626,8 @@ namespace Microsoft.Maui
 				_fileBytesRemaining = fileBytes;
 				_overflowStream = new MemoryStream(overflow, writable: false);
 				_networkStream = networkStream;
-				_reservation = reservation;
+				_lease = new TemporaryFileLease(path, reservation);
+				_cacheError = cacheError;
 			}
 
 			public override bool CanRead => true;
@@ -699,21 +700,16 @@ namespace Microsoft.Maui
 			{
 				if (disposing)
 				{
-					_fileStream?.Dispose();
-					_overflowStream.Dispose();
-					_networkStream.Dispose();
-					_reservation.Dispose();
-				}
-
-				try
-				{
-					File.Delete(_path);
-				}
-				catch (IOException)
-				{
-				}
-				catch (UnauthorizedAccessException)
-				{
+					try
+					{
+						_fileStream?.Dispose();
+						_overflowStream.Dispose();
+						_networkStream.Dispose();
+					}
+					finally
+					{
+						_lease.Dispose(_cacheError);
+					}
 				}
 
 				base.Dispose(disposing);
@@ -723,15 +719,13 @@ namespace Microsoft.Maui
 		sealed class TemporaryFileStream : Stream
 		{
 			readonly Stream _stream;
-			readonly string _path;
-			readonly IDisposable _reservation;
+			readonly TemporaryFileLease _lease;
 			readonly Action<Exception>? _cacheError;
 
-			public TemporaryFileStream(Stream stream, string path, IDisposable reservation, Action<Exception>? cacheError)
+			public TemporaryFileStream(Stream stream, string path, TemporaryCacheReservation reservation, Action<Exception>? cacheError)
 			{
 				_stream = stream;
-				_path = path;
-				_reservation = reservation;
+				_lease = new TemporaryFileLease(path, reservation);
 				_cacheError = cacheError;
 			}
 
@@ -758,12 +752,47 @@ namespace Microsoft.Maui
 					}
 					finally
 					{
-						TryDelete(new FileInfo(_path), _cacheError);
-						_reservation.Dispose();
+						_lease.Dispose(_cacheError);
 					}
 				}
 
 				base.Dispose(disposing);
+			}
+		}
+
+		// Only transferred files need a finalizer. It does not retain the caller's stream or error callback.
+		sealed class TemporaryFileLease(string path, TemporaryCacheReservation reservation)
+		{
+			string? _path = path;
+
+			~TemporaryFileLease() => Release(cacheError: null);
+
+			public void Dispose(Action<Exception>? cacheError)
+			{
+				try
+				{
+					Release(cacheError);
+				}
+				finally
+				{
+					GC.SuppressFinalize(this);
+				}
+			}
+
+			void Release(Action<Exception>? cacheError)
+			{
+				var path = Interlocked.Exchange(ref _path, null);
+				if (path is null)
+					return;
+
+				try
+				{
+					TryDelete(new FileInfo(path), cacheError);
+				}
+				finally
+				{
+					reservation.Dispose();
+				}
 			}
 		}
 
