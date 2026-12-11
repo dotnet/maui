@@ -2880,6 +2880,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		sealed class PickerOptionsHost : ContentView
 		{
 			public string Choice { get; set; }
+			public int Index { get; set; }
 			public ObservableCollection<string> Items { get; } = new() { "A", "B" };
 		}
 
@@ -3034,6 +3035,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		sealed class SelfSelectionPicker : Picker
 		{
 			public string Choice { get; set; }
+			public int Index { get; set; }
 			public ObservableCollection<string> Options { get; set; }
 		}
 
@@ -3426,6 +3428,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (!explicitSource)
 				Assert.Equal(1, previous.SelectedIndex);
 			Assert.Equal(0, (source ?? next).SelectedIndex);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void FixedItemsReconcileBeforeObserversWithRelativeOutputIndex(bool useAncestor)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new SelfSelectionPicker { ItemsSource = items };
+			var host = new PickerOptionsHost { Content = picker };
+			picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerOptionsHost.Index),
+				BindingMode.OneWayToSource, source: useAncestor
+					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))
+					: RelativeBindingSource.Self));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "First" };
+			picker.SelectedIndex = 1;
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "Second" };
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal(0, useAncestor ? host.Index : picker.Index);
+			GC.KeepAlive(host);
 		}
 
 		[Theory]

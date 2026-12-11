@@ -404,7 +404,8 @@ namespace Microsoft.Maui.Controls
 			!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext &&
 			!_hasPendingSelectedIndex && indexBinding == _reattachedIndexBinding &&
 			indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWayToSource &&
-			(HasExplicitSource(indexBinding) || (IsImplicitBinding(indexBinding) && indexBinding.HasAppliedSource(BindingContext)));
+			(HasExplicitSource(indexBinding) || HasSelfSource(indexBinding) || HasAncestorElementSource(indexBinding) ||
+			 (IsImplicitBinding(indexBinding) && indexBinding.HasAppliedSource(BindingContext)));
 
 		bool CanReconcileIndexBeforeImplicitItemsSourceReattaches(BindingBase itemsBinding, BindingBase indexBinding) =>
 			itemsBinding != _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
