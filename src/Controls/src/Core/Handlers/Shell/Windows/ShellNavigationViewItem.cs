@@ -186,11 +186,14 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnIsSelectedChanged(DependencyObject sender, DependencyProperty property)
 		{
-			if (!_trackingItem || _updatingItem)
+			if (_updatingItem)
 				return;
 
 			if (Content is ShellFlyoutItemView flyoutItemView)
-				flyoutItemView.IsSelected = IsSelected;
+			{
+				if (_trackingItem)
+					flyoutItemView.IsSelected = IsSelected;
+			}
 			else if (IsDefaultTabItem && DataContext is NavigationViewItemViewModel viewModel &&
 				viewModel.IsSelected != IsSelected)
 				viewModel.IsSelected = IsSelected;

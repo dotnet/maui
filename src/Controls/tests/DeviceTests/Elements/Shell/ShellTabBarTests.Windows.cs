@@ -24,6 +24,45 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellTests
 	{
 		[Fact]
+		public Task TabSelectionBeforeLoadedIsPreserved() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var model = new NavigationViewItemViewModel { Content = "Selected tab", IsEnabled = true };
+			var item = new Controls.Platform.ShellNavigationViewItem
+			{
+				Tag = "MauiTabNavigationItem",
+				DataContext = model
+			};
+
+			Assert.False(item.IsLoaded);
+			item.IsSelected = true;
+
+			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+			await host.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => item.IsLoaded);
+				Assert.True(item.IsSelected);
+				Assert.True(model.IsSelected);
+
+				model.IsSelected = false;
+				Assert.False(item.IsSelected);
+				item.IsSelected = true;
+				Assert.True(model.IsSelected);
+
+				host.Children.Clear();
+				await AssertEventually(() => !item.IsLoaded);
+				var previousSelection = model.IsSelected;
+				var nextModel = new NavigationViewItemViewModel { IsEnabled = true };
+				item.DataContext = nextModel;
+				host.Children.Add(item);
+				await AssertEventually(() => item.IsLoaded);
+				Assert.False(item.IsSelected);
+				Assert.False(nextModel.IsSelected);
+				Assert.Equal(previousSelection, model.IsSelected);
+			}, MauiContext);
+		});
+
+		[Fact]
 		public Task CustomFlyoutItemKeepsWrappedNativeContent() => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();
