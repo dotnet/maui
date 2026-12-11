@@ -2179,6 +2179,10 @@ namespace Microsoft.Maui.DeviceTests
 
 					groups.RemoveAt(0);
 					Assert.Equal((0, 1), Assert.Single(observer.Removals));
+					observer.Removals.Clear();
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
 				}
 				finally
 				{
