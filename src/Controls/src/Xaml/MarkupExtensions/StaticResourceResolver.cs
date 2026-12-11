@@ -15,6 +15,30 @@ namespace Microsoft.Maui.Controls.Xaml.Internals
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static class StaticResourceResolver
 	{
+		/// <summary>Resolves a resource assigned to a theme value without rooting property metadata when diagnostics are disabled.</summary>
+		/// <param name="key">The resource key.</param>
+		/// <param name="parentObjects">The target object followed by its parents, innermost first.</param>
+		/// <param name="targetPropertyName">The name of the <see cref="AppThemeBindingExtension.Light"/>, <see cref="AppThemeBindingExtension.Dark"/>, or <see cref="AppThemeBindingExtension.Default"/> property.</param>
+		/// <param name="rootObject">The root object of the XAML file.</param>
+		/// <param name="lineNumber">The line of the markup extension in the XAML file.</param>
+		/// <param name="linePosition">The position of the markup extension in the line.</param>
+		public static object? ResolveAppThemeBinding(string key, ReadOnlySpan<object?> parentObjects, string targetPropertyName, object rootObject, int lineNumber, int linePosition)
+		{
+			Func<PropertyInfo?>? getTargetProperty = null;
+			// Keep the factories behind the feature switch, so trimming can remove their metadata roots.
+			if (RuntimeFeature.EnableMauiDiagnostics)
+			{
+				getTargetProperty = targetPropertyName switch
+				{
+					nameof(AppThemeBindingExtension.Light) => static () => typeof(AppThemeBindingExtension).GetProperty(nameof(AppThemeBindingExtension.Light)),
+					nameof(AppThemeBindingExtension.Dark) => static () => typeof(AppThemeBindingExtension).GetProperty(nameof(AppThemeBindingExtension.Dark)),
+					nameof(AppThemeBindingExtension.Default) => static () => typeof(AppThemeBindingExtension).GetProperty(nameof(AppThemeBindingExtension.Default)),
+					_ => null,
+				};
+			}
+			return Resolve(key, parentObjects, null, typeof(object), getTargetProperty, rootObject, lineNumber, linePosition);
+		}
+
 		/// <summary>Resolves a resource assigned to a bindable property.</summary>
 		/// <param name="key">The resource key.</param>
 		/// <param name="parentObjects">The target object followed by its parents, innermost first.</param>

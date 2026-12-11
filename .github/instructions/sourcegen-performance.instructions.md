@@ -27,10 +27,15 @@ measuring: [`docs/design/MeasuringAllocations.md`](../../docs/design/MeasuringAl
   var value = ((IMarkupExtension)new StaticResourceExtension { Key = "Primary" }).ProvideValue(sp);
 
   // Do (#41161): 0 B per use
-  var value = StaticResourceResolver.Resolve("Primary", [ext, __root], typeof(object),
-      static () => typeof(AppThemeBindingExtension).GetProperty("Light"), __root, 8, 5);
+  var value = StaticResourceResolver.ResolveAppThemeBinding("Primary", [ext, __root],
+      "Light", __root, 8, 5);
   ```
 
+- Use `StaticResourceResolver.ResolveAppThemeBinding` for static resources assigned to theme
+  values. Its metadata factories sit behind `RuntimeFeature.EnableMauiDiagnostics`, so disabled
+  diagnostics let trimming remove the reflection roots, not merely defer their lookup.
+  Custom markup extensions still receive their real `PropertyInfo` value target. Fall back to the
+  existing resolver when targeting a runtime without this helper.
 - **No wrappers unwrapped by reflection.** An inferred `{OnIdiom}`/`{OnPlatform}` with a known
   target type selects the value directly (a `DeviceInfo.Idiom` switch), not via `OnIdiom<T>` and
   implicit-operator lookup (#41161). Keep the wrapper where user code can see it (explicit

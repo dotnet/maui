@@ -1498,10 +1498,20 @@ internal class KnownMarkups
 		// A collection expression lets the compiler pass the parents on the stack.
 		var parentsExpression = $"[{string.Join(", ", parents)}]";
 
+		var resolverMethod = "Resolve";
 		string targetArguments;
 		var (bpFieldSymbol, propertySymbol, extensionProperty) = node.GetValueTargetMembers(context);
 		if (bpFieldSymbol is not null)
 			targetArguments = bpFieldSymbol.ToFQDisplayString();
+		else if (extensionProperty is null
+			&& propertySymbol is { Name: "Light" or "Dark" or "Default" }
+			&& SymbolEqualityComparer.Default.Equals(propertySymbol.ContainingType, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.AppThemeBindingExtension"))
+			&& resolver.GetMembers("ResolveAppThemeBinding").OfType<IMethodSymbol>()
+				.Any(method => method.IsStatic && method.DeclaredAccessibility == Accessibility.Public && method.Parameters.Length == 6))
+		{
+			resolverMethod = "ResolveAppThemeBinding";
+			targetArguments = SymbolDisplay.FormatLiteral(propertySymbol.Name, true);
+		}
 		else if (propertySymbol is not null && GetTypeOfExpression(propertySymbol.Type) is string propertyType)
 		{
 			var propertyInfo = extensionProperty is not null
@@ -1518,7 +1528,7 @@ internal class KnownMarkups
 
 		// Match the nullable-oblivious IMarkupExtension.ProvideValue path this replaces.
 		// A null result must still reach the target (for example, deferred Style.BasedOn).
-		value = $"{resolver.ToFQDisplayString()}.Resolve({SymbolDisplay.FormatLiteral(key, true)}, {parentsExpression}, {targetArguments}, {rootVar?.ValueAccessor ?? "this"}, {line}, {position})!";
+		value = $"{resolver.ToFQDisplayString()}.{resolverMethod}({SymbolDisplay.FormatLiteral(key, true)}, {parentsExpression}, {targetArguments}, {rootVar?.ValueAccessor ?? "this"}, {line}, {position})!";
 		return true;
 
 		static string? GetTypeOfExpression(ITypeSymbol type)
