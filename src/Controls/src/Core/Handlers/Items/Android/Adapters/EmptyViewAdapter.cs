@@ -660,7 +660,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
 							property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
 				VerticalStackLayout when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
-					IsPresentationProperty(property) && HasExplicitSource(binding)),
+					(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
+						property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
 				Grid or VerticalStackLayout when element is Grid || element.GetType() == typeof(VerticalStackLayout) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsPresentationProperty(property) && HasExplicitSource(binding)),
