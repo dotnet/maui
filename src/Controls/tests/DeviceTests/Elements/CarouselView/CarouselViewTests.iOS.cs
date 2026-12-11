@@ -151,6 +151,56 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ReplacementNullCurrentItemPositionRedirectCentersRequestedItem() =>
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3, fromNullCurrentItem: true);
 
+		[Fact]
+		public async Task AnimatedReplacementRedirectToCenteredOriginCompletesSelection()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
+			SetupBuilder();
+			var items = new[] { "First", "Second" };
+			var replacement = new[] { "New First", "New Second" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				IsScrollAnimated = true,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					!controller.IsScrollInteractionActive());
+
+				bool redirected = false;
+				carousel.CurrentItemChanged += (_, e) =>
+				{
+					if (e.CurrentItem is null && !redirected)
+					{
+						redirected = true;
+						carousel.Position = 1;
+						carousel.Position = 0;
+					}
+				};
+
+				carousel.ItemsSource = replacement;
+				Assert.True(redirected);
+				Assert.Null(carousel.CurrentItem);
+				await AssertEventually(() => ReferenceEquals(carousel.CurrentItem, replacement[0]));
+				Assert.Equal(0, carousel.Position);
+
+				carousel.Position = 1;
+				await AssertEventually(() => ReferenceEquals(carousel.CurrentItem, replacement[1]));
+				Assert.Equal(1, carousel.Position);
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]

@@ -1100,6 +1100,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 		}
 
+		bool IsNativePageCentered(int position)
+		{
+			if (ItemsSource is null || position < 0 || position >= ItemsSource.ItemCount)
+			{
+				return false;
+			}
+
+			using var indexPath = GetScrollToIndexPath(position);
+			if (CollectionView.CellForItem(indexPath) is not { Hidden: false } cell)
+			{
+				return false;
+			}
+
+			var bounds = cell.Bounds;
+			if (bounds.Width <= 0 || bounds.Height <= 0)
+			{
+				return false;
+			}
+
+			// Horizontal compositional cells live in an embedded scroller.
+			var frame = cell.ConvertRectToView(bounds, CollectionView);
+			var viewport = CollectionView.Bounds;
+			return IsHorizontal
+				? Math.Abs((double)(frame.GetMidX() - viewport.GetMidX())) <= 1
+				: Math.Abs((double)(frame.GetMidY() - viewport.GetMidY())) <= 1;
+		}
+
 		void ScrollToPosition(int goToPosition, int carouselPosition, bool animate, bool forceScroll = false,
 			bool supersedePositionDebounce = false)
 		{
@@ -1613,9 +1640,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 								return;
 							}
 
-							// The new source has no selected item yet. Still issue a native scroll:
-							// returning to the reset origin does not mean UIKit landed there.
-							bool animate = currentCarousel.AnimatePositionChanges;
+							// Still repair the native offset, but complete a centered reset synchronously:
+							// an animated no-op need not emit an arrival callback.
+							bool animate = currentCarousel.AnimatePositionChanges &&
+								(sourceResetOrigin < 0 || !IsNativePageCentered(updatedCarouselPosition));
 							ScrollToPosition(updatedCarouselPosition, updatedCurrentItemPosition,
 								animate, forceScroll: sourceResetOrigin >= 0);
 							if (sourceResetOrigin >= 0 && !animate && _gotoPosition == updatedCarouselPosition &&
