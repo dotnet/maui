@@ -318,6 +318,68 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(ViewStates.Gone, cancel.Visibility);
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task FactorySearchViewRestoresDetachedCancelButtonVisibility(bool remapBeforeRestoring) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const string visibilityProperty = nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility);
+				var searchBar = new SearchBarVisibilityStub { Text = "search", ClearButtonVisibility = ClearButtonVisibility.PlatformDefault };
+				var handler = new SearchBarHandler();
+				using var native = new SearchView(MauiContext.Context);
+				native.SetIconifiedByDefault(false);
+				var previousFactory = SearchBarHandler.PlatformViewFactory;
+				try
+				{
+					SearchBarHandler.PlatformViewFactory = _ => native;
+					InitializeViewHandler(searchBar, handler);
+				}
+				finally
+				{
+					SearchBarHandler.PlatformViewFactory = previousFactory;
+				}
+
+				try
+				{
+					var cancel = Assert.IsAssignableFrom<ImageView>(native.GetCancelButton());
+					var parent = Assert.IsAssignableFrom<ViewGroup>(cancel.Parent);
+					var index = parent.IndexOfChild(cancel);
+					Assert.Equal(ViewStates.Visible, cancel.Visibility);
+
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.Never;
+					handler.UpdateValue(visibilityProperty);
+					Assert.Equal(ViewStates.Gone, cancel.Visibility);
+
+					parent.RemoveView(cancel);
+					try
+					{
+						Assert.Null(native.GetCancelButton());
+						if (remapBeforeRestoring)
+							handler.UpdateValue(visibilityProperty);
+						else
+						{
+							searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+							handler.UpdateValue(visibilityProperty);
+						}
+
+						Assert.Equal(ViewStates.Visible, cancel.Visibility);
+					}
+					finally
+					{
+						parent.AddView(cancel, index);
+					}
+
+					searchBar.ClearButtonVisibility = ClearButtonVisibility.PlatformDefault;
+					handler.UpdateValue(visibilityProperty);
+					Assert.Equal(ViewStates.Visible, cancel.Visibility);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+
 		[Fact(DisplayName = "ReadOnly SearchBar Is Still Focusable")]
 		public async Task ReadOnlySearchBarIsFocusable()
 		{

@@ -162,7 +162,7 @@ namespace Microsoft.Maui.Platform
 			var cancelButton = searchView.GetCancelButton();
 			if (previousOverride is not null && !ReferenceEquals(previousOverride.Button, cancelButton))
 			{
-				s_closeButtonOverrides.Remove(searchView);
+				ReleaseCancelButtonOverride(searchView, previousOverride);
 				previousOverride = null;
 			}
 
@@ -196,14 +196,17 @@ namespace Microsoft.Maui.Platform
 			if (searchView is MauiSearchView mauiSearchView)
 				mauiSearchView.PreserveMappedCancelButtonVisibility = false;
 
-			if (!s_closeButtonOverrides.TryGetValue(searchView, out var previousOverride))
-				return;
+			if (s_closeButtonOverrides.TryGetValue(searchView, out var previousOverride))
+				ReleaseCancelButtonOverride(searchView, previousOverride);
+		}
 
+		static void ReleaseCancelButtonOverride(SearchView searchView, CloseButtonVisibilityOverride previousOverride)
+		{
 			s_closeButtonOverrides.Remove(searchView);
-			if (ReferenceEquals(searchView.GetCancelButton(), previousOverride.Button) &&
-				HasQuery(searchView) == previousOverride.HasQuery &&
+			if (previousOverride.Button.IsAlive() &&
 				previousOverride.Button.Visibility == previousOverride.AppliedVisibility &&
-				previousOverride.AppliedVisibility != previousOverride.NativeVisibility)
+				previousOverride.AppliedVisibility != previousOverride.NativeVisibility &&
+				HasQuery(searchView) == previousOverride.HasQuery)
 			{
 				previousOverride.Button.Visibility = previousOverride.NativeVisibility;
 			}
