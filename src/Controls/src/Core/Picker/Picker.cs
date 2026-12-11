@@ -961,18 +961,25 @@ namespace Microsoft.Maui.Controls
 
 		void OnItemsSourceChanged(IList oldValue, IList newValue)
 		{
+			bool reconcileEquivalentItemsForIndex = false;
 			if (IsApplyingBindingContext && !ReferenceEquals(oldValue, newValue))
 			{
 				_itemsSourceChangedSinceBindingsCompleted = true;
 				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 				if (!_itemsSourceReplacedSelection && HasTypedAncestorSource(itemBinding) &&
-					IsInputOnlySelectionBinding(SelectedItemProperty) && GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)
+					IsInputOnlySelectionBinding(SelectedItemProperty) && indexBinding is null)
 				{
 					var index = SelectedIndex;
 					_itemsSourceReplacedSelection = index < 0 || newValue is null ||
 						index >= newValue.Count || !Equals(newValue[index], SelectedItem) ||
 						(itemBinding is MultiBinding && !HaveEquivalentItems(oldValue, newValue));
 				}
+				else if (itemBinding is null && Handler is null && _indexRequest is null && !_hasPendingSelectedIndex &&
+					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+					IsInputOnlySelectionBinding(SelectedIndexProperty) && HasTypedAncestorSource(indexBinding) &&
+					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()))
+					reconcileEquivalentItemsForIndex = HaveEquivalentItems(oldValue, newValue);
 			}
 
 			if (ReferenceEquals(oldValue, _subscribedItemsSourceCollection))
@@ -986,7 +993,7 @@ namespace Microsoft.Maui.Controls
 			if (newValue != null)
 			{
 				((LockableObservableListWrapper)Items).IsLocked = true;
-				ResetItems(itemsSourceChanged: true);
+				ResetItems(itemsSourceChanged: true, reconcileInOrder: reconcileEquivalentItemsForIndex);
 			}
 			else
 			{
@@ -1239,7 +1246,7 @@ namespace Microsoft.Maui.Controls
 			return newIndex >= 0 ? newIndex : SelectedIndex;
 		}
 
-		void ResetItems(bool itemsSourceChanged = false)
+		void ResetItems(bool itemsSourceChanged = false, bool reconcileInOrder = false)
 		{
 			if (ItemsSource == null)
 				return;
@@ -1250,7 +1257,7 @@ namespace Microsoft.Maui.Controls
 			foreach (object item in ItemsSource)
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
 
-			if (DeferItemsUpdateForBindingContext(reset: true, itemsSourceChanged: itemsSourceChanged,
+			if (!reconcileInOrder && DeferItemsUpdateForBindingContext(reset: true, itemsSourceChanged: itemsSourceChanged,
 				itemsCountUnchanged: previousCount == Items.Count))
 				return;
 
