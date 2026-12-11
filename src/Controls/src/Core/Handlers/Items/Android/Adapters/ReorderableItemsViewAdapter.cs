@@ -84,10 +84,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				var reorderAhead = CollectionChangedDispatcher.IsDispatchRequired;
-				if (reorderAhead && (fromGroupIndex != toGroupIndex ||
-					fromItemsSource is not ObservableItemsSource { Snapshot: { } snapshot } ||
-					!CollectionChangedDispatcher.TryBeginReorderAhead(snapshot, fromItemIndex, toItemIndex)))
-					return false;
+				if (reorderAhead)
+				{
+					if (fromItemsSource is not ObservableItemsSource { Snapshot: { } snapshot })
+						return false;
+					if (fromGroupIndex == toGroupIndex)
+					{
+						if (!CollectionChangedDispatcher.TryBeginReorderAhead(snapshot, fromItemIndex, toItemIndex))
+							return false;
+					}
+					else if (toItemsSource is not ObservableItemsSource { Snapshot: { } toSnapshot } ||
+						!CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(snapshot, fromItemIndex, toSnapshot, toItemIndex))
+						return false;
+				}
 
 				try
 				{

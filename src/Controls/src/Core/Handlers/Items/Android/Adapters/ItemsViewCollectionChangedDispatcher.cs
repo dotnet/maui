@@ -35,7 +35,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _pendingReentrantReplacementCount;
 		bool _deliveringBackgroundChange;
 		bool _deliveringSelection;
-		(MarshalingObservableCollection Snapshot, object? Item, int From, int To, int Delivered)? _reorderAhead;
+		(MarshalingObservableCollection FromSnapshot, MarshalingObservableCollection ToSnapshot,
+			object? Item, int From, int To, int Delivered)? _reorderAhead;
 		volatile bool _disposed;
 		internal event Action? Disposed;
 
@@ -71,7 +72,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (!CanOvertake(snapshot, start, end, allowTrailingRemoval: false))
 					return false;
 
-				_reorderAhead = (snapshot, snapshot[from], from, to, 0);
+				_reorderAhead = (snapshot, snapshot, snapshot[from], from, to, 0);
+			}
+			return true;
+		}
+
+		internal bool TryBeginCrossGroupReorderAhead(MarshalingObservableCollection fromSnapshot, int from,
+			MarshalingObservableCollection toSnapshot, int to)
+		{
+			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped ||
+				!grouped.HasUniqueGroup(fromSnapshot.OriginalCollection) || !grouped.HasUniqueGroup(toSnapshot.OriginalCollection) ||
+				(uint)from >= (uint)fromSnapshot.Count || (uint)to > (uint)toSnapshot.Count)
+				return false;
+
+			lock (_pending)
+			{
+				foreach (var pending in _pending)
+				{
+					// The remove and insert shift local indices at and after each endpoint.
+					if (pending.Snapshot is not { IsGroupedRoot: false } || pending.Change is not { } change ||
+						!IsIndexedReplacement(change))
+						return false;
+					var end = change.NewStartingIndex + change.NewItems!.Count;
+					if ((ReferenceEquals(pending.Snapshot, fromSnapshot) && end > from) ||
+						(ReferenceEquals(pending.Snapshot, toSnapshot) && end > to))
+						return false;
+				}
+
+				_reorderAhead = (fromSnapshot, toSnapshot, fromSnapshot[from], from, to, 0);
 			}
 			return true;
 		}
@@ -411,13 +439,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			bool TryAcceptReorderChange(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 			{
 				// Only the two notifications suppressed at the adapter by the native drag may overtake the queue.
-				if (_reorderAhead is not { } reorder || !ReferenceEquals(snapshot, reorder.Snapshot))
+				if (_reorderAhead is not { } reorder)
 					return false;
 
 				var items = reorder.Delivered switch
 				{
-					0 when change.Action == NotifyCollectionChangedAction.Remove && change.OldStartingIndex == reorder.From => change.OldItems,
-					1 when change.Action == NotifyCollectionChangedAction.Add && change.NewStartingIndex == reorder.To => change.NewItems,
+					0 when ReferenceEquals(snapshot, reorder.FromSnapshot) &&
+						change.Action == NotifyCollectionChangedAction.Remove && change.OldStartingIndex == reorder.From => change.OldItems,
+					1 when ReferenceEquals(snapshot, reorder.ToSnapshot) &&
+						change.Action == NotifyCollectionChangedAction.Add && change.NewStartingIndex == reorder.To => change.NewItems,
 					_ => null,
 				};
 				// Value-type notifications may rebox the item; don't invoke producer equality while holding the queue lock.

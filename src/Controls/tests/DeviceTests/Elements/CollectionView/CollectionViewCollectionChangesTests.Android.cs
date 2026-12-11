@@ -908,8 +908,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task NativeCrossGroupReorderWaitsForPendingChildChanges()
+		[Theory]
+		[InlineData(0, true)]
+		[InlineData(1, false)]
+		[InlineData(2, false)]
+		public Task NativeCrossGroupReorderOvertakesOnlyDisjointChildChanges(int replacedIndex, bool movesInline)
 		{
 			var first = new ObservableCollection<string> { "a", "b", "c" };
 			var second = new ObservableCollection<string> { "d", "e", "f" };
@@ -927,19 +930,22 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Layout(recycler);
-					Task.Run(() => first[0] = "x").GetAwaiter().GetResult();
-					Assert.False(adapter.OnItemMove(1, 3));
-					Assert.Equal(new[] { "x", "b", "c" }, first);
-					Assert.Equal(new[] { "d", "e", "f" }, second);
-					AssertItems(adapter.ItemsSource, "a", "b", "c", "d", "e", "f");
-					Assert.Empty(observer.Events);
-					Assert.Equal(0, completed);
+					Task.Run(() => first[replacedIndex] = "x").GetAwaiter().GetResult();
+					Assert.Equal(movesInline, adapter.OnItemMove(1, 3));
+					Assert.Equal(movesInline ? 1 : 0, completed);
+					Assert.Equal(movesInline ? new[] { "move:1:3:1|a,c,d,b,e,f" } : Array.Empty<string>(), observer.Events);
 
 					await DispatchBarrier(view);
-					Assert.True(adapter.OnItemMove(1, 3));
-					Assert.Equal(new[] { "x", "c" }, first);
-					Assert.Equal(new[] { "d", "b", "e", "f" }, second);
-					Assert.Equal(new[] { "change:0:1|x,b,c,d,e,f", "move:1:3:1|x,c,d,b,e,f" }, observer.Events);
+					if (!movesInline)
+						Assert.True(adapter.OnItemMove(1, 3));
+					Assert.Equal(new[] { replacedIndex == 0 ? "x" : "a", replacedIndex == 2 ? "x" : "c" }, first);
+					Assert.Equal(new[] { "d", replacedIndex == 1 ? "x" : "b", "e", "f" }, second);
+					Assert.Equal(replacedIndex switch
+					{
+						0 => new[] { "move:1:3:1|a,c,d,b,e,f", "change:0:1|x,c,d,b,e,f" },
+						1 => new[] { "change:1:1|a,x,c,d,e,f", "move:1:3:1|a,c,d,x,e,f" },
+						_ => new[] { "change:2:1|a,b,x,d,e,f", "move:1:3:1|a,x,d,b,e,f" }
+					}, observer.Events);
 					Assert.Equal(1, completed);
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
