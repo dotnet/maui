@@ -867,8 +867,9 @@ namespace Microsoft.Maui.Controls
 					return false;
 
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-				if (itemsBinding is not null && (!IsImplicitBinding(itemsBinding) ||
-					itemsBinding != _reattachedItemsSourceBinding || _itemsSourceChangedSinceBindingsCompleted))
+				if (itemsBinding is not null && (_itemsSourceChangedSinceBindingsCompleted ||
+					(!HasExplicitSource(itemsBinding) &&
+					 (!IsImplicitBinding(itemsBinding) || itemsBinding != _reattachedItemsSourceBinding))))
 					return false;
 
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();

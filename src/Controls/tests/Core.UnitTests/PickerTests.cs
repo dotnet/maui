@@ -4068,17 +4068,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, true)]
 		[InlineData(true, true)]
 		[InlineData(true, false)]
-		public void AssignedOrBoundItemsRemovalAfterMixedBindingsReattachPreservesIncomingItem(bool bindItems, bool thirdItem)
+		[InlineData(true, true, true)]
+		[InlineData(true, false, true)]
+		public void AssignedOrBoundItemsRemovalAfterMixedBindingsReattachPreservesIncomingItem(bool bindItems, bool thirdItem, bool explicitSource = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			if (thirdItem)
 				items.Add("C");
 			var picker = new Picker();
-			if (bindItems)
+			if (bindItems && !explicitSource)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (explicitSource)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding("Items", BindingMode.OneWay, source: new { Items = items }));
 			if (!bindItems)
 				picker.ItemsSource = items;
 			var previous = new PickerSelectionContext(items, "B", 1) { Caption = "First" };
@@ -4102,6 +4106,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
 			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(1, next.SelectedIndex);
+			Assert.Equal(0, next.IndexWrites);
 			Assert.Equal(previousWrites, previous.ItemWrites);
 			Assert.Equal(0, next.ItemWrites);
 		}
