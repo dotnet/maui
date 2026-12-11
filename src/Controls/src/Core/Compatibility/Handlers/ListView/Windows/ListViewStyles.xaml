@@ -32,7 +32,7 @@
     </DataTemplate>
 
     <DataTemplate x:Key="CellTemplate">
-        <platform:CellControl HorizontalContentAlignment="Stretch" />
+        <platform:CellControl x:Name="MauiRenderHeightCell" HorizontalContentAlignment="Stretch" />
     </DataTemplate>
     
     <GroupStyle x:Key="ListViewGroup" HidesIfEmpty="False">

@@ -45,6 +45,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		Microsoft.UI.Xaml.DataTemplate _currentTemplate;
 		bool _isListViewRealized;
 		object _newValue;
+		WeakReference<object> _unloadedRowContext;
+		bool UsesDefaultCellHeight => Name == "MauiRenderHeightCell";
 
 		public CellControl()
 		{
@@ -65,6 +67,16 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (Cell == null)
 				return;
 
+			if (Cell.Parent == null && GetListView() is { } listView)
+			{
+				var context = Cell.BindingContext;
+				if (context is null && _unloadedRowContext is { } unloadedContext && unloadedContext.TryGetTarget(out var rowContext))
+					context = rowContext;
+				Cell.Parent = listView;
+				BindableObject.SetInheritedBindingContext(Cell, context);
+			}
+			_unloadedRowContext = null;
+
 			// 🚀 subscribe topropertychanged
 			// make sure we do not subscribe twice (because this could happen in SetSource(Cell oldCell, Cell newCell))
 			Cell.PropertyChanged -= _propertyChangedHandler;
@@ -83,7 +95,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			// Allows the Cell to unsubscribe from Parent.PropertyChanged
 #pragma warning disable CS0618 // Type or member is obsolete
 			if (Cell.Parent is ListView)
+			{
+				// Clearing Parent also clears the inherited row binding context.
+				if (Cell.BindingContext is { } context)
+					_unloadedRowContext = new(context);
 				Cell.Parent = null;
+			}
 #pragma warning restore CS0618 // Type or member is obsolete
 		}
 
@@ -229,7 +246,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		void UpdateHeight(Cell cell)
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
-			if (IsGroupHeader)
+			if (!UsesDefaultCellHeight || IsGroupHeader)
 				return;
 
 			double height = cell?.RenderHeight ?? -1;
@@ -498,6 +515,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
+			_unloadedRowContext = null;
 			if (oldCell != null)
 			{
 				oldCell.PropertyChanged -= _propertyChangedHandler;

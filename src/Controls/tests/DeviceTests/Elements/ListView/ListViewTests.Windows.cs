@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Platform;
@@ -18,6 +19,9 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Compatibility)]
 	public class ListViewTests : ControlsHandlerTestBase
 	{
+		static CellControl LoadDefaultCellControl() => (CellControl)((Microsoft.UI.Xaml.DataTemplate)
+			Microsoft.UI.Xaml.Application.Current.Resources["CellTemplate"]).LoadContent();
+
 		[Fact]
 		public Task TableViewCellHeightTracksAppearingWorkerUpdatesAndReload()
 		{
@@ -35,7 +39,8 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateHandler(table);
 				try
 				{
-					var nativeCell = new CellControl { Cell = cell };
+					var nativeCell = LoadDefaultCellControl();
+					nativeCell.Cell = cell;
 					Assert.Equal(80d, nativeCell.Height);
 					await nativeCell.AttachAndRun(async () =>
 					{
@@ -55,6 +60,88 @@ namespace Microsoft.Maui.DeviceTests
 #pragma warning restore CS0618
 			});
 		}
+
+		[Fact]
+		public Task CustomNativeCellHeightIsNotOverwritten() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+#pragma warning disable CS0618 // Exercise the TableView compatibility renderer.
+			var cell = new TextCell { Text = "Row", Height = 40 };
+			var table = new TableView
+			{
+				HasUnevenRows = true,
+				Root = new TableRoot { new TableSection { cell } }
+			};
+			var handler = CreateHandler(table);
+			try
+			{
+				var heightSource = new Border { Height = 100 };
+				var nativeCell = new CellControl();
+				nativeCell.SetBinding(FrameworkElement.HeightProperty, new WBinding
+				{
+					Source = heightSource,
+					Path = new PropertyPath(nameof(FrameworkElement.Height)),
+					Mode = WBindingMode.OneWay
+				});
+				nativeCell.Cell = cell;
+				await nativeCell.AttachAndRun(() =>
+				{
+					Assert.Equal(100d, nativeCell.Height);
+					cell.Height = 60;
+					heightSource.Height = 120;
+					Assert.Equal(120d, nativeCell.Height);
+				}, MauiContext);
+			}
+			finally
+			{
+				handler.DisconnectHandler();
+			}
+#pragma warning restore CS0618
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ListViewCellRestoresItsParentAndHeightOnReload(bool useDefaultTemplate) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+#pragma warning disable CS0618 // Exercise the ListView compatibility renderer.
+			var list = new Microsoft.Maui.Controls.ListView { RowHeight = 80 };
+			var handler = Assert.IsAssignableFrom<ListViewRenderer>(CreateHandler(list));
+			try
+			{
+				var platformView = handler.ContainerElement;
+				var nativeList = Assert.IsAssignableFrom<Microsoft.UI.Xaml.Controls.ListView>(handler.Control);
+				var cell = new TextCell { Parent = list };
+				var rowContext = new object();
+				BindableObject.SetInheritedBindingContext(cell, rowContext);
+				var nativeCell = useDefaultTemplate ? LoadDefaultCellControl() : new CellControl { Height = 100 };
+				double expectedHeight = useDefaultTemplate ? 80 : 100;
+				nativeCell.Cell = cell;
+				nativeList.HeaderTemplate = null;
+				nativeList.Header = nativeCell;
+				var container = new Grid { Width = 300, Height = 300, Children = { platformView } };
+				await container.AttachAndRun(async () =>
+				{
+					await AssertEventually(() => nativeCell.IsLoaded);
+					Assert.Equal(expectedHeight, nativeCell.Height);
+
+					container.Children.Clear();
+					await AssertEventually(() => !nativeCell.IsLoaded && cell.Parent == null);
+
+					container.Children.Add(platformView);
+					await AssertEventually(() => nativeCell.IsLoaded);
+					Assert.Same(list, cell.Parent);
+					Assert.Same(rowContext, cell.BindingContext);
+					Assert.Equal(expectedHeight, nativeCell.Height);
+				}, MauiContext);
+			}
+			finally
+			{
+				((IElementHandler)handler).DisconnectHandler();
+			}
+#pragma warning restore CS0618
+		});
 
 		[Fact]
 		public async Task GroupedListViewExposesOriginalNativeGroupOnCoreClr()
