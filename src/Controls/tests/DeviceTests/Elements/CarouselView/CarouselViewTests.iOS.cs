@@ -163,18 +163,20 @@ namespace Microsoft.Maui.DeviceTests
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3, fromNullCurrentItem: true);
 
 		[Theory]
-		[InlineData(3, false, false, false, false, true, 0)]
-		[InlineData(4, true, false, false, false, true, 0)]
-		[InlineData(4, true, true, false, false, true, 0)]
-		[InlineData(4, true, false, true, false, true, 0)]
-		[InlineData(4, true, false, true, true, true, 0)]
-		[InlineData(4, true, true, true, false, true, 0)]
-		[InlineData(4, true, false, true, false, false, 0)]
-		[InlineData(4, true, false, false, false, false, 0)]
-		[InlineData(4, true, false, true, false, false, 4)]
-		[InlineData(4, true, false, true, false, true, 4)]
+		[InlineData(3, false, false, false, false, false, true, 0)]
+		[InlineData(4, true, false, false, false, false, true, 0)]
+		[InlineData(4, true, true, false, false, false, true, 0)]
+		[InlineData(4, true, false, true, false, false, true, 0)]
+		[InlineData(4, true, false, true, true, false, true, 0)]
+		[InlineData(4, true, false, true, true, true, true, 0)]
+		[InlineData(4, true, true, true, false, false, true, 0)]
+		[InlineData(4, true, false, true, false, false, false, 0)]
+		[InlineData(4, true, false, false, false, false, false, 0)]
+		[InlineData(4, true, false, true, false, false, false, 4)]
+		[InlineData(4, true, false, true, false, false, true, 4)]
 		public async Task ReplacementRedirectReachesNativeDestination(
-			int target, bool clampedEdge, bool superseded, bool redirectCurrentItem, bool resize, bool animate, int initialPosition)
+			int target, bool clampedEdge, bool superseded, bool redirectCurrentItem, bool resize,
+			bool resizePagingAxis, bool animate, int initialPosition)
 		{
 			if ((!clampedEdge || superseded || resize) && !OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -263,8 +265,16 @@ namespace Microsoft.Maui.DeviceTests
 				if (resize)
 				{
 					var bounds = collectionView.Bounds;
-					carousel.HeightRequest = (double)bounds.Height - 40;
-					collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+					if (resizePagingAxis)
+					{
+						carousel.HeightRequest = (double)bounds.Height - 40;
+						collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+					}
+					else
+					{
+						carousel.WidthRequest = (double)bounds.Width - 40;
+						collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width - 40, bounds.Height);
+					}
 					controller.ViewWillLayoutSubviews();
 					Assert.Equal(target, controller.PositionBeforeBoundsChange);
 					collectionView.LayoutIfNeeded();
@@ -291,7 +301,7 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				else
 				{
-					Assert.Equal(resize ? 2 : 1, controller.SelectionScrolls.Count);
+					Assert.Equal(resize && !resizePagingAxis ? 2 : 1, controller.SelectionScrolls.Count);
 					Assert.All(controller.SelectionScrolls,
 						scroll =>
 						{
