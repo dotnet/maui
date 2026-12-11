@@ -212,7 +212,8 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Fact]
 		public Task AmbiguousIndexlessInsertionPreservesCurrentItem()
-			=> VerifyIndexlessCollectionChange(2, "B", 3, "B", items => items.InsertFirst("A"), "A", "A", "B", "C");
+			=> VerifyIndexlessCollectionChange(2, "B", 3, "B", items => items.InsertFirst("A"),
+				new[] { "A", "A", "B", "C" }, "insert:0:1");
 
 		[Fact]
 		public Task UnequalIndexlessReplacementPreservesPositionAndUpdatesCurrentItem()
@@ -1562,11 +1563,12 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem, Action<IndexlessCarouselItems> change, params string[] initialItems)
+		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem,
+			Action<IndexlessCarouselItems> change, string[] initialItems = null, string expectedNotification = null)
 		{
 			SetupBuilder();
 
-			var items = new IndexlessCarouselItems(initialItems.Length == 0 ? new[] { "A", "B", "C", "D" } : initialItems);
+			var items = new IndexlessCarouselItems(initialItems ?? new[] { "A", "B", "C", "D" });
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
@@ -1595,7 +1597,23 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				await AssertEventually(() => ShowsItem(beforePosition, beforeItem), message: $"Expected {beforeItem} at position {beforePosition} before the change.");
-				change(items);
+				if (expectedNotification == null)
+					change(items);
+				else
+				{
+					var adapter = recyclerView.GetAdapter();
+					using var observer = new ReplacementObserver();
+					adapter.RegisterAdapterDataObserver(observer);
+					try
+					{
+						change(items);
+						Assert.Equal(expectedNotification, Assert.Single(observer.Events));
+					}
+					finally
+					{
+						adapter.UnregisterAdapterDataObserver(observer);
+					}
+				}
 				await AssertEventually(() => ShowsItem(afterPosition, afterItem), message: $"Expected {afterItem} at position {afterPosition} after the change.");
 			});
 		}

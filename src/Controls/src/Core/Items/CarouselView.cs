@@ -20,6 +20,9 @@ namespace Microsoft.Maui.Controls
 	/// where the user can swipe through items and each item snaps into view. Unlike <see cref="CollectionView"/>,
 	/// <see cref="CarouselView"/> enforces single-item snap points and provides additional features like looping
 	/// and position tracking.
+	/// On Android, a nonlooping carousel with an observable non-<see cref="IList"/> source can retain the legacy
+	/// insertion callback for an ambiguous indexless add delivered synchronously outside native layout, when applying
+	/// that insertion to the previous snapshot produces the new snapshot. Otherwise an ambiguous add refreshes the adapter.
 	/// </remarks>
 #if IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Items2.CarouselViewHandler2))]
