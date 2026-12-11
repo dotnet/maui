@@ -141,6 +141,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var nav = GetMauiNavigationView(windowHandler.MauiContext);
 				await AssertEventually(() => nav.TopNavArea is not null);
+				var toggleWasVisible = nav.IsPaneToggleButtonVisible;
 				var tabs = CreateBasicTabbedPage();
 				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 				var handler = new TabbedViewHandler();
@@ -158,6 +159,10 @@ namespace Microsoft.Maui.DeviceTests
 					tabs.Handler = handler;
 					Assert.True(disconnected);
 					Assert.Null(tabs.Handler);
+					Assert.Null(nav.PinPaneDisplayModeTo);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+					Assert.Equal(toggleWasVisible, nav.IsPaneToggleButtonVisible);
+					Assert.False(nav.IsPaneOpen);
 				}
 				finally
 				{

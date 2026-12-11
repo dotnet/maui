@@ -335,8 +335,8 @@ namespace Microsoft.Maui.Controls
 
 			if (TabBarDisplayMode == TabBarDisplayMode.Default)
 				SetLegacyTabPaneMode(navigationView);
-			else
-				ApplyTabBarDisplayMode(navigationView);
+			else if (!_hasDisappeared)
+				ApplyTabBarDisplayMode(navigationView, handler);
 			if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView))
 				return;
 			navigationView.SizeChanged -= OnNavigationViewSizeChanged;
@@ -565,14 +565,14 @@ namespace Microsoft.Maui.Controls
 		{
 			if (view.GetActiveTabNavigationView() is { } navigationView)
 			{
-				view.ApplyTabBarDisplayMode(navigationView);
+				view.ApplyTabBarDisplayMode(navigationView, handler);
 				if (view.GetActiveTabNavigationView() == navigationView &&
 					ReferenceEquals(view.Handler, handler) && view.TabBarDisplayMode != TabBarDisplayMode.Default)
 					view.UpdateMappedTabAppearance();
 			}
 		}
 
-		void ApplyTabBarDisplayMode(MauiNavigationView navigationView)
+		void ApplyTabBarDisplayMode(MauiNavigationView navigationView, IElementHandler handler)
 		{
 			var mode = TabBarDisplayMode;
 			if (mode == TabBarDisplayMode.Default)
@@ -592,13 +592,17 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			_paneBeforeOptIn ??= (OwnsNavigationView(navigationView) ? navigationView.PaneDisplayMode : NavigationViewPaneDisplayMode.Top,
+			bool alreadyOwnsView = OwnsNavigationView(navigationView);
+			_paneBeforeOptIn ??= (alreadyOwnsView ? navigationView.PaneDisplayMode : NavigationViewPaneDisplayMode.Top,
 				navigationView.IsPaneToggleButtonVisible, navigationView.IsPaneOpen);
+			if (!alreadyOwnsView)
+				s_tabOwners.AddOrUpdate(navigationView, this);
 			if (navigationView.TopNavArea is { } top && !ReferenceEquals(_topBackgroundBeforeOptIn?.Area, top))
 				_topBackgroundBeforeOptIn = (top, new(top, StackPanel.BackgroundProperty), BarBackground, BarBackgroundColor);
 			if (navigationView.TopNavArea is { } topArea && !ReferenceEquals(_topForegroundBeforeOptIn?.Area, topArea))
 				_topForegroundBeforeOptIn = (topArea, new(topArea, top: true));
-			if (TabBarDisplayModeExtensions.GetTabPaneDisplayMode(mode, navigationView.ActualWidth) == NavigationViewPaneDisplayMode.Left)
+			var displayMode = TabBarDisplayModeExtensions.GetTabPaneDisplayMode(mode, navigationView.ActualWidth);
+			if (displayMode == NavigationViewPaneDisplayMode.Left)
 			{
 				if (navigationView.PaneContentGrid is { } paneGrid && _sidebarAppearanceBeforeOptIn?.IsFor(paneGrid) != true)
 					_sidebarAppearanceBeforeOptIn = new(paneGrid);
@@ -606,7 +610,21 @@ namespace Microsoft.Maui.Controls
 			else
 				RestoreSidebarAppearance();
 
-			navigationView.UpdateTabBarDisplayMode(mode);
+			if (!StillApplying())
+				return;
+
+			// Set the pin first so the shared root cannot restore its previous mode.
+			navigationView.PinPaneDisplayModeTo = displayMode;
+			if (!StillApplying() || navigationView.PinPaneDisplayModeTo != displayMode)
+				return;
+
+			navigationView.IsPaneToggleButtonVisible = false;
+			if (StillApplying() && navigationView.PinPaneDisplayModeTo == displayMode &&
+				navigationView.IsPaneOpen != (displayMode == NavigationViewPaneDisplayMode.Left))
+				navigationView.IsPaneOpen = displayMode == NavigationViewPaneDisplayMode.Left;
+
+			bool StillApplying() => ReferenceEquals(Handler, handler) &&
+				GetActiveTabNavigationView() == navigationView && TabBarDisplayMode == mode;
 		}
 
 		void RestoreSidebarAppearance()
