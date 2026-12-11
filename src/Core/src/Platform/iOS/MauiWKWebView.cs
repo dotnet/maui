@@ -203,7 +203,7 @@ namespace Microsoft.Maui.Platform
 			{
 				if (handler is null || view is null || !IsCurrentLoad(handler, view, version, allowDuringCreation))
 				{
-					// Native-managed loads must not change the handler's cookies or request headers.
+					// Native-managed loads never change the attached view's request headers.
 					if (!_hasDisconnected && headers is not { Count: > 0 } &&
 						(NavigationDelegate is not MauiWebViewNavigationDelegate ||
 							(handler is not null && IsIndependentView(handler))) &&
@@ -211,12 +211,31 @@ namespace Microsoft.Maui.Platform
 					{
 						if (!Uri.TryCreate(url, UriKind.Absolute, out var nativeUri))
 							LoadBundledFile(url, handler);
-						else if ((nativeUri.IsFile && nativeUri.Host.Length == 0) ||
-							(view is not null && handler is not null && IsIndependentView(handler) &&
-								(view.Cookies is not { } cookies ||
-									((nativeUri.Scheme == Uri.UriSchemeHttp || nativeUri.Scheme == Uri.UriSchemeHttps) &&
-										cookies.GetCookies(nativeUri).Count == 0))))
+						else if (nativeUri.IsFile && nativeUri.Host.Length == 0)
 							LoadRequest(CreateRequest(new NSUrl(WebViewHandler.CreateAbsoluteRequestUri(url).AbsoluteUri), null));
+						else if (view is not null && handler?.PlatformView is { } attachedView && IsIndependentView(handler))
+						{
+							var requestUri = WebViewHandler.CreateAbsoluteRequestUri(url);
+							if (view.Cookies is { } cookies)
+							{
+								if (requestUri.Scheme != Uri.UriSchemeHttp && requestUri.Scheme != Uri.UriSchemeHttps)
+									return;
+
+								if (cookies.GetCookies(requestUri).Count != 0)
+								{
+									if (attachedView.Configuration.WebsiteDataStore.Handle != Configuration.WebsiteDataStore.Handle ||
+										!await handler.SyncPlatformCookiesAsync(requestUri.AbsoluteUri, OwnsIndependentLoad) ||
+										!OwnsIndependentLoad())
+										return;
+								}
+							}
+
+							LoadRequest(CreateRequest(new NSUrl(requestUri.AbsoluteUri), null));
+
+							bool OwnsIndependentLoad() => _loadVersion == version && IsIndependentView(handler) &&
+								ReferenceEquals(((IElementHandler)handler).VirtualView, view) &&
+								ReferenceEquals(handler.PlatformView, attachedView);
+						}
 					}
 
 					return;

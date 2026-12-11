@@ -341,10 +341,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task SecondNativeManagedWebViewLoadsHttpUrlWithoutCookiesToSync(bool withCookieContainer, bool withUnrelatedCookie)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, false, true)]
+		public async Task SecondNativeManagedWebViewLoadsHttpUrl(bool withCookieContainer, bool withUnrelatedCookie, bool withDestinationCookie)
 		{
 			SetupBuilder();
 
@@ -358,6 +359,9 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			if (withUnrelatedCookie)
 				webView.Cookies!.Add(new Uri("https://unrelated.example.test"), new Cookie("MauiOther", "present", "/"));
+			var cookieName = $"MauiSecondary{Guid.NewGuid():N}";
+			if (withDestinationCookie)
+				webView.Cookies!.Add(new Uri(url), new Cookie(cookieName, "ready", "/"));
 
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
@@ -369,6 +373,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					view.LoadUrl(url);
 					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+					if (withDestinationCookie)
+						Assert.Contains($"{cookieName}=ready", Assert.Single(server.RequestsFor("/plain")).GetHeader("Cookie"));
 				});
 			});
 		}
