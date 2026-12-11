@@ -147,6 +147,19 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(10, label.FontSize);
 		}
 
+		[Theory]
+		[InlineData("--a: var(--a, red);")]
+		[InlineData("--a: var(--b, red); --b: var(--a, green);")]
+		public void CyclicDefinitionsDoNotUseTheirOwnFallback(string definitions)
+		{
+			var direct = new Label { StyleClass = ["direct"] };
+			var dependent = new Label { StyleClass = ["dependent"] };
+			CreatePage($":root {{ {definitions} --accent: var(--a, blue); }} .direct {{ color: var(--a, green); }} .dependent {{ color: var(--accent); }}",
+				new StackLayout { Children = { direct, dependent } });
+			Assert.Equal(Colors.Green, direct.TextColor);
+			Assert.Equal(Colors.Blue, dependent.TextColor);
+		}
+
 		[Fact]
 		public void CustomPropertiesFollowClassChanges()
 		{

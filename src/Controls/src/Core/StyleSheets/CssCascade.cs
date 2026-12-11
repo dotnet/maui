@@ -187,7 +187,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			{
 				if (!raw.TryGetValue(name, out var value))
 					continue;
-				var resolved = CssVariableResolver.Resolve(value, raw);
+				var resolved = CssVariableResolver.Resolve(value, raw, name);
 				if (resolved == null)
 					variables.Remove(name);
 				else

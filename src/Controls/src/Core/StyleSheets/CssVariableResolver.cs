@@ -18,9 +18,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// Resolves all var() references in a CSS value string using the provided variable dictionary.
 		/// Returns the original value if no var() references are found, or <see langword="null"/> when the
 		/// value is invalid at computed-value time (an undefined variable without a fallback, or a variable
-		/// that is part of a reference cycle without a fallback).
+		/// that is part of a reference cycle).
 		/// </summary>
-		public static string Resolve(string value, IDictionary<string, string> variables)
+		public static string Resolve(string value, IDictionary<string, string> variables, string definition = null)
 		{
 			if (value == null)
 				return value;
@@ -28,11 +28,16 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				return value;
 
 			int workRemaining = MaxResolutionWork;
-			return TryResolveReferences(value, variables, resolving: null, 0, ref workRemaining, out var result) ? result : null;
+			var path = new List<string>();
+			if (definition != null)
+				path.Add(definition);
+			HashSet<string> cyclic = null;
+			return TryResolveReferences(value, variables, path, ref cyclic, 0, ref workRemaining, out var result)
+				&& (definition == null || cyclic?.Contains(definition) != true) ? result : null;
 		}
 
-		static bool TryResolveReferences(string value, IDictionary<string, string> variables, HashSet<string> resolving,
-			int depth, ref int workRemaining, out string resolvedValue)
+		static bool TryResolveReferences(string value, IDictionary<string, string> variables, List<string> path,
+			ref HashSet<string> cyclic, int depth, ref int workRemaining, out string resolvedValue)
 		{
 			resolvedValue = null;
 			if (depth > MaxRecursionDepth || value.Length > MaxExpandedLength)
@@ -101,17 +106,24 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				}
 
 				string resolved = null;
-				// A variable that references itself (directly or indirectly) is invalid, so the fallback is used.
-				if (variables != null && variables.TryGetValue(varName, out var varValue) && (resolving == null || !resolving.Contains(varName)))
+				var cycleStart = path.IndexOf(varName);
+				if (cycleStart >= 0)
 				{
-					resolving ??= new HashSet<string>(StringComparer.Ordinal);
-					resolving.Add(varName);
-					if (!TryResolveReferences(varValue, variables, resolving, depth + 1, ref workRemaining, out resolved))
+					// Only definitions on the cycle become invalid, not the callers that may use a fallback.
+					cyclic ??= new HashSet<string>(StringComparer.Ordinal);
+					for (var i = cycleStart; i < path.Count; i++)
+						cyclic.Add(path[i]);
+				}
+				else if (cyclic?.Contains(varName) != true && variables != null && variables.TryGetValue(varName, out var varValue))
+				{
+					path.Add(varName);
+					if (!TryResolveReferences(varValue, variables, path, ref cyclic, depth + 1, ref workRemaining, out resolved)
+						|| cyclic?.Contains(varName) == true)
 						resolved = null;
-					resolving.Remove(varName);
+					path.RemoveAt(path.Count - 1);
 				}
 
-				if (resolved == null && fallback != null && !TryResolveReferences(fallback, variables, resolving, depth + 1, ref workRemaining, out resolved))
+				if (resolved == null && fallback != null && !TryResolveReferences(fallback, variables, path, ref cyclic, depth + 1, ref workRemaining, out resolved))
 					resolved = null;
 
 				// Unresolved with no usable fallback — the whole declaration is invalid (CSS spec)
