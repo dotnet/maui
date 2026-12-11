@@ -694,7 +694,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 						try
 						{
-							IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnBackPressed>(del =>
+							IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnBackPressed>(nameof(AndroidLifecycle.OnBackPressed), del =>
 							{
 								del(activity);
 							});
