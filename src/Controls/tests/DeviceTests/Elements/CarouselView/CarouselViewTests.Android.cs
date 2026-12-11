@@ -552,6 +552,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task QueuedLoopingPositionFollowsEarlierRemovalOnExistingAdapter()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
+				var adapter = recycler.GetAdapter();
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.Position = 3;
+				items.RemoveAt(0);
+
+				await AssertEventually(() =>
+					carousel.Position == 2 && Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) % items.Count == 2 &&
+					recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) is ItemContentView { View: Label { Text: "D" } });
+				Assert.Same(adapter, recycler.GetAdapter());
+			});
+		}
+
+		[Fact]
 		public async Task NewScrollSupersedesQueuedSelectionCorrection()
 		{
 			SetupBuilder();

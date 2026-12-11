@@ -1404,6 +1404,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							Carousel.Position != index || !Equals(Carousel.CurrentItem, item))
 							return;
 
+						_gotoPosition = -1;
+						_noNeedForScroll = false;
+						_isInternalPositionUpdate = false;
 						UpdateLoopCentering(source.Count);
 					}
 				}
@@ -1517,9 +1520,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var request = _positionRequest;
 				var animate = Carousel.AnimatePositionChanges && !_isInternalPositionUpdate;
 				if (ApplyPosition(position, replayingPosition: true) &&
-					ItemsViewAdapter == adapter && Carousel is { Loop: false, ItemsUpdatingScrollMode: not ItemsUpdatingScrollMode.KeepLastItemInView } &&
+					ItemsViewAdapter == adapter && Carousel is
+						({ Loop: false, ItemsUpdatingScrollMode: not ItemsUpdatingScrollMode.KeepLastItemInView } or
+						 { Loop: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset }) &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
-					KeepReplayTarget(adapter, position, request, pending.ScrollCounter, pending.ItemCounter, animate: animate);
+					KeepReplayTarget(adapter, position, request, pending.ScrollCounter, pending.ItemCounter, animate: animate,
+						centerLoop: Carousel.Loop);
 			}
 		}
 
