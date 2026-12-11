@@ -342,6 +342,14 @@ namespace Microsoft.Maui.Controls
 					return true;
 
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+				if (itemBinding is null && itemsBinding is not null && itemsBinding == _reattachedItemsSourceBinding &&
+					IsImplicitBinding(itemsBinding) && !_itemsSourceChangedSinceBindingsCompleted &&
+					!_itemsChangedBeforeAbortedBindingContext && !_hasPendingSelectedIndex &&
+					indexBinding == _reattachedIndexBinding && IsImplicitBinding(indexBinding) &&
+					indexBinding.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWayToSource &&
+					indexBinding.HasAppliedSource(BindingContext))
+					return true;
+
 				if (itemsBinding is null && itemBinding is null && CanReconcileWithReattachedIndex(indexBinding) &&
 					GetStandaloneUnboundItemsAncestorIndexBinding()?.HasOutgoingBindingContextSource(this) != true)
 					return true;

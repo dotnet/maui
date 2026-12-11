@@ -3228,22 +3228,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(BindingMode.TwoWay)]
 		[InlineData(BindingMode.OneWay)]
+		[InlineData(BindingMode.OneWayToSource)]
+		[InlineData(BindingMode.OneWayToSource, false, false, true)]
 		[InlineData(BindingMode.TwoWay, true)]
 		[InlineData(BindingMode.TwoWay, true, true)]
-		public void SharedBoundItemsReconcileBeforeObserversAfterIndexReattaches(BindingMode mode, bool itemsLast = false, bool typed = false)
+		public void SharedBoundItemsReconcileBeforeObserversAfterIndexReattaches(BindingMode mode, bool itemsLast = false,
+			bool typedItems = false, bool typedIndex = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = new Picker();
 			if (!itemsLast)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), mode);
+			picker.SetBinding(Picker.SelectedIndexProperty, typedIndex
+				? new TypedBinding<PickerSelectionContext, int>(model => (model.SelectedIndex, true),
+					(model, index) => model.SelectedIndex = index, null) { Mode = mode }
+				: new Binding(nameof(PickerSelectionContext.SelectedIndex), mode));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			if (itemsLast)
-				picker.SetBinding(Picker.ItemsSourceProperty, typed
+				picker.SetBinding(Picker.ItemsSourceProperty, typedItems
 					? new TypedBinding<PickerSelectionContext, IList<string>>(p => (p.Items, true), null, null)
 					: new Binding(nameof(PickerSelectionContext.Items)));
 			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
 			picker.BindingContext = previous;
+			if (mode == BindingMode.OneWayToSource)
+				picker.SelectedIndex = 1;
+			Assert.Equal("B", picker.SelectedItem);
 			var writes = previous.IndexWrites;
 			var observed = new List<(int Index, string Item)>();
 			items.CollectionChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
@@ -3259,7 +3268,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((0, "B"), Assert.Single(observed));
 			Assert.Equal(0, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
-			Assert.Equal(mode == BindingMode.TwoWay ? 0 : 1, next.SelectedIndex);
+			Assert.Equal(mode == BindingMode.OneWay ? 1 : 0, next.SelectedIndex);
 			Assert.Equal(writes, previous.IndexWrites);
 			if (mode == BindingMode.OneWay)
 				Assert.Equal(0, next.IndexWrites);
