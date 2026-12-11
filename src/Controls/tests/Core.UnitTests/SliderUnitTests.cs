@@ -271,6 +271,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void DeferredStepChangeRetainsTheRequestAcrossATwoWayBindingEcho()
+		{
+			var source = new Slider(0, 10, 3);
+			var target = new Slider(0, 10, 3) { StepSize = 3 };
+			target.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), source: source));
+			target.ValueChanged += (_, e) =>
+			{
+				if (e.NewValue == 6d && target.StepSize == 3)
+					target.StepSize = 4;
+			};
+
+			target.Value = 6;
+			Assert.Equal(8d, target.Value);
+			Assert.Equal(8d, source.Value);
+
+			target.StepSize = null;
+			Assert.Equal(6d, target.Value);
+			Assert.Equal(6d, source.Value);
+		}
+
+		[Fact]
 		public void TestConstructor()
 		{
 			var slider = new Slider(20, 200, 50);
