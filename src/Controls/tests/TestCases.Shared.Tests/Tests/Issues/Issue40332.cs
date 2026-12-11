@@ -77,6 +77,24 @@ public class Issue40332 : _IssuesUITest
 		WaitForLog("Selection:B;Tapped:B@3/OriginalG2");
 	}
 
+	[Test]
+	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
+	public void GroupedDuplicateTapReportsTheSecondGroupAndIgnoresTheFooter()
+	{
+		// The default and CV1 Windows CI lanes exercise both native handlers.
+		ResetPage();
+		App.Tap("GroupedDuplicates");
+
+		ClickRowElement("FooterG2");
+		var rows = App.FindElements("ItemA");
+		Assert.That(rows, Has.Count.EqualTo(2));
+		var secondRow = rows.Select(row => row.GetRect()).MaxBy(bounds => bounds.CenterY());
+		App.Click(secondRow.CenterX(), secondRow.CenterY());
+
+		// Use a real item tap to wait out any queued activation from the footer.
+		WaitForLog("Command:A;Tapped:A@3/G2");
+	}
+
 	[TestCase("ModeSingle")]
 	[TestCase("ModeMultiple")]
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]

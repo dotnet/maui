@@ -149,6 +149,7 @@ public class Issue40332 : ContentPage
 							{
 								CreateButton("UseItems2WithCommandAndEvent", ShowItems2Scenario),
 								CreateButton("ReplaceGroupedSource", ShowGroupedReplacementScenario),
+								CreateButton("GroupedDuplicates", ShowGroupedDuplicates),
 							}
 						},
 						new HorizontalStackLayout
@@ -284,6 +285,29 @@ public class Issue40332 : ContentPage
 		};
 		view.ItemTapped += (_, e) =>
 			Log($"Tapped:{e.Item}@{e.ItemIndex}/{(ReferenceEquals(e.Group, second) ? "OriginalG2" : "UnexpectedGroup")}");
+		Grid.SetRow(view, 2);
+		((Grid)Content).Children[2] = view;
+	}
+
+	void ShowGroupedDuplicates()
+	{
+		var view = new CollectionView
+		{
+			IsGrouped = true,
+			SelectionMode = SelectionMode.None,
+			ItemTemplate = _itemTemplate,
+			GroupHeaderTemplate = _defaultCollectionView.GroupHeaderTemplate,
+			GroupFooterTemplate = new DataTemplate(() =>
+			{
+				var footer = new Label { Padding = new Thickness(12, 4) };
+				footer.SetBinding(Label.TextProperty, new Binding(nameof(Issue40332Group.Name), stringFormat: "Footer {0}"));
+				footer.SetBinding(AutomationIdProperty, new Binding(nameof(Issue40332Group.Name), stringFormat: "Footer{0}"));
+				return footer;
+			}),
+			ItemsSource = new[] { new Issue40332Group("G1", new[] { "A" }), new Issue40332Group("G2", new[] { "A" }) },
+			ItemTappedCommand = new Command(p => Log($"Command:{p}")),
+		};
+		view.ItemTapped += OnItemTapped;
 		Grid.SetRow(view, 2);
 		((Grid)Content).Children[2] = view;
 	}
