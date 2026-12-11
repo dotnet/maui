@@ -33,11 +33,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	internal bool ObservesChanges { get; }
 
-	internal sealed class GroupEntry(object group, int occurrence, int itemIndexAdjustment)
+	internal sealed class GroupEntry(object group, int occurrence, int itemIndexAdjustment, int sourceIndex)
 	{
 		public object Group { get; } = group;
 		public int Occurrence { get; } = occurrence;
 		public int ItemIndexAdjustment { get; } = itemIndexAdjustment;
+		public int SourceIndex { get; } = sourceIndex;
 		public int ItemCount { get; set; }
 	}
 
@@ -187,7 +188,61 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			yield return entry.Group;
 	}
 
-	Dictionary<object, int> RebuildFlatList(GroupedItemTemplateCollection2? previousUntemplatedRows = null)
+	Dictionary<int, (object Group, object?[] Items)>? CaptureDeferredRows(NotifyCollectionChangedEventArgs change)
+	{
+		var oldCount = change.OldItems?.Count ?? 0;
+		var newCount = change.NewItems?.Count ?? 0;
+		var oldIndex = change.OldStartingIndex;
+		var newIndex = change.NewStartingIndex;
+		if (change.Action == NotifyCollectionChangedAction.Reset ||
+			(oldCount > 0 && oldIndex < 0) || (newCount > 0 && newIndex < 0))
+			return null;
+
+		Dictionary<int, (object Group, object?[] Items)>? snapshots = null;
+		var rowIndex = 0;
+		foreach (var entry in _groupEntries)
+		{
+			if (_groupHeaderTemplate is not null)
+				rowIndex++;
+
+			var newPosition = MapSourceIndex(entry.SourceIndex);
+			if (newPosition >= 0 && entry.Group is not ICollection and not INotifyCollectionChanged)
+			{
+				var snapshot = new object?[entry.ItemCount];
+				for (var i = 0; i < snapshot.Length; i++)
+				{
+					var row = Items[rowIndex + i];
+					snapshot[i] = _itemTemplate is not null && row is ItemTemplateContext2 context ? context.Item : row;
+				}
+
+				(snapshots ??= new()).Add(newPosition, (entry.Group, snapshot));
+			}
+
+			rowIndex += entry.ItemCount;
+			if (_groupFooterTemplate is not null)
+				rowIndex++;
+		}
+
+		return snapshots;
+
+		int MapSourceIndex(int index)
+		{
+			// Shift actual source positions, not group ordinals: duplicate group references
+			// can materialize distinct rows, and non-group entries can be skipped.
+			if (oldCount > 0 && index >= oldIndex)
+			{
+				if (index - oldIndex < oldCount)
+					return change.Action == NotifyCollectionChangedAction.Move ? newIndex + index - oldIndex : -1;
+
+				index -= oldCount;
+			}
+
+			return newCount > 0 && index >= newIndex ? index + newCount : index;
+		}
+	}
+
+	Dictionary<object, int> RebuildFlatList(GroupedItemTemplateCollection2? previousUntemplatedRows = null,
+		Dictionary<int, (object Group, object?[] Items)>? previousDeferredRows = null)
 	{
 		Items.Clear();
 		_groupEntries = new();
@@ -196,6 +251,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var referenceOccurrences = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
 		Dictionary<object, int>? valueOccurrences = null;
 		var previousRow = 0;
+		var sourceIndex = -1;
 
 		// Changing tap observation must not regenerate the groups already displayed from a deferred source.
 		var groups = previousUntemplatedRows?.CanReuseOuterSnapshot(_itemsSource) == true
@@ -203,6 +259,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			: _itemsSource;
 		foreach (var group in groups)
 		{
+			sourceIndex++;
 			if (group is string || group is not IEnumerable itemsList)
 				continue;
 
@@ -229,7 +286,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			var groupIndex = _groupEntries.Count;
 			var adjustment = (_groupHeaderTemplate is null ? groupIndex + 1 : 0) -
 				(_groupFooterTemplate is null ? 0 : groupIndex);
-			var groupEntry = new GroupEntry(group, occurrence, adjustment);
+			var groupEntry = new GroupEntry(group, occurrence, adjustment, sourceIndex);
 			_groupEntries.Add(groupEntry);
 
 			if (itemsList is not ICollection)
@@ -250,7 +307,14 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				? previousUntemplatedRows._groupEntries[groupIndex] : null;
 			// A deferred group may generate new instances each time. The observer switch must not
 			// replace displayed rows; observable groups are refreshed on opt-in to catch up on changes.
-			if (previousGroup is not null && itemsList is not ICollection &&
+			if (previousDeferredRows is not null && previousDeferredRows.TryGetValue(sourceIndex, out var snapshot) &&
+				IsSameGroup(snapshot.Group, group))
+			{
+				groupEntry.ItemCount = snapshot.Items.Length;
+				foreach (var item in snapshot.Items)
+					Items.Add(CreateItemRow(item, groupEntry));
+			}
+			else if (previousGroup is not null && itemsList is not ICollection &&
 				(!ObservesChanges || itemsList is not INotifyCollectionChanged) && IsSameGroup(previousGroup.Group, group))
 			{
 				groupEntry.ItemCount = previousGroup.ItemCount;
@@ -282,7 +346,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	{
 		if (_container.TryGetTarget(out var container))
 		{
-			container.Dispatcher.DispatchIfRequired(Reset);
+			container.Dispatcher.DispatchIfRequired(() => Reset(args));
 		}
 	}
 
@@ -491,7 +555,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			NotifyCollectionChangedAction.Add, movedItems, newIndex));
 	}
 
-	void Reset()
+	void Reset(NotifyCollectionChangedEventArgs? outerChange = null)
 	{
 		if (_isCleanedUp)
 			return;
@@ -503,7 +567,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 
 		_suppressNotifications = true;
-		var currentGroups = RebuildFlatList();
+		var currentGroups = RebuildFlatList(previousDeferredRows: outerChange is null ? null : CaptureDeferredRows(outerChange));
 		_suppressNotifications = false;
 
 		UpdateGroupSubscriptions(currentGroups);

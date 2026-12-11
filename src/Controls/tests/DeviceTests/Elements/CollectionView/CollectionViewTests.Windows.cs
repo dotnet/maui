@@ -676,6 +676,11 @@ namespace Microsoft.Maui.DeviceTests
 			public override string ToString() => $"Item {index}";
 		}
 
+		sealed class RefreshableGroups<T> : ObservableCollection<IEnumerable<T>>
+		{
+			public void Refresh() => OnCollectionChanged(new(NotifyCollectionChangedAction.Reset));
+		}
+
 		[Fact]
 		public async Task UntemplatedGroupingKeepsSelectionWhenDeferredOuterSourceChangesTapObservation()
 		{
@@ -712,6 +717,49 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
 					Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
 				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedGroupingKeepsDisplayedRowsAcrossOuterGroupChanges(bool repeatedGroup)
+		{
+			SetupBuilderCollectionView2();
+			var group = Enumerable.Range(0, 2).Select(i => new GeneratedRow(i));
+			var groups = new RefreshableGroups<GeneratedRow> { group };
+			if (repeatedGroup)
+				groups.Add(group);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = groups
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var displayedRow = rows[repeatedGroup ? 3 : 1];
+				collectionView.SelectedItems.Add(displayedRow);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(displayedRow, item)));
+
+				if (repeatedGroup)
+					groups.RemoveAt(0);
+				groups.Insert(0, new[] { new GeneratedRow(2) });
+				Assert.Equal(3, rows.Count);
+				Assert.Same(displayedRow, rows[2]);
+				handler.ReportItemTapped(2);
+				await AssertEventually(() => taps.Count == 1);
+				var tap = Assert.Single(taps);
+				Assert.Same(displayedRow, tap.Item);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(4, tap.ItemIndex);
+
+				groups.Refresh();
+				Assert.NotSame(displayedRow, rows[2]);
 			});
 		}
 
