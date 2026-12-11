@@ -207,7 +207,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			void ParseStyleRule(string? media, bool ignore = false)
 			{
 				var start = _pos;
-				var selector = ReadComponent(out var stop, '{', '}');
+				var selector = ReadComponent(out var stop, separateComments: false, '{', '}');
 				if (stop != '{')
 				{
 					Issue(start, "Selector without a declaration block is ignored.");
@@ -333,6 +333,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			/// with comments removed, runs of white space collapsed to one space, and leading and trailing white space trimmed.
 			/// </summary>
 			string ReadComponent(out char stop, params char[] stops)
+				=> ReadComponent(out stop, separateComments: true, stops);
+
+			string ReadComponent(out char stop, bool separateComments, params char[] stops)
 			{
 				var sb = new StringBuilder();
 				var depth = 0;
@@ -349,7 +352,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					if (c == '/' && Peek(1) == '*')
 					{
 						SkipComment();
-						pendingSpace = sb.Length > 0;
+						if (separateComments)
+							pendingSpace = sb.Length > 0;
 						continue;
 					}
 					if (char.IsWhiteSpace(c))

@@ -51,6 +51,17 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			return page;
 		}
 
+		[Theory]
+		[InlineData("label/**/.primary", true)]
+		[InlineData("label /**/.primary", false)]
+		[InlineData("label/**/ .primary", false)]
+		public void SelectorCommentsPreserveWhitespaceBoundaries(string selector, bool matches)
+		{
+			var label = new Label { StyleClass = ["primary"] };
+			CreatePage($"{selector} {{ opacity: 0.5; }}", label);
+			Assert.Equal(matches ? 0.5 : 1, label.Opacity);
+		}
+
 		[Fact]
 		public void EnhancedSelectorsAreBoundedWithoutDroppingLaterRules()
 		{

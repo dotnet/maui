@@ -397,6 +397,19 @@ label { color: white; }
 	}
 
 	[Fact]
+	public void EnhancedCssCompilesCommentSeparatedSelectorTokens()
+	{
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
+			new AdditionalCssFile("Comments.css", "label/**/.primary { color: red; } label /**/.secondary { color: blue; }",
+				TargetPath: "Comments.css", Enhanced: true));
+
+		Assert.Empty(result.Diagnostics);
+		var compiled = CompiledSource(result);
+		Assert.Contains("\"label.primary\"", compiled, StringComparison.Ordinal);
+		Assert.Contains("\"label .secondary\"", compiled, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void EnhancedCssReportsIgnoredRulesAsInformation()
 	{
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
