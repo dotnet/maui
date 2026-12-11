@@ -1578,6 +1578,41 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundReplacement(bool overlap)
+		{
+			var items = new ObservableCollection<object> { "a", "b", "c" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var index = overlap ? 0 : 1;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => items[0] = "x").GetAwaiter().GetResult();
+					items[index] = "y";
+					Assert.Equal(overlap ? -1 : index, adapter.GetPositionForItem("y"));
+					Assert.Equal(overlap ? Array.Empty<string>() : new[] { "change:1:1|a,y,c" }, observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(overlap ? new[] { "change:0:1|x,b,c", "change:0:1|y,b,c" } :
+						new[] { "change:1:1|a,y,c", "change:0:1|x,y,c" }, observer.Events);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task MainThreadAppendCompatibilitySwitchOvertakesPendingBackgroundReplacement(bool synchronous)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };

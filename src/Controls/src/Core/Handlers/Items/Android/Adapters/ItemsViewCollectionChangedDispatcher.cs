@@ -36,6 +36,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		volatile int _pendingMainThreadChangeCount;
 		int _pendingReentrantReplacementCount;
 		bool _deliveringBackgroundChange;
+		bool _deliveringMainThreadChange;
 		bool _deliveringSelection;
 		(MarshalingObservableCollection FromSnapshot, MarshalingObservableCollection ToSnapshot,
 			object? Item, int From, int To, int Delivered)? _reorderAhead;
@@ -551,9 +552,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_recyclerView?.IsComputingLayout != true && snapshot is not null && change is not null &&
 					(TryAcceptReorderChange(snapshot, change) ||
 					 CanDeliverAppendInline(snapshot, change) ||
-					 (_deliveringBackgroundChange && !_deliveringSelection && (preservesIndices
-						? CanDeliverReplacementInline(snapshot, change)
-						: CanDeliverObserverMoveInline(snapshot, change))));
+					 (!_deliveringSelection && (preservesIndices
+						? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
+							UsesSynchronousCompatibilityMode && HasOnlyBackgroundReplacements(snapshot))) &&
+							CanDeliverReplacementInline(snapshot, change)
+						: _deliveringBackgroundChange && CanDeliverObserverMoveInline(snapshot, change))));
 				if (!deliverInline)
 				{
 					// Publish pending work before enqueueing so the lock-free UI guard cannot miss it.
@@ -616,16 +619,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		bool UsesSynchronousCompatibilityMode =>
+			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
+
+		bool HasOnlyBackgroundReplacements(MarshalingObservableCollection snapshot) =>
+			_pendingMainThreadChangeCount == 0 &&
+			_indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) &&
+			_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0;
+
 		bool CanDeliverAppendInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
 			// Keep queued notification order by default. Apps that need the old immediate
 			// lookup can opt into overtaking background replacements in this snapshot.
-			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
-				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+			UsesSynchronousCompatibilityMode &&
 			!_deliveringBackgroundChange && !_deliveringSelection &&
 			change.Action == NotifyCollectionChangedAction.Add && change.NewStartingIndex == snapshot.Count &&
-			_pendingMainThreadChangeCount == 0 &&
-			_indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) &&
-			_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0 &&
+			HasOnlyBackgroundReplacements(snapshot) &&
 			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled;
 
 		bool CanDeliverObserverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
@@ -828,6 +837,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					try
 					{
 						_deliveringBackgroundChange = pending.Kind == PendingKind.BackgroundChange;
+						_deliveringMainThreadChange = pending.Kind is PendingKind.MainThreadChange or PendingKind.ReentrantReplacement;
 						_deliveringSelection = pending.Kind == PendingKind.Selection;
 						if (_indexScroll is { Index: >= 0 } scroll && pending.Change is { } change &&
 							pending.Snapshot is { } snapshot && ReferenceEquals(scroll.Snapshot, snapshot))
@@ -840,6 +850,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					finally
 					{
 						_deliveringBackgroundChange = false;
+						_deliveringMainThreadChange = false;
 						_deliveringSelection = false;
 					}
 				}

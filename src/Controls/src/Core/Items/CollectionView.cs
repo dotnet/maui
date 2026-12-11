@@ -16,6 +16,8 @@ namespace Microsoft.Maui.Controls
 	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled", true)</c>
 	/// restores immediate lookup and insertion notification outside native layout when the queue contains only indexed background
 	/// replacements in the same collection. The insertion notification then precedes those replacement notifications.
+	/// In the same scroll configuration, an indexed UI-thread replacement can be delivered before disjoint
+	/// indexed background replacements in the same collection when it does not change item count or run during native layout.
 	/// </remarks>
 #if IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Items2.CollectionViewHandler2))]
