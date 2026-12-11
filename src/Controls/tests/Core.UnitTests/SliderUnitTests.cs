@@ -239,9 +239,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(2d)]
-		[InlineData(null)]
-		public void ClearingLocalValueUsesStepSizeChangedDuringPropertyChanging(double? newStepSize)
+		[InlineData(2d, 4d)]
+		[InlineData(5d, 5d)]
+		[InlineData(null, 4d)]
+		public void ClearingLocalValueUsesStepSizeChangedDuringPropertyChanging(double? newStepSize, double expected)
 		{
 			var slider = new Slider { Maximum = 10 };
 			slider.Style = new Style(typeof(Slider))
@@ -268,9 +269,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			slider.ClearValue(Slider.ValueProperty);
 
 			Assert.Equal(newStepSize, slider.StepSize);
-			Assert.Equal(4d, slider.Value);
+			Assert.Equal(expected, slider.Value);
 			Assert.Equal(9d, Assert.Single(valuesWhileChanging));
-			Assert.Equal((9d, 4d, 4d), Assert.Single(changes));
+			Assert.Equal((9d, expected, expected), Assert.Single(changes));
 		}
 
 		[Fact]
