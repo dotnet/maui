@@ -18,21 +18,17 @@ namespace Microsoft.Maui.ApplicationModel
 			return new Version(0, 0);
 		}
 
-		/// <summary>
-		/// Creates a token source linked to <paramref name="cancellationToken"/> that also cancels after <paramref name="timeout"/>, if positive.
-		/// </summary>
-		/// <remarks>
-		/// Callers must dispose the returned source once the operation completes. Otherwise a long-lived
-		/// <paramref name="cancellationToken"/> keeps the linked source, and every callback registered on it, alive.
-		/// </remarks>
-		internal static CancellationTokenSource TimeoutTokenSource(CancellationToken cancellationToken, TimeSpan timeout)
+		internal static CancellationToken TimeoutToken(CancellationToken cancellationToken, TimeSpan timeout)
 		{
+			// create a new linked cancellation token source
 			var cancelTokenSrc = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
+			// if a timeout was given, make the token source cancel after it expires
 			if (timeout > TimeSpan.Zero)
 				cancelTokenSrc.CancelAfter(timeout);
 
-			return cancelTokenSrc;
+			// our Cancel method will handle the actual cancellation logic
+			return cancelTokenSrc.Token;
 		}
 
 		internal static async Task<T> WithTimeout<T>(Task<T> task, TimeSpan timeSpan)
