@@ -13,7 +13,9 @@ using Microsoft.Maui.Platform;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
+using WColor = Windows.UI.Color;
 using WPoint = Windows.Foundation.Point;
+using WRenderTargetBitmap = Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap;
 using WScrollViewer = Microsoft.UI.Xaml.Controls.ScrollViewer;
 using WSize = Windows.Foundation.Size;
 using WSnapPointsAlignment = Microsoft.UI.Xaml.Controls.Primitives.SnapPointsAlignment;
@@ -251,7 +253,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(ItemsLayoutOrientation.Vertical)]
 		[InlineData(ItemsLayoutOrientation.Horizontal)]
-		public async Task LoopedCarouselWithPeekAreaInsetsDoesNotRenderItemsOutsideItsBounds(ItemsLayoutOrientation orientation)
+		public async Task LoopedCarouselWithPeekAreaInsetsShowsTrailingPeekWithoutOverflow(ItemsLayoutOrientation orientation)
 		{
 			SetupBuilder();
 			bool vertical = orientation == ItemsLayoutOrientation.Vertical;
@@ -323,38 +325,23 @@ namespace Microsoft.Maui.DeviceTests
 			var expectedTrailing = itemColors[(expectedPosition + 1) % itemColors.Length].ToWindowsColor();
 			byte[] pixels = [];
 			int width = 0, height = 0;
-			global::Windows.UI.Color centered = default, trailing = default;
 
-			// Rendering and snapping complete asynchronously, so sample until the carousel settles.
-			for (int attempt = 0; attempt < 50; attempt++)
+			// RenderTargetBitmap is used directly because the shared ToBitmap helper does not complete for this looped carousel.
+			await AssertEventually(async () =>
 			{
-				var renderTarget = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+				var renderTarget = new WRenderTargetBitmap();
 				await renderTarget.RenderAsync(container);
 				pixels = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(
 					await renderTarget.GetPixelsAsync());
 				width = renderTarget.PixelWidth;
 				height = renderTarget.PixelHeight;
 
-				if (width > 0 && height > 0)
-				{
-					centered = ColorAtCarouselOffset(length / 2);
-					trailing = ColorAtCarouselOffset(length - 12.5);
-
-					if (carouselView.Position == expectedPosition
-						&& IsClose(centered, expectedCentered)
-						&& IsClose(trailing, expectedTrailing))
-					{
-						break;
-					}
-				}
-
-				await Task.Delay(100);
-			}
-
-			Assert.True(IsClose(centered, expectedCentered),
-				$"Expected item {expectedPosition} ({expectedCentered}) to be snapped to the center but found {centered}.");
-			Assert.True(IsClose(trailing, expectedTrailing),
-				$"Expected the next item ({expectedTrailing}) inside the trailing peek area but found {trailing}.");
+				// Snapping is animated, so wait until the centered item and the trailing peek have both settled.
+				return width > 0 && height > 0
+					&& carouselView.Position == expectedPosition
+					&& IsClose(ColorAtCarouselOffset(length / 2), expectedCentered)
+					&& IsClose(ColorAtCarouselOffset(length - 12.5), expectedTrailing);
+			}, timeout: 5000, message: $"CarouselView did not settle with item {expectedPosition} centered and item {(expectedPosition + 1) % itemColors.Length} in the trailing peek area.");
 
 			// Item content must stay inside the CarouselView: the remaining two thirds of the container
 			// (allowing a pixel of anti-aliasing at the boundary) must still show the white background.
@@ -373,15 +360,15 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(0, itemPixelsOutsideCarousel);
 
 			// Samples the middle of the carousel's cross axis at the given main-axis DIP offset; the container is three carousels long.
-			global::Windows.UI.Color ColorAtCarouselOffset(double offset)
+			WColor ColorAtCarouselOffset(double offset)
 			{
 				int x = vertical ? width / 2 : (int)(width * offset / (length * 3));
 				int y = vertical ? (int)(height * offset / (length * 3)) : height / 2;
 				int i = (y * width + x) * 4;
-				return global::Windows.UI.Color.FromArgb(pixels[i + 3], pixels[i + 2], pixels[i + 1], pixels[i]);
+				return WColor.FromArgb(pixels[i + 3], pixels[i + 2], pixels[i + 1], pixels[i]);
 			}
 
-			static bool IsClose(global::Windows.UI.Color actual, global::Windows.UI.Color expected) =>
+			static bool IsClose(WColor actual, WColor expected) =>
 				Math.Abs(actual.R - expected.R) <= 30
 				&& Math.Abs(actual.G - expected.G) <= 30
 				&& Math.Abs(actual.B - expected.B) <= 30;
