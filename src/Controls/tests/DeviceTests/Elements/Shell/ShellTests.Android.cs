@@ -1271,6 +1271,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task RebuildingBottomTabMenuDoesNotReselectCurrentTab()
+		{
+			SetupBuilder();
+			var secondPage = new ContentPage();
+			var tabs = new TabBar
+			{
+				Route = "bottomTabs",
+				Items =
+				{
+					new Tab { Route = "first", Title = "First", Items = { new ShellContent { Route = "firstRoot", Content = new ContentPage() } } },
+					new Tab { Route = "second", Title = "Second", Items = { new ShellContent { Route = "secondRoot", Content = secondPage } } }
+				}
+			};
+			var shell = await CreateShellAsync(s => s.Items.Add(tabs));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await shell.GoToAsync("//bottomTabs/second/secondRoot", animate: false);
+				await OnLoadedAsync(secondPage);
+				var bottomView = GetDrawerLayout((IShellContext)shell.Handler).GetFirstChildOfType<BottomNavigationView>();
+				var proposals = new List<ShellNavigatingEventArgs>();
+				shell.Navigating += (_, args) => proposals.Add(args);
+
+				tabs.Items.Add(new Tab
+				{
+					Title = "Third",
+					Items = { new ShellContent { Content = new ContentPage() } }
+				});
+				await AssertEventually(() => bottomView.Menu.Size() == 3);
+
+				Assert.Equal(1, bottomView.SelectedItemId);
+				Assert.Same(secondPage, shell.CurrentPage);
+				Assert.Empty(proposals);
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
