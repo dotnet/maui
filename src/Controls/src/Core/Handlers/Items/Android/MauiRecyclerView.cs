@@ -64,6 +64,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		long _nextScrollRequest;
 		long _lastAcceptedScrollRequest;
 		long _itemsLayoutGeneration;
+		(ScrollToRequestEventArgs Args, long RequestId)? _replayingScroll;
 
 		CollectionViewAccessibilityMetadata _accessibilityMetadata;
 
@@ -580,25 +581,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public virtual void ScrollTo(ScrollToRequestEventArgs args)
 		{
-			var automatic = args is ItemsUpdateScrollRequest;
-			ScrollTo(args, automatic ? 0 : ++_nextScrollRequest, retryIfPending: !automatic);
-		}
-
-		void ScrollTo(ScrollToRequestEventArgs args, long requestId, bool retryIfPending)
-		{
 			if (ItemsView == null)
 				return;
 
+			var requestId = _replayingScroll is { } replay && ReferenceEquals(replay.Args, args) ? replay.RequestId :
+				args is ItemsUpdateScrollRequest ? 0 : ++_nextScrollRequest;
 			var position = DetermineTargetPosition(args);
 			var adapter = ItemsViewAdapter;
 			var isItem = position >= 0 && position < adapter.ItemCount &&
 				!adapter.ItemsSource.IsHeader(position) && !adapter.ItemsSource.IsFooter(position);
-
-			if (retryIfPending && ItemsView is CollectionView && CanRetryScroll(args, position, isItem, adapter) &&
-				TryQueueScroll(adapter, args, requestId))
-			{
-				return;
-			}
 
 			if (position < 0)
 			{
@@ -667,6 +658,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		internal virtual bool TryDeferScroll(ScrollToRequestEventArgs args)
+		{
+			if (ItemsView is not CollectionView || args is ItemsUpdateScrollRequest ||
+				ItemsViewAdapter is not { CollectionChangedDispatcher.HasPendingChanges: true } adapter)
+				return false;
+
+			var position = DetermineTargetPosition(args);
+			var isItem = position >= 0 && position < adapter.ItemCount &&
+				!adapter.ItemsSource.IsHeader(position) && !adapter.ItemsSource.IsFooter(position);
+			return CanRetryScroll(args, position, isItem, adapter) && TryQueueScroll(adapter, args, ++_nextScrollRequest);
+		}
+
+		void ReplayScroll(ScrollToRequestEventArgs args, long requestId)
+		{
+			var previous = _replayingScroll;
+			_replayingScroll = (args, requestId);
+			try
+			{
+				ScrollTo(args);
+			}
+			finally
+			{
+				_replayingScroll = previous;
+			}
+		}
+
 		bool TryQueueScroll(TAdapter adapter, ScrollToRequestEventArgs args, long requestId)
 		{
 			var layoutGeneration = _itemsLayoutGeneration;
@@ -691,7 +708,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							{
 								var adjusted = index == args.Index ? args :
 									new ScrollToRequestEventArgs(index, args.GroupIndex, args.ScrollToPosition, args.IsAnimated);
-								ScrollTo(adjusted, requestId, retryIfPending: false);
+								ReplayScroll(adjusted, requestId);
 							}
 						});
 						return;
@@ -701,7 +718,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						return;
 				}
 
-				ScrollTo(args, requestId, retryIfPending: false);
+				ReplayScroll(args, requestId);
 			}, ordersSelection: tracksIndex);
 		}
 
@@ -728,7 +745,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 
 				var adjusted = new ScrollToRequestEventArgs(index, currentGroupIndex, args.ScrollToPosition, args.IsAnimated);
-				ScrollTo(adjusted, requestId, retryIfPending: false);
+				ReplayScroll(adjusted, requestId);
 			});
 			return true;
 		}
@@ -967,7 +984,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected virtual void ScrollToRequested(object sender, ScrollToRequestEventArgs args)
 		{
 			(GetSnapManager()?.GetCurrentSnapHelper() as SingleSnapHelper)?.ResetCurrentTargetPosition();
-			ScrollTo(args);
+			// Defer before calling ScrollTo so the base scroll and its customization run together.
+			if (!TryDeferScroll(args))
+				ScrollTo(args);
 		}
 
 		protected virtual void LayoutPropertyChanged(object sender, PropertyChangedEventArgs propertyChanged)

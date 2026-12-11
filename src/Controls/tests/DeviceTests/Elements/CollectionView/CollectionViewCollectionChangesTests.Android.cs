@@ -2326,18 +2326,70 @@ namespace Microsoft.Maui.DeviceTests
 			ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 40 })
 		};
 
+		[Fact]
+		public Task QueuedScrollCallsCollectionViewOverrideOnceWithItsOffset()
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+			view.AnchorMode = ScrollAnchorMode.None;
+			return WithRecyclerView(view, async (handler, _) =>
+			{
+				var recycler = Assert.IsType<OffsetCollectionRecyclerView>(handler.PlatformView);
+				var manager = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
+				Layout(recycler);
+
+				Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
+				items.Add("tail");
+				view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+				Assert.Equal(0, recycler.CustomScrolls);
+
+				await DispatchBarrier(view);
+				Layout(recycler);
+				Assert.Equal(1, recycler.CustomScrolls);
+				Assert.Equal(24, manager.FindViewByPosition(60)?.Top);
+			}, useOffsetHandler: true);
+		}
+
+		sealed class OffsetCollectionHandler : CollectionViewHandler
+		{
+			protected override RecyclerView CreatePlatformView() => new OffsetCollectionRecyclerView(Context, GetItemsLayout, CreateAdapter);
+		}
+
+		sealed class OffsetCollectionRecyclerView(Context context, Func<IItemsLayout> getLayout,
+			Func<ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>> getAdapter)
+			: MauiRecyclerView<ReorderableItemsView, ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>,
+				IGroupableItemsViewSource>(context, getLayout, getAdapter)
+		{
+			public int CustomScrolls { get; private set; }
+
+			public override void ScrollTo(ScrollToRequestEventArgs args)
+			{
+				base.ScrollTo(args);
+				if (args.Index == 60 && GetLayoutManager() is LinearLayoutManager manager)
+				{
+					CustomScrolls++;
+					manager.ScrollToPositionWithOffset(DetermineTargetPosition(args), 24);
+				}
+			}
+		}
+
 		async Task WithRecyclerView(CollectionView view,
-			Func<CollectionViewHandler, ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, Task> run)
+			Func<CollectionViewHandler, ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, Task> run,
+			bool useOffsetHandler = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
-				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+				if (useOffsetHandler)
+					handlers.AddHandler<CollectionView, OffsetCollectionHandler>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
 				handlers.AddHandler<Label, LabelHandler>();
 			}));
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var handler = CreateHandler<CollectionViewHandler>(view);
+				var handler = useOffsetHandler ? CreateHandler<OffsetCollectionHandler>(view) : CreateHandler<CollectionViewHandler>(view);
 				var recyclerView = handler.PlatformView;
 				try
 				{
