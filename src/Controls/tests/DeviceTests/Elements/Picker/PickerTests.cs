@@ -59,41 +59,54 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.NotEqual("2", await GetPlatformControlText(handler.PlatformView));
 		}
 
-#if ANDROID
-		[Fact]
-		public async Task AndroidPickerPreservesWritableAncestorItemOrderWithInlineItems()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PickerPreservesWritableAncestorSelectionOrderWithInlineItems(bool bindIndex)
 		{
 			var picker = new Picker { Items = { "A", "B" } };
-			var previous = new AncestorItemContext { Choice = "A" };
-			var next = new AncestorItemContext { Choice = "B" };
+			var previous = new AncestorItemContext { Choice = "A", Index = 0 };
+			var next = new AncestorItemContext { Choice = "B", Index = 1 };
 			var parent = new ContentView { BindingContext = previous, Content = picker };
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
-			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<AncestorItemContext, string>(
-				model => (model.Choice, true), (model, item) => model.Choice = item, null)
-			{
-				Mode = BindingMode.TwoWay,
-				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext))
-			});
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext));
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<AncestorItemContext, int>(
+					model => (model.Index, true), (model, index) => model.Index = index, null)
+				{
+					Mode = BindingMode.TwoWay,
+					Source = source
+				});
+			else
+				picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<AncestorItemContext, string>(
+					model => (model.Choice, true), (model, item) => model.Choice = item, null)
+				{
+					Mode = BindingMode.TwoWay,
+					Source = source
+				});
 
-			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			await AttachAndRun<PickerHandler>(picker, async handler =>
 			{
-				Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
-				observed.Clear();
-				parent.BindingContext = next;
-				Assert.Equal((0, (object)"A"), Assert.Single(observed));
-				Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
-				Assert.Equal("A", previous.Choice);
-				Assert.Equal("B", next.Choice);
-				Assert.Equal("B", handler.PlatformView.Text);
-			}));
+				await InvokeOnMainThreadAsync(() =>
+				{
+					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+					observed.Clear();
+					parent.BindingContext = next;
+					Assert.Equal((0, (object)"A"), Assert.Single(observed));
+					Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+					Assert.Equal(("A", 0), (previous.Choice, previous.Index));
+					Assert.Equal(("B", 1), (next.Choice, next.Index));
+				});
+				Assert.Equal("B", await GetPlatformControlText(handler.PlatformView));
+			});
 		}
 
 		sealed class AncestorItemContext
 		{
 			public string Choice { get; set; }
+			public int Index { get; set; }
 		}
-#endif
 
 		[Theory]
 		[InlineData(true)]
