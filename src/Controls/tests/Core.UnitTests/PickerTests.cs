@@ -4597,11 +4597,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(true, true)]
 		[InlineData(false, false, true)]
+		[InlineData(false, false, false, true)]
 		public void TypedAncestorTwoWayItemRetainsBindingContextChangedOrderWithUnboundItems(bool mutateItems,
-			bool assignItemsSource = false, bool startWithItemsSource = false)
+			bool assignItemsSource = false, bool startWithItemsSource = false, bool bindExplicitItems = false)
 		{
 			var picker = new Picker();
-			if (startWithItemsSource)
+			if (bindExplicitItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: new PickerSelectionContext(new[] { "A", "B" })));
+			else if (startWithItemsSource)
 				picker.ItemsSource = new[] { "A", "B" };
 			else
 			{
