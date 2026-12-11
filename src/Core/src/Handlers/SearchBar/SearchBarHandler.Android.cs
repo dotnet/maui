@@ -365,12 +365,22 @@ namespace Microsoft.Maui.Handlers
 			public void OnFocusChange(View? v, bool hasFocus)
 			{
 				if (Handler is not SearchBarHandler handler ||
-					((IViewHandler)handler).VirtualView is not ISearchBar virtualView)
+					((IViewHandler)handler).VirtualView is not ISearchBar virtualView ||
+					((IViewHandler)handler).PlatformView is not SearchView platformView)
 					return;
 
 				virtualView.IsFocused = hasFocus;
-				v?.HideSoftInputIfReadOnly(virtualView, hasFocus);
-				handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				if (ReferenceEquals(((IViewHandler)handler).VirtualView, virtualView) &&
+					ReferenceEquals(((IViewHandler)handler).PlatformView, platformView))
+					v?.HideSoftInputIfReadOnly(virtualView, hasFocus);
+
+				// SearchAutoComplete updates the close button after the external focus listener.
+				platformView.Post(() =>
+				{
+					if (ReferenceEquals(((IViewHandler)handler).PlatformView, platformView) &&
+						ReferenceEquals(((IViewHandler)handler).VirtualView, virtualView))
+						handler.UpdateValue(nameof(ISearchBarClearButtonVisibility.ClearButtonVisibility));
+				});
 			}
 		}
 	}
