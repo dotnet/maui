@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
@@ -119,7 +120,7 @@ namespace Microsoft.Maui.UnitTests
 		public void AddHandlerWithNullEventHandlerThrowsException()
 		{
 			var wem = new WeakEventManager();
-			Assert.Throws<ArgumentNullException>(() => wem.AddEventHandler(null, "test"));
+			Assert.Throws<ArgumentNullException>(() => wem.AddEventHandler((Delegate?)null, "test"));
 		}
 
 		[Fact]
@@ -203,7 +204,7 @@ namespace Microsoft.Maui.UnitTests
 		public void RemoveHandlerWithNullEventHandlerThrowsException()
 		{
 			var wem = new WeakEventManager();
-			Assert.Throws<ArgumentNullException>(() => wem.RemoveEventHandler(null, "test"));
+			Assert.Throws<ArgumentNullException>(() => wem.RemoveEventHandler((Delegate?)null, "test"));
 		}
 
 		[Fact]
@@ -516,6 +517,41 @@ namespace Microsoft.Maui.UnitTests
 
 			//Assert
 			Assert.True(didEventFire);
+		}
+
+		[Fact]
+		public void TypedOverloadsAddRaiseAndRemoveHandlers()
+		{
+			var wem = new WeakEventManager();
+			int eventHandlerCount = 0, collectionChangedCount = 0, propertyChangedCount = 0;
+			EventHandler eventHandler = (s, e) => eventHandlerCount++;
+			NotifyCollectionChangedEventHandler collectionChanged = (s, e) => collectionChangedCount++;
+			PropertyChangedEventHandler propertyChanged = (s, e) => propertyChangedCount++;
+
+			wem.AddEventHandler(eventHandler, "EventHandler");
+			wem.AddEventHandler(collectionChanged, "CollectionChanged");
+			wem.AddEventHandler(propertyChanged, "PropertyChanged");
+
+			RaiseAll();
+			Assert.Equal((1, 1, 1), (eventHandlerCount, collectionChangedCount, propertyChangedCount));
+
+			wem.RemoveEventHandler(eventHandler, "EventHandler");
+			wem.RemoveEventHandler(collectionChanged, "CollectionChanged");
+			wem.RemoveEventHandler(propertyChanged, "PropertyChanged");
+
+			RaiseAll();
+			Assert.Equal((1, 1, 1), (eventHandlerCount, collectionChangedCount, propertyChangedCount));
+
+			Assert.Throws<ArgumentNullException>(() => wem.AddEventHandler((NotifyCollectionChangedEventHandler?)null, "test"));
+			Assert.Throws<ArgumentNullException>(() => wem.RemoveEventHandler((PropertyChangedEventHandler?)null, "test"));
+			Assert.Throws<ArgumentNullException>(() => wem.AddEventHandler(eventHandler, ""));
+
+			void RaiseAll()
+			{
+				wem.HandleEvent(this, EventArgs.Empty, "EventHandler");
+				wem.HandleEvent(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset), "CollectionChanged");
+				wem.HandleEvent(this, new PropertyChangedEventArgs("Test"), "PropertyChanged");
+			}
 		}
 	}
 }
