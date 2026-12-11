@@ -431,6 +431,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("aa", "aba", "a", "ab", 0)]
 		[InlineData("aba", "aa", "ba", "a", 1)]
 		[InlineData("aa", "aaa", "a", "aa", -1)]
+		[InlineData("rdcd", "rdd", "c", "", 2)]
+		[InlineData("rdd", "rd", "d", "", -1)]
 		public void IndexlessUnequalReplacementRequiresOneOffsetMatchingBothPayloads(
 			string before, string after, string removed, string inserted, int expected)
 		{

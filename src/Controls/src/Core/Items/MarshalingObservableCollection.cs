@@ -305,8 +305,10 @@ namespace Microsoft.Maui.Controls
 			var oldCount = change.OldItems.Count;
 			var newCount = change.NewItems.Count;
 			var delta = newCount - oldCount;
-			if (oldCount == 0 || newCount == 0 || after.Count - before.Count != delta || oldCount > before.Count)
+			if (oldCount == 0 || after.Count - before.Count != delta || oldCount > before.Count)
 				return -1;
+			if (newCount == 0)
+				return FindInsertionIndex(after, before, change.OldItems);
 
 			// Include any unchanged edge items from the original notification, which may need to rebind.
 			var limit = before.Count - oldCount;

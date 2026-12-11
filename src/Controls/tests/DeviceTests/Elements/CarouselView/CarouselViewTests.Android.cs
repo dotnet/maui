@@ -1009,6 +1009,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("ReplaceWithoutIndexKeepingTarget", 3, "D")]
 		[InlineData("ReplaceWithoutIndexKeepingDuplicateTarget", 3, "D")]
 		[InlineData("GrowReplacementWithoutIndexKeepingDuplicateTarget", 4, "D")]
+		[InlineData("EmptyReplacementWithoutIndexKeepingDuplicateTarget", 2, "D")]
 		[InlineData("ReorderWithinReplacement", 2, "D")]
 		[InlineData("RemoveSelectedDuplicate", 0, "replacement")]
 		public async Task LoopingRebuildRetainsTheRequestedOccurrence(string mutation, int expectedPosition, string expectedItem)
@@ -1024,7 +1025,8 @@ namespace Microsoft.Maui.DeviceTests
 			var repeatedPrepend = queuedReplacement || mutation == "PrependRepeatedItemWithoutIndex";
 			var replaceKeepingDuplicate = mutation == "ReplaceWithoutIndexKeepingDuplicateTarget";
 			var growReplacement = mutation == "GrowReplacementWithoutIndexKeepingDuplicateTarget";
-			var repeatedTarget = repeatedPrepend || repeatedMove || removeOtherDuplicate || replaceKeepingDuplicate || growReplacement ||
+			var emptyReplacement = mutation == "EmptyReplacementWithoutIndexKeepingDuplicateTarget";
+			var repeatedTarget = repeatedPrepend || repeatedMove || removeOtherDuplicate || replaceKeepingDuplicate || growReplacement || emptyReplacement ||
 				mutation is "IntroduceEarlierDuplicate" or "PrependWithoutIndexWithDuplicate";
 			var items = ambiguousMove
 				? new LoopingReplayItems { "A", "B", "C", "D" }
@@ -1032,7 +1034,7 @@ namespace Microsoft.Maui.DeviceTests
 				? new LoopingReplayItems { "A", "B", "D", "C" }
 				: repeatedPrepend
 				? new LoopingReplayItems { "A", queuedReplacement ? "B" : "X", "D", "C" }
-				: new LoopingReplayItems { "A", removeTarget || removeOtherDuplicate || replaceKeepingDuplicate || growReplacement ||
+				: new LoopingReplayItems { "A", removeTarget || removeOtherDuplicate || replaceKeepingDuplicate || growReplacement || emptyReplacement ||
 					mutation == "PrependWithoutIndexWithDuplicate" ? "D" : "B", "C" };
 			var carousel = new CarouselView
 			{
@@ -1106,6 +1108,8 @@ namespace Microsoft.Maui.DeviceTests
 							items.PrependWithoutIndex("X");
 						else if (growReplacement)
 							items.GrowReplacementWithoutIndex(2, "X", "Y");
+						else if (emptyReplacement)
+							items.ReplaceWithEmptyRangeWithoutIndex(2);
 						else if (replaceKeepingDuplicate || mutation == "ReplaceWithoutIndexKeepingTarget")
 							items.ReplaceFirstOfPairWithoutIndex(2, "X");
 						else if (mutation == "ReorderWithinReplacement")
@@ -1186,6 +1190,13 @@ namespace Microsoft.Maui.DeviceTests
 				Items[index] = first;
 				Items.Insert(index + 1, second);
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, new[] { first, second }, oldItems));
+			}
+
+			public void ReplaceWithEmptyRangeWithoutIndex(int index)
+			{
+				var oldItems = new[] { Items[index] };
+				Items.RemoveAt(index);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, Array.Empty<string>(), oldItems));
 			}
 		}
 
