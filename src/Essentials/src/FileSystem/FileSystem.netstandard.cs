@@ -56,6 +56,7 @@ namespace Microsoft.Maui.Storage
 		internal virtual Task<Stream> PlatformOpenReadAsync()
 			=> Task.FromResult<Stream>(File.OpenRead(FullPath));
 
+		// The shared constructor copies the metadata, and there is no native file state to copy.
 		void PlatformInit(FileBase file)
 		{
 		}
