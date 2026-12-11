@@ -8,12 +8,12 @@ namespace Microsoft.Maui.Controls.Xaml;
 
 class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 {
-	readonly Func<XmlType, bool> _isOnPlatformExtension;
+	readonly Func<XmlType, bool> _hasRetiredUwpProperty;
 
-	public SimplifyOnPlatformVisitor(string targetFramework, Func<XmlType, bool> isOnPlatformExtension)
+	public SimplifyOnPlatformVisitor(string targetFramework, Func<XmlType, bool> hasRetiredUwpProperty)
 	{
 		Target = GetTargetPlatform(targetFramework);
-		_isOnPlatformExtension = isOnPlatformExtension;
+		_hasRetiredUwpProperty = hasRetiredUwpProperty;
 	}
 
 	/// <summary>
@@ -49,18 +49,17 @@ class SimplifyOnPlatformVisitor : IXamlNodeVisitor
 	public bool SkipChildren(INode node, INode parentNode)
 	{
 		// Validate before the bottom-up traversal can remove a nested value.
-		if (Target is not null && node is ElementNode element &&
-			element.XmlType.Name is "OnPlatform" or "OnPlatformExtension" && _isOnPlatformExtension(element.XmlType))
+		if (Target is not null && node is ElementNode element)
 		{
 			foreach (var property in element.Properties)
 			{
 				var name = property.Key;
-				var separator = name.LocalName.IndexOf(".", StringComparison.Ordinal);
-				if ((name.LocalName == "UWP" &&
-					 (name.NamespaceURI is null or "" or XamlParser.MauiUri or XamlParser.MauiGlobalUri ||
-					  name.NamespaceURI == element.XmlType.NamespaceUri)) ||
-					(separator > 0 && name.LocalName.Substring(separator + 1) == "UWP" &&
-					 _isOnPlatformExtension(new XmlType(name.NamespaceURI ?? "", name.LocalName.Substring(0, separator), null))))
+				// For undotted properties the runtime uses the element type, regardless of the key's namespace.
+				if ((name.LocalName == "UWP" ||
+					 (name.LocalName.EndsWith(".UWP", StringComparison.Ordinal) &&
+					  _hasRetiredUwpProperty(new XmlType(name.NamespaceURI ?? "",
+						  name.LocalName.Substring(0, name.LocalName.Length - ".UWP".Length), null)))) &&
+					_hasRetiredUwpProperty(element.XmlType))
 				{
 					throw new XamlParseException("OnPlatform.UWP is no longer supported. Use WinUI instead. See https://github.com/dotnet/maui/issues/41007",
 						(System.Xml.IXmlLineInfo)property.Value);

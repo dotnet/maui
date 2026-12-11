@@ -11,9 +11,15 @@ namespace Microsoft.Maui.Controls.SourceGen;
 static class XmlTypeExtensions
 {
 	public static SimplifyOnPlatformVisitor CreateOnPlatformSimplifier(string? targetFramework, Compilation compilation, AssemblyAttributes xmlnsCache, IDictionary<XmlType, INamedTypeSymbol> typeCache)
-		=> new(targetFramework, xmlType =>
+	{
+		var extensionType = compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.OnPlatformExtension");
+		return new(targetFramework, xmlType =>
+			extensionType is not null &&
 			xmlType.TryResolveTypeSymbol(null, compilation, xmlnsCache, typeCache, out var owner) &&
-			SymbolEqualityComparer.Default.Equals(owner, compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.OnPlatformExtension")));
+			SymbolEqualityComparer.Default.Equals(extensionType, owner!
+				.GetAllProperties("UWP", context: null)
+				.FirstOrDefault(property => !property.IsStatic)?.ContainingType));
+	}
 
 	public static INamedTypeSymbol? GetTypeSymbol(this XmlType xmlType, SourceGenContext context)
 		=> xmlType.GetTypeSymbol(context.ReportDiagnostic, context.Compilation, context.XmlnsCache, context.TypeCache);

@@ -37,15 +37,19 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 		Assert.Contains("Use WinUI instead", diagnostic.GetMessage(), StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void SimplificationRejectsRetiredUwpOnAliasedExtensionInInactiveBranch()
+	[Theory]
+	[InlineData("mx:OnPlatform")]
+	[InlineData("local:CustomPlatform")]
+	public void SimplificationRejectsRetiredUwpInInactiveBranch(string extension)
 	{
-		const string xaml = """
+		var nestedExtension = $"{{{extension} Android=25, UWP=25}}";
+		var xaml = $$"""
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			             xmlns:mx="clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml"
+			             xmlns:local="clr-namespace:Test"
 			             x:Class="Test.TestPage">
-				<Label FontSize="{OnPlatform Android=20, iOS={mx:OnPlatform Android=25, UWP=25}}" />
+				<Label FontSize="{OnPlatform Android=20, iOS={{nestedExtension}}}" />
 			</ContentPage>
 			""";
 
@@ -54,6 +58,8 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 			using Microsoft.Maui.Controls.Xaml;
 
 			namespace Test;
+
+			public class CustomPlatformExtension : OnPlatformExtension { }
 
 			[XamlProcessing(XamlInflator.SourceGen)]
 			public partial class TestPage : ContentPage { }
@@ -71,8 +77,12 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 	[InlineData("http://schemas.microsoft.com/dotnet/2021/maui", "", "OnPlatformExtension")]
 	[InlineData("clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml", "", "OnPlatformExtension")]
 	[InlineData("clr-namespace:Microsoft.Maui.Controls.Xaml;assembly=Microsoft.Maui.Controls.Xaml", "m:", "OnPlatformExtension")]
+	[InlineData("urn:custom", "", "OnPlatformExtension")]
 	public void SimplificationRejectsRetiredUwpPropertyElement(string propertyNamespace, string extensionPrefix, string owner)
 	{
+		var propertyElement = propertyNamespace == "urn:custom"
+			? """<OnPlatformExtension.UWP xmlns="urn:custom">25</OnPlatformExtension.UWP>"""
+			: $"<m:{owner}.UWP>25</m:{owner}.UWP>";
 		var xaml = $$"""
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
@@ -83,7 +93,7 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 						<OnPlatformExtension Android="20">
 							<OnPlatformExtension.iOS>
 								<{{extensionPrefix}}OnPlatformExtension Android="20">
-									<m:{{owner}}.UWP>25</m:{{owner}}.UWP>
+									{{propertyElement}}
 								</{{extensionPrefix}}OnPlatformExtension>
 							</OnPlatformExtension.iOS>
 						</OnPlatformExtension>
@@ -146,35 +156,43 @@ public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 		Assert.Contains("FontSize", generated, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void SimplificationAllowsOnPlatformValueOnCustomUwpProperty()
+	[Theory]
+	[InlineData("CustomView", "")]
+	[InlineData("OnPlatformExtension", "")]
+	[InlineData("OnPlatformExtension", ": Microsoft.Maui.Controls.Xaml.OnPlatformExtension")]
+	public void SimplificationAllowsOnPlatformValueOnCustomUwpProperty(string typeName, string baseType)
 	{
-		const string xaml = """
+		var xaml = $$"""
 			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
 			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 			             xmlns:local="clr-namespace:Test"
 			             x:Class="Test.TestPage">
-				<local:CustomView UWP="{OnPlatform Android=25}" />
+				<Label>
+					<Label.BindingContext>
+						<local:{{typeName}} UWP="{OnPlatform Android=25}" />
+					</Label.BindingContext>
+				</Label>
 			</ContentPage>
 			""";
 
-		const string code = """
+		var code = $$"""
 			using Microsoft.Maui.Controls;
 			using Microsoft.Maui.Controls.Xaml;
 
 			namespace Test;
 
-			public class CustomView : View
+			public class {{typeName}} {{baseType}}
 			{
-				public double UWP { get; set; }
+				public {{(baseType.Length == 0 ? "" : "new ")}}double UWP { get; set; }
 			}
 
 			[XamlProcessing(XamlInflator.SourceGen)]
 			public partial class TestPage : ContentPage { }
 			""";
 
-		var (result, _) = RunGenerator(xaml, code, targetFramework: "net12.0-android");
+		var (result, generated) = RunGenerator(xaml, code, targetFramework: "net12.0-android");
 		Assert.Empty(result.Diagnostics);
+		Assert.Contains(".UWP =", generated, StringComparison.Ordinal);
 	}
 
 	[Fact]
