@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Graphics.Platform
 	{
 		private Canvas _canvas;
 		private Shader _shader;
+		private bool _strokeWithFillShader;
 
 		private readonly Matrix _shaderMatrix = new Matrix();
 		private readonly PlatformCanvasStateService _stateService;
@@ -351,6 +352,8 @@ namespace Microsoft.Maui.Graphics.Platform
 				FillColor = paint.BackgroundColor;
 
 			//System.Diagnostics.Debug.WriteLine("Gradient Set To: "+aPaint.PaintType);
+			// Allow one path stroke with the shader until a fill is drawn.
+			_strokeWithFillShader = _shader != null;
 		}
 
 		protected override void PlatformDrawLine(float x1, float y1, float x2, float y2)
@@ -424,6 +427,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			float endAngle,
 			bool clockwise)
 		{
+			_strokeWithFillShader = false;
 			while (startAngle < 0)
 			{
 				startAngle += 360;
@@ -465,6 +469,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void FillRectangle(float x, float y, float width, float height)
 		{
+			_strokeWithFillShader = false;
 			var rectX = x;
 			var rectY = y;
 			var rectWidth = width;
@@ -496,6 +501,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void FillRoundedRectangle(float x, float y, float width, float height, float aCornerRadius)
 		{
+			_strokeWithFillShader = false;
 			var rectX = x;
 			var rectY = y;
 			var rectWidth = width;
@@ -524,6 +530,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void FillEllipse(float x, float y, float width, float height)
 		{
+			_strokeWithFillShader = false;
 			/* todo: support gradients here */
 
 			// These values work for a stroke location of center.
@@ -548,13 +555,14 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			using var platformPath = aPath.AsAndroidPath();
 
-			if (_shader != null)
+			if (_shader != null && _strokeWithFillShader)
 			{
 				// Mirror iOS ReplacePathWithStrokedPath: convert stroke geometry into a fill path
 				using var strokedOutline = new Path();
 				CurrentState.StrokePaintWithAlpha.GetFillPath(platformPath, strokedOutline);
 				// FillPaintWithAlpha already has the gradient shader from SetFillPaint
 				_canvas.DrawPath(strokedOutline, CurrentState.FillPaintWithAlpha);
+				_strokeWithFillShader = false;
 			}
 			else
 			{
@@ -576,6 +584,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		public override void FillPath(PathF path, WindingMode windingMode)
 		{
+			_strokeWithFillShader = false;
 			using var platformPath = path.AsAndroidPath();
 			platformPath.SetFillType(windingMode == WindingMode.NonZero ? Path.FillType.Winding : Path.FillType.EvenOdd);
 			_canvas.DrawPath(platformPath, CurrentState.FillPaintWithAlpha);
@@ -672,6 +681,7 @@ namespace Microsoft.Maui.Graphics.Platform
 
 			_shader?.Dispose();
 			_shader = null;
+			_strokeWithFillShader = false;
 
 			_stateService.Reset(CurrentState);
 		}
@@ -680,6 +690,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			_shader?.Dispose();
 			_shader = null;
+			_strokeWithFillShader = false;
 
 			return base.RestoreState();
 		}

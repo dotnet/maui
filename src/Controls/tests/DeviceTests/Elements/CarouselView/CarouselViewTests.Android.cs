@@ -483,6 +483,108 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// Adding items to a looping carousel moves it to another copy of the current item. The snap
+		// helper kept the old copy's adapter position, so the next swipe went to an item near that
+		// position instead of the next item.
+		[Fact(DisplayName = "Swiping Looping CarouselView After Adding Items Moves To The Next Item")]
+		public async Task SwipingLoopingCarouselViewAfterAddingItemsMovesToTheNextItem()
+		{
+			SetupBuilder();
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 10).Select(i => $"Item {i}"));
+			var carouselView = new CarouselView
+			{
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async (handler) =>
+			{
+				var recyclerView = GetPlatformCarouselView(handler);
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+
+				// Wait for the carousel to center the first item and finish its initial scroll requests.
+				await AssertEventually(() => GetPlatformPosition(handler) % items.Count == 0, timeout: 5000,
+					message: "The carousel didn't center the first item.");
+				await Task.Delay(500);
+
+				await SwipeToNextItem(expectedPosition: 1);
+
+				// Without the fix, the first swipe after adding items skipped ahead and the swipe
+				// after a second addition scrolled back.
+				await AddItemsAndSwipeToNextItem(expectedPosition: 2);
+				await AddItemsAndSwipeToNextItem(expectedPosition: 3);
+
+				async Task AddItemsAndSwipeToNextItem(int expectedPosition)
+				{
+					var position = expectedPosition - 1;
+					var start = items.Count;
+					for (int i = start; i < start + 10; i++)
+					{
+						items.Add($"Item {i}");
+					}
+
+					// The carousel re-centers the current item among the new item count once it has processed the change.
+					await AssertEventually(() => GetPlatformPosition(handler) % items.Count == position, timeout: 5000,
+						message: $"The carousel didn't re-center item {position} after the items were added.");
+					Assert.Equal(position, carouselView.Position);
+
+					await SwipeToNextItem(expectedPosition);
+				}
+
+				async Task SwipeToNextItem(int expectedPosition)
+				{
+					await SimulateSwipeToNext(recyclerView);
+					await AssertEventually(() => recyclerView.ScrollState == RecyclerView.ScrollStateIdle, timeout: 5000);
+					Assert.Equal(expectedPosition, carouselView.Position);
+					Assert.Equal(items[expectedPosition], carouselView.CurrentItem);
+
+					// The item on screen must be the current item, not a cell bound before the items were added.
+					var centeredView = Assert.IsAssignableFrom<ItemContentView>(recyclerView.GetCenteredView());
+					Assert.Equal(items[expectedPosition], (centeredView.View as VisualElement)?.BindingContext);
+				}
+			});
+		}
+
+		// Dispatches a quick right-to-left drag across most of the RecyclerView, like a swipe to the next item.
+		static async Task SimulateSwipeToNext(RecyclerView recyclerView)
+		{
+			const int steps = 10;
+			float y = recyclerView.Height / 2f;
+			float startX = recyclerView.Width * 0.9f;
+			float endX = recyclerView.Width * 0.1f;
+			long downTime = global::Android.OS.SystemClock.UptimeMillis();
+
+			var down = MotionEvent.Obtain(downTime, downTime, MotionEventActions.Down, startX, y, 0);
+			recyclerView.DispatchTouchEvent(down);
+			down.Recycle();
+
+			for (int i = 1; i <= steps; i++)
+			{
+				await Task.Delay(10);
+				float x = startX + (endX - startX) * i / steps;
+				var move = MotionEvent.Obtain(downTime, global::Android.OS.SystemClock.UptimeMillis(), MotionEventActions.Move, x, y, 0);
+				recyclerView.DispatchTouchEvent(move);
+				move.Recycle();
+			}
+
+			var up = MotionEvent.Obtain(downTime, global::Android.OS.SystemClock.UptimeMillis(), MotionEventActions.Up, endX, y, 0);
+			recyclerView.DispatchTouchEvent(up);
+			up.Recycle();
+
+			// Let the snap scroll start before waiting for it to settle.
+			await Task.Delay(100);
+		}
+
 		// Dispatches a synthetic down/move/up gesture to the RecyclerView's touch-interception
 		// pipeline and reports whether the move was intercepted by the carousel.
 		static bool SimulateDragIntercept(RecyclerView recyclerView, float deltaX, float deltaY)
