@@ -3107,26 +3107,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(false, BindingMode.TwoWay)]
 		[InlineData(true, BindingMode.TwoWay)]
-		public void ReattachedSelectionReconcilesSelfBoundItemsBeforeCollectionObservers(bool hasFollowingItem,
-			BindingMode indexMode = BindingMode.OneWay)
+		[InlineData(true, BindingMode.TwoWay, true)]
+		[InlineData(true, BindingMode.TwoWay, true, true)]
+		public void ReattachedSelectionReconcilesIndependentItemsBeforeCollectionObservers(bool hasFollowingItem,
+			BindingMode indexMode = BindingMode.OneWay, bool useAncestor = false, bool bindItemsFirst = false)
 		{
-			var items = new ObservableCollection<string> { "A", "B" };
+			var host = useAncestor ? new PickerOptionsHost() : null;
+			var items = host?.Items ?? new ObservableCollection<string> { "A", "B" };
 			if (hasFollowingItem)
 				items.Add("C");
 			var picker = new SelfSelectionPicker { Options = items };
+			if (host is not null)
+				host.Content = picker;
+			var itemsBinding = useAncestor
+				? new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)))
+				: new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay, source: RelativeBindingSource.Self);
+			if (bindItemsFirst)
+				picker.SetBinding(Picker.ItemsSourceProperty, itemsBinding);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay,
-				source: RelativeBindingSource.Self));
+			if (!bindItemsFirst)
+				picker.SetBinding(Picker.ItemsSourceProperty, itemsBinding);
+			BindableObject contextOwner = host is not null ? host : picker;
 			var previous = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
-			picker.BindingContext = previous;
+			contextOwner.BindingContext = previous;
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			var previousWrites = (previous.ItemWrites, previous.IndexWrites);
 			var observed = ObserveRemovalDuringContextChange(picker, items);
 			var next = new PickerSelectionContext(null, "B", 1) { Caption = "Second" };
 
-			picker.BindingContext = next;
+			contextOwner.BindingContext = next;
 
 			Assert.Equal((0, "B"), Assert.Single(observed));
 			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
@@ -3134,6 +3146,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", next.SelectedItem);
 			Assert.Equal(previousWrites, (previous.ItemWrites, previous.IndexWrites));
 			Assert.Equal(indexMode == BindingMode.TwoWay ? 0 : 1, next.SelectedIndex);
+			GC.KeepAlive(host);
 		}
 
 		[Theory]

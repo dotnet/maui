@@ -975,8 +975,9 @@ namespace Microsoft.Maui.Controls
 					return false;
 
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+				bool independentItems = HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) || HasAncestorElementSource(itemsBinding);
 				if (itemsBinding is not null && (_itemsSourceChangedSinceBindingsCompleted ||
-					(!HasExplicitSource(itemsBinding) && !HasSelfSource(itemsBinding) &&
+					(!independentItems &&
 					 (!IsImplicitBinding(itemsBinding) || itemsBinding != _reattachedItemsSourceBinding))))
 					return false;
 
@@ -985,7 +986,7 @@ namespace Microsoft.Maui.Controls
 				return indexBinding == _reattachedIndexBinding &&
 					(indexMode is BindingMode.OneWay or BindingMode.OneTime ||
 					 (indexMode == BindingMode.TwoWay &&
-					  (itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
+					  (itemsBinding is null || independentItems ||
 					   (IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext))) &&
 					  IsImplicitBinding(indexBinding) && indexBinding.HasAppliedSource(BindingContext) &&
 					  IsImplicitBinding(_reattachedItemBinding) && _reattachedItemBinding.HasAppliedSource(BindingContext))) &&
