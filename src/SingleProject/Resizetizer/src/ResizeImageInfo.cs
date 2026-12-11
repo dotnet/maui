@@ -77,10 +77,7 @@ namespace Microsoft.Maui.Resizetizer
 		private static bool IsVectorExtension(string? extension)
 			=> extension?.Equals(".svg", StringComparison.OrdinalIgnoreCase) ?? false;
 
-		/// <summary>
-		/// Parses image items, resolving file metadata against <paramref name="environment"/>'s project directory.
-		/// </summary>
-		public static List<ResizeImageInfo> Parse(IEnumerable<ITaskItem> images, TaskEnvironment environment)
+		public static List<ResizeImageInfo> Parse(IEnumerable<ITaskItem> images)
 		{
 			var r = new List<ResizeImageInfo>();
 
@@ -89,17 +86,14 @@ namespace Microsoft.Maui.Resizetizer
 
 			foreach (var image in images)
 			{
-				var info = Parse(image, environment);
+				var info = Parse(image);
 				r.Add(info);
 			}
 
 			return r;
 		}
 
-		/// <summary>
-		/// Parses an image item, resolving file metadata against <paramref name="environment"/>'s project directory.
-		/// </summary>
-		public static ResizeImageInfo Parse(ITaskItem image, TaskEnvironment environment)
+		public static ResizeImageInfo Parse(ITaskItem image)
 		{
 			var info = new ResizeImageInfo();
 
@@ -158,7 +152,7 @@ namespace Microsoft.Maui.Resizetizer
 			var fgFile = image.GetMetadata("ForegroundFile");
 			if (!string.IsNullOrEmpty(fgFile))
 			{
-				var fgFileInfo = new FileInfo(environment.GetAbsolutePath(fgFile));
+				var fgFileInfo = new FileInfo(fgFile);
 				if (!fgFileInfo.Exists)
 					throw new FileNotFoundException("Unable to find foreground file: " + fgFileInfo.FullName, fgFileInfo.FullName);
 
@@ -168,7 +162,7 @@ namespace Microsoft.Maui.Resizetizer
 			var darkFile = image.GetMetadata("DarkFile");
 			if (!string.IsNullOrEmpty(darkFile))
 			{
-				var darkFileInfo = new FileInfo(environment.GetAbsolutePath(darkFile));
+				var darkFileInfo = new FileInfo(darkFile);
 				if (!darkFileInfo.Exists)
 					throw new FileNotFoundException("Unable to find dark file: " + darkFileInfo.FullName, darkFileInfo.FullName);
 
@@ -178,7 +172,7 @@ namespace Microsoft.Maui.Resizetizer
 			var monoFile = image.GetMetadata("MonochromeFile");
 			if (!string.IsNullOrEmpty(monoFile))
 			{
-				var monoFileInfo = new FileInfo(environment.GetAbsolutePath(monoFile));
+				var monoFileInfo = new FileInfo(monoFile);
 				if (!monoFileInfo.Exists)
 					throw new FileNotFoundException("Unable to find monochrome file: " + monoFileInfo.FullName, monoFileInfo.FullName);
 

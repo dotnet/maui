@@ -4,14 +4,13 @@ using Microsoft.Maui.Controls.Internals;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.UI.Text;
 using FWeight = Windows.UI.Text.FontWeight;
 using WStyle = Microsoft.UI.Xaml.Style;
 
 namespace Microsoft.Maui.Controls.Compatibility.Platform.UWP
 {
 	[Obsolete]
-	internal sealed class WindowsResourcesProvider : ISystemResourcesProvider, IDeviceStylesResourcesProvider
+	internal sealed class WindowsResourcesProvider : ISystemResourcesProvider
 	{
 		public IResourceDictionary GetSystemResources()
 		{

@@ -46,6 +46,10 @@ namespace Microsoft.Maui.Platform
 				if (base.Toolbar == value)
 					return;
 
+				var previousToolbar = Toolbar;
+				if (previousToolbar != null)
+					previousToolbar.NavigationViewBackButton = null;
+
 				base.Toolbar = value;
 
 				if (value != null)
@@ -54,7 +58,7 @@ namespace Microsoft.Maui.Platform
 					value.TogglePaneButton = TogglePaneButton;
 				}
 
-				UpdateToolbarPlacement();
+				UpdateToolbarPlacement(previousToolbar);
 				UpdateHeaderPropertyBinding();
 				UpdateHeaderVisibility();
 			}
@@ -102,7 +106,7 @@ namespace Microsoft.Maui.Platform
 
 		}
 
-		void UpdateToolbarPlacement()
+		void UpdateToolbarPlacement(MauiToolbar? previousToolbar = null)
 		{
 			if (TopNavArea != null)
 			{
@@ -120,7 +124,7 @@ namespace Microsoft.Maui.Platform
 						Toolbar.TextBlockBorderVerticalAlignment = VerticalAlignment.Center;
 					}
 				}
-				else if (PaneFooter == Toolbar || Header == null)
+				else if (PaneFooter == Toolbar || Header == null || ReferenceEquals(Header, previousToolbar))
 				{
 					TopNavArea.Margin = new UI.Xaml.Thickness(0, 0, 0, 0);
 

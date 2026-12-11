@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		public static readonly DependencyProperty IsGroupHeaderProperty = DependencyProperty.Register("IsGroupHeader", typeof(bool), typeof(CellControl), null);
 
 #pragma warning disable CS0618 // Type or member is obsolete
-		internal static readonly BindableProperty MeasuredEstimateProperty = BindableProperty<double>.CreateCompatible("MeasuredEstimate", typeof(ListView), -1d);
+		internal static readonly BindableProperty MeasuredEstimateProperty = BindableProperty.Create("MeasuredEstimate", typeof(double), typeof(ListView), -1d);
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
 		readonly Lazy<ListView> _listView;
@@ -45,6 +45,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		Microsoft.UI.Xaml.DataTemplate _currentTemplate;
 		bool _isListViewRealized;
 		object _newValue;
+		WeakReference<object> _unloadedRowContext;
+		bool UsesDefaultCellHeight => Name == "MauiRenderHeightCell";
 
 		public CellControl()
 		{
@@ -65,10 +67,21 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			if (Cell == null)
 				return;
 
+			if (Cell.Parent == null && GetListView() is { } listView)
+			{
+				var context = Cell.BindingContext;
+				if (context is null && _unloadedRowContext is { } unloadedContext && unloadedContext.TryGetTarget(out var rowContext))
+					context = rowContext;
+				Cell.Parent = listView;
+				BindableObject.SetInheritedBindingContext(Cell, context);
+			}
+			_unloadedRowContext = null;
+
 			// 🚀 subscribe topropertychanged
 			// make sure we do not subscribe twice (because this could happen in SetSource(Cell oldCell, Cell newCell))
 			Cell.PropertyChanged -= _propertyChangedHandler;
 			Cell.PropertyChanged += _propertyChangedHandler;
+			UpdateHeight(Cell);
 		}
 
 		void OnUnloaded(object sender, RoutedEventArgs e)
@@ -82,7 +95,12 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			// Allows the Cell to unsubscribe from Parent.PropertyChanged
 #pragma warning disable CS0618 // Type or member is obsolete
 			if (Cell.Parent is ListView)
+			{
+				// Clearing Parent also clears the inherited row binding context.
+				if (Cell.BindingContext is { } context)
+					_unloadedRowContext = new(context);
 				Cell.Parent = null;
+			}
 #pragma warning restore CS0618 // Type or member is obsolete
 		}
 
@@ -128,7 +146,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					if (lv.HasUnevenRows)
 					{
-						var estimate = lv.GetValue((BindableProperty<double>)MeasuredEstimateProperty);
+						var estimate = (double)lv.GetValue(MeasuredEstimateProperty);
 						if (estimate > -1)
 							return new global::Windows.Foundation.Size(availableSize.Width, estimate);
 					}
@@ -148,7 +166,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			// Children still need measure called on them
 			global::Windows.Foundation.Size result = base.MeasureOverride(availableSize);
 
-			lv?.SetValue((BindableProperty<double>)MeasuredEstimateProperty, result.Height);
+			lv?.SetValue(MeasuredEstimateProperty, result.Height);
 
 			SetDefaultSwitchColor();
 
@@ -188,6 +206,19 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			{
 				SetupContextMenu();
 			}
+			else if (e.PropertyName == nameof(Cell.RenderHeight))
+			{
+				var dispatcher = DispatcherQueue;
+				if (dispatcher.HasThreadAccess)
+				{
+					if (ReferenceEquals(Cell, sender))
+						UpdateHeight(Cell);
+				}
+				else
+				{
+					EnqueueHeightUpdate(dispatcher, sender);
+				}
+			}
 #pragma warning disable CS0618 // Type or member is obsolete
 			else if (e.PropertyName == VisualElement.FlowDirectionProperty.PropertyName)
 				UpdateFlowDirection(Cell);
@@ -199,6 +230,27 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0618 // Type or member is obsolete
+		}
+
+		void EnqueueHeightUpdate(UI.Dispatching.DispatcherQueue dispatcher, object sender)
+		{
+			dispatcher.TryEnqueue(() =>
+			{
+				if (IsLoaded && ReferenceEquals(Cell, sender))
+					UpdateHeight(Cell);
+			});
+		}
+
+#pragma warning disable CS0618 // Type or member is obsolete
+		// Replaces the former Cell.RenderHeight binding (with HeightConverter) on item cells.
+		void UpdateHeight(Cell cell)
+#pragma warning restore CS0618 // Type or member is obsolete
+		{
+			if (!UsesDefaultCellHeight || IsGroupHeader || GetBindingExpression(HeightProperty) is not null)
+				return;
+
+			double height = cell?.RenderHeight ?? -1;
+			Height = height > 0 ? height : double.NaN;
 		}
 
 		void UpdateOnColor()
@@ -359,6 +411,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		void SetCell(object newContext)
 		{
+			if (IsGroupHeader && newContext is ListViewItemsSource group)
+				newContext = group.Source;
+
 #pragma warning disable CS0618 // Type or member is obsolete
 			var cell = newContext as Cell;
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -460,6 +515,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
+			_unloadedRowContext = null;
 			if (oldCell != null)
 			{
 				oldCell.PropertyChanged -= _propertyChangedHandler;
@@ -478,6 +534,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				newCell.PropertyChanged -= _propertyChangedHandler;
 				newCell.PropertyChanged += _propertyChangedHandler;
 			}
+
+			if (ReferenceEquals(Cell, newCell))
+				UpdateHeight(newCell);
 		}
 
 
