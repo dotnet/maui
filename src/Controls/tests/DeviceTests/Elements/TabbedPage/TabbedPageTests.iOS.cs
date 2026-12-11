@@ -131,23 +131,25 @@ namespace Microsoft.Maui.DeviceTests
 					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
 				var overflowController = tabBar.ViewControllers[5];
 				var more = tabBar.MoreNavigationController;
-				var moreRoot = more.ViewControllers[0];
 				Assert.Same(initial, tabbedPage.CurrentPage);
 
+				UIViewController[] poppedControllers = null;
 				(UIViewController Selected, UIViewController Top) beforePop = default;
-				(UIViewController Selected, UIViewController Top) afterPop = default;
+				(UIViewController Selected, UIViewController Top, UIViewController Root) afterPop = default;
+				bool attemptedPop = false;
 				initial.NavigatingFrom += (_, e) =>
 				{
-					if (e.DestinationPage != overflow)
+					if (e.DestinationPage != overflow || attemptedPop)
 						return;
 
+					attemptedPop = true;
+					var root = more.ViewControllers[0];
 					beforePop = (tabBar.SelectedViewController, more.TopViewController);
-					more.PopToRootViewController(false);
-					// UIKit can report the overflow controller itself as selected when opening a More row.
-					if (tabBar.SelectedViewController == overflowController)
+					poppedControllers = more.PopToRootViewController(false);
+					if (tabBar.SelectedViewController != more)
 						tabBar.SelectedViewController = more;
 
-					afterPop = (tabBar.SelectedViewController, more.TopViewController);
+					afterPop = (tabBar.SelectedViewController, more.TopViewController, root);
 				};
 
 				// Capture selection before UIKit can process any later appearance callbacks.
@@ -162,10 +164,12 @@ namespace Microsoft.Maui.DeviceTests
 				await SelectNativeMoreRowAsync(tabBar, 1);
 				await AssertEventually(() => navigatedTo > 0);
 
-				Assert.True(beforePop.Selected == more || beforePop.Selected == overflowController);
-				Assert.Same(overflowController, beforePop.Top);
-				Assert.Same(more, afterPop.Selected);
-				Assert.Same(moreRoot, afterPop.Top);
+				Assert.True(attemptedPop, "NavigatingFrom should pop the More stack.");
+				Assert.True((beforePop.Selected == more || beforePop.Selected == overflowController) &&
+					beforePop.Top == overflowController, "The overflow controller should be selected before the pop.");
+				Assert.True(poppedControllers?.Contains(overflowController) == true, "The overflow controller should be popped.");
+				Assert.True(afterPop.Selected == more && afterPop.Top == afterPop.Root,
+					"The pop should leave the native More list selected.");
 				Assert.Same(overflow, tabbedPage.CurrentPage);
 				Assert.True(atNavigatedTo.Selected == overflowController ||
 					(atNavigatedTo.Selected == more && atNavigatedTo.Top == overflowController),
