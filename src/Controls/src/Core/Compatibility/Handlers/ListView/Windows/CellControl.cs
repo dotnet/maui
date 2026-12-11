@@ -246,7 +246,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		void UpdateHeight(Cell cell)
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
-			if (!UsesDefaultCellHeight || IsGroupHeader)
+			if (!UsesDefaultCellHeight || IsGroupHeader || GetBindingExpression(HeightProperty) is not null)
 				return;
 
 			double height = cell?.RenderHeight ?? -1;

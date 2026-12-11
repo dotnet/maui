@@ -61,8 +61,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task CustomNativeCellHeightIsNotOverwritten() => InvokeOnMainThreadAsync(async () =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task NativeCellHeightBindingIsNotOverwritten(bool useDefaultTemplate) => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();
 #pragma warning disable CS0618 // Exercise the TableView compatibility renderer.
@@ -75,21 +77,23 @@ namespace Microsoft.Maui.DeviceTests
 			var handler = CreateHandler(table);
 			try
 			{
-				var heightSource = new Border { Height = 100 };
-				var nativeCell = new CellControl();
-				nativeCell.SetBinding(FrameworkElement.HeightProperty, new WBinding
-				{
-					Source = heightSource,
-					Path = new PropertyPath(nameof(FrameworkElement.Height)),
-					Mode = WBindingMode.OneWay
-				});
+				var nativeCell = useDefaultTemplate ? LoadDefaultCellControl() : new CellControl();
 				nativeCell.Cell = cell;
-				await nativeCell.AttachAndRun(() =>
+				await nativeCell.AttachAndRun(async () =>
 				{
-					Assert.Equal(100d, nativeCell.Height);
+					var heightSource = new Border { Height = 100 };
+					nativeCell.SetBinding(FrameworkElement.HeightProperty, new WBinding
+					{
+						Source = heightSource,
+						Path = new PropertyPath(nameof(FrameworkElement.Height)),
+						Mode = WBindingMode.OneWay
+					});
+					await AssertEventually(() => nativeCell.Height == 100);
 					cell.Height = 60;
+					Assert.NotNull(nativeCell.GetBindingExpression(FrameworkElement.HeightProperty));
+					Assert.Equal(100d, nativeCell.Height);
 					heightSource.Height = 120;
-					Assert.Equal(120d, nativeCell.Height);
+					await AssertEventually(() => nativeCell.Height == 120);
 				}, MauiContext);
 			}
 			finally
