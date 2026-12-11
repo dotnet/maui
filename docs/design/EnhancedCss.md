@@ -118,7 +118,7 @@ Differences with the default CSS support, which is why it is opt-in:
 - A `:hover`, `:focus` or `:disabled` change restyles the element and its descendants. Rules that
   combine such a pseudo-class with a sibling combinator (`button:hover + label`) aren't updated
   until the siblings are restyled.
-- When a stylesheet in scope uses sibling combinators or `:first-child`/`:last-child`, adding or
+- When a stylesheet in scope uses sibling selectors (`+`, `~`) or `:first-child`/`:last-child`, adding or
   removing a child restyles all children of that parent.
 - Selectors: no `:nth-child()`, pseudo-elements, or attribute selectors other than `class` and `id`.
 - CSS inlined in XAML (`<StyleSheet>...</StyleSheet>`) that is compiled without the enhanced
