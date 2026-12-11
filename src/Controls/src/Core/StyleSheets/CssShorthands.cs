@@ -24,6 +24,16 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		// [style] [variant] [weight] size[/line-height] family[, family]*
 		static bool TryExpandFont(string value, bool important, List<CssDeclaration> declarations)
 		{
+			if (Is(value, "initial") || Is(value, "inherit") || Is(value, "unset") || Is(value, "revert"))
+			{
+				declarations.Add(new CssDeclaration("font-style", value, important));
+				declarations.Add(new CssDeclaration("font-weight", value, important));
+				declarations.Add(new CssDeclaration("font-size", value, important));
+				declarations.Add(new CssDeclaration("line-height", value, important));
+				declarations.Add(new CssDeclaration("font-family", value, important));
+				return true;
+			}
+
 			var tokens = new List<string>();
 			var remaining = value.AsSpan();
 			while (!remaining.TrimStart().IsEmpty)

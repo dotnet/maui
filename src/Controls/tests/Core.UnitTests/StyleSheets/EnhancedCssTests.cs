@@ -311,6 +311,18 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void FontInitialResetsEarlierLonghands()
+		{
+			var label = new Label();
+			var defaults = new Label();
+			CreatePage("label { font: italic 700 30 Arial; line-height: 2; font: initial; }", label);
+			Assert.Equal(defaults.FontSize, label.FontSize);
+			Assert.Equal(defaults.FontAttributes, label.FontAttributes);
+			Assert.Equal(defaults.FontFamily, label.FontFamily);
+			Assert.Equal(defaults.LineHeight, label.LineHeight);
+		}
+
+		[Fact]
 		public void FontWeightAndFontStyleCombine()
 		{
 			var label = new Label { StyleClass = ["bold"] };
