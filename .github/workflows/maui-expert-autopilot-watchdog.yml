@@ -27,9 +27,9 @@ jobs:
     permissions:
       # Starts maui-expert-autopilot.
       actions: write
-      # Starts queued loops.
+      # Starts queued loops: GitHub requires pull-requests: write to change labels on a pull request.
       issues: write
-      pull-requests: read
+      pull-requests: write
     steps:
       - name: Resume stalled loops
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
