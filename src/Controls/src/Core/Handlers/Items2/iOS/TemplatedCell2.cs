@@ -343,13 +343,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (PlatformHandler is null && virtualView is not null)
 			{
-				if (AbortBeforeAttachment())
+				if (AbortIfOwnerChanged(virtualView, null, null))
 					return;
 
 				// Match CV1 by applying bindings before creating the platform tree.
 				virtualView.BindingContext = bindingContext;
 
-				if (AbortBeforeAttachment())
+				if (AbortIfOwnerChanged(virtualView, null, null))
 					return;
 
 				var mauiContext = itemsView.FindMauiContext()!;
@@ -357,7 +357,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				var nativeView = virtualView.ToPlatform(mauiContext);
 
 				// Wait for handler realization to complete before making the root visible to teardown.
-				if (AbortBeforeAttachment())
+				if (AbortIfOwnerChanged(virtualView, null, null))
 					return;
 
 				if (needsContainer)
@@ -377,27 +377,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				SetupPlatformView(PlatformView, needsContainer);
 				ContentView.MarkAsCrossPlatformLayoutBacking();
 
-				if (!OwnerHandlerChanged(itemsView, ownerHandler))
-					itemsView.AddLogicalChild(virtualView);
-				if (OwnerHandlerChanged(itemsView, ownerHandler))
-				{
-					ReleasePlatformView(nativeView, underlyingView);
+				if (AbortIfOwnerChanged(virtualView, nativeView, underlyingView))
 					return;
-				}
+				itemsView.AddLogicalChild(virtualView);
+				if (AbortIfOwnerChanged(virtualView, nativeView, underlyingView))
+					return;
 
 				if (this.Selected)
 				{
 					UpdateVisualStates();
 					UpdateSelectionColor();
+					if (AbortIfOwnerChanged(virtualView, nativeView, underlyingView))
+						return;
 				}
 			}
 
 			if (PlatformHandler?.VirtualView is View view)
 			{
+				var platformView = PlatformView;
+				var underlyingView = PlatformHandler.PlatformView;
 				view.SetValueFromRenderer(BindableObject.BindingContextProperty, bindingContext);
+				if (AbortIfOwnerChanged(view, platformView, underlyingView))
+					return;
+
 				if (view.Parent is null)
 				{
 					itemsView.AddLogicalChild(view);
+					if (AbortIfOwnerChanged(view, platformView, underlyingView))
+						return;
 				}
 			}
 
@@ -405,13 +412,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			((IPlatformMeasureInvalidationController)this).InvalidateMeasure();
 			this.UpdateAccessibilityTraits(itemsView);
 
-			bool AbortBeforeAttachment()
+			bool AbortIfOwnerChanged(View view, UIView platformView, UIView underlyingView)
 			{
 				if (!OwnerHandlerChanged(itemsView, ownerHandler))
 					return false;
 
-				if (virtualView.Parent is null || ReferenceEquals(virtualView.Parent, itemsView))
-					virtualView.DisconnectHandlers();
+				CurrentTemplate = null;
+				_bound = false;
+				if (ReferenceEquals(view.Parent, itemsView))
+					itemsView.RemoveLogicalChild(view);
+				if (view.Parent is null)
+					view.DisconnectHandlers();
+				ReleasePlatformView(platformView, underlyingView);
 				return true;
 			}
 		}
