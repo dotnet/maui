@@ -1168,10 +1168,9 @@ namespace Microsoft.Maui.Controls
 
 		// A context was created for a property whose value the object held itself (BindableProperty<T>.InstanceDefault):
 		// from now on the stored value is the property's value.
-		internal void OnInstanceDefaultContextCreatedCore(BindableProperty property, BindablePropertyContext context)
-			=> OnInstanceDefaultContextCreated(property, context);
+		internal void OnInstanceDefaultContextCreatedCore(BindableProperty property) => OnInstanceDefaultContextCreated(property);
 
-		private protected virtual void OnInstanceDefaultContextCreated(BindableProperty property, BindablePropertyContext context)
+		private protected virtual void OnInstanceDefaultContextCreated(BindableProperty property)
 		{
 		}
 
@@ -1376,11 +1375,7 @@ namespace Microsoft.Maui.Controls
 		// Elements typically hold between five and twenty contexts; other bindable objects (definitions, brushes, gradient
 		// stops) one or two.
 		void StoreContext(BindableProperty property, BindablePropertyContext context)
-		{
-			_properties.Set(property.InternalId, context, _tracksPropertySets ? 8 : 2);
-			if (property.HasInstanceDefault)
-				OnInstanceDefaultContextCreatedCore(property, context);
-		}
+			=> _properties.Set(property.InternalId, context, _tracksPropertySets ? 8 : 2);
 
 		/// <summary>
 		/// The contexts of the properties read or stored on an object, in insertion order, keyed by

@@ -371,18 +371,8 @@ namespace Microsoft.Maui.Controls
 		bool IFlowDirectionController.ApplyEffectiveFlowDirectionToChildContainer => true;
 		double IFlowDirectionController.Width => (Parent as VisualElement)?.Width ?? 0;
 
-		WindowPropertyValue _window;
-
-		static readonly BindablePropertyKey WindowPropertyKey = CreateWindowProperty();
-
-		static BindablePropertyKey CreateWindowProperty()
-		{
-			var key = BindableProperty<Window>.CreateReadOnlyCompatible(nameof(Window), typeof(BaseShellItem), null);
-			((BindableProperty<Window>)key.BindableProperty).WithInstanceDefault(
-				static bindable => bindable is BaseShellItem element ? element._window.Value : null,
-				static bindable => bindable is BaseShellItem element && element._window.IsSet);
-			return key;
-		}
+		static readonly BindablePropertyKey WindowPropertyKey = BindableProperty<Window>.CreateReadOnlyCompatible(
+			nameof(Window), typeof(BaseShellItem), null);
 
 		/// <summary>Bindable property for <see cref="Window"/>.</summary>
 		public static readonly BindableProperty WindowProperty = WindowPropertyKey.BindableProperty;
@@ -392,14 +382,7 @@ namespace Microsoft.Maui.Controls
 		Window IWindowController.Window
 		{
 			get => GetValue((BindableProperty<Window>)WindowProperty);
-			set => _window.Set(this, WindowPropertyKey, value);
-		}
-
-		private protected override void OnInstanceDefaultContextCreated(BindableProperty property, BindablePropertyContext context)
-		{
-			base.OnInstanceDefaultContextCreated(property, context);
-			if (ReferenceEquals(property, WindowProperty))
-				_window.OnContextCreated((BindablePropertyContext<Window>)context);
+			set => SetValueTyped<Window>(WindowPropertyKey, value);
 		}
 
 		internal virtual void ApplyQueryAttributes(ShellRouteParameters query)
