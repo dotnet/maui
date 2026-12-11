@@ -4431,6 +4431,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		[InlineData(true, true)]
+		public void TypedAncestorTwoWayItemRetainsBindingContextChangedOrderWithInlineItems(bool mutateItems, bool assignItemsSource = false)
+		{
+			var picker = new Picker();
+			picker.Items.Add("A");
+			picker.Items.Add("B");
+			var previous = new PickerSelectionContext(null, "A") { Caption = "First" };
+			var parent = new ContentView { BindingContext = previous, Content = picker };
+			var observed = new List<(int Index, object Item)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+				model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
+			{
+				Mode = BindingMode.TwoWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			if (mutateItems)
+			{
+				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+				picker.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName != nameof(Picker.Title))
+						return;
+
+					if (assignItemsSource)
+						picker.ItemsSource = new[] { "B" };
+					else
+						picker.Items.RemoveAt(0);
+				};
+			}
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			var previousWrites = previous.ItemWrites;
+			var next = new PickerSelectionContext(null, "B") { Caption = "Second" };
+
+			parent.BindingContext = next;
+
+			var incoming = (mutateItems ? 0 : 1, (object)"B");
+			Assert.Equal(new[] { mutateItems ? incoming : (0, (object)"A"), incoming }, observed);
+			Assert.Equal(incoming, (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(previousWrites, previous.ItemWrites);
+			Assert.Equal("B", next.SelectedItem);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
 		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithImplicitItems(bool replaceItems, bool bindItemsLast = false)

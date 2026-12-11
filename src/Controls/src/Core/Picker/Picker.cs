@@ -521,6 +521,9 @@ namespace Microsoft.Maui.Controls
 		{
 			if (property == SelectedItemProperty)
 			{
+				if (binding == GetTwoWayTypedAncestorItemBinding() && binding.HasOutgoingBindingContextSource(this))
+					return;
+
 				_reattachedItemBinding = binding;
 				if (SelectedItem is { } item && (CanUseRebuiltItemsForSelectionInOrder || CanSelectReattachedItemFromRebuiltItems))
 				{
@@ -722,6 +725,12 @@ namespace Microsoft.Maui.Controls
 
 			if (property == SelectedItemProperty)
 			{
+				if (Handler is null && ItemsSource is null && itemsSourceBinding is null &&
+					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
+					GetTwoWayTypedAncestorItemBinding() is not null)
+					return false;
+
 				bool selectionNeedsRefresh = HasTypedAncestorSource(GetContext(property)?.Bindings.GetValue())
 					? _itemsSourceReplacedSelection
 					: _itemsSourceChangedSinceBindingsCompleted;
@@ -760,6 +769,12 @@ namespace Microsoft.Maui.Controls
 			{
 				Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext }
 			} binding && binding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay ? binding : null;
+
+		TypedBindingBase GetTwoWayTypedAncestorItemBinding() =>
+			GetContext(SelectedItemProperty)?.Bindings.GetValue() is TypedBindingBase
+			{
+				Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext }
+			} binding && binding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay ? binding : null;
 
 		static bool HasTypedAncestorSource(BindingBase binding)
 		{
@@ -1398,7 +1413,16 @@ namespace Microsoft.Maui.Controls
 			base.OnBindingContextBindingsApplied();
 
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext;
-			// A later binding can still edit the items after the ancestor index kept its normal subscription order.
+			// A later binding can still edit the items after a selection binding kept its subscription order.
+			if (itemsChanged && GetTwoWayTypedAncestorItemBinding() is { } ancestorItem &&
+				ancestorItem.HasOutgoingBindingContextSource(this))
+			{
+				var context = BindingContext;
+				RefreshReattachedAncestorSelection(SelectedItemProperty, ancestorItem);
+				if (!ReferenceEquals(context, BindingContext))
+					return;
+			}
+
 			if (itemsChanged && GetStandaloneUnboundItemsAncestorIndexBinding() is { } ancestorIndex &&
 				ancestorIndex.HasOutgoingBindingContextSource(this))
 			{
