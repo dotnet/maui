@@ -124,14 +124,19 @@ namespace Microsoft.Maui.Handlers
 				return true;
 			}
 
-			if (child is IContentView { PresentedContent: { } content }
+			if (child is IContentView contentView
 				&& child.Handler is ElementHandler contentHandler
 				&& ((contentHandler.GetType() == typeof(ContentViewHandler) && ContentViewHandler.PlatformViewFactory is null)
 					|| (contentHandler.GetType() == typeof(BorderHandler) && BorderHandler.PlatformViewFactory is null))
 				&& contentHandler.UsesOnlyFrameworkMappings && ReferenceEquals(contentHandler.PlatformView, childPlatformView)
-				&& childPlatformView.GetType() == typeof(Platform.ContentView)
-				&& content.Handler?.PlatformView is PlatformView nativeContent && ReferenceEquals(nativeContent.Superview, childPlatformView))
-				return IsStockShapeOrWrappedShape(content, nativeContent, remainingWrappers - 1);
+				&& childPlatformView.GetType() == typeof(Platform.ContentView))
+			{
+				var content = contentView.PresentedContent;
+				return content is null
+					|| (content.Handler?.PlatformView is PlatformView nativeContent
+						&& ReferenceEquals(nativeContent.Superview, childPlatformView)
+						&& IsStockShapeOrWrappedShape(content, nativeContent, remainingWrappers - 1));
+			}
 
 			return IsStockShape(child, childPlatformView);
 		}
