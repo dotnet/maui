@@ -627,7 +627,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							IsPresentationProperty(property)),
 				Grid { Count: 0 } => element.HasBindingsOtherThan(hasStatesOrTriggers
 					? IsExplicitSourceLeafGridBinding
-					: static (property, binding) => (property == VisualElement.ZIndexProperty && HasExplicitSource(binding)) ||
+					: static (property, binding) => ((property == VisualElement.ZIndexProperty ||
+						property == Element.AutomationIdProperty) && HasExplicitSource(binding)) ||
 						IsExplicitSourceLeafGridBinding(property, binding)),
 				StackBase { Count: 0 } when !hasStatesOrTriggers &&
 					(element.GetType() == typeof(HorizontalStackLayout) || element.GetType() == typeof(VerticalStackLayout)) =>
@@ -651,7 +652,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				StackBase when !hasStatesOrTriggers &&
 					(element.GetType() == typeof(HorizontalStackLayout) || element.GetType() == typeof(VerticalStackLayout)) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
-						(IsPresentationProperty(property) || property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
+						(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
+							property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
 				VerticalStackLayout when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
 					IsPresentationProperty(property) && HasExplicitSource(binding)),
 				Grid or VerticalStackLayout when element is Grid || element.GetType() == typeof(VerticalStackLayout) =>
