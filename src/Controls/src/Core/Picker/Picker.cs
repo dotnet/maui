@@ -370,7 +370,10 @@ namespace Microsoft.Maui.Controls
 			(SelectedItem is not null || SelectedIndex >= 0);
 
 		bool CanReconcileWithAppliedIndex(BindingBase indexBinding) =>
-			_indexRequest is { AppliedImmediately: true } && CanReconcileWithReattachedIndex(indexBinding);
+			_indexRequest is { AppliedImmediately: true } request &&
+			request.Binding == indexBinding && indexBinding == _reattachedIndexBinding &&
+			!_hasPendingSelectedIndex &&
+			indexBinding.GetRealizedMode(SelectedIndexProperty) is BindingMode.TwoWay or BindingMode.OneWay or BindingMode.OneTime;
 
 		bool CanReconcileWithReattachedIndex(BindingBase indexBinding) =>
 			!_hasPendingSelectedIndex &&

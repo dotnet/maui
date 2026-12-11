@@ -3176,11 +3176,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal(index, next.SelectedIndex);
 		}
 
-		[Fact]
-		public void SharedBoundItemsReconcileBeforeObserversAfterIndexReattaches()
+		[Theory]
+		[InlineData(BindingMode.TwoWay)]
+		[InlineData(BindingMode.OneWay)]
+		public void SharedBoundItemsReconcileBeforeObserversAfterIndexReattaches(BindingMode mode)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
-			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: false);
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: false, mode: mode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			var previous = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
 			picker.BindingContext = previous;
@@ -3197,8 +3199,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.BindingContext = next;
 
 			Assert.Equal((0, "B"), Assert.Single(observed));
-			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+			Assert.Equal(mode == BindingMode.TwoWay ? 0 : 1, next.SelectedIndex);
 			Assert.Equal(writes, previous.IndexWrites);
+			if (mode == BindingMode.OneWay)
+				Assert.Equal(0, next.IndexWrites);
 		}
 
 		[Theory]
