@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Controls;
@@ -9,8 +8,6 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class MenuFlyoutSubItemHandler
 	{
-		bool _populatingItems;
-
 		protected override MenuFlyoutSubItem CreatePlatformElement()
 		{
 			return new MenuFlyoutSubItem();
@@ -20,7 +17,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (VirtualView is not null)
 			{
-				foreach (var item in VirtualView.ToArray())
+				foreach (var item in VirtualView)
 				{
 					item.Handler?.DisconnectHandler();
 				}
@@ -38,8 +35,7 @@ namespace Microsoft.Maui.Handlers
 
 		void OnTapped(object sender, UI.Xaml.Input.TappedRoutedEventArgs e)
 		{
-			if (VirtualView is { } item && ButtonMenu.GetPrimaryOwner(item) is not { IsEnabled: false })
-				item.Clicked();
+			VirtualView.Clicked();
 		}
 
 		public static void MapText(IMenuFlyoutSubItemHandler handler, IMenuFlyoutSubItem view)
@@ -69,33 +65,18 @@ namespace Microsoft.Maui.Handlers
 
 		public override void SetVirtualView(IElement view)
 		{
-			if (ButtonMenu.GetPrimaryOwner(view) is null)
-			{
-				base.SetVirtualView(view);
-				PlatformView.Items.Clear();
-				foreach (var item in (IMenuFlyoutSubItem)view)
-					PlatformView.Items.Add((MenuFlyoutItemBase)item.ToPlatform(MauiContext!));
-				return;
-			}
+			base.SetVirtualView(view);
+			PlatformView.Items.Clear();
 
-			_populatingItems = true;
-			try
+			foreach (var item in ((IMenuFlyoutSubItem)view))
 			{
-				base.SetVirtualView(view);
-				MenuFlyoutHandler.PopulateItems((IMenuFlyoutSubItem)view, PlatformView.Items, MauiContext!);
-			}
-			finally
-			{
-				_populatingItems = false;
+				PlatformView.Items.Add((MenuFlyoutItemBase)item.ToPlatform(MauiContext!));
 			}
 		}
 
 		// workaround WinUI bug https://github.com/microsoft/microsoft-ui-xaml/issues/7797
 		void Reset()
 		{
-			if (_populatingItems || PlatformView is null)
-				return;
-
 			if (VirtualView.Parent?.Handler is IElementHandler pvh)
 			{
 				var vv = VirtualView;

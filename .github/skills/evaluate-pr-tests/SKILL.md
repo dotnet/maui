@@ -129,7 +129,7 @@ Assert.That(true);  // Proves nothing about the fix
 | Priority | Type | When Appropriate | Project |
 |----------|------|-----------------|---------|
 | ⭐ 1st | **Unit Test** | Pure logic, property changes, data transformations, binding behavior, event wiring | `*.UnitTests.csproj` |
-| ⭐ 1st | **XAML Test** | XAML parsing, source-generator compilation, markup extensions | `Controls.Xaml.UnitTests` |
+| ⭐ 1st | **XAML Test** | XAML parsing, XamlC compilation, source generation, markup extensions | `Controls.Xaml.UnitTests` |
 | ⭐⭐ 2nd | **Device Test** | Platform-specific rendering, native API interaction, handler mapping | `*.DeviceTests.csproj` |
 | ⭐⭐⭐ 3rd | **UI Test** | User interaction flows, visual layout, screenshot comparison, end-to-end scenarios | `TestCases.Shared.Tests` |
 
@@ -156,7 +156,7 @@ Does the test need to interact with visual UI elements?
 | UI test: sets property, checks label text | Unit test | Property logic doesn't need UI |
 | UI test: verifies event fires | Unit test | Event wiring is testable in isolation |
 | UI test: checks control doesn't crash | Device test | Don't need Appium for crash testing |
-| UI test: validates XAML binding | XAML test | Binding behavior and source-generator diagnostics can be tested without UI automation |
+| UI test: validates XAML binding | XAML test | Binding resolution is compile-time |
 | Device test: checks property default | Unit test | Defaults don't need platform context |
 
 ### 4. Convention Compliance
@@ -178,8 +178,7 @@ Does the test need to interact with visual UI elements?
 - `[Fact]` or `[Theory]` attributes (xUnit)
 
 **XAML Tests:**
-- xUnit `[Theory]` with `[XamlInflatorData]` or explicit `[InlineData]` for the relevant inflators; use `[Fact]` for non-parameterized tests
-- Cover Runtime and SourceGen when both apply; mode-specific tests can target one
+- `[Test]` with `[Values] XamlInflator` parameter
 - Issue naming: `MauiXXXXX`
 
 ### 5. Flakiness Risk

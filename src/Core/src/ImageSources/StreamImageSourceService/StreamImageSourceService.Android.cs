@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Microsoft.Maui
 {
-	public partial class StreamImageSourceService : IViewSizedImageSourceService
+	public partial class StreamImageSourceService
 	{
 		public override async Task<IImageSourceServiceResult?> LoadDrawableAsync(IImageSource imageSource, ImageView imageView, CancellationToken cancellationToken = default)
 		{
@@ -48,20 +48,10 @@ namespace Microsoft.Maui
 			return null;
 		}
 
-		public override Task<IImageSourceServiceResult<Drawable>?> GetDrawableAsync(IImageSource imageSource, Context context, CancellationToken cancellationToken = default) =>
-			GetDrawableAsync((IStreamImageSource)imageSource, context, sized: false, 0, 0, cancellationToken);
-
-		Task<IImageSourceServiceResult<Drawable>?> IViewSizedImageSourceService.GetDrawableAsync(IImageSource imageSource, Context context, int width, int height, CancellationToken cancellationToken) =>
-			// A derived service may load images differently: use its implementation (at the image's own size).
-			GetType() == typeof(StreamImageSourceService)
-				? GetDrawableAsync((IStreamImageSource)imageSource, context, sized: true, width, height, cancellationToken)
-				: GetDrawableAsync(imageSource, context, cancellationToken);
-
-		// Streams loaded into the view are decoded at their own size.
-		bool IViewSizedImageSourceService.LoadsIntoViewAtViewSize => false;
-
-		async Task<IImageSourceServiceResult<Drawable>?> GetDrawableAsync(IStreamImageSource streamImageSource, Context context, bool sized, int width, int height, CancellationToken cancellationToken)
+		public override async Task<IImageSourceServiceResult<Drawable>?> GetDrawableAsync(IImageSource imageSource, Context context, CancellationToken cancellationToken = default)
 		{
+			var streamImageSource = (IStreamImageSource)imageSource;
+
 			if (!streamImageSource.IsEmpty)
 			{
 				try
@@ -79,10 +69,7 @@ namespace Microsoft.Maui
 
 					var drawableCallback = new ImageLoaderResultCallback();
 
-					if (sized && bytes is not null)
-						PlatformInterop.LoadImageFromBytes(context, bytes, width, height, drawableCallback);
-					else
-						PlatformInterop.LoadImageFromBytes(context, bytes, drawableCallback);
+					PlatformInterop.LoadImageFromBytes(context, bytes, drawableCallback);
 
 					return await drawableCallback.Result.ConfigureAwait(false);
 				}
