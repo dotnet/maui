@@ -986,7 +986,7 @@ namespace Microsoft.Maui.Controls
 					return false;
 
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-				bool independentItems = HasOnlyIndependentSources(itemsBinding);
+				bool independentItems = HasOnlyIndependentSources(itemsBinding, itemsBinding is MultiBinding ? null : this);
 				if (itemsBinding is not null && (_itemsSourceChangedSinceBindingsCompleted ||
 					(!independentItems &&
 					 (!IsImplicitBinding(itemsBinding) || itemsBinding != _reattachedItemsSourceBinding))))

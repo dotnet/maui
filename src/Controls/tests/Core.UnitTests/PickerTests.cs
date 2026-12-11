@@ -3109,8 +3109,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, BindingMode.TwoWay)]
 		[InlineData(true, BindingMode.TwoWay, true)]
 		[InlineData(true, BindingMode.TwoWay, true, true)]
+		[InlineData(true, BindingMode.TwoWay, false, false, true)]
 		public void ReattachedSelectionReconcilesIndependentItemsBeforeCollectionObservers(bool hasFollowingItem,
-			BindingMode indexMode = BindingMode.OneWay, bool useAncestor = false, bool bindItemsFirst = false)
+			BindingMode indexMode = BindingMode.OneWay, bool useAncestor = false, bool bindItemsFirst = false,
+			bool useAncestorContext = false)
 		{
 			var host = useAncestor ? new PickerOptionsHost() : null;
 			var items = host?.Items ?? new ObservableCollection<string> { "A", "B" };
@@ -3119,7 +3121,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var picker = new SelfSelectionPicker { Options = items };
 			if (host is not null)
 				host.Content = picker;
-			var itemsBinding = useAncestor
+			var contextHost = useAncestorContext
+				? new ContentView { BindingContext = new PickerSelectionContext(items), Content = picker }
+				: null;
+			var itemsBinding = useAncestorContext
+				? new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext)))
+				: useAncestor
 				? new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)))
 				: new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay, source: RelativeBindingSource.Self);
@@ -3147,6 +3155,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(previousWrites, (previous.ItemWrites, previous.IndexWrites));
 			Assert.Equal(indexMode == BindingMode.TwoWay ? 0 : 1, next.SelectedIndex);
 			GC.KeepAlive(host);
+			GC.KeepAlive(contextHost);
 		}
 
 		[Theory]
