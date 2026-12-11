@@ -359,7 +359,8 @@ namespace Microsoft.Maui.Controls
 				if (itemBinding is null && IsInputOnlySelectionBinding(SelectedIndexProperty))
 					return true;
 
-				if (HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding)
+				if (HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding ||
+					(IsIndependentItemsSourceMultiBinding(itemsBinding) && !_itemsSourceChangedSinceBindingsCompleted))
 				{
 					return ((IsInputOnlySelectionBinding(SelectedIndexProperty) || CanReconcileWithAppliedIndex(indexBinding)) &&
 							itemBinding is null) ||
@@ -663,6 +664,9 @@ namespace Microsoft.Maui.Controls
 		bool HasExplicitItemsSourceBinding => HasExplicitSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
 
 		bool HasAncestorItemsSourceBinding => HasAncestorElementSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
+
+		static bool IsIndependentItemsSourceMultiBinding(BindingBase binding) =>
+			binding is MultiBinding && HasOnlyIndependentSources(binding);
 
 		bool CanApplyInputOnlySelectionInOrder =>
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding ||
@@ -975,7 +979,8 @@ namespace Microsoft.Maui.Controls
 					return false;
 
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-				bool independentItems = HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) || HasAncestorElementSource(itemsBinding);
+				bool independentItems = HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
+					HasAncestorElementSource(itemsBinding) || IsIndependentItemsSourceMultiBinding(itemsBinding);
 				if (itemsBinding is not null && (_itemsSourceChangedSinceBindingsCompleted ||
 					(!independentItems &&
 					 (!IsImplicitBinding(itemsBinding) || itemsBinding != _reattachedItemsSourceBinding))))

@@ -3229,6 +3229,59 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(BindingMode.TwoWay, false, true)]
+		[InlineData(BindingMode.TwoWay, true, true)]
+		[InlineData(BindingMode.TwoWay, true, true, true)]
+		public void ReattachedSelectionReconcilesRemovalBeforeCollectionObservers(
+			BindingMode itemMode, bool bindIndex, bool bindItems, bool contextDependentItems = false)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			if (bindIndex)
+				items.Add("C");
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			if (bindItems)
+			{
+				var source = new PickerSelectionContext(items);
+				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
+				{
+					Mode = BindingMode.OneWay,
+					Bindings = new[]
+					{
+						new Binding(nameof(PickerSelectionContext.Items), source: source),
+						contextDependentItems
+							? new Binding(nameof(PickerSelectionContext.Items))
+							: new Binding(nameof(PickerSelectionContext.Caption), source: source)
+					},
+					Converter = new PickerItemConverter(contextDependentItems ? 1 : 0)
+				});
+			}
+			else
+				picker.ItemsSource = items;
+
+			var previous = new PickerSelectionContext(contextDependentItems ? items : null, "B", 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var previousWrites = (previous.ItemWrites, previous.IndexWrites);
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var next = new PickerSelectionContext(contextDependentItems ? new[] { "A", "B", "C" } : null,
+				itemMode == BindingMode.TwoWay ? "B" : null, 1) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			Assert.Equal(contextDependentItems ? (1, "C") : (0, "B"), Assert.Single(observed));
+			int expectedIndex = contextDependentItems ? 1 : 0;
+			Assert.Equal((expectedIndex, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(previousWrites, (previous.ItemWrites, previous.IndexWrites));
+			if (bindIndex)
+				Assert.Equal(expectedIndex, next.SelectedIndex);
+			Assert.Equal("B", next.SelectedItem);
+		}
+
+		[Theory]
 		[InlineData(false, null)]
 		[InlineData(true, null)]
 		[InlineData(false, BindingMode.OneWay)]
@@ -5110,9 +5163,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(explicitBinding ? "C" : "B", picker.SelectedItem);
 		}
 
-		sealed class PickerItemConverter : IMultiValueConverter
+		sealed class PickerItemConverter(int sourceIndex = 0) : IMultiValueConverter
 		{
-			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) => values[0];
+			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) => values[sourceIndex];
 
 			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
 				Enumerable.Repeat(value, targetTypes.Length).ToArray();
