@@ -1048,12 +1048,11 @@ namespace Microsoft.Maui.Controls.Handlers
 				if (_sidebarBackground != background)
 				{
 					_sidebarBackground = background;
-					mauiNavView.UpdateTabSidebarBackground(backgroundColor);
+					mauiNavView.UpdateTabSidebarBackground(backgroundColor, snapshot);
 					if (!ReferenceEquals(((IElementHandler)this).PlatformView, mauiNavView) ||
 						((IElementHandler)this).VirtualView is null ||
 						!ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
 						return;
-					snapshot.RecordAppliedBackground();
 				}
 				var foreground = (pane, selected, unselected, indicator, disabled);
 				if (_sidebarForeground != foreground)

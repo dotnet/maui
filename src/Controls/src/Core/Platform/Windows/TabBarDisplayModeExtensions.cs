@@ -34,9 +34,16 @@ namespace Microsoft.Maui.Controls.Platform
 				? NavigationViewPaneDisplayMode.Left
 				: NavigationViewPaneDisplayMode.Top;
 
-		internal static void UpdateTabSidebarBackground(this MauiNavigationView navigationView, Paint? background)
+		internal static void UpdateTabSidebarBackground(this MauiNavigationView navigationView, Paint? background,
+			SidebarAppearanceSnapshot? appearance)
 		{
-			if (navigationView.PaneDisplayMode == NavigationViewPaneDisplayMode.Left)
+			if (navigationView.PaneDisplayMode != NavigationViewPaneDisplayMode.Left ||
+				navigationView.PaneContentGrid is not { } pane)
+				return;
+
+			if (appearance?.IsFor(pane) == true)
+				appearance.UpdateBackground(background);
+			else
 				navigationView.UpdatePaneBackground(background);
 		}
 
@@ -78,8 +85,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal sealed class BackgroundSnapshot(FrameworkElement target, DependencyProperty property)
 		{
-			readonly object? _localBackground = target.ReadLocalValue(property);
-			readonly WBinding? _backgroundBinding = target.GetBindingExpression(property)?.ParentBinding;
+			object? _localBackground = target.ReadLocalValue(property);
+			WBinding? _backgroundBinding = target.GetBindingExpression(property)?.ParentBinding;
 			object? _appliedValue;
 			bool _hasAppliedValue;
 
@@ -89,13 +96,30 @@ namespace Microsoft.Maui.Controls.Platform
 				_hasAppliedValue = true;
 			}
 
+			internal void SetOverride(object value)
+			{
+				var current = target.ReadLocalValue(property);
+				if (!_hasAppliedValue || !ReferenceEquals(_appliedValue, current))
+				{
+					_localBackground = current;
+					_backgroundBinding = target.GetBindingExpression(property)?.ParentBinding;
+				}
+
+				// Background changes can synchronously exit Sidebar and restore the snapshot.
+				_appliedValue = value;
+				_hasAppliedValue = true;
+				target.SetValue(property, value);
+			}
+
+			internal bool HasOverride => _hasAppliedValue;
+
 			internal void Restore()
 			{
-				if (_hasAppliedValue && !ReferenceEquals(_appliedValue, target.ReadLocalValue(property)))
-					return;
-
-				if (target.GetBindingExpression(property)?.ParentBinding is { } current &&
-					!ReferenceEquals(current, _backgroundBinding))
+				bool wasApplied = _hasAppliedValue;
+				_hasAppliedValue = false;
+				if ((wasApplied && !ReferenceEquals(_appliedValue, target.ReadLocalValue(property))) ||
+					(target.GetBindingExpression(property)?.ParentBinding is { } current &&
+						!ReferenceEquals(current, _backgroundBinding)))
 					return;
 
 				if (_backgroundBinding is not null)
@@ -225,15 +249,33 @@ namespace Microsoft.Maui.Controls.Platform
 
 			internal bool IsFor(WGrid pane) => ReferenceEquals(_pane, pane);
 
-			internal void RecordAppliedBackground() => _background.RecordAppliedValue();
+			internal void UpdateBackground(Paint? background)
+			{
+				if (background?.ToPlatform() is { } brush)
+				{
+					ControlExtensions.BackgroundImageRequests.Begin(_pane);
+					_background.SetOverride(brush);
+				}
+				else
+					RestoreBackground();
+			}
 
 			internal void UpdateForeground(int index, Paint? paint) =>
 				_foreground.SetOverride(index, paint?.ToPlatform());
 
 			internal void Restore()
 			{
-				_background.Restore();
+				RestoreBackground();
 				_foreground.Restore();
+			}
+
+			void RestoreBackground()
+			{
+				if (!_background.HasOverride)
+					return;
+
+				ControlExtensions.BackgroundImageRequests.Begin(_pane);
+				_background.Restore();
 			}
 		}
 	}

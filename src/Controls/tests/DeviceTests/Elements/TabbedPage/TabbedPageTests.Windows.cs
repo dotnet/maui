@@ -367,6 +367,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingBarBackgroundColorRestoresNativeSidebarBinding()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var pane = nav.PaneContentGrid;
+				var property = UI.Xaml.Controls.Grid.BackgroundProperty;
+				var native = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+				var binding = new UI.Xaml.Data.Binding { Source = native };
+				pane.SetBinding(property, binding);
+
+				tabs.BarBackgroundColor = Colors.Orange;
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Background).Color);
+
+				tabs.BarBackgroundColor = null;
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				Assert.Same(binding, pane.GetBindingExpression(property)?.ParentBinding);
+				Assert.Same(native, pane.Background);
+			});
+		}
+
+		[Fact]
 		public async Task ReturningToDefaultPreservesLivePaneAndOriginalTopForeground()
 		{
 			SetupBuilder();

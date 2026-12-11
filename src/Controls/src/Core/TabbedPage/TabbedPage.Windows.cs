@@ -655,12 +655,7 @@ namespace Microsoft.Maui.Controls
 			if (topSnapshot is not null && ReferenceEquals(_topBackgroundBeforeOptIn?.Background, topSnapshot))
 				topSnapshot.RecordAppliedValue();
 			if (TabBarDisplayMode != TabBarDisplayMode.Default)
-			{
-				var snapshot = _sidebarAppearanceBeforeOptIn;
-				navigationView.UpdateTabSidebarBackground(background);
-				if (ReferenceEquals(_sidebarAppearanceBeforeOptIn, snapshot))
-					snapshot?.RecordAppliedBackground();
-			}
+				navigationView.UpdateTabSidebarBackground(background, _sidebarAppearanceBeforeOptIn);
 		}
 
 		internal static void MapTabBarDisplayMode(ITabbedViewHandler handler, TabbedPage view)

@@ -373,6 +373,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ClearingShellBackgroundRestoresNativeSidebarBinding()
+		{
+			await RunShellTabBarTests(_ => { }, async shell =>
+			{
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var pane = nav.PaneContentGrid;
+				var property = UI.Xaml.Controls.Grid.BackgroundProperty;
+				var native = new UI.Xaml.Media.SolidColorBrush(Colors.Green.ToWindowsColor());
+				var binding = new UI.Xaml.Data.Binding { Source = native };
+				pane.SetBinding(property, binding);
+
+				Shell.SetTabBarBackgroundColor(shell, Colors.Orange);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(pane.Background).Color);
+
+				shell.ClearValue(Shell.TabBarBackgroundColorProperty);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				Assert.Same(binding, pane.GetBindingExpression(property)?.ParentBinding);
+				Assert.Same(native, pane.Background);
+			});
+		}
+
+		[Fact]
 		public async Task TabBarVisibilityRefreshUsesDisplayModeMapping()
 		{
 			SetupBuilder();
