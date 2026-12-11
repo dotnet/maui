@@ -4899,8 +4899,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true)]
 		[InlineData(true, false, true)]
 		[InlineData(true, true, true)]
+		[InlineData(true, false, false, false)]
+		[InlineData(true, true, false, false)]
 		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithImplicitItems(bool replaceItems, bool bindItemsLast = false,
-			bool equivalentReplacement = false)
+			bool equivalentReplacement = false, bool retainSelectedSlot = true)
 		{
 			IList<string> items = equivalentReplacement ? new[] { "A", "B" } : new ObservableCollection<string> { "A", "B" };
 			var picker = new Picker();
@@ -4934,10 +4936,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("A", picker.SelectedItem);
 
 			var incomingItem = replaceItems && !equivalentReplacement ? "C" : "B";
-			var nextItems = replaceItems ? new[] { "A", incomingItem } : items;
+			var nextItems = replaceItems ? new[] { retainSelectedSlot ? "A" : "D", incomingItem } : items;
 			parent.BindingContext = new PickerSelectionContext(nextItems, incomingItem, 1);
 
-			Assert.Equal(replaceItems && !equivalentReplacement ? (1, (object)"C") : (0, (object)"A"), Assert.Single(observed));
+			Assert.Equal(retainSelectedSlot ? (0, (object)"A") : (1, (object)"C"), Assert.Single(observed));
 			Assert.Equal((1, (object)incomingItem), selectionAfterAncestorCallbacks);
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal(incomingItem, picker.SelectedItem);
