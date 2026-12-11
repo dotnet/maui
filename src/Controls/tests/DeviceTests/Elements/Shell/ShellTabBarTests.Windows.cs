@@ -142,6 +142,68 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task StockTabBadgeUpdatesPreserveNativeColorBindings() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
+			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
+			var model = new NavigationViewItemViewModel
+			{
+				BadgeText = "1",
+				BadgeBackground = modelBrush,
+				BadgeForeground = modelBrush
+			};
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(badge.Background, modelBrush) &&
+					ReferenceEquals(badge.Foreground, modelBrush));
+				var brand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
+				var source = new UI.Xaml.Controls.ContentControl { Background = brand, Foreground = brand };
+				var background = UI.Xaml.Controls.InfoBadge.BackgroundProperty;
+				var foreground = UI.Xaml.Controls.InfoBadge.ForegroundProperty;
+				badge.SetBinding(background, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Background)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+				badge.SetBinding(foreground, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Foreground)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+				await AssertEventually(() => ReferenceEquals(badge.Background, brand) &&
+					ReferenceEquals(badge.Foreground, brand));
+
+				model.BadgeBackground = null;
+				model.BadgeForeground = null;
+				AssertBrandColors();
+
+				model.BadgeBackground = modelBrush;
+				model.BadgeForeground = modelBrush;
+				AssertBrandColors();
+
+				var updatedBrand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+				source.Background = updatedBrand;
+				source.Foreground = updatedBrand;
+				await AssertEventually(() => ReferenceEquals(badge.Background, updatedBrand) &&
+					ReferenceEquals(badge.Foreground, updatedBrand));
+
+				void AssertBrandColors()
+				{
+					Assert.NotNull(badge.GetBindingExpression(background));
+					Assert.NotNull(badge.GetBindingExpression(foreground));
+					Assert.Same(brand, badge.Background);
+					Assert.Same(brand, badge.Foreground);
+				}
+			}, MauiContext);
+		});
+
+		[Fact]
 		public Task CustomFlyoutItemKeepsWrappedNativeContent() => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();

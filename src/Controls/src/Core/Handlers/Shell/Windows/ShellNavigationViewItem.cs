@@ -165,7 +165,8 @@ namespace Microsoft.Maui.Controls.Platform
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeVisibility))
 						badge.Visibility = _viewModel?.BadgeVisibility ?? WVisibility.Collapsed;
 
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeBackground))
+					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeBackground)) &&
+						badge.GetBindingExpression(BackgroundProperty) is null)
 					{
 						if (_viewModel?.BadgeBackground is { } background)
 							badge.Background = background;
@@ -173,7 +174,8 @@ namespace Microsoft.Maui.Controls.Platform
 							badge.ClearValue(BackgroundProperty);
 					}
 
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeForeground))
+					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeForeground)) &&
+						badge.GetBindingExpression(ForegroundProperty) is null)
 					{
 						if (_viewModel?.BadgeForeground is { } foreground)
 							badge.Foreground = foreground;
