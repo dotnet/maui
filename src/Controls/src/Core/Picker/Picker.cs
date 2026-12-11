@@ -1070,14 +1070,25 @@ namespace Microsoft.Maui.Controls
 			get
 			{
 				var handler = Handler;
-#if ANDROID
-				// The stock Android items mapper refreshes display text without changing selection.
-				return handler is null || (handler is PickerHandler pickerHandler &&
-					pickerHandler.GetType() == typeof(PickerHandler) &&
-					ReferenceEquals(pickerHandler._mapper, PickerHandler.Mapper) &&
-					s_defaultItemsSourceMapping is not null &&
-					ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
-					ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping));
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+				if (handler is null)
+					return true;
+
+				// Stock mappers retain the index: Android only refreshes text, Apple echoes
+				// the current index, and Windows suppresses selection changes during the reload.
+				if (handler is not PickerHandler pickerHandler ||
+					pickerHandler.GetType() != typeof(PickerHandler) ||
+					!ReferenceEquals(pickerHandler._mapper, PickerHandler.Mapper) ||
+					s_defaultItemsSourceMapping is null ||
+					!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) ||
+					!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))
+					return false;
+
+#if WINDOWS
+				return ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
+#else
+				return true;
+#endif
 #else
 				return handler is null;
 #endif

@@ -59,12 +59,16 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.NotEqual("2", await GetPlatformControlText(handler.PlatformView));
 		}
 
-#if ANDROID
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
+#if ANDROID
 		[InlineData(true, true)]
-		public async Task TypedAncestorIndexPreservesNotificationOrderWithEquivalentItems(bool equivalentItems, bool customItemsMapping = false)
+#elif WINDOWS
+		[InlineData(true, false, true)]
+#endif
+		public async Task TypedAncestorIndexPreservesNotificationOrderWithEquivalentItems(bool equivalentItems,
+			bool customItemsMapping = false, bool customSelectedIndexMapping = false)
 		{
 			var picker = new Picker();
 			var parent = new ContentView
@@ -91,23 +95,25 @@ namespace Microsoft.Maui.DeviceTests
 					var next = equivalentItems
 						? new AncestorIndexContext(["A", "B"], 1)
 						: new AncestorIndexContext(["C", "D"], 1);
-					if (customItemsMapping)
+					if (customItemsMapping || customSelectedIndexMapping)
 					{
 						var stockMapper = PickerHandler.Mapper;
 						var handlerMapper = handler._mapper;
-						var stockItemsMapping = stockMapper.GetProperty(nameof(IPicker.Items));
+						var mappingKey = customSelectedIndexMapping ? nameof(IPicker.SelectedIndex) : nameof(IPicker.Items);
+						var stockMapping = stockMapper.GetProperty(mappingKey);
 						int echoes = 0;
 						var mapper = new PropertyMapper<IPicker, IPickerHandler>(stockMapper)
 						{
-							[nameof(IPicker.Items)] = (h, view) =>
+							[mappingKey] = (h, view) =>
 							{
-								stockItemsMapping(h, view);
+								stockMapping(h, view);
 								echoes++;
-								view.SelectedIndex = -1;
+								if (customItemsMapping)
+									view.SelectedIndex = -1;
 							}
 						};
 
-						// Keep the handler on the shared mapper so only the Items entry differs from the stock path.
+						// Keep the handler on the shared mapper so only the tested entry differs from stock.
 						PickerHandler.Mapper = mapper;
 						handler._mapper = mapper;
 						try
@@ -124,7 +130,7 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						parent.BindingContext = next;
 
-					var expected = equivalentItems && !customItemsMapping ? (0, (object)"A") :
+					var expected = equivalentItems && !customItemsMapping && !customSelectedIndexMapping ? (0, (object)"A") :
 						(1, (object)(equivalentItems ? "B" : "D"));
 					Assert.Equal(expected, Assert.Single(observed));
 					Assert.Equal(1, picker.SelectedIndex);
@@ -138,7 +144,6 @@ namespace Microsoft.Maui.DeviceTests
 			public string[] Items { get; } = items;
 			public int Index { get; } = index;
 		}
-#endif
 
 		[Theory]
 		[InlineData(false)]

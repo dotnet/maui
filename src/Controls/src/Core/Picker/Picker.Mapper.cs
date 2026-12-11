@@ -6,7 +6,7 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class Picker
 	{
-#if ANDROID
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 		static Action<IElementHandler, IElement> s_defaultItemsSourceMapping;
 #endif
 
@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls
 			PickerHandler.Mapper.ReplaceMapping<Picker, IPickerHandler>(nameof(Picker.VerticalOptions), MapVerticalOptions);
 #endif
 			PickerHandler.Mapper.ReplaceMapping<Picker, IPickerHandler>(nameof(Picker.ItemsSource), MapItemsSource);
-#if ANDROID
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 			s_defaultItemsSourceMapping = PickerHandler.Mapper.GetProperty(nameof(ItemsSource));
 #endif
 		}
