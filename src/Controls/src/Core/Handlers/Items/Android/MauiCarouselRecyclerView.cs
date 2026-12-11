@@ -1314,16 +1314,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Native selection reporting belongs to the explicit scroll from this point on.
 				_isInternalPositionUpdate = false;
-				var previous = _replayingApplicationScroll;
-				_replayingApplicationScroll = (scroll, position);
-				try
-				{
-					ScrollTo(scroll);
-				}
-				finally
-				{
-					_replayingApplicationScroll = previous;
-				}
+				ReplayApplicationScroll(scroll, position);
 				// Include collection edits queued by observers of the initial jump.
 				if (scroll.Mode == ScrollToMode.Position && ItemsViewAdapter == adapter &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
@@ -1366,6 +1357,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		void ReplayApplicationScroll(ScrollToRequestEventArgs scroll, int position)
+		{
+			var previous = _replayingApplicationScroll;
+			_replayingApplicationScroll = (scroll, position);
+			try
+			{
+				ScrollToRequested(ItemsView, scroll);
+			}
+			finally
+			{
+				_replayingApplicationScroll = previous;
+			}
+		}
+
 		void KeepReplayTarget(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, int originalIndex,
 			int positionRequest, int scrollCounter, int itemCounter, ScrollToRequestEventArgs scroll = null, bool animate = false)
 		{
@@ -1405,7 +1410,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_noNeedForScroll = false;
 					_isInternalPositionUpdate = false;
 					_scrollToCounter++;
-					ApplyScrollTo(adjusted, position);
+					if (scroll != null)
+						ReplayApplicationScroll(adjusted, position);
+					else
+						ApplyScrollTo(adjusted, position);
 				}
 
 				// The correction itself can queue more collection changes via PositionChanged.

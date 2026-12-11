@@ -983,16 +983,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnScrollToRequested(object sender, ScrollToRequestEventArgs args)
 		{
-			// Defer the whole CollectionView hook, including any code an override runs after base.
-			if (ItemsView is not CollectionView || !TryDeferScroll(args))
+			// Defer the whole hook, including any code an override runs after base.
+			if (!TryDeferScroll(args))
 				ScrollToRequested(sender, args);
 		}
 
 		protected virtual void ScrollToRequested(object sender, ScrollToRequestEventArgs args)
 		{
 			(GetSnapManager()?.GetCurrentSnapHelper() as SingleSnapHelper)?.ResetCurrentTargetPosition();
-			if (ItemsView is not CarouselView || !TryDeferScroll(args))
-				ScrollTo(args);
+			ScrollTo(args);
 		}
 
 		protected virtual void LayoutPropertyChanged(object sender, PropertyChangedEventArgs propertyChanged)

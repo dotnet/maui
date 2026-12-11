@@ -1146,8 +1146,10 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task QueuedScrollCallsCarouselViewOverrideOnceWithItsOffset()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueuedScrollCallsCarouselViewOverrideOnceWithItsOffset(bool useRequestHook)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1173,6 +1175,7 @@ namespace Microsoft.Maui.DeviceTests
 				var manager = new ScrollOffsetRecordingLayoutManager(recycler.Context, 60);
 				recycler.SetLayoutManager(manager);
 				recycler.CustomScrollIndex = 60;
+				recycler.OffsetInRequestHook = useRequestHook;
 
 				Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
 				items.Add("tail");
@@ -1213,10 +1216,24 @@ namespace Microsoft.Maui.DeviceTests
 			public ReplacementObserver Observer { get; } = new();
 			public int CustomScrollIndex { get; set; } = -1;
 			public int CustomScrolls { get; private set; }
+			public bool OffsetInRequestHook { get; set; }
 
 			public override void ScrollTo(ScrollToRequestEventArgs args)
 			{
 				base.ScrollTo(args);
+				if (!OffsetInRequestHook)
+					ApplyOffset(args);
+			}
+
+			protected override void ScrollToRequested(object sender, ScrollToRequestEventArgs args)
+			{
+				base.ScrollToRequested(sender, args);
+				if (OffsetInRequestHook)
+					ApplyOffset(args);
+			}
+
+			void ApplyOffset(ScrollToRequestEventArgs args)
+			{
 				if (args.Mode == ScrollToMode.Position && args.Index == CustomScrollIndex &&
 					GetLayoutManager() is LinearLayoutManager manager)
 				{
