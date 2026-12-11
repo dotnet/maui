@@ -296,6 +296,7 @@ namespace Microsoft.Maui.Controls
 		bool _indexRequestedAfterItemBinding;
 		bool _indexRequestedAfterItemChange;
 		bool _manualIndexAfterBindingRequest;
+		int _indexRequestVersion;
 		(BindingBase Binding, int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
 			bool WasPending, bool AppliedImmediately)? _indexRequest;
 
@@ -326,6 +327,9 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
+				if (CanReconcileReattachedSelectionOnAssignedSource)
+					return true;
+
 				if (_itemsChangedWhileApplyingBindingContext || _indexRequest is { AppliedImmediately: false })
 					return false;
 
@@ -470,6 +474,7 @@ namespace Microsoft.Maui.Controls
 				 CanApplyIndexWithFixedIndependentItemSource) &&
 				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
+			_indexRequestVersion = unchecked(_indexRequestVersion + 1);
 			_indexRequest = (binding, index, attributes, privateAttributes, specificity,
 				itemCount == 0 && index >= 0, applyImmediately);
 			_itemSelectedAfterIndexRequest = false;
@@ -770,8 +775,9 @@ namespace Microsoft.Maui.Controls
 			if (((LockableObservableListWrapper)Items).IsLocked)
 				return;
 
-			var deferredIndexRequest = _indexRequest;
-			bool canReconcileReattachedSelection = CanReconcileReattachedSelectionWithInlineItems(e);
+			bool canReconcileReattachedSelection = ItemsSource is null &&
+				e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove &&
+				CanReconcileReattachedSelectionInOrder;
 			if (ShouldDeferItemsForBindingContext &&
 				!(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
 				  (canReconcileReattachedSelection || CanReconcileInlineCollectionInOrder())))
@@ -784,10 +790,19 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			var bindingContext = canReconcileReattachedSelection && deferredIndexRequest is not null ? BindingContext : null;
+			bool completeRequest = canReconcileReattachedSelection && _indexRequest is not null;
+			var requestVersion = _indexRequestVersion;
+			var bindingContext = completeRequest ? BindingContext : null;
 			ReconcileSelectionWithInlineItems();
-			if (canReconcileReattachedSelection && deferredIndexRequest is { } request &&
-				_indexRequest == deferredIndexRequest && ReferenceEquals(bindingContext, BindingContext) &&
+			if (completeRequest)
+				FinishOrderedCollectionReconciliation(requestVersion, bindingContext);
+			Handler?.UpdateValue(nameof(IPicker.Items));
+		}
+
+		void FinishOrderedCollectionReconciliation(int requestVersion, object bindingContext)
+		{
+			if (requestVersion == _indexRequestVersion && _indexRequest is { } request &&
+				!_manualIndexAfterBindingRequest && !_itemSelectedAfterIndexRequest && ReferenceEquals(bindingContext, BindingContext) &&
 				GetContext(SelectedIndexProperty) is { } indexContext && request.Binding == indexContext.Bindings.GetValue())
 			{
 				// Keep the bound fallback without replaying it over the reconciled selection.
@@ -796,7 +811,6 @@ namespace Microsoft.Maui.Controls
 					indexContext.Values.SetValue(request.Specificity, request.Index.Clamp(-1, Items.Count - 1));
 				_indexRequest = null;
 			}
-			Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
 		bool CanReconcileInlineCollectionInOrder()
@@ -812,21 +826,27 @@ namespace Microsoft.Maui.Controls
 				  _indexRequest is not { AppliedImmediately: false } && CanReconcileWithReattachedIndex(indexBinding);
 		}
 
-		bool CanReconcileReattachedSelectionWithInlineItems(NotifyCollectionChangedEventArgs e)
-		{
-			if (!IsApplyingBindingContext || e.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove))
-				return false;
+		bool CanReconcileReattachedSelectionOnAssignedSource =>
+			ItemsSource is not null && CanReconcileReattachedSelectionInOrder;
 
-			var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
-			return indexBinding == _reattachedIndexBinding &&
-				indexBinding?.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime &&
-				(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
-				 request.Binding == indexBinding && request.Index == SelectedIndex)) &&
-				GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null && ItemsSource is null &&
-				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
-				!_itemsResetWhileApplyingBindingContext && !_itemsResetBeforeAbortedBindingContext &&
-				!_selectedItemChangedWhileApplyingBindingContext && !_selectedItemChangedBeforeAbortedBindingContext &&
-				_itemBindingApplied && CanReconcileWithReattachedItem;
+		bool CanReconcileReattachedSelectionInOrder
+		{
+			get
+			{
+				if (!IsApplyingBindingContext || _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext ||
+					_itemsResetWhileApplyingBindingContext || _itemsResetBeforeAbortedBindingContext ||
+					_selectedItemChangedWhileApplyingBindingContext || _selectedItemChangedBeforeAbortedBindingContext ||
+					_manualIndexAfterBindingRequest || _itemSelectedAfterIndexRequest ||
+					GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null)
+					return false;
+
+				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				return indexBinding == _reattachedIndexBinding &&
+					indexBinding?.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime &&
+					(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
+					 request.Binding == indexBinding && request.Index == SelectedIndex)) &&
+					_itemBindingApplied && CanReconcileWithReattachedItem;
+			}
 		}
 
 		void ReconcileSelectionWithInlineItems()
@@ -956,6 +976,9 @@ namespace Microsoft.Maui.Controls
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			bool completeRequest = _indexRequest is not null && CanReconcileReattachedSelectionOnAssignedSource;
+			var requestVersion = _indexRequestVersion;
+			var bindingContext = completeRequest ? BindingContext : null;
 			if (IsApplyingBindingContext)
 				_handlerItemsPending = true;
 
@@ -971,6 +994,9 @@ namespace Microsoft.Maui.Controls
 					ResyncItemsAndReconcileSelection();
 					break;
 			}
+
+			if (completeRequest && !_itemsChangedWhileApplyingBindingContext)
+				FinishOrderedCollectionReconciliation(requestVersion, bindingContext);
 
 			if ((!IsApplyingBindingContext || _handlerItemsPending) &&
 				(!ShouldDeferItemsForBindingContext || CanReconcileIndependentCollectionInOrder))
