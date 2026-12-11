@@ -620,9 +620,11 @@ namespace Microsoft.Maui.Controls
 		internal bool NeedsEarlyAncestorSourceRefresh(BindableProperty property)
 		{
 			var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+			bool implicitItemsReattached = itemsSourceBinding is Binding { Source: null } or TypedBindingBase { Source: null } &&
+				itemsSourceBinding == _reattachedItemsSourceBinding;
 			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
 				(itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
-				 (HasSelfSource(itemsSourceBinding) && !_itemsSourceChangedSinceBindingsCompleted)) &&
+				 (!_itemsSourceChangedSinceBindingsCompleted && (HasSelfSource(itemsSourceBinding) || implicitItemsReattached))) &&
 				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 				HasTwoInputOnlySelectionBindings)
 				return false;
