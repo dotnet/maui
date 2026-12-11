@@ -540,6 +540,16 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(new Thickness(6), label.Padding);
 		}
 
+		[Theory]
+		[InlineData("1rem", 16)]
+		[InlineData("calc(2px * 3)", 6)]
+		public void BorderRadiusSupportsLengthUnitsAndCalculations(string radius, double expected)
+		{
+			var border = new Border();
+			CreatePage($"border {{ border-radius: {radius}; }}", border);
+			Assert.Equal(new CornerRadius(expected), Assert.IsType<Shapes.RoundRectangle>(border.StrokeShape).CornerRadius);
+		}
+
 		[Fact]
 		public void MarginAndPaddingLonghandsComposeWithAggregates()
 		{

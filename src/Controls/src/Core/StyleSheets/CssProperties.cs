@@ -31,7 +31,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			var type = property.ReturnType;
 			if (type == typeof(double) || type == typeof(float) || type == typeof(int)
-				|| type == typeof(Thickness) || type == typeof(CornerRadius))
+				|| type == typeof(Thickness) || type == typeof(CornerRadius)
+				|| (name == "border-radius" && property == Border.StrokeShapeProperty))
 			{
 				value = CssValueResolver.ResolveUnits(value);
 				if (value.IndexOf("calc(", StringComparison.OrdinalIgnoreCase) >= 0)
