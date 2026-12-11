@@ -970,12 +970,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Excluded")]
 	[InlineData("Hidden")]
 	[InlineData("Transparent")]
+	[InlineData("Leaf")]
 	public Task BindableLayoutInaccessibleLabelsDoNotRefreshAncestorAccessibilityRole(string exclusion) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<bool>();
-			var layout = new VerticalStackLayout();
-			BindableLayout.SetItemTemplate(layout, new DataTemplate(() =>
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var boundLayout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplate(boundLayout, new DataTemplate(() =>
 			{
 				var label = new Label { Text = "Item" };
 				switch (exclusion)
@@ -989,38 +992,53 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					case "Excluded":
 						AutomationProperties.SetExcludedWithChildren(label, true);
 						break;
+					case "Leaf":
+						AutomationProperties.SetIsInAccessibleTree(label, false);
+						break;
 					default:
 						throw new ArgumentOutOfRangeException(nameof(exclusion), exclusion, null);
 				}
 				return label;
 			}));
-			BindableLayout.SetItemsSource(layout, items);
-			var host = new ContentView { Content = layout };
+			BindableLayout.SetItemsSource(boundLayout, items);
+			var host = new ContentView { Content = new VerticalStackLayout { sentinel, boundLayout } };
 			SemanticProperties.SetDescription(host, "Items");
 			var handler = CreateHandler<CountingContentViewHandler>(host);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
+			nativeSentinel.HiddenReads = 0;
 			var updates = handler.SemanticsUpdates;
 			for (int i = 0; i < 32; i++)
+			{
 				items.Add(false);
-			Assert.Equal(32, layout.Count);
+				Assert.Equal(updates, handler.SemanticsUpdates);
+			}
+			Assert.Equal(32, boundLayout.Count);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
+			nativeSentinel.HiddenReads = 0;
 			for (int i = items.Count - 1; i > 0; i--)
+			{
 				items.RemoveAt(i);
-			var label = Assert.IsType<Label>(Assert.Single(layout.Children));
+				Assert.Equal(updates, handler.SemanticsUpdates);
+			}
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			var label = Assert.IsType<Label>(Assert.Single(boundLayout.Children));
 			var nativeLabel = Assert.IsType<MauiLabel>(label.Handler?.PlatformView);
 			Assert.Equal(exclusion == "Hidden", nativeLabel.Hidden);
 			Assert.Equal(exclusion == "Excluded", nativeLabel.AccessibilityElementsHidden);
 			Assert.Equal(exclusion == "Transparent" ? 0d : 1d, (double)nativeLabel.Alpha);
+			if (exclusion == "Leaf")
+				Assert.False(nativeLabel.IsAccessibilityElement);
 			Assert.Equal(updates, handler.SemanticsUpdates);
 
 			switch (exclusion)
 			{
 				case "Hidden":
 					items[0] = true;
-					Assert.Same(label, Assert.Single(layout.Children));
+					Assert.Same(label, Assert.Single(boundLayout.Children));
 					break;
 				case "Transparent":
 					label.Opacity = 1;
@@ -1029,11 +1047,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				case "Excluded":
 					AutomationProperties.SetExcludedWithChildren(label, false);
 					break;
+				case "Leaf":
+					AutomationProperties.SetIsInAccessibleTree(label, true);
+					break;
 				default:
 					throw new ArgumentOutOfRangeException(nameof(exclusion), exclusion, null);
 			}
+			Assert.Same(label, Assert.Single(boundLayout.Children));
 			Assert.False(nativeLabel.Hidden);
 			Assert.False(nativeLabel.AccessibilityElementsHidden);
+			if (exclusion == "Leaf")
+				Assert.True(nativeLabel.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 			items.RemoveAt(0);
