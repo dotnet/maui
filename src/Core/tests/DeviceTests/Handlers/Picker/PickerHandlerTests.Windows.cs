@@ -88,6 +88,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task HeaderPreservesEqualNativeSpacingOverride(bool updateBeforeClearing)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var template = Assert.IsType<UI.Xaml.DataTemplate>(UI.Xaml.Application.Current.Resources["ComboBoxHeader"]);
+				var header = Assert.IsType<TextBlock>(template.LoadContent());
+				var picker = new NotifyingPickerStub { CharacterSpacing = 2 };
+				header.DataContext = picker;
+
+				await AssertionExtensions.AttachAndRun(new Border { Child = header }, () =>
+				{
+					var initialSpacing = picker.CharacterSpacing.ToEm();
+					Assert.Equal(initialSpacing, header.CharacterSpacing);
+
+					header.DataContext = null;
+					Assert.Same(UI.Xaml.DependencyProperty.UnsetValue, header.ReadLocalValue(TextBlock.CharacterSpacingProperty));
+					header.DataContext = picker;
+					Assert.Equal(initialSpacing, header.CharacterSpacing);
+					header.CharacterSpacing = initialSpacing;
+					Assert.Null(header.GetBindingExpression(TextBlock.CharacterSpacingProperty));
+
+					if (updateBeforeClearing)
+					{
+						picker.CharacterSpacing = 4;
+						picker.NotifyPropertyChanged(nameof(IPicker.CharacterSpacing));
+						Assert.Equal(initialSpacing, header.CharacterSpacing);
+					}
+
+					header.DataContext = null;
+					Assert.Equal(initialSpacing, header.CharacterSpacing);
+
+					picker.CharacterSpacing = 6;
+					header.DataContext = picker;
+					Assert.Equal(initialSpacing, header.CharacterSpacing);
+					picker.CharacterSpacing = 8;
+					picker.NotifyPropertyChanged(nameof(IPicker.CharacterSpacing));
+					Assert.Equal(initialSpacing, header.CharacterSpacing);
+					return Task.CompletedTask;
+				}, MauiContext);
+			});
+		}
+
 		[Fact]
 		public async Task HeaderTracksCustomPickerWithoutWinRTBindingMetadata()
 		{

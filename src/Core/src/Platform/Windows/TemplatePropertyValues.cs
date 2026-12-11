@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml;
@@ -7,87 +8,82 @@ using Microsoft.UI.Xaml.Data;
 
 namespace Microsoft.Maui.Platform;
 
-internal static class TemplatePropertyValues
+internal static partial class TemplatePropertyValues
 {
-	static readonly ConditionalWeakTable<FrameworkElement, Dictionary<DependencyProperty, object?>> s_values = new();
-	static readonly object s_appOwned = new();
+	static readonly ConditionalWeakTable<FrameworkElement, Dictionary<DependencyProperty, PropertyState>> s_values = new();
 
-	public static void Set(FrameworkElement target, DependencyProperty property, object? value, object? initialValue = null) =>
-		Apply(target, property, value, clear: false, initialValue: initialValue);
-
-	public static void SetText(TextBlock target, string? text)
+	// A tracked property without a binding is app-owned.
+	readonly struct PropertyState(Binding binding, object? value)
 	{
-		var property = TextBlock.TextProperty;
+		public Binding? Binding { get; } = binding;
+		public object? Value { get; } = value;
+	}
+
+	public static void Set(FrameworkElement target, DependencyProperty property, object? value, object? initialValue = null)
+	{
 		var values = s_values.GetOrCreateValue(target);
-		if (!CanSet(target, property, values, initialValue: null, out _, out _))
+		if (!CanSet(target, property, values, initialValue, out var previous))
 			return;
 
-		var value = text ?? string.Empty;
-		if (values.TryGetValue(property, out var previous) && previous is Binding binding && Equals(binding.Source, value))
+		if (previous.Binding is not null && Equals(previous.Value, value))
 			return;
 
-		// A local assignment replaces the binding even if it writes the same text.
-		var replacement = new Binding { Source = value, Mode = BindingMode.OneWay };
-		values[property] = replacement;
+		// A local assignment replaces the binding even when the effective value does not change.
+		var replacement = new Binding
+		{
+			// A null Source means DataContext, so supply an explicit source and convert it to null.
+			Source = value ?? string.Empty,
+			Converter = value is null ? NullValueConverter.Instance : null,
+			Mode = BindingMode.OneWay,
+		};
+		values[property] = new PropertyState(replacement, value);
 		target.SetBinding(property, replacement);
 	}
 
-	public static void Clear(FrameworkElement target, DependencyProperty property) =>
-		Apply(target, property, DependencyProperty.UnsetValue, clear: true, initialValue: null);
+	public static void SetText(TextBlock target, string? text) =>
+		Set(target, TextBlock.TextProperty, text ?? string.Empty);
 
-	public static bool CanSet(FrameworkElement target, DependencyProperty property) =>
-		CanSet(target, property, s_values.GetOrCreateValue(target), initialValue: null, out _, out _);
-
-	static void Apply(FrameworkElement target, DependencyProperty property, object? value, bool clear, object? initialValue)
+	public static void Clear(FrameworkElement target, DependencyProperty property)
 	{
 		var values = s_values.GetOrCreateValue(target);
-		if (!CanSet(target, property, values, initialValue, out var current, out var hasPrevious))
+		if (!CanSet(target, property, values, initialValue: null, out var previous) || previous.Binding is null)
 			return;
 
-		if (clear && property == TextBlock.TextProperty && hasPrevious && values[property] is Binding)
-		{
-			values[property] = DependencyProperty.UnsetValue;
-			target.ClearValue(property);
-			return;
-		}
-
-		if (Equals(current, value))
-		{
-			if (!hasPrevious)
-				values[property] = current;
-			return;
-		}
-
-		if (clear)
-			target.ClearValue(property);
-		else
-			target.SetValue(property, value);
-		values[property] = target.ReadLocalValue(property);
+		values.Remove(property);
+		target.ClearValue(property);
 	}
 
-	static bool CanSet(FrameworkElement target, DependencyProperty property, Dictionary<DependencyProperty, object?> values,
-		object? initialValue, out object? current, out bool hasPrevious)
-	{
-		hasPrevious = values.TryGetValue(property, out var previous);
-		if (hasPrevious && ReferenceEquals(previous, s_appOwned))
-		{
-			current = null;
-			return false;
-		}
+	public static bool CanSet(FrameworkElement target, DependencyProperty property) =>
+		CanSet(target, property, s_values.GetOrCreateValue(target), initialValue: null, out _);
 
-		current = target.ReadLocalValue(property);
-		var expression = target.GetBindingExpression(property);
-		var ownsLocalValue = property == TextBlock.TextProperty && previous is Binding ownedBinding
-			? ReferenceEquals(expression?.ParentBinding, ownedBinding)
-			: expression is null && (hasPrevious ? Equals(current, previous) :
-				ReferenceEquals(current, DependencyProperty.UnsetValue) || (initialValue is not null && Equals(current, initialValue)));
+	static bool CanSet(FrameworkElement target, DependencyProperty property, Dictionary<DependencyProperty, PropertyState> values,
+		object? initialValue, out PropertyState previous)
+	{
+		if (values.TryGetValue(property, out previous) && previous.Binding is null)
+			return false;
+
+		var binding = target.GetBindingExpression(property)?.ParentBinding;
+		var current = binding is null ? target.ReadLocalValue(property) : null;
+		var ownsLocalValue = previous.Binding is { } ownedBinding
+			? ReferenceEquals(binding, ownedBinding)
+			: binding is null && (ReferenceEquals(current, DependencyProperty.UnsetValue) ||
+				(initialValue is not null && Equals(current, initialValue)));
 		// Only local values replace the old template binding; styles and visual states don't.
 		if (!ownsLocalValue)
 		{
-			values[property] = s_appOwned;
+			values[property] = default;
 			return false;
 		}
 
 		return true;
+	}
+
+	sealed partial class NullValueConverter : IValueConverter
+	{
+		internal static readonly NullValueConverter Instance = new();
+
+		public object? Convert(object value, Type targetType, object parameter, string language) => null;
+
+		public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
 	}
 }
