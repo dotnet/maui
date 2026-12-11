@@ -3866,10 +3866,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", picker.Items[picker.SelectedIndex]);
 		}
 
-		[Fact]
-		public void TypedAncestorInputItemRetainsBindingContextChangedOrder()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TypedAncestorInputItemRetainsBindingContextChangedOrder(bool bindExplicitItems)
 		{
-			var picker = new Picker { Items = { "A", "B" } };
+			var picker = new Picker();
+			if (bindExplicitItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: new PickerSelectionContext(new[] { "A", "B" })));
+			else
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
 			var parent = new ContentView
 			{
 				BindingContext = new PickerSelectionContext(null, "A"),
@@ -3883,10 +3893,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Mode = BindingMode.OneWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 			});
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 
 			parent.BindingContext = new PickerSelectionContext(null, "B");
 
-			Assert.Equal((0, (object)"A"), Assert.Single(observed));
+			Assert.Equal(new[] { (0, (object)"A"), (1, (object)"B") }, observed);
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
 		}

@@ -610,9 +610,13 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (property == SelectedItemProperty)
+			{
+				var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 				return !IsInputOnlySelectionBinding(property) ||
-					GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
-					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null;
+					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null ||
+					(itemsSourceBinding is not null && (!HasExplicitSource(itemsSourceBinding) ||
+						_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext));
+			}
 
 			if (property != SelectedIndexProperty)
 				return false;
