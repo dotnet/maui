@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.UnitTests;
 using Xunit;
@@ -88,6 +89,36 @@ namespace Microsoft.Maui.UnitTests
 
 			Assert.Same(searchBar, handler.VirtualView);
 			Assert.Same(searchBar, Assert.Single(mappedViews));
+		}
+
+		[Fact]
+		public void CancelledSearchBarBulkPassDoesNotSuppressReplacementBackgroundColorUpdate()
+		{
+			var original = new SearchBar { BackgroundColor = Colors.Red };
+			var replacement = new SearchBar { BackgroundColor = Colors.Blue };
+			var mappedColors = new List<Color>();
+			var mapper = new PropertyMapper<IView, IViewHandler>(ViewHandler.ViewMapper)
+			{
+				[nameof(IView.Background)] = (_, view) =>
+					mappedColors.Add(Assert.IsType<SolidPaint>(view.Background).Color),
+			};
+			VisualElement.RemapForControls(mapper, new CommandMapper<IView, IViewHandler>(ViewHandler.ViewCommandMapper));
+			mapper.PrependToMapping<IView, IViewHandler>(nameof(VisualElement.BackgroundColor), (handler, view) =>
+			{
+				if (ReferenceEquals(view, original))
+				{
+					handler.SetVirtualView(replacement);
+					replacement.BackgroundColor = Colors.Green;
+
+					// Blue maps only once, and Green must map before the outgoing redirect resumes.
+					Assert.Equal(new[] { Colors.Red, Colors.Blue, Colors.Green }, mappedColors);
+				}
+			});
+			var handler = new SearchBarHandlerStub(mapper);
+
+			handler.SetVirtualView(original);
+
+			Assert.Same(replacement, handler.VirtualView);
 		}
 
 		sealed class SearchBarHandlerStub(IPropertyMapper mapper) : SearchBarHandler(mapper)
