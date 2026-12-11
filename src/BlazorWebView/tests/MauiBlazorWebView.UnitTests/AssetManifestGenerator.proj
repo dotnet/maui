@@ -1,0 +1,31 @@
+<Project>
+  <Import Project="$(MauiBlazorTargetsPath)" />
+
+  <ItemGroup>
+    <StaticWebAssetEndpoint Include="css/app.abc123.css"
+                            Condition="'$(Fixture)' == 'ValueFirst'">
+      <EndpointProperties>[{"Value":"css/caf\u00e9.css","Name":"label"},{"Name":"integrity","Value":"sha256-abc"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="css/app.abc123.css"
+                            Condition="'$(Fixture)' == 'NameFirst'">
+      <EndpointProperties>[{"Name":"label","Value":"css/caf\u00e9.css"},{"Value":"sha256-abc","Name":"integrity"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="css/app.abc123.css"
+                            Condition="'$(Fixture)' == 'EscapedLabel'">
+      <EndpointProperties>[{"Name":"label","Value":"css/a b{c}\u00e9.css"},{"Value":"sha256-abc","Name":"integrity"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="css/plain.css"
+                            Condition="'$(Fixture)' == 'NoFingerprint'">
+      <EndpointProperties>[{"Name":"other","Value":"value"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+    <StaticWebAssetEndpoint Include="css/app.abc123.css"
+                            Condition="'$(Fixture)' == 'UnextractableFingerprint'">
+      <EndpointProperties>[{"Name":"fingerprint","Value":"abc123"}]</EndpointProperties>
+    </StaticWebAssetEndpoint>
+  </ItemGroup>
+
+  <Target Name="Generate">
+    <_GenerateMauiBlazorAssetManifest Endpoints="@(StaticWebAssetEndpoint)"
+                                      OutputFile="$(ManifestOutput)" />
+  </Target>
+</Project>

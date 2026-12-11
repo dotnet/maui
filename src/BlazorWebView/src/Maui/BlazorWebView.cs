@@ -1,8 +1,12 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 
@@ -49,6 +53,133 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		/// <para>This is an app relative path to the file such as <c>wwwroot\index.html</c></para>
 		/// </summary>
 		public string? HostPage { get; set; }
+
+		/// <summary>
+		/// The synthetic host page path used when <see cref="AppType"/> renders the host document.
+		/// </summary>
+		internal const string AppTypeHostPage = "wwwroot/index.html";
+
+		private Type? _appType;
+		private bool _appTypeRendered;
+		private bool _appTypeRenderApplying;
+		private bool _syntheticHostPageApplied;
+		private string? _renderedHostPageHtml;
+		private StaticWebAssetsManifest? _manifest;
+		private IServiceProvider? _appTypeRenderServices;
+		private Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)>? _appTypeRender;
+		private readonly List<RootComponent> _appTypeRootComponents = new();
+
+		/// <summary>
+		/// Gets or sets the type of a root component that renders the entire host HTML document (the
+		/// hybrid equivalent of a Blazor Web App's <c>App.razor</c>).
+		/// <para>
+		/// When set, the component is statically rendered to produce the host page, so a physical
+		/// <see cref="HostPage"/> file (such as <c>wwwroot/index.html</c>) is not required. Interactive
+		/// components declared inside it with a render mode (for example
+		/// <c>&lt;Routes @rendermode="InteractiveAuto" /&gt;</c> or
+		/// <c>&lt;HeadOutlet @rendermode="InteractiveAuto" /&gt;</c>) are automatically attached to the
+		/// live document, so an explicit <see cref="RootComponents"/> entry is not required either.
+		/// </para>
+		/// <para>The value can be changed before startup or after the handler disconnects, not while a WebView is running.</para>
+		/// <para>
+		/// Trimming/NativeAOT: the host type and its members must be preserved. A XAML <c>{x:Type}</c>
+		/// reference alone does not preserve members of a component defined in a trimmable assembly.
+		/// If the component is not otherwise preserved, use <c>[DynamicDependency]</c> or a trimming
+		/// descriptor to preserve it, whether this property is set in XAML or code.
+		/// </para>
+		/// </summary>
+		public Type? AppType
+		{
+			get => _appType;
+			set
+			{
+				if (_appType == value)
+				{
+					return;
+				}
+
+				if (_appTypeRenderApplying || Handler is BlazorWebViewHandler { IsWebViewStarted: true })
+				{
+					throw new InvalidOperationException($"Cannot change {nameof(AppType)} while the BlazorWebView is starting or running.");
+				}
+
+				_appType = value;
+
+				// Any change to AppType invalidates a previous render: drop the rendered host page and
+				// remove the root components this class appended for it, so a subsequent start renders the
+				// new value cleanly instead of ignoring it (non-null -> non-null) or registering a
+				// duplicate selector (non-null -> null -> non-null).
+				ResetAppTypeRenderState();
+
+				if (value is not null)
+				{
+					// Provide a synthetic host page so the existing startup and relative-path logic
+					// flows unchanged; the rendered document is overlaid onto the file provider at this
+					// path. Only applied when the caller has not set an explicit HostPage.
+					if (string.IsNullOrEmpty(HostPage))
+					{
+						HostPage = AppTypeHostPage;
+						_syntheticHostPageApplied = true;
+					}
+				}
+				else if (_syntheticHostPageApplied && HostPage == AppTypeHostPage)
+				{
+					// Clearing AppType: undo the synthetic host page, but only if it is still the one we
+					// applied. A caller that set their own HostPage afterwards keeps it.
+					HostPage = null;
+					_syntheticHostPageApplied = false;
+				}
+
+				Handler?.UpdateValue(nameof(HostPage));
+			}
+		}
+
+		// Drops the rendered host page and removes any root components this class appended for the
+		// current AppType, so the next render (if any) starts from a clean slate.
+		private void ResetAppTypeRenderState()
+		{
+			_appTypeRender = null;
+			_appTypeRenderServices = null;
+			_appTypeRendered = false;
+			_renderedHostPageHtml = null;
+			_manifest = null;
+
+			if (_appTypeRootComponents.Count > 0)
+			{
+				foreach (var rootComponent in _appTypeRootComponents)
+				{
+					RootComponents.Remove(rootComponent);
+				}
+
+				_appTypeRootComponents.Clear();
+			}
+		}
+
+		/// <summary>Gets whether the <see cref="AppType"/> host document has been rendered.</summary>
+		internal bool IsAppTypeRendered => _appTypeRendered;
+
+		/// <summary>
+		/// Resolves a fingerprinted <c>@Assets</c> request route (for example <c>app.abc123.css</c>) to its
+		/// physical asset file under the web root, using the manifest loaded for the current
+		/// <see cref="AppType"/> render. Returns <c>false</c> (and echoes the input) when there is no manifest
+		/// or the route needs no remapping.
+		/// </summary>
+		/// <remarks>
+		/// On most platforms the wrapped <see cref="BlazorWebViewFileProvider"/> performs this remap, but the
+		/// WinUI static-content pipeline serves files from the package folder directly (its
+		/// <c>IFileProvider</c> is a <c>NullFileProvider</c>), so it calls this to apply the same remap and
+		/// avoid 404s for fingerprinted assets.
+		/// </remarks>
+		internal bool TryResolveFingerprintedPath(string requestedPath, out string physicalPath)
+		{
+			if (_manifest is not null)
+			{
+				return _manifest.TryResolvePhysicalPath(requestedPath, out physicalPath);
+			}
+
+			physicalPath = requestedPath;
+			return false;
+		}
 
 		/// <summary>
 		/// Bindable property for <see cref="StartPath"/>.
@@ -124,7 +255,120 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		public virtual IFileProvider CreateFileProvider(string contentRootDir)
 		{
 			// Call into the platform-specific code to get that platform's asset file provider
-			return GetBlazorWebViewHandler().CreateFileProvider(contentRootDir);
+			var platformFileProvider = GetBlazorWebViewHandler().CreateFileProvider(contentRootDir);
+
+			// Everything below is opt-in via AppType. For the legacy HostPage (index.html) path, return
+			// the platform provider unchanged so existing behaviour - including the handler's own file
+			// provider instance - is preserved exactly.
+			if (AppType is null)
+			{
+				return platformFileProvider;
+			}
+
+			// AppType overlays the rendered document at the HostPage path. If HostPage has been cleared
+			// (it is a public settable property), there is nowhere to overlay it, so serve the platform
+			// provider unchanged and let the request surface a normal 404 rather than throwing.
+			if (string.IsNullOrEmpty(HostPage))
+			{
+				return platformFileProvider;
+			}
+
+			// The handler renders the host document asynchronously and only starts the web view once the
+			// render has completed. If the document is not rendered by the time we get here - the async
+			// render failed, or CreateFileProvider was called directly outside the handler flow - there is
+			// nothing to overlay, so serve the platform provider and let the host-page request surface a
+			// normal 404 instead of a blank or stale page.
+			if (!_appTypeRendered)
+			{
+				return platformFileProvider;
+			}
+
+			var hostPageRelativePath = Path.GetRelativePath(contentRootDir, HostPage);
+			return new BlazorWebViewFileProvider(platformFileProvider, hostPageRelativePath, _renderedHostPageHtml, _manifest);
+		}
+
+		// Called on the MAUI dispatcher. A replacement handler can reuse an outstanding render
+		// if it uses the same services, but only the current handler can apply it.
+		internal Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)> GetAppTypeRenderAsync(
+			IServiceProvider services, Task? currentStartupRender = null)
+		{
+			if (_appTypeRender is null || !ReferenceEquals(services, _appTypeRenderServices)
+				|| ((_appTypeRender.IsFaulted || _appTypeRender.IsCanceled) && !ReferenceEquals(_appTypeRender, currentStartupRender)))
+			{
+				var appType = AppType!;
+				_appTypeRenderServices = services;
+				_appTypeRender = Task.Run(() => RenderAppTypeAsync(appType, services));
+			}
+
+			return _appTypeRender;
+		}
+
+		// The task's identity invalidates results on reassignment, including A -> B -> A.
+		internal bool TryApplyAppTypeRender(Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)> render)
+		{
+			if (!ReferenceEquals(_appTypeRender, render))
+			{
+				return false;
+			}
+
+			_appTypeRenderApplying = true;
+			try
+			{
+				if (render.IsCompletedSuccessfully)
+				{
+					var (result, manifest) = render.GetAwaiter().GetResult();
+					ApplyAppTypeRender(result, manifest);
+				}
+			}
+			finally
+			{
+				_appTypeRender = null;
+				_appTypeRenderServices = null;
+				_appTypeRenderApplying = false;
+			}
+
+			return true;
+		}
+
+		// IL2067: AppType flows into HybridHostPageRenderer.RenderAsync's [DynamicallyAccessedMembers(All)]
+		// parameter. AppType cannot itself be annotated: it is a public property set by XAML via
+		// reflection (AppType="{x:Type components:App}"), and a DynamicallyAccessedMembers requirement on
+		// a reflection-set property/parameter is not satisfiable by the trimmer (it produces IL2111/IL2114
+		// instead). Callers must ensure that the assigned type and its members are preserved, as documented
+		// on AppType. In particular, a XAML type token alone doesn't preserve the host's members.
+		[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2067",
+			Justification = "AppType is set via XAML reflection, so it cannot carry a DynamicallyAccessedMembers annotation. Its documented contract requires the caller to preserve the host type and its members.")]
+		private static async Task<(HybridHostPageResult, StaticWebAssetsManifest?)> RenderAppTypeAsync(Type appType, IServiceProvider services)
+		{
+			var logger = services.GetService<ILoggerFactory>()?.CreateLogger<BlazorWebView>();
+			var manifest = await StaticWebAssetsManifest.TryLoadAsync(logger).ConfigureAwait(false);
+			var result = await HybridHostPageRenderer.RenderAsync(services, appType, manifest?.Assets).ConfigureAwait(false);
+			return (result, manifest);
+		}
+
+		private void ApplyAppTypeRender(HybridHostPageResult result, StaticWebAssetsManifest? manifest)
+		{
+			_renderedHostPageHtml = result.Html;
+			_manifest = manifest;
+
+			foreach (var registration in result.Registrations)
+			{
+				var rootComponent = new RootComponent
+				{
+					Selector = registration.Selector,
+					ComponentType = registration.ComponentType,
+				};
+
+				RootComponents.Add(rootComponent);
+
+				// Track what we added so a later AppType change can remove exactly these entries.
+				_appTypeRootComponents.Add(rootComponent);
+			}
+
+			// Only latch success after the render and registration complete. If rendering throws (an
+			// invalid AppType, a failing OnInitializedAsync, a missing service), the flag stays false so
+			// a later handler reconnect retries instead of permanently serving a blank host page.
+			_appTypeRendered = true;
 		}
 
 		/// <summary>

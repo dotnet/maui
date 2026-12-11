@@ -20,8 +20,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Maui\Microsoft.AspNetCore.Components.WebView.Maui.csproj" />
+    <ProjectReference Include="..\..\..\Controls\src\Core\Controls.Core.csproj" />
     <ProjectReference Include="..\..\..\Core\src\Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="AssetManifestGenerator.proj" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\Maui\build\Microsoft.AspNetCore.Components.WebView.Maui.targets"
+          Link="Microsoft.AspNetCore.Components.WebView.Maui.targets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
 </Project>

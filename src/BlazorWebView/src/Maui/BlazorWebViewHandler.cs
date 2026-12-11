@@ -8,6 +8,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Maui;
+using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Handlers;
 
 namespace Microsoft.AspNetCore.Components.WebView.Maui
@@ -71,7 +72,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		{
 #if !(NETSTANDARD || !PLATFORM)
 			handler.HostPage = webView.HostPage;
-			handler.StartWebViewCoreIfPossible();
+			handler.StartWebViewCoreOrRenderAppType();
 #endif
 		}
 
@@ -84,11 +85,106 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 		{
 #if !(NETSTANDARD || !PLATFORM)
 			handler.RootComponents = webView.RootComponents;
-			handler.StartWebViewCoreIfPossible();
+			handler.StartWebViewCoreOrRenderAppType();
 #endif
 		}
 
+		internal bool IsWebViewStarted
+		{
+			get
+			{
 #if !(NETSTANDARD || !PLATFORM)
+				return _webviewManager is not null;
+#else
+				return false;
+#endif
+			}
+		}
+
+#if !(NETSTANDARD || !PLATFORM)
+		private (Task Render, object Token)? _appTypeStartup;
+
+		// AppType startup needs both mappers and the rendered document. The legacy HostPage path
+		// still starts synchronously.
+		private void StartWebViewCoreOrRenderAppType()
+		{
+			if (VirtualView is BlazorWebView { AppType: not null } appTypeView)
+			{
+				if (RootComponents is null || Services is not { } services || PlatformView is null || IsWebViewStarted)
+				{
+					return;
+				}
+
+				if (!appTypeView.IsAppTypeRendered)
+				{
+					var render = appTypeView.GetAppTypeRenderAsync(services, _appTypeStartup?.Render);
+					if (ReferenceEquals(_appTypeStartup?.Render, render))
+					{
+						return;
+					}
+
+					var token = new object();
+					_appTypeStartup = (render, token);
+					var dispatcher = services.GetRequiredService<IDispatcher>();
+					var logger = services.GetService<ILogger<BlazorWebViewHandler>>() ?? NullLogger<BlazorWebViewHandler>.Instance;
+					_ = RenderAppTypeThenStartAsync(appTypeView, render, token, dispatcher, logger).ObserveExceptionsAsync(logger);
+					return;
+				}
+			}
+
+			_appTypeStartup = null;
+			StartWebViewCoreIfPossible();
+		}
+
+		private async Task RenderAppTypeThenStartAsync(
+			BlazorWebView appTypeView,
+			Task<(HybridHostPageResult Result, StaticWebAssetsManifest? Manifest)> render,
+			object token,
+			IDispatcher dispatcher,
+			ILogger logger)
+		{
+			try
+			{
+				await render.ConfigureAwait(false);
+			}
+			catch (Exception ex)
+			{
+				logger.LogError(ex, "Failed to render the BlazorWebView AppType host document.");
+			}
+
+			bool IsCurrentStartup() =>
+				ReferenceEquals(_appTypeStartup?.Token, token) && PlatformView is not null
+				&& ReferenceEquals(VirtualView, appTypeView) && ReferenceEquals(appTypeView.Handler, this);
+
+			void ApplyAndStart()
+			{
+				if (!IsCurrentStartup())
+				{
+					return;
+				}
+
+				try
+				{
+					if ((appTypeView.IsAppTypeRendered || appTypeView.TryApplyAppTypeRender(render)) && IsCurrentStartup())
+					{
+						// On render failure, keep the ordinary HostPage fallback.
+						StartWebViewCoreIfPossible();
+					}
+				}
+				finally
+				{
+					if (ReferenceEquals(_appTypeStartup?.Token, token))
+					{
+						_appTypeStartup = null;
+					}
+				}
+			}
+
+			// Queue even if the render already completed. RootComponents notifications can
+			// synchronously reconnect a handler while another startup is still applying its result.
+			await dispatcher.DispatchAsync(ApplyAndStart).ConfigureAwait(false);
+		}
+
 		private string? HostPage { get; set; }
 
 		internal void UrlLoading(UrlLoadingEventArgs args) =>
@@ -98,6 +194,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 
 		private void DisconnectRootComponents()
 		{
+			_appTypeStartup = null;
 			if (_rootComponents != null)
 			{
 				_rootComponents.CollectionChanged -= OnRootComponentsCollectionChanged;
@@ -146,8 +243,9 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 				// Dispatch because this is going to be async, and we want to catch any errors
 				var dispatchTask = _webviewManager.Dispatcher.InvokeAsync(async () =>
 				{
-					var newItems = eventArgs.NewItems!.Cast<RootComponent>();
-					var oldItems = eventArgs.OldItems!.Cast<RootComponent>();
+					// Add has no OldItems and Remove has no NewItems.
+					var newItems = (eventArgs.NewItems ?? global::System.Array.Empty<object>()).Cast<RootComponent>();
+					var oldItems = (eventArgs.OldItems ?? global::System.Array.Empty<object>()).Cast<RootComponent>();
 
 					foreach (var item in newItems.Except(oldItems))
 					{
