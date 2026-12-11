@@ -1067,6 +1067,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 	[Theory]
 	[InlineData("Button", false)]
+	[InlineData("GridButton", false)]
+	[InlineData("ContentButton", false)]
+	[InlineData("BorderButton", false)]
 	[InlineData("Image", false)]
 	[InlineData("Image", true)]
 	[InlineData("Entry", false)]
@@ -1105,7 +1108,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					templateItem.Opacity = 0;
 				else
 					templateItem.SetBinding(VisualElement.IsVisibleProperty, new Binding("."));
-				return templateItem;
+				return control switch
+				{
+					"GridButton" => new Grid { templateItem },
+					"ContentButton" => new ContentView { Content = templateItem },
+					"BorderButton" => new Border { Content = templateItem },
+					_ => templateItem,
+				};
 			}));
 			BindableLayout.SetItemsSource(boundLayout, items);
 			var host = new ContentView { Content = new VerticalStackLayout { sentinel, boundLayout } };
@@ -1125,7 +1134,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			var item = boundLayout[0];
+			var templateRoot = boundLayout[0];
+			var item = control switch
+			{
+				"GridButton" => Assert.IsType<Grid>(templateRoot).Children[0],
+				"ContentButton" => Assert.IsType<ContentView>(templateRoot).Content,
+				"BorderButton" => Assert.IsType<Border>(templateRoot).Content,
+				_ => templateRoot,
+			};
+			Assert.NotNull(item);
 			var itemHandler = Assert.IsAssignableFrom<IViewHandler>(item.Handler);
 			UIView nativeItem = control switch
 			{
@@ -1136,8 +1153,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(Assert.IsType<SliderHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
-			var nativeRoot = control is "Button" or "Switch" or "ClippedSlider" || (control == "Editor" && itemHandler.HasContainer)
+			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ClippedSlider"
+				|| (control == "Editor" && itemHandler.HasContainer)
 				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
+			Assert.Same(templateRoot == item ? boundLayout.Handler?.PlatformView : templateRoot.Handler?.PlatformView, nativeRoot.Superview);
 			Assert.Equal(!transparent, nativeItem.Hidden);
 			Assert.Equal(!transparent, nativeRoot.Hidden);
 			if (transparent)
@@ -1148,7 +1167,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				transparentItem.Opacity = 1;
 			else
 				items[0] = true;
-			Assert.Same(item, boundLayout[0]);
+			Assert.Same(templateRoot, boundLayout[0]);
 			Assert.False(nativeItem.Hidden);
 			Assert.False(nativeRoot.Hidden);
 			Assert.Equal(1d, (double)nativeRoot.Alpha);
@@ -1160,7 +1179,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				transparentItem.Opacity = 0;
 			else
 				items[0] = false;
-			Assert.Same(item, boundLayout[0]);
+			Assert.Same(templateRoot, boundLayout[0]);
 			Assert.Equal(!transparent, nativeItem.Hidden);
 			Assert.Equal(!transparent, nativeRoot.Hidden);
 			if (transparent)

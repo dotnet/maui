@@ -136,7 +136,7 @@ namespace Microsoft.Maui.Handlers
 				for (int i = 0, count = layout.Count; i < count; i++)
 				{
 					var item = layout[i];
-					if (item.Handler?.PlatformView is not PlatformView nativeItem
+					if (GetNativeRoot(item) is not { } nativeItem
 						|| !ReferenceEquals(nativeItem.Superview, childPlatformView)
 						|| !IsStockDecorativeCandidate(item, nativeItem, depth + 1, ref pending))
 						return false;
@@ -154,7 +154,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				var content = contentView.PresentedContent;
 				return content is null
-					|| (content.Handler?.PlatformView is PlatformView nativeContent
+					|| (GetNativeRoot(content) is { } nativeContent
 						&& ReferenceEquals(nativeContent.Superview, childPlatformView)
 						&& IsStockDecorativeCandidate(content, nativeContent, depth + 1, ref pending));
 			}
@@ -203,6 +203,11 @@ namespace Microsoft.Maui.Handlers
 							&& ReferenceEquals(sliderHandler.ContainerView, childPlatformView)))
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView));
 		}
+
+		static PlatformView? GetNativeRoot(IView view) =>
+			view.Handler is IViewHandler handler
+				? handler.ContainerView as PlatformView ?? handler.PlatformView as PlatformView
+				: null;
 
 		static bool IsStockShape(IView view, PlatformView nativeView) =>
 			view.Handler is ShapeViewHandler { IsStockShapeHandler: true } handler
