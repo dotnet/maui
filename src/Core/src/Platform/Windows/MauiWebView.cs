@@ -117,16 +117,17 @@ namespace Microsoft.Maui.Platform
 			bool isHttp = uri.IsAbsoluteUri && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 			bool nativeManaged = headerSnapshot is null && view is not null && attachedView is not null &&
 				!ReferenceEquals(attachedView, this) &&
-				(isLocal || isHostlessFile || view.Cookies is null || (isHttp && view.Cookies.GetCookies(uri).Count == 0));
+				(isLocal || isHostlessFile || view.Cookies is null || isHttp);
+
+			bool OwnsSecondaryLoad() =>
+				!_disconnected && _loadVersion == version &&
+				ReferenceEquals(((IElementHandler?)handler)?.PlatformView, attachedView) &&
+				ReferenceEquals(((IElementHandler?)handler)?.VirtualView, view);
 
 			if (isLocal)
 			{
 				await EnsureCoreWebView2Async();
-				if (nativeManaged
-					? _disconnected || _loadVersion != version ||
-						!ReferenceEquals(((IElementHandler?)handler)?.PlatformView, attachedView) ||
-						!ReferenceEquals(((IElementHandler?)handler)?.VirtualView, view)
-					: !IsCurrentLoad(version, view))
+				if (nativeManaged ? !OwnsSecondaryLoad() : !IsCurrentLoad(version, view))
 					return;
 
 				var coreWebView = GetCoreWebView2ForNavigation();
@@ -174,8 +175,12 @@ namespace Microsoft.Maui.Platform
 				{
 					if (nativeManaged)
 					{
-						// A secondary native view must not synchronize or clear the attached view's state.
-						Source = uri;
+						// The default profile shares cookies; a secondary load must not clear the attached navigation state.
+						if (!isLocal && isHttp && view?.Cookies?.GetCookies(uri).Count > 0)
+							await handler!.SyncPlatformCookies(uri.AbsoluteUri, OwnsSecondaryLoad);
+
+						if (OwnsSecondaryLoad())
+							Source = uri;
 						return;
 					}
 

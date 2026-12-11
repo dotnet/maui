@@ -117,22 +117,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task SecondNativeManagedMauiWebViewLoadsPlainHttpsWithoutAttachedHeaders(bool withCookies, bool unrelatedCookie)
+		[InlineData(false, null)]
+		[InlineData(true, null)]
+		[InlineData(true, "other")]
+		[InlineData(true, "second")]
+		public async Task SecondNativeManagedMauiWebViewLoadsPlainHttpsWithoutAttachedHeaders(bool withCookies, string cookieHost)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				const string url = "https://example.test/second";
+				var host = $"{Guid.NewGuid():N}.example.test";
+				var url = $"https://{host}/second";
 				const string header = "X-Maui-Test";
 				var webView = new Controls.WebView { Cookies = withCookies ? new CookieContainer() : null };
-				if (unrelatedCookie)
-					webView.Cookies!.Add(new Uri("https://other.example.test/"), new Cookie("MauiOther", "present", "/"));
+				if (cookieHost is not null)
+					webView.Cookies!.Add(new Uri(cookieHost == "second" ? url : $"https://other.{host}/"),
+						new Cookie("MauiSecondary", "present", "/"));
 				var handler = CreateHandler(webView);
 				var secondView = new MauiWebView(handler);
 				try
 				{
+					if (cookieHost == "second")
+						await AttachAndRun(handler.PlatformView, async () => await handler.PlatformView.EnsureCoreWebView2Async());
+
 					await AttachAndRun(secondView, async () =>
 					{
 						await secondView.EnsureCoreWebView2Async();
@@ -159,6 +165,11 @@ namespace Microsoft.Maui.DeviceTests
 						var requested = await request.Task.WaitAsync(TimeSpan.FromSeconds(10));
 						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
 						Assert.False(requested.Headers.Contains(header));
+						if (cookieHost == "second")
+						{
+							var cookies = await core.CookieManager.GetCookiesAsync(url);
+							Assert.Equal("present", Assert.Single(cookies, cookie => cookie.Name == "MauiSecondary").Value);
+						}
 						Assert.Equal("\"second HTTPS view\"", await secondView.ExecuteScriptAsync("document.body.innerText"));
 						Assert.Same(pending, state.PendingScope);
 					});
