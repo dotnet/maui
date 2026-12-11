@@ -113,6 +113,68 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SelectingNativeMoreRowRestoresSelectionAfterMoreStackIsPopped()
+		{
+			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			SetupBuilder();
+			var overflow = new ContentPage { Title = "Overflow" };
+			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" }).Append(overflow);
+			var tabbedPage = CreateBasicTabbedPage(pages: pages);
+			var initial = tabbedPage.Children[0];
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabbedPage), async _ =>
+			{
+				await OnLoadedAsync(initial);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(
+					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
+				var overflowController = tabBar.ViewControllers[5];
+				var more = tabBar.MoreNavigationController;
+				var moreRoot = more.ViewControllers[0];
+				Assert.Same(initial, tabbedPage.CurrentPage);
+
+				(UIViewController Selected, UIViewController Top) beforePop = default;
+				(UIViewController Selected, UIViewController Top) afterPop = default;
+				initial.NavigatingFrom += (_, e) =>
+				{
+					if (e.DestinationPage != overflow)
+						return;
+
+					beforePop = (tabBar.SelectedViewController, more.TopViewController);
+					more.PopToRootViewController(false);
+					// UIKit can report the overflow controller itself as selected when opening a More row.
+					if (tabBar.SelectedViewController == overflowController)
+						tabBar.SelectedViewController = more;
+
+					afterPop = (tabBar.SelectedViewController, more.TopViewController);
+				};
+
+				// Capture selection before UIKit can process any later appearance callbacks.
+				(UIViewController Selected, UIViewController Top) atNavigatedTo = default;
+				var navigatedTo = 0;
+				overflow.NavigatedTo += (_, _) =>
+				{
+					atNavigatedTo = (tabBar.SelectedViewController, more.TopViewController);
+					navigatedTo++;
+				};
+
+				await SelectNativeMoreRowAsync(tabBar, 1);
+				await AssertEventually(() => navigatedTo > 0);
+
+				Assert.True(beforePop.Selected == more || beforePop.Selected == overflowController);
+				Assert.Same(overflowController, beforePop.Top);
+				Assert.Same(more, afterPop.Selected);
+				Assert.Same(moreRoot, afterPop.Top);
+				Assert.Same(overflow, tabbedPage.CurrentPage);
+				Assert.True(atNavigatedTo.Selected == overflowController ||
+					(atNavigatedTo.Selected == more && atNavigatedTo.Top == overflowController),
+					"The overflow tab should be selected natively when NavigatedTo fires.");
+				Assert.Equal(1, navigatedTo);
+			});
+		}
+
+		[Fact]
 		public async Task OverflowNavigationPagePreservesDetailThroughTabAndHandlerChanges()
 		{
 			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
