@@ -1320,10 +1320,11 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Contains(side, logicalChildren);
 
 					adapter.OnViewRecycled(holder);
-					Assert.Equal(0, container.ChildCount);
 					Assert.Null(side.Parent);
 					Assert.DoesNotContain(side, logicalChildren);
+					nativeChild.Alpha = 1;
 					adapter.OnBindViewHolder(holder, position);
+					Assert.Equal(0.5f, nativeChild.Alpha);
 					container.RequestLayout();
 
 					await AssertEventually(() => container.ChildCount == 1);
@@ -1363,7 +1364,11 @@ namespace Microsoft.Maui.DeviceTests
 			public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
 			{
 				if (position == _position)
+				{
+					var container = (global::Android.Views.ViewGroup)holder.ItemView;
+					container.GetChildAt(0).Alpha = 0.5f;
 					_side.BindingContext = SideContext;
+				}
 				else
 					base.OnBindViewHolder(holder, position);
 			}

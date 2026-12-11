@@ -177,7 +177,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (emptyViewHolder.ItemView is SideItemContentView side)
 				{
-					side.Recycle();
+					if (GetType() == typeof(EmptyViewAdapter))
+						side.Recycle();
+					else
+						side.SuspendDirectSide();
 				}
 
 				emptyViewHolder.Recycle(ItemsView);
@@ -219,7 +222,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void BindSideHolder(RecyclerView.ViewHolder holder, object content)
 		{
-			if (holder is SimpleViewHolder simple && holder.ItemView is SideItemContentView { View: null } side)
+			if (holder is SimpleViewHolder simple && holder.ItemView is SideItemContentView side)
 			{
 				RestoreDirectSide(side, simple);
 			}
@@ -232,7 +235,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void RestoreDirectSide(SideItemContentView side, SimpleViewHolder holder)
 		{
-			side.RealizeContent(holder.View, ItemsView);
+			if (side.View is null)
+				side.RealizeContent(holder.View, ItemsView);
+			else if (!side.ResumeDirectSide())
+				return;
+
 			ItemsView.AddLogicalChild(holder.View);
 		}
 
@@ -722,10 +729,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		sealed class SideItemContentView(Context context) : ItemContentView(context)
 		{
+			bool _directSideSuspended;
+
+			internal void SuspendDirectSide()
+			{
+				if (_directSideSuspended)
+					return;
+
+				// A derived adapter can access the native child before calling base.OnBindViewHolder, or skip it entirely.
+				SetMeasureInvalidationSubscription(false);
+				InvalidateCachedSize();
+				ForceLayout();
+				_directSideSuspended = true;
+			}
+
+			internal bool ResumeDirectSide()
+			{
+				if (!_directSideSuspended)
+					return false;
+
+				SetMeasureInvalidationSubscription(true);
+				_directSideSuspended = false;
+				return true;
+			}
+
 			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 			{
 				// A custom binder can skip the adapter's base OnBindViewHolder after recycling.
-				if (Content is null && FindAttachedHolder(this, out var adapter, out var parent) is SimpleViewHolder holder &&
+				if ((Content is null || _directSideSuspended) &&
+					FindAttachedHolder(this, out var adapter, out var parent) is SimpleViewHolder holder &&
 					adapter.IsCurrentSideHolder(parent, holder, holder.BindingAdapterPosition))
 				{
 					adapter.RestoreDirectSide(this, holder);
