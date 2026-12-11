@@ -58,6 +58,9 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			public string Name => User.Name;
 			public bool Active => true;
 			public int Count => 1;
+			public string Other => "other ";
+			public Task<string> ReadWithFactory(Func<Func<string>, string> callback)
+				=> Task.FromResult(callback(() => "ready"));
 			string prefix = "";
 			public string Prefix { get => prefix; set { prefix = value; PropertyChanged?.Invoke(this, new(nameof(Prefix))); } }
 			public Task<string> Value { get; } = Task.FromResult("ready");
@@ -122,6 +125,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		public partial class TestPage : ContentPage
 		{
 			Task<string>? Cached => null;
+			string PagePrefix => "page ";
+			string Format() => "outer";
 			public int Loads { get; private set; }
 			Task<string> LoadAsync(CancellationToken token)
 			{
@@ -501,8 +506,18 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name, BindBack=SaveAsyncWithToken}")]
 	[InlineData("{= (await this.LoadAsync(ct)) + Name}", "loaded ready")]
 	[InlineData("{= await this.LoadAsync(Prefix)}", "ready", "changed ready")]
+	[InlineData("{= await ReadWithFactory(Format => Format())}", "ready")]
+	[InlineData("{= await this.LoadAsync(Prefix) + 'this.LoadAsync(Prefix)'}",
+		"readythis.LoadAsync(Prefix)", "changed readythis.LoadAsync(Prefix)")]
+	[InlineData("{= await this.LoadAsync(Prefix) + await this.LoadAsync(Other)}",
+		"readyother ready", "changed readyother ready")]
+	[InlineData("{= await this.LoadAsync(this.PagePrefix + Prefix)}",
+		"page ready", "page changed ready")]
 	public void HotReloadUsesExplicitAsyncBindingContract(string expression, string expected = "ready", string? expectedAfterPrefixChange = null)
 	{
+		var (initialized, _, _) = Compile(expression);
+		Assert.Equal(expected, Assert.IsType<Entry>(initialized.Content).Text);
+
 		using var harness = new XamlHotReloadTestHarness(nameof(HotReloadUsesExplicitAsyncBindingContract), "Test.TestPage", ModelCode);
 		var generation = harness.Generate(PageXaml("initial"), PageXaml(expression));
 		Assert.Contains("TypedBinding<global::Test.VM, string>", generation[1].UpdateComponentSource!, StringComparison.Ordinal);
