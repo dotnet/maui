@@ -628,6 +628,14 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(string.IsNullOrEmpty(searchButton.ContentDescription));
 				Assert.Null(MenuItemCompat.GetContentDescription(overflowItem));
 
+				queryIcon.SetValue(AutomationProperties.LegacyNameProperty, "Legacy search");
+				Assert.Equal("Legacy search", searchButton.ContentDescription);
+				searchButton.ContentDescription = "Custom native search";
+				SemanticProperties.SetDescription(queryIcon, "Updated semantic search");
+				Assert.Equal("Custom native search", searchButton.ContentDescription);
+				queryIcon.ClearValue(AutomationProperties.LegacyNameProperty);
+				Assert.Equal("Updated semantic search", searchButton.ContentDescription);
+
 				var replacement = new FontImageSource { Glyph = "\u2315" };
 				SemanticProperties.SetDescription(replacement, "Replacement search");
 				searchHandler.QueryIcon = replacement;
@@ -635,7 +643,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("Replacement search", searchButton.ContentDescription);
 
 				searchHandler.QueryIcon = null;
-				Assert.True(string.IsNullOrEmpty(searchButton.ContentDescription));
+				Assert.Equal("Custom native search", searchButton.ContentDescription);
 
 				searchHandler.QueryIcon = replacement;
 				searchButton.ContentDescription = "Search accounts";
