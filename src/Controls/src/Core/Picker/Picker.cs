@@ -655,10 +655,11 @@ namespace Microsoft.Maui.Controls
 		static bool IsImplicitBinding(BindingBase binding) => binding is
 			Binding { Source: null } or TypedBindingBase { Source: null };
 
-		bool HasReattachedSelectionSources(BindingBase binding, object source)
+		bool HasReattachedSelectionSources(BindingBase binding, object source, bool allowIndependentMultiBinding = false)
 		{
 			bool hasImplicitSource = false;
-			return HasSafeReattachedSelectionSources(binding, source, ref hasImplicitSource) && hasImplicitSource;
+			return HasSafeReattachedSelectionSources(binding, source, ref hasImplicitSource) &&
+				(hasImplicitSource || (allowIndependentMultiBinding && binding is MultiBinding));
 		}
 
 		bool HasSafeReattachedSelectionSources(BindingBase binding, object source, ref bool hasImplicitSource)
@@ -1035,7 +1036,7 @@ namespace Microsoft.Maui.Controls
 					 (indexMode == BindingMode.TwoWay &&
 					  (itemsBinding is null || independentItems ||
 					   (IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext))) &&
-					  HasReattachedSelectionSources(indexBinding, BindingContext) &&
+					  HasReattachedSelectionSources(indexBinding, BindingContext, allowIndependentMultiBinding: true) &&
 					  HasReattachedSelectionSources(_reattachedItemBinding, BindingContext))) &&
 					(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
 					 request.Binding == indexBinding && request.Index == SelectedIndex)) &&
