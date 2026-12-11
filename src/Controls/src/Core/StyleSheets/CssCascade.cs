@@ -1,0 +1,497 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Logging;
+using Microsoft.Maui.ApplicationModel;
+
+namespace Microsoft.Maui.Controls.StyleSheets
+{
+	/// <summary>
+	/// Applies stylesheets loaded with enhanced CSS (<c>MauiEnhancedCssEnabled</c>).
+	/// </summary>
+	/// <remarks>
+	/// For each element, the declarations of all matching rules are sorted by the CSS cascade (importance, specificity,
+	/// then source order across all stylesheets in scope, including <c>@media</c> rules). Custom properties are computed
+	/// per element and inherited by descendants. Each bindable property then gets at most one CSS value, which replaces
+	/// the value applied by the previous pass, so values of rules that no longer match (after a class, state, window size
+	/// or theme change) are removed.
+	/// CSS values have the same priority relative to other MAUI values (local values, XAML styles, visual states) as
+	/// with the default CSS support.
+	/// </remarks>
+	static class CssCascade
+	{
+		static readonly ConditionalWeakTable<Element, ElementState> s_states = new();
+		static readonly ConditionalWeakTable<Window, Dictionary<CssMediaQuery, bool>> s_mediaResults = new();
+
+		/// <summary>Applies <paramref name="sheets"/> (nearest first) to <paramref name="element"/> and its descendants.</summary>
+		public static void Apply(Element element, List<StyleSheet>? sheets)
+		{
+			var parentState = element.Parent is { } parent ? GetComputedState(parent) : ElementState.Empty;
+			Walk(element, sheets, parentState, new Context(FindWindow(element)));
+		}
+
+		/// <summary>Restyles an element when its <c>:hover</c>, <c>:focus</c>, <c>:enabled</c> or <c>:disabled</c> state changes.</summary>
+		public static void OnStateChanged(Element element)
+		{
+			// A state change caused by restyling (e.g. a :focus rule that changes IsEnabled) doesn't restyle again.
+			if (s_restyling || !s_states.TryGetValue(element, out var state) || !state.UsesStatePseudoClasses)
+				return;
+			s_restyling = true;
+			try
+			{
+				element.ApplyStyleSheets();
+			}
+			finally
+			{
+				s_restyling = false;
+			}
+		}
+
+		[ThreadStatic]
+		static bool s_restyling;
+
+		/// <summary>Restyles the children of an element when they change, if sibling selectors are in scope.</summary>
+		public static void OnChildrenChanged(Element parent)
+		{
+			if (!s_states.TryGetValue(parent, out var state) || !state.UsesSiblings)
+				return;
+			foreach (var child in ((IStyleSelectable)parent).Children)
+				(child as Element)?.ApplyStyleSheets();
+		}
+
+		/// <summary>Restyles a window when the result of an <c>@media</c> condition changes with its size or the app theme.</summary>
+		public static void OnWindowChanged(Window window)
+		{
+			if (!s_mediaResults.TryGetValue(window, out var results) || results.Count == 0)
+				return;
+			var context = new Context(window);
+			var changed = false;
+			foreach (var query in new List<CssMediaQuery>(results.Keys))
+				changed |= results[query] != context.Matches(query);
+			if (changed)
+				window.ApplyStyleSheets();
+		}
+
+		static Window? FindWindow(Element element)
+		{
+			for (Element? current = element; current != null; current = current.Parent)
+			{
+				if (current is Window window)
+					return window;
+			}
+			return null;
+		}
+
+		// The state of an ancestor that was never styled is computed without applying anything.
+		static ElementState GetComputedState(Element element)
+		{
+			if (s_states.TryGetValue(element, out var state))
+				return state;
+			var parentState = element.Parent is { } parent ? GetComputedState(parent) : ElementState.Empty;
+			return Compute(element, element.GetStyleSheetsInScope(), parentState, new Context(FindWindow(element)), out _);
+		}
+
+		static void Walk(Element element, List<StyleSheet>? sheets, ElementState parentState, Context context)
+		{
+			s_states.TryGetValue(element, out var previous);
+			var state = Compute(element, sheets, parentState, context, out var candidates);
+			if (element is VisualElement visualElement)
+				state.Applied = ApplyValues(visualElement, candidates, parentState, previous?.Applied);
+			s_states.AddOrUpdate(element, state);
+
+			foreach (var child in ((IVisualTreeElement)element).GetVisualChildren())
+			{
+				if (child is not Element childElement)
+					continue;
+				var childSheets = sheets;
+				var ownSheets = (child as IResourcesProvider)?.GetStyleSheets();
+				if (ownSheets != null && ownSheets.Count > 0)
+				{
+					childSheets = new List<StyleSheet>(ownSheets);
+					if (sheets != null)
+						childSheets.AddRange(sheets);
+				}
+				Walk(childElement, childSheets, state, child is Window window ? new Context(window) : context);
+			}
+		}
+
+		static ElementState Compute(Element element, List<StyleSheet>? sheets, ElementState parentState, Context context, out List<Candidate> candidates)
+		{
+			candidates = new List<Candidate>();
+			var usesState = false;
+			var usesSiblings = false;
+			var order = 0;
+
+			// Sheets are listed nearest first; the nearest comes last in the cascade, so it wins at equal specificity.
+			for (var i = (sheets?.Count ?? 0) - 1; i >= 0; i--)
+			{
+				if (sheets![i].Rules is not { } rules)
+					continue;
+				usesState |= rules.UsesStatePseudoClasses;
+				usesSiblings |= rules.UsesSiblings;
+				foreach (var rule in rules.Items)
+				{
+					if (rule.Media != null && !context.Matches(rule.Media))
+					{
+						order += rule.Declarations.Length;
+						continue;
+					}
+					if (!rule.Selector.Matches(element))
+					{
+						order += rule.Declarations.Length;
+						continue;
+					}
+					foreach (var declaration in rule.Declarations)
+						candidates.Add(new Candidate(declaration.Name, declaration.Value, declaration.Important, rule.Specificity, order++));
+				}
+			}
+
+			var variables = ComputeVariables(candidates, parentState.Variables);
+			ResolveValues(candidates, variables);
+			candidates.Sort(static (a, b) => b.CompareTo(a));
+
+			return new ElementState(variables, ComputeInherited(candidates, parentState.Inherited), usesState, usesSiblings);
+		}
+
+		static Dictionary<string, string>? ComputeVariables(List<Candidate> candidates, Dictionary<string, string>? inherited)
+		{
+			Dictionary<string, Candidate>? declared = null;
+			foreach (var candidate in candidates)
+			{
+				if (!candidate.Name.StartsWith("--", StringComparison.Ordinal))
+					continue;
+				declared ??= new Dictionary<string, Candidate>(StringComparer.Ordinal);
+				if (!declared.TryGetValue(candidate.Name, out var winner) || candidate.CompareTo(winner) > 0)
+					declared[candidate.Name] = candidate;
+			}
+			if (declared == null)
+				return inherited;
+
+			// Declared values may reference each other and inherited values; they are resolved here, so descendants
+			// inherit the values computed for this element.
+			var raw = inherited == null
+				? new Dictionary<string, string>(StringComparer.Ordinal)
+				: new Dictionary<string, string>(inherited, StringComparer.Ordinal);
+			foreach (var pair in declared)
+			{
+				var value = pair.Value.Value;
+				if (IsKeyword(value, "initial"))
+					raw.Remove(pair.Key);
+				else if (!IsKeyword(value, "inherit") && !IsKeyword(value, "unset"))
+					raw[pair.Key] = value;
+			}
+
+			var variables = new Dictionary<string, string>(raw, StringComparer.Ordinal);
+			foreach (var name in declared.Keys)
+			{
+				if (!raw.TryGetValue(name, out var value))
+					continue;
+				var resolved = CssVariableResolver.Resolve(value, raw);
+				if (resolved == null)
+					variables.Remove(name);
+				else
+					variables[name] = resolved;
+			}
+			return variables;
+		}
+
+		static void ResolveValues(List<Candidate> candidates, Dictionary<string, string>? variables)
+		{
+			for (var i = candidates.Count - 1; i >= 0; i--)
+			{
+				var candidate = candidates[i];
+				if (candidate.Name.StartsWith("--", StringComparison.Ordinal) || candidate.Value.IndexOf("var(", StringComparison.Ordinal) < 0)
+					continue;
+
+				// An unresolved var() without a fallback makes the declaration invalid at computed-value time.
+				var value = CssVariableResolver.Resolve(candidate.Value, variables);
+				if (string.IsNullOrWhiteSpace(value))
+				{
+					candidates.RemoveAt(i);
+					continue;
+				}
+
+				var expanded = new List<CssDeclaration>();
+				if (CssShorthands.TryExpand(candidate.Name, value!.Trim(), candidate.Important, expanded))
+				{
+					candidates.RemoveAt(i);
+					foreach (var declaration in expanded)
+						candidates.Insert(i, candidate.With(declaration.Name, declaration.Value));
+				}
+				else
+					candidates[i] = candidate.With(candidate.Name, value.Trim());
+			}
+		}
+
+		// Inherited properties (color, font-*, ...) that aren't declared on the children take the value computed here.
+		static Dictionary<string, Candidate>? ComputeInherited(List<Candidate> sortedCandidates, Dictionary<string, Candidate>? inherited)
+		{
+			Dictionary<string, Candidate>? result = null;
+			HashSet<string>? seen = null;
+			foreach (var candidate in sortedCandidates)
+			{
+				if (!CssProperties.IsInherited(candidate.Name) || !(seen ??= new HashSet<string>(StringComparer.Ordinal)).Add(candidate.Name))
+					continue;
+				// inherit and unset keep the value inherited from the parent.
+				if (IsKeyword(candidate.Value, "inherit") || IsKeyword(candidate.Value, "unset"))
+					continue;
+				result ??= inherited == null
+					? new Dictionary<string, Candidate>(StringComparer.Ordinal)
+					: new Dictionary<string, Candidate>(inherited, StringComparer.Ordinal);
+				result[candidate.Name] = candidate.AsInherited();
+			}
+			return result ?? inherited;
+		}
+
+		static Dictionary<BindableProperty, AppliedValue>? ApplyValues(VisualElement element, List<Candidate> sortedCandidates,
+			ElementState parentState, Dictionary<BindableProperty, AppliedValue>? previous)
+		{
+			var stylable = (IStylable)element;
+			Dictionary<BindableProperty, List<Candidate>>? byProperty = null;
+			HashSet<string>? declared = null;
+
+			void Add(BindableProperty property, Candidate candidate)
+			{
+				byProperty ??= new Dictionary<BindableProperty, List<Candidate>>();
+				if (!byProperty.TryGetValue(property, out var list))
+					byProperty[property] = list = new List<Candidate>();
+				list.Add(candidate);
+			}
+
+			foreach (var candidate in sortedCandidates)
+			{
+				if (candidate.Name.StartsWith("--", StringComparison.Ordinal))
+					continue;
+				(declared ??= new HashSet<string>(StringComparer.Ordinal)).Add(candidate.Name);
+				if (stylable.GetProperty(candidate.Name, inheriting: false) is { } property)
+					Add(property, candidate);
+			}
+			if (parentState.Inherited != null)
+			{
+				foreach (var candidate in parentState.Inherited.Values)
+				{
+					if (declared?.Contains(candidate.Name) != true && stylable.GetProperty(candidate.Name, inheriting: true) is { } property)
+						Add(property, candidate);
+				}
+			}
+
+			Dictionary<BindableProperty, AppliedValue>? applied = null;
+			if (byProperty != null)
+			{
+				foreach (var pair in byProperty)
+				{
+					if (TryGetValue(element, pair.Key, pair.Value, parentState, out var value))
+						(applied ??= new Dictionary<BindableProperty, AppliedValue>())[pair.Key] = value;
+				}
+			}
+
+			if (previous != null)
+			{
+				foreach (var pair in previous)
+				{
+					if (applied == null || !applied.TryGetValue(pair.Key, out var value) || value.Specificity != pair.Value.Specificity)
+						element.ClearValue(pair.Key, pair.Value.Specificity);
+				}
+			}
+			if (applied != null)
+			{
+				foreach (var pair in applied)
+				{
+					if (previous != null && previous.TryGetValue(pair.Key, out var old) && old.Specificity == pair.Value.Specificity && Equals(old.Value, pair.Value.Value))
+						continue;
+					element.SetValue(pair.Key, pair.Value.Value, pair.Value.Specificity);
+				}
+			}
+			return applied;
+		}
+
+		static bool TryGetValue(VisualElement element, BindableProperty property, List<Candidate> candidates, ElementState parentState, out AppliedValue applied)
+		{
+			// font-style and font-weight both set FontAttributes: each contributes its flag.
+			if (property == FontElement.FontAttributesProperty)
+				return TryGetFontAttributes(element, property, candidates, parentState, out applied);
+
+			foreach (var candidate in candidates)
+			{
+				if (TryConvert(element, property, candidate, parentState, out var value))
+				{
+					applied = new AppliedValue(candidate.GetSpecificity(), value);
+					return true;
+				}
+			}
+			applied = default;
+			return false;
+		}
+
+		static bool TryGetFontAttributes(VisualElement element, BindableProperty property, List<Candidate> candidates, ElementState parentState, out AppliedValue applied)
+		{
+			Candidate? styleWinner = null, weightWinner = null;
+			var attributes = FontAttributes.None;
+			foreach (var candidate in candidates)
+			{
+				var isWeight = candidate.Name == "font-weight";
+				if ((isWeight ? weightWinner : styleWinner) != null)
+					continue;
+				if (!TryConvert(element, property, candidate, parentState, out var value) || value is not FontAttributes flags)
+					continue;
+				var flag = isWeight ? FontAttributes.Bold : FontAttributes.Italic;
+				attributes |= flags & flag;
+				if (isWeight)
+					weightWinner = candidate;
+				else
+					styleWinner = candidate;
+			}
+			var winner = styleWinner == null ? weightWinner : weightWinner == null || styleWinner.Value.CompareTo(weightWinner.Value) > 0 ? styleWinner : weightWinner;
+			applied = winner is { } w ? new AppliedValue(w.GetSpecificity(), attributes) : default;
+			return winner != null;
+		}
+
+		static bool TryConvert(VisualElement element, BindableProperty property, Candidate candidate, ElementState parentState, out object? value)
+		{
+			var text = candidate.Value;
+			if (IsKeyword(text, "unset") || IsKeyword(text, "revert"))
+				text = CssProperties.IsInherited(candidate.Name) ? "inherit" : "initial";
+
+			if (IsKeyword(text, "initial"))
+			{
+				value = property.GetDefaultValue(element);
+				return true;
+			}
+			if (IsKeyword(text, "inherit"))
+			{
+				if (parentState.Inherited != null && parentState.Inherited.TryGetValue(candidate.Name, out var inherited) && !IsKeyword(inherited.Value, "inherit"))
+					return TryConvert(element, property, inherited, ElementState.Empty, out value);
+				value = GetParentValue(element, candidate.Name, property);
+				return true;
+			}
+
+			var normalized = CssProperties.NormalizeValue(candidate.Name, property, text);
+			if (normalized == null)
+			{
+				value = null;
+				return false;
+			}
+			try
+			{
+				value = CssProperties.Convert(element, normalized, property);
+				return true;
+			}
+			catch (Exception e)
+			{
+				// Like browsers, an invalid value is ignored and the next declaration in the cascade is used.
+				MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: '{candidate.Name}: {candidate.Value}' is ignored: {e.Message}");
+				value = null;
+				return false;
+			}
+		}
+
+		static object GetParentValue(VisualElement element, string name, BindableProperty property)
+		{
+			if (element.Parent is IStylable parent && parent.GetProperty(name, inheriting: false) is { } parentProperty
+				&& parentProperty.ReturnType == property.ReturnType)
+				return ((BindableObject)parent).GetValue(parentProperty);
+			return property.GetDefaultValue(element);
+		}
+
+		internal static bool IsKeyword(string value, string keyword) => string.Equals(value, keyword, StringComparison.OrdinalIgnoreCase);
+
+		sealed class Context
+		{
+			readonly Window? _window;
+			readonly AppTheme _theme;
+
+			public Context(Window? window)
+			{
+				_window = window;
+				_theme = Application.Current?.RequestedTheme ?? AppTheme.Unspecified;
+			}
+
+			public bool Matches(CssMediaQuery query)
+			{
+				// Until the window has a size, and for elements that aren't in a window, @media rules don't apply.
+				if (_window == null)
+					return false;
+				var matches = _window.Width > 0 && _window.Height > 0 && query.Matches(_window.Width, _window.Height, _theme);
+				s_mediaResults.GetValue(_window, static _ => new Dictionary<CssMediaQuery, bool>())[query] = matches;
+				return matches;
+			}
+		}
+
+		readonly struct AppliedValue
+		{
+			public AppliedValue(SetterSpecificity specificity, object? value)
+			{
+				Specificity = specificity;
+				Value = value;
+			}
+
+			public SetterSpecificity Specificity { get; }
+			public object? Value { get; }
+		}
+
+		readonly struct Candidate
+		{
+			public Candidate(string name, string value, bool important, Selector.SelectorSpecificity specificity, int order)
+			{
+				Name = name;
+				Value = value;
+				Important = important;
+				Specificity = specificity;
+				Order = order;
+			}
+
+			public string Name { get; }
+			public string Value { get; }
+			public bool Important { get; }
+			public Selector.SelectorSpecificity Specificity { get; }
+
+			/// <summary>The position in the cascade; -1 for a value inherited from an ancestor.</summary>
+			public int Order { get; }
+
+			public Candidate With(string name, string value) => new Candidate(name, value, Important, Specificity, Order);
+
+			public Candidate AsInherited() => new Candidate(Name, Value, Important, Specificity, -1);
+
+			public int CompareTo(Candidate other)
+			{
+				if (Important != other.Important)
+					return Important ? 1 : -1;
+				var specificity = Specificity.CompareTo(other.Specificity);
+				return specificity != 0 ? specificity : Order.CompareTo(other.Order);
+			}
+
+			// The same priority as with the default CSS support: a style-level value ranked by the selector's specificity.
+			public SetterSpecificity GetSpecificity()
+				=> new SetterSpecificity(SetterSpecificity.StyleImplicit,
+					(byte)Math.Min(byte.MaxValue, Specificity.Id),
+					(byte)Math.Min(byte.MaxValue, Specificity.Class),
+					(byte)Math.Min(byte.MaxValue, Specificity.Type));
+		}
+
+		sealed class ElementState
+		{
+			public static readonly ElementState Empty = new ElementState(null, null, false, false);
+
+			public ElementState(Dictionary<string, string>? variables, Dictionary<string, Candidate>? inherited, bool usesStatePseudoClasses, bool usesSiblings)
+			{
+				Variables = variables;
+				Inherited = inherited;
+				UsesStatePseudoClasses = usesStatePseudoClasses;
+				UsesSiblings = usesSiblings;
+			}
+
+			/// <summary>Custom properties of the element, with their values computed.</summary>
+			public Dictionary<string, string>? Variables { get; }
+
+			/// <summary>Values of inherited properties, for the children.</summary>
+			public Dictionary<string, Candidate>? Inherited { get; }
+
+			public bool UsesStatePseudoClasses { get; }
+			public bool UsesSiblings { get; }
+
+			/// <summary>The values set on the element by the last pass, to replace them on the next one.</summary>
+			public Dictionary<BindableProperty, AppliedValue>? Applied { get; set; }
+		}
+	}
+}

@@ -20,6 +20,19 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			Declarations = declarations ?? throw new ArgumentNullException(nameof(declarations));
 		}
 
+		/// <summary>Creates a pre-parsed CSS rule nested in an <c>@media</c> rule.</summary>
+		/// <param name="selector">The selector text.</param>
+		/// <param name="declarations">The declarations, in source order.</param>
+		/// <param name="media">The condition of the enclosing <c>@media</c> rule, or <see langword="null"/>.</param>
+		public CompiledCssRule(string selector, KeyValuePair<string, string>[] declarations, string media)
+			: this(selector, declarations)
+		{
+			Media = media;
+		}
+
+		/// <summary>Gets the condition of the enclosing <c>@media</c> rule, or <see langword="null"/>.</summary>
+		public string Media { get; }
+
 		/// <summary>Gets the selector text.</summary>
 		public string Selector { get; }
 

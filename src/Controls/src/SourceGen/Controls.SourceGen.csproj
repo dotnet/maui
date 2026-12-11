@@ -29,6 +29,7 @@
     <Compile Include="..\Core\XmlnsPrefixAttribute.cs" Link="XmlnsPrefixAttribute.cs" />
     <Compile Include="..\Core\StyleSheets\CharExtensions.cs" Link="Css\CharExtensions.cs" />
     <Compile Include="..\Core\StyleSheets\CssReader.cs" Link="Css\CssReader.cs" />
+    <Compile Include="..\Core\StyleSheets\CssSheetParser.cs" Link="Css\CssSheetParser.cs" />
     <Compile Include="..\Core\StyleSheets\Selector.cs" Link="Css\Selector.cs" />
     <Compile Include="..\Core\StyleSheets\TextReaderExtensions.cs" Link="Css\TextReaderExtensions.cs" />
     <Compile Include="..\Core\AllowImplicitXmlnsDeclarationAttribute.cs" Link="AllowImplicitXmlnsDeclarationAttribute.cs" />

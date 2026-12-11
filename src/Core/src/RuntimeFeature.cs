@@ -28,6 +28,7 @@ namespace Microsoft.Maui
 		const bool EnableAspireByDefault = false;
 		const bool IsMaterial3EnabledByDefault = false;
 		const bool IsCssEnabledByDefault = true;
+		const bool IsEnhancedCssEnabledByDefault = false;
 		const bool IsWindowsCollectionView2HandlerEnabledByDefault = true;
 		const bool IsiOSShellHandlerEnabledByDefault = false;
 		const bool IsIncrementalHotReloadEnabledByDefault = false;
@@ -165,6 +166,17 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsCssEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsCssEnabledByDefault;
+
+		/// <summary>
+		/// Whether stylesheets use enhanced CSS: <c>@media</c>, <c>@import</c>, custom properties, pseudo-classes, attribute
+		/// selectors, units, <c>calc()</c>, <c>!important</c>, shorthands, more properties and a cascade that follows
+		/// source order. Off by default, because it changes how existing stylesheets apply.
+		/// </summary>
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsEnhancedCssEnabled)}")]
+		internal static bool IsEnhancedCssEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsEnhancedCssEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsEnhancedCssEnabledByDefault;
 
 		/// <summary>
 		/// Whether large images shown by an <see cref="IImage"/> are decoded at the size they are displayed at (iOS and Mac Catalyst).

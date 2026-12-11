@@ -11,4 +11,14 @@ interface IStyleSelectable
 	IStyleSelectable Parent { get; }
 	IList<string> Classes { get; }
 	IEnumerable<IStyleSelectable> Children { get; }
+	bool IsCssRoot { get; }
+	bool IsInState(CssPseudoClass pseudoClass);
+}
+
+enum CssPseudoClass
+{
+	Hover,
+	Focus,
+	Disabled,
+	Enabled,
 }

@@ -1,0 +1,133 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Microsoft.Maui.Controls.StyleSheets
+{
+	/// <summary>Expands the <c>font</c> and <c>border</c> shorthands into the properties MAUI supports.</summary>
+	static class CssShorthands
+	{
+		public static bool TryExpand(string name, string value, bool important, List<CssDeclaration> declarations)
+		{
+			switch (name)
+			{
+				case "font":
+					return TryExpandFont(value, important, declarations);
+				case "border":
+					return TryExpandBorder(value, important, declarations);
+				default:
+					return false;
+			}
+		}
+
+		// [style] [variant] [weight] size[/line-height] family[, family]*
+		static bool TryExpandFont(string value, bool important, List<CssDeclaration> declarations)
+		{
+			var tokens = new List<string>();
+			var remaining = value.AsSpan();
+			while (!remaining.TrimStart().IsEmpty)
+				tokens.Add(CssValueResolver.ReadShorthandToken(ref remaining).ToString());
+
+			string? style = null, weight = null, size = null, lineHeight = null;
+			var i = 0;
+			for (; i < tokens.Count; i++)
+			{
+				var token = tokens[i];
+				if (Is(token, "normal"))
+					continue;
+				if (Is(token, "italic") || Is(token, "oblique"))
+					style = token;
+				else if (Is(token, "small-caps"))
+					continue;
+				else if (Is(token, "bold") || Is(token, "bolder") || Is(token, "lighter"))
+					weight = token;
+				else if (IsNumericWeight(token) && i + 1 < tokens.Count && IsSize(tokens[i + 1]))
+					weight = token;
+				else if (IsSize(token))
+				{
+					var slash = token.IndexOf("/", StringComparison.Ordinal);
+					size = slash < 0 ? token : token.Substring(0, slash);
+					if (slash >= 0)
+						lineHeight = token.Substring(slash + 1);
+					else if (i + 1 < tokens.Count && tokens[i + 1].StartsWith("/", StringComparison.Ordinal))
+					{
+						lineHeight = tokens[++i].Substring(1);
+						if (lineHeight.Length == 0 && i + 1 < tokens.Count)
+							lineHeight = tokens[++i];
+					}
+					i++;
+					break;
+				}
+				else
+					return false;
+			}
+
+			// The size and the family are required.
+			if (size == null || i >= tokens.Count)
+				return false;
+
+			declarations.Add(new CssDeclaration("font-style", style ?? "normal", important));
+			declarations.Add(new CssDeclaration("font-weight", weight ?? "normal", important));
+			declarations.Add(new CssDeclaration("font-size", size, important));
+			if (lineHeight != null)
+				declarations.Add(new CssDeclaration("line-height", lineHeight, important));
+			declarations.Add(new CssDeclaration("font-family", string.Join(" ", tokens.GetRange(i, tokens.Count - i)), important));
+			return true;
+		}
+
+		// [width] [style] [color], in any order
+		static bool TryExpandBorder(string value, bool important, List<CssDeclaration> declarations)
+		{
+			string? width = null, color = null;
+			var remaining = value.AsSpan();
+			while (!remaining.TrimStart().IsEmpty)
+			{
+				var token = CssValueResolver.ReadShorthandToken(ref remaining).ToString();
+				if (IsBorderStyle(token))
+				{
+					if (Is(token, "none") || Is(token, "hidden"))
+						width ??= "0";
+					continue;
+				}
+				if (Is(token, "thin"))
+					width = "1";
+				else if (Is(token, "medium"))
+					width = "3";
+				else if (Is(token, "thick"))
+					width = "5";
+				else if (IsSize(token))
+					width = token;
+				else
+					color = token;
+			}
+
+			if (width == null && color == null)
+				return false;
+			if (width != null)
+				declarations.Add(new CssDeclaration("border-width", width, important));
+			if (color != null)
+				declarations.Add(new CssDeclaration("border-color", color, important));
+			return true;
+		}
+
+		static bool Is(string token, string keyword) => string.Equals(token, keyword, StringComparison.OrdinalIgnoreCase);
+
+		static bool IsNumericWeight(string token)
+			=> int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out var weight) && weight >= 1 && weight <= 1000;
+
+		static bool IsSize(string token)
+		{
+			var slash = token.IndexOf("/", StringComparison.Ordinal);
+			var size = slash < 0 ? token : token.Substring(0, slash);
+			if (size.StartsWith("calc(", StringComparison.OrdinalIgnoreCase))
+				return true;
+			var resolved = CssValueResolver.ResolveUnits(size);
+			return double.TryParse(resolved, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+		}
+
+		static bool IsBorderStyle(string token)
+			=> Is(token, "none") || Is(token, "hidden") || Is(token, "solid") || Is(token, "dashed") || Is(token, "dotted")
+			|| Is(token, "double") || Is(token, "groove") || Is(token, "ridge") || Is(token, "inset") || Is(token, "outset");
+	}
+}

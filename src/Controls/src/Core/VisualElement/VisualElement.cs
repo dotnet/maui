@@ -1855,6 +1855,22 @@ namespace Microsoft.Maui.Controls
 			_isPointerOver = value;
 			if (callChangeVisualState)
 				ChangeVisualState();
+			OnCssStateChanged();
+		}
+
+		private protected override bool IsInCssState(StyleSheets.CssPseudoClass pseudoClass) => pseudoClass switch
+		{
+			StyleSheets.CssPseudoClass.Hover => IsPointerOver,
+			StyleSheets.CssPseudoClass.Focus => IsFocused,
+			StyleSheets.CssPseudoClass.Disabled => !IsEnabled,
+			StyleSheets.CssPseudoClass.Enabled => IsEnabled,
+			_ => false,
+		};
+
+		void OnCssStateChanged()
+		{
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				StyleSheets.CssCascade.OnStateChanged(this);
 		}
 
 		/// <summary>
@@ -1948,6 +1964,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			element.ChangeVisualState();
+			element.OnCssStateChanged();
 
 			(bindable as IPropertyPropagationController)?.PropagatePropertyChanged(VisualElement.IsEnabledProperty.PropertyName);
 		}
@@ -1988,6 +2005,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			element.ChangeVisualState();
+			element.OnCssStateChanged();
 		}
 
 		static void OnRequestChanged(BindableObject bindable, object oldvalue, object newvalue)

@@ -394,14 +394,15 @@ public class XamlGenerator : IIncrementalGenerator
 		});
 
 		// Register the compiled CSS pipeline
-		var canRegisterCompiledCss = initContext.CompilationProvider.Select(static (compilation, _) => Css.CssCodeGenerator.CanRegisterCompiledCss(compilation));
+		var canRegisterCompiledCss = initContext.CompilationProvider.Select(static (compilation, _)
+			=> (Css.CssCodeGenerator.CanRegisterCompiledCss(compilation), Css.CssCodeGenerator.CanRegisterCompiledEnhancedCss(compilation)));
 		initContext.RegisterSourceOutput(cssProjectItemProvider.Combine(canRegisterCompiledCss), static (sourceProductionContext, input) =>
 		{
-			var (cssItem, canRegister) = input;
+			var (cssItem, (canRegister, canRegisterEnhanced)) = input;
 			if (cssItem == null || !canRegister)
 				return;
 
-			GenerateCompiledCss(cssItem, sourceProductionContext);
+			GenerateCompiledCss(cssItem, canRegisterEnhanced, sourceProductionContext);
 		});
 
 
@@ -859,26 +860,39 @@ $"""
 		sourceProductionContext.AddSource(hintName, SourceText.From(sb.ToString(), Encoding.UTF8));
 	}
 
-	static void GenerateCompiledCss(ProjectItem projItem, SourceProductionContext sourceProductionContext)
+	static void GenerateCompiledCss(ProjectItem projItem, bool canRegisterEnhanced, SourceProductionContext sourceProductionContext)
 	{
 		var cssText = projItem.AdditionalText.GetText(sourceProductionContext.CancellationToken)?.ToString();
 		if (cssText == null || projItem.TargetPath == null)
 			return;
 
-		var result = Css.CssParser.Parse(cssText);
 		var filePath = projItem.RelativePath ?? projItem.AdditionalText.Path;
-		foreach (var diagnostic in result.Diagnostics)
+		void Report(IReadOnlyList<Css.CssDiagnostic> diagnostics)
 		{
-			var position = new LinePosition(Math.Max(0, diagnostic.Line - 1), Math.Max(0, diagnostic.Column - 1));
-			var location = Location.Create(filePath, new TextSpan(0, 0), new LinePositionSpan(position, position));
-			sourceProductionContext.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind), location, diagnostic.Message));
+			foreach (var diagnostic in diagnostics)
+			{
+				var position = new LinePosition(Math.Max(0, diagnostic.Line - 1), Math.Max(0, diagnostic.Column - 1));
+				var location = Location.Create(filePath, new TextSpan(0, 0), new LinePositionSpan(position, position));
+				sourceProductionContext.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind), location, diagnostic.Message));
+			}
 		}
+
+		var hintName = $"{(string.IsNullOrEmpty(Path.GetDirectoryName(projItem.TargetPath)) ? "" : Path.GetDirectoryName(projItem.TargetPath) + Path.DirectorySeparatorChar)}{Path.GetFileNameWithoutExtension(projItem.TargetPath)}.compiled.css.sg.cs".Replace(Path.DirectorySeparatorChar, '_');
+		if (projItem.EnhancedCss && canRegisterEnhanced)
+		{
+			var enhanced = Css.CssParser.ParseEnhanced(cssText);
+			Report(enhanced.Diagnostics);
+			sourceProductionContext.AddSource(hintName, SourceText.From(Css.CssCodeGenerator.GenerateEnhanced(enhanced.Sheet, projItem.TargetPath), Encoding.UTF8));
+			return;
+		}
+
+		var result = Css.CssParser.Parse(cssText);
+		Report(Css.CssParser.WithEnhancedCssHint(result.Diagnostics, cssText));
 
 		// When the runtime parser rejects the stylesheet, keep parsing (and failing) at runtime.
 		if (result.Rules == null)
 			return;
 
-		var hintName = $"{(string.IsNullOrEmpty(Path.GetDirectoryName(projItem.TargetPath)) ? "" : Path.GetDirectoryName(projItem.TargetPath) + Path.DirectorySeparatorChar)}{Path.GetFileNameWithoutExtension(projItem.TargetPath)}.compiled.css.sg.cs".Replace(Path.DirectorySeparatorChar, '_');
 		sourceProductionContext.AddSource(hintName, SourceText.From(Css.CssCodeGenerator.Generate(result.Rules, projItem.TargetPath), Encoding.UTF8));
 	}
 

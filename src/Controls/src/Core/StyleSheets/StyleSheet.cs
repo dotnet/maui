@@ -15,9 +15,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	/// <summary>
 	/// Represents a CSS-like stylesheet for styling visual elements.
 	/// </summary>
-	public sealed class StyleSheet : IStyle
+	public sealed partial class StyleSheet : IStyle
 	{
-		static readonly ConcurrentDictionary<string, Func<CompiledCssRule[]>> s_compiledRules = new(StringComparer.Ordinal);
+		static readonly ConcurrentDictionary<string, CompiledSheet> s_compiledRules = new(StringComparer.Ordinal);
+
+		// Enhanced: whether the rules were read with the enhanced CSS grammar (MauiEnhancedCssEnabled).
+		sealed record CompiledSheet(Func<CompiledCssRule[]> Rules, string[] Imports, bool Enhanced);
 
 		StyleSheet()
 		{
@@ -35,7 +38,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			if (key == null)
 				throw new ArgumentNullException(nameof(key));
-			s_compiledRules[key] = rules ?? throw new ArgumentNullException(nameof(rules));
+			s_compiledRules[key] = new CompiledSheet(rules ?? throw new ArgumentNullException(nameof(rules)), null, Enhanced: false);
 		}
 
 		/// <summary>
@@ -48,7 +51,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (rules == null)
 				throw new ArgumentNullException(nameof(rules));
 			var sheet = new StyleSheet();
-			Populate(sheet, rules);
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				sheet.SetEnhancedRules(FromCompiledRules(rules));
+			else
+				Populate(sheet, rules);
 			return sheet;
 		}
 
@@ -81,10 +87,16 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		public static StyleSheet FromResource(string resourcePath, Assembly assembly, XamlLineInfo lineInfo)
 		{
 			var styleSheet = new StyleSheet();
-			var resString = GetResourceOverride(resourcePath, assembly, styleSheet);
-			if (resString == null && assembly != null && s_compiledRules.TryGetValue(GetCompiledKey(assembly, resourcePath), out var compiledRules))
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
 			{
-				Populate(styleSheet, compiledRules());
+				styleSheet.SetEnhancedRules(LoadEnhancedResource(resourcePath, assembly, lineInfo, styleSheet, new HashSet<string>(StringComparer.Ordinal)));
+				return styleSheet;
+			}
+
+			var resString = GetResourceOverride(resourcePath, assembly, styleSheet);
+			if (resString == null && assembly != null && s_compiledRules.TryGetValue(GetCompiledKey(assembly, resourcePath), out var compiled) && !compiled.Enhanced)
+			{
+				Populate(styleSheet, compiled.Rules());
 				return styleSheet;
 			}
 
@@ -112,6 +124,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				throw new ArgumentNullException(nameof(reader));
 
 			var sheet = new StyleSheet();
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+			{
+				sheet.SetEnhancedRules(FromText(reader.ReadToEnd(), resolveImport: null));
+				return sheet;
+			}
 			using (var cssReader = new CssReader(reader))
 				Parse(sheet, cssReader);
 			return sheet;
@@ -159,6 +176,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			if (!(bindable is Element styleable))
 				return;
+			if (Rules != null)
+			{
+				CssCascade.Apply(styleable, new List<StyleSheet> { this });
+				return;
+			}
 			Apply(styleable);
 		}
 

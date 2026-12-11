@@ -1,0 +1,20 @@
+/* Design tokens, imported by app.css. Custom properties are inherited by descendants. */
+:root {
+    --primary: #0d6efd;
+    --secondary: #6c757d;
+    --danger: #dc3545;
+    --body-bg: #ffffff;
+    --body-color: #212529;
+    --card-bg: #f8f9fa;
+    --border-color: #dee2e6;
+    --spacer: 1rem;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --body-bg: #212529;
+        --body-color: #f8f9fa;
+        --card-bg: #343a40;
+        --border-color: #495057;
+    }
+}

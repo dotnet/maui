@@ -1,0 +1,455 @@
+using System;
+using System.Collections.Generic;
+using Microsoft.Maui.ApplicationModel;
+using Microsoft.Maui.Controls.Core.UnitTests;
+using Microsoft.Maui.Graphics;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
+{
+	// These tests turn on the global MauiEnhancedCssEnabled switch, so they don't run in parallel with other tests.
+	[CollectionDefinition("EnhancedCss", DisableParallelization = true)]
+	public class EnhancedCssCollection
+	{
+	}
+
+	[Collection("EnhancedCss")]
+	public class EnhancedCssTests : BaseTestFixture
+	{
+		const string EnhancedSwitch = "Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled";
+
+		public EnhancedCssTests()
+		{
+			AppContext.SetSwitch(EnhancedSwitch, true);
+			ApplicationExtensions.CreateAndSetMockApplication();
+		}
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				AppContext.SetSwitch(EnhancedSwitch, false);
+				Application.ClearCurrent();
+			}
+			base.Dispose(disposing);
+		}
+
+		static (Window Window, ContentPage Page) CreateWindow(string css, View content, double width = 1024, double height = 768)
+		{
+			var page = new ContentPage { Content = content };
+			page.Resources.Add(StyleSheet.FromString(css));
+			var window = new Window(page);
+			((MockApplication)Application.Current).AddWindow(window);
+			((IWindow)window).FrameChanged(new Rect(0, 0, width, height));
+			return (window, page);
+		}
+
+		static ContentPage CreatePage(string css, View content)
+		{
+			var page = new ContentPage { Content = content };
+			page.Resources.Add(StyleSheet.FromString(css));
+			return page;
+		}
+
+		[Theory]
+		[InlineData(1024, "green")]
+		[InlineData(500, "green")]
+		public void RulesAfterAMediaRuleWinBySourceOrder(int width, string expected)
+		{
+			var label = new Label();
+			CreateWindow("label { color: red; } @media (min-width: 768px) { label { color: blue; } } label { color: green; }", label, width);
+			Assert.Equal(Color.Parse(expected), label.TextColor);
+		}
+
+		[Fact]
+		public void MediaRuleAfterOrdinaryRulesWinsWhileItMatches()
+		{
+			var label = new Label();
+			var (window, _) = CreateWindow("label { color: red; } @media (min-width: 768px) { label { color: blue; } }", label);
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			((IWindow)window).FrameChanged(new Rect(0, 0, 500, 768));
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void VariablesFollowSourceOrderAcrossMediaRules()
+		{
+			var label = new Label();
+			CreateWindow(":root { --c: red; } @media (min-width: 768px) { :root { --c: blue; } } :root { --c: green; } label { color: var(--c); }", label);
+			Assert.Equal(Colors.Green, label.TextColor);
+		}
+
+		[Fact]
+		public void MediaQueriesAcceptNewlinesAndCommaLists()
+		{
+			var first = new Label { StyleClass = ["a"] };
+			var second = new Label { StyleClass = ["b"] };
+			CreateWindow("""
+				@media screen
+				  and
+				  (min-width: 768px) { .a { color: red; } }
+				@media print, (max-width: 1200px) { .b { color: blue; } }
+				@media not screen and (max-width: 2000px) { .b { color: green; } }
+				""", new StackLayout { Children = { first, second } });
+			Assert.Equal(Colors.Red, first.TextColor);
+			Assert.Equal(Colors.Blue, second.TextColor);
+		}
+
+		[Fact]
+		public void CustomPropertiesAreScopedToTheElementsTheyAreDeclaredOn()
+		{
+			var inA = new Label();
+			var inB = new Label();
+			var outside = new Label();
+			CreatePage(".a { --c: red; } .b { --c: blue; } label { color: var(--c); }", new StackLayout
+			{
+				Children =
+				{
+					new StackLayout { StyleClass = ["a"], Children = { inA } },
+					new StackLayout { StyleClass = ["b"], Children = { inB } },
+					outside,
+				}
+			});
+
+			Assert.Equal(Colors.Red, inA.TextColor);
+			Assert.Equal(Colors.Blue, inB.TextColor);
+			Assert.Equal(Label.TextColorProperty.DefaultValue, outside.TextColor);
+		}
+
+		[Fact]
+		public void RootMatchesTheElementThatDeclaresTheStyleSheet()
+		{
+			var label = new Label();
+			var page = CreatePage(":root { --c: red; } label { color: var(--c); }", label);
+			var window = new Window(new NavigationPage(page));
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Same(window, page.Window);
+		}
+
+		[Fact]
+		public void DescendantsInheritTheComputedValueOfACustomProperty()
+		{
+			var label = new Label();
+			CreatePage(".outer { --size: 10; --a: var(--size); } .inner { --size: 20; } label { font-size: var(--a); }",
+				new StackLayout { StyleClass = ["outer"], Children = { new StackLayout { StyleClass = ["inner"], Children = { label } } } });
+			Assert.Equal(10, label.FontSize);
+		}
+
+		[Fact]
+		public void CustomPropertiesFollowClassChanges()
+		{
+			var label = new Label();
+			var layout = new StackLayout { StyleClass = ["a"], Children = { label } };
+			CreatePage(".a { --c: red; } .b { --c: blue; } label { color: var(--c); }", layout);
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			layout.StyleClass = ["b"];
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Fact]
+		public void ClassChangeReplacesTheValuesOfRulesThatNoLongerMatch()
+		{
+			var label = new Label { StyleClass = ["b"] };
+			CreatePage(".a { color: red; } .b { color: blue; }", label);
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			label.StyleClass = ["a"];
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			label.StyleClass = [];
+			Assert.Equal(Label.TextColorProperty.DefaultValue, label.TextColor);
+		}
+
+		[Theory]
+		[InlineData("button:disabled.primary")]
+		[InlineData(".primary:disabled")]
+		[InlineData("label, .primary:disabled")]
+		[InlineData(":disabled")]
+		public void PseudoClassesMatchAnywhereInTheSelector(string selector)
+		{
+			var button = new Button { StyleClass = ["primary"], IsEnabled = false };
+			CreatePage($"{selector} {{ opacity: 0.5; }}", button);
+			Assert.Equal(0.5, button.Opacity);
+
+			button.IsEnabled = true;
+			Assert.Equal(1, button.Opacity);
+		}
+
+		[Fact]
+		public void NegatedPseudoClassesFollowTheState()
+		{
+			var button = new Button();
+			CreatePage("button:not(:disabled) { background-color: red; }", button);
+			Assert.Equal(Colors.Red, button.BackgroundColor);
+
+			button.IsEnabled = false;
+			Assert.Null(button.BackgroundColor);
+
+			button.IsEnabled = true;
+			Assert.Equal(Colors.Red, button.BackgroundColor);
+		}
+
+		[Fact]
+		public void PseudoClassValuesUseInitialAndInheritLikeOtherRules()
+		{
+			var button = new Button();
+			var layout = new StackLayout { Children = { button } };
+			CreatePage("stacklayout { background-color: blue; } button { background-color: red; } button:disabled { background-color: inherit; } button:focus { background-color: initial; }", layout);
+			Assert.Equal(Colors.Red, button.BackgroundColor);
+
+			button.IsEnabled = false;
+			Assert.Equal(Colors.Blue, button.BackgroundColor);
+
+			button.IsEnabled = true;
+			button.SetValue(VisualElement.IsFocusedPropertyKey, true);
+			Assert.Null(button.BackgroundColor);
+		}
+
+		[Fact]
+		public void FirstChildIsReevaluatedWhenSiblingsChange()
+		{
+			var first = new Label();
+			var layout = new StackLayout { Children = { first } };
+			CreatePage("label:first-child { color: red; }", layout);
+			Assert.Equal(Colors.Red, first.TextColor);
+
+			var inserted = new Label();
+			layout.Children.Insert(0, inserted);
+			Assert.Equal(Colors.Red, inserted.TextColor);
+			Assert.Equal(Label.TextColorProperty.DefaultValue, first.TextColor);
+		}
+
+		[Fact]
+		public void ImportantWinsOverSpecificity()
+		{
+			var label = new Label { StyleId = "x" };
+			CreatePage("#x { color: blue; } label { color: red !important; }", label);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void LocalValuesStillWinOverCss()
+		{
+			var label = new Label { TextColor = Colors.Pink };
+			CreatePage("label { color: red !important; }", label);
+			Assert.Equal(Colors.Pink, label.TextColor);
+		}
+
+		[Fact]
+		public void InvalidValuesAreIgnoredForTheNextDeclaration()
+		{
+			var label = new Label();
+			CreatePage("label { font-size: 12; } label { font-size: bogus; }", label);
+			Assert.Equal(12, label.FontSize);
+		}
+
+		[Fact]
+		public void LastDeclarationWithoutSemicolonIsApplied()
+		{
+			var label = new Label();
+			CreatePage("label { color: red }", label);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Theory]
+		[InlineData("700 16px Arial", FontAttributes.Bold, 16, "Arial")]
+		[InlineData("italic 600 1rem/1.5 \"Open Sans\", sans-serif", FontAttributes.Bold | FontAttributes.Italic, 16, "Open Sans")]
+		[InlineData("400 20 Arial", FontAttributes.None, 20, "Arial")]
+		[InlineData("12 Arial", FontAttributes.None, 12, "Arial")]
+		public void FontShorthandSetsWeightStyleSizeAndFamily(string font, FontAttributes attributes, double size, string family)
+		{
+			var label = new Label();
+			CreatePage($"label {{ font: {font}; }}", label);
+			Assert.Equal(attributes, label.FontAttributes);
+			Assert.Equal(size, label.FontSize);
+			Assert.Equal(family, label.FontFamily);
+		}
+
+		[Fact]
+		public void FontWeightAndFontStyleCombine()
+		{
+			var label = new Label { StyleClass = ["bold"] };
+			CreatePage("label { font-style: italic; } .bold { font-weight: 700; }", label);
+			Assert.Equal(FontAttributes.Bold | FontAttributes.Italic, label.FontAttributes);
+
+			label.StyleClass = [];
+			Assert.Equal(FontAttributes.Italic, label.FontAttributes);
+		}
+
+		[Fact]
+		public void ShorthandsUseVariables()
+		{
+			var border = new Border();
+			CreatePage(":root { --w: 3px; --c: red; } border { border: var(--w) solid var(--c); }", border);
+			Assert.Equal(3, border.StrokeThickness);
+			Assert.Equal(new SolidColorBrush(Colors.Red), border.Stroke);
+		}
+
+		[Fact]
+		public void LengthsInEveryPartOfAValueAreConverted()
+		{
+			var label = new Label();
+			CreatePage("label { margin: 0.5rem 1rem; padding: calc(2px * 3); }", label);
+			Assert.Equal(new Thickness(16, 8), label.Margin);
+			Assert.Equal(new Thickness(6), label.Padding);
+		}
+
+		[Fact]
+		public void InheritedPropertiesFlowToDescendantsAddedLater()
+		{
+			var layout = new StackLayout { StyleClass = ["text"] };
+			CreatePage(".text { color: red; }", layout);
+			var label = new Label();
+			layout.Children.Add(label);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void PrefersColorSchemeFollowsTheAppTheme()
+		{
+			var label = new Label();
+			CreateWindow("label { color: red; } @media (prefers-color-scheme: dark) { label { color: blue; } }", label);
+			Assert.Equal(Colors.Red, label.TextColor);
+
+			Application.Current.UserAppTheme = AppTheme.Dark;
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			Application.Current.UserAppTheme = AppTheme.Light;
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void ImportsOfRegisteredResourcesAreApplied()
+		{
+			var assembly = typeof(EnhancedCssTests).Assembly;
+			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, "Styles/theme/colors.css"),
+				() => [new CompiledCssRule(":root", [new("--c", "red")])], []);
+			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, "Styles/app.css"),
+				() => [new CompiledCssRule("label", [new("color", "var(--c)")])], ["theme/colors.css"]);
+
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			page.Resources.Add(StyleSheet.FromResource("Styles/app.css", assembly));
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Theory]
+		[InlineData("Styles/app.css", "theme.css", "Styles/theme.css")]
+		[InlineData("Styles/app.css", "../theme.css", "theme.css")]
+		[InlineData("Styles/app.css", "/Other/theme.css", "Other/theme.css")]
+		[InlineData("app.css", "./theme.css", "theme.css")]
+		[InlineData("app.css", "../theme.css", null)]
+		[InlineData("app.css", "https://example.com/theme.css", null)]
+		public void ImportUrlsAreResolvedAgainstTheImportingResource(string resource, string url, string expected)
+			=> Assert.Equal(expected, StyleSheet.CombineResourcePath(resource, url));
+
+		[Fact]
+		public void CompiledRulesApplyLikeParsedRules()
+		{
+			var compiled = new Label();
+			var parsed = new Label();
+			const string css = "label { color: red; } @media (min-width: 768px) { label { color: blue; } }";
+			var rules = new List<CompiledCssRule>();
+			foreach (var rule in CssSheetParser.Parse(css).Rules)
+				rules.Add(new CompiledCssRule(rule.Selector, rule.Declarations.ToArray(), rule.Media));
+
+			var page = new ContentPage { Content = new StackLayout { Children = { compiled, parsed } } };
+			page.Resources.Add(StyleSheet.CreateCompiledEnhancedCss(rules.ToArray(), css));
+			var window = new Window(page);
+			((MockApplication)Application.Current).AddWindow(window);
+			((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
+			Assert.Equal(Colors.Blue, compiled.TextColor);
+			Assert.Equal(Colors.Blue, parsed.TextColor);
+		}
+
+		[Fact]
+		public void CssValuesKeepTheirPriorityRelativeToImplicitVisualStates()
+		{
+			static Button CreateButton()
+			{
+				var button = new Button();
+				var normal = new VisualState { Name = VisualStateManager.CommonStates.Normal };
+				normal.Setters.Add(new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Blue });
+				var style = new Controls.Style(typeof(Button));
+				style.Setters.Add(new Setter
+				{
+					Property = VisualStateManager.VisualStateGroupsProperty,
+					Value = new VisualStateGroupList { new VisualStateGroup { Name = "CommonStates", States = { normal } } }
+				});
+				button.Style = style;
+				return button;
+			}
+
+			var enhanced = CreateButton();
+			CreatePage("button { background-color: red; }", enhanced);
+
+			AppContext.SetSwitch(EnhancedSwitch, false);
+			var legacy = CreateButton();
+			CreatePage("button { background-color: red; }", legacy);
+
+			Assert.Equal(legacy.BackgroundColor, enhanced.BackgroundColor);
+		}
+	}
+
+	[Collection("EnhancedCss")]
+	public class EnhancedCssDisabledTests : BaseTestFixture
+	{
+		[Theory]
+		[InlineData("stacklayout { -maui-spacing: 15; } entry { background-color: red; -maui-placeholder: \"CSS Placeholder\"; -maui-placeholder-color: blue; }")]
+		[InlineData(".a { color: red; font-size: 20; margin: 1, 2, 3, 4; } .a { text-transform: uppercase; } #b { font-family: Arial; }")]
+		public void BaselineStyleSheetsApplyTheSameWithEnhancedCss(string css)
+		{
+			static string Describe(string css)
+			{
+				var entry = new Entry { StyleClass = ["a"], StyleId = "b" };
+				var layout = new StackLayout { Children = { entry } };
+				var page = new ContentPage { Content = layout };
+				page.Resources.Add(StyleSheet.FromString(css));
+				return $"{layout.Spacing}|{entry.BackgroundColor}|{entry.Placeholder}|{entry.PlaceholderColor}|{entry.TextColor}|{entry.FontSize}|{entry.Margin}|{entry.TextTransform}|{entry.FontFamily}";
+			}
+
+			var expected = Describe(css);
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled", true);
+			try
+			{
+				Assert.Equal(expected, Describe(css));
+			}
+			finally
+			{
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled", false);
+			}
+		}
+
+		[Fact]
+		public void DefaultCssIsUnchangedWhenEnhancedCssIsOff()
+		{
+			var label = new Label { FontFamily = "Local" };
+			var page = new ContentPage { Content = label };
+			page.Resources.Add(StyleSheet.FromString("label { font-weight: bold; font-family: inherit; }"));
+			Assert.Equal(FontAttributes.None, label.FontAttributes);
+			Assert.Equal("Local", label.FontFamily);
+
+			Assert.Throws<NotSupportedException>(() => StyleSheet.FromString("@media (min-width: 1px) { label { color: red; } }"));
+		}
+
+		[Fact]
+		public void WindowChangesDoNotEvaluateMediaQueriesWhenCssIsDisabled()
+		{
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled", true);
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsCssEnabled", false);
+			try
+			{
+				var window = new Window(new ContentPage());
+				((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
+				Assert.Equal(1024, window.Width);
+			}
+			finally
+			{
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsCssEnabled", true);
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled", false);
+			}
+		}
+	}
+}

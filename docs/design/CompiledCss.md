@@ -47,3 +47,12 @@ app's assembly; they are hidden from IntelliSense and aren't intended to be call
 
 `StyleSheet.CreateCompiled` honors `MauiCssEnabled` like `StyleSheet.FromString`: when CSS is
 disabled it throws `NotSupportedException` for any stylesheet that has a rule.
+
+## Enhanced CSS
+
+With `MauiEnhancedCssEnabled=true` ([Enhanced CSS](EnhancedCss.md)), the generator compiles
+stylesheets with the enhanced grammar instead, through `StyleSheet.RegisterCompiledEnhancedCss`
+and `StyleSheet.CreateCompiledEnhancedCss`. Parts the enhanced grammar skips are reported as
+`MAUIG1051`; `MAUIG1050` doesn't apply, because the enhanced grammar never fails a whole
+stylesheet. Without the property, a `MAUIG1050` warning mentions it when the enhanced grammar
+would load the stylesheet.

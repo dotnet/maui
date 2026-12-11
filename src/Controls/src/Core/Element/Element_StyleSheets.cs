@@ -41,8 +41,35 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		IStyleSelectable IStyleSelectable.Parent => Parent;
 
+		// The top of the tree, and every element that declares stylesheets: like the document element in browsers,
+		// :root then matches the top of the tree each stylesheet applies to.
+		bool IStyleSelectable.IsCssRoot => Parent is null or Window or Application || (this as IResourcesProvider)?.GetStyleSheets() != null;
+
+		bool IStyleSelectable.IsInState(CssPseudoClass pseudoClass) => IsInCssState(pseudoClass);
+
+		private protected virtual bool IsInCssState(CssPseudoClass pseudoClass) => false;
+
 		//on parent set, or on parent stylesheet changed, reapply all
 		internal void ApplyStyleSheets()
+		{
+			var sheets = GetStyleSheetsInScope();
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+			{
+				CssCascade.Apply(this, sheets);
+				return;
+			}
+
+			ApplyStyleSheets(sheets, this);
+		}
+
+		void OnCssChildrenChanged()
+		{
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				CssCascade.OnChildrenChanged(this);
+		}
+
+		/// <summary>The stylesheets of this element and its ancestors, nearest first, or <see langword="null"/>.</summary>
+		internal List<StyleSheet> GetStyleSheetsInScope()
 		{
 			List<StyleSheet> sheets = null;
 			Element parent = this;
@@ -53,8 +80,7 @@ namespace Microsoft.Maui.Controls
 					(sheets ??= new List<StyleSheet>(vpSheets.Count)).AddRange(vpSheets);
 				parent = parent.Parent;
 			}
-
-			ApplyStyleSheets(sheets, this);
+			return sheets;
 		}
 
 		// sheets may be null when no ancestor declares any stylesheet

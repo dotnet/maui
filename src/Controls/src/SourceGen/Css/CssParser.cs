@@ -181,6 +181,57 @@ static class CssParser
 	}
 
 	/// <summary>Reads a string while tracking the 1-based line and column of the next character.</summary>
+	/// <summary>
+	/// Reads a stylesheet with the enhanced CSS grammar, using the runtime's own parser. Content the runtime skips is
+	/// reported as info, with the reason.
+	/// </summary>
+	public static CssEnhancedParseResult ParseEnhanced(string css)
+	{
+		var sheet = Microsoft.Maui.Controls.StyleSheets.CssSheetParser.Parse(css);
+		var diagnostics = new List<CssDiagnostic>();
+		foreach (var issue in sheet.Issues)
+			diagnostics.Add(CreateDiagnostic(css, CssDiagnosticKind.Ignored, issue.Message, issue.Position));
+		foreach (var rule in sheet.Rules)
+		{
+			if (Microsoft.Maui.Controls.StyleSheets.Selector.ParseEnhanced(rule.Selector) == Microsoft.Maui.Controls.StyleSheets.Selector.Invalid)
+				diagnostics.Add(CreateDiagnostic(css, CssDiagnosticKind.Ignored, $"rule with the unsupported selector '{rule.Selector}' is ignored.", rule.Position));
+		}
+		diagnostics.Sort(static (a, b) => a.Line != b.Line ? a.Line.CompareTo(b.Line) : a.Column.CompareTo(b.Column));
+		return new CssEnhancedParseResult(sheet, diagnostics);
+	}
+
+	/// <summary>Adds a hint to the failure of a stylesheet that enhanced CSS (<c>MauiEnhancedCssEnabled</c>) loads without skipping anything.</summary>
+	public static IReadOnlyList<CssDiagnostic> WithEnhancedCssHint(IReadOnlyList<CssDiagnostic> diagnostics, string css)
+	{
+		var failure = -1;
+		for (var i = 0; i < diagnostics.Count && failure < 0; i++)
+		{
+			if (diagnostics[i].Kind == CssDiagnosticKind.FailsAtRuntime)
+				failure = i;
+		}
+		if (failure < 0 || ParseEnhanced(css).Diagnostics.Count != 0)
+			return diagnostics;
+		var result = new List<CssDiagnostic>(diagnostics);
+		result[failure] = result[failure] with { Message = result[failure].Message + " Setting MauiEnhancedCssEnabled to true in the project supports it." };
+		return result;
+	}
+
+	static CssDiagnostic CreateDiagnostic(string css, CssDiagnosticKind kind, string message, int position)
+	{
+		int line = 1, column = 1;
+		for (var i = 0; i < position && i < css.Length; i++)
+		{
+			if (css[i] == '\n')
+			{
+				line++;
+				column = 1;
+			}
+			else
+				column++;
+		}
+		return new CssDiagnostic(kind, message, line, column);
+	}
+
 	sealed class PositionTrackingReader(string text) : TextReader
 	{
 		int _index;

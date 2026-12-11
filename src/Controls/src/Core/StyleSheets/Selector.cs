@@ -11,11 +11,38 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		public static Selector Parse(CssReader reader, char stopChar = '\0')
+			=> Parse(reader, stopChar, enhanced: false, nesting: 0);
+
+		/// <summary>
+		/// Parses a selector with the enhanced CSS grammar (<c>MauiEnhancedCssEnabled</c>): pseudo-classes and attribute selectors.
+		/// Unlike <see cref="Parse(CssReader, char)"/>, an unsupported or malformed selector returns <see cref="Invalid"/> instead of throwing.
+		/// </summary>
+		internal static Selector ParseEnhanced(string selector)
+		{
+			if (string.IsNullOrWhiteSpace(selector))
+				return Invalid;
+			try
+			{
+				using var reader = new CssReader(new System.IO.StringReader(selector));
+				var result = Parse(reader, '\0', enhanced: true, nesting: 0);
+				return reader.Peek() > 0 ? Invalid : result;
+			}
+			catch (Exception)
+			{
+				return Invalid;
+			}
+		}
+
+		const int MaxNegationNesting = 32;
+
+		static Selector Parse(CssReader reader, char stopChar, bool enhanced, int nesting)
 		{
 			Selector root = All, workingRoot = All;
 			Operator workingRootParent = null;
 			Action<Operator, Selector> setCurrentSelector = (op, sel) => SetCurrentSelector(ref root, ref workingRoot, ref workingRootParent, op, sel);
 
+			// In the enhanced grammar, every combinator must sit between two compound selectors.
+			var expectsCompound = true;
 			int p;
 			reader.SkipWhiteSpaces();
 			while ((p = reader.Peek()) > 0)
@@ -23,6 +50,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				switch (unchecked((char)p))
 				{
 					case '*':
+						expectsCompound = false;
 						setCurrentSelector(new And(), All);
 						reader.Read();
 						break;
@@ -31,6 +59,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						var className = reader.ReadIdent();
 						if (className == null)
 							return Invalid;
+						expectsCompound = false;
 						setCurrentSelector(new And(), new Class(className));
 						break;
 					case '#':
@@ -38,27 +67,56 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						var id = reader.ReadName();
 						if (id == null)
 							return Invalid;
+						expectsCompound = false;
 						setCurrentSelector(new And(), new Id(id));
+						break;
+					case '[' when enhanced:
+						reader.Read();
+						var attribute = ParseAttribute(reader);
+						if (attribute == null)
+							return Invalid;
+						expectsCompound = false;
+						setCurrentSelector(new And(), attribute);
 						break;
 					case '[':
 						throw new NotImplementedException("Attributes not implemented");
+					case ':' when enhanced:
+						reader.Read();
+						var pseudoClass = ParsePseudoClass(reader, nesting);
+						if (pseudoClass == null)
+							return Invalid;
+						expectsCompound = false;
+						setCurrentSelector(new And(), pseudoClass);
+						break;
 					case ',':
 						reader.Read();
+						if (enhanced && expectsCompound)
+							return Invalid;
+						expectsCompound = true;
 						setCurrentSelector(new Or(), All);
 						reader.SkipWhiteSpaces();
 						break;
 					case '+':
 						reader.Read();
+						if (enhanced && expectsCompound)
+							return Invalid;
+						expectsCompound = true;
 						setCurrentSelector(new Adjacent(), All);
 						reader.SkipWhiteSpaces();
 						break;
 					case '~':
 						reader.Read();
+						if (enhanced && expectsCompound)
+							return Invalid;
+						expectsCompound = true;
 						setCurrentSelector(new Sibling(), All);
 						reader.SkipWhiteSpaces();
 						break;
 					case '>':
 						reader.Read();
+						if (enhanced && expectsCompound)
+							return Invalid;
+						expectsCompound = true;
 						setCurrentSelector(new Child(), All);
 						reader.SkipWhiteSpaces();
 						break;
@@ -67,6 +125,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						var element = reader.ReadIdent();
 						if (element == null)
 							return Invalid;
+						expectsCompound = false;
 						setCurrentSelector(new And(), new Base(element));
 						break;
 					case ' ':
@@ -93,21 +152,97 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						}
 						if (!processWs)
 							break;
+						if (enhanced && expectsCompound)
+							return Invalid;
+						expectsCompound = true;
 						setCurrentSelector(new Descendent(), All);
 						reader.SkipWhiteSpaces();
 						break;
 					default:
 						if (unchecked((char)p) == stopChar)
-							return root;
+							return enhanced && expectsCompound ? Invalid : root;
 
 						var elementName = reader.ReadIdent();
 						if (elementName == null)
 							return Invalid;
+						expectsCompound = false;
 						setCurrentSelector(new And(), new Element(elementName));
 						break;
 				}
 			}
-			return root;
+			return enhanced && expectsCompound ? Invalid : root;
+		}
+
+		static Selector ParsePseudoClass(CssReader reader, int nesting)
+		{
+			if (reader.Peek() == ':')
+				return null;
+			var name = reader.ReadIdent();
+			switch (name.ToLowerInvariant())
+			{
+				case "root":
+					return new Root();
+				case "first-child":
+					return new FirstChild();
+				case "last-child":
+					return new LastChild();
+				case "hover":
+					return new State(CssPseudoClass.Hover);
+				case "focus":
+					return new State(CssPseudoClass.Focus);
+				case "disabled":
+					return new State(CssPseudoClass.Disabled);
+				case "enabled":
+					return new State(CssPseudoClass.Enabled);
+				case "not":
+					if (nesting >= MaxNegationNesting || reader.Peek() != '(')
+						return null;
+					reader.Read();
+					var inner = Parse(reader, ')', enhanced: true, nesting + 1);
+					if (inner == Invalid || reader.Peek() != ')')
+						return null;
+					reader.Read();
+					return new Not(inner);
+				default:
+					return null;
+			}
+		}
+
+		static Selector ParseAttribute(CssReader reader)
+		{
+			reader.SkipWhiteSpaces();
+			var name = reader.ReadIdent().ToLowerInvariant();
+			reader.SkipWhiteSpaces();
+			var matchesWord = false;
+			if (reader.Peek() == '~')
+			{
+				reader.Read();
+				matchesWord = true;
+			}
+			if (reader.Read() != '=')
+				return null;
+			reader.SkipWhiteSpaces();
+			string value;
+			var quote = reader.Peek();
+			if (quote == '"' || quote == '\'')
+			{
+				reader.Read();
+				value = reader.ReadUntil((char)quote);
+				if (reader.Read() != quote)
+					return null;
+			}
+			else
+				value = reader.ReadName();
+			reader.SkipWhiteSpaces();
+			if (reader.Read() != ']' || value.Length == 0)
+				return null;
+
+			return name switch
+			{
+				"class" => new ClassAttribute(value, matchesWord),
+				"id" when !matchesWord => new IdAttribute(value),
+				_ => null,
+			};
 		}
 
 		static void SetCurrentSelector(ref Selector root, ref Selector workingRoot, ref Operator workingRootParent, Operator op, Selector sel)
@@ -138,6 +273,29 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		abstract class UnarySelector : Selector
 		{
 		}
+
+		/// <summary>Lists the alternatives of a selector list (<c>a, b</c>), so each one gets its own specificity.</summary>
+		internal static void AddAlternatives(Selector selector, System.Collections.Generic.List<Selector> alternatives)
+		{
+			if (selector is Or or)
+			{
+				AddAlternatives(or.Left, alternatives);
+				AddAlternatives(or.Right, alternatives);
+			}
+			else
+				alternatives.Add(selector);
+		}
+
+		/// <summary>Whether the selector uses <c>:hover</c>, <c>:focus</c>, <c>:enabled</c> or <c>:disabled</c>.</summary>
+		internal bool UsesStatePseudoClasses => Any(s => s is State);
+
+		/// <summary>Whether the selector uses <c>:first-child</c>, <c>:last-child</c>, <c>+</c> or <c>~</c>, which depend on siblings.</summary>
+		internal bool UsesSiblings => Any(s => s is FirstChild or LastChild or Adjacent or Sibling);
+
+		bool Any(Func<Selector, bool> predicate)
+			=> predicate(this)
+			|| (this is Operator op && (op.Left.Any(predicate) || op.Right.Any(predicate)))
+			|| (this is Not not && not.Inner.Any(predicate));
 
 		abstract class Operator : Selector
 		{
@@ -216,6 +374,78 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						return true;
 				return false;
 			}
+		}
+
+		sealed class Root : UnarySelector
+		{
+			public override bool Matches(IStyleSelectable styleable) => styleable.IsCssRoot;
+		}
+
+		sealed class FirstChild : UnarySelector
+		{
+			public override bool Matches(IStyleSelectable styleable)
+			{
+				if (styleable.Parent == null)
+					return false;
+				foreach (var child in styleable.Parent.Children)
+					return child == styleable;
+				return false;
+			}
+		}
+
+		sealed class LastChild : UnarySelector
+		{
+			public override bool Matches(IStyleSelectable styleable)
+			{
+				if (styleable.Parent == null)
+					return false;
+				IStyleSelectable last = null;
+				foreach (var child in styleable.Parent.Children)
+					last = child;
+				return last == styleable;
+			}
+		}
+
+		sealed class State : UnarySelector
+		{
+			public State(CssPseudoClass pseudoClass) => PseudoClass = pseudoClass;
+
+			public CssPseudoClass PseudoClass { get; }
+			public override bool Matches(IStyleSelectable styleable) => styleable.IsInState(PseudoClass);
+		}
+
+		sealed class Not : UnarySelector
+		{
+			public Not(Selector inner) => Inner = inner;
+
+			public Selector Inner { get; }
+			public override bool Matches(IStyleSelectable styleable) => !Inner.Matches(styleable);
+		}
+
+		sealed class ClassAttribute : UnarySelector
+		{
+			readonly string _value;
+			readonly bool _matchesWord;
+
+			public ClassAttribute(string value, bool matchesWord)
+			{
+				_value = value;
+				_matchesWord = matchesWord;
+			}
+
+			public override bool Matches(IStyleSelectable styleable)
+				=> styleable.Classes is { } classes && (_matchesWord
+					? classes.Contains(_value)
+					: string.Equals(string.Join(" ", classes), _value, StringComparison.Ordinal));
+		}
+
+		sealed class IdAttribute : UnarySelector
+		{
+			readonly string _value;
+
+			public IdAttribute(string value) => _value = value;
+
+			public override bool Matches(IStyleSelectable styleable) => styleable.Id == _value;
 		}
 
 		sealed class Child : Operator
@@ -338,6 +568,20 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						return new SelectorSpecificity { type = 1 };
 					case Selector.Base b:
 						return new SelectorSpecificity { type = 1 };
+					case Selector.Root or Selector.FirstChild or Selector.LastChild or Selector.State
+						or Selector.ClassAttribute or Selector.IdAttribute:
+						return new SelectorSpecificity { @class = 1 };
+					case Selector.Not n:
+						var alternatives = new System.Collections.Generic.List<Selector>();
+						AddAlternatives(n.Inner, alternatives);
+						var max = default(SelectorSpecificity);
+						foreach (var alternative in alternatives)
+						{
+							var specificity = FromSelector(alternative);
+							if (specificity.CompareTo(max) > 0)
+								max = specificity;
+						}
+						return max;
 					case Selector.And a:
 						return FromSelector(a.Left) + FromSelector(a.Right);
 					case Selector.Or o:
@@ -364,6 +608,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					type = left.type + right.type
 				};
 			}
+			public int CompareTo(SelectorSpecificity other)
+				=> id != other.id ? id.CompareTo(other.id)
+				: @class != other.@class ? @class.CompareTo(other.@class)
+				: type.CompareTo(other.type);
+
 			public SelectorSpecificity Add(SelectorSpecificity other)
 			{
 				return new SelectorSpecificity

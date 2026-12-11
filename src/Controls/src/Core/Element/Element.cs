@@ -829,6 +829,7 @@ namespace Microsoft.Maui.Controls
 		protected virtual void OnChildAdded(Element child)
 		{
 			child.SetParent(this);
+			OnCssChildrenChanged();
 
 			ChildAdded?.Invoke(this, new ElementEventArgs(child));
 
@@ -848,6 +849,7 @@ namespace Microsoft.Maui.Controls
 		protected virtual void OnChildRemoved(Element child, int oldLogicalIndex)
 		{
 			child.SetParent(null);
+			OnCssChildrenChanged();
 
 			ChildRemoved?.Invoke(this, new ElementEventArgs(child));
 
