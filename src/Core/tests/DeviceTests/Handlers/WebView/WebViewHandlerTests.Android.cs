@@ -217,6 +217,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DisconnectHandlerClearsRequestHeaders()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string url = "https://example.test/first";
+				var handler = CreateHandler(new WebViewStub());
+				try
+				{
+					var state = handler.GetOrCreateRequestHeaders();
+					var headers = new Dictionary<string, string> { ["X-Maui-Test"] = "previous" };
+					state.BeginRequest(url, headers);
+					state.OnCommitted(url);
+					state.BeginRequest(url, headers);
+					Assert.NotNull(state.GetReloadHeaders(url));
+					Assert.NotNull(state.PendingScope);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				Assert.Null(handler.RequestHeaders);
+			});
+		}
+
 		[Fact(DisplayName = "DisconnectHandler Destroys Native WebView")]
 		public async Task DisconnectHandlerDestroysNativeWebView()
 		{

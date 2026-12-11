@@ -84,6 +84,8 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void DisconnectHandler(AWebView platformView)
 		{
+			ClearRequestHeaders();
+
 			// WebView.WebViewClient / WebView.WebChromeClient getters are only available on API 26+.
 			// On older API levels we fall back to the cached references we set in CreatePlatformView.
 			global::Android.Webkit.WebViewClient? currentWebViewClient = null;
