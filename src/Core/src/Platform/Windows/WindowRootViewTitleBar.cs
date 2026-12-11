@@ -77,7 +77,8 @@ internal sealed partial class WindowRootViewTitleBar : DependencyObject
 					continue;
 
 				TemplatePropertyValues.Set(icon, UIElement.VisibilityProperty,
-					rootView?.WindowTitleIconVisibility ?? Visibility.Collapsed, initialValue: Visibility.Collapsed);
+					rootView?.WindowTitleIconVisibility ?? UI.Xaml.Visibility.Collapsed,
+					initialValue: UI.Xaml.Visibility.Collapsed);
 			}
 			else if (child is TextBlock { Name: "AppTitle" } title)
 			{

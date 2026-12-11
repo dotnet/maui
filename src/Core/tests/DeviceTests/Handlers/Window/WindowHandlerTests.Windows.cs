@@ -74,8 +74,10 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(caption.Text, title.Text);
 
 					titleBar.DataContext = null;
+					Assert.Equal(WVisibility.Collapsed, icon.Visibility);
 					Assert.Equal(caption.Text, title.Text);
 					titleBar.DataContext = root;
+					Assert.Equal(WVisibility.Visible, icon.Visibility);
 
 					var unloaded = titleBar.OnUnloadedAsync();
 					host.Child = null;
