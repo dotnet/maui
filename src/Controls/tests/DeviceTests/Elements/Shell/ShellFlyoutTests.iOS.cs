@@ -254,6 +254,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "Flyout Row Reloads After An Equal NSIndexPath Is Disposed")]
+		public async Task FlyoutRowReloadsAfterEqualIndexPathIsDisposed()
+		{
+			await RunShellTest(shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+				shell.ItemTemplate = new DataTemplate(() =>
+				{
+					var title = new Label();
+					title.SetBinding(Label.TextProperty, nameof(FlyoutItem.Title));
+					return new Grid { title };
+				});
+				shell.Items.Add(new FlyoutItem { Title = "First", Items = { new ShellContent { Content = new ContentPage() } } });
+				shell.Items.Add(new FlyoutItem { Title = "Second", Items = { new ShellContent { Content = new ContentPage() } } });
+			}, async shell =>
+			{
+				var renderer = (ShellRenderer)shell.Handler;
+				shell.FlyoutIsPresented = true;
+				var flyout = renderer.ViewController.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().Single();
+				var table = flyout.View.FindDescendantView<UITableView>();
+				Assert.NotNull(table);
+
+				var indexPath = NSIndexPath.FromRowSection(0, 0);
+				await AssertEventually(() => table.CellAt(indexPath) is UIContainerCell);
+				var cell = Assert.IsType<UIContainerCell>(table.CellAt(indexPath));
+				var initialHeight = table.RectForRowAtIndexPath(indexPath).Height;
+
+				// Small index paths are tagged pointers, so equal NSIndexPath instances share one managed
+				// wrapper. Disposing an equal path elsewhere (as CollectionView.ScrollTo used to do) must
+				// not prevent the flyout row from reloading when its content is remeasured (issue #41588).
+				NSIndexPath.FromRowSection(0, 0).Dispose();
+
+				var expectedHeight = initialHeight + 40;
+				cell.View.HeightRequest = expectedHeight;
+
+				await AssertEventually(
+					() => Math.Abs(table.RectForRowAtIndexPath(NSIndexPath.FromRowSection(0, 0)).Height - expectedHeight) < 1,
+					timeout: 2000, message: $"The flyout row height should update to {expectedHeight} (initial {initialHeight}).");
+			});
+		}
+
 		[Theory(DisplayName = "Opening The Flyout Moves Keyboard Focus To The First Default Item")]
 		[InlineData(false)]
 		[InlineData(true)]

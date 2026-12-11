@@ -1940,6 +1940,60 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Fact(DisplayName = "CollectionView ScrollTo Does Not Dispose An Equal Index Path")]
+		public Task ScrollToDoesNotDisposeEqualIndexPath() =>
+#pragma warning disable CS0618 // The legacy handler is still supported and has the same ScrollTo code path.
+			ScrollToDoesNotDisposeEqualIndexPathHelper<CollectionViewHandler>();
+#pragma warning restore CS0618
+
+		[Fact(DisplayName = "CollectionViewHandler2 ScrollTo Does Not Dispose An Equal Index Path")]
+		public Task ScrollToDoesNotDisposeEqualIndexPath2() =>
+			ScrollToDoesNotDisposeEqualIndexPathHelper<CollectionViewHandler2>();
+
+		async Task ScrollToDoesNotDisposeEqualIndexPathHelper<THandler>()
+			where THandler : class, IElementHandler
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CollectionView, THandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = Enumerable.Range(0, 20).Select(i => $"Item {i}").ToList(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<THandler>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(collectionView.Frame, collectionView);
+
+				// Small index paths are tagged pointers, so this shares its managed wrapper with the
+				// index path ScrollTo creates for item 0. Other components (e.g. Shell flyout cells)
+				// may hold such a path; ScrollTo must not dispose it (issue #41588).
+				var heldElsewhere = NSIndexPath.FromItemSection(0, 0);
+				Assert.NotEqual<IntPtr>(IntPtr.Zero, heldElsewhere.Handle);
+
+				collectionView.ScrollTo(10, animate: false);
+				collectionView.ScrollTo(0, animate: false);
+
+				Assert.NotEqual<IntPtr>(IntPtr.Zero, heldElsewhere.Handle);
+				Assert.Equal(0, (int)heldElsewhere.Item);
+				GC.KeepAlive(heldElsewhere);
+			});
+		}
+
 		[Fact]
 		public async Task CollectionViewScrollsToTopIsEnabled()
 		{
