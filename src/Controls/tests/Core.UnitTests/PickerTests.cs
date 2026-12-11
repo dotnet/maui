@@ -4012,15 +4012,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.ItemsSource) && ReferenceEquals(picker.ItemsSource, intermediate.Items))
-					BindableObject.SetInheritedBindingContext(parent, latest);
+				{
+					if (replaceBinding)
+						picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex),
+							BindingMode.OneWay, source: new PickerSelectionContext(null, selectedIndex: 1)));
+					else
+						BindableObject.SetInheritedBindingContext(parent, latest);
+				}
 			};
 
 			BindableObject.SetInheritedBindingContext(parent, intermediate);
 
-			Assert.Same(latest, picker.BindingContext);
-			Assert.Same(latest.Items, picker.ItemsSource);
-			Assert.Equal(0, picker.SelectedIndex);
-			Assert.Equal("E", picker.SelectedItem);
+			var expectedContext = replaceBinding ? intermediate : latest;
+			Assert.Same(expectedContext, picker.BindingContext);
+			Assert.Same(expectedContext.Items, picker.ItemsSource);
+			Assert.Equal(replaceBinding ? 1 : 0, picker.SelectedIndex);
+			Assert.Equal(replaceBinding ? "C" : "E", picker.SelectedItem);
 		}
 
 		[Theory]
