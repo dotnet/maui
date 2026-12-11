@@ -258,6 +258,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var template = ItemsView.GroupHeaderTemplate;
 			const int maxCorrections = 16;
 			int corrections = 0;
+			bool retryAfterHeaderLoad = false;
 			int preflightRequest = CurrentScrollRequest;
 			int preflightVersion = _groupHeaderScrollVersion;
 
@@ -313,7 +314,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				// Offscreen attributes still have a nonzero estimate for headers that measure to zero.
 				if (preflight && header is null && template is not null &&
-					(!HasOffscreenHeaderExtent(template, targetGroup, headerFrame.Size) || !IsCurrentTarget(path)))
+					(!HasOffscreenHeaderExtent(collectionView, template, targetGroup, headerFrame.Size, out retryAfterHeaderLoad) ||
+					 !IsCurrentTarget(path)))
 					return false;
 
 				frame = headerFrame;
@@ -375,18 +377,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 
 				_groupHeaderScrollCorrectionPending = false;
-				if (corrections++ == maxCorrections || !TryGetCurrentHeaderFrame(out var frame))
+				if (corrections++ < maxCorrections)
 				{
-					Debug.WriteLine("Unable to finish aligning the requested group header.");
-					return;
+					if (TryGetCurrentHeaderFrame(out var frame))
+					{
+						ScrollToHeaderFrame(frame, animated: false);
+						return;
+					}
+
+					// The first layout at the destination may just have queued the real header's Loaded event.
+					if (retryAfterHeaderLoad)
+					{
+						retryAfterHeaderLoad = false;
+						QueueCorrection();
+						return;
+					}
 				}
 
-				ScrollToHeaderFrame(frame, animated: false);
+				Debug.WriteLine("Unable to finish aligning the requested group header.");
 			}
 		}
 
-		bool HasOffscreenHeaderExtent(DataTemplate template, object group, CGSize estimatedSize)
+		bool HasOffscreenHeaderExtent(UICollectionView collectionView, DataTemplate template, object group,
+			CGSize estimatedSize, out bool needsLoaded)
 		{
+			needsLoaded = false;
 			var itemsView = ItemsView;
 			var mauiContext = itemsView.FindMauiContext();
 			if (mauiContext is null || template.CreateContent(group, itemsView) is not View header)
@@ -396,15 +411,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			try
 			{
 				header.BindingContext = group;
-				header.ToPlatform(mauiContext);
+				var platformHeader = header.ToPlatform(mauiContext);
 				header.Parent = itemsView;
-				IView view = header;
-				if (view.Visibility == Visibility.Collapsed)
+				if (HasExtent(header, estimatedSize))
+					return true;
+
+				if (collectionView.Window is not { } window || platformHeader.Superview is not null)
 					return false;
 
-				return ScrollDirection == UICollectionViewScrollDirection.Vertical
-					? view.Measure(estimatedSize.Width, double.PositiveInfinity).Height > 0
-					: view.Measure(double.PositiveInfinity, estimatedSize.Height).Width > 0;
+				// A template can acquire positive extent only after its native view is loaded.
+				using var host = new UIView { Hidden = true };
+				try
+				{
+					window.AddSubview(host);
+					host.AddSubview(platformHeader);
+					header.RefreshPlatformLoadedStatus();
+					needsLoaded = HasExtent(header, estimatedSize);
+					return needsLoaded;
+				}
+				finally
+				{
+					platformHeader.RemoveFromSuperview();
+					host.RemoveFromSuperview();
+				}
 			}
 			finally
 			{
@@ -413,6 +442,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				header.DisconnectHandlers();
 			}
 		}
+
+		bool HasExtent(IView header, CGSize estimatedSize) =>
+			header.Visibility != Visibility.Collapsed &&
+			(ScrollDirection == UICollectionViewScrollDirection.Vertical
+				? header.Measure(estimatedSize.Width, double.PositiveInfinity).Height > 0
+				: header.Measure(double.PositiveInfinity, estimatedSize.Height).Width > 0);
 
 		internal override void NativeScrolled(bool reenteredScrolled)
 		{

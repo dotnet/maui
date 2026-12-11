@@ -288,12 +288,9 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(estimate.Frame.Y > nativeView.Bounds.Y + nativeView.Bounds.Height);
 				}
 
-				if (!collapsed)
-				{
-					var initialOffset = nativeView.ContentOffset;
-					collectionView.ScrollToGroup(unavailableGroup, animate: false);
-					Assert.Equal(initialOffset, nativeView.ContentOffset);
-				}
+				var initialOffset = nativeView.ContentOffset;
+				collectionView.ScrollToGroup(unavailableGroup, animate: false);
+				Assert.Equal(initialOffset, nativeView.ContentOffset);
 
 				using var itemPath = NSIndexPath.FromItemSection(0, targetGroup);
 				Assert.Null(nativeView.CellForItem(itemPath));
@@ -317,8 +314,13 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ScrollToGroupAlignsHeaderMadeVisibleWhenHandlerAttaches() =>
 			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, visibleOnHandlerAttached: true);
 
+		[Fact]
+		public Task ScrollToGroupAlignsHeaderMadeVisibleWhenLoaded() =>
+			CheckFirstScrollToGroup(animate: false, emptyTarget: false, scrollToStart: false, visibleOnLoaded: true);
+
 		async Task CheckFirstScrollToGroup(bool animate, bool emptyTarget, bool scrollToStart, bool? startDrag = null,
-			bool useValueTypeGroups = false, bool directNativeScroll = false, bool visibleOnHandlerAttached = false)
+			bool useValueTypeGroups = false, bool directNativeScroll = false, bool visibleOnHandlerAttached = false,
+			bool visibleOnLoaded = false)
 		{
 			if (startDrag.HasValue)
 			{
@@ -353,13 +355,19 @@ namespace Microsoft.Maui.DeviceTests
 				}),
 				GroupHeaderTemplate = new DataTemplate(() =>
 				{
-					var header = new Label { HeightRequest = 48, Text = "Group header", IsVisible = !visibleOnHandlerAttached };
+					var header = new Label { HeightRequest = 48, Text = "Group header", IsVisible = !visibleOnHandlerAttached && !visibleOnLoaded };
 					if (visibleOnHandlerAttached)
 						header.HandlerChanged += static (sender, _) =>
 						{
 							var label = (Label)sender;
 							if (label.Handler is not null)
 								label.IsVisible = true;
+						};
+					if (visibleOnLoaded)
+						header.Loaded += static (sender, _) =>
+						{
+							var label = (Label)sender;
+							label.IsVisible = true;
 						};
 					return header;
 				})
