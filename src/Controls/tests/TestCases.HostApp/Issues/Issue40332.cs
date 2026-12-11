@@ -113,6 +113,16 @@ public class Issue40332 : ContentPage
 								}),
 							}
 						},
+#if WINDOWS
+						new HorizontalStackLayout
+						{
+							Spacing = 4,
+							Children =
+							{
+								CreateButton("ReplaceGroupedSource", ShowGroupedReplacementScenario),
+							}
+						},
+#endif
 					}
 				},
 				_eventLog,
@@ -123,6 +133,11 @@ public class Issue40332 : ContentPage
 
 	void Reset()
 	{
+#if WINDOWS
+		var grid = (Grid)Content;
+		if (!ReferenceEquals(grid.Children[2], _collectionView))
+			grid.Children[2] = _collectionView;
+#endif
 		_collectionView.ItemTapped -= OnItemTapped;
 		_collectionView.ItemTapped += OnItemTapped;
 		_collectionView.ItemTappedCommand = null;
@@ -135,6 +150,34 @@ public class Issue40332 : ContentPage
 		_entries.Clear();
 		_eventLog.Text = "Log:";
 	}
+
+#if WINDOWS
+	void ShowGroupedReplacementScenario()
+	{
+		var first = new Issue40332Group("G1", new[] { "A" });
+		var second = new Issue40332Group("G2", new[] { "B" });
+		var view = new CollectionView
+		{
+			IsGrouped = true,
+			SelectionMode = SelectionMode.Single,
+			ItemTemplate = _itemTemplate,
+			GroupHeaderTemplate = _collectionView.GroupHeaderTemplate,
+			ItemsSource = new[] { first, second },
+		};
+		view.SelectionChanged += (_, e) =>
+		{
+			if (e.CurrentSelection.Count == 1 && Equals(e.CurrentSelection[0], "B"))
+			{
+				Log("Selection:B");
+				view.ItemsSource = new[] { new Issue40332Group("G2", new[] { "Replacement" }) };
+			}
+		};
+		view.ItemTapped += (_, e) =>
+			Log($"Tapped:{e.Item}@{e.ItemIndex}/{(ReferenceEquals(e.Group, second) ? "OriginalG2" : "UnexpectedGroup")}");
+		Grid.SetRow(view, 2);
+		((Grid)Content).Children[2] = view;
+	}
+#endif
 
 	void OnItemTapped(object sender, ItemTappedEventArgs e)
 	{

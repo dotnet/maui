@@ -63,6 +63,25 @@ public class Issue40332 : _IssuesUITest
 		App.DoubleClick("ItemC");
 		WaitForLog("Tapped:C@2;Tapped:C@2");
 	}
+
+	[Test]
+	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
+	public void GroupedTapUsesOriginalRowWhenSelectionReplacesTheSource()
+	{
+		// The default and CV1 Windows CI lanes run this same test against their respective handlers.
+		ResetPage();
+		App.Tap("ReplaceGroupedSource");
+
+		ClickRowElement("ItemB");
+
+		WaitForLog("Selection:B;Tapped:B@3/OriginalG2");
+	}
+
+	void ClickRowElement(string automationId)
+	{
+		var bounds = App.WaitForElement(automationId).GetRect();
+		App.Click(bounds.CenterX(), bounds.CenterY());
+	}
 #endif
 
 	[Test]
