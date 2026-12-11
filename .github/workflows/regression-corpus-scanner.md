@@ -186,6 +186,8 @@ safe-outputs:
     report-as-issue: false
 
 timeout-minutes: 20
+max-ai-credits: 500
+max-daily-ai-credits: 1000
 
 ---
 

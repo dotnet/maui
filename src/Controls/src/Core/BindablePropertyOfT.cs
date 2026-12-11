@@ -164,7 +164,6 @@ namespace Microsoft.Maui.Controls
 				context.SetValue(SetterSpecificity.DefaultValue, instanceDefault(bindable));
 				if (IsInstanceDefaultSet(bindable))
 					context.Attributes = BindableObject.BindableContextAttributes.IsDefaultValueCreated;
-				bindable.OnInstanceDefaultContextCreatedCore(this);
 			}
 			else
 			{
@@ -478,13 +477,16 @@ namespace Microsoft.Maui.Controls
 		}
 
 		internal void OnUnstoredPropertyChanged<T>(BindableProperty<T> property, T original, T value)
+			=> OnUnstoredPropertyChanged(property, original, value, _applying);
+
+		internal void OnUnstoredPropertyChanged<T>(BindableProperty<T> property, T original, T value, bool currentlyApplying)
 		{
-			if (GetContext(property) is { } context)
+			if (!currentlyApplying && GetContext(property) is { } context)
 			{
 				BindingBase binding = context.Bindings.GetValue();
-				if (binding is not null && !_applying)
+				if (binding is not null)
 				{
-					bool currentlyApplying = _applying;
+					bool wasApplying = _applying;
 					_applying = true;
 					try
 					{
@@ -492,12 +494,31 @@ namespace Microsoft.Maui.Controls
 					}
 					finally
 					{
-						_applying = currentlyApplying;
+						_applying = wasApplying;
 					}
 				}
 			}
 
 			OnBindablePropertySet(property, original, value);
+		}
+
+		internal bool IsApplyingBinding => _applying;
+
+		// A context created mid-notification inherits the unstored write's guard until the set completes.
+		internal void FinishUnstoredPropertySet(BindablePropertyContext context, bool published)
+		{
+			bool currentlyApplying = _applying;
+			try
+			{
+				if (published && context.DelayedSetters is { } delayQueue)
+					ApplyDelayedSetters(delayQueue);
+			}
+			finally
+			{
+				_applying = currentlyApplying;
+				context.DelayedSetters = null;
+				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+			}
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]

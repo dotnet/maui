@@ -7,7 +7,6 @@ namespace Microsoft.Maui.Controls;
 /// <summary>
 /// An item in a toolbar or displayed on a Page.
 /// </summary>
-/// <remarks>Any changes made to the properties of the toolbar item after it has been added will be ignored.</remarks>
 public class ToolbarItem : MenuItem
 {
 	static readonly BindableProperty OrderProperty = BindableProperty<ToolbarItemOrder>.CreateCompatible(nameof(Order), typeof(ToolbarItem), ToolbarItemOrder.Default, validateValue: (bo, o) =>
@@ -17,6 +16,10 @@ public class ToolbarItem : MenuItem
 	});
 
 	static readonly BindableProperty PriorityProperty = BindableProperty<int>.CreateCompatible(nameof(Priority), typeof(ToolbarItem), 0);
+
+	/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
+	public static readonly BindableProperty IsVisibleProperty = BindableProperty.Create(
+		nameof(IsVisible), typeof(bool), typeof(ToolbarItem), true);
 
 	/// <summary>Bindable property for <see cref="BadgeText"/>.</summary>
 	public static readonly BindableProperty BadgeTextProperty = BindableProperty<string>.CreateCompatible(
@@ -87,6 +90,17 @@ public class ToolbarItem : MenuItem
 	{
 		get { return GetValue((BindableProperty<int>)PriorityProperty); }
 		set { SetValue((BindableProperty<int>)PriorityProperty, value); }
+	}
+
+	/// <summary>
+	/// Gets or sets whether this item is displayed in the toolbar or its overflow menu.
+	/// The default is <see langword="true"/>. This is a bindable property.
+	/// </summary>
+	/// <remarks>Hiding the item does not remove it from its owning toolbar items collection.</remarks>
+	public bool IsVisible
+	{
+		get => (bool)GetValue(IsVisibleProperty);
+		set => SetValue(IsVisibleProperty, value);
 	}
 
 	/// <summary>
