@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Handlers
 		Drawable? _appliedBackground;
 		IImageSourceServiceResult<Drawable>? _backgroundImage;
 		CancellationTokenSource? _backgroundLoad;
+		uint _backgroundRequest;
 		bool _hasManagedBackground;
 
 		protected override MauiTriStateCheckBox CreatePlatformView()
@@ -41,6 +42,7 @@ namespace Microsoft.Maui.Handlers
 			platformView.CheckedStateChanged -= OnCheckedStateChanged;
 			platformView.ToggleRequested -= OnToggleRequested;
 			RestoreDefaultTint(platformView);
+			++_backgroundRequest;
 			CancelBackgroundLoad();
 			RestoreDefaultBackground(platformView);
 			base.DisconnectHandler(platformView);
@@ -54,7 +56,17 @@ namespace Microsoft.Maui.Handlers
 			var paint = checkbox.Background;
 			if (handler is TriStateCheckboxHandler triStateHandler)
 			{
+				var request = ++triStateHandler._backgroundRequest;
 				triStateHandler.CancelBackgroundLoad();
+				// Cancellation callbacks can disconnect, reconnect, or map another background.
+				var elementHandler = (IElementHandler)handler;
+				if (request != triStateHandler._backgroundRequest ||
+					!ReferenceEquals(elementHandler.VirtualView, checkbox) ||
+					!ReferenceEquals(elementHandler.PlatformView, platformView))
+				{
+					return;
+				}
+
 				if (paint is ImageSourcePaint { ImageSource: { IsEmpty: false } source })
 					triStateHandler.LoadBackgroundAsync(platformView, source).FireAndForget(handler);
 				else if (paint.IsNullOrEmpty() || paint is ImageSourcePaint)
@@ -176,7 +188,9 @@ namespace Microsoft.Maui.Handlers
 
 		public static partial void MapIsChecked(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			if (((IElementHandler)handler).PlatformView is not MauiTriStateCheckBox platformView)
+			var elementHandler = (IElementHandler)handler;
+			if (!ReferenceEquals(elementHandler.VirtualView, checkbox) ||
+				elementHandler.PlatformView is not MauiTriStateCheckBox platformView)
 			{
 				return;
 			}

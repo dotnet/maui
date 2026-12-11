@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
@@ -73,7 +74,9 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateCharacterSpacing(this Control nativeControl, ITextStyle text) =>
 			nativeControl.CharacterSpacing = text.CharacterSpacing.ToEm();
 
-		internal static async Task UpdateBackgroundImageAsync(this FrameworkElement platformView, IImageSource? imageSource, IImageSourceServiceProvider? provider, System.Action<ImageBrush>? apply = null)
+		internal static async Task UpdateBackgroundImageAsync(this FrameworkElement platformView, IImageSource? imageSource,
+			IImageSourceServiceProvider? provider, System.Action<ImageBrush>? apply = null,
+			CancellationToken cancellationToken = default)
 		{
 			if (platformView == null)
 				return;
@@ -96,13 +99,13 @@ namespace Microsoft.Maui.Platform
 				IImageSourceServiceResult<ImageSource>? nativeBackgroundImageSource;
 				try
 				{
-					nativeBackgroundImageSource = await service.GetImageSourceAsync(imageSource);
+					nativeBackgroundImageSource = await service.GetImageSourceAsync(imageSource, cancellationToken: cancellationToken);
 				}
 				catch (OperationCanceledException) when (apply is not null)
 				{
 					return;
 				}
-				if (!BackgroundImageRequests.IsCurrent(platformView, request))
+				if (cancellationToken.IsCancellationRequested || !BackgroundImageRequests.IsCurrent(platformView, request))
 				{
 					nativeBackgroundImageSource?.Dispose();
 					return;

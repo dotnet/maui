@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -13,6 +15,8 @@ namespace Microsoft.Maui.Handlers
 		bool _setThreeState;
 		object? _originalBackground;
 		Brush? _appliedBackground;
+		CancellationTokenSource? _backgroundLoad;
+		uint _backgroundRequest;
 
 		protected override CheckBox CreatePlatformView()
 		{
@@ -56,6 +60,8 @@ namespace Microsoft.Maui.Handlers
 			_setThreeState = false;
 			_originalThreeState = null;
 			platformView.UpdateTriStateCheckBoxForeground(null);
+			++_backgroundRequest;
+			CancelBackgroundLoad();
 			RestoreBackground(platformView);
 			base.DisconnectHandler(platformView);
 		}
@@ -63,7 +69,8 @@ namespace Microsoft.Maui.Handlers
 		public static partial void MapIsChecked(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
 			var elementHandler = (IElementHandler)handler;
-			if (elementHandler.PlatformView is not CheckBox platformView)
+			if (!ReferenceEquals(elementHandler.VirtualView, checkbox) ||
+				elementHandler.PlatformView is not CheckBox platformView)
 			{
 				return;
 			}
@@ -79,7 +86,9 @@ namespace Microsoft.Maui.Handlers
 				platformView.IsThreeState = true;
 				if (!ReferenceEquals(elementHandler.VirtualView, checkbox) ||
 					!ReferenceEquals(elementHandler.PlatformView, platformView))
+				{
 					return;
+				}
 			}
 			platformView.IsChecked = checkbox.IsChecked;
 		}
@@ -100,10 +109,20 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
+			var request = ++triState._backgroundRequest;
+			triState.CancelBackgroundLoad();
+			var elementHandler = (IElementHandler)handler;
+			if (request != triState._backgroundRequest ||
+				!ReferenceEquals(elementHandler.VirtualView, checkbox) ||
+				!ReferenceEquals(elementHandler.PlatformView, platformView))
+			{
+				return;
+			}
+
 			var paint = checkbox.Background;
 			if (paint is ImageSourcePaint { ImageSource: { } source })
 			{
-				triState.MapImageBackground(platformView, source);
+				triState.MapImageBackgroundAsync(platformView, source).FireAndForget(triState);
 				return;
 			}
 
@@ -119,11 +138,30 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		void MapImageBackground(CheckBox platformView, IImageSource source)
+		async Task MapImageBackgroundAsync(CheckBox platformView, IImageSource source)
 		{
-			var provider = this.GetRequiredService<IImageSourceServiceProvider>();
-			platformView.UpdateBackgroundImageAsync(source, provider, brush => ApplyBackground(platformView, brush))
-				.FireAndForget(this);
+			using var load = new CancellationTokenSource();
+			_backgroundLoad = load;
+			try
+			{
+				var provider = this.GetRequiredService<IImageSourceServiceProvider>();
+				await platformView.UpdateBackgroundImageAsync(source, provider,
+					brush => ApplyBackground(platformView, brush), load.Token);
+			}
+			finally
+			{
+				if (ReferenceEquals(_backgroundLoad, load))
+				{
+					_backgroundLoad = null;
+				}
+			}
+		}
+
+		void CancelBackgroundLoad()
+		{
+			var load = _backgroundLoad;
+			_backgroundLoad = null;
+			load?.Cancel();
 		}
 
 		void ApplyBackground(CheckBox platformView, Brush brush)

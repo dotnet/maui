@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using CoreAnimation;
 using Microsoft.Maui.Graphics;
 using UIKit;
@@ -13,6 +15,7 @@ namespace Microsoft.Maui.Handlers
 		int _originalBackgroundLayerIndex;
 		CALayer? _appliedBackgroundLayer;
 		uint _backgroundRequest;
+		CancellationTokenSource? _backgroundLoad;
 
 		protected virtual float MinimumSize => 44f;
 
@@ -38,6 +41,7 @@ namespace Microsoft.Maui.Handlers
 			platformView.SetTriState(platformView.IsChecked);
 			platformView.SetManagedCheckBoxTint(null);
 			++_backgroundRequest;
+			CancelBackgroundLoad();
 			RestoreBackground(platformView);
 			base.DisconnectHandler(platformView);
 		}
@@ -53,6 +57,15 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			var request = ++triState._backgroundRequest;
+			triState.CancelBackgroundLoad();
+			var elementHandler = (IElementHandler)handler;
+			if (request != triState._backgroundRequest ||
+				!ReferenceEquals(elementHandler.VirtualView, checkbox) ||
+				!ReferenceEquals(elementHandler.PlatformView, platformView))
+			{
+				return;
+			}
+
 			switch (checkbox.Background)
 			{
 				case SolidPaint solid when !solid.IsNullOrEmpty():
@@ -65,7 +78,8 @@ namespace Microsoft.Maui.Handlers
 						triState.RestoreBackground(platformView);
 					break;
 				case ImageSourcePaint { ImageSource: { } source }:
-					triState.MapImageBackground(platformView, checkbox, source, request);
+					triState.MapImageBackgroundAsync(platformView, new WeakReference<ITriStateCheckbox>(checkbox), source, request)
+						.FireAndForget(triState);
 					break;
 				default:
 					triState.RestoreBackground(platformView);
@@ -73,16 +87,35 @@ namespace Microsoft.Maui.Handlers
 			}
 		}
 
-		void MapImageBackground(MauiCheckBox platformView, ITriStateCheckbox checkbox, IImageSource source, uint request)
+		async Task MapImageBackgroundAsync(MauiCheckBox platformView, WeakReference<ITriStateCheckbox> view,
+			IImageSource source, uint request)
 		{
-			var handler = (IElementHandler)this;
-			var view = new WeakReference<ITriStateCheckbox>(checkbox);
-			var provider = this.GetRequiredService<IImageSourceServiceProvider>();
-			platformView.UpdateBackgroundImageSourceAsync(source, provider,
-				layer => ApplyBackground(platformView, UIColor.Clear, layer),
-				() => request == _backgroundRequest && view.TryGetTarget(out var target) &&
-					ReferenceEquals(handler.VirtualView, target) &&
-					ReferenceEquals(handler.PlatformView, platformView)).FireAndForget(this);
+			using var load = new CancellationTokenSource();
+			_backgroundLoad = load;
+			try
+			{
+				var handler = (IElementHandler)this;
+				var provider = this.GetRequiredService<IImageSourceServiceProvider>();
+				await platformView.UpdateBackgroundImageSourceAsync(source, provider,
+					layer => ApplyBackground(platformView, UIColor.Clear, layer),
+					() => request == _backgroundRequest && view.TryGetTarget(out var target) &&
+						ReferenceEquals(handler.VirtualView, target) &&
+						ReferenceEquals(handler.PlatformView, platformView), load.Token);
+			}
+			finally
+			{
+				if (ReferenceEquals(_backgroundLoad, load))
+				{
+					_backgroundLoad = null;
+				}
+			}
+		}
+
+		void CancelBackgroundLoad()
+		{
+			var load = _backgroundLoad;
+			_backgroundLoad = null;
+			load?.Cancel();
 		}
 
 		void ApplyBackground(MauiCheckBox platformView, UIColor color, CALayer? layer = null)
@@ -162,7 +195,9 @@ namespace Microsoft.Maui.Handlers
 
 		public static partial void MapIsChecked(ITriStateCheckboxHandler handler, ITriStateCheckbox checkbox)
 		{
-			if (((IElementHandler)handler).PlatformView is not MauiCheckBox platformView)
+			var elementHandler = (IElementHandler)handler;
+			if (!ReferenceEquals(elementHandler.VirtualView, checkbox) ||
+				elementHandler.PlatformView is not MauiCheckBox platformView)
 			{
 				return;
 			}

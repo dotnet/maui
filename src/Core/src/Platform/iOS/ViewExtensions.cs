@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
 using CoreAnimation;
 using CoreGraphics;
@@ -434,7 +435,8 @@ namespace Microsoft.Maui.Platform
 			platformView.UpdateBackgroundImageSourceAsync(imageSource, provider, null);
 
 		internal static async Task UpdateBackgroundImageSourceAsync(this UIView platformView, IImageSource? imageSource,
-			IImageSourceServiceProvider? provider, Action<CoreAnimation.CALayer>? apply, Func<bool>? isCurrent = null)
+			IImageSourceServiceProvider? provider, Action<CoreAnimation.CALayer>? apply, Func<bool>? isCurrent = null,
+			CancellationToken cancellationToken = default)
 		{
 			if (provider == null)
 				return;
@@ -449,13 +451,14 @@ namespace Microsoft.Maui.Platform
 				IImageSourceServiceResult<UIImage>? result;
 				try
 				{
-					result = await service.GetImageAsync(imageSource, scale);
+					result = await service.GetImageAsync(imageSource, scale, cancellationToken);
 				}
 				catch (OperationCanceledException) when (apply is not null)
 				{
 					return;
 				}
-				if (platformView.Handle == IntPtr.Zero || (isCurrent is not null && !isCurrent()))
+				if (cancellationToken.IsCancellationRequested || platformView.Handle == IntPtr.Zero ||
+					(isCurrent is not null && !isCurrent()))
 				{
 					result?.Dispose();
 					return;
