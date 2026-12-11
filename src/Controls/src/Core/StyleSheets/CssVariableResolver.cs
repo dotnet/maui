@@ -11,6 +11,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	static class CssVariableResolver
 	{
 		const int MaxRecursionDepth = 32;
+		const int MaxExpandedLength = 64 * 1024;
+		const int MaxResolutionWork = 4 * MaxExpandedLength;
 
 		/// <summary>
 		/// Resolves all var() references in a CSS value string using the provided variable dictionary.
@@ -25,13 +27,18 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (value.IndexOf("var(", StringComparison.Ordinal) < 0)
 				return value;
 
-			return TryResolveReferences(value, variables, resolving: null, out var result) ? result : null;
+			int workRemaining = MaxResolutionWork;
+			return TryResolveReferences(value, variables, resolving: null, 0, ref workRemaining, out var result) ? result : null;
 		}
 
-		static bool TryResolveReferences(string value, IDictionary<string, string> variables, HashSet<string> resolving, out string resolvedValue)
+		static bool TryResolveReferences(string value, IDictionary<string, string> variables, HashSet<string> resolving,
+			int depth, ref int workRemaining, out string resolvedValue)
 		{
 			resolvedValue = null;
-			if (resolving != null && resolving.Count > MaxRecursionDepth)
+			if (depth > MaxRecursionDepth || value.Length > MaxExpandedLength)
+				return false;
+			workRemaining -= value.Length + 1;
+			if (workRemaining < 0)
 				return false;
 
 			var result = new StringBuilder(value.Length);
@@ -42,10 +49,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				int varStart = value.IndexOf("var(", pos, StringComparison.Ordinal);
 				if (varStart < 0)
 				{
+					if (value.Length - pos > MaxExpandedLength - result.Length)
+						return false;
 					result.Append(value, pos, value.Length - pos);
 					break;
 				}
 
+				if (varStart - pos > MaxExpandedLength - result.Length)
+					return false;
 				result.Append(value, pos, varStart - pos);
 
 				// Find matching closing paren, handling nested parens for var(--a, var(--b, c))
@@ -68,6 +79,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				if (endIndex >= value.Length)
 				{
 					// No matching paren — append remainder as-is
+					if (value.Length - varStart > MaxExpandedLength - result.Length)
+						return false;
 					result.Append(value, varStart, value.Length - varStart);
 					break;
 				}
@@ -93,18 +106,19 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				{
 					resolving ??= new HashSet<string>(StringComparer.Ordinal);
 					resolving.Add(varName);
-					if (!TryResolveReferences(varValue, variables, resolving, out resolved))
+					if (!TryResolveReferences(varValue, variables, resolving, depth + 1, ref workRemaining, out resolved))
 						resolved = null;
 					resolving.Remove(varName);
 				}
 
-				if (resolved == null && fallback != null && !TryResolveReferences(fallback, variables, resolving, out resolved))
+				if (resolved == null && fallback != null && !TryResolveReferences(fallback, variables, resolving, depth + 1, ref workRemaining, out resolved))
 					resolved = null;
 
 				// Unresolved with no usable fallback — the whole declaration is invalid (CSS spec)
-				if (resolved == null)
+				if (resolved == null || resolved.Length > MaxExpandedLength - result.Length || resolved.Length > workRemaining)
 					return false;
 
+				workRemaining -= resolved.Length;
 				result.Append(resolved);
 				pos = endIndex + 1;
 			}
