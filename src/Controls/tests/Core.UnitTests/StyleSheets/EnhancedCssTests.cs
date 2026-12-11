@@ -338,6 +338,37 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Red, button.BackgroundColor);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DescendantStylesheetFollowsAncestorState(bool attachStylesheetLast)
+		{
+			var label = new Label { IsEnabled = false };
+			var sheet = StyleSheet.FromString("stacklayout:disabled label { opacity: 0.5; }");
+			if (!attachStylesheetLast)
+				label.Resources.Add(sheet);
+			var container = new Grid { Children = { label } };
+			var layout = new StackLayout { Children = { container } };
+			if (attachStylesheetLast)
+				label.Resources.Add(sheet);
+			Assert.Equal(1, label.Opacity);
+
+			layout.IsEnabled = false;
+			Assert.Equal(0.5, label.Opacity);
+
+			layout.IsEnabled = true;
+			Assert.False(label.IsEnabled);
+			Assert.Equal(1, label.Opacity);
+
+			var newParent = new StackLayout { IsEnabled = false };
+			layout.Children.Remove(container);
+			newParent.Children.Add(container);
+			Assert.Equal(0.5, label.Opacity);
+
+			newParent.IsEnabled = true;
+			Assert.Equal(1, label.Opacity);
+		}
+
 		[Fact]
 		public void PseudoClassValuesUseInitialAndInheritLikeOtherRules()
 		{

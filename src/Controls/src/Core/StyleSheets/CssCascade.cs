@@ -24,25 +24,44 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static readonly ConditionalWeakTable<Element, ElementState> s_states = new();
 		static readonly ConditionalWeakTable<Element, object> s_parentsWithScopedSiblingRules = new();
 		static readonly object s_scopedSiblingRulesMarker = new();
+		static readonly ConditionalWeakTable<Element, object> s_parentsWithScopedStateRules = new();
+		static readonly object s_scopedStateRulesMarker = new();
 		static readonly ConditionalWeakTable<Window, MediaState> s_mediaResults = new();
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
 		{
 			var parentState = element.Parent is { } parent ? GetComputedState(parent) : ElementState.Empty;
-			Walk(element, sheets, parentState, element is Window window ? StartWindowWalk(window) : new Context(FindWindow(element)));
+			if (Walk(element, sheets, parentState, element is Window window ? StartWindowWalk(window) : new Context(FindWindow(element)))
+				&& !parentState.UsesStatePseudoClasses)
+			{
+				// A stylesheet added to an attached descendant is applied without walking its ancestors.
+				for (var ancestor = element.Parent; ancestor != null; ancestor = ancestor.Parent)
+				{
+					if (s_parentsWithScopedStateRules.TryGetValue(ancestor, out _))
+						break;
+					if (!s_states.TryGetValue(ancestor, out var state) || !state.UsesStatePseudoClasses)
+						s_parentsWithScopedStateRules.GetValue(ancestor, static _ => s_scopedStateRulesMarker);
+				}
+			}
 		}
 
 		/// <summary>Restyles an element when its <c>:hover</c>, <c>:focus</c>, <c>:enabled</c> or <c>:disabled</c> state changes.</summary>
 		public static void OnStateChanged(Element element)
 		{
 			// A state change caused by restyling (e.g. a :focus rule that changes IsEnabled) doesn't restyle again.
-			if (s_restyling || !s_states.TryGetValue(element, out var state) || !state.UsesStatePseudoClasses)
+			if (s_restyling)
+				return;
+			var usesState = s_states.TryGetValue(element, out var state) && state.UsesStatePseudoClasses;
+			if (!usesState && !s_parentsWithScopedStateRules.TryGetValue(element, out _))
 				return;
 			s_restyling = true;
 			try
 			{
-				element.ApplyStyleSheets();
+				if (usesState)
+					element.ApplyStyleSheets();
+				else
+					RestyleStateDependentDescendants(element);
 			}
 			finally
 			{
@@ -52,6 +71,27 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		[ThreadStatic]
 		static bool s_restyling;
+
+		static bool RestyleStateDependentDescendants(Element element)
+		{
+			var found = false;
+			var children = ((IVisualTreeElement)element).GetVisualChildren();
+			for (var i = 0; i < children.Count; i++)
+			{
+				if (children[i] is not Element child)
+					continue;
+				if (s_states.TryGetValue(child, out var state) && state.UsesStatePseudoClasses)
+				{
+					child.ApplyStyleSheets();
+					found = true;
+				}
+				else if (s_parentsWithScopedStateRules.TryGetValue(child, out _))
+					found |= RestyleStateDependentDescendants(child);
+			}
+			if (!found)
+				s_parentsWithScopedStateRules.Remove(element);
+			return found;
+		}
 
 		/// <summary>Restyles the children of an element when they change, if sibling selectors are in scope.</summary>
 		public static void OnChildrenChanged(Element parent)
@@ -126,7 +166,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return Compute(element, element.GetStyleSheetsInScope(cascadeOrder: true), parentState, new Context(FindWindow(element)), out _);
 		}
 
-		static void Walk(Element element, List<StyleSheet>? sheets, ElementState parentState, Context context)
+		static bool Walk(Element element, List<StyleSheet>? sheets, ElementState parentState, Context context)
 		{
 			s_states.TryGetValue(element, out var previous);
 			var state = Compute(element, sheets, parentState, context, out var candidates);
@@ -138,8 +178,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				for (var ancestor = element.Parent; ancestor != null; ancestor = ancestor.Parent)
 					s_parentsWithScopedSiblingRules.GetValue(ancestor, static _ => s_scopedSiblingRulesMarker);
 
-			foreach (var child in ((IVisualTreeElement)element).GetVisualChildren())
+			var descendantsUseState = false;
+			var children = ((IVisualTreeElement)element).GetVisualChildren();
+			for (var i = 0; i < children.Count; i++)
 			{
+				var child = children[i];
 				if (child is not Element childElement)
 					continue;
 				var childSheets = sheets;
@@ -151,8 +194,16 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						childSheets.AddRange(sheets);
 					childSheets.AddRange(ownSheets);
 				}
-				Walk(childElement, childSheets, state, child is Window window ? StartWindowWalk(window) : context);
+				descendantsUseState |= Walk(childElement, childSheets, state, child is Window window ? StartWindowWalk(window) : context);
 			}
+
+			// Recompute on a subtree walk so a removed stylesheet or child cannot permanently enable restyling.
+			if (descendantsUseState && !state.UsesStatePseudoClasses)
+				s_parentsWithScopedStateRules.GetValue(element, static _ => s_scopedStateRulesMarker);
+			else if (s_parentsWithScopedStateRules.TryGetValue(element, out _))
+				s_parentsWithScopedStateRules.Remove(element);
+
+			return state.UsesStatePseudoClasses || descendantsUseState;
 		}
 
 		static ElementState Compute(Element element, List<StyleSheet>? sheets, ElementState parentState, Context context, out List<Candidate> candidates)
