@@ -48,17 +48,18 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				var native = Assert.IsType<MauiItemsView>(handler.PlatformView);
-				await AssertEventually(() => native.ScrollViewerControl is { ScrollableWidth: > 0 });
+				await AssertEventually(() => native.ScrollViewerControl is { ViewportWidth: > 0 } viewer &&
+					viewer.ScrollableWidth > 2 * viewer.ViewportWidth);
 				var scroll = native.ScrollViewerControl;
-				const int firstGroup = 11;
 				const int nextGroup = 5;
 				const int nextHeaderIndex = nextGroup * (groupSize + 1);
 
-				collectionView.ScrollToGroup(firstGroup, animate: false);
-				await AssertEventually(() => IsAligned(firstGroup * (groupSize + 1)), timeout: 5000);
+				// Put the target well to the left without first requiring another group-header correction.
+				Assert.True(scroll.ChangeView(scroll.ScrollableWidth, null, null, disableAnimation: true));
+				await AssertEventually(() => scroll.HorizontalOffset > scroll.ScrollableWidth / 2);
 				await DrainDispatcher();
-				Assert.True(IsAligned(firstGroup * (groupSize + 1)));
 				Assert.Null(native.ItemsRepeaterControl.TryGetElement(nextHeaderIndex));
+				double previousOffset = scroll.HorizontalOffset;
 
 				var itemRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 				scroll.ViewChanged += OnHeaderScrollCompleted;
@@ -79,8 +80,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				void OnHeaderScrollCompleted(object sender, Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs args)
 				{
-					if (args.IsIntermediate ||
-						native.ItemsRepeaterControl.TryGetElement(nextHeaderIndex) is not FrameworkElement { ActualWidth: > 0 })
+					if (args.IsIntermediate || scroll.HorizontalOffset >= previousOffset - 1)
 						return;
 
 					// The handler queues the header correction on the same final ViewChanged, before this listener.
