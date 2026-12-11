@@ -255,13 +255,16 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			bool vertical = orientation == ItemsLayoutOrientation.Vertical;
+			Color[] itemColors = [Colors.Red, Colors.Blue, Colors.Lime, Colors.Yellow, Colors.Magenta];
+			// Horizontal items must be at least WinUI's 88 DIP ListViewItem MinWidth to occupy exactly the snapped area.
+			double length = vertical ? 100 : 200;
 
 			// The looping facade's extent exceeds the size WinUI's ScrollViewer clip honors; without an
 			// explicit viewport clip, items beyond the trailing peek area render outside the CarouselView.
 			var carouselView = new CarouselView
 			{
-				HeightRequest = 100,
-				WidthRequest = 100,
+				HeightRequest = vertical ? length : 100,
+				WidthRequest = vertical ? 100 : length,
 				Loop = true,
 				PeekAreaInsets = vertical ? new Thickness(0, 25) : new Thickness(25, 0),
 				ItemsLayout = new LinearItemsLayout(orientation)
@@ -269,25 +272,30 @@ namespace Microsoft.Maui.DeviceTests
 					SnapPointsAlignment = SnapPointsAlignment.Center,
 					SnapPointsType = SnapPointsType.MandatorySingle,
 				},
-				ItemTemplate = new DataTemplate(() => new Grid { BackgroundColor = Colors.Red }),
-				ItemsSource = CreateItems(),
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var grid = new Grid();
+					grid.BindingContextChanged += (_, _) => grid.BackgroundColor = grid.BindingContext as Color;
+					return grid;
+				}),
+				ItemsSource = itemColors,
 			};
 
 			var container = new Grid
 			{
 				BackgroundColor = Colors.White,
-				HeightRequest = vertical ? 300 : 100,
-				WidthRequest = vertical ? 100 : 300,
+				HeightRequest = vertical ? length * 3 : 100,
+				WidthRequest = vertical ? 100 : length * 3,
 			};
 
 			if (vertical)
 			{
-				container.RowDefinitions.Add(new RowDefinition(100));
+				container.RowDefinitions.Add(new RowDefinition(length));
 				container.RowDefinitions.Add(new RowDefinition(GridLength.Star));
 			}
 			else
 			{
-				container.ColumnDefinitions.Add(new ColumnDefinition(100));
+				container.ColumnDefinitions.Add(new ColumnDefinition(length));
 				container.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 			}
 
@@ -295,49 +303,88 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<LayoutHandler>(container, async layoutHandler =>
 			{
-				var handler = (CarouselViewHandler)carouselView.Handler;
-				bool realized = await Wait(
-					() =>
-					{
-						handler.PlatformView.UpdateLayout();
-						return handler.PlatformView.ItemsPanelRoot is Microsoft.UI.Xaml.Controls.ItemsStackPanel itemsPanel
-							&& itemsPanel.LastVisibleIndex > itemsPanel.FirstVisibleIndex
-							&& itemsPanel.FirstVisibleIndex >= 0;
-					},
-					timeout: 10000);
-				Assert.True(realized, "CarouselView did not realize its current and peeking items.");
+				// The centered item occupies the middle of the carousel and the trailing peek area its last 25 DIP.
+				await AssertSnappedItemAndTrailingPeekAsync(layoutHandler.PlatformView, carouselView, itemColors, vertical, length, expectedPosition: 0);
 
+				carouselView.Position = 2;
+				await AssertSnappedItemAndTrailingPeekAsync(layoutHandler.PlatformView, carouselView, itemColors, vertical, length, expectedPosition: 2);
+			});
+		}
+
+		static async Task AssertSnappedItemAndTrailingPeekAsync(
+			WFrameworkElement container,
+			CarouselView carouselView,
+			Color[] itemColors,
+			bool vertical,
+			double length,
+			int expectedPosition)
+		{
+			var expectedCentered = itemColors[expectedPosition].ToWindowsColor();
+			var expectedTrailing = itemColors[(expectedPosition + 1) % itemColors.Length].ToWindowsColor();
+			byte[] pixels = [];
+			int width = 0, height = 0;
+			global::Windows.UI.Color centered = default, trailing = default;
+
+			// Rendering and snapping complete asynchronously, so sample until the carousel settles.
+			for (int attempt = 0; attempt < 50; attempt++)
+			{
 				var renderTarget = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
-				await renderTarget.RenderAsync(layoutHandler.PlatformView);
-				var pixels = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(
+				await renderTarget.RenderAsync(container);
+				pixels = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(
 					await renderTarget.GetPixelsAsync());
-				int width = renderTarget.PixelWidth;
-				int height = renderTarget.PixelHeight;
-				Assert.True(width > 0 && height > 0, "Container was not rendered.");
+				width = renderTarget.PixelWidth;
+				height = renderTarget.PixelHeight;
 
-				// Item content must stay inside the CarouselView: the remaining two thirds of the
-				// container (allowing a pixel of anti-aliasing at the boundary) must not contain items.
-				int redInsideCarousel = 0;
-				int redOutsideCarousel = 0;
-				for (int y = 0; y < height; y++)
+				if (width > 0 && height > 0)
 				{
-					for (int x = 0; x < width; x++)
-					{
-						int i = (y * width + x) * 4;
-						if (pixels[i + 2] < 200 || pixels[i + 1] > 60 || pixels[i] > 60)
-							continue;
+					centered = ColorAtCarouselOffset(length / 2);
+					trailing = ColorAtCarouselOffset(length - 12.5);
 
-						bool outside = vertical ? y >= height / 3 + 2 : x >= width / 3 + 2;
-						if (outside)
-							redOutsideCarousel++;
-						else
-							redInsideCarousel++;
+					if (carouselView.Position == expectedPosition
+						&& IsClose(centered, expectedCentered)
+						&& IsClose(trailing, expectedTrailing))
+					{
+						break;
 					}
 				}
 
-				Assert.True(redInsideCarousel > 0, "CarouselView items were not rendered.");
-				Assert.Equal(0, redOutsideCarousel);
-			});
+				await Task.Delay(100);
+			}
+
+			Assert.True(IsClose(centered, expectedCentered),
+				$"Expected item {expectedPosition} ({expectedCentered}) to be snapped to the center but found {centered}.");
+			Assert.True(IsClose(trailing, expectedTrailing),
+				$"Expected the next item ({expectedTrailing}) inside the trailing peek area but found {trailing}.");
+
+			// Item content must stay inside the CarouselView: the remaining two thirds of the container
+			// (allowing a pixel of anti-aliasing at the boundary) must still show the white background.
+			int itemPixelsOutsideCarousel = 0;
+			for (int y = 0; y < height; y++)
+			{
+				for (int x = 0; x < width; x++)
+				{
+					bool outside = vertical ? y >= height / 3 + 2 : x >= width / 3 + 2;
+					int i = (y * width + x) * 4;
+					if (outside && (pixels[i] < 200 || pixels[i + 1] < 200 || pixels[i + 2] < 200))
+						itemPixelsOutsideCarousel++;
+				}
+			}
+
+			Assert.Equal(0, itemPixelsOutsideCarousel);
+
+			// Samples the middle of the carousel's cross axis at the given main-axis DIP offset; the container is three carousels long.
+			global::Windows.UI.Color ColorAtCarouselOffset(double offset)
+			{
+				int x = vertical ? width / 2 : (int)(width * offset / (length * 3));
+				int y = vertical ? (int)(height * offset / (length * 3)) : height / 2;
+				int i = (y * width + x) * 4;
+				return global::Windows.UI.Color.FromArgb(pixels[i + 3], pixels[i + 2], pixels[i + 1], pixels[i]);
+			}
+
+			static bool IsClose(global::Windows.UI.Color actual, global::Windows.UI.Color expected) =>
+				Math.Abs(actual.R - expected.R) <= 30
+				&& Math.Abs(actual.G - expected.G) <= 30
+				&& Math.Abs(actual.B - expected.B) <= 30;
 		}
 
 		[Fact]
