@@ -180,6 +180,71 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task HidingTabsDuringSidebarModeChangeKeepsPaneClosed()
+		{
+			await RunShellTabBarTests(_ => { }, shell =>
+			{
+				var item = shell.CurrentItem;
+				var nav = Assert.IsType<MauiNavigationView>(item.Handler.PlatformView);
+				nav.IsPaneOpen = false;
+				bool hidden = false;
+				long token = nav.RegisterPropertyChangedCallback(NavigationView.PaneDisplayModeProperty, (_, _) =>
+				{
+					if (hidden || nav.PaneDisplayMode != UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left)
+						return;
+
+					hidden = true;
+					Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				});
+				try
+				{
+					Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Sidebar);
+
+					Assert.True(hidden);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+					Assert.False(nav.IsPaneOpen);
+				}
+				finally
+				{
+					nav.UnregisterPropertyChangedCallback(NavigationView.PaneDisplayModeProperty, token);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public async Task ReturningToDefaultDuringTopModeChangePreservesPaneToggle()
+		{
+			await RunShellTabBarTests(_ => { }, shell =>
+			{
+				var item = shell.CurrentItem;
+				var nav = Assert.IsType<MauiNavigationView>(item.Handler.PlatformView);
+				nav.IsPaneToggleButtonVisible = true;
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Assert.False(nav.IsPaneToggleButtonVisible);
+
+				long token = nav.RegisterPropertyChangedCallback(NavigationView.PaneDisplayModeProperty, (_, _) =>
+				{
+					if (nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top)
+						Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Default);
+				});
+				try
+				{
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.TabBar);
+
+					Assert.Equal<TabBarDisplayMode?>(TabBarDisplayMode.Default, Shell.GetTabBarDisplayMode(item));
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+					Assert.True(nav.IsPaneToggleButtonVisible);
+				}
+				finally
+				{
+					nav.UnregisterPropertyChangedCallback(NavigationView.PaneDisplayModeProperty, token);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
 		public async Task DefaultTabBarVisibilityRefreshDoesNotResetNativePane()
 		{
 			await RunShellTabBarTests(shell => Shell.SetTabBarIsVisible(shell.CurrentPage, false),

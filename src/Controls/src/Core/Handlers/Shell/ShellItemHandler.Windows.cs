@@ -898,34 +898,62 @@ namespace Microsoft.Maui.Controls.Handlers
 		void UpdateTabBarVisibility(IShellItemController item)
 		{
 			if (((IElementHandler)this).PlatformView is not MauiNavigationView mauiNavView ||
-				!ReferenceEquals(((IElementHandler)this).VirtualView, item))
+				((IElementHandler)this).VirtualView is not ShellItem shellItem ||
+				!ReferenceEquals(shellItem, item))
 			{
 				return;
 			}
 
-			if (((IElementHandler)this).VirtualView is ShellItem shellItem)
+			var mode = Shell.GetEffectiveTabBarDisplayMode(shellItem);
+			bool showTabs = item.ShowTabs;
+			var displayedMode = showTabs ? mode : TabBarDisplayMode.Default;
+			bool visible = showTabs || _currentSearchHandler is not null;
+			var previousMode = mauiNavView.PaneDisplayMode;
+			var targetMode = TabBarDisplayModeExtensions.GetTabPaneDisplayMode(displayedMode, mauiNavView.ActualWidth, visible);
+			if (targetMode != NavigationViewPaneDisplayMode.Left && _sidebarAppearanceBeforeOptIn is not null)
 			{
-				var mode = Shell.GetEffectiveTabBarDisplayMode(shellItem);
-				if (item.ShowTabs && mode != TabBarDisplayMode.Default)
-					_paneBeforeOptIn ??= (mauiNavView.IsPaneToggleButtonVisible, mauiNavView.IsPaneOpen);
-
-				var displayedMode = item.ShowTabs ? mode : TabBarDisplayMode.Default;
-				bool visible = item.ShowTabs || _currentSearchHandler is not null;
-				var previousMode = mauiNavView.PaneDisplayMode;
-				var targetMode = TabBarDisplayModeExtensions.GetTabPaneDisplayMode(displayedMode, mauiNavView.ActualWidth, visible);
-				if (targetMode != NavigationViewPaneDisplayMode.Left)
-					RestoreSidebarAppearance();
-				mauiNavView.UpdateTabBarDisplayMode(displayedMode, visible);
-				if (item.ShowTabs && mode == TabBarDisplayMode.Default && _paneBeforeOptIn is { } pane)
-				{
-					_paneBeforeOptIn = null;
-					mauiNavView.IsPaneToggleButtonVisible = pane.ToggleVisible;
-					mauiNavView.IsPaneOpen = pane.IsOpen;
-				}
-
-				if (previousMode != targetMode && _shellAppearanceElement is { } appearance)
-					ApplyAppearance(mauiNavView, appearance, sidebarOnly: true);
+				RestoreSidebarAppearance();
+				if (!StillApplying())
+					return;
 			}
+
+			if (displayedMode != TabBarDisplayMode.Default)
+				_paneBeforeOptIn ??= (mauiNavView.IsPaneToggleButtonVisible, mauiNavView.IsPaneOpen);
+
+			// Changing the pin can synchronously invoke callbacks that remap the presentation.
+			mauiNavView.PinPaneDisplayModeTo = targetMode;
+			if (!StillApplyingPinnedMode())
+				return;
+
+			if (displayedMode != TabBarDisplayMode.Default)
+			{
+				mauiNavView.IsPaneToggleButtonVisible = false;
+				if (!StillApplyingPinnedMode())
+					return;
+				bool open = targetMode == NavigationViewPaneDisplayMode.Left;
+				if (mauiNavView.IsPaneOpen != open)
+					mauiNavView.IsPaneOpen = open;
+			}
+			else if (showTabs && _paneBeforeOptIn is { } pane)
+			{
+				_paneBeforeOptIn = null;
+				mauiNavView.IsPaneToggleButtonVisible = pane.ToggleVisible;
+				if (!StillApplyingPinnedMode())
+					return;
+				mauiNavView.IsPaneOpen = pane.IsOpen;
+			}
+
+			if (previousMode != targetMode && _shellAppearanceElement is { } appearance && StillApplyingPinnedMode())
+				ApplyAppearance(mauiNavView, appearance, sidebarOnly: true);
+
+			bool StillApplyingPinnedMode() => mauiNavView.PinPaneDisplayModeTo == targetMode && StillApplying();
+
+			bool StillApplying() =>
+				ReferenceEquals(((IElementHandler)this).PlatformView, mauiNavView) &&
+				ReferenceEquals(((IElementHandler)this).VirtualView, shellItem) &&
+				Shell.GetEffectiveTabBarDisplayMode(shellItem) == mode &&
+				item.ShowTabs == showTabs &&
+				(showTabs || _currentSearchHandler is not null) == visible;
 		}
 
 		void RestoreSidebarAppearance()
