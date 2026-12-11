@@ -20,6 +20,39 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class ModalTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task ReplacingWindowPageReleasesOrdinaryModalHandlersTopFirst()
+		{
+			SetupBuilder();
+			var page = new ContentPage();
+			var window = new Window(page);
+			var lower = new ContentPage();
+			var upper = new ContentPage();
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async _ =>
+			{
+				await page.Navigation.PushModalAsync(lower, false);
+				await page.Navigation.PushModalAsync(upper, false);
+				Assert.NotNull(lower.Handler);
+				Assert.NotNull(upper.Handler);
+
+				var released = new List<Page>();
+				lower.HandlerChanged += OnHandlerChanged;
+				upper.HandlerChanged += OnHandlerChanged;
+
+				window.Page = new ContentPage();
+
+				await AssertEventually(() => lower.Handler is null && upper.Handler is null);
+				Assert.Equal<Page>(new[] { upper, lower }, released);
+
+				void OnHandlerChanged(object sender, System.EventArgs e)
+				{
+					if (sender is Page modal && modal.Handler is null)
+						released.Add(modal);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
