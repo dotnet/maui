@@ -19,7 +19,8 @@ public class Issue25599_1 : _IssuesUITest
 		App.TapTab("Settings");
 		App.WaitForElement("PushButton");
 		// Record any initial section proposal so the assertion measures only the active tap.
-		var previous = App.WaitForElement("ReselectionProposal").GetText();
+		var previous = App.WaitForElement("ReselectionProposal").GetText()
+			?? throw new AssertionException("The reselection proposal label did not expose text.");
 		int previousCount = previous == "Not triggered" ? 0 : int.Parse(previous.Split(':')[0]);
 		App.Tap("PushButton");
 		App.WaitForElement("SecondReselectionDetail");
