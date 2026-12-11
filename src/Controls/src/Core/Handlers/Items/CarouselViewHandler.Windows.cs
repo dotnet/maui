@@ -153,7 +153,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			base.UpdateItemsSource();
 
-			if (_isCarouselViewReady && ItemsView.Loop)
+			if (_isCarouselViewReady)
 				UpdateInitialPosition();
 		}
 
@@ -583,9 +583,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void UpdateInitialPosition()
+		void UpdateInitialPosition(bool preferPosition = false)
 		{
-			if (ListViewBase?.Items.Count is not > 0 || CollectionViewSource?.View is null)
+			if (ListViewBase?.Items.Count is not > 0 || CollectionViewSource?.View is not { Count: > 0 })
 			{
 				return;
 			}
@@ -595,17 +595,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (itemsView.Loop)
 			{
-				var currentItemPosition = itemsView.CurrentItem is null
+				var currentItemPosition = preferPosition || itemsView.CurrentItem is null
 					? -1
 					: GetItemPositionInCarousel(itemsView.CurrentItem);
 				var initialPosition = currentItemPosition >= 0 ? currentItemPosition : itemsView.Position;
 				if (currentItemPosition >= 0)
 					SetCarouselViewPosition(currentItemPosition);
 				else
+				{
+					if (!IsValidPosition(itemsView.Position))
+						return;
+
 					UpdatePosition();
+				}
 
 				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
-					|| CollectionViewSource?.View is null)
+					|| CollectionViewSource?.View is not { Count: > 0 })
 					return;
 
 				// Preserve a Position override before reconciling CurrentItem changed by app callbacks.
@@ -621,7 +626,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
-					|| CollectionViewSource?.View is null)
+					|| CollectionViewSource?.View is not { Count: > 0 })
 					return;
 
 				if (IsValidPosition(itemsView.Position))
@@ -1296,8 +1301,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var keepsLoopedItemInView = itemsView.Loop
 					&& itemsView.CurrentItem is not null
 					&& itemsView.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView;
+				var needsInitialPosition = !InitialPositionSet && count > 0;
 
-				if (currentItemOverridden || keepsLoopedItemInView)
+				if (currentItemOverridden || keepsLoopedItemInView || needsInitialPosition)
 				{
 					_collectionCurrentItemOverride = itemsView.CurrentItem;
 					QueueCollectionCurrentItemOverrideScroll(
@@ -1383,11 +1389,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
+			var positionChanged = itemsView is not null && itemsView.Position != position;
 			if (itemsView is null
+				|| CollectionViewSource?.View is null
 				|| !ReferenceEquals(itemsView.CurrentItem, currentItem)
 				|| itemsView.Position != position)
 			{
 				ClearCollectionCurrentItemOverride();
+				CompletePendingLoopInitialPosition(positionChanged);
 				return;
 			}
 
@@ -1400,6 +1409,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| !ReferenceEquals(ListViewBase.Items[position], itemTemplateContext))
 			{
 				ScheduleCollectionCurrentItemOverrideRetry();
+				return;
+			}
+
+			if (!InitialPositionSet)
+			{
+				ClearCollectionCurrentItemOverride();
+				UpdateInitialPosition();
 				return;
 			}
 
@@ -1465,6 +1481,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_collectionCurrentItemOverrideRetryCount >= MaxCollectionCurrentItemOverrideRetries)
 			{
 				ClearCollectionCurrentItemOverride();
+				CompletePendingLoopInitialPosition();
 				return;
 			}
 
@@ -1472,6 +1489,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (dispatcherQueue is null)
 			{
 				ClearCollectionCurrentItemOverride();
+				CompletePendingLoopInitialPosition();
 				return;
 			}
 
@@ -1535,6 +1553,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_collectionCurrentItemOverridePosition,
 					_collectionCurrentItemOverrideVersion);
 			}
+		}
+
+		// A dropped collection-change scroll must not leave a looping carousel uninitialized
+		// (stuck on the first physical copy with Position/CurrentItem mapping gated off).
+		void CompletePendingLoopInitialPosition(bool preferPosition = false)
+		{
+			if (((IElementHandler)this).VirtualView is CarouselView && !InitialPositionSet)
+				UpdateInitialPosition(preferPosition);
 		}
 
 		void ClearCollectionCurrentItemOverride()
