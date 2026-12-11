@@ -117,7 +117,7 @@ namespace Microsoft.Maui.Platform
 			bool isHttp = uri.IsAbsoluteUri && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 			bool nativeManaged = headerSnapshot is null && view is not null && attachedView is not null &&
 				!ReferenceEquals(attachedView, this) &&
-				(isLocal || isHostlessFile || view.Cookies is null || (isHttp && view.Cookies is { Count: 0 }));
+				(isLocal || isHostlessFile || view.Cookies is null || (isHttp && view.Cookies.GetCookies(uri).Count == 0));
 
 			if (isLocal)
 			{

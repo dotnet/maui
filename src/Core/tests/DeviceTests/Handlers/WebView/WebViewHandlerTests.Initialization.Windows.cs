@@ -117,15 +117,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task SecondNativeManagedMauiWebViewLoadsPlainHttpsWithoutAttachedHeaders(bool withCookies)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task SecondNativeManagedMauiWebViewLoadsPlainHttpsWithoutAttachedHeaders(bool withCookies, bool unrelatedCookie)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				const string url = "https://example.test/second";
 				const string header = "X-Maui-Test";
-				var handler = CreateHandler(new Controls.WebView { Cookies = withCookies ? new CookieContainer() : null });
+				var webView = new Controls.WebView { Cookies = withCookies ? new CookieContainer() : null };
+				if (unrelatedCookie)
+					webView.Cookies!.Add(new Uri("https://other.example.test/"), new Cookie("MauiOther", "present", "/"));
+				var handler = CreateHandler(webView);
 				var secondView = new MauiWebView(handler);
 				try
 				{
