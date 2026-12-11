@@ -569,7 +569,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		[Fact]
 		public void CssValuesKeepTheirPriorityRelativeToImplicitVisualStates()
 		{
-			static Button CreateButton()
+			static Color ApplyCssWithImplicitNormalState()
 			{
 				var button = new Button();
 				var normal = new VisualState { Name = VisualStateManager.CommonStates.Normal };
@@ -580,18 +580,21 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 					Property = VisualStateManager.VisualStateGroupsProperty,
 					Value = new VisualStateGroupList { new VisualStateGroup { Name = "CommonStates", States = { normal } } }
 				});
-				button.Style = style;
-				return button;
+				var page = new ContentPage();
+				page.Resources.Add(style);
+				page.Content = button;
+				Assert.Null(button.Style);
+				Assert.True(VisualStateManager.GoToState(button, VisualStateManager.CommonStates.Normal));
+				Assert.Equal(Colors.Blue, button.BackgroundColor);
+				page.Resources.Add(StyleSheet.FromString("button { background-color: red; }"));
+				return button.BackgroundColor;
 			}
 
-			var enhanced = CreateButton();
-			CreatePage("button { background-color: red; }", enhanced);
-
+			var enhanced = ApplyCssWithImplicitNormalState();
 			AppContext.SetSwitch(EnhancedSwitch, false);
-			var legacy = CreateButton();
-			CreatePage("button { background-color: red; }", legacy);
-
-			Assert.Equal(legacy.BackgroundColor, enhanced.BackgroundColor);
+			var legacy = ApplyCssWithImplicitNormalState();
+			Assert.Equal(Colors.Blue, legacy);
+			Assert.Equal(legacy, enhanced);
 		}
 
 		[Fact]
