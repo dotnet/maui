@@ -92,6 +92,28 @@ the same command releases them.
 
 ## Windows-specific notes
 
+- WinUI style `{Binding}` paths must have `x:DataType` for their actual source and
+  trim-safe accessors, for example `WinRT.GeneratedBindableCustomProperty` on the
+  model. Annotate nested data-context changes and explicit binding sources
+  separately. A clean non-Windows build cannot validate these paths: check
+  WMC1510 diagnostics in both Debug and Release Windows builds. Do not use
+  `x:SuppressXamlTrimWarnings`; use `TemplateBinding`, or set values from code
+  or an attached property when no bindable source type is available.
+  An internal model in another assembly cannot be used as `x:DataType`.
+  Bind the whole object (with no property path) to an attached property and
+  read its members from typed code; detach notifications on unload and
+  restore them on reload. Image-source observers must also handle in-place
+  mutations and cancel obsolete loads, not just compare source references.
+  Do not add WinUI's `Bindable` attribute to large public types: the XAML
+  compiler then generates `XamlTypeInfo.g.cs` metadata for the whole reachable
+  property graph, which produced invalid C# for MAUI's controls. Instead make
+  the type `partial` and list only the bound properties, for example
+  `[WinRT.GeneratedBindableCustomProperty(["Title"], [])]`. Inherited properties
+  may be named. The generated implementation is inherited and replaces
+  reflection even in JIT builds, so it hides properties that application
+  subclasses add; bind such properties through their own annotated types.
+  Exercise the bindings on Windows (ideally in a Native AOT app); a clean
+  WMC1510 count alone does not establish runtime trim safety.
 - Enable long paths (`git config --global core.longpaths true` and the
   `LongPathsEnabled` registry setting). Worktree paths plus generated
   intermediate paths can exceed `MAX_PATH` and fail with misleading
