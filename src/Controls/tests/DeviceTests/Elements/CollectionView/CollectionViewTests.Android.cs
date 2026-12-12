@@ -4284,9 +4284,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ManagedReplacementPreservesPendingNativeRangeChange(bool replaceBefore)
+		[InlineData("managed replacement", false)]
+		[InlineData("managed replacement", true)]
+		[InlineData("managed move", false)]
+		public async Task DisjointChangePreservesPendingNativeRangeChange(string change, bool before)
 		{
 			SetupBuilder();
 
@@ -4294,10 +4295,10 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var first = new List<string> { "A", "B", "C" };
 				var second = new List<string> { "D" };
-				var observed = new ObservableCollection<string> { "Observed" };
-				var offset = replaceBefore ? 1 : 0;
+				var unrelated = new ObservableCollection<string> { "Unrelated", "Other" };
+				var offset = before ? unrelated.Count : 0;
 				var groups = new ObservableCollection<IList<string>> { first, second };
-				groups.Insert(replaceBefore ? 0 : groups.Count, observed);
+				groups.Insert(before ? 0 : groups.Count, unrelated);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
 				using var removals = new RemovalObserver();
@@ -4311,12 +4312,19 @@ namespace Microsoft.Maui.DeviceTests
 					first.RemoveRange(1, 2);
 					adapter.NotifyItemRangeChanged(offset + 1, 1);
 					changes.Changes.Clear();
-					observed[0] = "Replacement";
-					Assert.Equal((replaceBefore ? 0 : 4, 1), Assert.Single(changes.Changes));
+					if (change == "managed move")
+					{
+						unrelated.Move(0, 1);
+					}
+					else
+					{
+						unrelated[0] = "Replacement";
+						Assert.Equal((before ? 0 : 4, 1), Assert.Single(changes.Changes));
+					}
 					adapter.NotifyItemRangeChanged(offset + 2, 2);
 
 					var previousCount = adapter.ItemCount;
-					groups.RemoveAt(offset);
+					groups.RemoveAt(before ? 1 : 0);
 					Assert.Equal((offset, 1), Assert.Single(removals.Removals));
 					Assert.Equal(previousCount - 1, adapter.ItemCount);
 					Assert.Equal(0, removals.ResetCount);

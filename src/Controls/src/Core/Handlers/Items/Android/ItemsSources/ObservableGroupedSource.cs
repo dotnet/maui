@@ -250,10 +250,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
 		{
-			_pendingNativeRangeChange = null;
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
+			{
+				if (_pendingNativeRangeChange is { } range
+					&& Math.Min(fromPosition, toPosition) < range.End
+					&& Math.Max(fromPosition, toPosition) >= range.Start)
+					_pendingNativeRangeChange = null;
 				return;
+			}
 
+			_pendingNativeRangeChange = null;
 			_unreconciledNativeCountChange = null;
 			if (_nativeGroupCountsUncertain)
 				return;
