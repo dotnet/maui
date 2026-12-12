@@ -305,6 +305,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (TryDeferScroll(args, ScrollEntry.ConcretePlatform))
+				return;
+
 			var position = DetermineTargetPosition(args);
 			var applicationRequest = args is not (ItemsUpdateScrollRequest or SelectionReplayScrollRequest);
 
@@ -338,6 +341,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal override bool TryDeferScroll(ScrollToRequestEventArgs args, bool fromPlatform = false)
+			=> TryDeferScroll(args, fromPlatform ? ScrollEntry.PlatformInterface : ScrollEntry.ItemsView);
+
+		bool TryDeferScroll(ScrollToRequestEventArgs args, ScrollEntry entry)
 		{
 			var adapter = ItemsViewAdapter;
 			if (args is ItemsUpdateScrollRequest or SelectionReplayScrollRequest ||
@@ -348,14 +354,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var position = DetermineTargetPosition(args);
 			var resolved = position >= 0 && position < adapter.ItemCount;
-			if (resolved && !dispatcher.HasPendingMainThreadChanges)
+			if (resolved && (entry == ScrollEntry.ConcretePlatform || !dispatcher.HasPendingMainThreadChanges))
 				return false;
 
 			var item = args.Item;
 			if (args.Mode == ScrollToMode.Position
 				? TryGetItemAt(items, args.Index, out item)
 				: ContainsItem(items, item))
-				return QueueItemRequest(adapter, dispatcher, item, args, fromPlatform: fromPlatform);
+				return QueueItemRequest(adapter, dispatcher, item, args, entry: entry);
 
 			if (resolved)
 				System.Diagnostics.Debug.WriteLine("CarouselView scroll target is not in the pending items source.");
@@ -1257,10 +1263,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool QueueItemRequest(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter,
 			ItemsViewCollectionChangedDispatcher dispatcher, object item, ScrollToRequestEventArgs scroll, bool rebuiltAdapter = false,
-			bool fromPlatform = false)
+			ScrollEntry entry = ScrollEntry.ItemsView)
 		{
 			var scrollCounter = scroll != null ? _applicationScrollCounter + 1 : _applicationScrollCounter;
-			var request = new PendingItemRequest(item, scroll, _positionRequest, scrollCounter, _currentItemUpdateCounter, fromPlatform);
+			var request = new PendingItemRequest(item, scroll, _positionRequest, scrollCounter, _currentItemUpdateCounter, entry);
 			request.Replay = () =>
 			{
 				if (ItemsViewAdapter == adapter && ReferenceEquals(_pendingItemRequest, request))
@@ -1322,7 +1328,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Native selection reporting belongs to the explicit scroll from this point on.
 				_isInternalPositionUpdate = false;
-				ReplayApplicationScroll(scroll, position, pending.FromPlatform);
+				ReplayApplicationScroll(scroll, position, pending.Entry);
 				// Include collection edits queued by observers of the initial jump.
 				if (scroll.Mode == ScrollToMode.Position &&
 					IsReplayTargetCurrent(adapter, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter) &&
@@ -1351,7 +1357,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 					else
 						KeepReplayTarget(adapter, scroll.Index, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter,
-							scroll, fromPlatform: pending.FromPlatform);
+							scroll, entry: pending.Entry);
 				}
 				return;
 			}
@@ -1394,13 +1400,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void ReplayApplicationScroll(ScrollToRequestEventArgs scroll, int position, bool fromPlatform = false)
+		enum ScrollEntry { ItemsView, PlatformInterface, ConcretePlatform }
+
+		void ReplayApplicationScroll(ScrollToRequestEventArgs scroll, int position, ScrollEntry entry)
 		{
+			if (entry == ScrollEntry.ConcretePlatform)
+			{
+				ApplyScrollTo(scroll, position);
+				return;
+			}
+
 			var previous = _replayingApplicationScroll;
 			_replayingApplicationScroll = (scroll, position);
 			try
 			{
-				if (fromPlatform)
+				if (entry == ScrollEntry.PlatformInterface)
 					ScrollTo(scroll);
 				else
 					ScrollToRequested(ItemsView, scroll);
@@ -1413,7 +1427,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void KeepReplayTarget(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, int originalIndex,
 			int positionRequest, int scrollCounter, int itemCounter, ScrollToRequestEventArgs scroll = null, bool animate = false,
-			bool centerLoop = false, bool fromPlatform = false)
+			bool centerLoop = false, ScrollEntry entry = ScrollEntry.ItemsView)
 		{
 			var source = adapter.ItemsSource;
 			if (source is not ObservableItemsSource { Snapshot: { } snapshot } ||
@@ -1473,7 +1487,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_isInternalPositionUpdate = false;
 					_scrollToCounter++;
 					if (scroll != null)
-						ReplayApplicationScroll(adjusted, position, fromPlatform);
+						ReplayApplicationScroll(adjusted, position, entry);
 					else
 						ApplyScrollTo(adjusted, position);
 				}
@@ -1481,7 +1495,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// The correction itself can queue more collection changes via PositionChanged.
 				if (IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
-					KeepReplayTarget(adapter, index, positionRequest, scrollCounter, itemCounter, scroll, animate, centerLoop, fromPlatform);
+					KeepReplayTarget(adapter, index, positionRequest, scrollCounter, itemCounter, scroll, animate, centerLoop, entry);
 			});
 		}
 
@@ -1505,14 +1519,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		sealed class PendingItemRequest(object item, ScrollToRequestEventArgs scroll, int positionRequest, int scrollCounter, int itemCounter,
-			bool fromPlatform)
+			ScrollEntry entry)
 		{
 			public object Item { get; } = item;
 			public ScrollToRequestEventArgs Scroll { get; } = scroll;
 			public int PositionRequest { get; } = positionRequest;
 			public int ScrollCounter { get; } = scrollCounter;
 			public int ItemCounter { get; } = itemCounter;
-			public bool FromPlatform { get; } = fromPlatform;
+			public ScrollEntry Entry { get; } = entry;
 			public bool TracksReplayedIndex { get; set; }
 			public Action Replay { get; set; }
 		}

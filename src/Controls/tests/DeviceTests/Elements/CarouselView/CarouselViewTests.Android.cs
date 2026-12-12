@@ -1032,8 +1032,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task DirectPlatformScrollDefersQueuedTargetWithoutReenteringScrollHooks()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DirectPlatformScrollDefersQueuedTargetWithoutReenteringScrollHooks(bool useConcretePlatformView)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1061,7 +1063,10 @@ namespace Microsoft.Maui.DeviceTests
 				Task.Run(() => items[2] = "X").GetAwaiter().GetResult();
 				items.Add("D");
 				Assert.Equal(3, recycler.GetAdapter().ItemCount);
-				((IMauiRecyclerView<CarouselView>)recycler).ScrollTo(args);
+				if (useConcretePlatformView)
+					((MauiCarouselRecyclerView)recycler).ScrollTo(args);
+				else
+					((IMauiRecyclerView<CarouselView>)recycler).ScrollTo(args);
 
 				await AssertEventually(() => carousel.Position == 3 && Equals(carousel.CurrentItem, "D") &&
 					GetPlatformPosition(handler) == 3);
