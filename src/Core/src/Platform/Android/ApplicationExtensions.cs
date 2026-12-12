@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Platform
 
 			var mauiContext = applicationContext.MakeWindowScope(activity, out var windowScope);
 
-			applicationContext.Services.InvokeLifecycleEvents<AndroidLifecycle.OnMauiContextCreated>(nameof(AndroidLifecycle.OnMauiContextCreated), del => del(mauiContext));
+			applicationContext.Services.InvokeLifecycleEvents<AndroidLifecycle.OnMauiContextCreated>(del => del(mauiContext));
 
 			var activationState = new ActivationState(mauiContext, savedInstanceState);
 
