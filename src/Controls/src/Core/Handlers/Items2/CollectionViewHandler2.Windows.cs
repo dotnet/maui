@@ -737,7 +737,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			// Publish only the restored selection, which excludes rows removed by the reset.
 			if (platformView.IsLoaded)
 			{
-				UpdatePlatformSelection();
+				UpdatePlatformSelection(useSelectionSet: true);
 				QueuePlatformSelectionUpdate(platformView);
 			}
 			else
@@ -952,7 +952,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// <summary>
 	/// Reads the current virtual (MAUI) selection state and updates the platform (WinUI) selection accordingly.
 	/// </summary>
-	void UpdatePlatformSelection()
+	void UpdatePlatformSelection(bool useSelectionSet = false)
 	{
 		if (((IElementHandler)this).PlatformView is null || ((IElementHandler)this).VirtualView is null)
 		{
@@ -997,15 +997,25 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			case ItemsViewSelectionMode.Multiple:
 				PlatformView.DeselectAll();
 
+				var selectedItems = ItemsView.SelectedItems;
+				HashSet<object?>? selection = null;
+				if (useSelectionSet && selectedItems.Count > 1)
+				{
+					selection = new HashSet<object?>(selectedItems.Count);
+					for (var index = 0; index < selectedItems.Count; index++)
+						selection.Add(selectedItems[index]);
+				}
+
 				// Use index-based access to avoid issues while the collection is updating.
 				for (int index = 0; index < itemList.Count; index++)
 				{
 					var nativeItem = itemList[index];
-					if (nativeItem is ItemTemplateContext2 itemPair && ItemsView.SelectedItems.Contains(itemPair.Item))
+					if (nativeItem is ItemTemplateContext2 itemPair &&
+						(selection?.Contains(itemPair.Item) ?? selectedItems.Contains(itemPair.Item!)))
 					{
 						PlatformView.Select(index);
 					}
-					else if (ItemsView.SelectedItems.Contains(nativeItem))
+					else if (selection?.Contains(nativeItem) ?? selectedItems.Contains(nativeItem))
 					{
 						PlatformView.Select(index);
 					}

@@ -1127,6 +1127,38 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task UntemplatedGroupingRestoresLoadedSelectionWithoutQuadraticComparisons()
+		{
+			SetupBuilderCollectionView2();
+			const int rowCount = 256;
+			var comparisons = 0;
+			var survivors = Enumerable.Range(0, rowCount).Select(i => (object)new CountingSelectionRow(i, () => comparisons++)).ToArray();
+			var removed = new object();
+			var sibling = new ObservableCollection<object> { removed };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new IEnumerable<object>[] { survivors, sibling },
+				SelectionMode = SelectionMode.Multiple
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				collectionView.UpdateSelectedItems(survivors.Append(removed).ToList());
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Count() == rowCount + 1);
+
+				comparisons = 0;
+				sibling.Clear();
+
+				Assert.InRange(comparisons, 0, rowCount * 8);
+				Assert.Equal(rowCount, handler.PlatformView.SelectedItems.Count());
+				await AssertEventually(() => collectionView.SelectedItems.Count == rowCount);
+				Assert.Equal(survivors, collectionView.SelectedItems);
+			});
+		}
+
 		sealed class CountingSelectionRow(int id, Action compare)
 		{
 			int Id => id;
