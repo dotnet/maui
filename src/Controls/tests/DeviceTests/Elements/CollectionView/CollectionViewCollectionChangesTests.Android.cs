@@ -3165,13 +3165,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(NotifyCollectionChangedAction.Remove, false, "remove:0:1|x,b,tail", 0)]
 		[InlineData(NotifyCollectionChangedAction.Remove, true, "reset|x,b,c,tail", 0)]
 		[InlineData(NotifyCollectionChangedAction.Reset, true, "reset|x,b,c,tail", 0)]
+		[InlineData(NotifyCollectionChangedAction.Replace, false, "change:0:3|replacement,x,b,tail", 1)]
+		[InlineData(NotifyCollectionChangedAction.Replace, true, "reset|replacement,x,b,c,tail", 1)]
+		[InlineData(NotifyCollectionChangedAction.Replace, false, "reset|replacement,extra,x,b,tail", 2, true)]
 		public Task GroupChangesRefreshSurvivingMaterializedGroups(
-			NotifyCollectionChangedAction action, bool countChanges, string expectedNotification, int expectedPosition)
+			NotifyCollectionChangedAction action, bool countChanges, string expectedNotification, int expectedPosition, bool unequalReplacement = false)
 		{
 			var rows = new List<string> { "a", "b" };
 			var sibling = new ObservableCollection<string> { "sibling" };
 			var tail = new ObservableCollection<string> { "tail" };
-			var groups = new ObservableCollection<IEnumerable<string>> { rows.Where(_ => true), tail };
+			var groups = new RangeObservableCollection<IEnumerable<string>>(rows.Where(_ => true), tail);
 			if (action != NotifyCollectionChangedAction.Add)
 				groups.Insert(0, sibling);
 
@@ -3191,6 +3194,13 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
+					var replacementEnumerations = 0;
+					IEnumerable<string> Replacement()
+					{
+						replacementEnumerations++;
+						yield return "replacement";
+					}
+
 					rows[0] = "x";
 					if (countChanges)
 						rows.Add("c");
@@ -3202,6 +3212,13 @@ namespace Microsoft.Maui.DeviceTests
 							break;
 						case NotifyCollectionChangedAction.Remove:
 							groups.RemoveAt(0);
+							break;
+						case NotifyCollectionChangedAction.Replace:
+							if (unequalReplacement)
+								groups.ReplaceRange(0, 1, Replacement(), new[] { "extra" });
+							else
+								groups[0] = Replacement();
+							Assert.Equal(1, replacementEnumerations);
 							break;
 						default:
 							sibling.Clear();

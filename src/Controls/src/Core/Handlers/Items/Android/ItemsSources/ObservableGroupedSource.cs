@@ -835,22 +835,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemRangeRemoved(this, absolutePosition, itemCount);
 		}
 
-		bool RefreshMaterializedGroups()
+		bool RefreshMaterializedGroups() => RefreshMaterializedGroups(0, 0).CountChanged;
+
+		(bool CountChanged, int Start, int End) RefreshMaterializedGroups(int skipStart, int skipEnd)
 		{
 			var countChanged = false;
+			var start = _groups.Count;
+			var end = 0;
 			for (int n = 0; n < _groups.Count; n++)
 			{
-				if (_groups[n] is not ListSource { HasLiveCount: false } list)
+				if ((n >= skipStart && n < skipEnd) || _groups[n] is not ListSource { HasLiveCount: false } list)
 					continue;
 
 				var previousCount = list.Count;
 				list.RefreshMaterializedItems();
 				countChanged |= list.Count != previousCount;
+				start = Math.Min(start, n);
+				end = n + 1;
 			}
 
 			if (countChanged)
 				_groupOffsets.Invalidate();
-			return countChanged;
+			return (countChanged, start, end);
 		}
 
 		void RemoveGroups(int index, int count)
@@ -900,6 +906,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					// Keep surviving group snapshots so queued child changes are applied in order.
 					ReplaceGroups(args.OldStartingIndex, args.OldItems.Count, args.NewStartingIndex, args.NewItems, prepared);
+					RefreshMaterializedGroups(args.NewStartingIndex, args.NewStartingIndex + groupCount);
 					_notifier.NotifyDataSetChanged();
 					return;
 				}
@@ -914,20 +921,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var oldStartIndex = args.OldStartingIndex > -1 ? args.OldStartingIndex : _groupSource.IndexOf(args.OldItems[0]);
 
 			var oldItemCount = CountItemsInGroups(oldStartIndex, groupCount);
-			var firstGroupIndex = Math.Min(newStartIndex, oldStartIndex);
-			var absolutePosition = GetAbsolutePosition(_groups[firstGroupIndex], 0);
+			var start = Math.Min(oldStartIndex, newStartIndex);
+			var end = Math.Max(oldStartIndex, newStartIndex) + groupCount;
+			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
 			var newItemCount = ReplaceGroups(oldStartIndex, groupCount, newStartIndex, args.NewItems, prepared);
-			if (newItemCount != oldItemCount)
+			// The incoming range was already materialized by ReplaceGroups. Rebind any refreshed siblings too.
+			var refreshed = RefreshMaterializedGroups(newStartIndex, newStartIndex + groupCount);
+			if (newItemCount != oldItemCount || refreshed.CountChanged)
 			{
 				_notifier.NotifyDataSetChanged();
+				return;
 			}
-			else if (newItemCount == 1)
+
+			var itemCount = newItemCount;
+			if (refreshed.Start < start)
+			{
+				start = refreshed.Start;
+				absolutePosition = GetAbsolutePosition(_groups[start], 0);
+			}
+			if (end - start != groupCount || refreshed.End > end)
+				itemCount = CountItemsInGroups(start, Math.Max(end, refreshed.End) - start);
+			if (itemCount == 1)
 			{
 				_notifier.NotifyItemChanged(this, absolutePosition);
 			}
 			else
 			{
-				_notifier.NotifyItemRangeChanged(this, absolutePosition, newItemCount);
+				_notifier.NotifyItemRangeChanged(this, absolutePosition, itemCount);
 			}
 		}
 
