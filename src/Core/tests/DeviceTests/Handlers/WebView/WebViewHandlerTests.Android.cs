@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.App;
@@ -110,6 +112,304 @@ namespace Microsoft.Maui.DeviceTests
 				var webView = new MauiWebView(handler, handler.MauiContext!.Context!);
 				Assert.True(RefreshViewWebViewScrollCapture.IsAttached(webView),
 					"JS bridge must be registered in the constructor, before any page load.");
+			});
+		}
+
+		[Theory]
+		[InlineData("about:blank#second", false, null, "about:blank#second")]
+		[InlineData("index.html", true, null, MauiWebView.AssetBaseUrl + "index.html")]
+		[InlineData("maui-test://bundle/second", true, null, "maui-test://bundle/second")]
+		[InlineData("https://example.test/second", true, null, "https://example.test/second")]
+		[InlineData("https://example.test/second", true, "https://other.example.test/", "https://example.test/second")]
+		[InlineData("https://example.test/second", true, "https://example.test/", "https://example.test/second")]
+		public async Task SecondNativeManagedMauiWebViewLoadsPlainDelegateUrl(string url, bool withCookies, string cookieUrl, string expectedUrl)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				string navigatingUrl = null;
+				var webView = new Controls.WebView { Cookies = withCookies ? new CookieContainer() : null };
+				var cookieName = $"MauiSecondary{Guid.NewGuid():N}";
+				if (cookieUrl is not null)
+					webView.Cookies!.Add(new Uri(cookieUrl), new Cookie(cookieName, "present", "/"));
+				webView.Navigating += (_, args) => navigatingUrl = args.Url;
+				var handler = CreateHandler<WebViewHandler>(webView);
+
+				try
+				{
+					using var view = new DelegateLoadTrackingMauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new WebViewClient();
+					view.SetWebViewClient(client);
+
+					((IWebViewDelegate)view).LoadUrl(url);
+
+					Assert.Equal(url, navigatingUrl);
+					Assert.Equal(expectedUrl, view.RequestedUrl);
+					if (cookieUrl is not null && new Uri(cookieUrl).Host == new Uri(url).Host)
+						Assert.Contains($"{cookieName}=present", CookieManager.Instance!.GetCookie(url), StringComparison.Ordinal);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SecondNativeManagedMauiWebViewLoadsWhenNavigatingClearsSource()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string url = "https://example.test/second";
+				var webView = new Controls.WebView();
+				var handler = CreateHandler(webView);
+				try
+				{
+					using var view = new DelegateLoadTrackingMauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new WebViewClient();
+					view.SetWebViewClient(client);
+					webView.Source = new Controls.HtmlWebViewSource { Html = "<p>primary</p>" };
+					webView.Navigating += (_, args) =>
+					{
+						if (args.Url == url)
+							webView.Source = null;
+					};
+
+					((IWebViewDelegate)view).LoadUrl(url);
+
+					Assert.Null(webView.Source);
+					Assert.Equal(url, view.RequestedUrl);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SecondNativeManagedMauiWebViewClearsCookiesForVisitedHost()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var url = $"https://{Guid.NewGuid():N}.example.test/second";
+				const string cookie = "MauiSecondary=present";
+				var webView = new Controls.WebView { Cookies = new CookieContainer() };
+				webView.Cookies.Add(new Uri(url), new Cookie("MauiSecondary", "present", "/"));
+				var handler = CreateHandler(webView);
+
+				try
+				{
+					handler.SyncPlatformCookies(url);
+					Assert.Contains(cookie, CookieManager.Instance!.GetCookie(url), StringComparison.Ordinal);
+					webView.Cookies = new CookieContainer();
+
+					using var view = new DelegateLoadTrackingMauiWebView(handler, handler.MauiContext!.Context!);
+					((IWebViewDelegate)view).LoadUrl(url);
+
+					Assert.Equal(url, view.RequestedUrl);
+					Assert.DoesNotContain(cookie, CookieManager.Instance!.GetCookie(url) ?? "", StringComparison.Ordinal);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SecondNativeManagedMauiWebViewCompletionSyncsResponseCookies()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var uri = new Uri($"https://{Guid.NewGuid():N}.example.test/session");
+				const string cookieName = "MauiResponse";
+				var webView = new Controls.WebView { Cookies = new CookieContainer() };
+				webView.Cookies.Add(uri, new Cookie(cookieName, "old", "/"));
+				var handler = CreateHandler(webView);
+
+				try
+				{
+					handler.SyncPlatformCookies(uri.AbsoluteUri);
+					CookieManager.Instance!.SetCookie(uri.AbsoluteUri, $"{cookieName}=new; Path=/");
+					Assert.Contains($"{cookieName}=new", CookieManager.Instance.GetCookie(uri.AbsoluteUri), StringComparison.Ordinal);
+
+					using var view = new MauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new MauiWebViewClient(handler);
+					client.OnPageFinished(view, uri.AbsoluteUri);
+
+					Assert.Equal("new", webView.Cookies.GetCookies(uri)[cookieName]?.Value);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task SecondNativeManagedMauiWebViewLoadKeepsAttachedRequestPending(bool loadHtml)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string url = "https://example.test/secondary";
+				var events = new List<WebNavigationEvent>();
+				var handler = CreateHandler(new WebViewStub
+				{
+					NavigatingDelegate = (navigationEvent, _) =>
+					{
+						events.Add(navigationEvent);
+						return false;
+					},
+					NavigatedDelegate = (navigationEvent, _, _) => events.Add(navigationEvent),
+				});
+				try
+				{
+					var state = handler.GetOrCreateRequestHeaders();
+					state.BeginRequest("https://example.test/attached", new Dictionary<string, string> { ["X-Maui-Test"] = "attached" });
+					var pending = state.PendingScope;
+					Assert.NotNull(pending);
+					handler.CurrentNavigationEvent = WebNavigationEvent.Refresh;
+
+					using var view = new DelegateLoadTrackingMauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new MauiWebViewClient(handler);
+
+					if (loadHtml)
+						((IWebViewDelegate)view).LoadHtml("<html><body>second view</body></html>", url);
+					else
+					{
+						((IWebViewDelegate)view).LoadUrl(url);
+						Assert.Equal(url, view.RequestedUrl);
+					}
+					client.OnPageStarted(view, url, null);
+					client.OnPageFinished(view, url);
+
+					Assert.Equal(new[] { loadHtml ? WebNavigationEvent.NewPage : WebNavigationEvent.Refresh, WebNavigationEvent.NewPage }, events);
+					Assert.Same(pending, state.PendingScope);
+					Assert.Equal(WebNavigationEvent.Refresh, handler.CurrentNavigationEvent);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task SecondaryNavigationAllowsOnlyAnUncancelledPrimarySourceClear(bool cancel, bool replace)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string url = "https://example.test/secondary";
+				var webView = new Controls.WebView();
+				var handler = CreateHandler(webView);
+				try
+				{
+					using var view = new MauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new MauiWebViewClient(handler);
+					using var requestUrl = AndroidUri.Parse(url)!;
+					using var request = new MainFrameRequest(requestUrl);
+					webView.Source = new Controls.HtmlWebViewSource { Html = "<p>primary</p>" };
+					var replacement = replace ? new Controls.HtmlWebViewSource { Html = "<p>replacement</p>" } : null;
+					webView.Navigating += (_, args) =>
+					{
+						if (args.Url == url)
+						{
+							webView.Source = replacement;
+							args.Cancel = cancel;
+						}
+					};
+
+					var version = handler.NavigationVersion;
+					Assert.Equal(cancel || replace, client.ShouldOverrideUrlLoading(view, request));
+					Assert.Same(replacement, webView.Source);
+					Assert.Equal(version + 1, handler.NavigationVersion);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class MainFrameRequest(AndroidUri url) : Java.Lang.Object, IWebResourceRequest
+		{
+			public AndroidUri Url => url;
+			public bool HasGesture => true;
+			public bool IsForMainFrame => true;
+			public bool IsRedirect => false;
+			public string Method => "GET";
+			public IDictionary<string, string> RequestHeaders { get; } = new Dictionary<string, string>();
+		}
+
+		sealed class DelegateLoadTrackingMauiWebView(WebViewHandler handler, Context context) : MauiWebView(handler, context)
+		{
+			public string RequestedUrl { get; private set; }
+
+			public override void LoadUrl(string url) => RequestedUrl = url;
+		}
+
+		[Fact]
+		public async Task SourceAssignedDuringOnPageStartedKeepsItsNavigationMarker()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string oldUrl = "about:blank#old";
+				const string newUrl = "about:blank#new";
+				var webView = new WebViewStub();
+				var handler = CreateHandler(webView);
+
+				try
+				{
+					webView.NavigatingDelegate = (_, url) =>
+					{
+						if (url == oldUrl)
+						{
+							webView.Source = new UrlWebViewSourceStub { Url = newUrl };
+							handler.UpdateValue(nameof(IWebView.Source));
+						}
+
+						return false;
+					};
+
+					using var client = new MauiWebViewClient(handler);
+					client.OnPageStarted(handler.PlatformView, oldUrl, null);
+					Assert.Equal(newUrl, handler.UrlCanceled);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectHandlerClearsRequestHeaders()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string url = "https://example.test/first";
+				var handler = CreateHandler(new WebViewStub());
+				try
+				{
+					var state = handler.GetOrCreateRequestHeaders();
+					var headers = new Dictionary<string, string> { ["X-Maui-Test"] = "previous" };
+					state.BeginRequest(url, headers);
+					state.OnCommitted(url);
+					state.BeginRequest(url, headers);
+					Assert.NotNull(state.GetReloadHeaders(url));
+					Assert.NotNull(state.PendingScope);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				Assert.Null(handler.RequestHeaders);
 			});
 		}
 
