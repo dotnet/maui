@@ -5551,6 +5551,53 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(false, true)]
+		public void WritableTypedAncestorItemPreservesInlineSelectionNotificationOrder(bool editItems, bool echoSelection = false)
+		{
+			var previous = new PickerSelectionContext(null, "A") { Caption = "Previous" };
+			var next = new PickerSelectionContext(null, "B") { Caption = "Next" };
+			var picker = new Picker();
+			picker.Items.Add("A");
+			picker.Items.Add("B");
+			var parent = new ContentView { Content = picker, BindingContext = previous };
+			var mapper = new PropertyMapper<IPicker, IViewHandler>();
+			if (editItems || echoSelection)
+				mapper.AppendToMapping(nameof(Picker.Title), (_, view) =>
+				{
+					if (view.Title != "Next")
+						return;
+					if (echoSelection)
+						view.SelectedIndex = -1;
+					if (editItems)
+						((Picker)view).Items.RemoveAt(0);
+				});
+			new IndependentPickerHandler(mapper).SetVirtualView(picker);
+
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+				model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
+			{
+				Mode = BindingMode.TwoWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			if (editItems || echoSelection)
+				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+
+			var outgoingWrites = previous.ItemWrites;
+			parent.BindingContext = next;
+
+			var incoming = (editItems ? 0 : 1, (object)"B");
+			Assert.Equal(editItems ? incoming : echoSelection ? (-1, null) : (0, (object)"A"), Assert.Single(observed));
+			Assert.Equal(incoming, (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(outgoingWrites, previous.ItemWrites);
+			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(0, next.ChangedItemWrites);
+		}
+
+		[Theory]
 		[InlineData(true, false)]
 		[InlineData(true, false, true)]
 		[InlineData(true, false, true, true)]
