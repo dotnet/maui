@@ -94,8 +94,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 2, true, 20)]
 		[InlineData(false, 2, false, 0, true, 1)]
 		[InlineData(false, 2, true, 0, true, 1)]
+		[InlineData(false, 2, false, 0, true, 1, SnapPointsType.MandatorySingle)]
+		[InlineData(false, 2, true, 0, true, 1, SnapPointsType.MandatorySingle)]
 		public async Task ReplacingSourceWithSingletonDefersSelection(bool loop, int initialItemCount, bool assignCurrentItem,
-			int horizontalPeek, bool vertical = false, int initialPosition = 0)
+			int horizontalPeek, bool vertical = false, int initialPosition = 0, SnapPointsType snapPointsType = SnapPointsType.None)
 		{
 			SetupBuilder();
 			var items = initialItemCount == 1 ? new[] { "First" } : new[] { "First", "Second" };
@@ -113,7 +115,11 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			if (vertical)
 			{
-				carousel.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None };
+				carousel.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = snapPointsType,
+					SnapPointsAlignment = SnapPointsAlignment.Center
+				};
 			}
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
@@ -159,9 +165,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReplacingVerticalSourceFromNonzeroPositionDefersFirstItemSelection(bool assignCurrentItem)
+		[InlineData(false, SnapPointsType.None)]
+		[InlineData(true, SnapPointsType.None)]
+		[InlineData(false, SnapPointsType.MandatorySingle)]
+		[InlineData(true, SnapPointsType.MandatorySingle)]
+		public async Task ReplacingVerticalSourceFromNonzeroPositionDefersFirstItemSelection(bool assignCurrentItem, SnapPointsType snapPointsType)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second" };
@@ -173,7 +181,11 @@ namespace Microsoft.Maui.DeviceTests
 				WidthRequest = 300,
 				HeightRequest = 200,
 				ItemsSource = items,
-				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = snapPointsType,
+					SnapPointsAlignment = SnapPointsAlignment.Center
+				},
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};

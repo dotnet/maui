@@ -423,10 +423,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 			bool settledLoopReset = current?.Loop == true && !needsResetForSelection;
 			bool deferSettledSelection = settledLoopReset || (!needsResetForSelection && resetNativeOffset);
-			// A plain vertical replacement already has a valid first page at the base reload's zero offset.
+			// Unsnapped and centered full-page vertical layouts have a valid first page at zero offset.
 			bool deferVerticalSelection = current is { Loop: false } &&
-				current.ItemsLayout is { Orientation: ItemsLayoutOrientation.Vertical, SnapPointsType: SnapPointsType.None } &&
-				current.PeekAreaInsets.VerticalThickness == 0;
+				current.PeekAreaInsets.VerticalThickness == 0 &&
+				current.ItemsLayout is { Orientation: ItemsLayoutOrientation.Vertical } layout &&
+				(layout.SnapPointsType == SnapPointsType.None ||
+					layout is
+					{
+						SnapPointsType: SnapPointsType.MandatorySingle,
+						SnapPointsAlignment: SnapPointsAlignment.Center,
+						ItemSpacing: 0
+					});
 			bool wasReloadingDeferredSelection = _isReloadingDeferredSelection;
 			_isReloadingDeferredSelection |= deferSettledSelection || deferVerticalSelection;
 			try
