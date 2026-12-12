@@ -138,6 +138,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var native = handler.PlatformView;
 				Assert.True(native.IsLoaded);
+				native.StepFrequency = 0.5;
 
 				handler.SetVirtualView(replacement);
 
@@ -147,8 +148,39 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(4d, native.Value);
 
 				replacement.StepSize = null;
-				native.Value = 6.25;
-				Assert.Equal(6.25, replacement.Value);
+				native.Value = 6.5;
+				Assert.Equal(6.5, replacement.Value);
+
+				replacement.StepSize = 2;
+				var continuousReplacement = new Slider(0, 10, 4);
+				handler.SetVirtualView(continuousReplacement);
+				Assert.Equal(0.5, native.StepFrequency);
+				Assert.Equal(4d, native.Value);
+			});
+		}
+
+		[Fact]
+		public Task ClearingWindowsStepSizeRestoresCustomizedFrequency()
+		{
+			var slider = new Slider(0, 10, 4);
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+				native.StepFrequency = 0.5;
+
+				slider.StepSize = 2;
+				Assert.Equal(2d, native.StepFrequency);
+				slider.StepSize = 5;
+				Assert.Equal(5d, native.StepFrequency);
+
+				slider.StepSize = null;
+				Assert.Equal(0.5d, native.StepFrequency);
+
+				native.StepFrequency = 0.25;
+				slider.StepSize = 2;
+				slider.StepSize = null;
+				Assert.Equal(0.25, native.StepFrequency);
 			});
 		}
 

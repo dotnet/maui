@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Handlers
 		PointerEventHandler? _pointerReleasedHandler;
 		bool _updatingStepValue;
 		bool _wasStepped;
+		double? _continuousStepFrequency;
 
 		protected override Slider CreatePlatformView()
 		{
@@ -58,6 +59,7 @@ namespace Microsoft.Maui.Handlers
 
 			_thumbSize = null;
 			_wasStepped = false;
+			_continuousStepFrequency = null;
 		}
 
 		public static void MapMinimum(ISliderHandler handler, ISlider slider)
@@ -78,7 +80,7 @@ namespace Microsoft.Maui.Handlers
 		/// <inheritdoc />
 		public override void SetVirtualView(IView view)
 		{
-			if (view is not ISteppedSlider { StepSize: not null } && !_wasStepped)
+			if (view is not ISteppedSlider { StepSize: not null } && !_wasStepped && !_continuousStepFrequency.HasValue)
 			{
 				base.SetVirtualView(view);
 				return;
@@ -93,6 +95,8 @@ namespace Microsoft.Maui.Handlers
 			finally
 			{
 				_updatingStepValue = wasUpdating;
+				if (((IElementHandler)this).VirtualView is not ISteppedSlider { StepSize: not null })
+					_continuousStepFrequency = null;
 			}
 		}
 
@@ -118,6 +122,9 @@ namespace Microsoft.Maui.Handlers
 			finally
 			{
 				_updatingStepValue = wasUpdating;
+				if (property == nameof(ISteppedSlider.StepSize) &&
+					((IElementHandler)this).VirtualView is not ISteppedSlider { StepSize: not null })
+					_continuousStepFrequency = null;
 			}
 		}
 
@@ -127,15 +134,21 @@ namespace Microsoft.Maui.Handlers
 				return;
 
 			bool stepped = slider is ISteppedSlider { StepSize: not null };
-			if (handler is SliderHandler actual && (stepped || actual._wasStepped))
+			if (handler is SliderHandler actual && (stepped || actual._wasStepped || actual._continuousStepFrequency.HasValue))
 			{
 				bool wasUpdating = actual._updatingStepValue;
 				actual._updatingStepValue = true;
 				try
 				{
+					if (refreshValue && stepped)
+						actual._continuousStepFrequency ??= platform.StepFrequency;
 					update(platform, slider);
 					if (refreshValue)
+					{
+						if (!stepped && actual._continuousStepFrequency is double continuousFrequency)
+							platform.StepFrequency = continuousFrequency;
 						actual.UpdateValue(nameof(ISlider.Value));
+					}
 				}
 				finally
 				{
