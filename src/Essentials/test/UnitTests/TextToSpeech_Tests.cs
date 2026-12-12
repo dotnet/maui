@@ -162,6 +162,31 @@ namespace Tests
 			Assert.Equal("medium", TextToSpeechImplementation.ProsodyRate(1.0f));
 		}
 
+		[Theory]
+		[InlineData("abcdefghijkl", 4, "abcd", "efgh", "ijkl")]
+		[InlineData("abc,defg", 4, "abc,", "defg")]
+		[InlineData("abc,defg", 3, "abc", ",de", "fg")]
+		[InlineData("ab cdef", 4, "ab ", "cdef")]
+		[InlineData("abc\U0001F600def", 4, "abc", "\U0001F600de", "f")]
+		public void SplitSpeak_PreservesTextAndRespectsChunkLimit(string text, int max, params string[] expected)
+		{
+			var chunks = TextToSpeech.SplitSpeak(text, max);
+
+			Assert.Equal(expected, chunks);
+		}
+
+		[Fact]
+		public void SplitSpeak_HandlesLongTextAtAndroidLimit()
+		{
+			const int max = 4000;
+			var text = new string('a', 4500);
+
+			var chunks = TextToSpeech.SplitSpeak(text, max);
+
+			Assert.Equal(text, string.Concat(chunks));
+			Assert.All(chunks, chunk => Assert.InRange(chunk.Length, 1, max));
+		}
+
 		[Fact]
 		public void TextToSpeech_Slit_Text()
 		{
