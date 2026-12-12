@@ -4267,7 +4267,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(replayOverride ? 2 : 1, recycler.CustomScrolls);
 				Assert.Equal(24, manager.FindViewByPosition(60)?.Top);
 				if (concrete)
-					Assert.Equal(1, recycler.TrackedPlatformScrolls);
+					Assert.Equal(replayOverride ? 2 : 1, recycler.TrackedPlatformScrolls);
 			}, useOffsetHandler: true);
 		}
 
