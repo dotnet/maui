@@ -1142,11 +1142,10 @@ namespace Microsoft.Maui.Controls
 				!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping))
 				return false;
 
-#if ANDROID
-			// The stock ItemsSource mapping invokes the legacy Items callback in binding order either way.
+			// For a standalone input-only index, ItemsSource can run the app's Items callback
+			// in order and detect whether it actually changes selection.
 			if (inputOnlySelection && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)
 				return true;
-#endif
 			if (!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))
 				return false;
 

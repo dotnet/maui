@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Controls
 				picker._handlerItemsPending = false;
 			}
 
-#if ANDROID
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 			if (handler is PickerHandler && view is Picker { IsApplyingBindingContext: true,
 				_itemsSourceChangedSinceBindingsCompleted: true } legacyPicker &&
 				legacyPicker.GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
