@@ -75,6 +75,138 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task ScrollToGroupAlignsEmptyHeaderAtHorizontalRtlStart(bool animate)
+		{
+			SetupBuilder();
+
+			var fullGroup = new[] { "One", "Two", "Three", "Four", "Five" };
+			var emptyGroup = new List<string>();
+			var collectionView = CreateHorizontalGroupedCollectionView(
+				new IEnumerable<string>[] { fullGroup, emptyGroup, fullGroup }, groupHeaders: true);
+			collectionView.FlowDirection = FlowDirection.RightToLeft;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				const int headerPosition = 6;
+				await AssertEventually(() => recycler.IsLaidOut && recycler.GetLayoutManager()?.FindViewByPosition(0) is not null);
+				Assert.Equal(global::Android.Views.LayoutDirection.Rtl, recycler.LayoutDirection);
+				Assert.Null(recycler.GetLayoutManager().FindViewByPosition(headerPosition));
+
+				if (animate)
+					collectionView.ScrollToGroup(emptyGroup, animate: true);
+				else
+					collectionView.ScrollToGroup(1, animate: false);
+
+				await AssertEventually(() =>
+				{
+					var layout = recycler.GetLayoutManager();
+					return recycler.ScrollState == RecyclerView.ScrollStateIdle &&
+						layout.FindViewByPosition(headerPosition) is { } header &&
+						System.Math.Abs(layout.GetDecoratedRight(header) - (recycler.Width - recycler.PaddingRight)) <= 1;
+				});
+			});
+		}
+
+		[Fact]
+		public async Task AnimatedScrollToGroupKeepsHeaderAtStartWithMandatoryCenterSnap()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 12)
+					.Select(group => new[] { $"{group}: 0", $"{group}: 1" }).ToArray(),
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = SnapPointsType.Mandatory,
+					SnapPointsAlignment = SnapPointsAlignment.Center
+				},
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Group" })
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var recycler = Assert.IsAssignableFrom<RecyclerView>(collectionView.ToPlatform(MauiContext));
+				using var host = new LinearLayout(recycler.Context);
+				int viewport = (int)recycler.Context.ToPixels(240);
+				host.AddView(recycler, viewport, viewport);
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						const int groupIndex = 7;
+						const int headerPosition = groupIndex * 3;
+						await AssertEventually(() => recycler.IsLaidOut && recycler.GetLayoutManager()?.FindViewByPosition(0) is not null);
+						var layout = recycler.GetLayoutManager();
+						Assert.Equal(viewport, recycler.Height);
+						Assert.Null(layout.FindViewByPosition(headerPosition));
+						var snapHelper = Assert.IsType<CenterSnapHelper>(recycler.GetOnFlingListener());
+
+						collectionView.ScrollToGroup(groupIndex);
+
+						await AssertEventually(() =>
+							recycler.ScrollState == RecyclerView.ScrollStateIdle &&
+							layout.FindViewByPosition(headerPosition) is { } header &&
+							System.Math.Abs(layout.GetDecoratedTop(header) - recycler.PaddingTop) <= 1,
+							timeout: 5_000);
+
+						await AssertEventually(() => snapHelper.FindSnapView(layout) is not null);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					collectionView.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task ScrollToGroupResetsMandatorySingleFlingTarget()
+		{
+			SetupBuilder();
+
+			var groups = Enumerable.Range(0, 12)
+				.Select(group => new[] { $"{group}: 0", $"{group}: 1" }).ToArray();
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 240,
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = SnapPointsType.MandatorySingle,
+					SnapPointsAlignment = SnapPointsAlignment.Start
+				},
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Group" })
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await AssertEventually(() => recycler.IsLaidOut && recycler.GetLayoutManager()?.FindViewByPosition(0) is not null);
+				var layout = Assert.IsType<LinearLayoutManager>(recycler.GetLayoutManager());
+				var snap = Assert.IsAssignableFrom<SingleSnapHelper>(recycler.GetOnFlingListener());
+				int firstTarget = snap.FindTargetSnapPosition(layout, 0, 1000);
+				Assert.InRange(firstTarget, 0, 3);
+
+				const int groupIndex = 7;
+				const int headerPosition = groupIndex * 3;
+				collectionView.ScrollToGroup(groupIndex, animate: false);
+				await AssertEventually(() => layout.FindViewByPosition(headerPosition) is not null);
+
+				int nextTarget = snap.FindTargetSnapPosition(layout, 0, 1000);
+				Assert.InRange(nextTarget, headerPosition, headerPosition + 2);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task NativeFocusTracksCollectionViewItemRoots(bool nativeHost)
 		{
 			SetupBuilder();
@@ -1869,6 +2001,29 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.NotNull(lastTemplateField);
 				Assert.True((bool)seenField.GetValue(handler));
 				Assert.Same(headerTemplate, lastTemplateField.GetValue(handler));
+			});
+		}
+
+		[Fact]
+		public async Task GroupHeaderPositionUsesOriginalSourceIndexes()
+		{
+			SetupBuilder();
+			var first = new[] { "One", "Two" };
+			var second = new[] { "Three" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new object[] { first, null, "Not a group", second },
+				GroupHeaderTemplate = new DataTemplate(() => new Label())
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var source = new ObservableGroupedSource(collectionView, new MockCollectionChangedNotifier()) { HasHeader = true };
+				Assert.Equal(4, source.GetGroupHeaderPosition(3, null));
+				Assert.Equal(4, source.GetGroupHeaderPosition(null, second));
+				Assert.Equal(-1, source.GetGroupHeaderPosition(1, null));
+				Assert.Equal(-1, source.GetGroupHeaderPosition(2, null));
 			});
 		}
 
