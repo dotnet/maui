@@ -73,6 +73,14 @@ public class Model : INotifyPropertyChanged
 	public string FormatCount(int value) => value.ToString();
 	public string? Identity(string? value) => value;
 	public void SetName(string? value) => Name = value;
+	public System.Threading.Tasks.Task<string?> NameTask => System.Threading.Tasks.Task.FromResult(Name);
+	public bool SetterTokenCanBeCanceled { get; private set; }
+	public System.Threading.Tasks.Task Save(string? value, System.Threading.CancellationToken token)
+	{
+		SetterTokenCanBeCanceled = token.CanBeCanceled;
+		Name = value;
+		return System.Threading.Tasks.Task.CompletedTask;
+	}
 	public void RecordValue(object? value) => RecordedValue = value;
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
@@ -333,6 +341,40 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 		var row = Assert.IsType<Label>(((CollectionView)page.Content).ItemTemplate.CreateContent());
 		row.BindingContext = Activator.CreateInstance(assembly.GetType("Test.Item")!);
 		Assert.Equal("outer", row.Text);
+	}
+
+	[Theory]
+	[InlineData("Name")]
+	[InlineData("await NameTask")]
+	public void ParentContextProjectsAsyncGetterAndCancellationAwareBindBack(string path)
+	{
+		var page = CreatePage(Page($$"""
+<CollectionView>
+  <CollectionView.ItemTemplate>
+    <DataTemplate x:DataType="local:Item">
+      <Entry Text="{Binding Path={{path}}, Source={ParentContext}, BindBack=Save, Mode=TwoWay, FallbackValue=missing}" />
+    </DataTemplate>
+  </CollectionView.ItemTemplate>
+</CollectionView>
+"""));
+		var modelType = page.GetType().Assembly.GetType("Test.Model")!;
+		var first = Activator.CreateInstance(modelType)!;
+		var second = Activator.CreateInstance(modelType)!;
+		var name = modelType.GetProperty("Name")!;
+		name.SetValue(first, "first");
+		name.SetValue(second, "second");
+		var collection = Assert.IsType<CollectionView>(page.Content);
+		page.BindingContext = first;
+		var entry = Assert.IsType<Entry>(collection.ItemTemplate.CreateContent());
+		Assert.Equal("first", entry.Text);
+		page.BindingContext = null;
+		Assert.Equal("missing", entry.Text);
+		page.BindingContext = second;
+		Assert.Equal("second", entry.Text);
+		entry.Text = "edited";
+		Assert.Equal("edited", name.GetValue(second));
+		Assert.Equal("first", name.GetValue(first));
+		Assert.True(Assert.IsType<bool>(modelType.GetProperty("SetterTokenCanBeCanceled")!.GetValue(second)));
 	}
 
 	[Fact]

@@ -1745,7 +1745,7 @@ static class SetPropertyHelpers
 
 	internal static bool TryGetExplicitBinding(string expression, string? bindBack, ITypeSymbol dataType, ITypeSymbol? rootType,
 		Compilation compilation, out string binding, out ExpressionAnalysisResult analysis, out string? error,
-		ITypeSymbol? referencedBindingContextType = null)
+		ITypeSymbol? referencedBindingContextType = null, ITypeSymbol? parentContextOwnerType = null)
 	{
 		binding = "";
 		error = null;
@@ -1844,7 +1844,6 @@ static class SetPropertyHelpers
 			return true;
 		}
 
-		var sourceTypeName = dataType.ToFQDisplayString();
 		if (analysis.Captures.Any(static capture => capture.EvaluateInGetter))
 		{
 			var expressionSyntax = ParseBindingExpression(rewritten);
@@ -1854,17 +1853,46 @@ static class SetPropertyHelpers
 			rewritten = expressionSyntax.ReplaceNodes(references, static (identifier, _) =>
 				SyntaxFactory.ThisExpression().WithTriviaFrom(identifier)).ToFullString();
 		}
+		var sourceTypeName = (parentContextOwnerType ?? dataType).ToFQDisplayString();
 		var getter = isAsync
 			? $"asyncGetter: async (__source, {contextParameter}, ct) => {rewritten}"
 			: $"getter: __source => ({rewritten}, true)";
 		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, dataType, null, compilation);
+		var listenerCount = isAsync ? 0 : analysis.Handlers.Sum(static handler => handler.IndexerAccess is null ? 1 : 3);
+		if (parentContextOwnerType is not null)
+		{
+			var dataTypeName = dataType.ToFQDisplayString();
+			var resultTypeName = resultType.ToFQDisplayString();
+			var tokens = ParseBindingExpression(rewritten).DescendantTokens();
+			var ownerParameter = "__owner";
+			while (tokens.Any(token => token.ValueText == ownerParameter))
+				ownerParameter += "_";
+			var read = "__read";
+			while (tokens.Any(token => token.ValueText == read))
+				read += "_";
+			getter = isAsync
+				? $"asyncGetter: ({ownerParameter}, {contextParameter}, ct) => {{ " +
+					$"if ({contextParameter}.Listen({ownerParameter}, \"BindingContext\").BindingContext is not {dataTypeName} __source) return null!; " +
+					$"return {read}(); async global::System.Threading.Tasks.Task<{resultTypeName}> {read}() => {rewritten}; }}"
+				: $"getter: {ownerParameter} => {ownerParameter}.BindingContext is {dataTypeName} __source ? ({rewritten}, true) : (default!, false)";
+			if (!isAsync)
+			{
+				listeners = [$"__listeners.Listen(__owner, \"BindingContext\");",
+					$"if (__owner.BindingContext is {dataTypeName} __source) {{ {string.Join(" ", listeners)} }}"];
+			}
+			listenerCount++;
+		}
 		var subscriber = listeners.Count == 0 ? "null"
-			: $"static ({sourceTypeName} __source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) => {{ {string.Join(" ", listeners)} }}";
-		binding = $"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {resultType.ToFQDisplayString()}>({getter}, listenerCount: {(isAsync ? 0 : analysis.Handlers.Sum(static handler => handler.IndexerAccess is null ? 1 : 3))}, subscriber: {subscriber}";
+			: $"static ({sourceTypeName} {(parentContextOwnerType is null ? "__source" : "__owner")}, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) => {{ {string.Join(" ", listeners)} }}";
+		binding = $"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {resultType.ToFQDisplayString()}>({getter}, listenerCount: {listenerCount}, subscriber: {subscriber}";
 		if (setter is not null)
 		{
 			var call = $"__source.{bindBack}(__value{(setter.Parameters.Length == 2 ? ", ct" : "")})";
-			binding += setter.ReturnType.ToFQDisplayString() != "global::System.Threading.Tasks.Task"
+			var returnsTask = setter.ReturnType.ToFQDisplayString() == "global::System.Threading.Tasks.Task";
+			binding += parentContextOwnerType is not null
+				? $", asyncSetter: (__owner, __value, ct) => {{ if (__owner.BindingContext is {dataType.ToFQDisplayString()} __source) " +
+					(returnsTask ? $"return {call};" : $"{call};") + " return global::System.Threading.Tasks.Task.CompletedTask; }"
+				: !returnsTask
 				? $", asyncSetter: (__source, __value, ct) => {{ {call}; return global::System.Threading.Tasks.Task.CompletedTask; }}"
 				: $", asyncSetter: (__source, __value, ct) => {call}";
 		}

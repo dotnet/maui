@@ -29,6 +29,7 @@ internal struct CompiledBindingMarkup
 		ReferencedBindingContextType = null;
 		IsParentContextBinding = false;
 		IsSourceSelfPath = false;
+		ParentContextPath = null;
 		InlinedValues = null;
 	}
 
@@ -94,6 +95,8 @@ internal struct CompiledBindingMarkup
 	public bool IsParentContextBinding { get; set; }
 
 	public bool IsSourceSelfPath { get; set; }
+
+	public string? ParentContextPath { get; set; }
 
 	// XAML enum conversion emits default for an empty literal and trims named enum members.
 	private static string NormalizeLiteralMode(string mode)
@@ -262,8 +265,9 @@ internal struct CompiledBindingMarkup
 		if (!isTemplateBinding && !TryGetBindBack(bindBackSourceType, out bindBack))
 			return false;
 
-		if (SetPropertyHelpers.TryGetExplicitBinding(_path, bindBack, sourceType, _context.RootType, _context.Compilation,
-			out var explicitBinding, out var analysis, out var error, ReferencedBindingContextType))
+		if (SetPropertyHelpers.TryGetExplicitBinding(ParentContextPath ?? _path, bindBack, bindBackSourceType, _context.RootType, _context.Compilation,
+			out var explicitBinding, out var analysis, out var error, IsParentContextBinding ? null : ReferencedBindingContextType,
+			parentContextOwnerType: IsParentContextBinding ? sourceType : null))
 		{
 			if (error is not null || analysis.HasLocalCaptures)
 			{
@@ -281,6 +285,8 @@ internal struct CompiledBindingMarkup
 					// Inlined template bindings don't pass these values (see GetUsedInlinedParameters).
 					|| (inlined && property is "Source" or "FallbackValue" or "TargetNullValue"))))
 				.ToList();
+			if (IsParentContextBinding && node.HasProperty("UpdateSourceEventName"))
+				setProperties.Add("UpdateSourceEventName");
 			string explicitParameters, explicitArguments;
 			if (InlinedValues is { } explicitInlinedValues)
 			{
