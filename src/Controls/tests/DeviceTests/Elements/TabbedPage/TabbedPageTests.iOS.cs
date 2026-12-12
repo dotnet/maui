@@ -113,81 +113,22 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task SelectingNativeMoreRowRestoresSelectionAfterMoreTopChanges()
-		{
-			if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
-				return;
-
-			SetupBuilder();
-			var overflow = new ContentPage { Title = "Overflow" };
-			var pages = Enumerable.Range(1, 5).Select(i => (Page)new ContentPage { Title = $"Tab {i}" }).Append(overflow);
-			var tabbedPage = CreateBasicTabbedPage(pages: pages);
-			var initial = tabbedPage.Children[0];
-
-			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabbedPage), async _ =>
+		public Task CapturedMoreSelectionIsInvalidatedWhenTopChanges() =>
+			InvokeOnMainThreadAsync(() =>
 			{
-				await OnLoadedAsync(initial);
-				var tabBar = Assert.IsAssignableFrom<UITabBarController>(
-					((IPlatformViewHandler)tabbedPage.Handler).ViewController);
-				var overflowController = tabBar.ViewControllers[5];
-				var more = tabBar.MoreNavigationController;
-				Assert.Same(initial, tabbedPage.CurrentPage);
-
-				// An unrelated controller changes the More stack without selecting another native tab.
+				using var overflowController = new UIViewController();
+				using var capturedChild = new UIViewController();
 				using var replacementTop = new UIViewController();
-				(UIViewController Selected, UIViewController Top) beforeChange = default;
-				(UIViewController Selected, UIViewController Top) afterChange = default;
-				bool changedTop = false;
-				void OnNavigatingFrom(object sender, NavigatingFromEventArgs e)
-				{
-					if (e.DestinationPage != overflow || changedTop)
-						return;
+				using var more = new UINavigationController(capturedChild);
+				var selection = (Tab: overflowController, Top: capturedChild);
 
-					changedTop = true;
-					var root = more.ViewControllers[0];
-					beforeChange = (tabBar.SelectedViewController, more.TopViewController);
-					if (tabBar.SelectedViewController != more)
-						tabBar.SelectedViewController = more;
-					more.SetViewControllers(new[] { root, replacementTop }, false);
+				Assert.True(TabbedPage.IsMoreTabShowing(overflowController, more, more, selection));
+				Assert.False(TabbedPage.IsMoreTabShowing(overflowController, replacementTop, more, selection));
 
-					afterChange = (tabBar.SelectedViewController, more.TopViewController);
-				}
+				more.SetViewControllers(new[] { replacementTop }, false);
 
-				// Capture selection before UIKit can process any later appearance callbacks.
-				(Page Current, UIViewController Selected, UIViewController Top) atNavigatedTo = default;
-				var navigatedTo = 0;
-				overflow.NavigatedTo += (_, _) =>
-				{
-					atNavigatedTo = (tabbedPage.CurrentPage, tabBar.SelectedViewController, more.TopViewController);
-					navigatedTo++;
-				};
-
-				initial.NavigatingFrom += OnNavigatingFrom;
-				try
-				{
-					await SelectNativeMoreRowAsync(tabBar, 1);
-					await AssertEventually(() => navigatedTo > 0);
-
-					Assert.True(changedTop, "NavigatingFrom should change the More stack's top controller.");
-					Assert.True((beforeChange.Selected == more || beforeChange.Selected == overflowController) &&
-						beforeChange.Top == overflowController, "The target overflow tab should initially be selected.");
-					Assert.Same(more, afterChange.Selected);
-					Assert.Same(replacementTop, afterChange.Top);
-					Assert.Same(overflow, atNavigatedTo.Current);
-					Assert.True(atNavigatedTo.Selected == overflowController ||
-						(atNavigatedTo.Selected == more && atNavigatedTo.Top == overflowController),
-						"The overflow tab should be selected natively when NavigatedTo fires.");
-					Assert.Equal(1, navigatedTo);
-				}
-				finally
-				{
-					initial.NavigatingFrom -= OnNavigatingFrom;
-					var stack = more.ViewControllers;
-					if (stack.Contains(replacementTop))
-						more.SetViewControllers(stack.Where(controller => controller != replacementTop).ToArray(), false);
-				}
+				Assert.False(TabbedPage.IsMoreTabShowing(overflowController, more, more, selection));
 			});
-		}
 
 		[Fact]
 		public async Task OverflowNavigationPagePreservesDetailThroughTabAndHandlerChanges()

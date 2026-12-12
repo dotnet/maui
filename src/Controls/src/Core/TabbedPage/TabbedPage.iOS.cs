@@ -1027,13 +1027,18 @@ namespace Microsoft.Maui.Controls
 			if (selected == controller)
 				return true;
 
-			var more = tabBar.MoreNavigationController;
+			return IsMoreTabShowing(controller, selected, tabBar.MoreNavigationController, _selectingMoreTab);
+		}
+
+		internal static bool IsMoreTabShowing(UIViewController controller, UIViewController selected,
+			UINavigationController more, (UIViewController Tab, UIViewController Top) selection)
+		{
 			if (more is null || selected != more)
 				return false;
 
 			var top = more.TopViewController;
 			// UIKit can display a navigation child in More instead of its tab controller.
-			return top == controller || (_selectingMoreTab.Tab == controller && _selectingMoreTab.Top == top);
+			return top == controller || (selection.Tab == controller && selection.Top == top);
 		}
 
 		void IPageViewControllerAppearanceObserver.OnPageViewControllerAppeared(IElement page, UIViewController controller)
