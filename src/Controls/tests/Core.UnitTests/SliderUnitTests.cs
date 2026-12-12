@@ -397,10 +397,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(4d, slider.Value);
 		}
 
-		[Fact]
-		public void LocalVisualStateRestoresRawManualSliderRequest()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void LocalVisualStateRestoresRawSliderRequest(bool bound)
 		{
-			var slider = new Slider { Maximum = 10, StepSize = 3, Value = 4 };
+			var slider = new Slider { Maximum = 10, StepSize = 3 };
+			var source = new Slider(0, 10, 4);
+			if (bound)
+				slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), mode: BindingMode.OneWay, source: source));
+			else
+				slider.Value = 4;
 			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
 			{
 				new VisualStateGroup
@@ -421,6 +428,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			slider.StepSize = null;
 			Assert.Equal(4d, slider.Value);
+			if (bound)
+			{
+				source.Value = 5;
+				Assert.Equal(5d, slider.Value);
+			}
 		}
 
 		[Fact]
