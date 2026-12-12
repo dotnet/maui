@@ -2741,9 +2741,9 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, "Change", 0, 1)]
-		[InlineData(true, "Reset", -1, 0)]
-		public async Task QueuedMovesBackToTrackedOrderRefreshSnapshot(bool grow, string action, int position, int count)
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueuedMovesBackToTrackedOrderRefreshSnapshot(bool grow)
 		{
 			SetupBuilder();
 
@@ -2767,8 +2767,45 @@ namespace Microsoft.Maui.DeviceTests
 
 				await collectionView.Dispatcher.DispatchAsync(() =>
 				{
-					Assert.Equal((action, position, count), Assert.Single(notifier.Changes));
+					Assert.Equal(grow
+						? new[] { ("Reset", -1, 0), ("Change", 0, 3) }
+						: new[] { ("Change", 0, 2), ("Change", 0, 2) }, notifier.Changes);
 					Assert.Equal(grow ? new[] { "Old", "New", "Second" } : new[] { "New", "Second" },
+						Enumerable.Range(0, source.Count).Select(index => (string)source.GetItem(index)));
+				}).WaitAsync(System.TimeSpan.FromSeconds(5));
+			});
+		}
+
+		[Theory]
+		[InlineData(false, 2)]
+		[InlineData(true, 0)]
+		public async Task QueuedMovesBackToTrackedOrderStillNotifyUnchangedRows(bool empty, int changedCount)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var groups = new ObservableCollection<List<string>>
+				{
+					empty ? new() : new() { "A" },
+					empty ? new() : new() { "B" },
+					new() { "Trailing" }
+				};
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				RunWhileUiQueueIsBlocked(() =>
+				{
+					groups.Move(0, 1);
+					groups.Move(1, 0);
+				});
+				Assert.Empty(notifier.Changes);
+
+				await collectionView.Dispatcher.DispatchAsync(() =>
+				{
+					Assert.Equal(new[] { ("Change", 0, changedCount), ("Change", 0, changedCount) }, notifier.Changes);
+					Assert.Equal(empty ? new[] { "Trailing" } : new[] { "A", "B", "Trailing" },
 						Enumerable.Range(0, source.Count).Select(index => (string)source.GetItem(index)));
 				}).WaitAsync(System.TimeSpan.FromSeconds(5));
 			});

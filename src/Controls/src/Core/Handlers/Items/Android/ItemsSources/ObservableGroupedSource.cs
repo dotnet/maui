@@ -1081,25 +1081,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			if (!replayMove)
+			if (replayMove)
 			{
-				start = _groups.Count;
-				end = 0;
-				if (!RefreshGroupSnapshots(0, 0, ref start, ref end))
-					NotifyRefreshedRows(start, end);
-				return;
+				var movedGroups = _groups.GetRange(args.OldStartingIndex, groupCount);
+				var movedGroupItems = _groupItems.GetRange(args.OldStartingIndex, groupCount);
+				var movedCounts = _groupCounts.GetRange(args.OldStartingIndex, groupCount);
+				_groups.RemoveRange(args.OldStartingIndex, groupCount);
+				_groupItems.RemoveRange(args.OldStartingIndex, groupCount);
+				_groupCounts.RemoveRange(args.OldStartingIndex, groupCount);
+				_groups.InsertRange(args.NewStartingIndex, movedGroups);
+				_groupItems.InsertRange(args.NewStartingIndex, movedGroupItems);
+				_groupCounts.InsertRange(args.NewStartingIndex, movedCounts);
 			}
 
-			var movedGroups = _groups.GetRange(args.OldStartingIndex, groupCount);
-			var movedGroupItems = _groupItems.GetRange(args.OldStartingIndex, groupCount);
-			var movedCounts = _groupCounts.GetRange(args.OldStartingIndex, groupCount);
-			_groups.RemoveRange(args.OldStartingIndex, groupCount);
-			_groupItems.RemoveRange(args.OldStartingIndex, groupCount);
-			_groupCounts.RemoveRange(args.OldStartingIndex, groupCount);
-			_groups.InsertRange(args.NewStartingIndex, movedGroups);
-			_groupItems.InsertRange(args.NewStartingIndex, movedGroupItems);
-			_groupCounts.InsertRange(args.NewStartingIndex, movedCounts);
-
+			// Keep the range callback even when the tracked order already matches the source.
 			if (!RefreshGroupSnapshots(0, 0, ref start, ref end))
 			{
 				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), CountItemsInGroups(start, end - start));
