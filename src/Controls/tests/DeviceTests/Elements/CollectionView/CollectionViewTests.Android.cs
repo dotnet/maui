@@ -1582,6 +1582,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, 2, 2, 1)]
+		[InlineData(false, 1, 2, 1)]
+		[InlineData(false, 1, 3, 2)]
+		public async Task SpanningNativeRemovalDoesNotReconcileAcrossDecorations(bool header, int position, int count, int firstGroupShrink)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First", "Removed" };
+				var second = new List<string> { "Removed", "Second" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = header ? new DataTemplate(() => new Label()) : null,
+					GroupFooterTemplate = header ? null : new DataTemplate(() => new Label())
+				};
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				// With two first-group deletions the wider range is rejected by the footer guard alone.
+				first.RemoveRange(first.Count - firstGroupShrink, firstGroupShrink);
+				second.RemoveAt(0);
+				source.ReconcileNativeGroupCount(position, -count);
+
+				groups.Remove(second);
+				groups.Remove(first);
+				Assert.Equal(new[] { ("Remove", 3, 3), ("Remove", 0, 3) }, notifier.Changes);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
