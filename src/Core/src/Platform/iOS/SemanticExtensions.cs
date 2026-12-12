@@ -375,6 +375,7 @@ namespace Microsoft.Maui.Platform
 				{
 					saved.Restore(platformView, explicitRole);
 					s_contentSemanticsDefaults.Remove(platformView);
+					RecheckMatchingAutomationRole(platformView, view, explicitRole, platformView.IsAccessibilityElement);
 				}
 
 				return;
@@ -401,6 +402,11 @@ namespace Microsoft.Maui.Platform
 			if (platformView.ShouldGroupAccessibilityChildren != groupChildren)
 				platformView.ShouldGroupAccessibilityChildren = groupChildren;
 
+			RecheckMatchingAutomationRole(platformView, view, explicitRole, isElement);
+		}
+
+		static void RecheckMatchingAutomationRole(UIView platformView, IContentView view, bool? explicitRole, bool isElement)
+		{
 			// A matching custom mapping may have assigned the fallback or done nothing.
 			// Replay it only when the framework role actually diverges.
 			if (explicitRole is null && view.Handler is IViewHandler handler

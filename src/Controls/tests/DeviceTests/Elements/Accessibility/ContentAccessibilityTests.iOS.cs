@@ -2950,6 +2950,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(semanticsUpdates + 1, handler.SemanticsUpdates);
 		});
 
+	[Theory]
+	[InlineData("Included", true)]
+	[InlineData("Observed", false)]
+	public Task ClearingContentSemanticsRechecksMatchingAutomationAppend(string automationId, bool included) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var view = new ContentView { AutomationId = automationId, Content = new BoxView() };
+			SemanticProperties.SetDescription(view, "Actions");
+			var native = CreateHandler<AutomationAppendingContentViewHandler>(view).PlatformView;
+			Assert.Null(AutomationProperties.GetIsInAccessibleTree(view));
+			Assert.True(native.IsAccessibilityElement);
+
+			SemanticProperties.SetDescription(view, null);
+
+			Assert.Equal(included, native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+			Assert.Null(native.AccessibilityLabel);
+		});
+
 	[Fact]
 	public Task ContentRoleDoesNotReuseAnotherViewsAutomationOverride() =>
 		InvokeOnMainThreadAsync(() =>
