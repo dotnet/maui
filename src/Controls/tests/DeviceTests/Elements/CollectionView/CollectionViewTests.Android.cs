@@ -2283,7 +2283,7 @@ namespace Microsoft.Maui.DeviceTests
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var first = new ObservableCollection<string> { "First" };
-				var suffix = new EnumerationCountingGroup();
+				var suffix = new EnumerationCountingItems("Suffix");
 				var collectionView = new CollectionView
 				{
 					IsGrouped = true,
@@ -2313,8 +2313,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class EnumerationCountingGroup : IEnumerable<string>, INotifyCollectionChanged
+		[Fact]
+		public async Task KeepItemsInViewStopsUngroupedCheckAtFirstItem()
 		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var items = new EnumerationCountingItems("First", "Second", "Third");
+				var collectionView = new CollectionView
+				{
+					ItemsSource = items,
+					ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView
+				};
+				var handler = CreateHandler<ScrollRecordingCollectionViewHandler>(collectionView);
+				var recyclerView = Assert.IsType<ScrollRecordingRecyclerView>(handler.PlatformView);
+
+				try
+				{
+					LayoutAndGetViewHolder(recyclerView);
+					var initialCount = items.ItemsVisited;
+					recyclerView.Requests.Clear();
+
+					recyclerView.AdjustScrollForItemUpdate(itemsInserted: true);
+
+					var request = Assert.Single(recyclerView.Requests);
+					Assert.Equal(0, request.Index);
+					Assert.Equal(-1, request.GroupIndex);
+					Assert.Equal(1, items.ItemsVisited - initialCount);
+				}
+				finally
+				{
+					collectionView.Handler = null;
+				}
+			});
+		}
+
+		sealed class EnumerationCountingItems : IEnumerable<string>, INotifyCollectionChanged
+		{
+			readonly string[] _items;
+
+			public EnumerationCountingItems(params string[] items)
+			{
+				_items = items;
+			}
+
 			public event NotifyCollectionChangedEventHandler CollectionChanged
 			{
 				add { }
@@ -2322,11 +2365,16 @@ namespace Microsoft.Maui.DeviceTests
 			}
 
 			public int EnumerationCount { get; private set; }
+			public int ItemsVisited { get; private set; }
 
 			public IEnumerator<string> GetEnumerator()
 			{
 				EnumerationCount++;
-				yield return "Suffix";
+				foreach (var item in _items)
+				{
+					ItemsVisited++;
+					yield return item;
+				}
 			}
 
 			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();

@@ -1185,15 +1185,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				for (int groupIndex = 0; groupIndex < groupedSource.GroupCount; groupIndex++)
 				{
-					if (GetDataItemCount(groupedSource.GetGroupItemsViewSource(groupIndex)) > 0)
+					if (HasDataItems(groupedSource.GetGroupItemsViewSource(groupIndex)))
 						return true;
 				}
 
 				return false;
 			}
 
-			return GetDataItemCount(source) > 0;
+			return HasDataItems(source);
 		}
+
+		static bool HasDataItems(IItemsViewSource source) => source switch
+		{
+			ObservableItemsSource observable => observable.HasItems(),
+			UngroupedItemsSource ungrouped => ungrouped.HasItems(),
+			_ => GetDataItemCount(source) > 0
+		};
 
 		int GetDataItemCount()
 		{

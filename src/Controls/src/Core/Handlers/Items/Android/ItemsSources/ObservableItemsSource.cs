@@ -225,6 +225,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyDataSetChanged();
 		}
 
+		internal bool HasItems()
+		{
+			if (_itemsSource is ICollection collection)
+				return collection.Count > 0;
+
+			var enumerator = _itemsSource.GetEnumerator();
+			try
+			{
+				return enumerator.MoveNext();
+			}
+			finally
+			{
+				(enumerator as IDisposable)?.Dispose();
+			}
+		}
+
 		internal int ItemsCount()
 		{
 			if (_itemsSource is IList list)
