@@ -1202,12 +1202,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task GroupedMixedReorderOvertakesEndpointRangeReplacementOnlyWithoutEndpointMove(bool queueMove)
+		[InlineData(-1, true)]
+		[InlineData(1, true)]
+		[InlineData(2, false)]
+		[InlineData(3, false)]
+		public Task GroupedMixedReorderOvertakesOnlyDisjointEndpointChanges(int moveTo, bool movesInline)
 		{
 			var first = new List<string> { "a", "b" };
-			var second = new RangeObservableCollection<string>("c", "d", "e");
+			var second = new RangeObservableCollection<string>("c", "d", "e", "f");
 			var view = CreateCollectionView(new IList[] { first, second });
 			view.IsGrouped = view.CanReorderItems = view.CanMixGroups = true;
 			view.AnchorMode = ScrollAnchorMode.None;
@@ -1217,19 +1219,42 @@ namespace Microsoft.Maui.DeviceTests
 
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
+				using var observer = new RecordingObserver(handler.PlatformView, adapter.ItemsSource, 3);
 				Layout(handler.PlatformView);
-				Task.Run(() =>
+				adapter.RegisterAdapterDataObserver(observer);
+				try
 				{
-					second.ReplaceRange(0, 2, "x", "y");
-					if (queueMove)
-						second.MoveRange(0, 2, 1);
-				}).GetAwaiter().GetResult();
+					Task.Run(() =>
+					{
+						second.ReplaceRange(0, 2, "x", "y");
+						if (moveTo >= 0)
+							second.Move(0, moveTo);
+					}).GetAwaiter().GetResult();
 
-				Assert.Equal(!queueMove, adapter.OnItemMove(0, 3));
-				Assert.Equal(queueMove ? 0 : 1, completed);
-				await DispatchBarrier(view);
-				Assert.Equal(queueMove ? new[] { "a", "b", "y", "e", "x" } : new[] { "b", "x", "y", "a", "e" },
-					Items(adapter.ItemsSource));
+					Assert.Equal(movesInline, adapter.OnItemMove(0, 4));
+					Assert.Equal(movesInline ? 1 : 0, completed);
+					Assert.Equal(movesInline ? new[] { "move:0:4:1|b,c,d,e,a,f" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					if (movesInline)
+					{
+						Assert.Equal(moveTo < 0
+							? new[] { "move:0:4:1|b,c,d,e,a,f", "change:1:2|b,x,y,e,a,f" }
+							: new[] { "move:0:4:1|b,c,d,e,a,f", "change:1:2|b,x,y,e,a,f", "move:1:2:1|b,y,x,e,a,f" },
+							observer.Events);
+					}
+					Assert.Equal(moveTo switch
+					{
+						-1 => new[] { "b", "x", "y", "e", "a", "f" },
+						1 => new[] { "b", "y", "x", "e", "a", "f" },
+						2 => new[] { "a", "b", "y", "e", "x", "f" },
+						_ => new[] { "a", "b", "y", "e", "f", "x" }
+					}, Items(adapter.ItemsSource));
+					Assert.Equal(first.Concat(second), Items(adapter.ItemsSource));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
 			});
 		}
 

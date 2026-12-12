@@ -82,14 +82,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			internal void InvalidateGroupMembership() => _groupMembershipChanged = true;
 
 			internal bool OnlyUnrelatedGroups(ObservableGroupedSource grouped, int lastEndpointGroup,
-				MarshalingObservableCollection? endpoint, int endpointIndex)
+				MarshalingObservableCollection? endpoint, int endpointIndex, int moveBoundary)
 			{
 				if (_unsupported != 0)
 					return false;
 
 				VerifyGroups(grouped);
 				if (_nonUnique != 0 || (endpoint is not null && _children.TryGetValue(endpoint, out var endpointChild) &&
-					!endpointChild.HasOnlyReplacementsBefore(endpointIndex)))
+					!endpointChild.HasOnlyNonShiftingChangesBefore(endpointIndex, moveBoundary)))
 					return false;
 				if (_shiftCount == 0)
 					return true;
@@ -204,9 +204,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				PriorityQueue<long, int>? _shifts;
 				Dictionary<int, int>? _replacements;
+				Dictionary<int, int>? _moveEnds;
 				long _enqueuedShifts;
 				long _deliveredShifts;
-				int _moveCount;
 				internal MarshalingObservableCollection Snapshot { get; } = snapshot;
 				internal int Count { get; private set; }
 				internal bool IsNonUnique { get; set; }
@@ -224,7 +224,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 					if (change.Action == NotifyCollectionChangedAction.Move)
 					{
-						_moveCount += delta;
+						var end = Math.Max(change.OldStartingIndex, change.NewStartingIndex) + change.NewItems!.Count;
+						UpdateIndexCount(_moveEnds ??= new(), end, delta);
 						return;
 					}
 
@@ -248,10 +249,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 				}
 
-				internal bool HasOnlyReplacementsBefore(int index)
+				internal bool HasOnlyNonShiftingChangesBefore(int index, int moveBoundary)
 				{
-					if (ShiftCount != 0 || _moveCount != 0)
+					if (ShiftCount != 0)
 						return false;
+					if (_moveEnds is not null)
+						foreach (var end in _moveEnds.Keys)
+							if (end > moveBoundary)
+								return false;
 					if (_replacements is not null)
 						foreach (var replacementIndex in _replacements.Keys)
 							if (replacementIndex >= index)
@@ -410,8 +415,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var item = fromPlain ? plain[from] : observable[from];
 			lock (_pending)
 			{
+				// A forward cross-group drag inserts after the target row; a queued move must not relocate that row.
+				var moveBoundary = fromPlain && observableGroupIndex > plainGroupIndex ? to - 1 : fromPlain ? to : from;
 				if (!OnlyUnrelatedGroupsForReorder(grouped, Math.Max(plainGroupIndex, observableGroupIndex),
-					observable, fromPlain ? to : from))
+					observable, fromPlain ? to : from, moveBoundary))
 					return false;
 
 				_reorderAhead = fromPlain
@@ -422,7 +429,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool OnlyUnrelatedGroupsForReorder(ObservableGroupedSource grouped, int lastEndpointGroup,
-			MarshalingObservableCollection? endpoint = null, int endpointIndex = -1)
+			MarshalingObservableCollection? endpoint = null, int endpointIndex = -1, int moveBoundary = -1)
 		{
 			if (_pendingMainThreadChangeCount != 0 || _pending.Count != _pendingChangeCount)
 				return false;
@@ -439,7 +446,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_replacementMaxEnd <= endpointIndex)
 					return true;
 			}
-			return GetIndexedBacklog().OnlyUnrelatedGroups(grouped, lastEndpointGroup, endpoint, endpointIndex);
+			return GetIndexedBacklog().OnlyUnrelatedGroups(grouped, lastEndpointGroup, endpoint, endpointIndex, moveBoundary);
 		}
 
 		internal void EndReorderAhead()
@@ -990,13 +997,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var end = change.NewStartingIndex + change.NewItems!.Count;
 			for (var i = change.NewStartingIndex; i < end; i++)
-			{
-				indices.TryGetValue(i, out var count);
-				if (count + delta == 0)
-					indices.Remove(i);
-				else
-					indices[i] = count + delta;
-			}
+				UpdateIndexCount(indices, i, delta);
+		}
+
+		static void UpdateIndexCount(Dictionary<int, int> indices, int index, int delta)
+		{
+			indices.TryGetValue(index, out var count);
+			if (count + delta == 0)
+				indices.Remove(index);
+			else
+				indices[index] = count + delta;
 		}
 
 		bool CanDeliverReplacementInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
