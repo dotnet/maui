@@ -2093,6 +2093,82 @@ namespace Microsoft.Maui.DeviceTests
 					: Assert.Single(collectionView.SelectedItems);
 			});
 		}
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task RemovingTapObserverDuringReplacementClickPreservesIncomingSelection(bool useItems2, bool completeClick)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { Enumerable.Range(0, 2).Select(_ => new object()) },
+				SelectionMode = SelectionMode.Multiple
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			EventHandler<ItemTappedEventArgs> observer = (_, args) => taps.Add(args);
+			collectionView.ItemTapped += observer;
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
+				using var first = NSIndexPath.FromItemSection(0, 0);
+				using var second = NSIndexPath.FromItemSection(1, 0);
+				var incoming = source[second];
+				platform.SelectItem(first, false, UICollectionViewScrollPosition.None);
+				selectionDelegate.ItemSelected(platform, first);
+				Assert.Same(source[first], Assert.Single(collectionView.SelectedItems));
+				await DrainTap();
+				Assert.Single(taps);
+
+				collectionView.SelectionChanged += (_, args) =>
+				{
+					if (args.CurrentSelection.Count == 0)
+						collectionView.ItemTapped -= observer;
+				};
+				Assert.True(selectionDelegate.ShouldSelectItem(platform, second));
+				platform.DeselectItem(first, false);
+				selectionDelegate.ItemDeselected(platform, first);
+				Assert.Empty(collectionView.SelectedItems);
+				if (completeClick)
+				{
+					platform.SelectItem(second, false, UICollectionViewScrollPosition.None);
+					selectionDelegate.ItemSelected(platform, second);
+					Assert.Same(incoming, Assert.Single(collectionView.SelectedItems));
+				}
+
+				await DrainTap();
+				Assert.Single(taps);
+				if (completeClick)
+				{
+					Assert.Same(incoming, source[second]);
+					collectionView.SelectedItems.Clear();
+				}
+				Assert.NotSame(incoming, source[second]);
+			});
+
+			static Task DrainTap()
+			{
+				var drained = new TaskCompletionSource();
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() => drained.SetResult());
+				return drained.Task;
+			}
+		}
 		#pragma warning restore CS0618
 
 		sealed class ObservableGeneratingGroup : IEnumerable, System.Collections.Specialized.INotifyCollectionChanged

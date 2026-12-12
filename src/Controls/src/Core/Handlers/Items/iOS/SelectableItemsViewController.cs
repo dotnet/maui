@@ -155,7 +155,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_isTapQueued = false;
 
 			if (!_itemTapDisconnected && ItemsView is { } itemsView && ReferenceEquals(itemsView.Handler, handler))
+			{
+				CompleteItemTapOptOut();
 				itemsView.SendItemTapped(tap);
+			}
 		}
 
 		ItemTappedEventArgs CreateItemTappedEventArgs(NSIndexPath indexPath)
@@ -184,8 +187,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void UpdateItemTapEnabled()
 		{
 			UpdateItemTapSelection();
-			// A selected item can be an instance from the current deferred snapshot.
-			_itemTapOptOutPending = !ItemsView.IsItemTapEnabled && HasSelection();
+			// Both the selected item and the incoming item of a replacement click can use this snapshot.
+			_itemTapOptOutPending = !ItemsView.IsItemTapEnabled && HasSelectionOrPreparedTap();
 			if (!_itemTapOptOutPending)
 				UpdateItemTapSource();
 			CollectionView.UpdateAccessibilityTraits(ItemsView, updateSelectionTraitForDefaultCell: false);
@@ -204,6 +207,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			SelectionMode.Multiple => ItemsView.SelectedItems.Count > 0,
 			_ => false
 		};
+
+		bool HasSelectionOrPreparedTap() => _preparedTap is { Tap: not null } || HasSelection();
 
 		void UpdateItemTapSelection()
 		{
@@ -377,7 +382,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 			}
 
-			if (_itemTapOptOutPending && !HasSelection())
+			CompleteItemTapOptOut();
+		}
+
+		void CompleteItemTapOptOut()
+		{
+			if (_itemTapOptOutPending && !HasSelectionOrPreparedTap())
 			{
 				_itemTapOptOutPending = false;
 				UpdateItemTapSource();
