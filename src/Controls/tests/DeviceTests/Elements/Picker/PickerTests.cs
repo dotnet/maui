@@ -67,19 +67,26 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, false, false, true)]
 		[InlineData(false, true)]
 		[InlineData(false, true, true, false, true)]
+		[InlineData(true, false, false, false, false, false, false, true)]
 #if WINDOWS
 		[InlineData(true, true, false, false, true, true)]
+		[InlineData(true, true, false, false, false, false, true)]
 #endif
 #if ANDROID
 		[InlineData(false, false, true, true, true)]
 		[InlineData(false, true, false, true)]
 #endif
 		public async Task PickerPreservesWritableAncestorSelectionOrderWithStableItems(bool bindIndex, bool wrapIndexMapper = false,
-			bool assignItemsSource = false, bool material = false, bool bindItemsSource = false, bool replaceBoundItems = false)
+			bool assignItemsSource = false, bool material = false, bool bindItemsSource = false, bool replaceBoundItems = false,
+			bool bindSelfItems = false, bool wrapItemsMapper = false)
 		{
 			var items = new[] { "A", "B" };
-			var picker = assignItemsSource ? new Picker { ItemsSource = items } :
+			var picker = bindSelfItems ? new SelfItemsPicker { Options = items } :
+				assignItemsSource ? new Picker { ItemsSource = items } :
 				bindItemsSource ? new Picker() : new Picker { Items = { "A", "B" } };
+			if (bindSelfItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfItemsPicker.Options),
+					BindingMode.OneWay, source: RelativeBindingSource.Self));
 			if (replaceBoundItems)
 				picker.SetBinding(Picker.TitleProperty, nameof(AncestorItemContext.Choice));
 			var itemsOwner = bindItemsSource ? new ContentView { BindingContext = items } : null;
@@ -137,11 +144,11 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 					observed.Clear();
-					if (wrapIndexMapper)
+					if (wrapIndexMapper || wrapItemsMapper)
 					{
 						var handlerMapper = handler._mapper;
 						var calls = 0;
-						mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, _) => calls++);
+						mapper.AppendToMapping(wrapIndexMapper ? nameof(IPicker.SelectedIndex) : nameof(IPicker.Items), (_, _) => calls++);
 						handler._mapper = mapper;
 						try
 						{
@@ -151,7 +158,10 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							handler._mapper = handlerMapper;
 						}
-						Assert.True(calls > 0);
+						if (wrapIndexMapper)
+							Assert.True(calls > 0);
+						else
+							Assert.Equal(0, calls);
 					}
 					else
 						parent.BindingContext = next;
@@ -166,6 +176,11 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public string Choice { get; set; }
 			public int Index { get; set; }
+		}
+
+		sealed class SelfItemsPicker : Picker
+		{
+			public string[] Options { get; init; }
 		}
 
 		[Theory]

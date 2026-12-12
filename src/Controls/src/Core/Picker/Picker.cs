@@ -838,8 +838,9 @@ namespace Microsoft.Maui.Controls
 				if (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedWhileApplyingBindingContext &&
 					!_itemsChangedBeforeAbortedBindingContext &&
 					GetStandaloneTwoWayTypedAncestorIndexBinding() is not null &&
-					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: itemsSourceBinding is null ||
-						(Handler is PickerHandler && HasExplicitSource(itemsSourceBinding))))
+					CanReconcileEquivalentItemsInOrder(
+						skipIndexMappingCheck: itemsSourceBinding is null || Handler is PickerHandler,
+						allowStableItemsMappingCustomization: itemsSourceBinding is null))
 					return false;
 
 				return true;
@@ -1154,7 +1155,8 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false, bool skipIndexMappingCheck = false)
+		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false, bool skipIndexMappingCheck = false,
+			bool allowStableItemsMappingCustomization = false)
 		{
 			var handler = Handler;
 #if ANDROID || IOS || MACCATALYST || WINDOWS
@@ -1184,7 +1186,8 @@ namespace Microsoft.Maui.Controls
 			// and detect whether it actually changes selection.
 			if (inputOnlySelection)
 				return true;
-			if (!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))
+			if (!allowStableItemsMappingCustomization &&
+				!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))
 				return false;
 
 #if WINDOWS
