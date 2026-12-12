@@ -272,6 +272,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// The remove and insert shift local indices at and after each endpoint.
 					if (pending.Snapshot is not { IsGroupedRoot: false } snapshot || pending.Change is not { } change)
 						return false;
+					if (IsIndexedMove(change) &&
+						!ReferenceEquals(snapshot, fromSnapshot) && !ReferenceEquals(snapshot, toSnapshot) &&
+						grouped.IsUniqueGroupSnapshot(snapshot))
+						continue;
 					if (!IsIndexedReplacement(change))
 					{
 						// Shifts strictly after both endpoint groups leave the adapter move positions unchanged.

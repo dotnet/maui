@@ -915,6 +915,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, NotifyCollectionChangedAction.Move, false)]
 		[InlineData(true, NotifyCollectionChangedAction.Replace, false)]
 		[InlineData(true, NotifyCollectionChangedAction.Add, false)]
+		[InlineData(true, NotifyCollectionChangedAction.Move, false)]
 		public Task GroupedReorderOvertakesOnlyDisjointEditsInOtherGroups(bool crossGroup, NotifyCollectionChangedAction action, bool insertInEarlierGroup)
 		{
 			var first = new ObservableCollection<string> { "a", "b" };
