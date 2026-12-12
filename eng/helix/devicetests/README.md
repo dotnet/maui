@@ -1,0 +1,49 @@
+# Device tests on Helix with `dotnet test` (opt-in)
+
+The device-test pipeline runs every suite directly on Azure DevOps agents
+([`stage-device-tests.yml`](../../pipelines/arcade/stage-device-tests.yml)). This folder adds an
+**opt-in** lane that runs the same `dotnet test` command on Helix machines instead, without
+XHarness. It exists to keep Helix available as extra capacity and to compare the two setups. It
+also records what a test machine needs for `dotnet test --device`, which other repositories that
+still use XHarness can reuse.
+
+It is off by default and only runs in the public project. To run it, queue `maui-pr-devicetests` with
+`runOnHelix: true`. To run only the Helix lane, also set `runDirectDeviceTests: false`.
+Override `helixQueue` (default `osx.26.arm64.open`) to try another queue.
+
+## How it works
+
+1. **Build** (Apple pool, `helix_build_<platform>`): build each test app for
+   the Helix machine's runtime identifier. The iOS Controls tests are built
+   once per category shard, because the test filter is compiled into the app.
+2. **Stage** (`New-HelixDeviceTestPayload.ps1`):
+   - Shared correlation payload `maui.tar.gz`, containing:
+     - the repository's tracked MSBuild and script files;
+     - the repository `.dotnet` SDK with only this platform's workload pack;
+     - the MSBuild SDKs from `global.json`;
+     - a PowerShell tarball for machines without `pwsh`.
+   - One work item per app: `app.tar.gz` plus its arguments.
+   - tar keeps the executable bits that Helix's zip payloads drop.
+3. **Submit** (Linux pool, `helix_run_<platform>`): send the job with
+   [`eng/helix_devicetests.proj`](../helix_devicetests.proj) and wait. This
+   agent is cheap; the Apple pool is not held while the tests run.
+4. **Run** (`run.sh`, then `Invoke-HelixDeviceTest.ps1` on the Helix machine):
+   - extract the tree once per job and the app into it;
+   - select the Xcode the app was built with;
+   - start a job-owned simulator with the usual `Start-TestDevice.ps1`;
+   - run `dotnet test --no-build --device` from the repository root, where
+     `global.json` selects Microsoft.Testing.Platform;
+   - collect the native TRX, check it with `Assert-TestResults.ps1`, and
+     release the device with `Stop-TestDevice.ps1`.
+
+   `machine.json` and `timings.json` in each work item's uploaded files record
+   the machine and the time spent in each phase.
+
+## Requirements found
+
+| Platform | What the test machine needs | Result |
+|---|---|---|
+| iOS simulator | Pruned SDK (~200 MB compressed), tracked MSBuild files, the Arcade SDK and the `.app`. It does not need `obj`, project assets or other NuGet packages. Xcode must match the workload exactly (for example 27.1, not 27.2). | Works |
+| Mac Catalyst | Same as iOS. The app writes its TRX to the `MauiTestResultsDirectory` compiled into it, so the build sets `/tmp/maui-helix-results`. | Works |
+| Android | `DeployToDevice` packages, signs and fast-deploys the app, so the full build context is needed: sources, `bin`/`obj` for the project graph, the NuGet cache, the JDK and Android build tools. xUnit v3 needs the test assembly on disk, so an APK with embedded assemblies cannot be used (`Microsoft.Maui.TestUtils.DeviceTests.Runners.props`). | Not in this lane |
+| Windows | Not attempted. | Not in this lane |

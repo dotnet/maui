@@ -1,0 +1,233 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)]
+    [ValidateSet('android', 'ios', 'catalyst')]
+    [string] $Platform,
+    [Parameter(Mandatory)]
+    [string] $Project,
+    [Parameter(Mandatory)]
+    [string] $ApplicationId,
+    [Parameter(Mandatory)]
+    [string] $RuntimeIdentifier,
+    # Repository-relative app output directory that AppArchive restores into the shared tree.
+    [Parameter(Mandatory)]
+    [string] $OutputPath,
+    [Parameter(Mandatory)]
+    [string] $AppArchive,
+    [string] $ApiVersion = 'latest',
+    [string] $Configuration = 'Release',
+    [string] $TargetFramework = 'net12.0',
+    [string] $XcodeVersion = '',
+    [string] $RepoRoot = '',
+    [string] $ResultsDirectory = $env:HELIX_WORKITEM_UPLOAD_ROOT
+)
+
+# Runs one device-test project inside a Helix work item with the same device scripts and
+# `dotnet test` command as the direct Azure DevOps lanes, but with `--no-build` against a payload
+# built on the Azure DevOps agent. See eng/helix/devicetests/README.md.
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+
+if (!$RepoRoot) { $RepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..')) }
+if (!$ResultsDirectory) { throw 'ResultsDirectory or HELIX_WORKITEM_UPLOAD_ROOT is required.' }
+New-Item -ItemType Directory -Force -Path $ResultsDirectory | Out-Null
+$ResultsDirectory = [IO.Path]::GetFullPath($ResultsDirectory)
+$scripts = Join-Path $RepoRoot '.github/skills/run-device-tests/scripts'
+$catalystResults = '/tmp/maui-helix-results'
+$timings = [ordered]@{ started = [DateTime]::UtcNow.ToString('O') }
+
+function Write-Section([string] $Title) {
+    Write-Host ''
+    Write-Host "===== $Title ====="
+}
+
+function Write-MachineInventory {
+    Write-Section 'Machine inventory'
+    $inventory = [ordered]@{
+        machine = [Environment]::MachineName
+        queue = $env:HELIX_QUEUE_NAME
+        os = [Runtime.InteropServices.RuntimeInformation]::OSDescription
+        architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+        processors = [Environment]::ProcessorCount
+        pwsh = $PSVersionTable.PSVersion.ToString()
+        androidSdkRoot = $env:ANDROID_SDK_ROOT
+        androidHome = $env:ANDROID_HOME
+        javaHome = $env:JAVA_HOME
+    }
+    try {
+        $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($ResultsDirectory))
+        $inventory.freeDiskGB = [math]::Round($drive.AvailableFreeSpace / 1GB, 1)
+    }
+    catch { }
+    if ($IsMacOS) {
+        $inventory.macOS = "$(& sw_vers -productVersion)".Trim()
+        $inventory.xcodeSelect = "$(& xcode-select -p 2>$null)".Trim()
+        $inventory.xcodes = @(Get-ChildItem -Path '/Applications' -Filter 'Xcode*.app' -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
+        $inventory.simulatorRuntimes = @((& xcrun simctl list runtimes 2>$null) | Where-Object { $_ -match 'iOS' })
+    }
+    if ($Platform -eq 'android') {
+        $inventory.kvm = Test-Path '/dev/kvm'
+        $inventory.adbDevices = @((& adb devices 2>$null) | Select-Object -Skip 1 | Where-Object { $_ })
+        $inventory.java = "$(& java -version 2>&1 | Select-Object -First 1)"
+    }
+    $inventory | ConvertTo-Json -Depth 4 | Tee-Object -FilePath (Join-Path $ResultsDirectory 'machine.json') | Write-Host
+}
+
+function Select-Xcode {
+    if (!$IsMacOS -or !$XcodeVersion) { return }
+    $match = @(
+        "/Applications/Xcode_$XcodeVersion.app",
+        "/Applications/Xcode_$XcodeVersion.0.app",
+        "/Applications/Xcode-$XcodeVersion.app",
+        "/Applications/Xcode-$XcodeVersion.0.app"
+    ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (!$match) {
+        $match = Get-ChildItem -Path '/Applications' -Filter "Xcode*$XcodeVersion*.app" -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notmatch 'beta' } | Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (!$match) { throw "Xcode $XcodeVersion is required by the payload's Apple workload but is not installed on this machine." }
+    $env:DEVELOPER_DIR = Join-Path $match 'Contents/Developer'
+    Write-Host "DEVELOPER_DIR=$env:DEVELOPER_DIR"
+}
+
+function Restore-App {
+    # Work items of one job share the extracted tree; replace whatever app a previous item left.
+    $destination = [IO.Path]::GetFullPath((Join-Path $RepoRoot $OutputPath))
+    if (!$destination.StartsWith((Join-Path $RepoRoot 'artifacts/bin'), [StringComparison]::Ordinal)) {
+        throw "The app output path '$OutputPath' must be inside artifacts/bin."
+    }
+    if (Test-Path -LiteralPath $destination) { Remove-Item -LiteralPath $destination -Recurse -Force }
+    & tar -xzf $AppArchive -C $RepoRoot
+    if ($LASTEXITCODE -ne 0) { throw "Could not extract $AppArchive (exit $LASTEXITCODE)." }
+    $apps = @(Get-ChildItem -LiteralPath $destination -Filter '*.app' -Directory -ErrorAction SilentlyContinue)
+    if ($apps.Count -ne 1) { throw "Expected one app in $OutputPath after extraction, found $($apps.Count)." }
+}
+
+function Initialize-DotNet {
+    $dotnetRoot = Join-Path $RepoRoot '.dotnet'
+    $dotnet = Join-Path $dotnetRoot ($IsWindows ? 'dotnet.exe' : 'dotnet')
+    if (!(Test-Path -LiteralPath $dotnet)) { throw "The payload SDK is missing: $dotnet" }
+    $env:DOTNET_ROOT = $dotnetRoot
+    $env:DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR = $dotnetRoot
+    $env:MSBuildEnableWorkloadResolver = 'true'
+    $env:DOTNET_MULTILEVEL_LOOKUP = '0'
+    $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+    $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+    $env:DOTNET_NOLOGO = '1'
+    $env:MSBUILDDISABLENODEREUSE = '1'
+    $env:DOTNET_PATH = $dotnet
+    $env:DOTNET_HOST_PATH = $dotnet
+    $env:NUGET_PACKAGES = Join-Path $RepoRoot '.packages'
+    $env:PATH = "$dotnetRoot$([IO.Path]::PathSeparator)$env:PATH"
+    foreach ($name in @('GITHUB_TOKEN', 'GH_TOKEN', 'SYSTEM_ACCESSTOKEN', 'HELIX_ACCESSTOKEN')) {
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
+    return $dotnet
+}
+
+function Start-Device {
+    Write-Section "Provision $Platform device"
+    $arguments = @{
+        Platform = $Platform
+        ApiVersion = $ApiVersion
+        ResultsDirectory = $ResultsDirectory
+        DeviceDirectory = Join-Path ([IO.Path]::GetTempPath()) "maui-helix-devices-$([guid]::NewGuid().ToString('N'))"
+    }
+    $output = @(& (Join-Path $scripts 'Start-TestDevice.ps1') @arguments *>&1 | ForEach-Object { "$_" })
+    $output | Write-Host
+    $variables = @{}
+    foreach ($line in $output) {
+        if ($line -match '##vso\[task\.setvariable variable=([^;\]]+)[^\]]*\](.*)$') {
+            $variables[$Matches[1]] = $Matches[2].Trim()
+        }
+    }
+    if ($variables.TestRuntimeIdentifier -and $variables.TestRuntimeIdentifier -ne $RuntimeIdentifier) {
+        throw "The payload was built for $RuntimeIdentifier but this machine needs $($variables.TestRuntimeIdentifier)."
+    }
+    return $variables.TestDevice
+}
+
+$exitCode = 0
+$pushed = $false
+try {
+    Write-MachineInventory
+    Select-Xcode
+    Restore-App
+    $dotnet = Initialize-DotNet
+    # global.json selects the Microsoft.Testing.Platform runner for `dotnet test`; it is only
+    # found from the working directory, so run from the payload's repository root.
+    Push-Location $RepoRoot
+    $pushed = $true
+    & $dotnet --version
+
+    $timings.deviceStart = [DateTime]::UtcNow.ToString('O')
+    $device = Start-Device
+    $timings.deviceReady = [DateTime]::UtcNow.ToString('O')
+
+    $arguments = @(
+        'test', '--project', (Join-Path $RepoRoot $Project), '--no-build',
+        '--configuration', $Configuration,
+        "-p:RuntimeIdentifier=$RuntimeIdentifier"
+    )
+    switch ($Platform) {
+        'android' {
+            $arguments += @('--framework', "$TargetFramework-android", '--device', $device,
+                '--report-trx', '--results-directory', $ResultsDirectory)
+        }
+        'ios' {
+            $arguments += @('--framework', "$TargetFramework-ios", '--device', $device,
+                '-p:CodesignRequireProvisioningProfile=false')
+        }
+        'catalyst' {
+            # The app writes its TRX to the absolute MauiTestResultsDirectory baked in at build time.
+            if (Test-Path -LiteralPath $catalystResults) { Remove-Item -LiteralPath $catalystResults -Recurse -Force }
+            $arguments += @('--framework', "$TargetFramework-maccatalyst", '-p:CodesignRequireProvisioningProfile=false')
+        }
+    }
+
+    Write-Section 'dotnet test'
+    Write-Host "> dotnet $($arguments -join ' ')"
+    $timings.testStart = [DateTime]::UtcNow.ToString('O')
+    & $dotnet @arguments
+    $exitCode = $LASTEXITCODE
+    $timings.testEnd = [DateTime]::UtcNow.ToString('O')
+    Write-Host "dotnet test exit code: $exitCode"
+
+    if ($Platform -eq 'ios') {
+        $container = "$(& xcrun simctl get_app_container $device $ApplicationId data 2>$null)".Trim()
+        $source = if ($container) { Join-Path $container 'Documents/TestResults' } else { '' }
+        if ($source -and (Test-Path -LiteralPath (Join-Path $source 'testResults.trx') -PathType Leaf)) {
+            Copy-Item -LiteralPath $source -Destination (Join-Path $ResultsDirectory 'native') -Recurse
+        }
+        else {
+            throw 'The iOS app did not produce Documents/TestResults/testResults.trx.'
+        }
+    }
+    elseif ($Platform -eq 'catalyst' -and (Test-Path -LiteralPath $catalystResults)) {
+        Copy-Item -LiteralPath $catalystResults -Destination (Join-Path $ResultsDirectory 'native') -Recurse
+    }
+
+    Write-Section 'Verify results'
+    & (Join-Path $RepoRoot 'eng/scripts/Assert-TestResults.ps1') -ResultsDirectory $ResultsDirectory
+}
+catch {
+    Write-Host "ERROR: $($_.Exception.Message)"
+    Write-Host $_.ScriptStackTrace
+    if ($exitCode -eq 0) { $exitCode = 1 }
+}
+finally {
+    if ($pushed) { Pop-Location }
+    try {
+        Write-Section 'Release device'
+        & (Join-Path $scripts 'Stop-TestDevice.ps1') -ResultsDirectory $ResultsDirectory
+    }
+    catch {
+        Write-Host "WARNING: device cleanup failed: $($_.Exception.Message)"
+    }
+    $timings.finished = [DateTime]::UtcNow.ToString('O')
+    $timings.exitCode = $exitCode
+    $timings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $ResultsDirectory 'timings.json')
+}
+
+exit $exitCode
