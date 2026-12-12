@@ -851,7 +851,8 @@ namespace Microsoft.Maui.Controls
 					GetStandaloneTwoWayTypedAncestorIndexBinding() is not null &&
 					CanReconcileEquivalentItemsInOrder(
 						skipIndexMappingCheck: itemsSourceBinding is null || Handler is PickerHandler ||
-							HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding),
+							HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
+							HasAncestorElementSource(itemsSourceBinding),
 						allowStableItemsMappingCustomization: itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
 							HasSelfSource(itemsSourceBinding)))
 					return false;

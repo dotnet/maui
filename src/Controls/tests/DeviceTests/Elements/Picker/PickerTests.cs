@@ -82,15 +82,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, false, true, true)]
 		[InlineData(true, true, false, true, false, false, true)]
 		[InlineData(false, false, false, false, true, false, false, true)]
+		[InlineData(true, true, false, true, false, false, false, false, true)]
 #endif
 		public async Task PickerPreservesWritableAncestorSelectionOrderWithStableItems(bool bindIndex, bool wrapIndexMapper = false,
 			bool assignItemsSource = false, bool material = false, bool bindItemsSource = false, bool replaceBoundItems = false,
-			bool bindSelfItems = false, bool wrapItemsMapper = false)
+			bool bindSelfItems = false, bool wrapItemsMapper = false, bool bindAncestorItems = false)
 		{
 			var items = new[] { "A", "B" };
 			var picker = bindSelfItems ? new SelfItemsPicker { Options = items } :
 				assignItemsSource ? new Picker { ItemsSource = items } :
-				bindItemsSource ? new Picker() : new Picker { Items = { "A", "B" } };
+				bindItemsSource || bindAncestorItems ? new Picker() : new Picker { Items = { "A", "B" } };
 			if (bindSelfItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfItemsPicker.Options),
 					BindingMode.OneWay, source: RelativeBindingSource.Self));
@@ -102,7 +103,10 @@ namespace Microsoft.Maui.DeviceTests
 					BindingMode.OneWay, source: itemsOwner));
 			var previous = new AncestorItemContext { Choice = "A", Index = 0 };
 			var next = new AncestorItemContext { Choice = "B", Index = 1 };
-			var parent = new ContentView { BindingContext = previous, Content = picker };
+			var parent = new PickerOptionsHost { BindingContext = previous, Content = picker, Options = items };
+			if (bindAncestorItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
 			if (replaceBoundItems)
 			{
 				picker.PropertyChanged += (_, args) =>
@@ -186,6 +190,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		sealed class SelfItemsPicker : Picker
+		{
+			public string[] Options { get; init; }
+		}
+
+		sealed class PickerOptionsHost : ContentView
 		{
 			public string[] Options { get; init; }
 		}
