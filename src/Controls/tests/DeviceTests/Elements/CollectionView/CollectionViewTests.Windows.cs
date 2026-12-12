@@ -582,13 +582,22 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task NotifyingDeferredOuterSourceDoesNotReportIndexForSilentlyRemovedGroup()
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public async Task DeferredOuterSourceDoesNotReportIndexForSilentlyRemovedGroup(bool notifying, bool templated)
 		{
 			SetupBuilderCollectionView2();
 			var group = new List<string> { "A" };
 			var groups = new List<Func<IEnumerable>> { () => group };
-			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = new NotifyingDeferredOuterSource(groups) };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = notifying ? new NotifyingDeferredOuterSource(groups) : groups.Select(create => create()),
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
 			var taps = new List<ItemTappedEventArgs>();
 			collectionView.ItemTapped += (_, args) => taps.Add(args);
 
