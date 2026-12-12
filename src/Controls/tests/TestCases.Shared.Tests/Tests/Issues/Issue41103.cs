@@ -29,6 +29,8 @@ public abstract class Issue41103Tests : _IssuesUITest
 	{
 	}
 
+	protected override bool ResetAfterEachTest => true;
+
 	[TestCase("AbsoluteRouteToMoreTabButton")]
 	[TestCase("RelativeRouteToMoreTabButton")]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
