@@ -53,14 +53,22 @@ public class Issue12429 : _IssuesUITest
 	{
 		var initialY = App.WaitForElementAndGetRect(ResizeMe).Y;
 
-		App.Tap("ResizeFlyoutItem");
+		TapResizeButton("ResizeFlyoutItem");
 		WaitForFlyoutItemY(initialY + SizeToModifyBy);
 
-		App.Tap("ResizeFlyoutItemDown");
+		TapResizeButton("ResizeFlyoutItemDown");
 		WaitForFlyoutItemY(initialY);
 
-		App.Tap("ResizeFlyoutItemDown");
+		TapResizeButton("ResizeFlyoutItemDown");
 		WaitForFlyoutItemY(initialY - SizeToModifyBy);
+	}
+
+	void TapResizeButton(string automationId)
+	{
+		if (Device is TestDevice.iOS && UseDirectLaunch)
+			App.TapElement(automationId);
+		else
+			App.Tap(automationId);
 	}
 
 	void WaitForFlyoutItemY(double expectedY)
