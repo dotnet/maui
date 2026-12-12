@@ -698,6 +698,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterContentView))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterContentView), false, false, true)]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false)]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(FooterGrid))]
@@ -730,6 +731,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterStack))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterStack), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(ContentView))]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
@@ -739,10 +741,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterStack))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalFooterStack))]
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
-		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false)
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false, bool bindZeroHeight = false)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -764,10 +767,13 @@ namespace Microsoft.Maui.DeviceTests
 						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
 						: footerType == typeof(FooterStack) ? new FooterStack()
 						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
+						: footerType == typeof(HorizontalFooterStack) ? new HorizontalFooterStack()
 						: footerType == typeof(FooterGrid) ? new FooterGrid()
 						: new Grid();
 					if (footerHeight is double height)
 						footer.HeightRequest = height;
+					if (bindZeroHeight)
+						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
 					if (bindDescendantHeight)
 					{
 						var child = new Grid();
@@ -913,6 +919,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		sealed class FooterGrid : Grid
+		{
+		}
+
+		sealed class HorizontalFooterStack : HorizontalStackLayout
 		{
 		}
 

@@ -648,18 +648,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						property == Element.AutomationIdProperty) && HasExplicitSource(binding)) ||
 						IsExplicitSourceLeafGridBinding(property, binding)),
 				StackBase { Count: 0 } when !hasStatesOrTriggers &&
-					(element.GetType() == typeof(VerticalStackLayout) || element.GetType() == typeof(HorizontalStackLayout)) =>
+					(element is VerticalStackLayout || element.GetType() == typeof(HorizontalStackLayout)) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
 							property == VisualElement.HeightRequestProperty) &&
 						HasExplicitSource(binding)),
-				VerticalStackLayout { Count: 0 } when !hasStatesOrTriggers =>
+				HorizontalStackLayout { Count: 0, HeightRequest: 0 } when !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
-							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
-							property == VisualElement.HeightRequestProperty) &&
-						HasExplicitSource(binding)),
+							property == VisualElement.HeightRequestProperty) && HasExplicitSource(binding)),
 				// Retain the existing AutomationId exemption for leaf vertical stacks with states or triggers.
 				VerticalStackLayout { Count: 0 } when element.GetType() == typeof(VerticalStackLayout) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
@@ -691,11 +689,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
 					when !HasStatesOrTriggers(contentView) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
-						IsPresentationProperty(property) && HasExplicitSource(binding)),
+						(IsPresentationProperty(property) || property == Element.AutomationIdProperty) &&
+						HasExplicitSource(binding)),
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: 0 } contentView
 					when !HasStatesOrTriggers(contentView) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
-						property == VisualElement.HeightRequestProperty && HasExplicitSource(binding)),
+						(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty) &&
+						HasExplicitSource(binding)),
 				_ => element.HasBindingsOtherThan(),
 			};
 			if (hasBindings)
