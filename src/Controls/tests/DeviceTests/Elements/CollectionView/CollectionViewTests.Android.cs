@@ -2338,7 +2338,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 
-			await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
 				var group = new List<string> { "Initial" };
 				var groups = new ObservableCollection<List<string>> { group };
@@ -2355,7 +2355,10 @@ namespace Microsoft.Maui.DeviceTests
 						observer.AfterInsertion = null;
 						recyclerView.SetAdapter(null);
 						if (dispose)
+						{
 							adapter.Dispose();
+							Assert.True(adapter.PeerReference.IsValid);
+						}
 					};
 					group.Add("Inserted");
 					adapter.NotifyItemInserted(1);
@@ -2372,6 +2375,12 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
+				}
+
+				if (dispose)
+				{
+					await collectionView.Dispatcher.DispatchAsync(() =>
+						Assert.False(adapter.PeerReference.IsValid)).WaitAsync(System.TimeSpan.FromSeconds(5));
 				}
 			});
 		}
