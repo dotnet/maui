@@ -276,12 +276,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (TryGetBoundItem(holder, position, out var boundItem))
 			{
-				return ItemsView.SelectionMode switch
-				{
-					SelectionMode.Single => ItemsView.SelectedItem is { } selectedItem && ItemsEqual(boundItem, selectedItem),
-					SelectionMode.Multiple => ItemsView.SelectedItems?.Contains(boundItem) == true,
-					_ => false
-				};
+				return IsBoundItemSelected(boundItem);
 			}
 
 			var selectedPositions = GetSelectedPositions();
@@ -298,6 +293,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool ItemsEqual(object item, object selectedItem) =>
 			item == selectedItem || (item is not null && item.Equals(selectedItem));
+
+		bool IsBoundItemSelected(object item) => ItemsView.SelectionMode switch
+		{
+			SelectionMode.Single => ItemsView.SelectedItem is { } selectedItem && ItemsEqual(item, selectedItem),
+			SelectionMode.Multiple => ItemsView.SelectedItems?.Contains(item) == true,
+			_ => false
+		};
 
 		void SelectableClicked(object sender, int adapterPosition)
 		{
@@ -337,7 +339,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryGetBoundItem(SelectableViewHolder holder, int position, out object item)
 		{
-			if (holder is { HasBoundItem: true } && ItemsView.IsItemTapEnabled && HasDeferredItems(position))
+			// An existing selection must still be toggleable after the last tap observer is removed.
+			if (holder is { HasBoundItem: true } && (ItemsView.IsItemTapEnabled || IsBoundItemSelected(holder.BoundItem)) &&
+				HasDeferredItems(position))
 			{
 				item = holder.BoundItem;
 				return true;

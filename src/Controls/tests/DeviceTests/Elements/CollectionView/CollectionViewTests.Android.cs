@@ -1802,6 +1802,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RemovingTapObserverKeepsDisplayedDeferredSelectionUntilDeselected()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new ProjectingNotifyingItemsSource(),
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Multiple
+			};
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+			collectionView.ItemTapped += OnTap;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Same(displayed, Assert.Single(collectionView.SelectedItems));
+				Assert.True(holder.IsSelected);
+
+				collectionView.ItemTapped -= OnTap;
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Empty(collectionView.SelectedItems);
+				Assert.False(holder.IsSelected);
+
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.NotSame(displayed, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		[Fact]
 		public async Task BoundNullItemIsNotSelectedWithoutASingleSelection()
 		{
 			SetupBuilder();
