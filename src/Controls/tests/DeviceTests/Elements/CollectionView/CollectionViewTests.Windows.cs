@@ -1301,6 +1301,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, "B")]
+		[InlineData(true, "B")]
+		[InlineData(false, "A")]
+		[InlineData(true, "A")]
+		public async Task DeferredGroupedTapDoesNotUseReplacementGroupsIndex(bool templated, string replacementItem)
+		{
+			SetupBuilderCollectionView2();
+			var displayedGroup = new ObservableCollection<string> { "A" };
+			var groups = new List<ObservableCollection<string>> { displayedGroup };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups.Where(static _ => true),
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				groups[0] = new ObservableCollection<string> { replacementItem };
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("A", rows[0] is ItemTemplateContext2 context ? context.Item : rows[0]);
+				handler.ReportItemTapped(0);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("A", tap.Item);
+				Assert.Same(displayedGroup, tap.Group);
+				Assert.Equal(-1, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task DeferredInnerGroupTapUsesItsMaterializedRowAndIndex(bool templated)

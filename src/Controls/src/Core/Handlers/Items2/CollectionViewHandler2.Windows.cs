@@ -286,15 +286,29 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			var itemIndex = GetGroupedItemIndex(source, projection, group, item, projectedIndex, index,
 				out var matchedGroup, out var groupAtSourceIndex, out var groupCount);
 			// Even a notifying deferred enumerable can materialize new group objects every time it is read.
-			// For observable children, require the same outer shape so a removed group cannot inherit a sibling's slot.
+			// For observable children, distinguish a rematerialized group from a stable replacement at the same slot.
 			if (!matchedGroup && source is not null and not ICollection &&
 				(source is not INotifyCollectionChanged || groupAtSourceIndex is not null) &&
 				(group.Group is not INotifyCollectionChanged ||
 					(projection is not null && groupAtSourceIndex is not null &&
 						groupCount == projection.GroupCount && groupAtSourceIndex.GetType() == group.Group.GetType() &&
-						!projection.HasDisplayedGroup(groupAtSourceIndex))))
+						!projection.HasDisplayedGroup(groupAtSourceIndex) &&
+						RematerializesGroup(source, group.SourceIndex, groupAtSourceIndex, projection))))
 			{
 				itemIndex = index + group.ItemIndexAdjustment;
+			}
+
+			static bool RematerializesGroup(IEnumerable source, int sourceIndex, object firstRead, GroupedItemTemplateCollection2 projection)
+			{
+				// If another read cannot establish rematerialization at this slot, the displayed row's source index is unknown.
+				foreach (var candidate in source)
+				{
+					if (sourceIndex-- == 0)
+						return candidate is not null && candidate.GetType() == firstRead.GetType() &&
+							!ReferenceEquals(candidate, firstRead) && !projection.HasDisplayedGroup(candidate);
+				}
+
+				return false;
 			}
 
 			return new(group.Group, item, itemIndex);
