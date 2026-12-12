@@ -1482,6 +1482,28 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Red, narrowLabel.TextColor);
 		}
 
+		[Theory]
+		[InlineData(800, 0.5)]
+		[InlineData(500, 1)]
+		public void ApplicationStyleSheetUsesDestinationWidthWhenLabelMovesBetweenWindows(double destinationWidth, double expectedOpacity)
+		{
+			Application.Current.Resources.Add(StyleSheet.FromString("@media (min-width: 768px) { label { opacity: 0.5; } }"));
+			var label = new Label();
+			var sourceLayout = new StackLayout { Children = { label } };
+			var destinationLayout = new StackLayout();
+			var source = AttachWindow(new ContentPage { Content = sourceLayout }, 1024, 768);
+			var destination = AttachWindow(new ContentPage { Content = destinationLayout }, destinationWidth, 768);
+			Assert.Equal(0.5, label.Opacity);
+
+			sourceLayout.Children.Remove(label);
+			destinationLayout.Children.Add(label);
+			Assert.Same(destination, label.Window);
+			Assert.Equal(expectedOpacity, label.Opacity);
+
+			((IWindow)source).FrameChanged(new Rect(0, 0, 500, 768));
+			Assert.Equal(expectedOpacity, label.Opacity);
+		}
+
 		[Fact]
 		public void ImportsOfEmbeddedTextResourcesAreAppliedBeforeRootRules()
 		{
