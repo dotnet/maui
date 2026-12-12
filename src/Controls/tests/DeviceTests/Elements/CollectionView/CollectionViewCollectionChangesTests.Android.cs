@@ -3145,14 +3145,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, 61)]
-		[InlineData(true, false, 0)]
-		[InlineData(false, true, 60)]
-		public Task QueuedGroupedIndexScrollRetainsOnlyUniquePlainListAcrossAmbiguousRootChange(bool repeated, bool insert, int expectedPosition)
+		[InlineData(false, false, false, 61)]
+		[InlineData(true, false, false, 0)]
+		[InlineData(false, true, false, 60)]
+		[InlineData(false, false, true, 61)]
+		[InlineData(true, false, true, 0)]
+		public Task QueuedGroupedIndexScrollRetainsOnlyUniqueNonObservableGroupAcrossAmbiguousRootChange(
+			bool repeated, bool insert, bool materialized, int expectedPosition)
 		{
-			var first = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
+			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
+			IEnumerable<string> first = materialized ? rows.Where(_ => true) : rows;
 			var second = new List<string> { "second" };
-			var groups = new RangeObservableCollection<List<string>> { first, second };
+			var groups = new RangeObservableCollection<IEnumerable<string>> { first, second };
 			if (repeated)
 				groups.Add(first);
 			if (insert)
@@ -3166,6 +3170,8 @@ namespace Microsoft.Maui.DeviceTests
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var originalGroup = source.GetGroupItemsViewSource(0);
 				var initialCount = adapter.ItemCount;
 				var insertions = 0;
 				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
@@ -3176,7 +3182,11 @@ namespace Microsoft.Maui.DeviceTests
 						if (insert)
 							groups.InsertWithoutIndex(1, second);
 						else
+						{
+							if (materialized)
+								rows[0] = "refreshed";
 							groups.MoveWithoutOldIndex(0, 1);
+						}
 					});
 				recycler.SetAdapter(null);
 				adapter.RegisterAdapterDataObserver(observer);
@@ -3192,6 +3202,13 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}",
 						$"reset|count={initialCount + (insert ? 3 : 2)}" }, observer.Events);
+					var currentGroup = source.GetGroupItemsViewSource(insert ? 0 : 1);
+					if (repeated)
+						Assert.NotSame(originalGroup, currentGroup);
+					else
+						Assert.Same(originalGroup, currentGroup);
+					if (materialized)
+						Assert.Equal("refreshed", currentGroup.GetItem(0));
 					Layout(recycler);
 					Assert.Equal(expectedPosition, Assert.IsAssignableFrom<LinearLayoutManager>(
 						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
