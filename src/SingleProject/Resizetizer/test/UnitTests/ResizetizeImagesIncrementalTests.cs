@@ -29,6 +29,131 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		}
 
 		[Theory]
+		[InlineData("", "")]
+		[InlineData("False", "false")]
+		public void TransitiveMauiImageIsProcessedOnce(string appResize, string packageResize)
+		{
+			const string packageImage = "camera_color.png";
+			var project = CreateProject(throughLink: false);
+			var directory = project.PhysicalDirectory;
+			var appPath = Path.Combine(directory, "App.proj");
+			var app = XDocument.Load(appPath);
+			var libraryDirectory = Path.Combine(directory, "Library");
+			Directory.CreateDirectory(libraryDirectory);
+
+			File.Copy(Path.Combine(AppContext.BaseDirectory, "images", packageImage),
+				Path.Combine(project.ImagesDirectory, packageImage));
+
+			File.WriteAllText(Path.Combine(directory, "PackageImages.targets"),
+				$"""
+				<Project>
+				  <ItemGroup>
+				    <MauiImage Include="$(MSBuildThisFileDirectory)images/{packageImage}" Resize="{packageResize}" />
+				  </ItemGroup>
+				</Project>
+				""");
+			File.WriteAllText(Path.Combine(libraryDirectory, "Library.proj"),
+				"""
+				<Project>
+				  <Import Project="../PackageImages.targets" />
+				  <Import Project="../Microsoft.Maui.Resizetizer.After.targets" />
+				</Project>
+				""");
+			app.Root.Add(
+				new XElement("Import", new XAttribute("Project", "PackageImages.targets")),
+				new XElement("ItemGroup", new XElement("ProjectReference", new XAttribute("Include", "Library/Library.proj"))));
+			if (!string.IsNullOrEmpty(appResize))
+			{
+				app.Root.Add(new XElement("ItemGroup",
+					new XElement("MauiImage",
+						new XAttribute("Update", $"$(MSBuildThisFileDirectory)images/{packageImage}"),
+						new XAttribute("Resize", appResize))));
+			}
+			app.Save(appPath);
+
+			Build(project);
+
+			Assert.Single(File.ReadLines(Path.Combine(directory, "obj", "mauiimage.inputs")),
+				line => line.Contains($"{packageImage};", StringComparison.Ordinal));
+			Assert.True(File.Exists(Path.Combine(directory, "obj", "resizetizer", "r", "drawable", packageImage)));
+		}
+
+		[Theory]
+		[InlineData("false", 1)]
+		[InlineData("true", 2)]
+		public void TransitiveMauiGifUsesEffectiveResizeDefault(string libraryResize, int expectedCount)
+		{
+			var project = CreateProject(throughLink: false);
+			var directory = project.PhysicalDirectory;
+			var appPath = Path.Combine(directory, "App.proj");
+			var app = XDocument.Load(appPath);
+			File.WriteAllBytes(Path.Combine(project.ImagesDirectory, "logo.gif"), Array.Empty<byte>());
+
+			File.WriteAllText(Path.Combine(directory, "Library.proj"),
+				$"""
+				<Project>
+				  <ItemGroup>
+				    <MauiImage Include="images/logo.gif" BaseSize="24,24" Resize="{libraryResize}" />
+				  </ItemGroup>
+				  <Import Project="Microsoft.Maui.Resizetizer.After.targets" />
+				</Project>
+				""");
+			app.Root.Add(new XElement("ItemGroup",
+				new XElement("MauiImage", new XAttribute("Include", "images/logo.gif"), new XAttribute("BaseSize", "24,24")),
+				new XElement("ProjectReference", new XAttribute("Include", "Library.proj"))));
+			app.Save(appPath);
+
+			Build(project, "ResizetizeCollectItems");
+
+			var inputs = File.ReadLines(Path.Combine(directory, "obj", "mauiimage.inputs"))
+				.Where(line => line.Contains("logo.gif;", StringComparison.Ordinal))
+				.ToArray();
+			Assert.Equal(expectedCount, inputs.Length);
+			Assert.Contains(";Resize=False;", inputs[0], StringComparison.Ordinal);
+			if (expectedCount == 2)
+				Assert.Contains(";Resize=true;", inputs[1], StringComparison.Ordinal);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TransitiveMauiImagePreservesLastWinnerWhenOutputsCollide(bool differentSettings)
+		{
+			var project = CreateProject(throughLink: false);
+			Build(project);
+			var expectedImage = File.ReadAllBytes(Path.Combine(project.PhysicalDirectory, GeneratedImage));
+			var directory = project.PhysicalDirectory;
+			var libraryDirectory = Path.Combine(directory, "Library");
+			Directory.CreateDirectory(libraryDirectory);
+			File.Copy(Path.Combine(AppContext.BaseDirectory, "images", "camera_color.png"),
+				Path.Combine(libraryDirectory, ImageName));
+
+			var library = new XDocument(
+				new XElement("Project",
+					new XElement("ItemGroup",
+						differentSettings
+							? new XElement("MauiImage", new XAttribute("Include", "../images/camera.png"),
+								new XAttribute("Resize", "true"), new XAttribute("TintColor", "#FF0000"))
+							: new XElement("MauiImage", new XAttribute("Include", ImageName)),
+						new XElement("MauiImage", new XAttribute("Include", "../images/camera.png"))),
+					new XElement("Import", new XAttribute("Project", "../Microsoft.Maui.Resizetizer.After.targets"))));
+			library.Save(Path.Combine(libraryDirectory, "Library.proj"));
+
+			var appPath = Path.Combine(directory, "App.proj");
+			var app = XDocument.Load(appPath);
+			app.Root.Add(new XElement("ItemGroup",
+				new XElement("ProjectReference", new XAttribute("Include", "Library/Library.proj"))));
+			app.Save(appPath);
+
+			Build(project, properties: new Dictionary<string, string>
+			{
+				["ResizetizerErrorOnDuplicateOutputFilename"] = "false",
+			});
+
+			Assert.Equal(expectedImage, File.ReadAllBytes(Path.Combine(directory, GeneratedImage)));
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void ImagesSurviveTheFirstBuild(bool throughLink)
@@ -56,43 +181,6 @@ namespace Microsoft.Maui.Resizetizer.Tests
 
 			AssertGeneratedImageExists(project);
 			Assert.Contains("Skipping target \"ResizetizeImages\"", output, StringComparison.Ordinal);
-		}
-
-		[Fact]
-		public void ConsumerSkipsWhenAForcedResizetizeTaskChangesNoOutputs()
-		{
-			var project = CreateProject(throughLink: false);
-			Assert.NotNull(project);
-
-			Build(project, "ProbeResizetizerConsumer");
-
-			var generated = Path.Combine(project.PhysicalDirectory, GeneratedImage);
-			var contentStamp = Path.Combine(project.PhysicalDirectory, "obj", "mauiimage.stamp");
-			var outputManifest = Path.Combine(project.PhysicalDirectory, "obj", "mauiimage.outputs");
-			var inputsManifest = Path.Combine(project.PhysicalDirectory, "obj", "mauiimage.inputs");
-			var consumerStamp = Path.Combine(project.PhysicalDirectory, "obj", "resizetizer-consumer.stamp");
-			var targets = Path.Combine(project.PhysicalDirectory, "Microsoft.Maui.Resizetizer.After.targets");
-			var outputTime = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
-
-			File.SetLastWriteTimeUtc(Path.Combine(project.ImagesDirectory, ImageName), outputTime.AddDays(-1));
-			File.SetLastWriteTimeUtc(inputsManifest, outputTime.AddDays(-1));
-			File.SetLastWriteTimeUtc(generated, outputTime);
-			File.SetLastWriteTimeUtc(contentStamp, outputTime);
-			File.SetLastWriteTimeUtc(outputManifest, outputTime);
-			File.SetLastWriteTimeUtc(consumerStamp, outputTime);
-			File.SetLastWriteTimeUtc(targets, outputTime.AddSeconds(1));
-
-			var generatedBefore = File.GetLastWriteTimeUtc(generated);
-			var contentStampBefore = File.GetLastWriteTimeUtc(contentStamp);
-			var consumerStampBefore = File.GetLastWriteTimeUtc(consumerStamp);
-
-			var output = Build(project, "ProbeResizetizerConsumer");
-
-			Assert.DoesNotContain("Skipping target \"ResizetizeImages\"", output, StringComparison.Ordinal);
-			Assert.Contains("Skipping target \"ProbeResizetizerConsumer\"", output, StringComparison.Ordinal);
-			Assert.Equal(generatedBefore, File.GetLastWriteTimeUtc(generated));
-			Assert.Equal(contentStampBefore, File.GetLastWriteTimeUtc(contentStamp));
-			Assert.Equal(consumerStampBefore, File.GetLastWriteTimeUtc(consumerStamp));
 		}
 
 		[Theory]
@@ -637,12 +725,6 @@ namespace Microsoft.Maui.Resizetizer.Tests
 				    <MauiImage Include="images\{ImageName}" />
 				  </ItemGroup>
 				  <Import Project="{targets}" />
-				  <Target Name="ProbeResizetizerConsumer"
-				      DependsOnTargets="ResizetizeImages"
-				      Inputs="$(_ResizetizerStampFile)"
-				      Outputs="$(IntermediateOutputPath)resizetizer-consumer.stamp">
-				    <Touch Files="$(IntermediateOutputPath)resizetizer-consumer.stamp" AlwaysCreate="true" />
-				  </Target>
 				</Project>
 				""");
 

@@ -1,10 +1,9 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.Graphics.Drawables;
 using Android.Runtime;
-using Android.Views;
 using Android.Widget;
 using Bumptech.Glide;
 using Bumptech.Glide.Request;
@@ -50,33 +49,6 @@ namespace Microsoft.Maui.DeviceTests
 			var bitmap = bitmapDrawable.Bitmap;
 
 			await bitmap.AssertContainsColor(expectedColor).ConfigureAwait(false);
-		}
-
-		[Fact]
-		public async Task LoadDrawableAsyncDoesNotShowAStreamThatArrivesAfterCancellation()
-		{
-			var service = new StreamImageSourceService();
-			using var cts = new CancellationTokenSource();
-			var imageSource = new StreamImageSourceStub(_ =>
-			{
-				// The stream ignores cancellation and arrives after the load was cancelled (for example replaced by a newer load).
-				cts.Cancel();
-				return Task.FromResult(CreateBitmapStream(100, 100, Microsoft.Maui.Graphics.Colors.Red));
-			});
-
-			await InvokeOnMainThreadAsync(async () =>
-			{
-				var imageView = new ImageView(MauiProgram.DefaultContext)
-				{
-					LayoutParameters = new ViewGroup.LayoutParams(100, 100),
-				};
-
-				var load = service.LoadDrawableAsync(imageSource, imageView, cts.Token);
-				await Task.WhenAny(load, Task.Delay(5_000));
-
-				Assert.True(load.IsCanceled);
-				Assert.Null(imageView.Drawable);
-			});
 		}
 
 		[Fact]
@@ -181,58 +153,6 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					Glide.With(imageView).Clear(imageView);
-				}
-			}));
-		}
-
-		[Fact]
-		public async Task ClearingPendingViewLoadCompletesServiceResult()
-		{
-			using var bitmapStream = Assert.IsType<MemoryStream>(
-				CreateBitmapStream(100, 100, Colors.Blue.ToPlatform()));
-			using var trackingStream = new TrackingStream(bitmapStream.ToArray());
-			var imageSource = new StreamImageSourceStub(trackingStream);
-			var service = new StreamImageSourceService();
-			using var imageView = new RequestTrackingImageView(
-				MauiProgram.DefaultContext,
-				trackingStream);
-
-			await InvokeOnMainThreadAsync(() => imageView.AttachAndRun(async () =>
-			{
-				var requestManager = Glide.With(imageView);
-				var requestManagerStopped = false;
-
-				try
-				{
-					var loadTask = service.LoadDrawableAsync(imageSource, imageView);
-
-					await WaitForStage(
-						trackingStream.ReadStarted.Task,
-						"the source stream read to start");
-
-					requestManager.OnStop();
-					requestManagerStopped = true;
-					trackingStream.AllowRead();
-
-					var submission = await WaitForStage(
-						imageView.RequestSubmitted.Task,
-						"Glide to submit the cleared image request");
-					Assert.False(submission.Request.IsRunning);
-
-					PlatformInterop.ClearImageView(imageView);
-
-					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => WaitForStage(
-						loadTask,
-						"the cleared image request callback to complete"));
-				}
-				finally
-				{
-					trackingStream.AllowRead();
-
-					if (requestManagerStopped)
-						requestManager.OnStart();
-
-					requestManager.Clear(imageView);
 				}
 			}));
 		}

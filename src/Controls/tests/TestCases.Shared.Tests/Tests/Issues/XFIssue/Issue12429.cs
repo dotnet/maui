@@ -30,22 +30,27 @@ public class Issue12429 : _IssuesUITest
 
 
 	public override string Issue => "[Bug] Shell flyout items have a minimum height";
+	protected override bool ResetAfterEachTest => true;
 
-	[Test, Order(1)]
+	public override void TestSetup()
+	{
+		base.TestSetup();
+		App.WaitForElement("PageLoaded");
+		App.ShowFlyout();
+	}
+
+	[Test]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void FlyoutItemSizesToExplicitHeight()
 	{
-		App.WaitForElement("PageLoaded");
-		App.ShowFlyout();
 		var height = App.WaitForElement(SmallFlyoutItem).GetRect();
 		Assert.That(height.Height, Is.EqualTo(SmallFlyoutItemValue).Within(1));
 	}
 
-	[Test, Order(2)]
+	[Test]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void FlyoutItemHeightAndWidthIncreaseAndDecreaseCorrectly()
 	{
-		App.WaitForElement(ResizeMe);
 		var initialHeight = App.WaitForElement(ResizeMe).GetRect().Y;
 
 		App.Tap("ResizeFlyoutItem");
