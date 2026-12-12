@@ -44,6 +44,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				LayoutParameters = new LayoutParams(LayoutParams.MatchParent, LayoutParams.MatchParent)
 			};
+			platformView.ReapplyAppCompatNightMode();
 
 			platformView.Settings.JavaScriptEnabled = true;
 			platformView.Settings.DomStorageEnabled = true;
@@ -303,7 +304,7 @@ namespace Microsoft.Maui.Handlers
 			for (var i = 0; i < cookies.Count; i++)
 			{
 				var cookie = cookies[i];
-				var cookieString = cookie.HttpOnly ? $"{cookie}; HttpOnly" : cookie.ToString();
+				var cookieString = cookie.ToString();
 				cookieManager.SetCookie(cookie.Domain, cookieString);
 			}
 

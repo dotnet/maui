@@ -16,6 +16,40 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarHandlerTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SoftInputCanBeShownAgainAfterHiding(bool material3) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var searchBar = new SearchBarStub();
+				var handler = CreateSearchBarHandler(searchBar, material3);
+				var platformView = (View)handler.PlatformView;
+				var queryEditor = GetQueryEditText(handler);
+
+				await platformView.AttachAndRun(async () =>
+				{
+					// Reacquire focus through the handler without replacing SearchView's query focus listener.
+					platformView.ClearFocus();
+					handler.Invoke(nameof(IView.Focus), new FocusRequest());
+					await AssertEventually(() => searchBar.IsFocused && queryEditor.IsFocused, timeout: 3000);
+					queryEditor.ShowSoftInput();
+					await queryEditor.WaitForKeyboardToShow(timeout: 3000);
+
+					for (var i = 0; i < 2; i++)
+					{
+						await searchBar.HideSoftInputAsync(default);
+						await queryEditor.WaitForKeyboardToHide(timeout: 3000);
+						Assert.True(searchBar.IsFocused);
+
+						Assert.True(await searchBar.ShowSoftInputAsync(default));
+						await queryEditor.WaitForKeyboardToShow(timeout: 3000);
+					}
+
+					await queryEditor.HideKeyboardForView(timeout: 3000);
+				});
+			});
+
 		[Fact(DisplayName = "ReadOnly SearchBar Is Still Focusable")]
 		public async Task ReadOnlySearchBarIsFocusable()
 		{

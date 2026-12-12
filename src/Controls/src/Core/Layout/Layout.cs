@@ -9,7 +9,6 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Layouts;
 
 namespace Microsoft.Maui.Controls
@@ -19,8 +18,7 @@ namespace Microsoft.Maui.Controls
 	/// </summary>
 	[ContentProperty(nameof(Children))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(LayoutHandler))]
-	public abstract partial class Layout : View, Maui.ILayout, IZIndexTrackingLayout, IList<IView>, IBindableLayout, IPaddingElement, IVisualTreeElement, ISafeAreaView, IInputTransparentContainerElement, ISafeAreaView2, ISafeAreaElementController
+	public abstract partial class Layout : View, Maui.ILayout, IList<IView>, IBindableLayout, IPaddingElement, IVisualTreeElement, ISafeAreaView, IInputTransparentContainerElement, ISafeAreaView2, ISafeAreaElementController
 	{
 		protected ILayoutManager _layoutManager;
 
@@ -40,11 +38,6 @@ namespace Microsoft.Maui.Controls
 
 		// The actual backing store for the IViews in the ILayout
 		readonly private protected List<IView> _children = new();
-
-		// Children whose ZIndex is not 0 (or cannot be observed), so handlers can skip z-ordering when it is 0.
-		int _childrenWithZIndexCount;
-		Dictionary<VisualElement, int> _zIndexMembership;
-		bool _mayContainDuplicateZIndexChildren;
 
 		/// <summary>
 		/// Gets the child objects contained in this layout.
@@ -76,18 +69,16 @@ namespace Microsoft.Maui.Controls
 				}
 
 				_children.RemoveAt(index);
-				UntrackChildZIndex(old);
 				if (old is Element oldElement)
 				{
 					RemoveLogicalChild(oldElement);
 				}
 
 				_children.Insert(index, value);
-				TrackChildZIndex(value);
 
 				if (value is Element newElement)
 				{
-					InsertLogicalChild(index, newElement);
+					InsertLogicalChild(GetLogicalInsertIndex(index), newElement);
 				}
 
 				OnUpdate(index, value, old);
@@ -96,20 +87,25 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="IsClippedToBounds"/>.</summary>
 		public static readonly BindableProperty IsClippedToBoundsProperty =
-			BindableProperty<bool>.CreateCompatible(nameof(IsClippedToBounds), typeof(Layout), false,
+			BindableProperty.Create(nameof(IsClippedToBounds), typeof(bool), typeof(Layout), BooleanBoxes.FalseBox,
 				propertyChanged: IsClippedToBoundsPropertyChanged);
 
 		/// <summary>
 		/// Gets or sets a value which determines if the layout should clip its children to its bounds.
 		/// The default value is <see langword="false"/>.
 		/// </summary>
+		/// <remarks>
+		/// On Windows, apps can opt into automatic overflow clipping for explicitly sized stack layouts
+		/// by calling <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsWindowsAutomaticStackClippingEnabled", true)</c>
+		/// before creating any layouts. This does not change the behavior when this property is <see langword="true"/>.
+		/// </remarks>
 		public bool IsClippedToBounds
 		{
-			get => GetValue((BindableProperty<bool>)IsClippedToBoundsProperty);
-			set => SetValue((BindableProperty<bool>)IsClippedToBoundsProperty, value);
+			get => (bool)GetValue(IsClippedToBoundsProperty);
+			set => SetValue(IsClippedToBoundsProperty, BooleanBoxes.Box(value));
 		}
 
-		static void IsClippedToBoundsPropertyChanged(BindableObject bindableObject, bool oldValue, bool newValue)
+		static void IsClippedToBoundsPropertyChanged(BindableObject bindableObject, object oldValue, object newValue)
 		{
 			if (bindableObject is IView view)
 			{
@@ -129,8 +125,8 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>The padding is the space between the bounds of a layout and the bounding region into which its children should be arranged into.</remarks>
 		public Thickness Padding
 		{
-			get => GetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty);
-			set => SetValue((BindableProperty<Thickness>)PaddingElement.PaddingProperty, value);
+			get => (Thickness)GetValue(PaddingElement.PaddingProperty);
+			set => SetValue(PaddingElement.PaddingProperty, value);
 		}
 
 		/// <summary>Bindable property for <see cref="SafeAreaEdges"/>.</summary>
@@ -147,8 +143,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public SafeAreaEdges SafeAreaEdges
 		{
-			get => GetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty);
-			set => SetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty, value);
+			get => (SafeAreaEdges)GetValue(SafeAreaElement.SafeAreaEdgesProperty);
+			set => SetValue(SafeAreaElement.SafeAreaEdgesProperty, value);
 		}
 
 		/// <inheritdoc cref="ISafeAreaView.IgnoreSafeArea"/>
@@ -190,7 +186,6 @@ namespace Microsoft.Maui.Controls
 
 			var index = _children.Count;
 			_children.Add(child);
-			TrackChildZIndex(child);
 
 			if (child is Element element)
 			{
@@ -205,117 +200,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		public void Clear()
 		{
-			int i = _children.Count - 1;
-
-			if (i + 1 >= FastClearThreshold)
-			{
-				i = ClearFromEndWithoutSearching();
-			}
-
-			for (; i >= 0; i--)
+			for (int i = _children.Count - 1; i >= 0; i--)
 			{
 				var child = _children[i];
 				_children.RemoveAt(i);
-				UntrackChildZIndex(child);
 				if (child is Element element)
 				{
 					RemoveLogicalChild(element);
 				}
 			}
 			OnClear();
-		}
-
-		const int FastClearThreshold = 32;
-
-		// Reused by Clear on this thread so that checking for equal children does not allocate.
-		[ThreadStatic]
-		static HashSet<Element> t_clearedChildren;
-
-		// Removing the last child through RemoveLogicalChild(Element) searches the logical children
-		// from the start, which makes clearing a large layout quadratic. When the logical children
-		// mirror the children and contain no two equal elements, that search would always return
-		// the last index, so it can be skipped. Returns the index at which the caller must
-		// continue with the general loop: -1 when everything was removed here.
-		int ClearFromEndWithoutSearching()
-		{
-			int i = _children.Count - 1;
-
-			if (LogicalChildrenInternalBackingStore is not List<Element> logicalChildren
-				|| logicalChildren.Count != _children.Count
-				|| !HasNoEqualChildren(logicalChildren))
-			{
-				return i;
-			}
-
-			// Each removed child also stops listening to this layout's resources. Defer those
-			// removals so that they neither search nor shift the listeners one at a time.
-			if (!TryBeginDeferringResourcesChangedListenerRemovals())
-			{
-				return i;
-			}
-
-			try
-			{
-				int mutations = LogicalChildrenMutations;
-				for (; i >= 0; i--)
-				{
-					var child = _children[i];
-					_children.RemoveAt(i);
-					UntrackChildZIndex(child);
-
-					if (child is not Element element)
-					{
-						continue;
-					}
-
-					// A ChildRemoved or DescendantRemoved handler may change the children. Fall back to
-					// the general path as soon as the logical children may differ from the snapshot.
-					if (mutations != LogicalChildrenMutations
-						|| logicalChildren.Count != i + 1
-						|| !ReferenceEquals(logicalChildren[i], element))
-					{
-						RemoveLogicalChild(element);
-						return i - 1;
-					}
-
-					logicalChildren.RemoveAt(i);
-					OnChildRemoved(element, i);
-				}
-
-				return i;
-			}
-			finally
-			{
-				EndDeferringResourcesChangedListenerRemovals();
-			}
-		}
-
-		bool HasNoEqualChildren(List<Element> logicalChildren)
-		{
-			// HashSet compares with the same Equals as IndexOf, so if every Add succeeds no child
-			// equals an earlier one, and IndexOf would find each child at its own index.
-			var seen = t_clearedChildren ??= new HashSet<Element>();
-			t_clearedChildren = null;
-			seen.EnsureCapacity(logicalChildren.Count);
-			try
-			{
-				for (int j = 0; j < logicalChildren.Count; j++)
-				{
-					if (_children[j] is not Element element
-						|| !ReferenceEquals(element, logicalChildren[j])
-						|| !seen.Add(element))
-					{
-						return false;
-					}
-				}
-
-				return true;
-			}
-			finally
-			{
-				seen.Clear();
-				t_clearedChildren = seen;
-			}
 		}
 
 		/// <summary>
@@ -361,14 +255,49 @@ namespace Microsoft.Maui.Controls
 			}
 
 			_children.Insert(index, child);
-			TrackChildZIndex(child);
 
 			if (child is Element element)
 			{
-				InsertLogicalChild(index, element);
+				InsertLogicalChild(GetLogicalInsertIndex(index), element);
 			}
 
 			OnInsert(index, child);
+		}
+
+		int GetLogicalInsertIndex(int index)
+		{
+			var logicalChildren = LogicalChildrenInternalBackingStore;
+			var logicalIndex = Math.Min(index, logicalChildren.Count);
+
+			// Keep the original index when possible, while ordering view elements correctly
+			// around non-Element views and independently added logical children.
+			for (var i = index - 1; i >= 0; i--)
+			{
+				if (_children[i] is Element previous)
+				{
+					var previousIndex = logicalChildren.IndexOf(previous);
+					if (previousIndex >= 0)
+					{
+						logicalIndex = Math.Max(logicalIndex, previousIndex + 1);
+						break;
+					}
+				}
+			}
+
+			for (var i = index + 1; i < _children.Count; i++)
+			{
+				if (_children[i] is Element next)
+				{
+					var nextIndex = logicalChildren.IndexOf(next);
+					if (nextIndex >= 0)
+					{
+						logicalIndex = Math.Min(logicalIndex, nextIndex);
+						break;
+					}
+				}
+			}
+
+			return logicalIndex;
 		}
 
 		/// <summary>
@@ -409,7 +338,6 @@ namespace Microsoft.Maui.Controls
 			var child = _children[index];
 
 			_children.RemoveAt(index);
-			UntrackChildZIndex(child);
 
 			if (child is Element element)
 			{
@@ -468,98 +396,6 @@ namespace Microsoft.Maui.Controls
 			NotifyHandler(nameof(ILayoutHandler.Update), index, view);
 		}
 
-		bool IZIndexTrackingLayout.AllChildrenHaveDefaultZIndex =>
-			!_mayContainDuplicateZIndexChildren && _childrenWithZIndexCount == 0;
-
-		// Only VisualElement children report ZIndex changes (see OnChildZIndexChanged), so any other
-		// child is conservatively treated as having a z-index.
-		static bool MayHaveZIndex(IView child) => child is not VisualElement || child.ZIndex != 0;
-
-		void TrackChildZIndex(IView child)
-		{
-			// Removing one occurrence can unparent the surviving occurrence, stopping ZIndex notifications.
-			if (_children.Count > 1 && child is VisualElement element && ReferenceEquals(element.RealParent, this))
-				_mayContainDuplicateZIndexChildren = true;
-
-			if (MayHaveZIndex(child))
-			{
-				_childrenWithZIndexCount++;
-			}
-
-			if (_zIndexMembership is not null)
-			{
-				AddZIndexMembership(_zIndexMembership, child);
-			}
-		}
-
-		void UntrackChildZIndex(IView child)
-		{
-			if (_children.Count == 0)
-			{
-				_mayContainDuplicateZIndexChildren = false;
-				_childrenWithZIndexCount = 0;
-			}
-
-			if (MayHaveZIndex(child) && _childrenWithZIndexCount > 0)
-			{
-				_childrenWithZIndexCount--;
-			}
-
-			if (_zIndexMembership is not null && child is VisualElement element
-				&& _zIndexMembership.TryGetValue(element, out var count))
-			{
-				if (count == 1)
-					_zIndexMembership.Remove(element);
-				else
-					_zIndexMembership[element] = count - 1;
-			}
-		}
-
-		internal void OnChildZIndexChanged(VisualElement child, int oldValue, int newValue)
-		{
-			if ((oldValue == 0) == (newValue == 0))
-				return;
-
-			if (_zIndexMembership is null && _children.Count > 1)
-			{
-				_zIndexMembership = new Dictionary<VisualElement, int>(_children.Count, ReferenceEqualityComparer.Instance);
-				foreach (var view in _children)
-					AddZIndexMembership(_zIndexMembership, view);
-			}
-
-			int count;
-			if (_zIndexMembership is not null)
-			{
-				_zIndexMembership.TryGetValue(child, out count);
-			}
-			else
-			{
-				count = _children.Count == 1 && ReferenceEquals(_children[0], child) ? 1 : 0;
-			}
-
-			_childrenWithZIndexCount += newValue != 0 ? count : -count;
-		}
-
-		internal void RecountChildrenWithZIndex()
-		{
-			int count = 0;
-			foreach (var view in _children)
-			{
-				if (MayHaveZIndex(view))
-					count++;
-			}
-			_childrenWithZIndexCount = count;
-		}
-
-		static void AddZIndexMembership(Dictionary<VisualElement, int> membership, IView child)
-		{
-			if (child is VisualElement element)
-			{
-				membership.TryGetValue(element, out var count);
-				membership[element] = count + 1;
-			}
-		}
-
 		void NotifyHandler(string action, int index, IView view)
 		{
 			Handler?.Invoke(action, new Maui.Handlers.LayoutHandlerUpdate(index, view));
@@ -604,8 +440,8 @@ namespace Microsoft.Maui.Controls
 		/// </value>
 		public bool CascadeInputTransparent
 		{
-			get => GetValue((BindableProperty<bool>)CascadeInputTransparentProperty);
-			set => SetValue((BindableProperty<bool>)CascadeInputTransparentProperty, value);
+			get => (bool)GetValue(CascadeInputTransparentProperty);
+			set => SetValue(CascadeInputTransparentProperty, BooleanBoxes.Box(value));
 		}
 
 		private protected override string GetDebuggerDisplay()
