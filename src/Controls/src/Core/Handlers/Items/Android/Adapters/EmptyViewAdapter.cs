@@ -700,7 +700,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(!child.IsSet(Grid.RowDefinitionsProperty) || child.RowDefinitions.Count == 0) &&
 						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
-						(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty) &&
+						(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty ||
+							property == VisualElement.ZIndexProperty) &&
 						HasExplicitSource(binding)),
 				// A subclass can react to inheriting a disabled state when attached.
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
