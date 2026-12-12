@@ -320,6 +320,7 @@ namespace Microsoft.Maui.Platform
 
 			_refreshControl = new UIRefreshControl
 			{
+				AttributedTitle = previous.AttributedTitle,
 				TintColor = previous.TintColor,
 				Enabled = previous.Enabled,
 			};

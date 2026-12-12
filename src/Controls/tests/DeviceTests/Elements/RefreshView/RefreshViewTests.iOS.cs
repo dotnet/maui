@@ -32,6 +32,8 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => platformView.RefreshControl.Superview == firstScrollView);
 					var firstControl = platformView.RefreshControl;
 					var expectedTint = firstControl.TintColor;
+					using var title = new Foundation.NSAttributedString("Pull to refresh", foregroundColor: UIColor.Red);
+					firstControl.AttributedTitle = title;
 
 					var secondContent = new ScrollView { Content = new VerticalStackLayout { new Label { Text = "Second" } } };
 					refreshView.Content = secondContent;
@@ -44,6 +46,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.NotSame(firstControl, firstScrollView.RefreshControl);
 					Assert.Same(secondControl, secondScrollView.RefreshControl);
 					Assert.Equal(expectedTint, secondControl.TintColor);
+					Assert.True(secondControl.AttributedTitle?.IsEqual(title) == true);
 					Assert.True(secondControl.Enabled);
 
 					if (withIndicator)
