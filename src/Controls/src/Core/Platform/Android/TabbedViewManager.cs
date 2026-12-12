@@ -982,7 +982,7 @@ internal class TabbedViewManager
 
     internal virtual void SetupBottomNavigationView()
     {
-        if (_bottomNavigationView is null)
+        if (_bottomNavigationView is not { } bottomNavigationView || Element is not { } element)
         {
             return;
         }
@@ -993,26 +993,26 @@ internal class TabbedViewManager
             return;
         }
 
-        var menu = _bottomNavigationView.Menu;
+        var menu = bottomNavigationView.Menu;
 
-        var tabs = Element.Tabs;
+        var tabs = element.Tabs;
         if (tabs is null || tabs.Count == 0)
         {
             menu.Clear();
-            _bottomNavigationView.SetOnItemSelectedListener(null);
-            _bottomNavigationView.SetOnItemReselectedListener(null);
+            bottomNavigationView.SetOnItemSelectedListener(null);
+            bottomNavigationView.SetOnItemReselectedListener(null);
             return;
         }
 
         // Hide bottom navigation if only one tab — but only for Shell.
         // TabbedPage has historically shown the tab bar even with a single tab.
-        if (tabs.Count == 1 && Element?.Owner is not TabbedPage)
+        if (tabs.Count == 1 && element.Owner is not TabbedPage)
         {
-            _bottomNavigationView.Visibility = ViewStates.Gone;
+            bottomNavigationView.Visibility = ViewStates.Gone;
             return;
         }
 
-        _bottomNavigationView.Visibility = ViewStates.Visible;
+        bottomNavigationView.Visibility = ViewStates.Visible;
 
         // Use BottomNavigationViewUtils.SetupMenu which does incremental in-place updates
         // (reuses existing IMenuItem objects at unchanged positions, preserving identity).
@@ -1020,30 +1020,43 @@ internal class TabbedViewManager
         // menu.Clear() which destroys all IMenuItem references on every tab add/remove.
         var items = CreateTabList();
 
-        var currentIndex = Element.CurrentTabIndex;
+        var currentIndex = element.CurrentTabIndex;
         BottomNavigationViewUtils.SetupMenu(
             menu,
-            _bottomNavigationView.MaxItemCount,
+            bottomNavigationView.MaxItemCount,
             items,
             currentIndex,
-            _bottomNavigationView,
+            bottomNavigationView,
             _context,
-            onIconLoaded: menuItem => SetupBottomNavigationViewIconColor(menuItem.ItemId, menuItem));
+            onIconLoaded: menuItem =>
+            {
+                if (IsCurrentBottomMenu())
+                    SetupBottomNavigationViewIconColor(menuItem.ItemId, menuItem);
+            });
 
-        _bottomNavigationView.SetShiftMode(false, false);
+        if (!IsCurrentBottomMenu())
+            return;
 
-        if (Element.CurrentTab is null && tabs.Count > 0)
+        bottomNavigationView.SetShiftMode(false, false);
+
+        if (element.CurrentTab is null && tabs.Count > 0)
         {
-            Element.CurrentTab = tabs[0];
+            element.CurrentTab = tabs[0];
         }
+
+        if (!IsCurrentBottomMenu())
+            return;
 
         UpdateItemIconColor();
 
         // Set listener AFTER menu population and initial selection.
         // Adding items to an empty BNV auto-selects item 0, firing OnNavigationItemSelected
         // before we establish the correct selection — poisoning Shell's CurrentItem.
-        _bottomNavigationView.SetOnItemSelectedListener(_listeners);
-        _bottomNavigationView.SetOnItemReselectedListener(_listeners);
+        bottomNavigationView.SetOnItemSelectedListener(_listeners);
+        bottomNavigationView.SetOnItemReselectedListener(_listeners);
+
+        bool IsCurrentBottomMenu() => ReferenceEquals(Element, element) &&
+            ReferenceEquals(_bottomNavigationView, bottomNavigationView) && !IsSidebarVisible;
     }
 
     async void LoadBottomNavIconAsync(IMenuItem menuItem, ITab tab)

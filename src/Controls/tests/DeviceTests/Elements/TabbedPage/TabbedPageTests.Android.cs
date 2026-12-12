@@ -94,6 +94,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DeferredBottomTabIconLoadCanDisconnectTabbedPage()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage(bottomTabs: true);
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			bool disconnectOnLoad = false;
+			var icon = ImageSource.FromStream(_ =>
+			{
+				if (disconnectOnLoad)
+					page.Handler = null;
+				return Task.FromResult(GetType().Assembly.GetManifestResourceStream("red-embedded.png"));
+			});
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var sidebar = layout.GetFirstChildOfType<NavigationView>();
+				page.Children.Add(new ContentPage { Title = "Added", IconImageSource = icon });
+				await AssertEventually(() => sidebar.Menu.FindItem(page.Children.Count)?.Icon is not null);
+
+				disconnectOnLoad = true;
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				Assert.Null(page.Handler);
+				Assert.Null(layout.GetFirstChildOfType<BottomNavigationView>());
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
