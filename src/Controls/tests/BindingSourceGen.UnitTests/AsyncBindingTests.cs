@@ -242,6 +242,66 @@ public class AsyncBindingTests
 		Assert.Equal(("before", "after"), Assert.IsType<(string, string)>(RunScenario(source)));
 	}
 
+	[Theory]
+	[InlineData("vm.Child.Format", "first")]
+	[InlineData("vm.Child.FormatWith", "first!")]
+	[InlineData("vm.Child.FormatByRef", "first!")]
+	public void AsyncGetterBindsImportedExtensionMethodGroupToOriginalReceiver(string methodGroup, string expected)
+	{
+		var source = $$"""
+			using System;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			using Extensions;
+			public sealed class Child(string value) { public string Value => value; }
+			public delegate ref string FormatDelegate(ref string value);
+			public sealed class VM
+			{
+				public Child Child { get; private set; } = new("first");
+				public Task<string> Read(Func<string> callback)
+				{
+					Child = new("replaced");
+					return Task.FromResult(callback());
+				}
+				public Task<string> Read(Func<string, string> callback)
+				{
+					Child = new("replaced");
+					return Task.FromResult(callback("!"));
+				}
+				public Task<string> Read(FormatDelegate callback)
+				{
+					Child = new("replaced");
+					var value = "!";
+					ref var result = ref callback(ref value);
+					return Task.FromResult(result);
+				}
+			}
+			namespace Extensions
+			{
+				public static class Helpers
+				{
+					public static string Format(this Child child) => child.Value;
+					public static string FormatWith<T>(this Child child, T suffix) => child.Value + suffix;
+					public static ref string FormatByRef(this Child child, ref string value)
+					{
+						value = child.Value + value;
+						return ref value;
+					}
+				}
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Read({{methodGroup}}));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal(expected, RunScenario(source));
+	}
+
 	[Fact]
 	public void AsyncSetterOnGeneratedNamedTargetPreservesDelegateKindAndArity()
 	{

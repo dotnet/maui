@@ -143,7 +143,44 @@ public static class AsyncBindingExpression
 				&& !UsesPreservedConditionalReceiver(node.Expression))
 				receiver = Track(receiver, symbol.Name, required: symbol is not IMethodSymbol { MethodKind: MethodKind.ReducedExtension }
 					&& model.GetTypeInfo(node.Expression).Type is { IsReferenceType: true });
+			if (symbol is IMethodSymbol { ReducedFrom: { } extension } method
+				&& extension.Parameters[0].RefKind == RefKind.None
+				&& model.GetTypeInfo(node).ConvertedType is INamedTypeSymbol { DelegateInvokeMethod: { } invoke } delegateType
+				&& !ContainsAnonymousType(delegateType) && !method.TypeArguments.Any(ContainsAnonymousType))
+				return RewriteExtensionMethodGroup(node, receiver, method, extension, delegateType, invoke);
 			return node.WithExpression(receiver).WithName((SimpleNameSyntax)Visit(node.Name)!);
+		}
+
+		ExpressionSyntax RewriteExtensionMethodGroup(MemberAccessExpressionSyntax node, ExpressionSyntax receiver,
+			IMethodSymbol method, IMethodSymbol extension, INamedTypeSymbol delegateType, IMethodSymbol invoke)
+		{
+			var format = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
+				SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+			string Type(ITypeSymbol type) => type.ToDisplayString(format);
+			string Modifier(RefKind kind) => kind switch
+			{
+				RefKind.Ref => "ref ",
+				RefKind.Out => "out ",
+				RefKind.In or RefKind.RefReadOnlyParameter => "in ",
+				_ => "",
+			};
+			var typeArguments = method.IsGenericMethod ? $"<{string.Join(", ", method.TypeArguments.Select(Type))}>" : "";
+			var receiverName = $"{contextName}ExtensionReceiver{node.SpanStart}";
+			var parameterNames = invoke.Parameters.Select((_, index) => $"{receiverName}_{index}").ToArray();
+			var parameters = invoke.Parameters.Select((parameter, index) =>
+				$"{(parameter.RefKind == RefKind.RefReadOnlyParameter ? "ref readonly " : Modifier(parameter.RefKind))}{Type(parameter.Type)} {parameterNames[index]}");
+			var arguments = method.Parameters.Select((parameter, index) => parameter.RefKind == RefKind.None
+				? $"({Type(parameter.Type)}){parameterNames[index]}"
+				: $"{Modifier(parameter.RefKind)}{parameterNames[index]}");
+			var receiverType = Type((method.IsGenericMethod ? extension.Construct(method.TypeArguments.ToArray()) : extension).Parameters[0].Type);
+			var delegateName = Type(delegateType);
+			var callArguments = string.Join(", ", new[] { receiverName }.Concat(arguments));
+			var returnsRef = invoke.ReturnsByRef || invoke.ReturnsByRefReadonly ? "ref " : "";
+			// Bind the receiver now, not when the forwarded delegate is invoked.
+			return SyntaxFactory.ParseExpression($"""
+				((global::System.Func<{receiverType}, {delegateName}>)(static ({receiverName}) =>
+					({string.Join(", ", parameters)}) => {returnsRef}{Type(extension.ContainingType)}.@{method.Name}{typeArguments}({callArguments})))({receiver})
+				""").WithTriviaFrom(node);
 		}
 
 		public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node)
