@@ -635,7 +635,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Grid { Count: 0 } when element.GetType() == typeof(Grid) && !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsLeafGridNonSizingBinding(property, binding) || IsPresentationProperty(property) ||
-						(IsTransformProperty(property) && HasExplicitSource(binding))),
+						((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) && HasExplicitSource(binding))),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
 						? static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
@@ -647,8 +647,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					: static (property, binding) => ((property == VisualElement.ZIndexProperty ||
 						property == Element.AutomationIdProperty) && HasExplicitSource(binding)) ||
 						IsExplicitSourceLeafGridBinding(property, binding)),
-				VerticalStackLayout { Count: 0 } when element.GetType() == typeof(VerticalStackLayout) &&
-					!hasStatesOrTriggers =>
+				StackBase { Count: 0 } when !hasStatesOrTriggers &&
+					(element.GetType() == typeof(VerticalStackLayout) || element.GetType() == typeof(HorizontalStackLayout)) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsNonSizingLeafStackBinding(property, binding) ||
 						(IsTransformProperty(property) && HasExplicitSource(binding))),

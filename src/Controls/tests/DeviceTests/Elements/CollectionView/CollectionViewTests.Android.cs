@@ -687,6 +687,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.RotationY), false)]
 		[InlineData(null, nameof(VisualElement.Scale), false)]
 		[InlineData(null, nameof(VisualElement.Scale), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.Scale), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.ScaleX), false)]
 		[InlineData(null, nameof(VisualElement.ScaleY), false)]
 		[InlineData(null, nameof(VisualElement.Opacity), false)]
@@ -710,6 +711,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false)]
+		[InlineData(null, nameof(VisualElement.Background), false)]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(ContentView))]
@@ -819,6 +821,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
 					else if (footerBinding == nameof(VisualElement.BackgroundColor))
 						footer.SetBinding(VisualElement.BackgroundColorProperty, new Binding(".", source: Colors.Red));
+					else if (footerBinding == nameof(VisualElement.Background))
+						footer.SetBinding(VisualElement.BackgroundProperty, new Binding(".", source: new SolidColorBrush(Colors.Red)));
 					else if (footerBinding == nameof(VisualElement.ZIndex))
 						footer.SetBinding(VisualElement.ZIndexProperty, new Binding(".", source: 1));
 					else if (footerBinding == nameof(Element.AutomationId))
