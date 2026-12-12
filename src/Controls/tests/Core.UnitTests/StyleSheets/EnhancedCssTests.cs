@@ -132,6 +132,23 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void OrdinaryImportantOpacityWinsOnPointerEntryAndExit()
+		{
+			var button = new Button();
+			CreatePage("button { opacity: 1 !important; background-color: blue; } button:hover { opacity: 0.5; background-color: red; }", button);
+			var pointer = Assert.IsType<PointerGestureRecognizer>(Assert.Single(((IGestureController)button).CompositeGestureRecognizers));
+			Assert.Equal(1, button.Opacity);
+
+			pointer.SendPointerEntered(button, null);
+			Assert.Equal(1, button.Opacity);
+			Assert.Equal(Colors.Red, button.BackgroundColor);
+
+			pointer.SendPointerExited(button, null);
+			Assert.Equal(1, button.Opacity);
+			Assert.Equal(Colors.Blue, button.BackgroundColor);
+		}
+
+		[Fact]
 		public void HoverRestyleDoesNotReplayStateFeedbackOnTheSameElement()
 		{
 			var label = new Label();
