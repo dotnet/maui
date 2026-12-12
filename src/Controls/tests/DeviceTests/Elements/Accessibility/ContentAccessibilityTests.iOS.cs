@@ -2281,6 +2281,51 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task ContentRoleCanReapplyAutomationFromSemanticsAppend() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var view = new ContentView { Content = new Button { Text = "Action" } };
+			SemanticProperties.SetDescription(view, "Actions");
+			AutomationProperties.SetIsInAccessibleTree(view, true);
+			var handler = CreateHandler<ReapplyingContentRoleHandler>(view);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal("Actions", handler.PlatformView.AccessibilityLabel);
+
+			int updates = handler.SemanticsUpdates;
+			AutomationProperties.SetIsInAccessibleTree(view, false);
+			Assert.Equal(updates + 1, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class ReapplyingContentRoleHandler() : ContentViewHandler(CreateMapper())
+	{
+		int _depth;
+		public int SemanticsUpdates { get; private set; }
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), static (handler, _) =>
+			{
+				var reapplying = (ReapplyingContentRoleHandler)handler;
+				reapplying.SemanticsUpdates++;
+				// Fail the test instead of letting unbounded recursion terminate the test process.
+				Assert.InRange(++reapplying._depth, 1, 2);
+				try
+				{
+					handler.UpdateValue(AutomationProperties.IsInAccessibleTreeProperty.PropertyName);
+				}
+				finally
+				{
+					reapplying._depth--;
+				}
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
 	public async Task ContentRoleDoesNotRefreshAncestorDuringAutomationAppend()
 	{
 		var child = new ContentView { Content = new BoxView() };

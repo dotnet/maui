@@ -49,6 +49,8 @@ namespace Microsoft.Maui.Platform
 		[ThreadStatic]
 		static UIView? s_mappingExplicitRole;
 		[ThreadStatic]
+		static IViewHandler? s_mappingExplicitRoleHandler;
+		[ThreadStatic]
 		static UIView? s_automationMappingView;
 		[ThreadStatic]
 		static bool s_roleBeforeAutomationCustomization;
@@ -616,16 +618,23 @@ namespace Microsoft.Maui.Platform
 				s_contentRoleDefaults.Remove(platformView);
 			}
 
-			var previousMapping = s_mappingExplicitRole;
-			// This Semantics update is part of the active automation mapping, not its final state.
-			s_mappingExplicitRole = platformView;
-			try
+			// A Semantics customization can reapply the automation role on the same view.
+			var previousHandler = s_mappingExplicitRoleHandler;
+			if (!ReferenceEquals(previousHandler, handler))
 			{
-				RefreshContentSemantics(handler);
-			}
-			finally
-			{
-				s_mappingExplicitRole = previousMapping;
+				// This Semantics update is part of the active automation mapping, not its final state.
+				var previousMapping = s_mappingExplicitRole;
+				s_mappingExplicitRoleHandler = handler;
+				s_mappingExplicitRole = platformView;
+				try
+				{
+					RefreshContentSemantics(handler);
+				}
+				finally
+				{
+					s_mappingExplicitRoleHandler = previousHandler;
+					s_mappingExplicitRole = previousMapping;
+				}
 			}
 
 			// A replacement Semantics mapping can map the label and hint without applying the role.
