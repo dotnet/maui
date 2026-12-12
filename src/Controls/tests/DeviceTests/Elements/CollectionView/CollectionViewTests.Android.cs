@@ -22,6 +22,7 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task DisconnectingOwnerDuringBindRemovesUnwrappedNativeContent(bool rebind)
