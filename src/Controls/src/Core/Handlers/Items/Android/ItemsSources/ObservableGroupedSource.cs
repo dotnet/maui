@@ -572,8 +572,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (count > 0 && _notifier is AdapterNotifier notifier && notifier.TryConsumeRangeChange(position, count))
 				return;
 
-			var pending = _pendingNativeRangeChange;
-			_pendingNativeRangeChange = null;
 			if (count <= 0)
 				return;
 
@@ -587,11 +585,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			position = Math.Max(position, offset);
-			if (pending is { } range && position <= range.End && end >= range.Start)
+			if (_pendingNativeRangeChange is { } range && position <= range.End && end >= range.Start)
 			{
 				// Adjacent callbacks can publish a boundary that neither covers alone.
 				position = Math.Min(position, range.Start);
 				end = Math.Max(end, range.End);
+				_pendingNativeRangeChange = null;
 			}
 
 			var first = 0;

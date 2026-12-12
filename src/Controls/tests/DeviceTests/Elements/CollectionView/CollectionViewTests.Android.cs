@@ -4287,6 +4287,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("managed replacement", false)]
 		[InlineData("managed replacement", true)]
 		[InlineData("managed move", false)]
+		[InlineData("native replacement", true)]
 		public async Task DisjointChangePreservesPendingNativeRangeChange(string change, bool before)
 		{
 			SetupBuilder();
@@ -4295,7 +4296,9 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var first = new List<string> { "A", "B", "C" };
 				var second = new List<string> { "D" };
-				var unrelated = new ObservableCollection<string> { "Unrelated", "Other" };
+				IList<string> unrelated = change == "native replacement"
+					? new List<string> { "Unrelated" }
+					: new ObservableCollection<string> { "Unrelated", "Other" };
 				var offset = before ? unrelated.Count : 0;
 				var groups = new ObservableCollection<IList<string>> { first, second };
 				groups.Insert(before ? 0 : groups.Count, unrelated);
@@ -4314,11 +4317,13 @@ namespace Microsoft.Maui.DeviceTests
 					changes.Changes.Clear();
 					if (change == "managed move")
 					{
-						unrelated.Move(0, 1);
+						((ObservableCollection<string>)unrelated).Move(0, 1);
 					}
 					else
 					{
 						unrelated[0] = "Replacement";
+						if (change == "native replacement")
+							adapter.NotifyItemChanged(before ? 0 : 4);
 						Assert.Equal((before ? 0 : 4, 1), Assert.Single(changes.Changes));
 					}
 					adapter.NotifyItemRangeChanged(offset + 2, 2);
