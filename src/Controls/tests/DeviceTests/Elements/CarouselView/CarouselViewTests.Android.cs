@@ -430,6 +430,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, 0, 2, false)]
 		[InlineData(true, 0, 0, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, 2, 0, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, 0, 0, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, 2, 0, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		public async Task DisjointMoveOrRemovalKeepsImmediateCarouselLookup(bool remove, int replacementIndex, int position, bool inline,
 			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset)
 		{
