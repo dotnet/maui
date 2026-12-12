@@ -2032,7 +2032,7 @@ namespace Microsoft.Maui.DeviceTests
 					? ((CollectionViewHandler2)handler).Controller.ItemsSource
 					: ((CollectionViewHandler)handler).Controller.ItemsSource;
 				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
-				using var index = NSIndexPath.FromItemSection(1, 0);
+				using var index = NSIndexPath.FromItemSection(0, 0);
 				var item = source[index];
 				Assert.True(selectionDelegate.ShouldSelectItem(platform, index));
 				selectionDelegate.ItemSelected(platform, index);
@@ -2043,7 +2043,7 @@ namespace Microsoft.Maui.DeviceTests
 				await drained.Task;
 				var tap = Assert.Single(taps);
 				Assert.Same(item, tap.Item);
-				Assert.Equal(isGrouped ? 2 : 1, tap.ItemIndex);
+				Assert.Equal(isGrouped ? 1 : 0, tap.ItemIndex);
 
 				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
 				Assert.Same(item, source[index]);
@@ -2059,16 +2059,25 @@ namespace Microsoft.Maui.DeviceTests
 				if (selectionMode == SelectionMode.Single)
 					return;
 
+				if (items is ObservableGeneratingGroup notifying)
+				{
+					notifying.ReplaceLastItem();
+					Assert.Same(item, source[index]);
+					Assert.Same(item, SelectedItem());
+				}
+
 				((UICollectionViewDelegate)platform.Delegate).ItemDeselected(platform, index);
 				Assert.Empty(collectionView.SelectedItems);
 
 				if (items is ObservableGeneratingGroup observable)
 				{
 					var currentDelegate = (UICollectionViewDelegate)platform.Delegate;
-					Assert.True(currentDelegate.ShouldSelectItem(platform, index));
+					using var lastIndex = NSIndexPath.FromItemSection(1, 0);
+					var previousLastItem = source[lastIndex];
+					Assert.True(currentDelegate.ShouldSelectItem(platform, lastIndex));
 					observable.ReplaceLastItem();
-					Assert.NotSame(item, source[index]);
-					currentDelegate.ItemSelected(platform, index);
+					Assert.NotSame(previousLastItem, source[lastIndex]);
+					currentDelegate.ItemSelected(platform, lastIndex);
 					Assert.Empty(collectionView.SelectedItems);
 				}
 

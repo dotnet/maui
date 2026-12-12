@@ -214,7 +214,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		internal bool InvalidateDeferredGroup(int index) => _deferredGroups?.Remove(index) == true;
+		void InvalidateDeferredGroup(int index) => _deferredGroups?.Remove(index);
+
+		internal bool UpdateDeferredGroup(int index, IEnumerable group, NotifyCollectionChangedEventArgs change)
+		{
+			if (_deferredGroups is null || !_deferredGroups.TryGetValue(index, out var snapshot) ||
+				!IsSameGroup(snapshot.Group, group))
+				return false;
+
+			if (!ObservableItemsSource.TryUpdateDeferredItems(snapshot.Items, group, change))
+				InvalidateDeferredGroup(index);
+			return true;
+		}
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
 		{
