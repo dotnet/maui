@@ -106,6 +106,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void UpdateItemTapEnabled()
 		{
+			if (ItemsView.IsItemTapEnabled && ItemsSource is ObservableGroupedSource { HasDeferredItems: true } grouped &&
+				_recyclerView is { } attachment && attachment.TryGetTarget(out var recyclerView))
+			{
+				for (int i = 0; i < _currentViewHolders.Count; i++)
+				{
+					var holder = _currentViewHolders[i];
+					if (!holder.HasBoundItem)
+						continue;
+
+					var position = holder.BindingAdapterPosition;
+					if (position < 0 || position >= grouped.Count || grouped.IsHeader(position) || grouped.IsFooter(position))
+						continue;
+
+					var (groupIndex, index) = grouped.GetGroupAndIndex(position);
+					if (grouped.GetGroupItemsViewSource(groupIndex) is not ListSource { HasDeferredItems: true } source ||
+						source.IsHeader(index) || source.IsFooter(index) || ReferenceEquals(holder.BoundItem, source.GetItem(index)))
+						continue;
+
+					// Sibling edits while tapping was disabled can replace snapshots without rebinding these rows.
+					if (recyclerView.IsComputingLayout)
+						recyclerView.Post(() =>
+						{
+							if (ReferenceEquals(attachment, _recyclerView))
+								UpdateItemTapEnabled();
+						});
+					else
+						NotifyDataSetChanged();
+					break;
+				}
+			}
+
 			for (int i = 0; i < _currentViewHolders.Count; i++)
 				UpdateClickListener(_currentViewHolders[i]);
 		}

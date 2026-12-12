@@ -1590,6 +1590,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task GroupedTapOptInAfterSiblingAppendRebindsDeferredSelection()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var group = Enumerable.Range(0, 1).Select(_ => new object());
+				var groups = new ObservableCollection<System.Collections.IEnumerable> { group };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+					SelectionMode = SelectionMode.Multiple
+				};
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var original = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = original.View.BindingContext;
+				groups.Add(new[] { new object() });
+				var unchanged = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Same(displayed, unchanged.View.BindingContext);
+
+				ItemTappedEventArgs tap = null;
+				collectionView.ItemTapped += (_, args) => tap = args;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.NotSame(displayed, holder.View.BindingContext);
+				Assert.True(holder.ItemView.PerformClick());
+				var selected = Assert.Single(collectionView.SelectedItems);
+				Assert.Same(holder.View.BindingContext, tap.Item);
+				Assert.Same(tap.Item, selected);
+
+				platform.GetAdapter().NotifyItemChanged(0);
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Same(selected, rebound.View.BindingContext);
+				Assert.True(rebound.IsSelected);
+				Assert.True(rebound.ItemView.PerformClick());
+				Assert.Empty(collectionView.SelectedItems);
+			});
+		}
+
+		[Fact]
 		public async Task MovingDeferredGroupWithoutTapOptInRefreshesItsItems()
 		{
 			SetupBuilder();
