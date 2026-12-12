@@ -7,14 +7,13 @@ using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	public class ItemContentView : ViewGroup, IVisualTreeElementProvidable
+	public class ItemContentView : ViewGroup
 	{
 		Size? _pixelSize;
 		WeakReference _reportMeasure;
 		WeakReference _retrieveStaticSize;
 		int _previousPixelWidth = -1;
 		int _previousPixelHeight = -1;
-		EventHandler _measureInvalidatedHandler;
 
 		Action<Size> ReportMeasure
 		{
@@ -24,26 +23,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected IPlatformViewHandler Content;
 		internal IView View => Content?.VirtualView;
 
-		IVisualTreeElement IVisualTreeElementProvidable.GetElement() => View as IVisualTreeElement;
-
 		public ItemContentView(Context context) : base(context)
 		{
 		}
 
 		internal void ClickOn() => CallOnClick();
 
-		AView PlatformView => Content?.ContainerView ?? Content?.PlatformView;
+		internal (AView Container, AView Platform) NativeContent =>
+			(Content?.ContainerView, Content?.PlatformView);
 
 		internal Func<Size?> RetrieveStaticSize
 		{
 			get => _retrieveStaticSize?.Target as Func<Size?>;
-			set => WeakReferenceExtensions.SetWeakTarget(ref _retrieveStaticSize, value);
+			set => _retrieveStaticSize = new WeakReference(value);
 		}
 
-		internal void RealizeContent(View view, ItemsView itemsView)
+		internal (AView Container, AView Platform) RealizeContent(View view, ItemsView itemsView, IElementHandler expectedOwner = null)
 		{
-			Content = CreateHandler(view, itemsView);
-			var platformView = PlatformView;
+			var handler = CreateHandler(view, itemsView);
+			if (expectedOwner is not null && !ReferenceEquals(itemsView.Handler, expectedOwner))
+				return default;
+
+			Content = handler;
+			var nativeContent = NativeContent;
+			var platformView = nativeContent.Container ?? nativeContent.Platform;
 
 			//make sure we don't belong to a previous Holder
 			platformView.RemoveFromParent();
@@ -51,34 +54,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (View is VisualElement visualElement)
 			{
-				visualElement.MeasureInvalidated += _measureInvalidatedHandler ??= ElementMeasureInvalidated;
+				visualElement.MeasureInvalidated += ElementMeasureInvalidated;
 			}
+
+			return nativeContent;
 		}
 
-		internal void Recycle()
+		internal void Recycle(View realizedView = null, (AView Container, AView Platform) nativeContent = default)
 		{
-			if (View is VisualElement visualElement)
+			if ((realizedView ?? View) is VisualElement visualElement)
 			{
-				visualElement.MeasureInvalidated -= _measureInvalidatedHandler;
+				visualElement.MeasureInvalidated -= ElementMeasureInvalidated;
 			}
 
-			var platformView = PlatformView;
+			var attachedView = nativeContent.Container ?? nativeContent.Platform ?? Content?.ContainerView ?? Content?.PlatformView;
 
-			if (platformView != null)
-			{
-				RemoveView(platformView);
-			}
+			// Disconnecting a wrapped handler can replace the wrapper with its underlying view.
+			if (attachedView?.Parent == this)
+				RemoveView(attachedView);
+			if (!ReferenceEquals(nativeContent.Platform, attachedView) && nativeContent.Platform?.Parent == this)
+				RemoveView(nativeContent.Platform);
 
 			Content = null;
 			_pixelSize = null;
-			WeakReferenceExtensions.SetWeakTarget(ref _reportMeasure, null);
+			_reportMeasure = null;
 			_previousPixelWidth = -1;
 			_previousPixelHeight = -1;
 		}
 
 		internal void HandleItemSizingStrategy(Action<Size> reportMeasure, Size? size)
 		{
-			WeakReferenceExtensions.SetWeakTarget(ref _reportMeasure, reportMeasure);
+			_reportMeasure = new WeakReference(reportMeasure);
 			_pixelSize = size;
 		}
 
@@ -219,9 +225,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			SetMeasuredDimension(pixelWidth, pixelHeight);
 		}
 
-		internal bool CanSkipMeasureInvalidation(VisualElement view) =>
-			ReferenceEquals(View, view) && !view.HasMeasureInvalidatedSubscribers(_measureInvalidatedHandler);
-
 		void ElementMeasureInvalidated(object sender, EventArgs e)
 		{
 			if (this.IsAlive())
@@ -230,7 +233,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else if (sender is VisualElement ve)
 			{
-				ve.MeasureInvalidated -= _measureInvalidatedHandler;
+				ve.MeasureInvalidated -= ElementMeasureInvalidated;
 			}
 		}
 
