@@ -1883,7 +1883,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, "Y", true)]
 		[InlineData(true, "X", true)]
 		[InlineData(true, "Y", true)]
-		public void SameSizeBoundItemsReconcileBeforeLaterBindings(bool attachHandler, string nextChoice, bool bindIndex = false)
+		[InlineData(false, "Y", true, true)]
+		[InlineData(true, "X", true, true)]
+		[InlineData(true, "Y", true, true)]
+		public void BoundItemsReconcileBeforeLaterInputOnlyBindings(bool attachHandler, string nextChoice, bool bindIndex = false,
+			bool growItems = false)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
@@ -1904,7 +1908,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					observed.Add((picker.SelectedIndex, picker.SelectedItem, nativeSelection));
 			};
 
-			picker.BindingContext = new PickerSelectionContext(new[] { "X", "Y" }, nextChoice, nextChoice == "X" ? 0 : 1) { Caption = "Second" };
+			picker.BindingContext = new PickerSelectionContext(growItems ? ["X", "Y", "Z"] : ["X", "Y"],
+				nextChoice, nextChoice == "X" ? 0 : 1) { Caption = "Second" };
 
 			Assert.Equal((0, (object)"X", attachHandler ? "X" : null), Assert.Single(observed));
 			Assert.Equal(nextChoice, picker.SelectedItem);

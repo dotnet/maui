@@ -1533,7 +1533,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!reconcileInOrder && !(displayBindingChanged && CanReconcileReattachedSelectionInOrder) &&
 				DeferItemsUpdateForBindingContext(reset: true, itemsSourceChanged: itemsSourceChanged,
-				itemsCountUnchanged: previousCount == Items.Count))
+				itemsDidNotShrink: previousCount <= Items.Count))
 				return;
 
 #if ANDROID
@@ -1554,19 +1554,19 @@ namespace Microsoft.Maui.Controls
 			ReconcileSelectionWithItems();
 		}
 
-		bool DeferItemsUpdateForBindingContext(bool reset = false, bool itemsSourceChanged = false, bool itemsCountUnchanged = false)
+		bool DeferItemsUpdateForBindingContext(bool reset = false, bool itemsSourceChanged = false, bool itemsDidNotShrink = false)
 		{
 			if (!ShouldDeferItemsForBindingContext)
 				return false;
 
-			bool reconcileSameSizeReplacement = itemsSourceChanged && itemsCountUnchanged &&
-				CanReconcileSameSizeItemsBeforeInputOnlySelection;
-			if (reset ? CanReconcileItemsBeforeInputOnlyItem || (reconcileSameSizeReplacement && Handler is null)
+			bool reconcileReplacement = itemsSourceChanged && itemsDidNotShrink &&
+				CanReconcileReplacementBeforeInputOnlySelection;
+			if (reset ? CanReconcileItemsBeforeInputOnlyItem || (reconcileReplacement && Handler is null)
 				: CanReconcileIndependentCollectionInOrder)
 				return false;
 
 			bool updateItemBeforeMapping = itemsSourceChanged && SelectedIndex >= 0 && SelectedIndex < Items.Count &&
-				!_hasPendingSelectedIndex && (reconcileSameSizeReplacement || CanReconcileBeforeInputOnlyItem);
+				!_hasPendingSelectedIndex && (reconcileReplacement || CanReconcileBeforeInputOnlyItem);
 			_itemsChangedWhileApplyingBindingContext = true;
 			_handlerItemsPending = true;
 			_itemsResetWhileApplyingBindingContext |= reset;
@@ -1586,7 +1586,7 @@ namespace Microsoft.Maui.Controls
 			(SelectedIndex >= Items.Count || (Handler is null && SelectedIndex >= 0)) &&
 			CanReconcileBeforeInputOnlyItem;
 
-		bool CanReconcileSameSizeItemsBeforeInputOnlySelection =>
+		bool CanReconcileReplacementBeforeInputOnlySelection =>
 			SelectedIndex >= 0 && SelectedIndex < Items.Count && !_hasPendingSelectedIndex &&
 			!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 			_indexRequest is null && !_itemBindingApplied && _reattachedIndexBinding is null &&
