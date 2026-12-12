@@ -204,9 +204,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	internal bool CanReuseOuterSnapshot(IEnumerable source) =>
 		ReferenceEquals(source, _itemsSource) && source is not ICollection and not INotifyCollectionChanged;
 
-	IEnumerable GetDisplayedGroups()
+	static IEnumerable GetDisplayedGroups(List<GroupEntry> entries)
 	{
-		foreach (var entry in _groupEntries)
+		foreach (var entry in entries)
 			yield return entry.Group;
 	}
 
@@ -290,8 +290,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		container is SelectableItemsView { IsItemTapEnabled: true };
 
 	Dictionary<object, int> RebuildFlatList(GroupedItemTemplateCollection2? previousUntemplatedRows = null,
-		Dictionary<int, (object Group, object?[] Items)>? previousDeferredRows = null)
+		Dictionary<int, (object Group, object?[] Items)>? previousDeferredRows = null,
+		bool reuseOuterSnapshot = false)
 	{
+		var displayedGroups = reuseOuterSnapshot ? _groupEntries :
+			previousUntemplatedRows?.CanReuseOuterSnapshot(_itemsSource) == true
+				? previousUntemplatedRows._groupEntries : null;
 		Items.Clear();
 		_groupEntries = new();
 		_materializedReferenceGroups = null;
@@ -301,10 +305,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var previousRow = 0;
 		var sourceIndex = -1;
 
-		// Changing tap observation must not regenerate the groups already displayed from a deferred source.
-		var groups = previousUntemplatedRows?.CanReuseOuterSnapshot(_itemsSource) == true
-			? previousUntemplatedRows.GetDisplayedGroups()
-			: _itemsSource;
+		// A child-only change or observer switch must not regenerate displayed deferred outer groups.
+		var groups = displayedGroups is not null ? GetDisplayedGroups(displayedGroups) : _itemsSource;
 		foreach (var group in groups)
 		{
 			sourceIndex++;
@@ -332,6 +334,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 			// Logical tap indices include every group header and exclude group footers.
 			var groupIndex = _groupEntries.Count;
+			if (displayedGroups is not null)
+				sourceIndex = displayedGroups[groupIndex].SourceIndex;
 			var adjustment = (_groupHeaderTemplate is null ? groupIndex + 1 : 0) -
 				(_groupFooterTemplate is null ? 0 : groupIndex);
 			var groupEntry = new GroupEntry(group, occurrence, adjustment, sourceIndex);
@@ -628,7 +632,11 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var deferredRows = outerChange is not null || changedGroup is not null || pendingChanges is not null
 			? CaptureDeferredRows(outerChange, changedGroup, pendingChanges)
 			: null;
-		var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows);
+		var childOnly = outerChange is null &&
+			(changedGroup is not null || pendingChanges is { Count: > 0 }) &&
+			(pendingChanges is null || pendingChanges.TrueForAll(change => change.OuterChange is null && change.ChangedGroup is not null));
+		var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows,
+			reuseOuterSnapshot: childOnly && ShouldPreserveDeferredRows() && CanReuseOuterSnapshot(_itemsSource));
 		_suppressNotifications = false;
 
 		UpdateGroupSubscriptions(currentGroups);

@@ -980,6 +980,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedGroupingKeepsDisplayedSelectedRowWhenDeferredOuterSiblingResets()
+		{
+			SetupBuilderCollectionView2();
+			var sibling = new ObservableCollection<object> { new GeneratedRow(2) };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = Enumerable.Range(0, 4).Select(i => i switch
+				{
+					0 => "not a group",
+					1 => (object)new[] { new GeneratedRow(1) },
+					2 => Enumerable.Range(2, 1).Select(value => new GeneratedRow(value)),
+					_ => sibling
+				})
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var displayedRow = rows[0];
+				var displayedDeferredRow = rows[1];
+				collectionView.SelectedItems.Add(displayedRow);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(displayedRow, item)));
+
+				sibling.Clear();
+
+				Assert.Equal(2, rows.Count);
+				Assert.Same(displayedRow, rows[0]);
+				Assert.Same(displayedDeferredRow, rows[1]);
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingKeepsRepeatedRowsInSyncWithObservableChanges()
 		{
 			SetupBuilderCollectionView2();
