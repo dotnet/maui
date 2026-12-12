@@ -208,6 +208,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if ANDROID
+		[Fact]
+		public async Task PrependedItemsSourceMappingSeesRefreshedItems()
+		{
+			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
+
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal("A", handler.PlatformView.Text);
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+				var observed = new List<string>();
+				mapper.PrependToMapping(nameof(Picker.ItemsSource), (_, _) => observed.Add(handler.PlatformView.Text));
+				handler._mapper = mapper;
+				try
+				{
+					picker.BindingContext = new AncestorIndexContext(["B"], 0);
+					Assert.Equal("B", Assert.Single(observed));
+					Assert.Equal("B", handler.PlatformView.Text);
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+			}));
+		}
+#endif
+
 		sealed class AncestorIndexContext(string[] items, int index)
 		{
 			public string[] Items { get; } = items;

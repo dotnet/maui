@@ -1716,6 +1716,17 @@ namespace Microsoft.Maui.Controls
 						HasExplicitSource(GetContext(SelectedIndexProperty)?.Bindings.GetValue()))
 						ClampSelectedIndex(SelectedIndex);
 
+#if ANDROID
+					if (_handlerItemsPending && Handler is PickerHandler pickerHandler &&
+						!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
+						GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+						IsInputOnlySelectionBinding(SelectedIndexProperty))
+					{
+						_deferredItemsSourceHandler = null;
+						UpdateHandlerItems();
+					}
+#endif
+
 					var binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 					if (Handler is not null && binding != _reattachedIndexBinding && CanMapStableTwoWayIndexInBindingOrder(binding))
 					{
