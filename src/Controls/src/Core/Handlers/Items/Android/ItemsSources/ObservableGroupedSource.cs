@@ -623,7 +623,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				case NotifyCollectionChangedAction.Reset:
 					var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
 					Reload(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 }, prepared,
-						logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? logicalChange.OldItems : null);
+						logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? logicalChange.OldItems : null,
+						preserveUniqueMovedLists: logicalChange is { Action: NotifyCollectionChangedAction.Move });
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
@@ -643,28 +644,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		void Reload(bool itemsInserted = false, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null, IList removed = null)
+		void Reload(bool itemsInserted = false, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null,
+			IList removed = null, bool preserveUniqueMovedLists = false)
 		{
 			// A root Add may add groups without adding any adapter rows.
 			var previousCount = itemsInserted ? Count : 0;
 			if (_groupSource is MarshalingObservableCollection)
-				ReconcileGroupTracking(prepared, removed);
+				ReconcileGroupTracking(prepared, removed, preserveUniqueMovedLists);
 			else
 				UpdateGroupTracking();
 			_notifier.NotifyDataSetChanged(itemsInserted && Count > previousCount);
 		}
 
-		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, IList removed)
+		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, IList removed, bool preserveUniqueMovedLists)
 		{
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
 			// Indexless removal still identifies which list references could have lost an occurrence.
-			HashSet<object> removedLists = null;
+			HashSet<object> excludedLists = null;
 			if (removed != null)
 				for (int n = 0; n < removed.Count; n++)
 					if (removed[n] is IList and not INotifyCollectionChanged)
-						(removedLists ??= new(ReferenceEqualityComparer.Instance)).Add(removed[n]);
-			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: removed != null, removedLists);
+						(excludedLists ??= new(ReferenceEqualityComparer.Instance)).Add(removed[n]);
+			if (preserveUniqueMovedLists)
+			{
+				// Without the old index, a repeated reference doesn't identify a specific occurrence.
+				var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+				for (int n = 0; n < _groups.Count; n++)
+					if (_groups[n] is ListSource { HasLiveCount: true } list && !seen.Add(list.WrappedList))
+						(excludedLists ??= new(ReferenceEqualityComparer.Instance)).Add(list.WrappedList);
+				seen.Clear();
+				for (int n = 0; n < _groupSource.Count; n++)
+					if (_groupSource[n] is IList and not INotifyCollectionChanged && !seen.Add(_groupSource[n]))
+						(excludedLists ??= new(ReferenceEqualityComparer.Instance)).Add(_groupSource[n]);
+			}
+			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: removed != null || preserveUniqueMovedLists, excludedLists);
 			_groups.Clear();
 			_groupOffsets.Invalidate();
 			_liveCountGroups = 0;
@@ -679,7 +693,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		Dictionary<IEnumerable, Queue<IItemsViewSource>> CaptureGroupSnapshots(int index, int count,
-			bool includePlainLists, HashSet<object> removedLists = null)
+			bool includePlainLists, HashSet<object> excludedLists = null)
 		{
 			var snapshots = new Dictionary<IEnumerable, Queue<IItemsViewSource>>(ReferenceEqualityComparer.Instance);
 			for (int n = index; n < index + count; n++)
@@ -688,7 +702,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var group = source switch
 				{
 					ObservableItemsSource observable => observable.OriginalCollection,
-					ListSource { HasLiveCount: true } list when includePlainLists && removedLists?.Contains(list.WrappedList) != true
+					ListSource { HasLiveCount: true } list when includePlainLists && excludedLists?.Contains(list.WrappedList) != true
 						=> list.WrappedList,
 					_ => null,
 				};

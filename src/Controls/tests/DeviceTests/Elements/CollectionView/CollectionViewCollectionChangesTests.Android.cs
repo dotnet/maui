@@ -2682,6 +2682,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, 61)]
+		[InlineData(true, 0)]
+		public Task QueuedGroupedIndexScrollRetainsOnlyUniquePlainListAcrossIndexlessRootMove(bool repeated, int expectedPosition)
+		{
+			var first = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
+			var groups = new RangeObservableCollection<List<string>> { first, new() { "second" } };
+			if (repeated)
+				groups.Add(first);
+
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var initialCount = adapter.ItemCount;
+				var insertions = 0;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
+					onInsert: _ =>
+					{
+						if (++insertions == 2)
+							groups.MoveWithoutOldIndex(0, 1);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => groups.Add(new List<string> { "background" })).GetAwaiter().GetResult();
+					groups.Add(new List<string> { "appended" });
+					view.ScrollTo(60, 0, ScrollToPosition.Start, animate: false);
+
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
+						$"insert:{initialCount + 1}:1|count={initialCount + 2}",
+						$"reset|count={initialCount + 2}" }, observer.Events);
+					Layout(recycler);
+					Assert.Equal(expectedPosition, Assert.IsAssignableFrom<LinearLayoutManager>(
+						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public Task QueuedIndexScrollDoesNotJumpWhenItsTargetIsRemoved()
 		{
@@ -3817,6 +3868,15 @@ namespace Microsoft.Maui.DeviceTests
 					Items.Insert(to + i, moved[i]);
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 					NotifyCollectionChangedAction.Move, moved, to, from));
+			}
+
+			public void MoveWithoutOldIndex(int from, int to)
+			{
+				CheckReentrancy();
+				var moved = Items[from];
+				Items.RemoveAt(from);
+				Items.Insert(to, moved);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, moved, to, -1));
 			}
 		}
 
