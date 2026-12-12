@@ -57,7 +57,7 @@ namespace Microsoft.Maui.DeviceTests
 				RightItems = new SwipeItems { new SwipeItem { Text = "Favorite" }, new SwipeItem { Text = "Delete" } }
 			};
 
-			await AttachAndRun<SwipeViewHandler>(swipeView, handler =>
+			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
 			{
 				Assert.Equal(new[] { "Left first", "Left second" }, handler.PlatformView.LeftItems.Select(item => item.Text));
 				Assert.Equal(new[] { "Delete", "Favorite" }, handler.PlatformView.RightItems.Select(item => item.Text));
@@ -80,7 +80,7 @@ namespace Microsoft.Maui.DeviceTests
 					RightItems = new SwipeItems { new SwipeItem { Text = "Favorite" }, new SwipeItem { Text = "Delete" } }
 				};
 
-				await AttachAndRun<SwipeViewHandler>(swipeView, handler =>
+				await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
 				{
 					Assert.Equal(new[] { "Favorite", "Delete" }, handler.PlatformView.RightItems.Select(item => item.Text));
 				});
@@ -108,7 +108,7 @@ namespace Microsoft.Maui.DeviceTests
 				RightItems = rightItems
 			};
 
-			await AttachAndRun<SwipeViewHandler>(swipeView, handler =>
+			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
 			{
 				Assert.Equal("Favorite", Assert.Single(handler.PlatformView.RightItems).Text);
 			});
