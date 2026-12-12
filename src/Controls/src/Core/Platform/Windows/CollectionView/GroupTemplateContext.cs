@@ -6,13 +6,15 @@ namespace Microsoft.Maui.Controls.Platform
 {
 	internal class GroupTemplateContext
 	{
+		public object Group { get; }
 		public ItemTemplateContext HeaderItemTemplateContext { get; }
 		public ItemTemplateContext FooterItemTemplateContext { get; }
 		public object Items { get; }
 
-		public GroupTemplateContext(ItemTemplateContext headerItemTemplateContext,
+		public GroupTemplateContext(object group, ItemTemplateContext headerItemTemplateContext,
 			ItemTemplateContext footerItemTemplateContext, object items)
 		{
+			Group = group;
 			HeaderItemTemplateContext = headerItemTemplateContext;
 			FooterItemTemplateContext = footerItemTemplateContext;
 

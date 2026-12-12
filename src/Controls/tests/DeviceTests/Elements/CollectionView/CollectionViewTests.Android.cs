@@ -1100,6 +1100,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReleasingFrameworkClickRestoresCustomRowClickPolicy(bool tapOnly)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, InitiallyClickableRowCollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = tapOnly ? SelectionMode.None : SelectionMode.Single,
+				ItemTappedCommand = tapOnly ? new Command(() => { }) : null
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<InitiallyClickableRowCollectionViewHandler>(collectionView);
+				var row = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				Assert.True(row.Clickable);
+				Assert.True(row.HasOnClickListeners);
+
+				if (tapOnly)
+					collectionView.ItemTappedCommand = null;
+				else
+					collectionView.SelectionMode = SelectionMode.None;
+
+				Assert.False(row.HasOnClickListeners);
+				Assert.Equal(tapOnly, row.Clickable);
+			});
+		}
+
+		class InitiallyClickableRowCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new(VirtualView, (_, context) => new ItemContentView(context) { Clickable = true });
+		}
+
 		[Fact(DisplayName = "CollectionView SelectionMode None → Single attaches click listeners")]
 		public async Task SelectionModeNoneToSingleAttachesClickListeners()
 		{
@@ -1126,6 +1168,1129 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact(DisplayName = "ItemTapped makes items clickable with touch feedback in SelectionMode None, until the last handler is removed")]
+		public async Task ItemTappedTogglesClickabilityAndTouchFeedbackInSelectionModeNone()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item 1", "Item 2", "Item 3" },
+				SelectionMode = SelectionMode.None
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var itemView = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+
+				Assert.False(itemView.Clickable);
+				Assert.Null(itemView.Foreground);
+
+				var taps = 0;
+				void OnItemTapped(object sender, ItemTappedEventArgs e) => taps++;
+				collectionView.ItemTapped += OnItemTapped;
+
+				Assert.True(itemView.HasOnClickListeners);
+				Assert.True(itemView.Clickable);
+				Assert.NotNull(itemView.Foreground);
+
+				itemView.PerformClick();
+				Assert.Equal(1, taps);
+				Assert.Null(collectionView.SelectedItem);
+
+				collectionView.ItemTapped -= OnItemTapped;
+
+				Assert.False(itemView.HasOnClickListeners);
+				Assert.False(itemView.Clickable);
+				Assert.Null(itemView.Foreground);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TapOnlyRowsAreClickableOnlyWhileCollectionViewIsEnabled(bool initiallyEnabled)
+		{
+			SetupBuilder();
+			var taps = 0;
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				SelectionMode = SelectionMode.None,
+				IsEnabled = initiallyEnabled,
+				ItemTappedCommand = new Command(() => taps++)
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var row = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				Assert.Equal(initiallyEnabled, row.Clickable);
+				Assert.Equal(initiallyEnabled, row.HasOnClickListeners);
+
+				collectionView.IsEnabled = true;
+				Assert.True(row.Clickable);
+				Assert.True(row.PerformClick());
+				Assert.Equal(1, taps);
+
+				collectionView.IsEnabled = false;
+				Assert.False(row.Clickable);
+				Assert.False(row.HasOnClickListeners);
+				Assert.False(row.PerformClick());
+				using var nodeInfo = row.CreateAccessibilityNodeInfo();
+				Assert.DoesNotContain(nodeInfo.ActionList, action =>
+					action.Id == AndroidX.Core.View.Accessibility.AccessibilityNodeInfoCompat.ActionClick);
+				Assert.Equal(1, taps);
+
+				var adapter = handler.PlatformView.GetAdapter();
+				var newHolder = adapter.OnCreateViewHolder(handler.PlatformView, adapter.GetItemViewType(0));
+				adapter.OnBindViewHolder(newHolder, 0);
+				Assert.False(newHolder.ItemView.Clickable);
+				Assert.False(newHolder.ItemView.HasOnClickListeners);
+				adapter.OnViewRecycled(newHolder);
+			});
+		}
+
+		[Fact]
+		public async Task CollectionViewUsesInheritedIsEnabledMappingWithoutTapObservers()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView { ItemsSource = new[] { "Item" } };
+				var mapper = SelectableItemsViewHandler<ReorderableItemsView>.SelectableItemsViewMapper;
+				var oldChain = mapper.Chained;
+				var parent = new PropertyMapper<IView, CollectionViewHandler>(oldChain)
+				{
+					[nameof(IView.IsEnabled)] = (handler, view) =>
+					{
+						ViewHandler.ViewMapper.UpdateProperty(handler, view, nameof(IView.IsEnabled));
+						handler.PlatformView.Alpha = view.IsEnabled ? 1f : 0.5f;
+					},
+				};
+				try
+				{
+					mapper.Chained = [parent];
+					var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+
+					collectionView.IsEnabled = false;
+					Assert.False(platform.Enabled);
+					Assert.Equal(0.5f, platform.Alpha);
+
+					collectionView.IsEnabled = true;
+					Assert.True(platform.Enabled);
+					Assert.Equal(1f, platform.Alpha);
+				}
+				finally
+				{
+					mapper.Chained = oldChain;
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RemovingItemTappedPreservesAppClickListener(bool templated, bool replaceFrameworkListener)
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item 1" },
+				ItemTemplate = templated ? new DataTemplate(() => new Label { Text = "Item 1" }) : null,
+				SelectionMode = SelectionMode.None
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var view = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				using var listener = new TestRowClickListener();
+				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+
+				if (!replaceFrameworkListener)
+					view.SetOnClickListener(listener);
+
+				collectionView.ItemTapped += OnItemTapped;
+				Assert.True(view.HasOnClickListeners);
+
+				if (replaceFrameworkListener)
+					view.SetOnClickListener(listener);
+
+				collectionView.ItemTapped -= OnItemTapped;
+				Assert.True(view.Clickable);
+				Assert.True(view.PerformClick());
+				Assert.Equal(1, listener.ClickCount);
+				Assert.Null(collectionView.SelectedItem);
+
+				view.SetOnClickListener(null);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisablingTapInputPreservesAppClickListenerOnCustomHolder(bool replaceFrameworkListener)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var view = new global::Android.Widget.TextView(global::Android.App.Application.Context);
+				using var holder = new TestSelectableHolder(view);
+				using var listener = new TestRowClickListener();
+
+				if (!replaceFrameworkListener)
+					view.SetOnClickListener(listener);
+
+				holder.UpdateClickListener(true, enableTapFeedback: true);
+				if (replaceFrameworkListener)
+					view.SetOnClickListener(listener);
+
+				holder.UpdateClickListener(false);
+				Assert.True(view.Clickable);
+				Assert.True(view.PerformClick());
+				Assert.Equal(1, listener.ClickCount);
+
+				view.SetOnClickListener(null);
+			});
+		}
+
+		[Fact]
+		public Task DisablingSelectionAtHolderConstructionClearsExistingRowListener() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var view = new ItemContentView(global::Android.App.Application.Context);
+				using var listener = new TestRowClickListener();
+				view.SetOnClickListener(listener);
+				Assert.True(view.Clickable);
+				Assert.True(view.HasOnClickListeners);
+
+				using var holder = new TemplatedItemViewHolder(view, new DataTemplate(() => new Label()), isSelectionEnabled: false);
+
+				Assert.False(view.Clickable);
+				Assert.False(view.HasOnClickListeners);
+				Assert.False(view.PerformClick());
+				Assert.Equal(0, listener.ClickCount);
+			});
+
+		[Fact]
+		public Task EnablingSelectionAtHolderConstructionMakesExistingRowListenerClickable() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var view = new ItemContentView(global::Android.App.Application.Context);
+				using var listener = new TestRowClickListener();
+				view.SetOnClickListener(listener);
+				view.Clickable = false;
+
+				using var holder = new TemplatedItemViewHolder(view, new DataTemplate(() => new Label()), isSelectionEnabled: true);
+
+				Assert.True(view.Clickable);
+				Assert.Same(listener, view.ClickListener);
+				Assert.True(view.PerformClick());
+				Assert.Equal(1, listener.ClickCount);
+				view.SetOnClickListener(null);
+			});
+
+		sealed class TestSelectableHolder(global::Android.Views.View view, bool isSelectionEnabled = false) : SelectableViewHolder(view, isSelectionEnabled)
+		{
+		}
+
+		sealed class TestRowClickListener(System.Action<AView> onClick = null) : Java.Lang.Object, AView.IOnClickListener
+		{
+			public int ClickCount { get; private set; }
+
+			public void OnClick(AView view)
+			{
+				ClickCount++;
+				onClick?.Invoke(view);
+			}
+		}
+
+		[Fact]
+		public async Task UnselectedTouchFeedbackRequiresOptingInToItemTapped()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item 1", "Item 2", "Item 3" },
+				SelectionMode = SelectionMode.Single
+			};
+			collectionView.SelectionChanged += (s, e) => collectionView.SelectedItem = null;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var itemView = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+
+				Assert.True(itemView.Clickable);
+				Assert.Null(itemView.Foreground);
+
+				var original = new global::Android.Graphics.Drawables.ColorDrawable(global::Android.Graphics.Color.Red);
+				itemView.Foreground = original;
+				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+				collectionView.ItemTapped += OnItemTapped;
+
+				var ripple = itemView.Foreground;
+				Assert.NotNull(ripple);
+				Assert.NotSame(original, ripple);
+
+				itemView.PerformClick();
+
+				Assert.Null(collectionView.SelectedItem);
+				Assert.Same(ripple, itemView.Foreground);
+
+				collectionView.ItemTapped -= OnItemTapped;
+				Assert.True(itemView.Clickable);
+				Assert.Same(original, itemView.Foreground);
+			});
+		}
+
+		[Fact]
+		public async Task GroupedTapCapturesTheFilteredPositionBeforeSelectionChangesTheSource()
+		{
+			SetupBuilder();
+			var firstGroup = new[] { "A" };
+			var tappedGroup = new[] { "B" };
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new object[] { "ignored", firstGroup, tappedGroup },
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Single
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) =>
+			{
+				Assert.Null(collectionView.ItemsSource);
+				taps.Add(args);
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var platform = handler.PlatformView;
+				LayoutAndGetViewHolder(platform);
+				collectionView.SelectionChanged += (_, _) => collectionView.ItemsSource = null;
+
+				var holder = platform.FindViewHolderForAdapterPosition(1);
+				Assert.NotNull(holder);
+				Assert.True(holder.ItemView.PerformClick());
+
+				Assert.Null(collectionView.ItemsSource);
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Same(tappedGroup, tap.Group);
+				Assert.Equal(3, tap.ItemIndex);
+			});
+		}
+
+		[Fact]
+		public async Task GroupedTapUsesTheMaterializedGroupFromTheAdapter()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 2).Select(_ => new[] { new object() })
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				LayoutAndGetViewHolder(platform);
+				var holder = platform.FindViewHolderForAdapterPosition(1);
+				Assert.NotNull(holder);
+				Assert.True(holder.ItemView.PerformClick());
+
+				var tap = Assert.Single(taps);
+				Assert.Same(tap.Item, Assert.Single(Assert.IsType<object[]>(tap.Group)));
+				Assert.Equal(3, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(SelectionMode.None, false, false)]
+		[InlineData(SelectionMode.Single, false, false)]
+		[InlineData(SelectionMode.Multiple, false, false)]
+		[InlineData(SelectionMode.None, true, false)]
+		[InlineData(SelectionMode.Multiple, false, true)]
+		public async Task TapReportsTheDisplayedItemFromNotifyingEnumerable(
+			SelectionMode selectionMode, bool observeAfterBinding, bool grouped)
+		{
+			SetupBuilder();
+			var source = new ProjectingNotifyingItemsSource();
+			object commandItem = null;
+			var command = new Command(item => commandItem = item);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = grouped,
+				ItemsSource = grouped ? new[] { source } : source,
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = selectionMode,
+				ItemTappedCommand = observeAfterBinding ? null : command
+			};
+			ItemTappedEventArgs tap = null;
+			void OnTap(object sender, ItemTappedEventArgs args) => tap = args;
+			if (!observeAfterBinding)
+				collectionView.ItemTapped += OnTap;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+
+				if (observeAfterBinding)
+				{
+					collectionView.ItemTapped += OnTap;
+					collectionView.ItemTappedCommand = command;
+				}
+
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.NotNull(tap);
+				Assert.Same(displayed, tap.Item);
+				Assert.Same(displayed, commandItem);
+				if (grouped)
+					Assert.Same(source, tap.Group);
+				if (selectionMode == SelectionMode.Single)
+					Assert.Same(displayed, collectionView.SelectedItem);
+				else if (selectionMode == SelectionMode.Multiple)
+					Assert.Same(displayed, Assert.Single(collectionView.SelectedItems));
+
+				platform.GetAdapter().OnViewRecycled(holder);
+				Assert.False(holder.HasBoundItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(SelectionMode.None, false, false, false)]
+		[InlineData(SelectionMode.None, true, false, false)]
+		[InlineData(SelectionMode.Multiple, true, false, false)]
+		[InlineData(SelectionMode.Multiple, true, true, false)]
+		[InlineData(SelectionMode.Multiple, true, true, true)]
+		public async Task DeferredGroupSnapshotReuseAfterSiblingAppendRequiresTapOptIn(
+			SelectionMode selectionMode, bool observeTap, bool indexless, bool notifying)
+		{
+			SetupBuilder();
+			System.Collections.IEnumerable group = notifying
+				? new ProjectingNotifyingItemsSource()
+				: Enumerable.Range(0, 1).Select(_ => new object());
+			var groups = new OuterGroupCollection { IndexlessAdd = indexless };
+			groups.Add(group);
+			object commandItem = null;
+			ItemTappedEventArgs tap = null;
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+				SelectionMode = selectionMode
+			};
+			if (observeTap)
+			{
+				collectionView.ItemTappedCommand = new Command(item => commandItem = item);
+				collectionView.ItemTapped += (_, args) => tap = args;
+			}
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+				if (selectionMode == SelectionMode.Multiple)
+					Assert.True(holder.ItemView.PerformClick());
+				groups.Add(new[] { new object() });
+
+				Assert.Equal(2, platform.GetAdapter().ItemCount);
+				Assert.Same(holder, platform.FindViewHolderForAdapterPosition(0));
+				Assert.Same(displayed, holder.View.BindingContext);
+				if (observeTap)
+				{
+					if (selectionMode != SelectionMode.Multiple)
+						Assert.True(holder.ItemView.PerformClick());
+					Assert.NotNull(tap);
+					Assert.Same(displayed, tap.Item);
+					Assert.Same(displayed, commandItem);
+					Assert.Same(group, tap.Group);
+					Assert.Equal(1, tap.ItemIndex);
+				}
+				if (selectionMode == SelectionMode.Multiple)
+					Assert.Same(displayed, Assert.Single(collectionView.SelectedItems));
+
+				var adapter = platform.GetAdapter();
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(
+					adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(0)));
+				adapter.OnBindViewHolder(rebound, 0);
+				if (observeTap)
+					Assert.Same(displayed, rebound.View.BindingContext);
+				else
+					Assert.NotSame(displayed, rebound.View.BindingContext);
+				Assert.Equal(selectionMode == SelectionMode.Multiple, rebound.IsSelected);
+				adapter.OnViewRecycled(rebound);
+
+				if (indexless)
+				{
+					adapter.NotifyItemChanged(0);
+					var visibleRebound = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+					Assert.Same(displayed, visibleRebound.View.BindingContext);
+					Assert.True(visibleRebound.IsSelected);
+					Assert.True(visibleRebound.ItemView.PerformClick());
+					Assert.Empty(collectionView.SelectedItems);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task GroupedSingleSelectionWithoutTapObserverUsesFirstMatchingPosition()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { new[] { "A", "A" }.Where(_ => true) },
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+				SelectionMode = SelectionMode.Single,
+				SelectedItem = "A"
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var adapter = platform.GetAdapter();
+				var holder = Assert.IsType<TemplatedItemViewHolder>(
+					adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(0)));
+				for (int position = 0; position < 2; position++)
+				{
+					adapter.OnBindViewHolder(holder, position);
+					Assert.Equal("A", holder.View.BindingContext);
+					Assert.Equal(position == 0, holder.IsSelected);
+				}
+				adapter.OnViewRecycled(holder);
+			});
+		}
+
+		sealed class OuterGroupCollection : ObservableCollection<System.Collections.IEnumerable>
+		{
+			public bool IndexlessAdd { get; init; }
+
+			protected override void OnCollectionChanged(System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+			{
+				if (IndexlessAdd && e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add)
+					e = new(e.Action, e.NewItems);
+
+				base.OnCollectionChanged(e);
+			}
+		}
+
+		[Fact]
+		public async Task GroupedTapOptInAfterSiblingAppendRebindsDeferredSelection()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var group = Enumerable.Range(0, 1).Select(_ => new object());
+				var groups = new ObservableCollection<System.Collections.IEnumerable> { group };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+					SelectionMode = SelectionMode.Multiple
+				};
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var original = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = original.View.BindingContext;
+				groups.Add(new[] { new object() });
+				var unchanged = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Same(displayed, unchanged.View.BindingContext);
+
+				ItemTappedEventArgs tap = null;
+				collectionView.ItemTapped += (_, args) => tap = args;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.NotSame(displayed, holder.View.BindingContext);
+				Assert.True(holder.ItemView.PerformClick());
+				var selected = Assert.Single(collectionView.SelectedItems);
+				Assert.Same(holder.View.BindingContext, tap.Item);
+				Assert.Same(tap.Item, selected);
+
+				platform.GetAdapter().NotifyItemChanged(0);
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Same(selected, rebound.View.BindingContext);
+				Assert.True(rebound.IsSelected);
+				Assert.True(rebound.ItemView.PerformClick());
+				Assert.Empty(collectionView.SelectedItems);
+			});
+		}
+
+		[Fact]
+		public async Task MovingDeferredGroupWithoutTapOptInRefreshesItsItems()
+		{
+			SetupBuilder();
+			var original = new object();
+			var replacement = new object();
+			var backing = new[] { original };
+			var groups = new ObservableCollection<System.Collections.IEnumerable>
+			{
+				backing.Where(_ => true),
+				new[] { new object() }
+			};
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Same(original, holder.View.BindingContext);
+				Assert.Null(collectionView.SelectedItem);
+
+				backing[0] = replacement;
+				groups.Move(0, 1);
+
+				var adapter = platform.GetAdapter();
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(
+					adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(1)));
+				adapter.OnBindViewHolder(rebound, 1);
+				Assert.Same(replacement, rebound.View.BindingContext);
+				adapter.OnViewRecycled(rebound);
+			});
+		}
+
+		[Fact]
+		public async Task RemovingFirstDeferredGroupOccurrenceKeepsTheSurvivingItemSelectedAndTappable()
+		{
+			SetupBuilder();
+			var group = Enumerable.Range(0, 1).Select(_ => new object());
+			var groups = new ObservableCollection<System.Collections.IEnumerable> { group, group };
+			var taps = new List<ItemTappedEventArgs>();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+				SelectionMode = SelectionMode.Single
+			};
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				platform.SetItemAnimator(null);
+				var first = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var second = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(1));
+				var survivingItem = second.View.BindingContext;
+				Assert.NotSame(first.View.BindingContext, survivingItem);
+				Assert.True(second.ItemView.PerformClick());
+				Assert.Same(survivingItem, collectionView.SelectedItem);
+				taps.Clear();
+
+				groups.RemoveAt(0);
+				var adapter = platform.GetAdapter();
+				Assert.Equal(1, adapter.ItemCount);
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(
+					adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(0)));
+				adapter.OnBindViewHolder(rebound, 0);
+				Assert.Same(survivingItem, rebound.View.BindingContext);
+				Assert.True(rebound.IsSelected);
+				adapter.OnViewRecycled(rebound);
+
+				var visible = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Same(survivingItem, visible.View.BindingContext);
+				Assert.True(visible.IsSelected);
+				Assert.True(visible.ItemView.PerformClick());
+				Assert.Same(survivingItem, collectionView.SelectedItem);
+				var tap = Assert.Single(taps);
+				Assert.Same(survivingItem, tap.Item);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(1, tap.ItemIndex);
+			});
+		}
+
+		[Fact]
+		public async Task SelectionWithoutTapObserverKeepsLegacySourceLookup()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new ProjectingNotifyingItemsSource(),
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.NotSame(displayed, collectionView.SelectedItem);
+			});
+		}
+
+		[Fact]
+		public async Task RemovingTapObserverKeepsDisplayedDeferredSelectionUntilDeselected()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new ProjectingNotifyingItemsSource(),
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Multiple
+			};
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+			collectionView.ItemTapped += OnTap;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Same(displayed, Assert.Single(collectionView.SelectedItems));
+				Assert.True(holder.IsSelected);
+
+				collectionView.ItemTapped -= OnTap;
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Empty(collectionView.SelectedItems);
+				Assert.False(holder.IsSelected);
+
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.NotSame(displayed, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		[Fact]
+		public async Task BoundNullItemIsNotSelectedWithoutASingleSelection()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new ProjectingNotifyingItemsSource(yieldNull: true),
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Null row" }),
+				SelectionMode = SelectionMode.Single
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+
+				Assert.True(holder.HasBoundItem);
+				Assert.Null(holder.BoundItem);
+				Assert.Null(collectionView.SelectedItem);
+				Assert.False(holder.IsSelected);
+				Assert.False(holder.ItemView.Activated);
+				Assert.False(holder.View.IsItemSelected);
+			});
+		}
+
+		sealed class ProjectingNotifyingItemsSource(bool yieldNull = false) : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
+		{
+			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public System.Collections.IEnumerator GetEnumerator()
+			{
+				yield return yieldNull ? null : new object();
+			}
+
+			public void NotifyReset() =>
+				CollectionChanged?.Invoke(this, new(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+		}
+
+		[Fact(DisplayName = "Rebinding a visible item does not report its next tap twice")]
+		public async Task RebindingAVisibleItemDoesNotDuplicateTaps()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item 1", "Item 2", "Item 3" },
+				SelectionMode = SelectionMode.None
+			};
+			var taps = new List<object>();
+			collectionView.ItemTapped += (s, e) => taps.Add(e.Item);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var viewHolder = LayoutAndGetViewHolder(handler.PlatformView);
+
+				// RecyclerView rebinds visible holders in place, without recycling them, when an item changes
+				handler.PlatformView.GetAdapter().OnBindViewHolder(viewHolder, 0);
+				handler.PlatformView.GetAdapter().OnBindViewHolder(viewHolder, 0);
+
+				viewHolder.ItemView.PerformClick();
+
+				Assert.Equal(new object[] { "Item 1" }, taps);
+			});
+		}
+
+		[Fact]
+		public async Task RebindingPreservesSelectionOrderForHolderClickSubscribers()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "A", "B" },
+				SelectedItem = "B",
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var holder = Assert.IsAssignableFrom<SelectableViewHolder>(LayoutAndGetViewHolder(handler.PlatformView));
+				var selectionsAtClick = new List<object>();
+				holder.Clicked += (_, _) => selectionsAtClick.Add(collectionView.SelectedItem);
+				Assert.Equal("B", collectionView.SelectedItem);
+
+				handler.PlatformView.GetAdapter().OnBindViewHolder(holder, 0);
+				Assert.True(holder.ItemView.PerformClick());
+
+				Assert.Equal("A", Assert.Single(selectionsAtClick));
+			});
+		}
+
+		[Fact]
+		public async Task ItemTappedDoesNotFireWhenSelectionDisconnectsHandler()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "A" },
+				SelectionMode = SelectionMode.Single
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				IElementHandler handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var platform = Assert.IsAssignableFrom<RecyclerView>(handler.PlatformView);
+				var holder = LayoutAndGetViewHolder(platform);
+				collectionView.SelectionChanged += (_, _) => handler.DisconnectHandler();
+
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Null(handler.PlatformView);
+				Assert.Equal("A", collectionView.SelectedItem);
+				Assert.Empty(taps);
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectHandlerAllowsRemovingLastItemTappedSubscription()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView { ItemsSource = new[] { "Item" } };
+			void OnTap(object sender, ItemTappedEventArgs args)
+			{
+			}
+			collectionView.ItemTapped += OnTap;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var elementHandler = (IElementHandler)handler;
+				var row = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				Assert.True(row.HasOnClickListeners);
+				collectionView.HandlerChanging += (_, args) =>
+				{
+					if (args.NewHandler is null)
+						collectionView.ItemTapped -= OnTap;
+				};
+
+				elementHandler.DisconnectHandler();
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(elementHandler.PlatformView);
+				Assert.False(collectionView.IsItemTapEnabled);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, SelectionMode.Single)]
+		[InlineData(true, SelectionMode.None)]
+		public async Task AdapterIsSelectionEnabledOverrideIsRespected(bool enabled, SelectionMode selectionMode)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					RegisterCommonHandlers(handlers);
+					handlers.AddHandler<CollectionView, ClickPolicyCollectionViewHandler>();
+				});
+			});
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item 1", "Item 2", "Item 3" },
+				SelectionMode = selectionMode
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<ClickPolicyCollectionViewHandler>(collectionView);
+				var viewHolder = LayoutAndGetViewHolder(handler.PlatformView);
+				var holderClicks = 0;
+				Assert.IsAssignableFrom<SelectableViewHolder>(viewHolder).Clicked += (_, _) => holderClicks++;
+
+				handler.PlatformView.GetAdapter().OnBindViewHolder(viewHolder, 0);
+				if (!enabled)
+					collectionView.SelectionMode = SelectionMode.Multiple;
+
+				Assert.Equal(enabled, viewHolder.ItemView.HasOnClickListeners);
+				Assert.Equal(enabled, viewHolder.ItemView.Clickable);
+				Assert.Equal(enabled, viewHolder.ItemView.PerformClick());
+				Assert.Equal(enabled ? 1 : 0, holderClicks);
+				Assert.Null(collectionView.SelectedItem);
+
+				if (enabled)
+				{
+					void OnTap(object sender, ItemTappedEventArgs args) { }
+					collectionView.ItemTapped += OnTap;
+					Assert.True(viewHolder.ItemView.PerformClick());
+					collectionView.ItemTapped -= OnTap;
+					Assert.True(viewHolder.ItemView.PerformClick());
+					Assert.Equal(3, holderClicks);
+				}
+			});
+		}
+
+		class ClickPolicyCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new ClickPolicyAdapter(VirtualView);
+
+			class ClickPolicyAdapter : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>
+			{
+				readonly bool _enabled;
+
+				public ClickPolicyAdapter(ReorderableItemsView itemsView) : base(itemsView)
+				{
+					_enabled = itemsView.SelectionMode == SelectionMode.None;
+				}
+
+				protected override bool IsSelectionEnabled(global::Android.Views.ViewGroup parent, int viewType) => _enabled;
+			}
+		}
+
+		[Fact]
+		public async Task RefreshingItemTappedPreservesExplicitHolderSelectionOptOut()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CustomRowCollectionViewHandler>();
+			}));
+
+			var itemsView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CustomRowCollectionViewHandler>(itemsView);
+				var view = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				var taps = 0;
+				Assert.False(view.PerformClick());
+				Assert.Null(itemsView.SelectedItem);
+
+				itemsView.ItemTapped += (_, _) => taps++;
+				Assert.False(view.PerformClick());
+				Assert.False(view.Clickable);
+				Assert.Null(itemsView.SelectedItem);
+				Assert.Equal(0, taps);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RefreshingItemTappedDoesNotChangeCustomNativeClickOwnership(bool hasAppListener)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CustomRowCollectionViewHandler>();
+			}));
+
+			var itemsView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				SelectionMode = SelectionMode.None
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CustomRowCollectionViewHandler>(itemsView);
+				var holder = Assert.IsAssignableFrom<SelectableViewHolder>(LayoutAndGetViewHolder(handler.PlatformView));
+				var view = holder.ItemView;
+				using var listener = new TestRowClickListener();
+				var holderClicks = 0;
+				holder.Clicked += (_, _) => holderClicks++;
+				var taps = 0;
+				void OnTap(object sender, ItemTappedEventArgs args) => taps++;
+
+				Assert.True(view.PerformClick());
+				Assert.Equal(1, holderClicks);
+				if (hasAppListener)
+					view.SetOnClickListener(listener);
+
+				itemsView.ItemTapped += OnTap;
+				handler.PlatformView.GetAdapter().OnBindViewHolder(holder, 0);
+				Assert.True(view.PerformClick());
+				Assert.Equal(hasAppListener ? 0 : 1, taps);
+
+				itemsView.ItemTapped -= OnTap;
+				handler.PlatformView.GetAdapter().OnBindViewHolder(holder, 0);
+				Assert.True(view.Clickable);
+				Assert.True(view.PerformClick());
+				Assert.Equal(hasAppListener ? 2 : 0, listener.ClickCount);
+				Assert.Equal(hasAppListener ? 1 : 3, holderClicks);
+				Assert.Equal(hasAppListener ? 0 : 1, taps);
+				if (hasAppListener)
+					view.SetOnClickListener(null);
+			});
+		}
+
+		[Fact]
+		public async Task CustomTemplatedHolderTapReportsItsDisplayedDeferredItem()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CustomTemplatedRowCollectionViewHandler>();
+			}));
+
+			object commandItem = null;
+			ItemTappedEventArgs tap = null;
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new ProjectingNotifyingItemsSource(),
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CustomTemplatedRowCollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+				Assert.NotNull(displayed);
+				var row = Assert.IsType<ItemContentView>(holder.ItemView);
+				using var listener = new TestRowClickListener(holder.OnClick);
+				row.SetOnClickListener(listener);
+				try
+				{
+					collectionView.ItemTapped += (_, args) => tap = args;
+					collectionView.ItemTappedCommand = new Command(item => commandItem = item);
+
+					Assert.Same(listener, row.ClickListener);
+					Assert.True(row.PerformClick());
+					Assert.Equal(1, listener.ClickCount);
+					Assert.NotNull(tap);
+					Assert.Same(displayed, tap.Item);
+					Assert.Same(displayed, commandItem);
+					Assert.Same(displayed, collectionView.SelectedItem);
+				}
+				finally
+				{
+					row.SetOnClickListener(holder);
+				}
+			});
+		}
+
+		class CustomTemplatedRowCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new CustomTemplatedRowAdapter(VirtualView);
+
+			class CustomTemplatedRowAdapter(ReorderableItemsView itemsView) : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>(itemsView)
+			{
+				public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
+					new TemplatedItemViewHolder(new ItemContentView(parent.Context), ItemsView.ItemTemplate, isSelectionEnabled: true);
+			}
+		}
+
+		class CustomRowCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new CustomRowAdapter(VirtualView);
+
+			class CustomRowAdapter(ReorderableItemsView itemsView) : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>(itemsView)
+			{
+				public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
+					ItemsView.ItemTemplate is { } template
+						? new TemplatedItemViewHolder(new ItemContentView(parent.Context), template, isSelectionEnabled: false)
+						: new TestSelectableHolder(new TextView(parent.Context) { Text = "Item" }, isSelectionEnabled: true);
+			}
+		}
+
+		[Fact]
+		public async Task SelectionModeRefreshesCustomViewHolderClickListener()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CustomRowCollectionViewHandler>();
+			}));
+
+			var itemsView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CustomRowCollectionViewHandler>(itemsView);
+				var holder = Assert.IsAssignableFrom<SelectableViewHolder>(LayoutAndGetViewHolder(handler.PlatformView));
+				var clicks = 0;
+				holder.Clicked += (_, _) => clicks++;
+				Assert.False(holder.ItemView.PerformClick());
+
+				itemsView.SelectionMode = SelectionMode.Single;
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Equal("Item", itemsView.SelectedItem);
+				Assert.Equal(1, clicks);
+
+				holder.ItemView.SetOnClickListener(null);
+				itemsView.SelectionMode = SelectionMode.Multiple;
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Equal("Item", Assert.Single(itemsView.SelectedItems));
+				Assert.Equal(2, clicks);
+
+				using var listener = new TestRowClickListener();
+				holder.ItemView.SetOnClickListener(listener);
+				itemsView.SelectionMode = SelectionMode.Single;
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Equal(1, listener.ClickCount);
+				Assert.Equal(2, clicks);
+
+				itemsView.SelectionMode = SelectionMode.None;
+				Assert.False(holder.ItemView.HasOnClickListeners);
+				Assert.False(holder.ItemView.Clickable);
+				Assert.False(holder.ItemView.PerformClick());
+				Assert.Equal(1, listener.ClickCount);
+				Assert.Equal(2, clicks);
+			});
+		}
+
 		[Fact(DisplayName = "CollectionView SelectionMode Single → Multiple keeps click listeners")]
 		public async Task SelectionModeSingleToMultipleKeepsClickListeners()
 		{
@@ -1144,11 +2309,142 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(viewHolder.ItemView.HasOnClickListeners,
 					"Items should have click listeners when SelectionMode is Single");
+				viewHolder.ItemView.Clickable = false;
 
 				collectionView.SelectionMode = SelectionMode.Multiple;
 
+				Assert.True(viewHolder.ItemView.Clickable);
 				Assert.True(viewHolder.ItemView.HasOnClickListeners,
 					"Items should still have click listeners after changing SelectionMode from Single to Multiple");
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, false, true)]
+		public async Task SelectionOnlyBindingPreservesCustomRowClickOptOut(bool optOutAtCreation, bool keepListener, bool keepClickable)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, BindingClickOptOutCollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Unavailable" },
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Single
+			};
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<BindingClickOptOutCollectionViewHandler>(collectionView);
+				handler.OptOutAtCreation = optOutAtCreation;
+				handler.KeepListener = keepListener;
+				handler.KeepClickable = keepClickable;
+				var platform = handler.PlatformView;
+				var holder = LayoutAndGetViewHolder(platform);
+				Assert.Equal(keepClickable, holder.ItemView.Clickable);
+				Assert.Equal(keepListener, holder.ItemView.HasOnClickListeners);
+				platform.GetAdapter().OnBindViewHolder(holder, 0);
+				Assert.Equal(keepClickable, holder.ItemView.Clickable);
+				Assert.Equal(keepListener, holder.ItemView.HasOnClickListeners);
+				if (!keepListener)
+					Assert.False(holder.ItemView.PerformClick());
+				Assert.Null(collectionView.SelectedItem);
+
+				if (keepClickable)
+				{
+					collectionView.SelectionMode = SelectionMode.Multiple;
+					Assert.True(holder.ItemView.HasOnClickListeners);
+
+					holder.ItemView.SetOnClickListener(null);
+					platform.GetAdapter().OnBindViewHolder(holder, 0);
+					Assert.False(holder.ItemView.PerformClick());
+					Assert.Empty(collectionView.SelectedItems);
+				}
+			});
+		}
+
+		class BindingClickOptOutCollectionViewHandler : CollectionViewHandler
+		{
+			internal bool OptOutAtCreation { get; set; }
+			internal bool KeepListener { get; set; }
+			internal bool KeepClickable { get; set; }
+
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new BindingClickOptOutAdapter(this);
+
+			class BindingClickOptOutAdapter(BindingClickOptOutCollectionViewHandler handler) : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>(handler.VirtualView)
+			{
+				public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType)
+				{
+					var holder = base.OnCreateViewHolder(parent, viewType);
+					if (handler.OptOutAtCreation)
+						DisableClick(holder);
+					return holder;
+				}
+
+				protected override void BindTemplatedItemViewHolder(TemplatedItemViewHolder holder, object context)
+				{
+					base.BindTemplatedItemViewHolder(holder, context);
+					if (!handler.OptOutAtCreation)
+						DisableClick(holder);
+				}
+
+				void DisableClick(RecyclerView.ViewHolder holder)
+				{
+					if (!handler.KeepListener)
+						holder.ItemView.SetOnClickListener(null);
+					if (!handler.KeepClickable)
+						holder.ItemView.Clickable = false;
+				}
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OnlySelectionModeChangeRestoresRemovedClickListener(bool rebind)
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var platform = handler.PlatformView;
+				var holder = Assert.IsAssignableFrom<SelectableViewHolder>(LayoutAndGetViewHolder(platform));
+				var row = holder.ItemView;
+				Assert.True(row.HasOnClickListeners);
+
+				var clicks = 0;
+				holder.Clicked += (_, _) => clicks++;
+				row.SetOnClickListener(null);
+				Assert.False(row.HasOnClickListeners);
+				Assert.True(row.Clickable);
+
+				if (rebind)
+				{
+					platform.GetAdapter().OnBindViewHolder(holder, 0);
+					Assert.True(row.Clickable);
+					Assert.False(row.PerformClick());
+					Assert.Equal(0, clicks);
+					Assert.Null(collectionView.SelectedItem);
+					return;
+				}
+
+				collectionView.SelectionMode = SelectionMode.Multiple;
+				Assert.True(row.PerformClick());
+				Assert.Equal(1, clicks);
+				Assert.Equal("Item", Assert.Single(collectionView.SelectedItems));
 			});
 		}
 

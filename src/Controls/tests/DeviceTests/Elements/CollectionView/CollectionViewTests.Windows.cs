@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -12,14 +13,1855 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using DataTemplate = Microsoft.Maui.Controls.DataTemplate;
 using WSetter = Microsoft.UI.Xaml.Setter;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		[Fact]
+		public Task TemplatedBoxedObservableGroupUpdatesWhenItemsChange() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var items = new ObservableCollection<string> { "A" };
+				var owner = new CollectionView();
+				var projection = new GroupedItemTemplateCollection2(
+					new object[] { new BoxedObservableGroup(items) }, new Controls.DataTemplate(() => new Label()), null, null, owner);
+				try
+				{
+					items.Add("B");
+					Assert.Equal(new object[] { "A", "B" }, projection.Cast<ItemTemplateContext2>().Select(row => row.Item));
+					items.RemoveAt(0);
+					Assert.Equal("B", Assert.IsType<ItemTemplateContext2>(Assert.Single(projection)).Item);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		readonly struct BoxedObservableGroup(ObservableCollection<string> items) : IEnumerable, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => items.CollectionChanged += value;
+				remove => items.CollectionChanged -= value;
+			}
+
+			public IEnumerator GetEnumerator() => items.GetEnumerator();
+		}
+
+		[Fact]
+		public Task RepeatedTemplatedGroupUpdatesEachOccurrenceWithoutReset() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var repeated = new ObservableCollection<string> { "A", "B" };
+				var owner = new CollectionView();
+				var template = new Controls.DataTemplate(() => new Label());
+				var groups = new ObservableCollection<object> { repeated, new[] { "Unrelated" }, repeated };
+				var projection = new GroupedItemTemplateCollection2(groups, template, template, template, owner);
+				try
+				{
+					var unrelated = projection[5];
+					var changes = new List<(NotifyCollectionChangedAction Action, int Index)>();
+					projection.CollectionChanged += (_, args) => changes.Add(
+						(args.Action, args.Action == NotifyCollectionChangedAction.Remove ? args.OldStartingIndex : args.NewStartingIndex));
+
+					repeated[0] = "C";
+					Assert.Equal(new[] { (NotifyCollectionChangedAction.Replace, 1), (NotifyCollectionChangedAction.Replace, 8) }, changes);
+					Assert.Same(unrelated, projection[5]);
+					Assert.Equal("C", Assert.IsType<ItemTemplateContext2>(projection[1]).Item);
+					Assert.Equal("C", Assert.IsType<ItemTemplateContext2>(projection[8]).Item);
+
+					changes.Clear();
+					repeated.Insert(1, "D");
+					Assert.Equal(new[] { (NotifyCollectionChangedAction.Add, 2), (NotifyCollectionChangedAction.Add, 10) }, changes);
+					Assert.Same(unrelated, projection[6]);
+					Assert.Equal("D", Assert.IsType<ItemTemplateContext2>(projection[2]).Item);
+					Assert.Equal("D", Assert.IsType<ItemTemplateContext2>(projection[10]).Item);
+
+					changes.Clear();
+					repeated.RemoveAt(2);
+					Assert.Equal(new[] { (NotifyCollectionChangedAction.Remove, 3), (NotifyCollectionChangedAction.Remove, 10) }, changes);
+					Assert.Same(unrelated, projection[5]);
+
+					changes.Clear();
+					repeated.Move(1, 0);
+					Assert.Equal(new[]
+					{
+						(NotifyCollectionChangedAction.Remove, 2), (NotifyCollectionChangedAction.Add, 1),
+						(NotifyCollectionChangedAction.Remove, 9), (NotifyCollectionChangedAction.Add, 8)
+					}, changes);
+					Assert.Equal(new object[] { "D", "C", "Unrelated", "D", "C" },
+						projection.Cast<ItemTemplateContext2>().Where(row => !row.IsHeader && !row.IsFooter).Select(row => row.Item));
+					Assert.Same(unrelated, projection[5]);
+
+					changes.Clear();
+					repeated.Clear();
+					Assert.Equal((NotifyCollectionChangedAction.Reset, -1), Assert.Single(changes));
+					Assert.Equal("Unrelated", Assert.Single(projection.Cast<ItemTemplateContext2>().Where(row => !row.IsHeader && !row.IsFooter)).Item);
+
+					repeated.Add("C");
+					groups.RemoveAt(0);
+					changes.Clear();
+					repeated[0] = "E";
+					Assert.Equal((NotifyCollectionChangedAction.Replace, 4), Assert.Single(changes));
+					Assert.Equal("E", Assert.IsType<ItemTemplateContext2>(projection[4]).Item);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Fact]
+		public Task RepeatedTemplatedGroupDoesNotReplayAddAfterReentrantRebuild() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var repeated = new ObservableCollection<string> { "A" };
+				var owner = new CollectionView();
+				var template = new Controls.DataTemplate(() => new Label());
+				var groups = new ObservableCollection<object> { repeated, new[] { "Unrelated" }, repeated };
+				var projection = new GroupedItemTemplateCollection2(groups, template, null, null, owner);
+				try
+				{
+					var changes = new List<(NotifyCollectionChangedAction Action, int Index)>();
+					projection.CollectionChanged += (_, args) =>
+					{
+						changes.Add((args.Action, args.NewStartingIndex));
+						if (changes.Count == 1 && args.Action == NotifyCollectionChangedAction.Add)
+							groups.Insert(0, new[] { "New group item" });
+					};
+
+					repeated.Add("B");
+
+					Assert.Equal(new[] { (NotifyCollectionChangedAction.Add, 1), (NotifyCollectionChangedAction.Reset, -1) }, changes);
+					Assert.Equal(new object[] { "New group item", "A", "B", "Unrelated", "A", "B" }, projection.Cast<ItemTemplateContext2>().Select(row => row.Item));
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Theory]
+		[InlineData(1)]
+		[InlineData(2)]
+		public Task RepeatedUntemplatedGroupReconcilesNestedIncrementalChanges(int triggerOccurrence) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ObservableCollection<string> { "A" };
+				var owner = new CollectionView();
+				var projection = new GroupedItemTemplateCollection2(new[] { group, group, group }, null, null, null, owner);
+				try
+				{
+					var actions = new List<NotifyCollectionChangedAction>();
+					projection.CollectionChanged += (_, args) =>
+					{
+						actions.Add(args.Action);
+						if (args.Action == NotifyCollectionChangedAction.Add && actions.Count == triggerOccurrence)
+							group.Insert(0, "C");
+					};
+
+					group.Add("B");
+
+					Assert.Equal(Enumerable.Repeat(NotifyCollectionChangedAction.Add, triggerOccurrence)
+						.Append(NotifyCollectionChangedAction.Reset), actions);
+					Assert.Equal(new object[] { "C", "A", "B", "C", "A", "B", "C", "A", "B" }, projection);
+					Assert.True(projection.TryGetUntemplatedGroupRow(8, out var occurrence, out var indexInGroup));
+					Assert.Equal(2, occurrence!.Occurrence);
+					Assert.Equal(2, indexInGroup);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Fact]
+		public Task UntemplatedGroupSupportsUnequalReplaceAndRangeMove() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var group = new RangeNotifyingGroup { "A", "B", "C", "D", "E", "F" };
+				var owner = new CollectionView();
+				var projection = new GroupedItemTemplateCollection2(new[] { group }, null, null, null, owner);
+				try
+				{
+					group.MoveRange(1, 3, 2);
+					Assert.Equal(new object[] { "A", "D", "E", "B", "C", "F" }, projection);
+					group.ReplaceWithRange(1, "X", "Y");
+					Assert.Equal(new object[] { "A", "X", "Y", "E", "B", "C", "F" }, projection);
+					Assert.True(projection.TryGetUntemplatedGroupRow(6, out _, out var indexInGroup));
+					Assert.Equal(6, indexInGroup);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Theory]
+		[InlineData(NotifyCollectionChangedAction.Add)]
+		[InlineData(NotifyCollectionChangedAction.Remove)]
+		[InlineData(NotifyCollectionChangedAction.Replace)]
+		public Task UntemplatedGroupRebuildsAfterUnknownChangeIndex(NotifyCollectionChangedAction action) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var group = new RangeNotifyingGroup { "A", "B", "C" };
+				var owner = new CollectionView();
+				var projection = new GroupedItemTemplateCollection2(new[] { group, group }, null, null, null, owner);
+				try
+				{
+					var changes = new List<NotifyCollectionChangedAction>();
+					projection.CollectionChanged += (_, args) => changes.Add(args.Action);
+					group.ChangeWithoutIndex(action);
+
+					Assert.Equal(NotifyCollectionChangedAction.Reset, Assert.Single(changes));
+					Assert.Equal(group.Concat(group), projection.Cast<string>());
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		sealed class RangeNotifyingGroup : ObservableCollection<string>
+		{
+			internal void ChangeWithoutIndex(NotifyCollectionChangedAction action)
+			{
+				var oldItem = Items[1];
+				const string newItem = "X";
+				switch (action)
+				{
+					case NotifyCollectionChangedAction.Add:
+						Items.Insert(1, newItem);
+						OnCollectionChanged(new NotifyCollectionChangedEventArgs(action, newItem));
+						break;
+					case NotifyCollectionChangedAction.Remove:
+						Items.RemoveAt(1);
+						OnCollectionChanged(new NotifyCollectionChangedEventArgs(action, oldItem));
+						break;
+					case NotifyCollectionChangedAction.Replace:
+						Items[1] = newItem;
+						OnCollectionChanged(new NotifyCollectionChangedEventArgs(action, newItem, oldItem));
+						break;
+				}
+			}
+
+			internal void MoveRange(int oldIndex, int newIndex, int count)
+			{
+				var moved = this.Skip(oldIndex).Take(count).ToArray();
+				for (var i = 0; i < count; i++)
+					Items.RemoveAt(oldIndex);
+				for (var i = 0; i < count; i++)
+					Items.Insert(newIndex + i, moved[i]);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, moved, newIndex, oldIndex));
+			}
+
+			internal void ReplaceWithRange(int index, params string[] replacement)
+			{
+				var old = new[] { Items[index] };
+				Items.RemoveAt(index);
+				for (var i = 0; i < replacement.Length; i++)
+					Items.Insert(index + i, replacement[i]);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, replacement, old, index));
+			}
+		}
+
+		[Fact]
+		public Task GroupProjectionKeepsSubscriptionsForSurvivingOccurrences() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var repeatedItems = new SubscriptionTrackingGroup { "A" };
+				object repeated = new BoxedObservableGroup(repeatedItems);
+				var removed = new SubscriptionTrackingGroup { "B" };
+				var added = new SubscriptionTrackingGroup { "C" };
+				var owner = new CollectionView();
+				var groups = new ObservableCollection<object> { repeated, removed, repeated };
+				var projection = new GroupedItemTemplateCollection2(groups, new Controls.DataTemplate(() => new Label()), null, null, owner);
+				try
+				{
+					groups.Move(0, 2);
+					groups.RemoveAt(0);
+					groups.RemoveAt(0);
+					groups.Add(added);
+
+					Assert.Equal(1, repeatedItems.SubscriptionCount);
+					Assert.Equal(0, repeatedItems.UnsubscriptionCount);
+					Assert.Equal(1, removed.UnsubscriptionCount);
+					Assert.Equal(1, added.SubscriptionCount);
+					repeatedItems.Add("D");
+					removed.Add("Ignored");
+					added.Add("E");
+					Assert.Equal(new object[] { "A", "D", "C", "E" }, projection.Cast<ItemTemplateContext2>().Select(row => row.Item));
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+
+				Assert.Equal(1, repeatedItems.UnsubscriptionCount);
+				Assert.Equal(1, added.UnsubscriptionCount);
+			});
+
+		sealed class SubscriptionTrackingGroup : ObservableCollection<string>
+		{
+			public int SubscriptionCount { get; private set; }
+			public int UnsubscriptionCount { get; private set; }
+
+			public override event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add
+				{
+					SubscriptionCount++;
+					base.CollectionChanged += value;
+				}
+				remove
+				{
+					UnsubscriptionCount++;
+					base.CollectionChanged -= value;
+				}
+			}
+		}
+
+		[Fact]
+		public async Task QueuedItemTappedDoesNotReachReplacementWindowsHandler()
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView { ItemsSource = new[] { "A" } };
+			var taps = new List<object>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args.Item);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async original =>
+			{
+				var queue = ((FrameworkElement)((IElementHandler)original).PlatformView).DispatcherQueue;
+				original.ReportItemTapped(0);
+
+				var replacement = new CollectionViewHandler2();
+				replacement.SetMauiContext(MauiContext);
+				replacement.SetVirtualView(collectionView);
+				Assert.Same(replacement, collectionView.Handler);
+				try
+				{
+					var drained = new TaskCompletionSource();
+					Assert.True(queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+					await drained.Task;
+					Assert.Empty(taps);
+				}
+				finally
+				{
+					((IElementHandler)replacement).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public Task LegacyTemplatedClickUsesVerifiedFocusBeforeScanningRows() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var template = new DataTemplate(() => new Label());
+				var first = new ItemTemplateContext(template, "A", collectionView);
+				var clicked = new ItemTemplateContext(template, "A", collectionView);
+				var rows = new EnumerationTrackingRows(first, clicked);
+
+				Assert.Equal(1, SelectableItemsViewHandler<CollectionView>.ResolveItemRow(rows, clicked, 1));
+				Assert.Equal(0, rows.EnumerationCount);
+				Assert.Equal(1, SelectableItemsViewHandler<CollectionView>.ResolveItemRow(rows, clicked, 0));
+			});
+
+		sealed class EnumerationTrackingRows(params object[] items) : List<object>(items), IEnumerable
+		{
+			public int EnumerationCount { get; private set; }
+
+			IEnumerator IEnumerable.GetEnumerator()
+			{
+				EnumerationCount++;
+				return base.GetEnumerator();
+			}
+		}
+
+		[Fact]
+		public async Task LegacyClickCaptureUsesTheDisplayedDeferredGroup()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 2).Select(_ => new[] { "A" }),
+				ItemTemplate = new DataTemplate(() => new Label()),
+				GroupFooterTemplate = new DataTemplate(() => new Label())
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, handler =>
+			{
+				var platform = handler.PlatformView;
+				var row = Assert.IsType<ItemTemplateContext>(platform.Items[2]);
+				var footer = Assert.IsType<GroupFooterItemTemplateContext>(platform.Items[3]);
+				var tap = handler.CaptureItemClick(platform, row);
+				Assert.Equal("A", tap.Item);
+				Assert.Same(footer.Item, tap.Group);
+				Assert.Equal(3, tap.ItemIndex);
+				Assert.Null(handler.CaptureItemClick(platform, footer));
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public async Task LegacyClickCaptureUsesThePressedRowWithoutFocus()
+		{
+			SetupBuilder();
+			var repeated = new object();
+			var collectionView = new CollectionView { ItemsSource = new[] { repeated, new object(), repeated } };
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.ContainerFromIndex(2) is not null);
+				var lastRow = Assert.IsAssignableFrom<UI.Xaml.Controls.Primitives.SelectorItem>(platform.ContainerFromIndex(2));
+				lastRow.AllowFocusOnInteraction = false;
+				Assert.Equal(FocusState.Unfocused, lastRow.FocusState);
+
+				lastRow.ApplyTemplate();
+				var pointerSource = UI.Xaml.Media.VisualTreeHelper.GetChild(lastRow, 0);
+				handler.CaptureItemPointerPress(platform, pointerSource, pointerId: 1);
+				var tap = handler.CaptureItemClick(platform, repeated);
+				Assert.Same(repeated, tap.Item);
+				Assert.Equal(2, tap.ItemIndex);
+				Assert.Equal(0, handler.CaptureItemClick(platform, repeated).ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TemplatedGroupedItemTappedUsesDisplayedGroupAfterEarlierGroupGrows(bool groupTemplates)
+		{
+			SetupBuilderCollectionView2();
+			var firstGroup = new List<string> { "A" };
+			var secondGroup = new List<string> { "B" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { firstGroup, secondGroup },
+				ItemTemplate = new DataTemplate(() => new Label()),
+				GroupHeaderTemplate = groupTemplates ? new DataTemplate(() => new Label()) : null,
+				GroupFooterTemplate = groupTemplates ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				firstGroup.Add("X");
+				var row = groupTemplates ? 4 : 1;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("B", Assert.IsType<ItemTemplateContext2>(rows[row]).Item);
+				handler.ReportItemTapped(row);
+				if (groupTemplates)
+					handler.ReportItemTapped(row + 1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Same(secondGroup, tap.Group);
+				Assert.Equal(4, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DeferredGroupedItemTappedUsesMaterializedCoordinates(bool templated, bool groupTemplates)
+		{
+			SetupBuilderCollectionView2();
+			var template = new Controls.DataTemplate(() => new Label());
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, 2).Select(i => i == 0 ? Array.Empty<string>() : new[] { "A", "B" }),
+				ItemTemplate = templated ? template : null,
+				GroupHeaderTemplate = groupTemplates ? template : null,
+				GroupFooterTemplate = groupTemplates ? template : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				handler.ReportItemTapped(groupTemplates ? 4 : 1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Equal(3, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NotifyingDeferredOuterSourceReportsDisplayedGroupedItemIndex(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			var groups = new List<Func<IEnumerable>> { () => new[] { "A", "B" } };
+			var source = new NotifyingDeferredOuterSource(groups);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = source,
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count == 1);
+				Assert.Equal("B", taps[0].Item);
+				Assert.Equal(2, taps[0].ItemIndex);
+
+				groups.Insert(0, () => new[] { "prefix" });
+				source.Reset();
+				handler.ReportItemTapped(2);
+				await AssertEventually(() => taps.Count == 2);
+				Assert.Equal("B", taps[1].Item);
+				Assert.Equal(4, taps[1].ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task DeferredOuterSourceWithObservableGroupsReportsDisplayedGroupedItemIndex(bool templated, bool notifying)
+		{
+			SetupBuilderCollectionView2();
+			var groups = new List<Func<IEnumerable>> { () => new ObservableCollection<string> { "A", "B" } };
+			var source = new NotifyingDeferredOuterSource(groups);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = notifying ? source : groups.Select(group => group()),
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count == 1);
+				Assert.Equal("B", taps[0].Item);
+				Assert.Equal(2, taps[0].ItemIndex);
+				var displayedGroup = Assert.IsType<ObservableCollection<string>>(taps[0].Group);
+
+				displayedGroup.Insert(0, "prefix");
+				handler.ReportItemTapped(2);
+				await AssertEventually(() => taps.Count == 2);
+				Assert.Same(displayedGroup, taps[1].Group);
+				Assert.Equal("B", taps[1].Item);
+				Assert.Equal(3, taps[1].ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public async Task DeferredOuterSourceDoesNotReportIndexForSilentlyRemovedGroup(bool notifying, bool templated)
+		{
+			SetupBuilderCollectionView2();
+			var group = new List<string> { "A" };
+			var groups = new List<Func<IEnumerable>> { () => group };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = notifying ? new NotifyingDeferredOuterSource(groups) : groups.Select(create => create()),
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				groups.Clear();
+				handler.ReportItemTapped(0);
+				await AssertEventually(() => taps.Count == 1);
+				var tap = Assert.Single(taps);
+				Assert.Same(group, tap.Group);
+				Assert.Equal("A", tap.Item);
+				Assert.Equal(-1, tap.ItemIndex);
+			});
+		}
+
+		sealed class NotifyingDeferredOuterSource(List<Func<IEnumerable>> groups) : IEnumerable, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public IEnumerator GetEnumerator()
+			{
+				foreach (var group in groups)
+					yield return group();
+			}
+
+			public void Reset() =>
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeferredGroupedItemTappedDoesNotSearchEveryProjectedGroupForEachMiss(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			const int groupCount = 128;
+			var generation = 0;
+			var comparisons = 0;
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = Enumerable.Range(0, groupCount)
+					.Select(_ => new CountingGroup(generation++, () => comparisons++)),
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				foreach (var row in new[] { 0, groupCount - 1 })
+				{
+					var start = generation;
+					comparisons = 0;
+					handler.ReportItemTapped(row);
+					Assert.InRange(generation - start, 0, groupCount);
+					Assert.InRange(comparisons, 0, groupCount * 2);
+				}
+				await AssertEventually(() => taps.Count == 2);
+				Assert.Equal(new[] { 1, groupCount * 2 - 1 }, taps.Select(tap => tap.ItemIndex));
+			});
+		}
+
+		readonly struct CountingGroup(int id, Action compare) : IEnumerable
+		{
+			int Id => id;
+
+			public IEnumerator GetEnumerator()
+			{
+				yield return "A";
+			}
+
+			public override bool Equals(object obj)
+			{
+				compare();
+				return obj is CountingGroup other && Id == other.Id;
+			}
+
+			public override int GetHashCode() => Id;
+		}
+
+		[Fact]
+		public Task TemplatedDeferredGroupRefreshesWithoutTapObserver() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var backing = new List<string> { "A" };
+				var groups = new RefreshableGroups<string> { backing.Where(_ => true) };
+				var owner = new CollectionView();
+				var projection = new GroupedItemTemplateCollection2(
+					groups, new DataTemplate(() => new Label()), null, null, owner);
+				try
+				{
+					backing[0] = "B";
+					groups.Add(new[] { "C" });
+
+					Assert.Equal(new[] { "B", "C" },
+						projection.Cast<ItemTemplateContext2>().Select(context => context.Item));
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Fact]
+		public Task TapObserverPreservesNotifyingDeferredGroupAcrossKnownOuterEdit() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ProjectingNotifyingGroup(1);
+				var groups = new ObservableCollection<IEnumerable> { group };
+				var owner = new CollectionView();
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(
+					groups, new DataTemplate(() => new Label()), null, null, owner);
+				try
+				{
+					var displayedRow = Assert.IsType<ItemTemplateContext2>(projection[0]);
+					groups.Insert(0, new[] { new GeneratedRow(2) });
+
+					Assert.Same(displayedRow, projection[1]);
+					Assert.Equal(1, displayedRow.GroupEntry?.SourceIndex);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ChildResetPreservesOnlyUnaffectedDeferredGroups(bool templated) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var unaffected = Enumerable.Range(0, 1).Select(i => new GeneratedRow(i));
+				var changed = new ProjectingNotifyingGroup(1);
+				var groups = new ObservableCollection<IEnumerable> { unaffected, changed };
+				var owner = new CollectionView();
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(
+					groups, templated ? new DataTemplate(() => new Label()) : null, null, null, owner);
+				try
+				{
+					var unaffectedRow = projection[0];
+					var changedRow = projection[1];
+
+					changed.Refresh();
+
+					Assert.Same(unaffectedRow, projection[0]);
+					Assert.NotSame(changedRow, projection[1]);
+					if (templated)
+						Assert.NotSame(Assert.IsType<ItemTemplateContext2>(changedRow).Item,
+							Assert.IsType<ItemTemplateContext2>(projection[1]).Item);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ReentrantGroupUpdatePreservesOnlyUnaffectedDeferredRows(bool templated) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var unaffected = new ProjectingNotifyingGroup(1);
+				var changed = new ProjectingNotifyingGroup(2);
+				var repeated = new ObservableCollection<string> { "A" };
+				var groups = new ObservableCollection<IEnumerable> { unaffected, changed, repeated, repeated };
+				var owner = new CollectionView();
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(
+					groups, templated ? new DataTemplate(() => new Label()) : null, null, null, owner);
+				try
+				{
+					var unaffectedRow = projection[0];
+					var changedRow = projection[1];
+					projection.CollectionChanged += (_, e) =>
+					{
+						if (e.Action != NotifyCollectionChangedAction.Add)
+							return;
+
+						groups.Insert(0, new[] { "prefix" });
+						changed.Refresh();
+						groups.Move(1, groups.Count - 1);
+					};
+
+					repeated.Add("B");
+
+					Assert.Equal(7, projection.Count);
+					Assert.Equal("B", GetItem(projection[3]));
+					Assert.Equal("B", GetItem(projection[5]));
+					Assert.Same(unaffectedRow, projection[6]);
+					Assert.IsType<GeneratedRow>(GetItem(projection[1]));
+					Assert.NotSame(GetItem(changedRow), GetItem(projection[1]));
+
+					static object GetItem(object row) => row is ItemTemplateContext2 context ? context.Item : row;
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Fact]
+		public Task ReentrantOuterResetRefreshesDeferredRowsEvenWhenTheGroupIsUnchanged() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var version = 0;
+				var deferred = Enumerable.Range(0, 1).Select(_ => new GeneratedRow(version));
+				var repeated = new ObservableCollection<object> { "A" };
+				var groups = new RefreshableGroups<object> { deferred, repeated, repeated };
+				var owner = new CollectionView();
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(groups, null, null, null, owner);
+				try
+				{
+					var oldRow = projection[0];
+					projection.CollectionChanged += (_, e) =>
+					{
+						if (e.Action != NotifyCollectionChangedAction.Add)
+							return;
+
+						groups.Insert(0, new object[] { "prefix" });
+						version = 1;
+						groups.Refresh();
+					};
+
+					repeated.Add("B");
+
+					Assert.Same(deferred, groups[1]);
+					Assert.NotSame(oldRow, projection[1]);
+					Assert.Equal("Item 1", Assert.IsType<GeneratedRow>(projection[1]).ToString());
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		sealed class ProjectingNotifyingGroup(int seed) : IEnumerable, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public IEnumerator GetEnumerator()
+			{
+				yield return new GeneratedRow(seed);
+			}
+
+			public void Refresh() =>
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+		}
+
+		[Fact]
+		public async Task UntemplatedGroupingRefreshesOnlyChangedNotifyingDeferredRowsOnTapOptIn()
+		{
+			SetupBuilderCollectionView2();
+			var unchanged = new ProjectingNotifyingGroup(1);
+			var changed = new ProjectingNotifyingGroup(2);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new[] { unchanged, changed }
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var selectedRow = rows[0];
+				var staleRow = rows[1];
+				collectionView.SelectedItems.Add(selectedRow);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(selectedRow, item)));
+
+				changed.Refresh();
+				Assert.Same(staleRow, rows[1]);
+
+				collectionView.ItemTapped += (_, _) => { };
+				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.NotSame(staleRow, rows[1]);
+				Assert.Same(selectedRow, rows[0]);
+				Assert.Same(selectedRow, Assert.Single(handler.PlatformView.SelectedItems));
+				Assert.Same(selectedRow, Assert.Single(collectionView.SelectedItems));
+
+				var refreshedRow = rows[1];
+				changed.Refresh();
+				Assert.NotSame(refreshedRow, rows[1]);
+				Assert.Same(selectedRow, rows[0]);
+			});
+		}
+
+		[Fact]
+		public async Task UntemplatedGroupingObservesChangesOnlyWithItemTapEnabled()
+		{
+			SetupBuilderCollectionView2();
+			var group = new ObservableCollection<string> { "A" };
+			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				group.Add("B");
+				Assert.Equal(1, rows.Count);
+
+				collectionView.ItemTapped += OnTap;
+				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal(2, rows.Count);
+				group.Add("C");
+				Assert.Equal(3, rows.Count);
+
+				collectionView.ItemTapped -= OnTap;
+				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				group.Add("D");
+				Assert.Equal(3, rows.Count);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TapObserverChangesDoNotRebuildOtherItemSources(bool grouped)
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = grouped,
+				ItemsSource = grouped ? new object[] { new[] { "A" } } : new[] { "A" },
+				ItemTemplate = grouped ? new DataTemplate(() => new Label()) : null
+			};
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var rows = handler.PlatformView.ItemsSource;
+				collectionView.ItemTapped += OnTap;
+				Assert.Same(rows, handler.PlatformView.ItemsSource);
+				collectionView.ItemTapped -= OnTap;
+				Assert.Same(rows, handler.PlatformView.ItemsSource);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task UntemplatedGroupingKeepsScrollOffsetAndSelectionWhenTapObservationChanges(bool useCommand, bool horizontal)
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				HeightRequest = 200,
+				WidthRequest = 200,
+				ItemsLayout = new LinearItemsLayout(horizontal ? ItemsLayoutOrientation.Horizontal : ItemsLayoutOrientation.Vertical),
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new[] { Enumerable.Range(0, 100).Select(i => new GeneratedRow(i)) }
+			};
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+			var command = new Command(() => { });
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var displayedRow = ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[1];
+				collectionView.SelectedItems.Add(displayedRow);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(displayedRow, item)));
+				var scroller = handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ScrollViewer>();
+				Assert.NotNull(scroller);
+				double GetOffset() => horizontal ? scroller.HorizontalOffset : scroller.VerticalOffset;
+				await AssertEventually(() => (horizontal ? scroller.ScrollableWidth : scroller.ScrollableHeight) > 400);
+				Assert.True(scroller.ChangeView(horizontal ? 400 : null, horizontal ? null : 400, null, disableAnimation: true));
+				await AssertEventually(() => Math.Abs(GetOffset() - 400) < 1);
+
+				foreach (var enable in new[] { true, false })
+				{
+					var rows = handler.PlatformView.ItemsSource;
+					if (useCommand)
+						collectionView.ItemTappedCommand = enable ? command : null;
+					else if (enable)
+						collectionView.ItemTapped += OnTap;
+					else
+						collectionView.ItemTapped -= OnTap;
+					Assert.NotSame(rows, handler.PlatformView.ItemsSource);
+
+					// Observe the settled view, not the offset before WinUI lays out the replacement source.
+					handler.PlatformView.UpdateLayout();
+					var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(scroller.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.SetResult()));
+					await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => Math.Abs(GetOffset() - 400) < 1);
+					Assert.Same(displayedRow, ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[1]);
+					Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+					Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
+				}
+			});
+		}
+
+		sealed class GeneratedRow(int index)
+		{
+			public override string ToString() => $"Item {index}";
+		}
+
+		sealed class RefreshableGroups<T> : ObservableCollection<IEnumerable<T>>
+		{
+			public void Refresh() => OnCollectionChanged(new(NotifyCollectionChangedAction.Reset));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedGroupingKeepsSelectionWhenDeferredOuterSourceChangesTapObservation(bool notifying)
+		{
+			SetupBuilderCollectionView2();
+			var sourceReads = 0;
+			IEnumerable CreateGroup()
+			{
+				sourceReads++;
+				return new[] { new GeneratedRow(sourceReads) };
+			}
+
+			var source = new NotifyingDeferredOuterSource([CreateGroup]);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = notifying ? source : Enumerable.Range(0, 1).Select(_ => CreateGroup())
+			};
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var displayedRow = ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[0];
+				collectionView.SelectedItems.Add(displayedRow);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(displayedRow, item)));
+
+				var initialReads = sourceReads;
+				collectionView.ItemTapped += OnTap;
+				AssertSelection();
+				collectionView.ItemTapped -= OnTap;
+				AssertSelection();
+
+				if (notifying)
+				{
+					source.Reset();
+					AssertSelection();
+					collectionView.ItemTapped += OnTap;
+					Assert.NotSame(displayedRow, ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[0]);
+				}
+
+				void AssertSelection()
+				{
+					Assert.Equal(initialReads, sourceReads);
+					Assert.Same(displayedRow, ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[0]);
+					Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+					Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedGroupingKeepsSelectionWhenEnablingTapsAfterOuterEdits(bool repeatedGroup)
+		{
+			SetupBuilderCollectionView2();
+			var group = Enumerable.Range(0, 1).Select(i => new GeneratedRow(i));
+			var groups = new ObservableCollection<IEnumerable> { group };
+			if (repeatedGroup)
+				groups.Add(group);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = groups
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var oldRows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var displayedRow = oldRows[repeatedGroup ? 1 : 0];
+				collectionView.SelectedItems.Add(displayedRow);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(displayedRow, item)));
+
+				if (repeatedGroup)
+					groups.RemoveAt(0);
+				var insertedRow = new GeneratedRow(1);
+				groups.Insert(0, new[] { insertedRow });
+				Assert.Same(displayedRow, oldRows[repeatedGroup ? 1 : 0]);
+
+				collectionView.ItemTapped += (_, _) => { };
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal(2, rows.Count);
+				Assert.Same(insertedRow, rows[0]);
+				Assert.Same(displayedRow, rows[1]);
+				Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+				Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedGroupingKeepsDisplayedRowsAcrossOuterGroupChanges(bool repeatedGroup)
+		{
+			SetupBuilderCollectionView2();
+			var group = Enumerable.Range(0, 2).Select(i => new GeneratedRow(i));
+			var groups = new RefreshableGroups<GeneratedRow> { group };
+			if (repeatedGroup)
+				groups.Add(group);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = groups
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var displayedRow = rows[repeatedGroup ? 3 : 1];
+				collectionView.SelectedItems.Add(displayedRow);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(displayedRow, item)));
+
+				if (repeatedGroup)
+				{
+					groups.RemoveAt(0);
+					Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+				}
+				groups.Insert(0, new[] { new GeneratedRow(2) });
+				Assert.Equal(3, rows.Count);
+				Assert.Same(displayedRow, rows[2]);
+				handler.ReportItemTapped(2);
+				await AssertEventually(() => taps.Count == 1);
+				var tap = Assert.Single(taps);
+				Assert.Same(displayedRow, tap.Item);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(4, tap.ItemIndex);
+				Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+				Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
+
+				groups.Refresh();
+				Assert.NotSame(displayedRow, rows[2]);
+				await AssertEventually(() => collectionView.SelectedItems.Count == 0);
+				Assert.Empty(handler.PlatformView.SelectedItems);
+			});
+		}
+
+		[Fact]
+		public async Task UntemplatedGroupingKeepsDisplayedSelectedRowWhenDeferredOuterSiblingResets()
+		{
+			SetupBuilderCollectionView2();
+			var sibling = new ObservableCollection<object> { new GeneratedRow(2) };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = Enumerable.Range(0, 4).Select(i => i switch
+				{
+					0 => (object)new[] { new GeneratedRow(1) },
+					1 => "not a group",
+					2 => Enumerable.Range(2, 1).Select(value => new GeneratedRow(value)),
+					_ => sibling
+				})
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var displayedRow = rows[0];
+				var displayedDeferredRow = rows[1];
+				collectionView.SelectedItems.Add(displayedRow);
+				collectionView.SelectedItems.Add(rows[2]);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Count() == 2);
+
+				sibling.Clear();
+
+				Assert.Equal(2, rows.Count);
+				Assert.Same(displayedRow, rows[0]);
+				Assert.Same(displayedDeferredRow, rows[1]);
+				Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+				await AssertEventually(() => collectionView.SelectedItems.Count == 1);
+				Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		[Fact]
+		public async Task UntemplatedGroupingKeepsSelectionWhenSelectedRowMoves()
+		{
+			SetupBuilderCollectionView2();
+			var group = new ObservableCollection<string> { "A", "B" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				SelectionMode = SelectionMode.Multiple
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				collectionView.SelectedItems.Add("B");
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Count() == 1);
+				Assert.Equal("B", Assert.Single(handler.PlatformView.SelectedItems));
+				var selectionChanges = 0;
+				collectionView.SelectionChanged += (_, _) => selectionChanges++;
+
+				group.Move(1, 0);
+
+				var drained = new TaskCompletionSource();
+				Assert.True(handler.PlatformView.DispatcherQueue.TryEnqueue(
+					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+				await drained.Task;
+
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("B", rows[0]);
+				Assert.Equal("B", Assert.Single(handler.PlatformView.SelectedItems));
+				Assert.Equal("B", Assert.Single(collectionView.SelectedItems));
+				Assert.Equal(0, selectionChanges);
+			});
+		}
+
+		[Fact]
+		public async Task UntemplatedGroupingPrunesRemovedSelectionBeforeLoading()
+		{
+			SetupBuilderCollectionView2();
+			const int rowCount = 128;
+			var comparisons = 0;
+			var survivors = Enumerable.Range(0, rowCount).Select(i => (object)new CountingSelectionRow(i, () => comparisons++)).ToArray();
+			var removed = new object();
+			var sibling = new ObservableCollection<object> { removed };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new IEnumerable<object>[] { survivors, sibling },
+				SelectionMode = SelectionMode.Multiple
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				Assert.False(handler.PlatformView.IsLoaded);
+				collectionView.UpdateSelectedItems(survivors.Append(removed).ToList());
+
+				comparisons = 0;
+				sibling.Clear();
+
+				Assert.InRange(comparisons, 0, rowCount * 4);
+				Assert.Equal(survivors, collectionView.SelectedItems);
+			});
+		}
+
+		[Fact]
+		public async Task UntemplatedGroupingRestoresLoadedSelectionWithoutQuadraticComparisons()
+		{
+			SetupBuilderCollectionView2();
+			const int rowCount = 256;
+			var comparisons = 0;
+			var survivors = Enumerable.Range(0, rowCount).Select(i => (object)new CountingSelectionRow(i, () => comparisons++)).ToArray();
+			var removed = new object();
+			var sibling = new ObservableCollection<object> { removed };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new IEnumerable<object>[] { survivors, sibling },
+				SelectionMode = SelectionMode.Multiple
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				collectionView.UpdateSelectedItems(survivors.Append(removed).ToList());
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Count() == rowCount + 1);
+
+				comparisons = 0;
+				sibling.Clear();
+
+				Assert.InRange(comparisons, 0, rowCount * 8);
+				Assert.Equal(rowCount, handler.PlatformView.SelectedItems.Count());
+				await AssertEventually(() => collectionView.SelectedItems.Count == rowCount);
+				Assert.Equal(survivors, collectionView.SelectedItems);
+			});
+		}
+
+		sealed class CountingSelectionRow(int id, Action compare)
+		{
+			int Id => id;
+
+			public override bool Equals(object obj)
+			{
+				compare();
+				return obj is CountingSelectionRow other && Id == other.Id;
+			}
+
+			public override int GetHashCode() => Id;
+		}
+
+		[Fact]
+		public async Task UntemplatedGroupingKeepsRepeatedRowsInSyncWithObservableChanges()
+		{
+			SetupBuilderCollectionView2();
+			var item = new object();
+			var inserted = new object();
+			var group = new ObservableCollection<object> { item, item };
+			var groups = new ObservableCollection<ObservableCollection<object>> { group, group };
+			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				group.Insert(0, inserted);
+				Assert.Equal(6, rows.Count);
+				Assert.Same(inserted, rows[0]);
+				Assert.Same(inserted, rows[3]);
+				handler.ReportItemTapped(2);
+				handler.ReportItemTapped(5);
+
+				groups.RemoveAt(0);
+				Assert.Equal(3, rows.Count);
+				Assert.Same(item, rows[2]);
+				handler.ReportItemTapped(2);
+
+				group.RemoveAt(2);
+				Assert.Equal(2, rows.Count);
+				handler.ReportItemTapped(2);
+				handler.ReportItemTapped(1);
+
+				await AssertEventually(() => taps.Count == 4);
+				Assert.All(taps, tap =>
+				{
+					Assert.Same(group, tap.Group);
+					Assert.Same(item, tap.Item);
+				});
+				Assert.Equal(new[] { 3, 7, 3, 2 }, taps.Select(tap => tap.ItemIndex));
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DeferredGroupedItemTappedDoesNotUseMaterializedIndexForRemovedObservableGroup(bool hasSibling, bool appendGroup)
+		{
+			SetupBuilderCollectionView2();
+			var displayedGroup = new ObservableCollection<string> { "A" };
+			var groups = new List<ObservableCollection<string>> { displayedGroup };
+			if (hasSibling)
+				groups.Add(new ObservableCollection<string> { "B" });
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups.Where(_ => true)
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				groups.RemoveAt(0);
+				if (appendGroup)
+					groups.Add(new ObservableCollection<string> { "C" });
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("A", rows[0]);
+				handler.ReportItemTapped(0);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("A", tap.Item);
+				Assert.Same(displayedGroup, tap.Group);
+				Assert.Equal(-1, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, "B")]
+		[InlineData(true, "B")]
+		[InlineData(false, "A")]
+		[InlineData(true, "A")]
+		public async Task DeferredGroupedTapDoesNotUseReplacementGroupsIndex(bool templated, string replacementItem)
+		{
+			SetupBuilderCollectionView2();
+			var displayedGroup = new ObservableCollection<string> { "A" };
+			var groups = new List<ObservableCollection<string>> { displayedGroup };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups.Where(static _ => true),
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				groups[0] = new ObservableCollection<string> { replacementItem };
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("A", rows[0] is ItemTemplateContext2 context ? context.Item : rows[0]);
+				handler.ReportItemTapped(0);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("A", tap.Item);
+				Assert.Same(displayedGroup, tap.Group);
+				Assert.Equal(-1, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeferredInnerGroupTapUsesItsMaterializedRowAndIndex(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			var precedingReads = 0;
+			var groupReads = 0;
+			var preceding = Enumerable.Range(0, 2).Select(_ =>
+			{
+				precedingReads++;
+				return new object();
+			});
+			var mutable = new List<object> { new object() };
+			var group = Enumerable.Range(0, 2).Select(_ =>
+			{
+				groupReads++;
+				return new object();
+			});
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new IEnumerable<object>[] { preceding, mutable, group },
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var row = rows[4];
+				mutable.Add(new object());
+				var readsAtTap = (precedingReads, groupReads);
+				handler.ReportItemTapped(4);
+				Assert.Equal(readsAtTap, (precedingReads, groupReads));
+				await AssertEventually(() => taps.Count == 1);
+
+				var tap = Assert.Single(taps);
+				Assert.Same(row is ItemTemplateContext2 context ? context.Item : row, tap.Item);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(8, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		public async Task GroupedItemTappedTracksRepeatedOccurrenceAfterSilentEdits(bool templated, bool insertIdenticalItem, bool linked)
+		{
+			SetupBuilderCollectionView2();
+			var item = new object();
+			ICollection group = linked ? new LinkedList<object>(new[] { item, item }) : new List<object> { item, item };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var inserted = insertIdenticalItem ? item : new object();
+				if (group is LinkedList<object> linkedGroup)
+					linkedGroup.AddFirst(inserted);
+				else
+					((IList)group).Insert(0, inserted);
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count == 1);
+
+				var tap = Assert.Single(taps);
+				Assert.Same(item, tap.Item);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(insertIdenticalItem ? -1 : 3, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public async Task UntemplatedGroupedItemTappedReportsDisplayedGroupOccurrence(bool useValueTypeGroups, bool insertGroup)
+		{
+			SetupBuilderCollectionView2();
+			var repeatedGroup = new List<string> { "A" };
+			var referenceGroups = new List<List<string>> { repeatedGroup, repeatedGroup };
+			var valueGroups = new[] { new ArraySegment<string>(new[] { "A" }), new ArraySegment<string>(new[] { "B" }) };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = useValueTypeGroups ? valueGroups : referenceGroups
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				if (insertGroup)
+					referenceGroups.Insert(0, new List<string> { "X" });
+
+				var item = useValueTypeGroups ? "B" : "A";
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal(item, rows[1]);
+
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal(item, tap.Item);
+				Assert.Equal(insertGroup ? 5 : 3, tap.ItemIndex);
+				if (useValueTypeGroups)
+					Assert.Equal(valueGroups[1], Assert.IsType<ArraySegment<string>>(tap.Group));
+				else
+					Assert.Same(repeatedGroup, tap.Group);
+			});
+		}
+
+		[Fact]
+		public async Task InvokedUntemplatedDuplicateReportsCurrentGroup()
+		{
+			SetupBuilderCollectionView2();
+			var firstGroup = new[] { "A" };
+			var secondGroup = new[] { "A" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { firstGroup, secondGroup }
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal(rows[0], rows[1]);
+
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>()?.TryGetElement(1)
+					is UI.Xaml.Controls.ItemContainer);
+				var repeater = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemsRepeater>(
+					platform.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>());
+				var secondRow = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(1));
+				Assert.True(secondRow.Focus(FocusState.Programmatic));
+				await AssertEventually(() => platform.CurrentItemIndex == 1);
+				var peer = Assert.IsAssignableFrom<AutomationPeer>(FrameworkElementAutomationPeer.CreatePeerForElement(secondRow));
+				Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("A", tap.Item);
+				Assert.Same(secondGroup, tap.Group);
+				Assert.Equal(3, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, 4)]
+		[InlineData(true, false, 5)]
+		[InlineData(false, true, -1)]
+		public async Task UntemplatedGroupedItemTappedKeepsDisplayedRowsGroupAfterMutation(bool moveItem, bool removeItem, int expectedIndex)
+		{
+			SetupBuilderCollectionView2();
+			var firstGroup = new List<string> { "A" };
+			var secondGroup = new List<string> { "B" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { firstGroup, secondGroup }
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				firstGroup.Add("X");
+				if (moveItem)
+					secondGroup.Insert(0, "Y");
+				if (removeItem)
+				{
+					firstGroup.Add("B");
+					secondGroup.Clear();
+				}
+
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("B", rows[1]);
+
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Same(secondGroup, tap.Group);
+				Assert.Equal(expectedIndex, tap.ItemIndex);
+			});
+		}
+
+		[Fact]
+		public async Task UntemplatedGroupedItemTappedUsesIndexedPositionWithoutEnumeratingGroup()
+		{
+			SetupBuilderCollectionView2();
+			var group = new EnumerationTrackingList { 10, 20, 30 };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group }
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var enumerations = group.EnumerationCount;
+				handler.ReportItemTapped(2);
+				Assert.Equal(enumerations, group.EnumerationCount);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(30, tap.Item);
+				Assert.Equal(3, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RepeatedGroupedItemTapsReuseProjectedOccurrenceCounts(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			var comparisons = 0;
+			void CountComparison() => comparisons++;
+			var group = new EnumerationTrackingList();
+			for (var i = 0; i < 64; i++)
+				group.Add(new ComparisonTrackingItem(i % 32, CountComparison));
+
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				handler.ReportItemTapped(32);
+				await AssertEventually(() => taps.Count == 1);
+				Assert.Equal(33, taps[0].ItemIndex);
+
+				comparisons = 0;
+				var indexedReads = group.IndexedReads;
+				handler.ReportItemTapped(33);
+				Assert.Equal(group.Count, group.IndexedReads - indexedReads);
+				Assert.InRange(comparisons, 0, group.Count + 4);
+				await AssertEventually(() => taps.Count == 2);
+				Assert.Equal(34, taps[1].ItemIndex);
+
+				group.Add(new ComparisonTrackingItem(1, CountComparison));
+				handler.ReportItemTapped(33);
+				await AssertEventually(() => taps.Count == 3);
+				Assert.Equal(-1, taps[2].ItemIndex);
+			});
+		}
+
+		readonly struct ComparisonTrackingItem(int value, Action countComparison)
+		{
+			readonly int _value = value;
+
+			public override bool Equals(object obj)
+			{
+				countComparison();
+				return obj is ComparisonTrackingItem other && _value == other._value;
+			}
+
+			public override int GetHashCode() => _value;
+		}
+
+		sealed class EnumerationTrackingList : ArrayList
+		{
+			public int EnumerationCount { get; private set; }
+			public int IndexedReads { get; private set; }
+
+			public override object this[int index]
+			{
+				get
+				{
+					IndexedReads++;
+					return base[index];
+				}
+				set => base[index] = value;
+			}
+
+			public override IEnumerator GetEnumerator()
+			{
+				EnumerationCount++;
+				return base.GetEnumerator();
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ItemTappedRestoresNativeActivationSetting(bool useItems2)
+		{
+			if (useItems2)
+				SetupBuilderCollectionView2();
+			else
+				SetupBuilder();
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView { ItemsSource = new[] { "Item" } };
+				IElementHandler handler = useItems2
+					? CreateHandler<NativeInvokedCollectionViewHandler>(collectionView)
+					: CreateHandler<NativeClickCollectionViewHandler>(collectionView);
+				var platformView = Assert.IsAssignableFrom<FrameworkElement>(handler.PlatformView);
+				var property = useItems2
+					? UI.Xaml.Controls.ItemsView.IsItemInvokedEnabledProperty
+					: UI.Xaml.Controls.ListViewBase.IsItemClickEnabledProperty;
+				void OnItemTapped(object sender, ItemTappedEventArgs args) { }
+				var replacementBinding = new UI.Xaml.Data.Binding { Source = true };
+
+				try
+				{
+					Assert.Equal(true, platformView.ReadLocalValue(property));
+					collectionView.SelectionMode = SelectionMode.Single;
+					Assert.Equal(true, platformView.ReadLocalValue(property));
+					collectionView.ItemTapped += OnItemTapped;
+					Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+					collectionView.ItemTapped -= OnItemTapped;
+					Assert.Equal(true, platformView.ReadLocalValue(property));
+
+					platformView.ClearValue(property);
+					var nativeDefault = platformView.GetValue(property);
+					collectionView.ItemTappedCommand = new Command(() => { });
+					Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+					collectionView.ItemTappedCommand = null;
+					Assert.Equal(DependencyProperty.UnsetValue, platformView.ReadLocalValue(property));
+					Assert.Equal(nativeDefault, platformView.GetValue(property));
+
+					var nativeBinding = new UI.Xaml.Data.Binding { Source = false };
+					platformView.SetBinding(property, nativeBinding);
+					collectionView.ItemTapped += OnItemTapped;
+					Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+					collectionView.ItemTapped -= OnItemTapped;
+					Assert.Same(nativeBinding, platformView.GetBindingExpression(property)?.ParentBinding);
+					Assert.False(Assert.IsType<bool>(platformView.GetValue(property)));
+
+					collectionView.ItemTapped += OnItemTapped;
+					platformView.SetBinding(property, replacementBinding);
+					collectionView.ItemTapped -= OnItemTapped;
+					Assert.Same(replacementBinding, platformView.GetBindingExpression(property)?.ParentBinding);
+
+					collectionView.ItemTapped += OnItemTapped;
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+
+				Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+				Assert.Same(replacementBinding, platformView.GetBindingExpression(property)?.ParentBinding);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DisconnectHandlerAllowsRemovingLastItemTapObserver(bool useItems2, bool useCommand)
+		{
+			if (useItems2)
+				SetupBuilderCollectionView2();
+			else
+				SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { new[] { "Item" } }
+			};
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+			if (useCommand)
+				collectionView.ItemTappedCommand = new Command(() => { });
+			else
+				collectionView.ItemTapped += OnTap;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				IElementHandler handler = useItems2
+					? CreateHandler<CollectionViewHandler2>(collectionView)
+					: CreateHandler<CollectionViewHandler>(collectionView);
+				collectionView.HandlerChanging += (_, args) =>
+				{
+					if (args.NewHandler is not null)
+						return;
+
+					if (useCommand)
+						collectionView.ItemTappedCommand = null;
+					else
+						collectionView.ItemTapped -= OnTap;
+				};
+
+				handler.DisconnectHandler();
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(handler.PlatformView);
+				Assert.False(collectionView.IsItemTapEnabled);
+			});
+		}
+
+		sealed class NativeClickCollectionViewHandler : CollectionViewHandler
+		{
+			public NativeClickCollectionViewHandler() { }
+
+			protected override UI.Xaml.Controls.ListViewBase CreatePlatformView()
+			{
+				var platformView = base.CreatePlatformView();
+				platformView.IsItemClickEnabled = true;
+				return platformView;
+			}
+		}
+
+		sealed class NativeInvokedCollectionViewHandler : CollectionViewHandler2
+		{
+			public NativeInvokedCollectionViewHandler() { }
+
+			protected override UI.Xaml.Controls.ItemsView CreatePlatformView()
+			{
+				var platformView = base.CreatePlatformView();
+				platformView.IsItemInvokedEnabled = true;
+				return platformView;
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

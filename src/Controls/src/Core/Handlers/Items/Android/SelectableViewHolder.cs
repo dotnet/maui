@@ -18,30 +18,109 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _appliedDefaultSelectionColor;
 		Drawable _selectedDrawable;
 		Drawable _selectableItemDrawable;
+		Drawable _originalForeground;
 		bool _isSelectionEnabled;
+		bool _clickListenerInitialized;
+		bool _installedClickListener;
+		bool _enabledClickability;
+		bool _tapFeedbackEnabled;
+		bool _ownsForeground;
 
 		protected SelectableViewHolder(global::Android.Views.View itemView, bool isSelectionEnabled = true) : base(itemView)
 		{
-			UpdateClickListener(isSelectionEnabled);
+			// A holder constructed with selection disabled has always cleared native row clicks.
+			UpdateClickListener(isSelectionEnabled, clearSelectionListener: !isSelectionEnabled,
+				refreshSelectionListener: isSelectionEnabled);
 		}
 
-		internal void UpdateClickListener(bool enableSelection)
+		internal bool UsesAdapterClickPolicy { get; init; }
+		internal bool HasBoundItem { get; set; }
+		internal object BoundItem { get; set; }
+		internal void ClearBoundItem()
 		{
-			_isSelectionEnabled = enableSelection;
+			BoundItem = null;
+			HasBoundItem = false;
+		}
+		// Only MAUI row views can identify a replacement listener without invoking it.
+		internal bool CanTrackClickListener => ItemView is ItemContentView or ItemTextView;
 
-			if (enableSelection)
+		internal void UpdateClickListener(bool enableSelection, bool enableTapFeedback = false, bool clearSelectionListener = false,
+			bool refreshSelectionListener = false)
+		{
+			if (clearSelectionListener || !_clickListenerInitialized || _isSelectionEnabled != enableSelection ||
+				(enableSelection && refreshSelectionListener))
 			{
-				// Only attach if not already registered; HasOnClickListeners is true once
-				// SetOnClickListener has been called, so this guard prevents duplicate listeners.
-				if (!ItemView.HasOnClickListeners)
-					ItemView.SetOnClickListener(this);
+				_clickListenerInitialized = true;
+				_isSelectionEnabled = enableSelection;
+				if (enableSelection)
+				{
+					if (!ItemView.HasOnClickListeners)
+					{
+						// A refresh can restore a listener within the same enablement period.
+						if (!_installedClickListener)
+							_enabledClickability = !ItemView.Clickable;
+						ItemView.SetOnClickListener(this);
+						_installedClickListener = true;
+					}
+					else if (refreshSelectionListener)
+					{
+						ItemView.Clickable = true;
+					}
+				}
+				else
+				{
+					// Android exposes whether a listener is present, but not which listener owns the slot.
+					var ownsListener = _installedClickListener && (ItemView switch
+					{
+						ItemContentView content => ReferenceEquals(content.ClickListener, this),
+						ItemTextView text => ReferenceEquals(text.ClickListener, this),
+						// A custom row can replace the listener without notifying its holder.
+						_ => !_tapFeedbackEnabled
+					});
+					if (clearSelectionListener || ownsListener)
+						ItemView.SetOnClickListener(null);
+
+					// Legacy selection clears clickability; tap-only input restores the original value.
+					if (clearSelectionListener || ((_enabledClickability || (ownsListener && !_tapFeedbackEnabled)) &&
+						!ItemView.HasOnClickListeners))
+						ItemView.Clickable = false;
+					_installedClickListener = false;
+					_enabledClickability = false;
+				}
+			}
+
+			if (_tapFeedbackEnabled != (enableSelection && enableTapFeedback))
+			{
+				_tapFeedbackEnabled = enableSelection && enableTapFeedback;
+				UpdatePressFeedback(_tapFeedbackEnabled || (_isSelected && UseDefaultSelectionColor));
+			}
+		}
+
+		void UpdatePressFeedback(bool showRipple)
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(23))
+				return;
+
+			if (showRipple == _ownsForeground)
+				return;
+
+			if (showRipple)
+			{
+				var ripple = _selectableItemDrawable ??= GetSelectableItemDrawable();
+				if (ripple is null)
+					return;
+
+				_originalForeground = ItemView.Foreground;
+				ItemView.Foreground = ripple;
+				_ownsForeground = true;
 			}
 			else
 			{
-				ItemView.SetOnClickListener(null);
+				if (ItemView.Foreground == _selectableItemDrawable)
+					ItemView.Foreground = _originalForeground;
+				_originalForeground = null;
+				_ownsForeground = false;
 			}
-
-			ItemView.Clickable = enableSelection;
 		}
 
 		public bool IsSelected
@@ -116,17 +195,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void SetSelectionStates(bool isSelected)
 		{
 			_appliedDefaultSelectionColor = UseDefaultSelectionColor;
+			// Without ItemTapped, retain the legacy selection-dependent ripple.
+			UpdatePressFeedback(_tapFeedbackEnabled || (isSelected && _appliedDefaultSelectionColor));
 			if (!_appliedDefaultSelectionColor)
 			{
 				return;
-			}
-			if (OperatingSystem.IsAndroidVersionAtLeast(23))
-			{
-				// We're looking for the foreground ripple effect, which is not available on older APIs
-				// Limiting this to Marshmallow and newer, because View.setForeground() is not available on lower APIs
-				_selectableItemDrawable = !isSelected ? null : (_selectableItemDrawable ?? GetSelectableItemDrawable());
-
-				ItemView.Foreground = _selectableItemDrawable;
 			}
 
 			_selectedDrawable = !isSelected ? null : (_selectedDrawable ?? GetSelectedDrawable());
