@@ -2095,9 +2095,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task InsertingAGroupPreservesTheDisplayedDeferredRows(bool useItems2)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task InsertingAGroupPreservesTheDisplayedDeferredRows(bool useItems2, bool offWindow)
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -2136,9 +2138,29 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(displayedItem, Assert.Single(collectionView.SelectedItems));
 				await DrainTap();
 
-				groups.Insert(0, new[] { "New row" });
 				using var movedIndex = NSIndexPath.FromItemSection(0, 1);
+				if (offWindow)
+				{
+					var parent = platform.Superview;
+					Assert.NotNull(parent);
+					platform.RemoveFromSuperview();
+					try
+					{
+						Assert.Null(platform.Window);
+						groups.Insert(0, new[] { "New row" });
+						Assert.Same(displayedItem, source[movedIndex]);
+					}
+					finally
+					{
+						parent.AddSubview(platform);
+					}
+				}
+				else
+				{
+					groups.Insert(0, new[] { "New row" });
+				}
 				Assert.Same(displayedItem, source[movedIndex]);
+				Assert.Equal(movedIndex, source.GetIndexForItem(displayedItem));
 				platform.DeselectItem(movedIndex, false);
 				selectionDelegate.ItemDeselected(platform, movedIndex);
 				await DrainTap();

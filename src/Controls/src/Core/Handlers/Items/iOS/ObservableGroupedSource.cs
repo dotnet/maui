@@ -242,6 +242,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				((args.OldItems?.Count > 0 && args.OldStartingIndex < 0) ||
 				 (args.NewItems?.Count > 0 && args.NewStartingIndex < 0)))
 			{
+				InvalidateDeferredGroups();
 				Reload();
 				return;
 			}
@@ -271,6 +272,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Move(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
+					InvalidateDeferredGroups();
 					Reload(true);
 					break;
 				default:
@@ -295,7 +297,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 		void Reload(bool collectionWasReset = false)
 		{
-			InvalidateDeferredGroups();
 			ResetGroupTracking();
 
 			_groupCount = GroupsCount();
