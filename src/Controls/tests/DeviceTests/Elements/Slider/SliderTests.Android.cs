@@ -185,6 +185,36 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task DisabledSteppedSliderIgnoresAccessibilityAdjustments(bool material) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var source = new Slider(0, 10, 3);
+				var slider = new Slider(0, 10, 3) { StepSize = 3, IsEnabled = false };
+				slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), mode: BindingMode.TwoWay, source: source));
+				IElementHandler handler = material
+					? CreateHandler<SliderHandler2>(slider)
+					: CreateHandler<SliderHandler>(slider);
+				// The managed disabled state must also block the native fallback if app code enables the platform view.
+				((NativeView)handler.PlatformView).Enabled = true;
+				var increment = GetNativeIncrement(handler);
+				var changes = 0;
+				slider.ValueChanged += (_, _) => changes++;
+
+				Assert.False(increment());
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(3d, source.Value);
+				Assert.Equal(0, changes);
+
+				slider.IsEnabled = true;
+				Assert.True(increment());
+				Assert.Equal(6d, slider.Value);
+				Assert.Equal(6d, source.Value);
+				Assert.Equal(1, changes);
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task RetainedNativeAccessibilityDoesNotActOnReconnectedHandler(bool material) =>
 			InvokeOnMainThreadAsync(() =>
 			{

@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Handlers
 			SliderAndroidInput.HandleKey(Slider, keyCode, LayoutDirection) || base.OnKeyDown(keyCode, e);
 
 		public override bool PerformAccessibilityAction(AccessibilityAction action, Bundle? arguments) =>
-			SliderAndroidInput.HandleAdjustment(Slider, action) || base.PerformAccessibilityAction(action, arguments);
+			SliderAndroidInput.HandleAdjustment(Slider, action) ?? base.PerformAccessibilityAction(action, arguments);
 
 		public override void OnInitializeAccessibilityNodeInfo(AccessibilityNodeInfo? info)
 		{
@@ -88,7 +88,7 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			public override bool PerformAction(int virtualViewId, AccessibilityAction action, Bundle? arguments) =>
-				(virtualViewId >= 0 && SliderAndroidInput.HandleAdjustment(Slider, action)) ||
+				(virtualViewId >= 0 ? SliderAndroidInput.HandleAdjustment(Slider, action) : null) ??
 				nativeProvider.PerformAction(virtualViewId, action, arguments);
 		}
 	}
@@ -109,13 +109,21 @@ namespace Microsoft.Maui.Handlers
 			return direction != 0 && SliderSteps.TryMove(slider, direction);
 		}
 
-		internal static bool HandleAdjustment(ISlider? slider, AccessibilityAction action) =>
-			action switch
+		// Null delegates to native handling; false rejects a stepped action without falling through.
+		internal static bool? HandleAdjustment(ISlider? slider, AccessibilityAction action)
+		{
+			int direction = action switch
 			{
-				AccessibilityAction.ScrollForward => SliderSteps.TryMove(slider, 1),
-				AccessibilityAction.ScrollBackward => SliderSteps.TryMove(slider, -1),
-				_ => false
+				AccessibilityAction.ScrollForward => 1,
+				AccessibilityAction.ScrollBackward => -1,
+				_ => 0
 			};
+			if (direction == 0)
+				return null;
+			if (slider is { IsEnabled: false })
+				return SliderSteps.TryCreate(slider, out _) ? false : null;
+			return SliderSteps.TryMove(slider, direction) ? true : null;
+		}
 
 		internal static void UpdateNode(ISlider? slider, AccessibilityNodeInfo? node)
 		{
