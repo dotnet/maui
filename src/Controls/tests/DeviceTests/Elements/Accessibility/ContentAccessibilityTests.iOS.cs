@@ -5116,6 +5116,42 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task ContentReplacementUsesFinalSemanticsUpdateOverride() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			var childHandler = CreateHandler<HideAfterSemanticsContentViewHandler>(child);
+			var host = new ContentView { Content = child };
+			SemanticProperties.SetDescription(host, "Parent");
+			var parentHandler = CreateHandler<CountingContentViewHandler>(host);
+			var native = parentHandler.PlatformView;
+			Assert.True(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+
+			int updates = parentHandler.SemanticsUpdates;
+			childHandler.Exclude = true;
+			child.Content = new BoxView();
+
+			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+			Assert.Equal(updates + 1, parentHandler.SemanticsUpdates);
+		});
+
+	sealed class HideAfterSemanticsContentViewHandler : ContentViewHandler
+	{
+		internal bool Exclude { get; set; }
+
+		public override void UpdateValue(string property)
+		{
+			base.UpdateValue(property);
+			if (property == nameof(IView.Semantics) && Exclude)
+				PlatformView.IsAccessibilityElement = false;
+		}
+	}
+
+	[Fact]
 	public Task AncestorRoleUsesFinalLabelSemanticsUpdateOverride() =>
 		InvokeOnMainThreadAsync(() =>
 		{

@@ -566,8 +566,10 @@ namespace Microsoft.Maui.Platform
 
 		internal static void ContentChanged(IViewHandler handler)
 		{
-			if (handler.PlatformView is UIView platformView && (!RefreshContentSemantics(handler)
-				|| handler is not (Handlers.ElementHandler or IRefreshesContentRolesAfterMapping)))
+			using var refresh = BeginContentRoleRefresh();
+			RefreshContentSemantics(handler);
+			// Coalesce mapper notifications, but also account for an UpdateValue override's final role.
+			if (handler.PlatformView is UIView platformView)
 				RefreshAncestorContentRoles(platformView);
 		}
 
