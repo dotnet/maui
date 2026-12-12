@@ -257,22 +257,40 @@ namespace Microsoft.Maui.Controls
 			internal BindableProperty TargetProperty { get; } = targetProperty;
 		}
 
-		internal void ReapplyChildForBindingContextChange(BindingBase binding)
+		internal void ReapplyOutgoingChildrenForBindingContextChange()
 		{
-			if (_bpProxies is null || _proxyObject is not { } proxyObject)
+			if (_applying || _bpProxies is not { } properties || _proxyObject is not { } proxyObject)
 				return;
 
-			for (var i = 0; i < _bpProxies.Length; i++)
+			// Don't run the converter with a mix of outgoing and incoming inputs.
+			bool changed = false;
+			_applying = true;
+			try
 			{
-				var property = _bpProxies[i];
-				if (proxyObject.GetContext(property) is not { } context || context.Bindings.GetValue() != binding)
-					continue;
+				for (var i = 0; i < properties.Length; i++)
+				{
+					if (!ReferenceEquals(proxyObject, _proxyObject))
+						return;
 
-				var specificity = context.Bindings.GetSpecificity();
-				binding.Unapply(fromBindingContextChanged: true);
-				binding.Apply(proxyObject.BindingContext, proxyObject, property, fromBindingContextChanged: true, specificity);
-				return;
+					var property = properties[i];
+					var context = proxyObject.GetContext(property);
+					if (context?.Bindings.GetValue() is not { } binding || !binding.HasOutgoingBindingContextSource(proxyObject))
+						continue;
+
+					var previous = proxyObject.GetValue(property);
+					var specificity = context.Bindings.GetSpecificity();
+					binding.Unapply(fromBindingContextChanged: true);
+					binding.Apply(proxyObject.BindingContext, proxyObject, property, fromBindingContextChanged: true, specificity);
+					changed |= !Equals(previous, proxyObject.GetValue(property));
+				}
 			}
+			finally
+			{
+				_applying = false;
+			}
+
+			if (changed && ReferenceEquals(proxyObject, _proxyObject))
+				Apply(fromTarget: false);
 		}
 
 		object[] GetValueArray()

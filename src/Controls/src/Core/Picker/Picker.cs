@@ -924,7 +924,8 @@ namespace Microsoft.Maui.Controls
 				var child = multi.Bindings[i];
 				if (AsTwoWayTypedAncestorItemBinding(child) is { } candidate && ancestor is null)
 					ancestor = candidate;
-				else if (!HasExplicitSource(child) || child.Mode is not (BindingMode.OneWay or BindingMode.OneTime))
+				else if (child.Mode is not (BindingMode.OneWay or BindingMode.OneTime) ||
+					(!HasExplicitSource(child) && !HasAncestorContextSource(child)))
 					return null;
 			}
 
@@ -1663,13 +1664,12 @@ namespace Microsoft.Maui.Controls
 
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext;
 			// A later binding can still edit the items after a selection binding kept its subscription order.
-			if (itemsChanged && GetTwoWayTypedAncestorItemBinding(out var itemSelection) is { } ancestorItem &&
-				ancestorItem.HasOutgoingBindingContextSource(this))
+			if (itemsChanged && GetTwoWayTypedAncestorItemBinding(out var itemSelection) is { } ancestorItem)
 			{
 				var context = BindingContext;
 				if (itemSelection is MultiBinding multiBinding)
-					multiBinding.ReapplyChildForBindingContextChange(ancestorItem);
-				else
+					multiBinding.ReapplyOutgoingChildrenForBindingContextChange();
+				else if (ancestorItem.HasOutgoingBindingContextSource(this))
 					RefreshReattachedAncestorSelection(SelectedItemProperty, ancestorItem);
 				if (!ReferenceEquals(context, BindingContext))
 					return;

@@ -5572,9 +5572,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, false, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, false, false, true, true)]
 		[InlineData(true, false, false, false, false, false, false, true, true)]
+		[InlineData(false, false, false, false, false, false, false, true, true, true)]
 		public void TypedAncestorTwoWayItemRetainsBindingContextChangedOrderWithUnboundItems(bool mutateItems,
 			bool assignItemsSource = false, bool startWithItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false,
-			bool bindAncestorItems = false, bool useItemsMultiBinding = false, bool useItemMultiBinding = false, bool useAuxiliary = false)
+			bool bindAncestorItems = false, bool useItemsMultiBinding = false, bool useItemMultiBinding = false, bool useAuxiliary = false,
+			bool useAncestorAuxiliary = false)
 		{
 			var picker = bindSelfItems
 				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
@@ -5609,20 +5611,27 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
 			var observed = new List<(int Index, object Item)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext));
 			BindingBase itemBinding = new TypedBinding<PickerSelectionContext, string>(
 				model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
 			{
 				Mode = BindingMode.TwoWay,
-				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+				Source = source
 			};
 			if (useItemMultiBinding)
+			{
+				BindingBase auxiliary = useAncestorAuxiliary
+					? new TypedBinding<PickerSelectionContext, string>(model => (model.Caption, true), null, null)
+					{ Mode = BindingMode.OneWay, Source = source }
+					: new Binding(nameof(PickerSelectionContext.Caption), BindingMode.OneWay,
+						source: new PickerSelectionContext(null) { Caption = "Auxiliary" });
 				itemBinding = new MultiBinding
 				{
-					Bindings = useAuxiliary ? [new Binding(nameof(PickerSelectionContext.Caption), BindingMode.OneWay,
-						source: new PickerSelectionContext(null) { Caption = "Auxiliary" }), itemBinding] : [itemBinding],
-					Converter = new PickerItemConverter(sourceIndex: useAuxiliary ? 1 : 0),
+					Bindings = useAuxiliary ? [auxiliary, itemBinding] : [itemBinding],
+					Converter = new PickerItemConverter(sourceIndex: useAuxiliary ? 1 : 0, skipOtherSources: useAncestorAuxiliary),
 					Mode = BindingMode.TwoWay
 				};
+			}
 			picker.SetBinding(Picker.SelectedItemProperty, itemBinding);
 			if (mutateItems)
 			{
@@ -5644,7 +5653,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			var previousWrites = previous.ItemWrites;
-			var next = new PickerSelectionContext(null, "B") { Caption = "Second" };
+			var next = new PickerSelectionContext(null, "B") { Caption = useAncestorAuxiliary ? previous.Caption : "Second" };
 
 			parent.BindingContext = next;
 
@@ -5653,6 +5662,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(incoming, (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal(previousWrites, previous.ItemWrites);
 			Assert.Equal("B", next.SelectedItem);
+		}
+
+		[Fact]
+		public void ChangedInlineItemsRefreshAllAncestorInputsBeforeContextNotification()
+		{
+			var picker = new Picker { Items = { "A", "B", "C" } };
+			var previous = new PickerSelectionContext(null, "A") { Caption = "A" };
+			var parent = new ContentView { BindingContext = previous, Content = picker };
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext));
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			{
+				Mode = BindingMode.TwoWay,
+				Bindings =
+				[
+					new TypedBinding<PickerSelectionContext, string>(model => (model.SelectedItem, true),
+						(model, item) => model.SelectedItem = item, null) { Source = source, Mode = BindingMode.TwoWay },
+					new TypedBinding<PickerSelectionContext, string>(model => (model.Caption, true), null, null)
+					{ Source = source, Mode = BindingMode.OneWay }
+				],
+				Converter = new MatchingPickerItemConverter()
+			});
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.Items.Remove("C");
+			};
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			var next = new PickerSelectionContext(null, "B") { Caption = "B" };
+
+			parent.BindingContext = next;
+
+			Assert.Equal((1, (object)"B"), Assert.Single(observed));
+			Assert.Equal("A", previous.SelectedItem);
+			Assert.Equal("B", next.SelectedItem);
+		}
+
+		sealed class MatchingPickerItemConverter : IMultiValueConverter
+		{
+			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) =>
+				Equals(values[0], values[1]) ? values[0] : "C";
+
+			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+				[value, Binding.DoNothing];
 		}
 
 		[Theory]
@@ -6272,12 +6327,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(explicitBinding ? "C" : "B", picker.SelectedItem);
 		}
 
-		sealed class PickerItemConverter(int sourceIndex = 0) : IMultiValueConverter
+		sealed class PickerItemConverter(int sourceIndex = 0, bool skipOtherSources = false) : IMultiValueConverter
 		{
 			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) => values[sourceIndex];
 
 			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
-				Enumerable.Repeat(value, targetTypes.Length).ToArray();
+				skipOtherSources
+					? Enumerable.Range(0, targetTypes.Length).Select(i => i == sourceIndex ? value : Binding.DoNothing).ToArray()
+					: Enumerable.Repeat(value, targetTypes.Length).ToArray();
 		}
 
 		[Fact]
