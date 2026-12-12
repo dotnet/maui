@@ -1,5 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using System.Collections;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Content;
@@ -2225,6 +2227,63 @@ namespace Microsoft.Maui.DeviceTests
 					collectionView.Handler = null;
 				}
 			});
+		}
+
+		[Fact]
+		public async Task KeepItemsInViewDoesNotEnumerateGroupsAfterFirstDataItem()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new ObservableCollection<string> { "First" };
+				var suffix = new EnumerationCountingGroup();
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new ObservableCollection<IEnumerable<string>> { first, suffix },
+					ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView
+				};
+				var handler = CreateHandler<ScrollRecordingCollectionViewHandler>(collectionView);
+				var recyclerView = Assert.IsType<ScrollRecordingRecyclerView>(handler.PlatformView);
+
+				try
+				{
+					LayoutAndGetViewHolder(recyclerView);
+					var initialCount = suffix.EnumerationCount;
+					recyclerView.Requests.Clear();
+
+					first.Add("Inserted");
+
+					var request = Assert.Single(recyclerView.Requests);
+					Assert.Equal(0, request.Index);
+					Assert.Equal(-1, request.GroupIndex);
+					Assert.Equal(initialCount, suffix.EnumerationCount);
+				}
+				finally
+				{
+					collectionView.Handler = null;
+				}
+			});
+		}
+
+		sealed class EnumerationCountingGroup : IEnumerable<string>, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add { }
+				remove { }
+			}
+
+			public int EnumerationCount { get; private set; }
+
+			public IEnumerator<string> GetEnumerator()
+			{
+				EnumerationCount++;
+				yield return "Suffix";
+			}
+
+			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 		}
 
 		class ScrollRecordingCollectionViewHandler : CollectionViewHandler

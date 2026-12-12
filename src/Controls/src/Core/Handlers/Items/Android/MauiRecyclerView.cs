@@ -1170,12 +1170,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView
 				&& itemsInserted && ItemsView is not CarouselView)
 			{
-				if (GetDataItemCount() > 0)
+				if (HasDataItems())
 				{
 					ScrollTo(new ScrollToRequestEventArgs(0, -1,
 						Microsoft.Maui.Controls.ScrollToPosition.Start, false));
 				}
 			}
+		}
+
+		bool HasDataItems()
+		{
+			var source = ItemsViewAdapter.ItemsSource;
+			if (source is ObservableGroupedSource groupedSource)
+			{
+				for (int groupIndex = 0; groupIndex < groupedSource.GroupCount; groupIndex++)
+				{
+					if (GetDataItemCount(groupedSource.GetGroupItemsViewSource(groupIndex)) > 0)
+						return true;
+				}
+
+				return false;
+			}
+
+			return GetDataItemCount(source) > 0;
 		}
 
 		int GetDataItemCount()
@@ -1186,15 +1203,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var itemCount = 0;
 				for (int groupIndex = 0; groupIndex < groupedSource.GroupCount; groupIndex++)
 				{
-					var group = groupedSource.GetGroupItemsViewSource(groupIndex);
-					itemCount += group.Count - (group.HasHeader ? 1 : 0) - (group.HasFooter ? 1 : 0);
+					itemCount += GetDataItemCount(groupedSource.GetGroupItemsViewSource(groupIndex));
 				}
 
 				return itemCount;
 			}
 
-			return source.Count - (source.HasHeader ? 1 : 0) - (source.HasFooter ? 1 : 0);
+			return GetDataItemCount(source);
 		}
+
+		static int GetDataItemCount(IItemsViewSource source) =>
+			source.Count - (source.HasHeader ? 1 : 0) - (source.HasFooter ? 1 : 0);
 
 		GridLayoutManager CreateGridLayout(GridItemsLayout gridItemsLayout)
 		{
