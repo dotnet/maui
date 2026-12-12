@@ -931,7 +931,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true)) &&
 			 (collectionView.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None &&
 			 IsSynchronousAppendEnabled() && HasOnlyBackgroundReplacements(snapshot)) ||
-			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
+			((_carouselView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } or
+				{ Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView }) &&
 			 HasOnlyBackgroundReplacements(snapshot)) ||
 			(_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } &&
 			 _pendingMainThreadChangeCount == 0 && _indexedSuffixCount == _pending.Count &&
@@ -1119,6 +1120,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool CanDeliverReplacementInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{
 			var start = change.NewStartingIndex;
+			if (!_deliveringBackgroundChange && _carouselView is { Loop: true } carousel &&
+				carousel.Position >= start && carousel.Position - start < change.NewItems!.Count)
+				return false;
+
 			var end = start + change.NewItems!.Count;
 			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowOtherGroups: true,
 				allowOtherGroupShifts: _deliveringBackgroundChange, replacementsOnly: !_deliveringBackgroundChange &&
