@@ -1537,13 +1537,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(false, true)]
-		public void IndependentPickerHandlerRefreshesItemsBeforeItemsSourceMapping(bool echoIndex, bool interfaceOnly = false)
+		[InlineData(false, false, true)]
+		public void IndependentPickerHandlerRefreshesItemsBeforeItemsSourceMapping(
+			bool echoIndex, bool interfaceOnly = false, bool bindStableItem = false)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex),
-				echoIndex ? BindingMode.TwoWay : BindingMode.OneWay);
-			var previous = new PickerSelectionContext(["A", "old"], selectedIndex: 0);
+			if (bindStableItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			else
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex),
+					echoIndex ? BindingMode.TwoWay : BindingMode.OneWay);
+			var previous = new PickerSelectionContext(["A", "old"], bindStableItem ? "A" : null, selectedIndex: 0);
 			picker.BindingContext = previous;
 
 			var snapshot = "";
@@ -1574,8 +1579,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			reloading = true;
 			var previousWrites = previous.IndexWrites;
 
-			var selectedItem = echoIndex ? "A" : "B";
-			var next = new PickerSelectionContext([selectedItem, "new"], selectedIndex: 0);
+			var selectedItem = echoIndex || bindStableItem ? "A" : "B";
+			var next = new PickerSelectionContext([selectedItem, "new"], bindStableItem ? selectedItem : null, selectedIndex: 0);
 			picker.BindingContext = next;
 
 			Assert.Equal(new[] { (nameof(IPicker.Items), "new"), (nameof(Picker.ItemsSource), "new") }, calls);

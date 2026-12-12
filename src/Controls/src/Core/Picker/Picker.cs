@@ -951,6 +951,10 @@ namespace Microsoft.Maui.Controls
 			binding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null && HasUnchangedSelectionForItemsReload();
 
+		bool CanMapStableTwoWayItemInBindingOrder(BindingBase binding) =>
+			binding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null && HasUnchangedSelectionForItemsReload();
+
 		bool CanUseRebuiltItemsForSelectionInOrder =>
 			_itemsResetWhileApplyingBindingContext && _itemBindingApplied &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
@@ -1796,11 +1800,14 @@ namespace Microsoft.Maui.Controls
 
 		void RefreshPendingItemsBeforeItemsSourceMapping(bool stableTwoWayIndex)
 		{
-			if (!_handlerItemsPending || Handler is not { } handler ||
-				!stableTwoWayIndex &&
+			if (!_handlerItemsPending || Handler is not { } handler)
+				return;
+
+			if (!stableTwoWayIndex &&
 				(!HasUnboundInputOnlyOrExplicitIndex ||
-				 (GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null &&
-				  !(IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count))))
+				 (GetContext(SelectedItemProperty)?.Bindings.GetValue() is { } itemBinding &&
+				  !(IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count) &&
+				  !CanMapStableTwoWayItemInBindingOrder(itemBinding))))
 				return;
 
 			var itemsSourceMapping = (handler as ElementHandler)?._mapper.GetProperty(nameof(ItemsSource));

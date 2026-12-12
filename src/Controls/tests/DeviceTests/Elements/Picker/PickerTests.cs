@@ -416,13 +416,18 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
-		[Fact]
-		public async Task PrependedItemsSourceMappingRefreshesPendingItemsForStableImplicitTwoWayIndex()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PrependedItemsSourceMappingRefreshesPendingItemsForStableImplicitTwoWaySelection(bool bindItem)
 		{
 			var previous = new PendingItemsContext(["A"], 0);
 			var picker = new Picker { BindingContext = previous };
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PendingItemsContext.Items), BindingMode.OneWay);
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PendingItemsContext.Index), BindingMode.TwoWay);
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PendingItemsContext.Item), BindingMode.TwoWay);
+			else
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PendingItemsContext.Index), BindingMode.TwoWay);
 
 			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
 			{
@@ -503,6 +508,11 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public string[] Items { get; } = items;
 			public int IndexWrites { get; private set; }
+			public string Item
+			{
+				get => index >= 0 ? items[index] : null;
+				set => Index = Array.IndexOf(items, value);
+			}
 
 			public int Index
 			{
