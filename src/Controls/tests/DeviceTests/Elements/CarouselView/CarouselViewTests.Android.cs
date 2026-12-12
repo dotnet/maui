@@ -281,16 +281,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 3, -1)]
-		[InlineData(true, 4, 3)]
-		public async Task LiveEnumerableSwitchRestoresEarlySubscriberAdapterReads(bool live, int expectedCount, int expectedPosition)
+		[InlineData(false, false, 3, -1)]
+		[InlineData(true, false, 4, 3)]
+		[InlineData(false, true, 3, -1)]
+		[InlineData(true, true, 4, 3)]
+		public async Task LiveEnumerableSwitchRestoresEarlySubscriberAdapterReads(bool live, bool loop, int expectedCount, int expectedPosition)
 		{
 			SetupBuilder();
 			var items = new IndexlessCarouselItems(new[] { "A", "B", "B" });
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
-				Loop = false,
+				Loop = loop,
 				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -303,7 +305,7 @@ namespace Microsoft.Maui.DeviceTests
 				if (args.Action != NotifyCollectionChangedAction.Add)
 					return;
 
-				earlyCount = adapter.ItemCount;
+				earlyCount = adapter.ItemsSource.Count;
 				earlyPosition = adapter.GetPositionForItem("D");
 			};
 
@@ -319,15 +321,29 @@ namespace Microsoft.Maui.DeviceTests
 					await recycler.WaitForLayoutOrNonZeroSize();
 					await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
 					adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+					var initialNativeCount = adapter.ItemCount;
 					using var observer = new ReplacementObserver();
 					adapter.RegisterAdapterDataObserver(observer);
 					try
 					{
-						items.AppendWithoutIndex("D");
+						if (loop)
+							items.AppendWithIndex("D");
+						else
+							items.AppendWithoutIndex("D");
 						Assert.Equal(expectedCount, earlyCount);
 						Assert.Equal(expectedPosition, earlyPosition);
-						Assert.Equal(4, adapter.ItemCount);
+						Assert.Equal(4, adapter.ItemsSource.Count);
 						Assert.Equal(3, adapter.GetPositionForItem("D"));
+						if (loop)
+						{
+							Assert.Equal(new[] { "insert:3:1" }, observer.Events);
+							Assert.Equal(initialNativeCount, adapter.ItemCount);
+							await AssertEventually(() => ReferenceEquals(adapter, recycler.GetAdapter()) &&
+								carousel.Position == 0 && Equals(carousel.CurrentItem, "A") &&
+								GetPlatformPosition(handler) is var position && position >= 0 && position % 4 == 0);
+							return;
+						}
+						Assert.Equal(4, adapter.ItemCount);
 
 						items.RemoveWithoutIndex(2);
 						Assert.Equal(new[] { "insert:3:1", "reset" }, observer.Events);
@@ -1927,6 +1943,13 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				_items.Add(item);
 				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
+			public void AppendWithIndex(string item)
+			{
+				var index = _items.Count;
+				_items.Add(item);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item, index));
 			}
 
 			public void RemoveWithoutIndex(int index)
