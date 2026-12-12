@@ -1931,10 +1931,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(true, false)]
-	[InlineData(false, true)]
-	public Task BindableLayoutExcludedBordersWithAccessibleChildrenDoNotRefreshAncestorRole(bool nested, bool useIndicator) =>
+	[InlineData(false, false, false)]
+	[InlineData(true, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(false, false, true)]
+	public Task BindableLayoutExcludedBordersWithAccessibleChildrenDoNotRefreshAncestorRole(bool nested, bool useIndicator, bool clippedAndHidden) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<int>();
@@ -1945,7 +1946,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				if (useIndicator)
 					SemanticProperties.SetDescription(child, "Loading");
 				var border = new Border { Content = nested ? new Grid { child } : child };
-				AutomationProperties.SetExcludedWithChildren(border, true);
+				if (clippedAndHidden)
+				{
+					border.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
+					border.IsVisible = false;
+				}
+				else
+					AutomationProperties.SetExcludedWithChildren(border, true);
 				return border;
 			}));
 			BindableLayout.SetItemsSource(layout, items);
@@ -1963,15 +1970,21 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			for (int i = 15; i > 0; i--)
 				items.RemoveAt(i);
 			var remaining = Assert.IsType<Border>(Assert.Single(layout.Children));
-			var nativeBorder = Assert.IsType<BorderHandler>(remaining.Handler).PlatformView;
+			var borderHandler = Assert.IsType<BorderHandler>(remaining.Handler);
 			var leaf = nested ? Assert.Single(Assert.IsType<Grid>(remaining.Content).Children) : remaining.Content;
 			var nativeLeaf = Assert.IsAssignableFrom<UIView>(leaf?.Handler?.PlatformView);
-			Assert.True(nativeBorder.AccessibilityElementsHidden);
+			if (clippedAndHidden)
+				Assert.True(Assert.IsType<WrapperView>(borderHandler.ContainerView).Hidden);
+			else
+				Assert.True(borderHandler.PlatformView.AccessibilityElementsHidden);
 			Assert.True(nativeLeaf.IsAccessibilityElement);
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			AutomationProperties.SetExcludedWithChildren(remaining, false);
+			if (clippedAndHidden)
+				remaining.IsVisible = true;
+			else
+				AutomationProperties.SetExcludedWithChildren(remaining, false);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 			items.RemoveAt(0);

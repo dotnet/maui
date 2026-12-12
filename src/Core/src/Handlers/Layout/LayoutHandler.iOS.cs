@@ -157,18 +157,24 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			if (child is IContentView contentView
-				&& child.Handler is ElementHandler contentHandler
+				&& child.Handler is ViewHandler contentHandler
 				&& ((contentHandler.GetType() == typeof(ContentViewHandler) && ContentViewHandler.PlatformViewFactory is null)
 					|| (contentHandler.GetType() == typeof(BorderHandler) && BorderHandler.PlatformViewFactory is null))
-				&& contentHandler.UsesOnlyFrameworkMappings && ReferenceEquals(contentHandler.PlatformView, childPlatformView)
-				&& childPlatformView.GetType() == typeof(Platform.ContentView))
+				&& contentHandler.UsesOnlyFrameworkMappings
+				&& contentHandler.PlatformView is Platform.ContentView nativeHost && nativeHost.GetType() == typeof(Platform.ContentView)
+				&& (ReferenceEquals(nativeHost, childPlatformView)
+					|| (childPlatformView.GetType() == typeof(WrapperView)
+						&& ReferenceEquals(contentHandler.ContainerView, childPlatformView)
+						&& ReferenceEquals(nativeHost.Superview, childPlatformView))))
 			{
 				var content = contentView.PresentedContent;
 				return content is null
 					|| (GetNativeRoot(content) is { } nativeContent
-						&& ReferenceEquals(nativeContent.Superview, childPlatformView)
+						&& ReferenceEquals(nativeContent.Superview, nativeHost)
 						&& IsStockDecorativeCandidate(content, nativeContent,
-							excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView), depth + 1, ref pending));
+							excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
+								|| (!ReferenceEquals(nativeHost, childPlatformView) && !Platform.SemanticExtensions.IsAccessibleBranch(nativeHost)),
+							depth + 1, ref pending));
 			}
 
 			return IsStockShape(child, childPlatformView)
