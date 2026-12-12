@@ -2767,6 +2767,52 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task ButtonSemanticsMappingCanExcludeAndRestoreItsAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var button = new Button { Text = "Action" };
+			var buttonHandler = CreateHandler<AncestorExcludingButtonHandler>(button);
+			var grid = new Grid { button };
+			var view = new ContentView { Content = grid };
+			SemanticProperties.SetDescription(view, "Actions");
+			var handler = CreateHandler<ContentViewHandler>(view);
+			var nativeGrid = Assert.IsAssignableFrom<UIView>(grid.Handler?.PlatformView);
+			Assert.Same(buttonHandler, button.Handler);
+			Assert.True(buttonHandler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			SemanticProperties.SetDescription(button, "Exclude parent");
+			Assert.True(nativeGrid.AccessibilityElementsHidden);
+			Assert.True(buttonHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			SemanticProperties.SetDescription(button, "Include parent");
+			Assert.False(nativeGrid.AccessibilityElementsHidden);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class AncestorExcludingButtonHandler : ButtonHandler
+	{
+		public AncestorExcludingButtonHandler() : base(CreateMapper())
+		{
+		}
+
+		static PropertyMapper<IButton, IButtonHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), static (_, button) =>
+			{
+				if (button is Button { Parent: Grid { Handler.PlatformView: UIView nativeGrid } })
+					nativeGrid.AccessibilityElementsHidden = button.Semantics?.Description == "Exclude parent";
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
 	public async Task ContentRoleRechecksDescendantVisibilityChangedByItsMapper()
 	{
 		var button = new Button { Text = "Action", IsVisible = false };

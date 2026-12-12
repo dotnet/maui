@@ -151,9 +151,10 @@ namespace Microsoft.Maui.Handlers
 			if (property == nameof(IView.Semantics) && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& this is IViewHandler handler && PlatformView is UIKit.UIView platformView)
 			{
-				bool wasAccessibleLeaf = Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
+				bool wasAccessibleLeaf = UsesOnlyFrameworkMappings
+					&& Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
 				_mapper?.UpdateProperty(this, VirtualView, property);
-				// A mapper or custom ancestor provider can change descendants without changing this view's role.
+				// App mappings and custom providers can change other branches without changing this leaf's role.
 				if (!wasAccessibleLeaf || !ReferenceEquals(platformView, PlatformView)
 					|| !Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView)
 					|| Platform.SemanticExtensions.HasCustomContentRoleProvider(platformView.Superview))
