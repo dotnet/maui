@@ -734,6 +734,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterStack))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalStackLayout))]
@@ -758,6 +759,7 @@ namespace Microsoft.Maui.DeviceTests
 				FooterTemplate = new DataTemplate(() =>
 				{
 					View footer = footerType == typeof(ContentView) ? new ContentView()
+						: footerType == typeof(FooterContentView) ? new FooterContentView()
 						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
 						: footerType == typeof(FooterStack) ? new FooterStack()
 						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
@@ -896,6 +898,10 @@ namespace Microsoft.Maui.DeviceTests
 		{
 		}
 
+		sealed class FooterContentView : ContentView
+		{
+		}
+
 		sealed class FooterStack : VerticalStackLayout
 		{
 		}
@@ -914,6 +920,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, typeof(FooterStack))]
 		[InlineData(false, false, typeof(FooterGrid))]
 		[InlineData(false, false, typeof(ContentView))]
+		[InlineData(false, false, typeof(FooterContentView))]
 		[InlineData(false, false, null, true)]
 		[InlineData(false, false, typeof(HorizontalStackLayout), true)]
 		[InlineData(false, false, typeof(VerticalStackLayout), true)]
@@ -944,6 +951,7 @@ namespace Microsoft.Maui.DeviceTests
 				FooterTemplate = new DataTemplate(() =>
 				{
 					View footer = footerType == typeof(ContentView) ? new ContentView()
+						: footerType == typeof(FooterContentView) ? new FooterContentView()
 						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
 						: footerType == typeof(FooterStack) ? new FooterStack()
 						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()

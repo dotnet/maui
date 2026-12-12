@@ -688,6 +688,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
 							property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
 							IsPresentationProperty(property)) && HasExplicitSource(binding)),
+				ContentView { Content: null, ControlTemplate: null, HeightRequest: 0 } contentView
+					when !HasStatesOrTriggers(contentView) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						property == VisualElement.HeightRequestProperty && HasExplicitSource(binding)),
 				_ => element.HasBindingsOtherThan(),
 			};
 			if (hasBindings)
