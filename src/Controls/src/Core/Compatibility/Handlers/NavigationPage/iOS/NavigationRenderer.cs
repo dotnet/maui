@@ -452,12 +452,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			return shown;
 		}
 
-		[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
-		[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 		{
+#pragma warning disable CA1422 // Validate platform compatibility
 			base.TraitCollectionDidChange(previousTraitCollection);
+#pragma warning restore CA1422 // Validate platform compatibility
 			// Make sure the control adheres to changes in UI theme
 			if (OperatingSystem.IsIOSVersionAtLeast(13) && previousTraitCollection?.UserInterfaceStyle != TraitCollection.UserInterfaceStyle)
 				UpdateBackgroundColor();
@@ -753,6 +752,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			{
 				(target as ParentingViewController)?.UpdateLeftBarButtonItem();
 			}
+
+			UpdateTopPreviousBackButtonTitle();
 		}
 
 		void OnInsertPageBeforeRequested(object sender, NavigationRequestedEventArgs e)
@@ -815,6 +816,19 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			}
 			target.Dispose();
 			UpdateFlyoutMenuButton(page);
+			UpdateTopPreviousBackButtonTitle();
+		}
+
+		// Assigning ViewControllers isn't reflected in the property until the next run loop turn.
+		void UpdateTopPreviousBackButtonTitle()
+		{
+			BeginInvokeOnMainThread(() =>
+			{
+				if (!_disposed)
+				{
+					(TopViewController as ParentingViewController)?.UpdatePreviousBackButtonTitle();
+				}
+			});
 		}
 
 		void RemoveViewControllers(bool animated)
@@ -1439,7 +1453,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			List<ToolbarItem> _trackedToolbarItems = new List<ToolbarItem>();
 			readonly NativeElementRegistrationSet _nativeToolbarRegistrations = new NativeElementRegistrationSet();
 			bool _toolbarUpdatePending = false;
-			bool _fullToolbarUpdatePending;
 
 			public ParentingViewController(NavigationRenderer navigation)
 			{
@@ -1500,7 +1513,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			{
 				base.ViewDidAppear(animated);
 
-				TabbedPage.OnNavigationChildAppeared(Child, this);
 				Appearing?.Invoke(this, EventArgs.Empty);
 			}
 
@@ -1619,6 +1631,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				EdgesForExtendedLayout = edges;
 
+				UpdatePreviousBackButtonTitle();
+
 				base.ViewWillAppear(animated);
 			}
 
@@ -1710,7 +1724,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (e.PropertyName == NavigationPage.HasNavigationBarProperty.PropertyName)
 					UpdateNavigationBarVisibility(true);
 				else if (e.PropertyName == Page.TitleProperty.PropertyName)
+				{
 					NavigationItem.Title = Child.Title;
+
+					// A custom BackBarButtonItem copies the title, so keep it in sync.
+					if (NavigationItem.BackBarButtonItem is not null)
+						UpdateBackButtonTitle(Child);
+				}
 				else if (e.PropertyName == NavigationPage.HasBackButtonProperty.PropertyName)
 					UpdateHasBackButton();
 				else if (e.PropertyName == PrefersStatusBarHiddenProperty.PropertyName)
@@ -1720,8 +1740,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				else if (e.PropertyName == NavigationPage.TitleIconImageSourceProperty.PropertyName ||
 					 e.PropertyName == NavigationPage.TitleViewProperty.PropertyName)
 					UpdateTitleArea(Child);
-				else if (e.PropertyName == NavigationPage.BackButtonTitleProperty.PropertyName || e.PropertyName == NavigationPage.BackButtonAccessibilityLabelProperty.PropertyName)
+				else if (e.PropertyName == NavigationPage.BackButtonTitleProperty.PropertyName)
 					UpdateBackButtonTitle(Child);
+				else if (e.PropertyName == NavigationPage.BackButtonAccessibilityLabelProperty.PropertyName)
+					UpdatePreviousBackButtonTitle();
 				else if (e.PropertyName == NavigationPage.IconColorProperty.PropertyName)
 					UpdateIconColor();
 			}
@@ -1816,9 +1838,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				}
 			}
 
-			[System.Runtime.Versioning.ObsoletedOSPlatform("ios17.0")]
-			[System.Runtime.Versioning.ObsoletedOSPlatform("maccatalyst17.0")]
-			[System.Runtime.Versioning.ObsoletedOSPlatform("tvos17.0")]
 			public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)
 			{
 				base.TraitCollectionDidChange(previousTraitCollection);
@@ -1875,7 +1894,41 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			public bool NeedsTitleViewContainer(Page page) => NavigationPage.GetTitleIconImageSource(page) != null || NavigationPage.GetTitleView(page) != null;
 
-			internal void UpdateBackButtonTitle(Page page) => UpdateBackButtonTitle(page.Title, NavigationPage.GetBackButtonTitle(page), NavigationPage.GetBackButtonAccessibilityLabel(page));
+			internal void UpdateBackButtonTitle(Page page)
+			{
+				_navigation.TryGetTarget(out NavigationRenderer n);
+				UpdateBackButtonTitle(page.Title ?? n?.NavPage.Title, NavigationPage.GetBackButtonTitle(page), GetBackButtonAccessibilityLabelFromPageAbove());
+			}
+
+			// UIKit shows this item as the back button of the page pushed on top of this one,
+			// so its accessibility label comes from that page, matching Android and Windows.
+			string GetBackButtonAccessibilityLabelFromPageAbove()
+			{
+				var viewControllers = NavigationController?.ViewControllers;
+				if (viewControllers is null)
+					return null;
+
+				var index = Array.IndexOf(viewControllers, this);
+				return index >= 0 && index < viewControllers.Length - 1 && viewControllers[index + 1] is ParentingViewController above && above.Child is Page pageAbove
+					? NavigationPage.GetBackButtonAccessibilityLabel(pageAbove)
+					: null;
+			}
+
+			// This page's back button is the BackBarButtonItem of the page below it,
+			// so refresh that item when this page appears or its label changes.
+			internal void UpdatePreviousBackButtonTitle()
+			{
+				if (_disposed)
+					return;
+
+				var viewControllers = NavigationController?.ViewControllers;
+				if (viewControllers is null)
+					return;
+
+				var index = Array.IndexOf(viewControllers, this);
+				if (index > 0 && viewControllers[index - 1] is ParentingViewController previous && previous.Child is Page previousPage)
+					previous.UpdateBackButtonTitle(previousPage);
+			}
 
 			internal void UpdateBackButtonTitle(string title, string backButtonTitle, string backButtonAccessibilityLabel = null)
 			{
@@ -1918,7 +1971,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsMacCatalystVersionAtLeast(11)) && !isBackButtonTextSet)
 					backButtonText = "";
 
-				string backButtonAccessibilityLabel = NavigationPage.GetBackButtonAccessibilityLabel(page);
+				string backButtonAccessibilityLabel = GetBackButtonAccessibilityLabelFromPageAbove();
 
 				_navigation.TryGetTarget(out NavigationRenderer n);
 
@@ -2043,7 +2096,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 				foreach (var item in _tracker.ToolbarItems)
 				{
-					if (item.IsVisible && item.Order == ToolbarItemOrder.Secondary)
+					if (item.Order == ToolbarItemOrder.Secondary)
 						(secondaries ??= []).Add(CreateSecondaryPlatformAction(item));
 				}
 
@@ -2054,12 +2107,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			void OnToolbarItemPropertyChanged(object sender, PropertyChangedEventArgs e)
 			{
 				var item = sender as ToolbarItem;
-				var visibilityChanged = e.PropertyName == ToolbarItem.IsVisibleProperty.PropertyName;
-				var isRelevantProperty = visibilityChanged ||
-					(item is { IsVisible: true } &&
-						(e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
-						 e.PropertyName == MenuItem.TextProperty.PropertyName ||
-						 e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName));
+				var isRelevantProperty =
+					e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
+					e.PropertyName == MenuItem.TextProperty.PropertyName ||
+					e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName;
 
 				if (item is null || !isRelevantProperty)
 					return;
@@ -2070,26 +2121,19 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					return;
 				}
 
-				// Visibility changes can add or remove the overflow button itself.
-				_fullToolbarUpdatePending |= visibilityChanged || item.Order != ToolbarItemOrder.Secondary;
+				// Throttle updates to prevent excessive rebuilding when multiple properties change rapidly
 				if (!_toolbarUpdatePending)
 				{
 					_toolbarUpdatePending = true;
 					BeginInvokeOnMainThread(() =>
 					{
 						_toolbarUpdatePending = false;
-						var fullUpdate = _fullToolbarUpdatePending;
-						_fullToolbarUpdatePending = false;
-						if (!_disposed && Child is not null)
+						if (!_disposed)
 						{
-							if (fullUpdate)
-							{
-								UpdateToolbarItems();
-							}
-							else
-							{
+							if (item.Order == ToolbarItemOrder.Secondary)
 								UpdateSecondaryMenuOnly();
-							}
+							else
+								UpdateToolbarItems();
 						}
 					});
 				}
@@ -2172,10 +2216,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				{
 					item.PropertyChanged += OnToolbarItemPropertyChanged;
 					_trackedToolbarItems.Add(item);
-					if (!item.IsVisible)
-					{
-						continue;
-					}
 
 					if (item.Order == ToolbarItemOrder.Secondary)
 					{

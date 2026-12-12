@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using CoreGraphics;
 using Foundation;
@@ -12,6 +13,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 
 internal static class LayoutFactory2
 {
+	static readonly ConditionalWeakTable<UICollectionViewLayout, object> s_orthogonalCarouselLayouts = new();
+	static readonly object s_orthogonalCarouselLayout = new();
+
+	internal static bool UsesOrthogonalCarouselScrolling(UICollectionViewLayout? layout) =>
+		layout is not null && s_orthogonalCarouselLayouts.TryGetValue(layout, out _);
+
 	public static UICollectionViewLayout CreateList(LinearItemsLayout linearItemsLayout,
 		LayoutGroupingInfo groupingInfo, LayoutHeaderFooterInfo headerFooterInfo)
 		=> linearItemsLayout.Orientation == ItemsLayoutOrientation.Vertical
@@ -348,7 +355,6 @@ internal static class LayoutFactory2
 			gridItemsLayout.Span,
 			gridItemsLayout);
 
-
 #nullable disable
 	public static UICollectionViewLayout CreateCarouselLayout(
 		WeakReference<CarouselView> weakItemsView,
@@ -435,6 +441,18 @@ internal static class LayoutFactory2
 					return;
 				}
 
+				// Bounds setters can invalidate visible items before ViewWillLayoutSubviews captures the position.
+				cv2Controller.UpdateResizeState();
+				if (cv2Controller.IsRotatingOrResizing())
+				{
+					return;
+				}
+
+				if (isHorizontal)
+				{
+					cv2Controller.SectionScrolled(items, offset, env.Container.ContentSize);
+				}
+
 				// Calculate page index accounting for ItemSpacing
 				var itemSpacing = itemsView.ItemsLayout is LinearItemsLayout linearLayout ? linearLayout.ItemSpacing : 0;
 
@@ -456,9 +474,13 @@ internal static class LayoutFactory2
 				}
 
 				var pageIndex = (int)page;
+				var nativePageIndex = pageIndex;
 				var carouselPosition = pageIndex;
+				var loopSource = itemsView.Loop
+					? cv2Controller.ItemsSource as ILoopItemsViewSource
+					: null;
 
-				if (itemsView.Loop && cv2Controller.ItemsSource is ILoopItemsViewSource loopSource)
+				if (loopSource is not null)
 				{
 					var maxIndex = loopSource.LoopCount - 1;
 
@@ -476,15 +498,39 @@ internal static class LayoutFactory2
 
 					//since we added one item at the beginning of our ItemSource, we need to subtract one
 					carouselPosition = pageIndex - 1;
+				}
 
-					if (itemsView.Position != carouselPosition)
+				var pendingPosition = cv2Controller.PositionBeforeBoundsChange;
+				if (pendingPosition >= 0)
+				{
+					var targetIndexPath = cv2Controller.GetScrollToIndexPath(pendingPosition);
+					bool isTargetItemVisible = false;
+					for (int itemIndex = 0; itemIndex < items.Length; itemIndex++)
 					{
-						//If we are updating the ItemsSource, we don't want to scroll the CollectionView
-						if (cv2Controller.IsUpdating())
+						var item = items[itemIndex];
+						if (item.RepresentedElementCategory == UICollectionElementCategory.Cell && item.IndexPath.Equals(targetIndexPath))
 						{
-							return;
+							isTargetItemVisible = true;
+							break;
 						}
+					}
 
+					if (cv2Controller.ShouldIgnorePositionUpdateAfterBoundsChange(carouselPosition, isTargetItemVisible))
+					{
+						return;
+					}
+				}
+
+				if (loopSource is not null && itemsView.Position != carouselPosition)
+				{
+					if (cv2Controller.IsUpdating())
+					{
+						return;
+					}
+
+					// Repositioning an already-correct native page would interrupt an animated ScrollTo.
+					if (pageIndex != nativePageIndex || !cv2Controller.HasPendingAnimatedScrollTo)
+					{
 						var goToIndexPath = cv2Controller.GetScrollToIndexPath(carouselPosition);
 
 						if (!IsIndexPathValid(goToIndexPath, cv2Controller.CollectionView))
@@ -495,20 +541,28 @@ internal static class LayoutFactory2
 						// Keep the loop correction aligned with the active axis so vertical carousels
 						// jump back into the real range using Top instead of a horizontal anchor.
 						//This will move the carousel to fake the loop
+						// Only a move from a copy of an item to the item itself is a jump; scrolling to
+						// the page that is already showing doesn't move the section.
+						var isLoopCorrection = pageIndex != nativePageIndex;
+						if (isLoopCorrection)
+						{
+							cv2Controller.BeginLoopCorrection();
+						}
+
 						cv2Controller.CollectionView.ScrollToItem(
 							NSIndexPath.FromItemSection(pageIndex, 0),
 							isHorizontal ? UICollectionViewScrollPosition.Left : UICollectionViewScrollPosition.Top,
 							false);
+
+						if (isLoopCorrection)
+						{
+							cv2Controller.EndLoopCorrection();
+						}
 					}
 				}
 
-				if (cv2Controller.IsRotating())
-				{
-					return;
-				}
-
 				//Update the CarouselView position
-				cv2Controller?.SetPosition(carouselPosition);
+				cv2Controller.SetPosition(carouselPosition);
 			};
 
 			return section;
@@ -532,6 +586,11 @@ internal static class LayoutFactory2
 				layoutConfiguration,
 				linearItemsLayout)
 			: new UICollectionViewCompositionalLayout(sectionProvider, layoutConfiguration);
+
+		if (linearItemsLayout?.Orientation == ItemsLayoutOrientation.Horizontal)
+		{
+			s_orthogonalCarouselLayouts.Add(layout, s_orthogonalCarouselLayout);
+		}
 
 		return layout;
 	}
@@ -619,12 +678,6 @@ internal static class LayoutFactory2
 		public override void FinalizeCollectionViewUpdates()
 		{
 			base.FinalizeCollectionViewUpdates();
-
-			// While the view follows an edge (ScrollAnchorMode), the anchor keeps it there instead.
-			if (CollectionView is Items.MauiCollectionView { IsFollowingEdge: true })
-			{
-				return;
-			}
 
 			if (_itemsLayout?.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
