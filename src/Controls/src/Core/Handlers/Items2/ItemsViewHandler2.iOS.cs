@@ -181,34 +181,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			int section = 0, item = 0;
 			UICollectionViewScrollPosition scrollPosition = UICollectionViewScrollPosition.None;
 
-			using (var indexPath = DetermineIndex(args))
+			// Do not dispose the index path: equal NSIndexPath values (e.g. tagged pointers) can share a
+			// managed wrapper with index paths cached elsewhere, and disposing it would invalidate them.
+			var indexPath = DetermineIndex(args);
+			if (!IsIndexPathValid(indexPath))
 			{
-				if (!IsIndexPathValid(indexPath))
-				{
-					// Specified path wasn't valid, or item wasn't found
-					return;
-				}
+				// Specified path wasn't valid, or item wasn't found
+				return;
+			}
 
-				var scrollDirection = Controller.GetScrollDirection();
-				scrollPosition = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, scrollDirection);
+			var scrollDirection = Controller.GetScrollDirection();
+			scrollPosition = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, scrollDirection);
 
-				// Capture section and item as ints before the using block disposes the indexPath
-				section = (int)indexPath.Section;
-				item = (int)indexPath.Item;
+			// Capture section and item as ints for the Mac Catalyst scroll restore below
+			section = (int)indexPath.Section;
+			item = (int)indexPath.Item;
 
-				// Clear any previously armed restore before issuing the new scroll. Otherwise the
-				// synchronous KVO contentOffset notification fired by this ScrollToItem call could be
-				// evaluated against a stale armed target and queue a restore back to the old position.
+			// Clear any previously armed restore before issuing the new scroll. Otherwise the
+			// synchronous KVO contentOffset notification fired by this ScrollToItem call could be
+			// evaluated against a stale armed target and queue a restore back to the old position.
 #if MACCATALYST
-				if (Controller?.CollectionView is MauiCollectionView mauiCVBeforeScroll)
-				{
-					mauiCVBeforeScroll.ClearPendingScrollRestore();
-				}
+			if (Controller?.CollectionView is MauiCollectionView mauiCVBeforeScroll)
+			{
+				mauiCVBeforeScroll.ClearPendingScrollRestore();
+			}
 #endif
 
-				Controller.CollectionView.ScrollToItem(indexPath,
-					scrollPosition, args.IsAnimated);
-			}
+			Controller.CollectionView.ScrollToItem(indexPath,
+				scrollPosition, args.IsAnimated);
 
 			// After non-animated scroll, arm KVO restore to recover from silent Mac Catalyst contentOffset shift
 #if MACCATALYST
@@ -433,7 +433,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					continue;
 				}
 
-				using var indexPath = NSIndexPath.Create(group, 0);
+				// Not disposed: an equal NSIndexPath can share its managed wrapper with index paths cached elsewhere.
+				var indexPath = NSIndexPath.Create(group, 0);
 				var item = source[indexPath];
 				double itemHeight;
 				if (ItemsView.ItemTemplate is null)
