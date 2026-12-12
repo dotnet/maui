@@ -107,8 +107,10 @@ namespace Microsoft.Maui.DeviceTests
 			}, MauiContext);
 		});
 
-		[Fact]
-		public Task ClearingStockTabModelRestoresStyleBackground() => InvokeOnMainThreadAsync(async () =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ClearingStockTabModelRestoresStyleBackground(bool clearWhileUnloaded) => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();
 			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
@@ -119,14 +121,28 @@ namespace Microsoft.Maui.DeviceTests
 			var style = new UI.Xaml.Style(typeof(Controls.Platform.ShellNavigationViewItem));
 			style.Setters.Add(new UI.Xaml.Setter(property, styleBrush));
 			item.Style = style;
-			await item.AttachAndRun(async () =>
+			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+			await host.AttachAndRun(async () =>
 			{
 				await AssertEventually(() => ReferenceEquals(item.Background, styleBrush));
 				var model = new NavigationViewItemViewModel { IsEnabled = true, UnselectedBackground = modelBrush };
 				item.DataContext = model;
 				await AssertEventually(() => ReferenceEquals(item.Background, modelBrush));
 
+				if (clearWhileUnloaded)
+				{
+					host.Children.Clear();
+					await AssertEventually(() => !item.IsLoaded);
+				}
+
 				item.DataContext = null;
+
+				if (clearWhileUnloaded)
+				{
+					host.Children.Add(item);
+					await AssertEventually(() => item.IsLoaded);
+				}
+
 				Assert.Null(item.GetBindingExpression(property));
 				Assert.Same(styleBrush, item.Background);
 

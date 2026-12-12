@@ -20,6 +20,7 @@ namespace Microsoft.Maui.Controls.Platform
 		long _flyoutSelectionToken;
 		bool _trackingItem;
 		bool _updatingItem;
+		bool _refreshAfterUnload;
 		bool IsDefaultTabItem => Tag is "MauiTabNavigationItem";
 		bool UsesFrameworkTemplate => IsDefaultTabItem || Tag is "MauiFlyoutNavigationItem";
 
@@ -47,7 +48,11 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			if (UsesFrameworkTemplate)
-				SetViewModel(DataContext as NavigationViewItemViewModel);
+			{
+				bool refresh = _refreshAfterUnload;
+				_refreshAfterUnload = false;
+				SetViewModel(DataContext as NavigationViewItemViewModel, refresh);
+			}
 		}
 
 		void OnUnloaded(object sender, RoutedEventArgs e)
@@ -62,6 +67,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (_viewModel != null)
 			{
+				_refreshAfterUnload = true;
 				_viewModel.PropertyChanged -= OnViewModelPropertyChanged;
 				_viewModel = null;
 			}
@@ -73,10 +79,14 @@ namespace Microsoft.Maui.Controls.Platform
 				SetViewModel(args.NewValue as NavigationViewItemViewModel);
 		}
 
-		void SetViewModel(NavigationViewItemViewModel viewModel)
+		void SetViewModel(NavigationViewItemViewModel viewModel, bool refresh = false)
 		{
 			if (_viewModel == viewModel)
+			{
+				if (refresh)
+					UpdateNavigationItem();
 				return;
+			}
 
 			if (_viewModel != null)
 				_viewModel.PropertyChanged -= OnViewModelPropertyChanged;
