@@ -831,7 +831,8 @@ namespace Microsoft.Maui.Controls
 		{
 			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			return (itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
-					HasAncestorElementSource(itemsBinding) || IsIndependentItemsSourceMultiBinding(itemsBinding)) &&
+					HasAncestorElementSource(itemsBinding) || HasTemplatedParentSource(itemsBinding) ||
+					IsIndependentItemsSourceMultiBinding(itemsBinding)) &&
 				GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
 				GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 				{

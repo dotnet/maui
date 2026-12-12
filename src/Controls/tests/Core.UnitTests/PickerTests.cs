@@ -4445,9 +4445,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.TwoWay, false, false, true)]
 		[InlineData(false, BindingMode.TwoWay, false, false, false, true)]
 		[InlineData(false, BindingMode.TwoWay, false, true, false, false, true)]
+		[InlineData(false, BindingMode.TwoWay, false, false, false, false, false, true)]
 		public void TypedAncestorInputIndexRetainsBindingContextChangedOrder(bool bindOutputOnlyItem, BindingMode mode = BindingMode.OneWay,
 			bool assignedItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false, bool bindAncestorItems = false,
-			bool useItemsMultiBinding = false)
+			bool useItemsMultiBinding = false, bool bindTemplatedItems = false)
 		{
 			var picker = bindSelfItems
 				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
@@ -4465,7 +4466,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					? new MultiBinding { Bindings = [itemsBinding], Mode = BindingMode.OneWay, Converter = new PickerItemConverter() }
 					: itemsBinding);
 			}
-			else if (!assignedItemsSource && !bindAncestorItems)
+			else if (!assignedItemsSource && !bindAncestorItems && !bindTemplatedItems)
 			{
 				picker.Items.Add("A");
 				picker.Items.Add("B");
@@ -4473,8 +4474,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var parent = new PickerOptionsHost
 			{
 				BindingContext = new PickerSelectionContext(null, selectedIndex: 0),
-				Content = picker
 			};
+			if (bindTemplatedItems)
+			{
+				parent.ControlTemplate = new ControlTemplate(() => picker);
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
+					source: RelativeBindingSource.TemplatedParent));
+			}
+			else
+				parent.Content = picker;
 			if (bindAncestorItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
