@@ -5556,9 +5556,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, true, true)]
 		[InlineData(false, true)]
 		[InlineData(false, true, false, false, true)]
+		[InlineData(false, false, false, false, false, true)]
+		[InlineData(true, false, true, true, false, true)]
+		[InlineData(false, false, false, false, false, true, true)]
+		[InlineData(true, false, true, true, false, true, true)]
 		public void TypedAncestorTwoWayIndexPreservesNotificationOrderWithStableItems(
 			bool implicitItems, bool attachIndependentHandler, bool bindItemsLast = false, bool replaceItems = false,
-			bool assignItemsSource = false)
+			bool assignItemsSource = false, bool composite = false, bool useAuxiliary = false)
 		{
 			string[] items = ["A", "B"];
 			var previous = new PickerSelectionContext(items, selectedIndex: 0);
@@ -5580,12 +5584,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
-			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
+			BindingBase indexBinding = new TypedBinding<PickerSelectionContext, int>(
 				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
 			{
 				Mode = BindingMode.TwoWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
-			});
+			};
+			if (composite)
+				indexBinding = new MultiBinding
+				{
+					Bindings = useAuxiliary
+						? [indexBinding, new Binding(nameof(PickerSelectionContext.Caption), BindingMode.OneWay, source: previous)]
+						: [indexBinding],
+					Converter = new PickerItemConverter(skipOtherSources: true),
+					Mode = BindingMode.TwoWay
+				};
+			picker.SetBinding(Picker.SelectedIndexProperty, indexBinding);
 			if (implicitItems && bindItemsLast)
 				BindItems();
 			var writes = previous.IndexWrites;
@@ -5595,6 +5609,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var incoming = (1, (object)(replaceItems ? "D" : "B"));
 			Assert.Equal(replaceItems ? incoming : (0, (object)"A"), Assert.Single(observed));
 			Assert.Equal(incoming, (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(writes, previous.IndexWrites);
+			Assert.Equal(1, next.SelectedIndex);
+			picker.SelectedIndex = 0;
+			Assert.Equal(0, next.SelectedIndex);
 			Assert.Equal(writes, previous.IndexWrites);
 		}
 
