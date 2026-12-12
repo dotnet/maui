@@ -48,6 +48,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		// page notifications between these bounds.
 		int _scrollToOrigin = -1;
 		int _scrollToTarget = -1;
+		bool _scrollToIsSourceReset;
 		UICollectionViewScrollPosition _scrollToAlignment;
 		// Native cell callbacks still require loop-index mapping after detachment.
 		CarouselViewLoopManager _carouselViewLoopManager;
@@ -365,12 +366,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					CancelPositionDebounce();
 				}
 
+				// A PositionChanged redirect must still be able to establish selection in the new source.
+				var sourceReset = _scrollToTarget == position && _scrollToIsSourceReset &&
+					carousel.CurrentItem is null ? source : null;
 				SetScrollTarget(position);
 				var previous = _boundsSelectionSync;
 				_boundsSelectionSync = (source, position, source[NSIndexPath.FromItemSection(position, _section)]);
 				try
 				{
-					SetPosition(position);
+					SetPosition(position, sourceReset);
 				}
 				finally
 				{
@@ -1597,6 +1601,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CancelPositionDebounce();
 			_scrollToOrigin = origin;
 			_scrollToTarget = target;
+			_scrollToIsSourceReset = IsNotifyingSourceReset;
 			_scrollToAlignment = alignment;
 		}
 
@@ -1604,6 +1609,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			_scrollToOrigin = -1;
 			_scrollToTarget = -1;
+			_scrollToIsSourceReset = false;
 		}
 
 		static bool IsStrictlyBetween(int value, int bound1, int bound2) =>

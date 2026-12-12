@@ -2428,6 +2428,92 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task PositionChangedCanRedirectResizedSourceReplacementScroll()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsSource = items,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					!controller.IsScrollInteractionActive());
+				controller.UpdateResizeState();
+
+				bool requestedScroll = false;
+				bool redirected = false;
+				carousel.CurrentItemChanged += (_, args) =>
+				{
+					if (!requestedScroll && args.CurrentItem is null)
+					{
+						requestedScroll = true;
+						carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: true);
+					}
+				};
+				carousel.PositionChanged += (_, args) =>
+				{
+					if (!redirected && args.CurrentPosition == 3)
+					{
+						redirected = true;
+						carousel.Position = 2;
+					}
+				};
+
+				carousel.ItemsSource = replacement;
+				Assert.True(requestedScroll);
+				Assert.True(controller.HasPendingAnimatedScrollTo);
+				Assert.Null(carousel.CurrentItem);
+				Assert.Equal(0, carousel.Position);
+
+				var bounds = collectionView.Bounds;
+				var resizedHeight = bounds.Height - 40;
+				carousel.HeightRequest = (double)resizedHeight;
+				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, resizedHeight);
+				controller.UpdateResizeState();
+				Assert.Equal(3, controller.PositionBeforeBoundsChange);
+
+				collectionView.SetNeedsLayout();
+				collectionView.LayoutIfNeeded();
+				controller.ViewDidLayoutSubviews();
+				await AssertEventually(() => redirected);
+				Assert.Equal(2, carousel.Position);
+
+				var indexPath = controller.GetScrollToIndexPath(2);
+				await AssertEventually(() =>
+				{
+					if (carousel.Position != 2 || !ReferenceEquals(carousel.CurrentItem, replacement[2]) ||
+						collectionView.CellForItem(indexPath) is not TemplatedCell2 cell || cell.Hidden ||
+						cell.PlatformHandler?.VirtualView is not View view || !ReferenceEquals(view.BindingContext, replacement[2]))
+					{
+						return false;
+					}
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
+				});
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, false, false, false)]
