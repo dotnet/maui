@@ -2523,7 +2523,6 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData("same size", "Change", 1, 1)]
 		[InlineData("grew", "Reset", -1, 0)]
-		[InlineData("repeated", "Reset", -1, 0)]
 		[InlineData("stale identity", "Reset", -1, 0)]
 		public async Task IndexlessGroupRefreshUsesRangeChangeOnlyForUnambiguousEqualSize(string scenario, string action, int index, int count)
 		{
@@ -2533,8 +2532,6 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var group = new List<string> { "Old" };
 				var groups = new IndexlessGroupCollection { new List<string> { "Prefix" }, group };
-				if (scenario == "repeated")
-					groups.Add(group);
 				var notifier = new MockCollectionChangedNotifier();
 				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
 
@@ -2553,13 +2550,15 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
-		public async Task UnchangedIndexlessRepeatedGroupRefreshCanOptIntoFirstRangeObserverCallback(bool enabled, bool replaceReference)
+		public async Task IndexlessRepeatedGroupRefreshPreservesFirstRangeObserverCallbackUnlessOptedOut(bool enabled, bool replaceReference)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				const string switchName = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				var switchName = replaceReference
+					? "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh"
+					: "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				var group = new List<string> { "Unchanged" };
 				var replacement = new List<string> { group[0] };
@@ -2581,11 +2580,12 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						groups.RefreshWithoutIndex(group);
 
-					if (enabled)
+					var rangeChanged = replaceReference ? enabled : !enabled;
+					if (rangeChanged)
 						Assert.Equal((0, 1), Assert.Single(observer.Changes));
 					else
 						Assert.Empty(observer.Changes);
-					Assert.Equal(enabled ? 0 : 1, observer.ResetCount);
+					Assert.Equal(rangeChanged ? 0 : 1, observer.ResetCount);
 					Assert.Equal(replaceReference ? 3 : 2, adapter.ItemCount);
 				}
 				finally

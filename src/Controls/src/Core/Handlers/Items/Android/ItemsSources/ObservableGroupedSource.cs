@@ -1172,13 +1172,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (newItems.Count == 1)
 			{
+				// Unchanged, undecorated single-group refreshes historically notified
+				// the first occurrence. The strict switch opts in to a full reset.
+				var firstMatch = !changesReferences && (legacy || !HasHeader && !HasFooter
+					&& !_hasGroupHeaders && !_hasGroupFooters
+					&& !(AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh", out var strict) && strict));
 				var start = -1;
 				for (int n = 0; n < _groupItems.Count; n++)
 				{
 					if (SameGroup(oldItems[0], _groupItems[n])
 						&& (!changesReferences || SameGroup(newItems[0], _groupSource[n])))
 					{
-						if (legacy && !changesReferences)
+						if (firstMatch)
 							return n;
 						if (start >= 0)
 							return -1;
