@@ -118,8 +118,7 @@ namespace Microsoft.Maui.Platform
 			bool allowDuringCreation = headerSnapshot is null && view is not null &&
 				(view.Cookies is null || isHostless);
 			bool nativeManaged = headerSnapshot is null && view is not null && attachedView is not null &&
-				!ReferenceEquals(attachedView, this) &&
-				(isLocal || isHostless || view.Cookies is null || isHttp);
+				!ReferenceEquals(attachedView, this);
 
 			bool OwnsSecondaryLoad() =>
 				!_disconnected && _loadVersion == version &&

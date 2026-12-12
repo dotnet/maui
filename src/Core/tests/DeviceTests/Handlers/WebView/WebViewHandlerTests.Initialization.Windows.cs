@@ -134,6 +134,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SecondNativeManagedMauiWebViewSetsHostedCustomSchemeWithCookieContainer()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = CreateHandler(new WebViewStub { Cookies = new CookieContainer() });
+				var secondView = new MauiWebView(handler);
+				try
+				{
+					Assert.Null(handler.PlatformView.CoreWebView2);
+					var uri = new Uri("maui-test://bundle/index.html");
+					await secondView.LoadUrlAsync(uri.AbsoluteUri, null);
+
+					// WebView2 resolves registered schemes; verify MAUI hands it the requested URI.
+					Assert.Equal(uri, secondView.Source);
+				}
+				finally
+				{
+					secondView.Close();
+					var primary = handler.PlatformView;
+					((IElementHandler)handler).DisconnectHandler();
+					primary.Close();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, null)]
 		[InlineData(true, null)]
