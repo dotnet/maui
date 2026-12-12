@@ -1805,6 +1805,58 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task OnScrollToAppliedOnlyReportsExplicitCarouselViewScrolls()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<AdapterTrackingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = (AdapterTrackingCarouselRecyclerView)handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) == 0);
+				recycler.AppliedScrolls.Clear();
+
+				Task.Run(() => items[1] = "R").GetAwaiter().GetResult();
+				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+				AppContext.TryGetSwitch(switchName, out var originalValue);
+				try
+				{
+					AppContext.SetSwitch(switchName, false);
+					items.Add("D");
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, originalValue);
+				}
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				Assert.True(adapter.CollectionChangedDispatcher.HasPendingMainThreadChanges);
+				Assert.Equal(-1, adapter.GetPositionForItem("D"));
+				carousel.CurrentItem = "D";
+				Assert.Equal(0, carousel.Position);
+				await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
+					carousel.Position == 3 && Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 3);
+				Assert.Empty(recycler.AppliedScrolls);
+
+				carousel.ScrollTo(1, position: ScrollToPosition.Center, animate: false);
+				await AssertEventually(() => GetPlatformPosition(handler) == 1);
+				Assert.Equal((1, 1), Assert.Single(recycler.AppliedScrolls));
+			});
+		}
+
 		sealed class ScrollOffsetRecordingLayoutManager(global::Android.Content.Context context, int target)
 			: LinearLayoutManager(context, LinearLayoutManager.Horizontal, false)
 		{
@@ -1838,6 +1890,7 @@ namespace Microsoft.Maui.DeviceTests
 			public ScrollToRequestEventArgs TrackedScrollRequest { get; set; }
 			public int TrackedPlatformScrolls { get; private set; }
 			public int TrackedRequestHooks { get; private set; }
+			public List<(int Index, int Position)> AppliedScrolls { get; } = new();
 
 			public override void ScrollTo(ScrollToRequestEventArgs args)
 			{
@@ -1850,6 +1903,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			protected override void OnScrollToApplied(ScrollToRequestEventArgs args, int position)
 			{
+				AppliedScrolls.Add((args.Index, position));
 				if (OffsetAfterNativeScroll)
 					ApplyOffset(args, position);
 			}
