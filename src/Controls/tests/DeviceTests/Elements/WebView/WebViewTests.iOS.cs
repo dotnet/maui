@@ -188,6 +188,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CanceledSourceDoesNotAuthorizeSameValueFromAnotherOrigin()
+		{
+			SetupBuilder();
+
+			using var destination = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("landing"));
+			var landingUrl = $"{destination.Origin}/landing";
+			using var origin = new LoopbackHttpServer(request => LoopbackHttpResponse.Redirect(
+				request.Path == "/start" ? "/hop" : landingUrl));
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue };
+			var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			void CancelFirstLanding(object? sender, WebNavigatingEventArgs args)
+			{
+				if (args.Url != landingUrl)
+					return;
+
+				args.Cancel = true;
+				webView.Navigating -= CancelFirstLanding;
+				cancelled.TrySetResult();
+			}
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				webView.Navigating += CancelFirstLanding;
+				webView.Source = new UrlWebViewSource { Url = landingUrl, Headers = headers };
+				await cancelled.Task.WaitAsync(RequestHeadersTimeout);
+				Assert.Empty(destination.RequestsFor("/landing"));
+
+				var loaded = WaitForNavigatedAsync(webView, landingUrl);
+				webView.Source = new UrlWebViewSource { Url = $"{origin.Origin}/start", Headers = headers };
+				await loaded;
+
+				AssertAllCarryHeader(origin.RequestsFor("/start"), expectedCount: 1);
+				AssertAllCarryHeader(origin.RequestsFor("/hop"), expectedCount: 1);
+				Assert.Null(Assert.Single(destination.RequestsFor("/landing")).GetHeader(RequestHeaderName));
+			});
+		}
+
+		[Fact]
 		public async Task PendingUrlLoadUsesReplacementCookieContainer()
 		{
 			SetupBuilder();
