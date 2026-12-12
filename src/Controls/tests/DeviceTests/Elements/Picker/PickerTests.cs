@@ -238,7 +238,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task PrependedItemsSourceMappingSeesRefreshedItems(bool bindItem)
+		[InlineData(true, true)]
+		public async Task PrependedItemsSourceMappingSeesRefreshedItems(bool bindItem, bool wrapItemsMapper = false)
 		{
 			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
@@ -252,6 +253,9 @@ namespace Microsoft.Maui.DeviceTests
 				var originalMapper = handler._mapper;
 				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
 				var observed = new List<string>();
+				var itemsCalls = 0;
+				if (wrapItemsMapper)
+					mapper.AppendToMapping(nameof(IPicker.Items), (_, _) => itemsCalls++);
 				mapper.PrependToMapping(nameof(Picker.ItemsSource), (_, _) => observed.Add(handler.PlatformView.Text));
 				handler._mapper = mapper;
 				try
@@ -259,6 +263,8 @@ namespace Microsoft.Maui.DeviceTests
 					picker.BindingContext = new AncestorIndexContext(["B"], 0);
 					Assert.Equal("B", Assert.Single(observed));
 					Assert.Equal("B", handler.PlatformView.Text);
+					if (wrapItemsMapper)
+						Assert.True(itemsCalls > 0);
 				}
 				finally
 				{
