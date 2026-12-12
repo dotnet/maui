@@ -1775,7 +1775,8 @@ static class SetPropertyHelpers
 		}
 
 		var code = CSharpExpressionHelpers.TransformQuotesWithSemantics(expression, compilation, dataType, rootType);
-		analysis = ExpressionAnalyzer.Analyze(code, "__source", dataType, rootType, compilation, hasCancellationToken: isAsync);
+		analysis = ExpressionAnalyzer.Analyze(code, "__source", dataType, rootType, compilation,
+			hasCancellationToken: isAsync, preserveCallbackScope: true);
 		if (isAsync && referencedBindingContextType is not null
 			&& TryGetOwnerExpression("__source.BindingContext", dataType, context: null, compilation, out _, out var contextType)
 			&& contextType?.SpecialType == SpecialType.System_Object)
@@ -1844,7 +1845,7 @@ static class SetPropertyHelpers
 		}
 
 		var sourceTypeName = dataType.ToFQDisplayString();
-		if (isAsync && analysis.Captures.Any(static capture => capture.EvaluateInGetter))
+		if (analysis.Captures.Any(static capture => capture.EvaluateInGetter))
 		{
 			var expressionSyntax = ParseBindingExpression(rewritten);
 			var references = expressionSyntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()

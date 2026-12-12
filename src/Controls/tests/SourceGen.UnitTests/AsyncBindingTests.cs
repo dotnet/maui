@@ -457,6 +457,36 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			&& diagnostic.GetMessage().Contains($"cannot observe members read by a {patternKind} pattern", StringComparison.Ordinal));
 	}
 
+	[Fact]
+	public void SynchronousGetterKeepsPageCallInsideCallbackWithCancellationAwareBindBack()
+	{
+		const string expression = "{= ReadWithFormatterSync(s => this.FormatForBinding(s)), BindBack=SaveAsyncWithToken}";
+		var code = ModelCode.Replace("public string Name => User.Name;", """
+			public string Name => User.Name;
+			public string ReadWithFormatterSync(Func<string, string> formatter) => formatter(Name);
+			""", StringComparison.Ordinal)
+			.Replace("public TestPage() => InitializeComponent();", """
+			string FormatForBinding(string value) => "[" + value + "]";
+			public TestPage() => InitializeComponent();
+			""", StringComparison.Ordinal);
+		var (page, output, model) = Compile(expression, modelCode: code);
+		Assert.Contains("asyncSetter:", output, StringComparison.Ordinal);
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal("[ready]", entry.Text);
+		entry.Text = "edited";
+		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+
+		using var harness = new XamlHotReloadTestHarness(nameof(SynchronousGetterKeepsPageCallInsideCallbackWithCancellationAwareBindBack), "Test.TestPage", code);
+		var generation = harness.Generate(PageXaml("literal"), PageXaml(expression));
+		harness.RunLive(generation, live =>
+		{
+			var updated = live.GetInstance<ContentPage>();
+			updated.BindingContext = Activator.CreateInstance(updated.GetType().Assembly.GetType("Test.VM")!)!;
+			live.ApplyUpdate<ContentPage>(1);
+			Assert.Equal("[ready]", Assert.IsType<Entry>(updated.Content).Text);
+		});
+	}
+
 	[Theory]
 	[InlineData("{Binding Path=(await GetPendingUserDataAsync(ct)).Name, FallbackValue=pending}")]
 	[InlineData("{= (await GetPendingUserDataAsync(ct)).Name}")]

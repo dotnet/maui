@@ -94,7 +94,7 @@ internal readonly struct ExpressionAnalysisResult
 /// </summary>
 internal static class ExpressionAnalyzer
 {
-	sealed class PageCaptureRewriter(ITypeSymbol? rootType, ITypeSymbol? dataType, bool hasCancellationToken, Compilation? compilation)
+	sealed class PageCaptureRewriter(ITypeSymbol? rootType, ITypeSymbol? dataType, bool hasCancellationToken, bool preserveCallbackScope, Compilation? compilation)
 		: CSharpSyntaxRewriter
 	{
 		readonly Dictionary<(string Expression, bool InGetter), LocalCapture> _capturesByExpression = new();
@@ -130,8 +130,8 @@ internal static class ExpressionAnalyzer
 				return base.VisitInvocationExpression(node);
 
 			var invocation = name.ToString() + node.ArgumentList;
-			var inGetter = hasCancellationToken && (NeedsGetterScope(invocation, dataType, compilation)
-				|| node.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(identifier =>
+			var inGetter = (hasCancellationToken && NeedsGetterScope(invocation, dataType, compilation))
+				|| (preserveCallbackScope && node.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(identifier =>
 					identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
 					&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)
 					&& CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier)
@@ -226,7 +226,7 @@ internal static class ExpressionAnalyzer
 	/// <param name="dataType">Optional DataType symbol to filter handlers (only include members on this type)</param>
 	/// <param name="rootType">Optional root type (page/view) to identify local members that need capturing</param>
 	/// <returns>Analysis result with handlers, captures, and transformed expression</returns>
-	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null, bool hasCancellationToken = false)
+	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null, bool hasCancellationToken = false, bool preserveCallbackScope = false)
 	{
 		var transformedExpression = expression;
 
@@ -249,7 +249,7 @@ internal static class ExpressionAnalyzer
 			transformedExpression = trimmed.Substring("BindingContext.".Length);
 		}
 
-		var rewriter = new PageCaptureRewriter(rootType, dataType, hasCancellationToken, compilation);
+		var rewriter = new PageCaptureRewriter(rootType, dataType, hasCancellationToken, preserveCallbackScope || hasCancellationToken, compilation);
 		if (rootType is not null || transformedExpression.Contains("this"))
 			transformedExpression = rewriter.Rewrite(transformedExpression);
 		var captures = rewriter.Captures;
