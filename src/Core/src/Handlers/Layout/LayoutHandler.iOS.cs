@@ -201,6 +201,14 @@ namespace Microsoft.Maui.Handlers
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(entryHandler.ContainerView, childPlatformView)))
 					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+				|| (child.Handler is PickerHandler pickerHandler && pickerHandler.GetType() == typeof(PickerHandler)
+					&& PickerHandler.PlatformViewFactory is null && pickerHandler.UsesOnlyFrameworkMappings
+					&& pickerHandler.PlatformView is { } picker && picker.GetType() == typeof(Platform.MauiPicker)
+					&& (ReferenceEquals(picker, childPlatformView)
+						|| (childPlatformView.GetType() == typeof(WrapperView)
+							&& ReferenceEquals(pickerHandler.ContainerView, childPlatformView)
+							&& ReferenceEquals(picker.Superview, childPlatformView)))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is DatePickerHandler datePickerHandler && datePickerHandler.GetType() == typeof(DatePickerHandler)
 					&& DatePickerHandler.PlatformViewFactory is null && datePickerHandler.UsesOnlyFrameworkMappings
 					&& datePickerHandler.PlatformView is { } datePicker && datePicker.GetType() == typeof(NativeDatePicker)
