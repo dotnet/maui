@@ -64,23 +64,39 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		[InlineData(true, true)]
 		[InlineData(true, true, true)]
+		[InlineData(true, true, false, false, true)]
 		[InlineData(false, true)]
 		[InlineData(false, true, true, false, true)]
+#if WINDOWS
+		[InlineData(true, true, false, false, true, true)]
+#endif
 #if ANDROID
 		[InlineData(false, false, true, true, true)]
 		[InlineData(false, true, false, true)]
 #endif
 		public async Task PickerPreservesWritableAncestorSelectionOrderWithStableItems(bool bindIndex, bool wrapIndexMapper = false,
-			bool assignItemsSource = false, bool material = false, bool bindItemsSource = false)
+			bool assignItemsSource = false, bool material = false, bool bindItemsSource = false, bool replaceBoundItems = false)
 		{
 			var items = new[] { "A", "B" };
-			var picker = assignItemsSource ? new Picker { ItemsSource = items } : new Picker { Items = { "A", "B" } };
-			if (bindItemsSource)
-				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(AncestorIndexContext.Items),
-					BindingMode.OneWay, source: new AncestorIndexContext(items, 0)));
+			var picker = assignItemsSource ? new Picker { ItemsSource = items } :
+				bindItemsSource ? new Picker() : new Picker { Items = { "A", "B" } };
+			if (replaceBoundItems)
+				picker.SetBinding(Picker.TitleProperty, nameof(AncestorItemContext.Choice));
+			var itemsOwner = bindItemsSource ? new ContentView { BindingContext = items } : null;
+			if (itemsOwner is not null)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(BindableObject.BindingContext),
+					BindingMode.OneWay, source: itemsOwner));
 			var previous = new AncestorItemContext { Choice = "A", Index = 0 };
 			var next = new AncestorItemContext { Choice = "B", Index = 1 };
 			var parent = new ContentView { BindingContext = previous, Content = picker };
+			if (replaceBoundItems)
+			{
+				picker.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(Picker.Title))
+						itemsOwner.BindingContext = new[] { "C", "D" };
+				};
+			}
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext));
@@ -113,7 +129,7 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<PickerHandler>(picker, async handler =>
 			{
 				await VerifyOrder(handler, new PropertyMapper<IPicker, IPickerHandler>(handler._mapper));
-				Assert.Equal("B", await GetPlatformControlText(handler.PlatformView));
+				Assert.Equal(replaceBoundItems ? "D" : "B", await GetPlatformControlText(handler.PlatformView));
 			});
 
 			Task VerifyOrder<THandler>(ElementHandler handler, PropertyMapper<IPicker, THandler> mapper) where THandler : IElementHandler =>
@@ -139,8 +155,8 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else
 						parent.BindingContext = next;
-					Assert.Equal((0, (object)"A"), Assert.Single(observed));
-					Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+					Assert.Equal(replaceBoundItems ? (1, (object)"D") : (0, (object)"A"), Assert.Single(observed));
+					Assert.Equal((1, (object)(replaceBoundItems ? "D" : "B")), (picker.SelectedIndex, picker.SelectedItem));
 					Assert.Equal(("A", 0), (previous.Choice, previous.Index));
 					Assert.Equal(("B", 1), (next.Choice, next.Index));
 				});
@@ -301,22 +317,6 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #endif
 
-#if ANDROID
-		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		[InlineData(true, false)]
-		public async Task MaterialItemsSourceMappingSeesRefreshedItems(bool bindItem, bool bindIndex = true)
-		{
-			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
-			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
-			if (bindItem)
-				picker.SetBinding(Picker.SelectedItemProperty, nameof(AncestorIndexContext.Item), BindingMode.OneWay);
-			if (bindIndex)
-				picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
-
-			await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
-			{
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -348,6 +348,22 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
+#if ANDROID
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(true, false)]
+		public async Task MaterialItemsSourceMappingSeesRefreshedItems(bool bindItem, bool bindIndex = true)
+		{
+			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(AncestorIndexContext.Item), BindingMode.OneWay);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
+
+			await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
 				Assert.Equal("A", handler.PlatformView.Picker.Text);
 				var originalMapper = handler._mapper;
 				var mapper = new PropertyMapper<IPicker, PickerHandler2>(originalMapper);
