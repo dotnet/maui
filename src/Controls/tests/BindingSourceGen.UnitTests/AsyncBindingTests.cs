@@ -1143,11 +1143,15 @@ public class AsyncBindingTests
 	[InlineData(true, false, true, false, false, true, true)]
 	[InlineData(false, true, true, false, false, true, true)]
 	[InlineData(true, true, true, false, false, true, true)]
+	[InlineData(false, false, true, false, false, false, true)]
+	[InlineData(true, false, true, false, false, false, true)]
+	[InlineData(false, true, true, false, false, false, true)]
+	[InlineData(true, true, true, false, false, false, true)]
 	public void RawTaskGetterPreservesTask(bool create, bool cancellationAware, bool inferredSetter = false, bool valueTask = false, bool methodGroup = false, bool tokenSetter = false, bool asyncSetter = false)
 	{
 		var getter = cancellationAware ? "static (VM vm, CancellationToken ct) => vm.Value" : "static (VM vm) => vm.Value";
 		var setter = methodGroup ? "VM.Assign"
-			: asyncSetter ? "static (vm, value, ct) => { vm.LastAssigned = value; return Task.CompletedTask; }"
+			: asyncSetter ? (tokenSetter ? "static (vm, value, ct) => vm.AssignAsync(value)" : "static (vm, value) => vm.AssignAsync(value)")
 			: tokenSetter ? "static (vm, value, ct) => vm.LastAssigned = value"
 			: cancellationAware && !inferredSetter ? "static (VM vm, Task<string> value) => vm.LastAssigned = value"
 			: "static (vm, value) => vm.LastAssigned = value";
@@ -1164,6 +1168,7 @@ public class AsyncBindingTests
 				public object LastAssigned { get; set; }
 				public static void Assign(VM vm, {{taskType}} value) => vm.LastAssigned = value;
 				public static void Assign(VM vm, object value) => vm.LastAssigned = "wrong overload";
+				public Task AssignAsync(object value) { LastAssigned = value; return Task.CompletedTask; }
 			}
 			public sealed class Scenario : BindableObject
 			{
