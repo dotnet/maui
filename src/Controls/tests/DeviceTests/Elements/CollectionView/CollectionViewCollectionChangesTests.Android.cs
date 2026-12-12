@@ -2074,6 +2074,57 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task GroupedAppendWithReplacementsInMultipleSiblings(bool synchronous)
+		{
+			var items = new ObservableCollection<string> { "a", "b" };
+			var firstSibling = new ObservableCollection<string> { "c" };
+			var secondSibling = new ObservableCollection<string> { "d" };
+			var view = CreateCollectionView(new[] { items, firstSibling, secondSibling });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						firstSibling[0] = "x";
+						secondSibling[0] = "y";
+					}).GetAwaiter().GetResult();
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						items.Add("e");
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+					Assert.Equal(synchronous ? 5 : 4, adapter.ItemCount);
+					Assert.Equal(synchronous ? 2 : -1, adapter.GetPositionForItem("e"));
+					await DispatchBarrier(view);
+					Assert.Equal(synchronous
+						? new[] { "insert:2:1|a,b,e,c,d", "change:3:1|a,b,e,x,d", "change:4:1|a,b,e,x,y" }
+						: new[] { "change:2:1|a,b,x,d", "change:3:1|a,b,x,y", "insert:2:1|a,b,e,x,y" }, observer.Events);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, 1)]
 		[InlineData(true, 1)]
 		[InlineData(true, 0)]

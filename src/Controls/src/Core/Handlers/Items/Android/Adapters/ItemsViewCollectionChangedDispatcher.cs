@@ -834,9 +834,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			index == snapshot.Count && _collectionView is { IsGrouped: true } &&
 			!_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
 			// Appending changes no existing child indices. Pending replacements resolve flattened offsets at delivery.
-			_indexedSuffixSnapshot is { IsGroupedRoot: false } sibling &&
-			!ReferenceEquals(snapshot.OriginalCollection, sibling.OriginalCollection) &&
-			HasOnlyBackgroundReplacements(sibling) && GroupedSource?.IsUniqueGroupSnapshot(sibling) == true;
+			_pendingMainThreadChangeCount == 0 && GroupedSource is not null &&
+			CanOvertake(snapshot, index, index, allowOtherGroups: true, replacementsOnly: true);
 
 		bool CanDeliverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{
