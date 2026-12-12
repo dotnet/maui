@@ -291,7 +291,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			Dictionary<int, IItemsViewSource> snapshots = null;
 			HashSet<IItemsViewSource> retainedSources = null;
-			if (change is not null && HasDeferredItems && _groupableItemsView is SelectableItemsView { IsItemTapEnabled: true })
+			if (change is not null && HasDeferredItems && _groupableItemsView is SelectableItemsView selectable)
 			{
 				for (int i = 0; i < _groups.Count; i++)
 				{
@@ -304,12 +304,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if ((uint)newIndex < (uint)_groupSource.Count &&
 						(source is ObservableItemsSource
 							? ReferenceEquals(group, _groupSource[newIndex])
-							: IsSameGroup(group, _groupSource[newIndex])))
+							: IsSameGroup(group, _groupSource[newIndex])) &&
+						(selectable.IsItemTapEnabled || ContainsSelection(source, selectable)))
 					{
 						(snapshots ??= new()).Add(newIndex, source);
 						(retainedSources ??= new()).Add(source);
 					}
 				}
+			}
+
+			static bool ContainsSelection(IItemsViewSource source, SelectableItemsView selectable)
+			{
+				// A selected projected item still needs its display snapshot after tap opt-out.
+				if (source is ObservableItemsSource { HasDeferredGroupSnapshot: false })
+					return false;
+
+				if (selectable.SelectionMode == SelectionMode.Single)
+					return selectable.SelectedItem is { } item && source.GetPosition(item) >= 0;
+
+				if (selectable.SelectionMode == SelectionMode.Multiple)
+				{
+					var selected = selectable.SelectedItems;
+					for (int i = 0; i < selected.Count; i++)
+					{
+						if (source.GetPosition(selected[i]) >= 0)
+							return true;
+					}
+				}
+
+				return false;
 			}
 
 			ClearGroupTracking(retainedSources);
