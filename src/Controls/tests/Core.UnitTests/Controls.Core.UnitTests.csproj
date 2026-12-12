@@ -33,6 +33,7 @@
 
   <PropertyGroup>
     <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.Maui.Controls.Generated</InterceptorsNamespaces>
+    <MauiEnhancedCssEnabled>true</MauiEnhancedCssEnabled>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference
@@ -46,6 +47,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <CompilerVisibleProperty Include="MauiEnhancedCssEnabled" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="GenKind" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="TargetPath" />
+    <!-- Deliberately not embedded: these tests must use the generated factory. -->
+    <AdditionalFiles Include="StyleSheets/ResourceFixtures/cascade.css" GenKind="Css" TargetPath="ResourceFixtures/cascade.css" />
+    <EmbeddedResource Include="StyleSheets\ImportFixtures\App\app.css" LogicalName="EnhancedCss.ImportFixtures.App.app.css" />
+    <EmbeddedResource Include="StyleSheets\ImportFixtures\Shared\theme.css" LogicalName="EnhancedCss.ImportFixtures.Shared.theme.css" />
+    <EmbeddedResource Include="StyleSheets\ResourceFixtures\grammar.css" LogicalName="EnhancedCss.ResourceFixtures.grammar.css" />
     <Compile Include="..\..\..\Core\tests\UnitTests\TestClasses\DispatcherStub.cs" Link="TestClasses\DispatcherStub.cs" />
   </ItemGroup>
 

@@ -18,7 +18,7 @@ public static class SourceGeneratorDriver
 {
 	private static MetadataReference[]? MauiReferences;
 
-	public record AdditionalFile(AdditionalText Text, string Kind, string RelativePath, string? TargetPath, string? ManifestResourceName, string? TargetFramework, string? NoWarn, string LineInfo = "enable", bool EnableIncrementalHotReload = false, bool EnableDiagnostics = true, string Inflator = "SourceGen", string? LineInfoMetadata = null, string? Configuration = null, bool EnablePreviewFeatures = false, bool? LazyRD = null, string? TrimmableStyles = null, bool? EnableHotReload = null, bool? InferDataTemplateDataType = null);
+	public record AdditionalFile(AdditionalText Text, string Kind, string RelativePath, string? TargetPath, string? ManifestResourceName, string? TargetFramework, string? NoWarn, string LineInfo = "enable", bool EnableIncrementalHotReload = false, bool EnableDiagnostics = true, string Inflator = "SourceGen", string? LineInfoMetadata = null, string? Configuration = null, bool EnablePreviewFeatures = false, bool? LazyRD = null, string? TrimmableStyles = null, bool? EnableHotReload = null, bool? InferDataTemplateDataType = null, bool? EnhancedCss = null);
 	public static GeneratorDriverRunResult RunGenerator<T>(Compilation compilation, AdditionalFile additionalFile, bool assertNoCompilationErrors = true, IncrementalGeneratorOutputKind disabledOutputs = IncrementalGeneratorOutputKind.None)
 		where T : IIncrementalGenerator, new()
 		=> RunGenerator<T>(compilation, additionalFiles: [additionalFile], assertNoCompilationErrors, disabledOutputs);
@@ -45,8 +45,9 @@ public static class SourceGeneratorDriver
 		if (assertNoCompilationErrors)
 		{
 			var compilationErrors = updatedCompilation.GetDiagnostics()
-				.Where(d => d.Severity == DiagnosticSeverity.Error)
-				.Where(d => d.Location.SourceTree?.FilePath?.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase) == true)
+				.Where(d => d.Severity == DiagnosticSeverity.Error && d.Location.SourceTree?.FilePath is string path
+					&& (path.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)
+						|| path.EndsWith(".compiled.css.sg.cs", StringComparison.OrdinalIgnoreCase)))
 				.ToArray();
 
 			if (compilationErrors.Length > 0)
@@ -226,6 +227,7 @@ public static class SourceGeneratorDriver
 					"build_property.MauiXamlLazyRD" => _additionalFile.LazyRD?.ToString().ToLowerInvariant(),
 					"build_property.MauiXamlTrimmableStyles" => _additionalFile.TrimmableStyles,
 					"build_property.MauiXamlInferDataTemplateDataType" => _additionalFile.InferDataTemplateDataType?.ToString().ToLowerInvariant(),
+					"build_property.MauiEnhancedCssEnabled" => _additionalFile.EnhancedCss?.ToString().ToLowerInvariant(),
 					_ => null
 				};
 

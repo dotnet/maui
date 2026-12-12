@@ -327,27 +327,27 @@ namespace Microsoft.Maui.Controls
 		}
 
 		// Runs on every visual state change, so nothing is allocated unless the recognizer is created.
-		internal static void SetupForPointerOverVSM(
+		internal static void SetupForPointerOver(
 			VisualElement element,
 			Action<VisualElement, bool> updatePointerState,
-			ref PointerGestureRecognizer? recognizer)
+			ref PointerGestureRecognizer? recognizer,
+			bool tracksCssHover)
 		{
-			bool hasPointerOverVSM =
-				element.HasVisualState(VisualStateManager.CommonStates.PointerOver);
+			bool shouldTrack = tracksCssHover || element.HasVisualState(VisualStateManager.CommonStates.PointerOver);
 
-			if (hasPointerOverVSM && recognizer == null)
+			if (shouldTrack && recognizer == null)
 			{
-				recognizer = CreateForPointerOverVSM(element, updatePointerState);
+				recognizer = CreateForPointerOver(element, updatePointerState);
 				((IGestureController)element).CompositeGestureRecognizers.Add(recognizer);
 			}
-			else if (!hasPointerOverVSM && recognizer != null)
+			else if (!shouldTrack && recognizer != null)
 			{
 				((IGestureController)element).CompositeGestureRecognizers.Remove(recognizer);
 				recognizer = null;
 			}
 		}
 
-		static PointerGestureRecognizer CreateForPointerOverVSM(VisualElement element, Action<VisualElement, bool> updatePointerState)
+		static PointerGestureRecognizer CreateForPointerOver(VisualElement element, Action<VisualElement, bool> updatePointerState)
 		{
 			var recognizer = new PointerGestureRecognizer();
 			recognizer.PointerEntered += (s, e) => updatePointerState(element, true);
