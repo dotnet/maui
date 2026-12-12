@@ -45,7 +45,7 @@
                 Grid.Column="1"
                 Text="{Binding CardTitle, FallbackValue='Card Title'}"
                 FontAttributes="Bold"
-                FontSize="Large"
+                FontSize="18"
                 VerticalTextAlignment="Center"
                 HorizontalTextAlignment="Start" />
             <BoxView

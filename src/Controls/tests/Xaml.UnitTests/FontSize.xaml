@@ -4,8 +4,7 @@
 			 x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.FontSize">
 	<VerticalStackLayout>
 		<Label x:Name="l42" FontSize="42" />
-		<Label x:Name="lmedium" FontSize="Medium" />
-		<Label x:Name="ldefault" FontSize="Default" />
-		<Button x:Name="bdefault" FontSize="Default" />
+		<Label x:Name="fractionalLabel" FontSize="18.5" />
+		<Button x:Name="numericButton" FontSize="16" />
 	</VerticalStackLayout>
 </ContentPage>

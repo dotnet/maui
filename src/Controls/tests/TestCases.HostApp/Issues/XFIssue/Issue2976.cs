@@ -44,7 +44,7 @@ public class NativeListPage : ContentPage
 
 		var fasterListView = new NativeListView(); // CUSTOM RENDERER using a native control
 #pragma warning disable CS0618 // Type or member is obsolete
-		fasterListView.VerticalOptions = LayoutOptions.FillAndExpand; // REQUIRED: To share a scrollable view with other views in a StackLayout, it should have a VerticalOptions of FillAndExpand.
+		fasterListView.VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true); // REQUIRED: To share a scrollable view with other views in a StackLayout, it should have a VerticalOptions of FillAndExpand.
 #pragma warning restore CS0618 // Type or member is obsolete
 		fasterListView.Items = tableItems;
 		fasterListView.ItemSelected += async (sender, e) =>
@@ -269,7 +269,7 @@ public class NativeListViewPage2 : ContentPage
 		var nativeListView2 = new NativeListView2(); // CUSTOM RENDERER using a native control
 
 #pragma warning disable CS0618 // Type or member is obsolete
-		nativeListView2.VerticalOptions = LayoutOptions.FillAndExpand; // REQUIRED: To share a scrollable view with other views in a StackLayout, it should have a VerticalOptions of FillAndExpand.
+		nativeListView2.VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true); // REQUIRED: To share a scrollable view with other views in a StackLayout, it should have a VerticalOptions of FillAndExpand.
 #pragma warning restore CS0618 // Type or member is obsolete
 
 		nativeListView2.Items = DataSource.GetList();

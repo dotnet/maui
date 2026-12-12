@@ -77,9 +77,7 @@ namespace Microsoft.Maui.Controls.Maps
 		{
 			_mapElements = new MapElementCollection(this);
 			MoveToRegion(region);
-#pragma warning disable CS0618 // Type or member is obsolete
-			VerticalOptions = HorizontalOptions = LayoutOptions.FillAndExpand;
-#pragma warning restore CS0618 // Type or member is obsolete
+			VerticalOptions = HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true);
 
 			_pins.CollectionChanged += PinsOnCollectionChanged;
 			_mapElements.CollectionChanged += MapElementsCollectionChanged;

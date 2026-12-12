@@ -32,7 +32,7 @@
                                    HeightRequest="50"
                                    HorizontalTextAlignment="Center"
                                    Text="{Binding Name}"
-                                   VerticalOptions="CenterAndExpand" />
+                                   VerticalOptions="Center" />
                         </VerticalStackLayout>
                     </Border>
                 </DataTemplate>

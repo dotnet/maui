@@ -16,10 +16,10 @@ public class Bugzilla38112 : TestContentPage
 		{
 			View = new StackLayout
 			{
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				Orientation = StackOrientation.Horizontal,
 				Children = {
-					new Label { Text = "Switch 1", HorizontalOptions = LayoutOptions.StartAndExpand },
+					new Label { Text = "Switch 1", HorizontalOptions = new LayoutOptions(LayoutAlignment.Start, true) },
 					new Switch { AutomationId = "switch1", HorizontalOptions = LayoutOptions.End, IsToggled = true }
 				}
 			}
@@ -32,10 +32,10 @@ public class Bugzilla38112 : TestContentPage
 		{
 			View = new StackLayout
 			{
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				Orientation = StackOrientation.Horizontal,
 				Children = {
-					new Label { Text = "Switch 2", HorizontalOptions = LayoutOptions.StartAndExpand },
+					new Label { Text = "Switch 2", HorizontalOptions = new LayoutOptions(LayoutAlignment.Start, true) },
 					new Switch { AutomationId = "switch2", HorizontalOptions = LayoutOptions.End, IsToggled = true }
 				}
 			}
@@ -43,7 +43,7 @@ public class Bugzilla38112 : TestContentPage
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-		Label label = new Label { Text = "Switch 3", HorizontalOptions = LayoutOptions.StartAndExpand, AutomationId = "resultlabel" };
+		Label label = new Label { Text = "Switch 3", HorizontalOptions = new LayoutOptions(LayoutAlignment.Start, true), AutomationId = "resultlabel" };
 #pragma warning restore CS0618 // Type or member is obsolete
 		Switch switchie = new Switch { AutomationId = "switch3", HorizontalOptions = LayoutOptions.End, IsToggled = true, IsEnabled = false };
 		switchie.Toggled += (sender, e) =>
@@ -55,7 +55,7 @@ public class Bugzilla38112 : TestContentPage
 		{
 			View = new StackLayout
 			{
-				HorizontalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				Orientation = StackOrientation.Horizontal,
 				Children = {
 					label,

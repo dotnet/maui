@@ -56,7 +56,7 @@
                 <DataTemplate>
                     <Label
                         Margin="10"
-                        FontSize="Default"
+                        FontSize="14"
                         HeightRequest="20"
                         HorizontalTextAlignment="Center"
                         Text="{Binding .}"

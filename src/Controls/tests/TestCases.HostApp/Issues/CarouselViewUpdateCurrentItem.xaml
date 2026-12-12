@@ -20,13 +20,13 @@
                     <StackLayout Grid.Column="1">
                         <StackLayout Orientation="Horizontal">
                             <Label 
-                                Text="{Binding Title}" FontSize="Subtitle"
+                                Text="{Binding Title}" FontSize="16"
                                 LineBreakMode="WordWrap" />
                         </StackLayout>
-                        <Label Text="{Binding Title}" FontSize="Micro" />
-                        <Label Text="{Binding Title}" FontSize="Micro" />
-                        <Label Text="{Binding Title}" FontSize="Micro" />
-                        <Label Text="{Binding Title}" FontSize="Micro" />
+                        <Label Text="{Binding Title}" FontSize="10" />
+                        <Label Text="{Binding Title}" FontSize="10" />
+                        <Label Text="{Binding Title}" FontSize="10" />
+                        <Label Text="{Binding Title}" FontSize="10" />
                     </StackLayout>
                 </Grid>
             </DataTemplate>

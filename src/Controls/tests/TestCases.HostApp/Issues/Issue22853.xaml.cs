@@ -7,6 +7,12 @@
 		public Issue22853()
 		{
 			InitializeComponent();
+#if IOS
+			var captionSize = (double)UIKit.UIFont.PreferredCaption1.PointSize;
+			DescriptionLabel.FontSize = captionSize;
+			SeparatorLabel.FontSize = captionSize;
+			DateLabel.FontSize = captionSize;
+#endif
 		}
 	}
 }

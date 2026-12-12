@@ -7,7 +7,7 @@
         <DataTemplate x:Key="Template">
             <Image
                 Source="dotnet_bot.png"
-                AutomationProperties.Name="Cute dot net bot waving hi to you!"
+                SemanticProperties.Description="Cute dot net bot waving hi to you!"
                 HeightRequest="200"
                 HorizontalOptions="Center" />        
         </DataTemplate>

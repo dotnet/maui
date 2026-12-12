@@ -45,10 +45,15 @@ namespace Microsoft.Maui.Controls
 			if (setCurrentApplication)
 				SetCurrentApplication(this);
 
-#pragma warning disable CS0612 // Type or member is obsolete
 			_systemResources = new Lazy<IResourceDictionary?>(() =>
 			{
-				var systemResources = DependencyService.Get<ISystemResourcesProvider>()?.GetSystemResources();
+				// Precompiled libraries can still register the old interface. Look it up first
+				// so their provider keeps precedence over the built-in platform provider.
+#pragma warning disable CS0612 // Binary compatibility bridge
+				var legacyProvider = GetLegacySystemResourcesProvider();
+#pragma warning restore CS0612
+				var systemResources = SelectSystemResources(legacyProvider,
+					static () => DependencyService.Get<IPlatformSystemResourcesProvider>());
 				if (systemResources is not null)
 				{
 					systemResources.ValuesChanged += OnParentResourcesChanged;
@@ -57,13 +62,28 @@ namespace Microsoft.Maui.Controls
 				}
 				return systemResources;
 			});
-#pragma warning restore CS0612 // Type or member is obsolete
 
 			_platformConfigurationRegistry = new Lazy<PlatformConfigurationRegistry<Application>>(() => new PlatformConfigurationRegistry<Application>(this));
 
 			_platformAppTheme = AppInfo.RequestedTheme;
 			_lastAppTheme = _platformAppTheme;
 		}
+
+		[Obsolete]
+		static (bool Found, IResourceDictionary? Resources) GetLegacySystemResourcesProvider()
+		{
+			var provider = DependencyService.Get<ISystemResourcesProvider>();
+			return (provider is not null, provider?.GetSystemResources());
+		}
+
+		[Obsolete]
+		static Type? GetLegacySystemResourcesProviderType() =>
+			DependencyService.GetImplementationType<ISystemResourcesProvider>();
+
+		internal static IResourceDictionary? SelectSystemResources(
+			(bool Found, IResourceDictionary? Resources) legacyProvider,
+			Func<IPlatformSystemResourcesProvider?> getPlatformProvider) =>
+			legacyProvider.Found ? legacyProvider.Resources : getPlatformProvider()?.GetSystemResources();
 
 		/// <summary>
 		/// Terminates the application.
@@ -172,23 +192,25 @@ namespace Microsoft.Maui.Controls
 			return systemResources is not null;
 		}
 
-#pragma warning disable CS0612 // Type or member is obsolete
-		static bool HasCustomSystemResources() =>
-			DependencyService.GetImplementationType<ISystemResourcesProvider>() is { } type &&
-			!typeof(IDeviceStylesResourcesProvider).IsAssignableFrom(type);
+		static bool HasCustomSystemResources()
+		{
+#pragma warning disable CS0612 // Binary compatibility bridge
+			var type = GetLegacySystemResourcesProviderType() ?? DependencyService.GetImplementationType<IPlatformSystemResourcesProvider>();
+#pragma warning restore CS0612
+			return type is not null && !typeof(IDeviceStylesResourcesProvider).IsAssignableFrom(type);
+		}
 
 		internal static readonly string[] SystemStyleKeys =
 		[
-			Device.Styles.TitleStyleKey,
-			Device.Styles.SubtitleStyleKey,
-			Device.Styles.BodyStyleKey,
-			Device.Styles.ListItemTextStyleKey,
-			Device.Styles.ListItemDetailTextStyleKey,
-			Device.Styles.CaptionStyleKey,
+			"TitleStyle",
+			"SubtitleStyle",
+			"BodyStyle",
+			"ListItemTextStyle",
+			"ListItemDetailTextStyle",
+			"CaptionStyle",
 		];
 
 		static bool IsSystemStyleKey(string key) => Array.IndexOf(SystemStyleKeys, key) >= 0;
-#pragma warning restore CS0612 // Type or member is obsolete
 
 		/// <summary>
 		/// Sets the provider for app indexing and deep linking.

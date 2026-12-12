@@ -39,12 +39,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("Title")]
 		[InlineData("Subtitle")]
 		[InlineData("Caption")]
-		public void FontSizeDesignTypeConverter_NamedValuesStillValid(string value)
+		public void FontSizeDesignTypeConverter_NamedValuesAreRejected(string value)
 		{
-			// Named values are obsolete but should still be valid for backward compatibility
 			FontSizeDesignTypeConverter converter = new FontSizeDesignTypeConverter();
 			bool actual = converter.IsValid(value);
-			Assert.True(actual);
+			Assert.False(actual);
 		}
 
 		[Theory]

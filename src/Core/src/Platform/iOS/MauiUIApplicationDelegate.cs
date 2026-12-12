@@ -176,14 +176,14 @@ namespace Microsoft.Maui
 
 		IApplication IPlatformApplication.Application => _application!;
 
-		[Obsolete("Use the IPlatformApplication.Current.Services instead.")]
+		[Obsolete("Use the IPlatformApplication.Current.Services instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public IServiceProvider Services
 		{
 			get => _services!;
 			protected set => _services = value;
 		}
 
-		[Obsolete("Use the IPlatformApplication.Current.Application instead.")]
+		[Obsolete("Use the IPlatformApplication.Current.Application instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public IApplication Application
 		{
 			get => _application!;

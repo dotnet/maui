@@ -34,7 +34,7 @@
                 <Label Text="Subject:" />
                 <Entry Text="{Binding Subject}" />
                 <StackLayout Orientation="Horizontal">
-                    <Label Text="Is Html?" HorizontalTextAlignment="End"  HorizontalOptions="FillAndExpand" VerticalOptions="Center"/>
+                    <Label Text="Is Html?" HorizontalTextAlignment="End"  HorizontalOptions="Fill" VerticalOptions="Center"/>
                     <Switch IsToggled="{Binding IsHtml}" VerticalOptions="Center"/>
                 </StackLayout>
                 <Label Text="Body:" />
@@ -48,7 +48,7 @@
                 <Editor Text="{Binding AttachmentContents}" Keyboard="Chat" AutoSize="TextChanges" />
 
                 <StackLayout Orientation="Horizontal">
-                    <Label Text="Attach Multiple" HorizontalTextAlignment="End"  HorizontalOptions="FillAndExpand" VerticalOptions="Center"/>
+                    <Label Text="Attach Multiple" HorizontalTextAlignment="End"  HorizontalOptions="Fill" VerticalOptions="Center"/>
                     <Switch IsToggled="{Binding HasMultipleAttachements}" VerticalOptions="Center"/>
                 </StackLayout>
 

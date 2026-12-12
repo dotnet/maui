@@ -56,7 +56,7 @@ public class ShellGestures : TestShell
 			},
 			new WebView()
 			{
-				VerticalOptions = LayoutOptions.FillAndExpand,
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				Source = "https://www.dot.net/maui"
 			}
 		};

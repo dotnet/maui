@@ -20,10 +20,10 @@
                 <Button Text="Pick image and send email" Command="{Binding PickAndSendCommand}" />
                 <Button Text="Pick multiple files" Command="{Binding PickMultipleFilesCommand}" />
 
-                <Label Text="{Binding Text}" HorizontalOptions="FillAndExpand" />
+                <Label Text="{Binding Text}" HorizontalOptions="Fill" />
 
                 <Image Source="{Binding Image}" IsVisible="{Binding IsImageVisible}"
-                       HorizontalOptions="FillAndExpand" VerticalOptions="FillAndExpand" />
+                       HorizontalOptions="Fill" VerticalOptions="Fill" />
             </StackLayout>
         </ScrollView>
     </Grid>

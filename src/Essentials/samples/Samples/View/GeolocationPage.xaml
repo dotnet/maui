@@ -25,14 +25,14 @@
                 <Picker ItemsSource="{Binding Accuracies}"
                         SelectedIndex="{Binding Accuracy, Mode=TwoWay}"
                         IsEnabled="{Binding IsNotBusy}"
-                        HorizontalOptions="FillAndExpand" />
+                        HorizontalOptions="Fill" />
                 <Button Text="Refresh" Command="{Binding GetCurrentLocationCommand}" IsEnabled="{Binding IsNotBusy}" />
 
                 <Label Text="Foreground listener for Location:" FontAttributes="Bold" Margin="0,6,0,0" />
                 <StackLayout Orientation="Horizontal" Spacing="6">
-                    <Button Text="Start Listening" HorizontalOptions="FillAndExpand"
+                    <Button Text="Start Listening" HorizontalOptions="Fill"
                             Command="{Binding StartListeningCommand}" IsEnabled="{Binding IsNotListening}" />
-                    <Button Text="Stop listening" HorizontalOptions="FillAndExpand"
+                    <Button Text="Stop listening" HorizontalOptions="Fill"
                             Command="{Binding StopListeningCommand}" IsEnabled="{Binding IsListening}" />
                 </StackLayout>
                 <Label Text="{Binding ListeningLocationStatus}" />

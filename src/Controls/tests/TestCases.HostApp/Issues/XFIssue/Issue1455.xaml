@@ -45,9 +45,9 @@
         <ToolbarItem Command="{Binding ToggleLegacyMode}" Text="Toggle LegacyMode" />
     </controls:TestContentPage.ToolbarItems>
     <controls:TestContentPage.Content>
-        <ListView HorizontalOptions="FillAndExpand"
+        <ListView HorizontalOptions="Fill"
                   ItemTemplate="{StaticResource Issue1455DataTemplateSelector}"
                   ItemsSource="{Binding Items}"
-                  VerticalOptions="FillAndExpand" />
+                  VerticalOptions="Fill" />
     </controls:TestContentPage.Content>
 </controls:TestContentPage>

@@ -21,8 +21,8 @@
                     <DataTemplate>
                         <Label
                             Text="{Binding}"
-                            FontSize="Large"
-                            HorizontalOptions="CenterAndExpand"/>
+                            FontSize="18"
+                            HorizontalOptions="Center"/>
                     </DataTemplate>
                 </CarouselView.ItemTemplate>
                 <CarouselView.ItemsSource>

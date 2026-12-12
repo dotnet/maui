@@ -64,7 +64,7 @@ public class Issue4597 : TestContentPage
 					_listView.ItemsSource = new string[] { null };
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-					Device.BeginInvokeOnMainThread(() => button.Text = _appearText);
+					Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() => button.Text = _appearText);
 #pragma warning restore CS0612 // Type or member is obsolete
 #pragma warning restore CS0618 // Type or member is obsolete
 				}
@@ -76,7 +76,7 @@ public class Issue4597 : TestContentPage
 					_listView.ItemsSource = new string[] { _isUri ? _uriImage : _fileName };
 #pragma warning disable CS0618 // Type or member is obsolete
 #pragma warning disable CS0612 // Type or member is obsolete
-					Device.BeginInvokeOnMainThread(() => button.Text = _disappearText);
+					Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() => button.Text = _disappearText);
 #pragma warning restore CS0612 // Type or member is obsolete
 #pragma warning restore CS0618 // Type or member is obsolete
 				}

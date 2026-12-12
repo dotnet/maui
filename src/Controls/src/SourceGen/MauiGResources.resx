@@ -270,12 +270,19 @@
     <value>Property '{0}' is being set multiple times. Only the last value will be used.</value>
     <comment>0 is a property name (e.g., "Border.Content", "Label.Text")</comment>
   </data>
+  <data name="UnsupportedLayoutOptionsExpansionTitle" xml:space="preserve">
+    <value>Unsupported LayoutOptions value</value>
+  </data>
+  <data name="UnsupportedLayoutOptionsExpansionMessage" xml:space="preserve">
+    <value>"{0}" is no longer supported. The StackLayout expansion options are deprecated; please use a Grid instead. See https://github.com/dotnet/maui/issues/41007</value>
+    <comment>0 is the LayoutOptions value (e.g., "FillAndExpand")</comment>
+  </data>
   <data name="ObsoleteFontSizeTitle" xml:space="preserve">
-    <value>Obsolete FontSize value</value>
+    <value>Unsupported FontSize value</value>
   </data>
   <data name="ObsoleteFontSizeMessage" xml:space="preserve">
-    <value>"{0}" is obsolete: Named font sizes are obsolete; use a numeric FontSize value instead.</value>
-    <comment>0 is the NamedSize member name (e.g., "NamedSize.Large")</comment>
+    <value>Named font size "{0}" is no longer supported; use a numeric FontSize value instead. See https://github.com/dotnet/maui/issues/30927</value>
+    <comment>0 is the named size (e.g., "Large")</comment>
   </data>
   <data name="ReadOnlyBindablePropertyTitle" xml:space="preserve">
     <value>Read-only bindable property cannot be set</value>

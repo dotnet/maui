@@ -35,8 +35,8 @@ public class Issue4720 : TestNavigationPage
 			_webView = new Microsoft.Maui.Controls.WebView()
 			{
 				Source = new UrlWebViewSource { Url = "https://www.example.com/" },
-				HorizontalOptions = LayoutOptions.FillAndExpand,
-				VerticalOptions = LayoutOptions.FillAndExpand,
+				HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+				VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 				BackgroundColor = Colors.Red
 
 			};

@@ -6,8 +6,8 @@
     <ContentPage.ControlTemplate>
         <ControlTemplate>
             <StackLayout>
-                <Label Text="BASE" FontSize="30" FontAttributes="Bold" HorizontalOptions="CenterAndExpand" TextColor="Red"/>
-                <ContentPresenter HorizontalOptions="FillAndExpand" VerticalOptions="FillAndExpand" />
+                <Label Text="BASE" FontSize="30" FontAttributes="Bold" HorizontalOptions="Center" TextColor="Red"/>
+                <ContentPresenter HorizontalOptions="Fill" VerticalOptions="Fill" />
             </StackLayout>
         </ControlTemplate>
     </ContentPage.ControlTemplate>

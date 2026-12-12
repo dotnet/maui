@@ -382,7 +382,7 @@
             VerticalOptions="Center"/>
         <Entry x:Name="BackButtonTitleEntry"
             AutomationId="BackButtonTitleEntry"
-            HorizontalOptions="FillAndExpand"
+            HorizontalOptions="Fill"
             FontSize="12"
             Placeholder="Enter title"
             HeightRequest="32"/>

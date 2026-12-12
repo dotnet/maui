@@ -3,11 +3,10 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Compatibility.Platform.Android;
 using Xunit;
 
-#pragma warning disable CS0612 // Named font sizes are obsolete but still supported.
-
 namespace Microsoft.Maui.DeviceTests
 {
 	[Category(TestCategory.Compatibility)]
+	[Obsolete("Exercises the retained named-size implementation for binary compatibility.")]
 	public class FontNamedSizeServiceTests
 	{
 		[Theory]
@@ -24,7 +23,6 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(expected, service.GetNamedSize(NamedSize.Default, targetType, true));
 			Assert.Equal(expected, service.GetNamedSize(NamedSize.Default, targetType, false));
 		}
-
 		[Theory]
 		[InlineData(typeof(SearchBar))]
 		[InlineData(typeof(DerivedSearchBar))]
@@ -45,5 +43,3 @@ namespace Microsoft.Maui.DeviceTests
 		class DerivedSearchBar : SearchBar { }
 	}
 }
-
-#pragma warning restore CS0612

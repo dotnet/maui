@@ -8,7 +8,7 @@
         <Grid RowDefinitions="Auto,*,Auto" Margin="12">
             <Label 
                 Text="THE BLACK CAT by Edgar Allan Poe"
-                FontSize="Medium"
+                FontSize="14"
                 FontAttributes="Bold"
                 HorizontalOptions="Center" />
             <ScrollView 

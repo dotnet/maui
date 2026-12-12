@@ -108,7 +108,7 @@ public partial class CompiledTypeConverter : ContentPage
 			Assert.Equal(new CornerRadius(1, 2, 3, 4), ((RoundRectangle)p.RoundRectangleShape).CornerRadius);
 			Assert.Equal(new CornerRadius(150), Assert.IsType<RoundRectangle>(p.NumericRoundRectangleShape).CornerRadius);
 			Assert.Equal(3, ((PathGeometry)((Path)p.PathShape).Data).Figures.Count);
-			Assert.Equal(LayoutOptions.EndAndExpand, p.label.GetValue(View.HorizontalOptionsProperty));
+			Assert.Equal(LayoutOptions.End, p.label.GetValue(View.HorizontalOptionsProperty));
 			var xConstraint = Microsoft.Maui.Controls.Compatibility.RelativeLayout.GetXConstraint(p.label);
 			Assert.Equal(2, xConstraint.Compute(null));
 			Assert.Equal(new Thickness(2, 3), p.label.Margin);

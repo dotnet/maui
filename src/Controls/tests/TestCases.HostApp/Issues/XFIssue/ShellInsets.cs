@@ -119,7 +119,7 @@ public class ShellInsets : TestShell
 			}
 		};
 #pragma warning disable CS0618 // Type or member is obsolete
-		stackLayout.VerticalOptions = LayoutOptions.FillAndExpand;
+		stackLayout.VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true);
 #pragma warning restore CS0618 // Type or member is obsolete
 
 		stackLayout.BackgroundColor = Colors.White;
@@ -240,7 +240,7 @@ public class ShellInsets : TestShell
 		{
 			Content = new StackLayout()
 			{
-					new Label(){ AutomationId = EntrySuccess, VerticalOptions= LayoutOptions.FillAndExpand, Text = "Click the entry and it should scroll up and stay visible. Click off entry and this label should still be visible"},
+					new Label(){ AutomationId = EntrySuccess, VerticalOptions= new LayoutOptions(LayoutAlignment.Fill, true), Text = "Click the entry and it should scroll up and stay visible. Click off entry and this label should still be visible"},
 					new Button(){ Text = "Change Navbar Visible", Command = new Command(() => Shell.SetNavBarIsVisible(view.Parent, !(Shell.GetNavBarIsVisible(view.Parent))))},
 					new Button()
 					{

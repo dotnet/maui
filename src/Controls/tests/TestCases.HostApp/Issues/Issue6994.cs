@@ -60,7 +60,7 @@ namespace Maui.Controls.Sample.Issues
 						await Task.Delay(2000);
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-						await Device.InvokeOnMainThreadAsync(() => instructions.Text = "Success");
+						await Microsoft.Maui.ApplicationModel.MainThread.InvokeOnMainThreadAsync(() => instructions.Text = "Success");
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0612 // Type or member is obsolete
 					});

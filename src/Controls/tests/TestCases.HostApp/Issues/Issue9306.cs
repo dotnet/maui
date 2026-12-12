@@ -39,7 +39,7 @@
 								new StackLayout
 								{
 									Orientation = StackOrientation.Horizontal,
-									HorizontalOptions = LayoutOptions.FillAndExpand,
+									HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 									Children =
 									{
 										_leftSwipeCountLabel

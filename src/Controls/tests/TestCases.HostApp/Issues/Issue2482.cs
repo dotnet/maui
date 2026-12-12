@@ -53,7 +53,7 @@
 
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-			Device.StartTimer(TimeSpan.FromSeconds(1), () =>
+			Dispatcher.StartTimer(TimeSpan.FromSeconds(1), () =>
 			{
 				labelRunsBackground.Dispatcher.Dispatch(() => labelRunsBackground.Text = DateTime.Now.ToString("HH:mm:ss"));
 				return true;

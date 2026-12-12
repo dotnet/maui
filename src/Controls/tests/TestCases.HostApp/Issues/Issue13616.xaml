@@ -21,7 +21,7 @@
                 Command="{Binding AddCardCommand}"
                 HeightRequest="40"
                 WidthRequest="200"
-                HorizontalOptions="CenterAndExpand"/>
+                HorizontalOptions="Center"/>
             <CarouselView
                 x:Name="carouselView"
                 AutomationId="CarouselViewId"

@@ -22,8 +22,8 @@ namespace Maui.Controls.Sample.Issues
 				{
 					new ScrollView
 					{
-						HorizontalOptions = LayoutOptions.FillAndExpand,
-						VerticalOptions = LayoutOptions.FillAndExpand,
+						HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+						VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 						Orientation = ScrollOrientation.Both,
 						Content = new Label
 						{
@@ -41,9 +41,7 @@ namespace Maui.Controls.Sample.Issues
 					Content = stacklayout
 				};
 
-#pragma warning disable CS0618 // Type or member is obsolete
-#pragma warning disable CS0612 // Type or member is obsolete
-				Device.BeginInvokeOnMainThread(async () =>
+				Dispatcher.Dispatch(async () =>
 				{
 					await Navigation.PushModalAsync(page);
 					await Navigation.PopModalAsync();
@@ -57,8 +55,6 @@ namespace Maui.Controls.Sample.Issues
 						}
 					});
 				});
-#pragma warning restore CS0612 // Type or member is obsolete
-#pragma warning restore CS0618 // Type or member is obsolete
 			}
 		}
 	}

@@ -135,7 +135,7 @@ namespace Microsoft.Maui.Graphics
 			return ToInt() == other.ToInt();
 		}
 
-		[Obsolete("Use ToArgbHex instead.")]
+		[Obsolete("Use ToArgbHex instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public string ToHex(bool includeAlpha)
 		{
 			if (includeAlpha || Alpha < 1)
@@ -165,7 +165,7 @@ namespace Microsoft.Maui.Graphics
 			return "#" + ToHex(Red) + ToHex(Green) + ToHex(Blue);
 		}
 
-		[Obsolete("Use FromArgb instead.")]
+		[Obsolete("Use FromArgb instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static Color FromHex(string colorAsArgbHex) => FromArgb(colorAsArgbHex);
 
 		public Paint AsPaint()

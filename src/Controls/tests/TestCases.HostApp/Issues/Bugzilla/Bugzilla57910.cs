@@ -91,17 +91,17 @@ namespace Maui.Controls.Sample.Issues
 				string _header;
 
 				int _counter;
-				public ListPageViewModel()
+				public ListPageViewModel(IDispatcher dispatcher)
 				{
 					_header = "Header!";
 					_footer = "Footer!";
 					_counter = 0;
-					_items = new ObservableCollection<ListItemViewModel>(Enumerable.Range(0, 100).Select(c => new ListItemViewModel()));
+					_items = new ObservableCollection<ListItemViewModel>(Enumerable.Range(0, 100).Select(c => new ListItemViewModel(dispatcher)));
 
 					// Need an asynchronous action that happens sometime between creation of the Element and Pop of the containing page
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-					Device.StartTimer(TimeSpan.FromMilliseconds((100)), () =>
+					dispatcher.StartTimer(TimeSpan.FromMilliseconds(100), () =>
 					{
 						Header = $"Header! {_counter++}";
 						Footer = $"Footer! {_counter++}";
@@ -157,7 +157,7 @@ namespace Maui.Controls.Sample.Issues
 
 				InstallableState _state;
 
-				public ListItemViewModel()
+				public ListItemViewModel(IDispatcher dispatcher)
 				{
 					DownloadProgressPercentage = 0d;
 					State = InstallableState.Downloading;
@@ -165,7 +165,7 @@ namespace Maui.Controls.Sample.Issues
 					// Need an asynchronous action that happens sometime between creation of the Element and Pop of the containing page
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-					Device.StartTimer(TimeSpan.FromMilliseconds((1000)), () =>
+					dispatcher.StartTimer(TimeSpan.FromSeconds(1), () =>
 					{
 						DownloadProgressPercentage += 0.05d;
 						if (DownloadProgressPercentage > 0.99d)
@@ -234,7 +234,7 @@ namespace Maui.Controls.Sample.Issues
 					newButton.Clicked += NewButton_Clicked;
 					Content = new StackLayout { Children = { new Label { Text = Instructions2 }, newButton, listView } };
 
-					BindingContext = new ListPageViewModel();
+					BindingContext = new ListPageViewModel(Dispatcher);
 				}
 
 				void NewButton_Clicked(object sender, EventArgs e)

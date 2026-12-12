@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Devices;
+using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics;
 using Xunit;
 
@@ -500,7 +501,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var task = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-			_ = Task.Factory.StartNew(() => Device.StartTimer(TimeSpan.FromMilliseconds(200), () =>
+			var dispatcher = new View().Dispatcher;
+			_ = Task.Factory.StartNew(() => dispatcher.StartTimer(TimeSpan.FromMilliseconds(200), () =>
 			{
 				task.SetResult(false);
 				return false;
@@ -516,7 +518,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var task = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			int steps = 0;
-			_ = Task.Factory.StartNew(() => Device.StartTimer(TimeSpan.FromMilliseconds(200), () =>
+			var dispatcher = new View().Dispatcher;
+			_ = Task.Factory.StartNew(() => dispatcher.StartTimer(TimeSpan.FromMilliseconds(200), () =>
 			{
 				steps++;
 				if (steps < 2)

@@ -30,7 +30,7 @@
 				button.ImageSource = "coffee.png";
 #pragma warning disable CS0612 // Type or member is obsolete
 #pragma warning disable CS0618 // Type or member is obsolete
-				Device.BeginInvokeOnMainThread(() =>
+				Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
 				{
 					button.MeasureInvalidated += (___, ____) =>
 					{
@@ -51,7 +51,7 @@
 					{
 						Text = "Welcome to Xamarin.Forms!",
 						HorizontalOptions = LayoutOptions.Center,
-						VerticalOptions = LayoutOptions.CenterAndExpand
+						VerticalOptions = new LayoutOptions(LayoutAlignment.Center, true)
 					},
 					new Entry(),
 					button,

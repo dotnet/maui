@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.MacOS
 	[Preserve(AllMembers = true)]
 	[UnsupportedOSPlatform("ios14.0")]
 	[UnsupportedOSPlatform("tvos14.0")]
-	internal sealed class ResourcesProvider : ISystemResourcesProvider, IDeviceStylesResourcesProvider
+	internal sealed class ResourcesProvider : ISystemResourcesProvider, IPlatformSystemResourcesProvider, IDeviceStylesResourcesProvider
 	{
 		ResourceDictionary _dictionary;
 

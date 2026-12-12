@@ -80,6 +80,9 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 		Toolbar _shellRootToolBar;
 		Shell _shell;
+		ImageSource _accessibilityIcon;
+		string _appliedNavigationDescription;
+		string _originalNavigationDescription;
 
 		public ShellToolbarTracker(IShellContext shellContext, AToolbar toolbar, DrawerLayout drawerLayout)
 		{
@@ -204,6 +207,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				_shellRootToolBar.PropertyChanged -= OnToolbarPropertyChanged;
 				_shell.Navigated -= OnShellNavigated;
 				_shell.PropertyChanged -= HandleShellPropertyChanged;
+				TrackAccessibilityIcon(null);
 				UpdateTitleView(ShellContext.AndroidContext, _platformToolbar, null);
 
 				if (_searchView != null)
@@ -306,6 +310,10 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					if (_toolbar is Toolbar toolbar)
 						ApplyToolbarChanges(shellToolbar, toolbar);
 				}
+			}
+			else
+			{
+				TrackAccessibilityIcon(null);
 			}
 		}
 
@@ -689,32 +697,64 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		{
 			var backButtonHandler = Shell.GetEffectiveBackButtonBehavior(Page);
 			var image = GetFlyoutIcon(backButtonHandler, Page);
+			TrackAccessibilityIcon(image);
 			var text = backButtonHandler.GetPropertyIfSet(BackButtonBehavior.TextOverrideProperty, String.Empty);
 
 			var accessibilityLabel = backButtonHandler.GetPropertyIfSet<string>(
 				BackButtonBehavior.AccessibilityLabelProperty, null);
 
 			var automationId = image?.AutomationId ?? text;
+			var description = image is null ? null : AutomationPropertiesProvider.ConcatenateNameAndHelpText(image);
 
-			//if AutomationId was specified the user wants to use UITests and interact with FlyoutIcon
-			if (!string.IsNullOrEmpty(automationId))
+			// A custom back label takes priority, followed by the AutomationId used in UI tests.
+			var overrideDescription = !string.IsNullOrEmpty(accessibilityLabel) ? accessibilityLabel
+				: !string.IsNullOrEmpty(automationId) ? automationId
+				: !string.IsNullOrWhiteSpace(description) ? description : null;
+			var currentDescription = toolbar.NavigationContentDescription;
+			if (_appliedNavigationDescription is null || currentDescription != _appliedNavigationDescription)
+				_originalNavigationDescription = currentDescription;
+
+			if (overrideDescription is not null)
 			{
-				toolbar.NavigationContentDescription = automationId;
-			}
-			else if (image == null ||
-				toolbar.SetNavigationContentDescription(image) == null)
-			{
-				if (CanNavigateBack)
-					toolbar.SetNavigationContentDescription(Resource.String.nav_app_bar_navigate_up_description);
-				else
-					toolbar.SetNavigationContentDescription(Resource.String.nav_app_bar_open_drawer_description);
+				_appliedNavigationDescription = overrideDescription;
+				toolbar.NavigationContentDescription = overrideDescription;
+				return;
 			}
 
-			// Custom accessibility label takes final priority over all other descriptions
-			if (!string.IsNullOrEmpty(accessibilityLabel))
+			if (image is not null && _originalNavigationDescription is not null)
+				toolbar.NavigationContentDescription = _originalNavigationDescription;
+			else if (CanNavigateBack)
+				toolbar.SetNavigationContentDescription(Resource.String.nav_app_bar_navigate_up_description);
+			else
+				toolbar.SetNavigationContentDescription(Resource.String.nav_app_bar_open_drawer_description);
+
+			_appliedNavigationDescription = _originalNavigationDescription = null;
+		}
+
+		void TrackAccessibilityIcon(ImageSource image)
+		{
+			if (ReferenceEquals(_accessibilityIcon, image))
+				return;
+
+			if (_accessibilityIcon != null)
+				_accessibilityIcon.PropertyChanged -= OnAccessibilityIconPropertyChanged;
+			_accessibilityIcon = image;
+			if (_accessibilityIcon != null)
+				_accessibilityIcon.PropertyChanged += OnAccessibilityIconPropertyChanged;
+		}
+
+		void OnAccessibilityIconPropertyChanged(object sender, PropertyChangedEventArgs e)
+		{
+			if (sender is not ImageSource image || _shell is not { } shell ||
+				!AutomationPropertiesProvider.IsAccessibilityTextProperty(e))
+				return;
+
+			shell.Dispatcher.DispatchIfRequired(() =>
 			{
-				toolbar.NavigationContentDescription = accessibilityLabel;
-			}
+				if (!_disposed && ReferenceEquals(image, _accessibilityIcon) &&
+					AutomationPropertiesProvider.IsUnmaskedAccessibilityTextChange(image, e))
+					UpdateToolbarIconAccessibilityText(_platformToolbar, shell);
+			});
 		}
 
 		protected virtual Task UpdateDrawerArrowFromBackButtonBehavior(Context context, AToolbar toolbar, DrawerLayout drawerLayout, BackButtonBehavior backButtonHandler)

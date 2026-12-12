@@ -26,7 +26,7 @@ public class Issue30363 : ContentPage
 				var label = new Label
 				{
 					FontSize = 24,
-					HorizontalOptions = LayoutOptions.FillAndExpand,
+					HorizontalOptions = LayoutOptions.Fill,
 					VerticalOptions = LayoutOptions.Center,
 					AutomationId = "cvItem"
 				};

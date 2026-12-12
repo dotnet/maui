@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls
 	{
 		readonly ImageConverter _imageConverter = new ImageConverter();
 		static readonly ConditionalWeakTable<AppBarButton, NativeIconBadgeState> s_nativeIconBadgeStates = new();
+		static readonly ConditionalWeakTable<AppBarButton, Dictionary<DependencyProperty, AutomationText>> s_automationText = new();
 		List<ToolbarItem> _visibleToolbarItems = new();
 
 		NavigationRootManager? NavigationRootManager =>
@@ -58,9 +59,9 @@ namespace Microsoft.Maui.Controls
 				button.Command = new MenuItemCommand(item);
 				button.DataContext = item;
 				button.SetValue(NativeAutomationProperties.AutomationIdProperty, item.AutomationId);
-				button.SetAutomationPropertiesName(item);
+				UpdateToolbarItemAutomationName(button, item);
 				button.SetAutomationPropertiesAccessibilityView(item);
-				button.SetAutomationPropertiesHelpText(item);
+				UpdateToolbarItemAutomationHelpText(button, item);
 				button.SetAutomationPropertiesLabeledBy(item, null);
 
 				ToolbarItemOrder order = item.Order == ToolbarItemOrder.Default ? ToolbarItemOrder.Primary : item.Order;
@@ -94,8 +95,29 @@ namespace Microsoft.Maui.Controls
 
 			var commandBar = wh.CommandBar;
 			if (commandBar == null)
-			{
 				return;
+
+			var nameChanged = e.IsOneOf(SemanticProperties.DescriptionProperty, AutomationProperties.LegacyNameProperty);
+			var hintChanged = e.IsOneOf(SemanticProperties.HintProperty, AutomationProperties.LegacyHelpTextProperty);
+			if (nameChanged || hintChanged)
+			{
+				if (sender is ToolbarItem item)
+				{
+					item.Dispatcher.DispatchIfRequired(() =>
+					{
+						if (Handler?.PlatformView is not MauiToolbar currentToolbar ||
+							currentToolbar.CommandBar is not { } currentBar ||
+							FindToolbarItemButton(currentBar, item) is not AppBarButton button)
+							return;
+
+						if (nameChanged && (e.Is(AutomationProperties.LegacyNameProperty) ||
+							item.GetValue(AutomationProperties.LegacyNameProperty) is null))
+							UpdateToolbarItemAutomationName(button, item);
+						if (hintChanged && (e.Is(AutomationProperties.LegacyHelpTextProperty) ||
+							item.GetValue(AutomationProperties.LegacyHelpTextProperty) is null))
+							UpdateToolbarItemAutomationHelpText(button, item);
+					});
+				}
 			}
 
 			if (e.PropertyName == nameof(ToolbarItem.BadgeText) ||
@@ -128,6 +150,52 @@ namespace Microsoft.Maui.Controls
 				SetDefaultLabelPosition(commandBar, _visibleToolbarItems);
 			}
 		}
+
+		static void UpdateToolbarItemAutomationName(AppBarButton button, ToolbarItem item) =>
+			UpdateToolbarItemAutomationText(button, NativeAutomationProperties.NameProperty,
+				item.GetValue<string>(AutomationProperties.LegacyNameProperty) ?? SemanticProperties.GetDescription(item));
+
+		static void UpdateToolbarItemAutomationHelpText(AppBarButton button, ToolbarItem item) =>
+			UpdateToolbarItemAutomationText(button, NativeAutomationProperties.HelpTextProperty,
+				item.GetValue<string>(AutomationProperties.LegacyHelpTextProperty) ?? SemanticProperties.GetHint(item));
+
+		static void UpdateToolbarItemAutomationText(AppBarButton button, DependencyProperty property, string? text)
+		{
+			s_automationText.TryGetValue(button, out var values);
+			AutomationText? previous = null;
+			values?.TryGetValue(property, out previous);
+			if (previous is null && string.IsNullOrWhiteSpace(text))
+				return;
+
+			var current = button.GetBindingExpression(property) is { } expression
+				? expression.ParentBinding
+				: button.ReadLocalValue(property);
+			if (previous is not null && !Equals(current, previous.Applied))
+			{
+				values!.Remove(property);
+				previous = null;
+			}
+
+			if (string.IsNullOrWhiteSpace(text))
+			{
+				if (previous is null)
+					return;
+
+				values!.Remove(property);
+				if (previous.Original is Microsoft.UI.Xaml.Data.Binding binding)
+					button.SetBinding(property, binding);
+				else if (previous.Original == DependencyProperty.UnsetValue)
+					button.ClearValue(property);
+				else
+					button.SetValue(property, previous.Original);
+				return;
+			}
+
+			(values ?? s_automationText.GetOrCreateValue(button))[property] = new(previous is null ? current : previous.Original, text);
+			button.SetValue(property, text);
+		}
+
+		sealed record AutomationText(object? Original, string Applied);
 
 		private void UpdateToolbarItemIcon(AppBarButton button, ToolbarItem item, CommandBar commandBar)
 		{

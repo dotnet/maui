@@ -767,10 +767,10 @@ namespace Microsoft.Maui.Controls
 				var queryIconName = QueryIconName;
 				var queryIconHelpText = QueryIconHelpText;
 				if (queryIconName != null)
-					AutomationProperties.SetName(queryIcon, queryIconName);
+					queryIcon.SetValue(AutomationProperties.LegacyNameProperty, queryIconName);
 
 				if (queryIconHelpText != null)
-					AutomationProperties.SetHelpText(queryIcon, queryIconHelpText);
+					queryIcon.SetValue(AutomationProperties.LegacyHelpTextProperty, queryIconHelpText);
 			}
 
 			if (clearIcon != null)
@@ -778,10 +778,10 @@ namespace Microsoft.Maui.Controls
 				var clearIconName = ClearIconName;
 				var clearIconHelpText = ClearIconHelpText;
 				if (clearIconName != null)
-					AutomationProperties.SetName(clearIcon, clearIconName);
+					clearIcon.SetValue(AutomationProperties.LegacyNameProperty, clearIconName);
 
 				if (clearIconHelpText != null)
-					AutomationProperties.SetHelpText(clearIcon, clearIconHelpText);
+					clearIcon.SetValue(AutomationProperties.LegacyHelpTextProperty, clearIconHelpText);
 			}
 
 			if (clearPlaceholderIcon != null)
@@ -789,10 +789,10 @@ namespace Microsoft.Maui.Controls
 				var clearPlaceholderName = ClearPlaceholderName;
 				var clearPlacholderHelpText = ClearPlaceholderHelpText;
 				if (clearPlaceholderName != null)
-					AutomationProperties.SetName(clearPlaceholderIcon, clearPlaceholderName);
+					clearPlaceholderIcon.SetValue(AutomationProperties.LegacyNameProperty, clearPlaceholderName);
 
 				if (clearPlacholderHelpText != null)
-					AutomationProperties.SetHelpText(clearPlaceholderIcon, clearPlacholderHelpText);
+					clearPlaceholderIcon.SetValue(AutomationProperties.LegacyHelpTextProperty, clearPlacholderHelpText);
 			}
 		}
 	}

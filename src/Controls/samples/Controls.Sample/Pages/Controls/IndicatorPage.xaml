@@ -110,7 +110,7 @@
                                 <Label 
                                 HorizontalOptions="Center"
                                 VerticalOptions="Center"
-                                FontSize="Large"
+                                FontSize="18"
                                 Text="{Binding}"/>
                             </Grid>
                         </DataTemplate>

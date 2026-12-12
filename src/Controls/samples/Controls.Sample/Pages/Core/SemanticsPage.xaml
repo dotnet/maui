@@ -37,7 +37,7 @@
             <Button
                 Text="Button text DH"
                 FontSize="14"
-                HorizontalOptions="CenterAndExpand"
+                HorizontalOptions="Center"
                 WidthRequest="200"
                 x:Name="popButton"
                 SemanticProperties.Description="Description text"

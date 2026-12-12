@@ -33,7 +33,7 @@ public class Bugzilla25979 : NavigationPage
 			{
 				BackgroundColor = Colors.Red,
 				Children = {
-					new Label { Text = "Page 1", FontSize=Device.GetNamedSize(NamedSize.Large, typeof(Label)) },
+					new Label { Text = "Page 1", FontSize=18 },
 					b
 				}
 			};
@@ -68,7 +68,7 @@ public class Bugzilla25979 : NavigationPage
 			{
 				BackgroundColor = Colors.Red,
 				Children = {
-					new Label { Text = "Page 2", FontSize=Device.GetNamedSize(NamedSize.Large, typeof(Label)) },
+					new Label { Text = "Page 2", FontSize=18 },
 					b
 				}
 			};

@@ -16,8 +16,8 @@ public class Bugzilla39331 : TestContentPage
 #pragma warning disable CS0618 // Type or member is obsolete
 		AbsoluteLayout layout = new AbsoluteLayout
 		{
-			HorizontalOptions = LayoutOptions.FillAndExpand,
-			VerticalOptions = LayoutOptions.FillAndExpand,
+			HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
+			VerticalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 		};
 #pragma warning restore CS0618 // Type or member is obsolete
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -27,7 +27,7 @@ public class Bugzilla39331 : TestContentPage
 #pragma warning disable CS0618 // Type or member is obsolete
 		_btnLogin = new Button
 		{
-			HorizontalOptions = LayoutOptions.FillAndExpand,
+			HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true),
 			AutomationId = "btnLogin",
 			Text = "Press me",
 			BackgroundColor = Color.FromUint(0xFF6E932D),

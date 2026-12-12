@@ -62,7 +62,7 @@
                 Increment="1"
                 ValueChanged="OnValueChanged"/>
             <Label
-                FontSize="Micro"
+                FontSize="10"
                 Text="{Binding Source={x:Reference ValueChangedStepper}, Path=Value}"/>
         </VerticalStackLayout>
     </views:BasePage.Content>

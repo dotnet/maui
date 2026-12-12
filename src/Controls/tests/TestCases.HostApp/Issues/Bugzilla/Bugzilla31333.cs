@@ -126,7 +126,7 @@ public class Bugzilla31333 : TestContentPage
 			var control = (T)Activator.CreateInstance(typeof(T));
 			control.SetBinding();
 #pragma warning disable CS0618 // Type or member is obsolete
-			control.HorizontalOptions = LayoutOptions.FillAndExpand;
+			control.HorizontalOptions = new LayoutOptions(LayoutAlignment.Fill, true);
 #pragma warning restore CS0618 // Type or member is obsolete
 			if (!string.IsNullOrEmpty(automationId))
 			{

@@ -4,12 +4,12 @@
 			 x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Issue1213">
 	<ContentPage Title="page 1">
 		<Label Text="page 1"
-			   VerticalOptions = "LayoutOptions.CenterAndExpand"
-			   HorizontalOptions = "LayoutOptions.CenterAndExpand"/>
+			   VerticalOptions = "LayoutOptions.Center"
+			   HorizontalOptions = "LayoutOptions.Center"/>
 	</ContentPage>
 	<ContentPage Title="page 2">
 		<Label Text="page 2"
-			   VerticalOptions = "LayoutOptions.CenterAndExpand"
-			   HorizontalOptions = "LayoutOptions.CenterAndExpand"/>
+			   VerticalOptions = "LayoutOptions.Center"
+			   HorizontalOptions = "LayoutOptions.Center"/>
 	</ContentPage>
 </TabbedPage>

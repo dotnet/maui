@@ -5,28 +5,28 @@
     xmlns:views="clr-namespace:Maui.Controls.Sample.Pages.Base"
     Title="AndExpand">
     <views:BasePage.Content>
-        <StackLayout x:Name="MyStackLayout" Spacing="10">
+        <Grid x:Name="LayoutGrid" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
 
             <Button Text="Toggle Expansion on Label" x:Name="Toggle"></Button>
 
-            <Label Text="Normal non-expanded label"
+            <Label Grid.Row="1" Text="Normal non-expanded label"
                 HorizontalOptions="Center" Margin="20" />
 
-            <Label Text="Expanded Label with FillAndExpand"
+            <Label Grid.Row="2" Text="Expanded Label with Fill"
                 FontSize="18"
                 FontAttributes="Bold"
                 x:Name="ExpandLabel"
                 BackgroundColor="LightBlue"
                 VerticalTextAlignment="Center"
                 HorizontalTextAlignment="Center"
-                VerticalOptions="FillAndExpand" />
+                VerticalOptions="Fill" />
 
-            <Image 
+            <Image Grid.Row="3"
                 Source="dotnet_bot.png"
                 SemanticProperties.Description="Cute dotnet bot waving hi to you!"
                 HeightRequest="200"
                 HorizontalOptions="Center" />
 
-        </StackLayout>
+        </Grid>
     </views:BasePage.Content>
 </views:BasePage>

@@ -15,7 +15,7 @@
             </Style>
 
             <Style TargetType="Label">
-                <Setter Property="FontSize" Value="Small" />
+                <Setter Property="FontSize" Value="12" />
             </Style>
 
             <Style TargetType="Image">
@@ -30,7 +30,7 @@
                 <Setter Property="MinimumTrackColor" Value="LightGray" />
                 <Setter Property="Maximum" Value="60" />
                 <Setter Property="MaximumTrackColor" Value="Gray" />
-                <Setter Property="HorizontalOptions" Value="FillAndExpand" />
+                <Setter Property="HorizontalOptions" Value="Fill" />
             </Style>
             
         </ResourceDictionary>
@@ -53,7 +53,7 @@
             </Grid>
             <!-- TOP LEFT CORNER -->
             <Label
-                FontSize="Medium"
+                FontSize="14"
                 Text="Top Left Corner"
                 VerticalTextAlignment="Center" />
             <Slider
@@ -61,7 +61,7 @@
                 ValueChanged="OnCornerChanged"/>
             <!-- TOP RIGHT CORNER -->
             <Label
-                FontSize="Medium"
+                FontSize="14"
                 Text="Top Right Corner"
                 VerticalTextAlignment="Center" />
             <Slider
@@ -69,7 +69,7 @@
                 ValueChanged="OnCornerChanged"/>
             <!-- BOTTOM LEFT CORNER -->
             <Label
-                FontSize="Medium"
+                FontSize="14"
                 Text="Bottom Left Corner"
                 VerticalTextAlignment="Center" />
             <Slider
@@ -77,7 +77,7 @@
                 ValueChanged="OnCornerChanged"/>
             <!-- BOTTOM RIGHT CORNER -->
             <Label
-                FontSize="Medium"
+                FontSize="14"
                 Text="Bottom Right Corner"
                 VerticalTextAlignment="Center" />
             <Slider

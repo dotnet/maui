@@ -12,12 +12,12 @@ namespace Microsoft.Maui.Platform
 
 		public MauiImageView(IImageHandler handler) => _handler = new(handler);
 
-		[Obsolete("Use MauiImageView(IImageHandler handler) instead.")]
+		[Obsolete("Use MauiImageView(IImageHandler handler) instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public MauiImageView()
 		{
 		}
 
-		[Obsolete("Use MauiImageView(IImageHandler handler) instead.")]
+		[Obsolete("Use MauiImageView(IImageHandler handler) instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public MauiImageView(CGRect frame)
 			: base(frame)
 		{
@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Platform
 			_movedToWindow?.Invoke(this, EventArgs.Empty);
 		}
 
-		[Obsolete("Use IImageHandler.OnWindowChanged() instead.")]
+		[Obsolete("Use IImageHandler.OnWindowChanged() instead. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public event EventHandler? WindowChanged
 		{
 			add { }

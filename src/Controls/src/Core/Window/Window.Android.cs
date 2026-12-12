@@ -46,12 +46,12 @@ namespace Microsoft.Maui.Controls
 			disconnectHandled = true;
 		}
 
-		[Obsolete]
+		[Obsolete("Window.MapContent is no longer used. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static void MapContent(WindowHandler handler, IWindow view)
 		{
 		}
 
-		[Obsolete]
+		[Obsolete("Window.MapContent is no longer used. See https://github.com/dotnet/maui/issues/41007", error: true)]
 		public static void MapContent(IWindowHandler handler, IWindow view)
 		{
 		}

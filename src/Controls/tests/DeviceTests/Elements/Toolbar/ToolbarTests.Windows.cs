@@ -16,6 +16,7 @@ using System.IO;
 using Microsoft.UI.Xaml.Controls;
 using Xunit;
 using Xunit.Sdk;
+using NativeAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -117,6 +118,150 @@ namespace Microsoft.Maui.DeviceTests
 				LoadCount++;
 				return Result;
 			}
+		}
+
+		[Theory]
+		[InlineData(ToolbarItemOrder.Primary)]
+		[InlineData(ToolbarItemOrder.Secondary)]
+		public async Task ToolbarItemUpdatesAndClearsSemanticText(ToolbarItemOrder order)
+		{
+			SetupBuilder();
+			var item = new ToolbarItem { Text = "Open", Order = order };
+			SemanticProperties.SetDescription(item, "Open settings");
+			SemanticProperties.SetHint(item, "Shows account settings");
+			var page = new ContentPage { ToolbarItems = { item } };
+			var navigationPage = new NavigationPage(page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigationPage), async handler =>
+			{
+				await OnLoadedAsync(page);
+				var toolbar = (Toolbar)((IToolbarElement)navigationPage.Window).Toolbar;
+				var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+				var commands = order == ToolbarItemOrder.Primary ? commandBar.PrimaryCommands : commandBar.SecondaryCommands;
+				var button = Assert.IsType<AppBarButton>(Assert.Single(commands));
+				Assert.Equal("Open settings", NativeAutomationProperties.GetName(button));
+				Assert.Equal("Shows account settings", NativeAutomationProperties.GetHelpText(button));
+
+				SemanticProperties.SetDescription(item, "Open profile");
+				SemanticProperties.SetHint(item, "Shows your profile");
+				Assert.Equal("Open profile", NativeAutomationProperties.GetName(button));
+				Assert.Equal("Shows your profile", NativeAutomationProperties.GetHelpText(button));
+
+				item.ClearValue(SemanticProperties.DescriptionProperty);
+				item.ClearValue(SemanticProperties.HintProperty);
+				Assert.Same(button, Assert.Single(commands));
+				Assert.True(string.IsNullOrEmpty(NativeAutomationProperties.GetName(button)));
+				Assert.True(string.IsNullOrEmpty(NativeAutomationProperties.GetHelpText(button)));
+				Assert.Equal("Open", button.Label);
+			});
+		}
+
+		[Fact]
+		public async Task ToolbarItemPreservesNativeAutomationTextAndBinding()
+		{
+			SetupBuilder();
+			var item = new ToolbarItem { Text = "Open" };
+			var page = new ContentPage { ToolbarItems = { item } };
+			var navigationPage = new NavigationPage(page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigationPage), async handler =>
+			{
+				await OnLoadedAsync(page);
+				var toolbar = (Toolbar)((IToolbarElement)navigationPage.Window).Toolbar;
+				var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+				var button = Assert.IsType<AppBarButton>(Assert.Single(commandBar.PrimaryCommands));
+				NativeAutomationProperties.SetHelpText(button, "Account actions");
+				button.SetBinding(NativeAutomationProperties.NameProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = button,
+					Path = new Microsoft.UI.Xaml.PropertyPath(nameof(AppBarButton.Label)),
+				});
+				Assert.Equal("Open", NativeAutomationProperties.GetName(button));
+
+				SemanticProperties.SetHint(item, "Shows settings");
+				SemanticProperties.SetDescription(item, "Open settings");
+				Assert.Equal("Shows settings", NativeAutomationProperties.GetHelpText(button));
+				Assert.Equal("Open settings", NativeAutomationProperties.GetName(button));
+
+				item.ClearValue(SemanticProperties.HintProperty);
+				item.ClearValue(SemanticProperties.DescriptionProperty);
+				Assert.Equal("Account actions", NativeAutomationProperties.GetHelpText(button));
+				Assert.Equal("Open", NativeAutomationProperties.GetName(button));
+				item.Text = "Open profile";
+				Assert.Equal("Open profile", NativeAutomationProperties.GetName(button));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ToolbarItemPreservesNativeReplacementDuringActiveSemantics(bool updateBeforeClear)
+		{
+			SetupBuilder();
+			var item = new ToolbarItem { Text = "Open" };
+			var page = new ContentPage { ToolbarItems = { item } };
+			var navigationPage = new NavigationPage(page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigationPage), async handler =>
+			{
+				await OnLoadedAsync(page);
+				var toolbar = (Toolbar)((IToolbarElement)navigationPage.Window).Toolbar;
+				var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+				var button = Assert.IsType<AppBarButton>(Assert.Single(commandBar.PrimaryCommands));
+				NativeAutomationProperties.SetName(button, "Original name");
+				NativeAutomationProperties.SetHelpText(button, "Original help");
+
+				SemanticProperties.SetDescription(item, "Semantic name");
+				SemanticProperties.SetHint(item, "Semantic help");
+				Assert.Equal("Semantic name", NativeAutomationProperties.GetName(button));
+				Assert.Equal("Semantic help", NativeAutomationProperties.GetHelpText(button));
+
+				button.SetBinding(NativeAutomationProperties.NameProperty, new Microsoft.UI.Xaml.Data.Binding
+				{
+					Source = button,
+					Path = new Microsoft.UI.Xaml.PropertyPath(nameof(AppBarButton.Label)),
+				});
+				NativeAutomationProperties.SetHelpText(button, "Replacement help");
+				if (updateBeforeClear)
+				{
+					SemanticProperties.SetDescription(item, "New semantic name");
+					SemanticProperties.SetHint(item, "New semantic help");
+					Assert.Equal("New semantic name", NativeAutomationProperties.GetName(button));
+					Assert.Equal("New semantic help", NativeAutomationProperties.GetHelpText(button));
+				}
+
+				item.ClearValue(SemanticProperties.DescriptionProperty);
+				item.ClearValue(SemanticProperties.HintProperty);
+				Assert.Equal("Open", NativeAutomationProperties.GetName(button));
+				Assert.Equal("Replacement help", NativeAutomationProperties.GetHelpText(button));
+				item.Text = "Open profile";
+				Assert.Equal("Open profile", NativeAutomationProperties.GetName(button));
+			});
+		}
+
+		[Fact]
+		public async Task ToolbarItemPreservesNativeHelpTextOnMaskedSemanticUpdate()
+		{
+			SetupBuilder();
+			var item = new ToolbarItem { Text = "Open" };
+			item.SetValue(AutomationProperties.LegacyHelpTextProperty, "Legacy actions");
+			var page = new ContentPage { ToolbarItems = { item } };
+			var navigationPage = new NavigationPage(page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigationPage), async handler =>
+			{
+				await OnLoadedAsync(page);
+				var toolbar = (Toolbar)((IToolbarElement)navigationPage.Window).Toolbar;
+				var commandBar = ((MauiToolbar)toolbar.Handler.PlatformView).CommandBar;
+				var button = Assert.IsType<AppBarButton>(Assert.Single(commandBar.PrimaryCommands));
+				NativeAutomationProperties.SetHelpText(button, "Account actions");
+
+				SemanticProperties.SetHint(item, "Masked semantic hint");
+				Assert.Equal("Account actions", NativeAutomationProperties.GetHelpText(button));
+
+				item.ClearValue(AutomationProperties.LegacyHelpTextProperty);
+				Assert.Equal("Masked semantic hint", NativeAutomationProperties.GetHelpText(button));
+			});
 		}
 
 		[Fact(DisplayName = "Toolbar FontImageSource icon is shown with text")]

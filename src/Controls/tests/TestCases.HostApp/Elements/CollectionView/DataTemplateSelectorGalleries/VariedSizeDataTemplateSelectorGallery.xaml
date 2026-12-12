@@ -49,7 +49,7 @@
 
                 <CollectionView ItemsSource="{Binding Items}" 
                             ItemTemplate="{StaticResource VehicleTemplateSelector}"
-                            VerticalOptions="FillAndExpand"
+                            VerticalOptions="Fill"
                             ItemSizingStrategy="MeasureAllItems" />
 
                 <StackLayout Grid.Row="1">
@@ -67,7 +67,7 @@
 
                     <StackLayout Orientation="Horizontal">
                         <Label Text="Index"/>
-                        <Entry Text="{Binding Index}" HorizontalOptions="FillAndExpand"/>
+                        <Entry Text="{Binding Index}" HorizontalOptions="Fill"/>
                     </StackLayout>
 
                     <Picker x:Name="TemplatePicker"

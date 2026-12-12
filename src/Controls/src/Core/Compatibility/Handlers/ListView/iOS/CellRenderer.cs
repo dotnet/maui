@@ -73,28 +73,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		public virtual void SetAccessibility(UITableViewCell tableViewCell, Cell cell)
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
-			if (cell.IsSet(AutomationProperties.IsInAccessibleTreeProperty))
-				tableViewCell.IsAccessibilityElement = cell.GetValue(AutomationProperties.IsInAccessibleTreeProperty).Equals(true);
-			else
-				tableViewCell.IsAccessibilityElement = false;
+			tableViewCell.IsAccessibilityElement = AutomationProperties.GetIsInAccessibleTree(cell) == true;
+			tableViewCell.AccessibilityElementsHidden = AutomationProperties.GetExcludedWithChildren(cell) == true;
 
-			if (cell.IsSet(AutomationProperties.ExcludedWithChildrenProperty))
-				tableViewCell.AccessibilityElementsHidden = cell.GetValue(AutomationProperties.ExcludedWithChildrenProperty).Equals(true);
-			else
-				tableViewCell.AccessibilityElementsHidden = false;
-
-#pragma warning disable CS0618 // Type or member is obsolete
-			if (cell.IsSet(AutomationProperties.NameProperty))
-				tableViewCell.AccessibilityLabel = cell.GetValue(AutomationProperties.NameProperty).ToString();
-			else
-				tableViewCell.AccessibilityLabel = null;
-
-			if (cell.IsSet(AutomationProperties.HelpTextProperty))
-				tableViewCell.AccessibilityHint = cell.GetValue(AutomationProperties.HelpTextProperty).ToString();
-			else
-				tableViewCell.AccessibilityHint = null;
-#pragma warning restore CS0618 // Type or member is obsolete
-
+			tableViewCell.AccessibilityLabel = cell.GetValue(AutomationProperties.LegacyNameProperty)
+				?? SemanticProperties.GetDescription(cell);
+			tableViewCell.AccessibilityHint = cell.GetValue(AutomationProperties.LegacyHelpTextProperty)
+				?? SemanticProperties.GetHint(cell);
 		}
 
 #pragma warning disable CS0618 // Type or member is obsolete
@@ -175,13 +160,64 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		{
 			base.UpdateValue(property);
 			var args = new PropertyChangedEventArgs(property);
+			if (args.IsOneOf(SemanticProperties.DescriptionProperty, SemanticProperties.HintProperty,
+				AutomationProperties.LegacyNameProperty, AutomationProperties.LegacyHelpTextProperty,
+				AutomationProperties.IsInAccessibleTreeProperty) ||
+				args.Is(AutomationProperties.ExcludedWithChildrenProperty))
+				UpdateAccessibility(args);
+
 			if (VirtualView is BindableObject bindableObject &&
-				GetRealCell(bindableObject) is CellTableViewCell ctv)
+				GetRealCell(bindableObject) is CellTableViewCell realCell)
 			{
-				ctv.HandlePropertyChanged(bindableObject, args);
+				realCell.HandlePropertyChanged(bindableObject, args);
 			}
 
 			CellPropertyChanged?.Invoke(VirtualView, args);
+		}
+
+#pragma warning disable CS0618 // Type or member is obsolete
+		void UpdateAccessibility(PropertyChangedEventArgs args)
+		{
+			if (((IElementHandler)this).VirtualView is not Cell cell ||
+				((IElementHandler)this).PlatformView is not UITableViewCell nativeCell)
+				return;
+
+			var dispatcher = cell.Dispatcher;
+			if (dispatcher.IsDispatchRequired)
+			{
+				dispatcher.DispatchIfRequired((Renderer: this, Cell: cell, NativeCell: nativeCell, Args: args),
+					static state => state.Renderer.ApplyAccessibilityChange(state.Cell, state.NativeCell, state.Args));
+				return;
+			}
+
+			ApplyAccessibilityChange(cell, nativeCell, args);
+		}
+
+		void ApplyAccessibilityChange(Cell cell, UITableViewCell nativeCell, PropertyChangedEventArgs args)
+#pragma warning restore CS0618 // Type or member is obsolete
+		{
+			if (!ReferenceEquals(((IElementHandler)this).VirtualView, cell) ||
+				!ReferenceEquals(((IElementHandler)this).PlatformView, nativeCell) ||
+				!ReferenceEquals(nativeCell switch
+				{
+					CellTableViewCell ctv => ctv.Cell,
+					ViewCellRenderer.ViewTableCell vtv => vtv.ViewCell,
+					_ => null
+				}, cell))
+				return;
+
+			if (string.IsNullOrEmpty(args.PropertyName))
+				SetAccessibility(nativeCell, cell);
+			else if (args.Is(AutomationProperties.IsInAccessibleTreeProperty))
+				nativeCell.IsAccessibilityElement = AutomationProperties.GetIsInAccessibleTree(cell) == true;
+			else if (args.Is(AutomationProperties.ExcludedWithChildrenProperty))
+				nativeCell.AccessibilityElementsHidden = AutomationProperties.GetExcludedWithChildren(cell) == true;
+			else if (args.Is(AutomationProperties.LegacyNameProperty) ||
+				(args.Is(SemanticProperties.DescriptionProperty) && cell.GetValue(AutomationProperties.LegacyNameProperty) is null))
+				nativeCell.AccessibilityLabel = cell.GetValue(AutomationProperties.LegacyNameProperty) ?? SemanticProperties.GetDescription(cell);
+			else if (args.Is(AutomationProperties.LegacyHelpTextProperty) ||
+				(args.Is(SemanticProperties.HintProperty) && cell.GetValue(AutomationProperties.LegacyHelpTextProperty) is null))
+				nativeCell.AccessibilityHint = cell.GetValue(AutomationProperties.LegacyHelpTextProperty) ?? SemanticProperties.GetHint(cell);
 		}
 
 		public override void Invoke(string command, object? args)

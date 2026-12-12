@@ -8,7 +8,7 @@ using Microsoft.Maui.Graphics;
 namespace Microsoft.Maui.Controls.Compatibility.Platform.Android
 {
 	[Obsolete]
-	internal sealed class ResourcesProvider : ISystemResourcesProvider, IDeviceStylesResourcesProvider
+	internal sealed class ResourcesProvider : ISystemResourcesProvider, IPlatformSystemResourcesProvider, IDeviceStylesResourcesProvider
 	{
 		ResourceDictionary _dictionary;
 		static global::Android.Content.Context _applicationContext;
