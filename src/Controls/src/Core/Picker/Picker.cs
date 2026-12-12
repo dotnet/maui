@@ -459,8 +459,8 @@ namespace Microsoft.Maui.Controls
 								return true;
 						}
 
-						// A composite may publish its cached value before its writable ancestor child reattaches.
-						if (GetTwoWayTypedAncestorItemBinding(out _)?.HasOutgoingBindingContextSource(this) != true)
+						// A composite may publish its cached value before all its writable ancestor children reattach.
+						if (!HasOutgoingTwoWayTypedAncestorItemBinding())
 						{
 							_itemBindingApplied = true;
 							_indexRequestedAfterItemBinding = false;
@@ -564,8 +564,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (property == SelectedItemProperty)
 			{
-				if (GetTwoWayTypedAncestorItemBinding(out var itemBinding) is { } ancestorItem &&
-					binding == itemBinding && ancestorItem.HasOutgoingBindingContextSource(this))
+				if (binding == GetContext(property)?.Bindings.GetValue() && HasOutgoingTwoWayTypedAncestorItemBinding())
 					return;
 
 				_reattachedItemBinding = binding;
@@ -854,7 +853,7 @@ namespace Microsoft.Maui.Controls
 					!_itemsSourceChangedSinceBindingsCompleted &&
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
-					GetTwoWayTypedAncestorItemBinding(out _) is not null &&
+					GetTwoWayTypedAncestorItemBinding(out _, allowMultipleWritableChildren: inlineItems) is not null &&
 					((inlineItems && !_handlerItemsPending) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						 allowStableItemsMappingCustomization: independentItems,
@@ -918,13 +917,20 @@ namespace Microsoft.Maui.Controls
 		bool HasIndependentAncestorContextSource(BindingBase binding) =>
 			HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(this);
 
-		TypedBindingBase GetTwoWayTypedAncestorItemBinding(out BindingBase binding)
+		bool HasOutgoingTwoWayTypedAncestorItemBinding() =>
+			GetTwoWayTypedAncestorItemBinding(out var binding) is { } ancestor &&
+			(binding is MultiBinding
+				? GetSelectionBindingWrites(binding, SelectedItemProperty.DefaultBindingMode).ImplicitWrite
+				: ancestor.HasOutgoingBindingContextSource(this));
+
+		TypedBindingBase GetTwoWayTypedAncestorItemBinding(out BindingBase binding, bool allowMultipleWritableChildren = true)
 		{
 			binding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
-			return GetTwoWayTypedAncestorSelectionBinding(binding, SelectedItemProperty);
+			return GetTwoWayTypedAncestorSelectionBinding(binding, SelectedItemProperty, allowMultipleWritableChildren);
 		}
 
-		static TypedBindingBase GetTwoWayTypedAncestorSelectionBinding(BindingBase binding, BindableProperty property)
+		static TypedBindingBase GetTwoWayTypedAncestorSelectionBinding(BindingBase binding, BindableProperty property,
+			bool allowMultipleWritableChildren = false)
 		{
 			if (binding?.GetRealizedMode(property) != BindingMode.TwoWay)
 				return null;
@@ -936,8 +942,13 @@ namespace Microsoft.Maui.Controls
 			for (var i = 0; i < multi.Bindings.Count; i++)
 			{
 				var child = multi.Bindings[i];
-				if (AsTwoWayTypedAncestorBinding(child, property) is { } candidate && ancestor is null)
-					ancestor = candidate;
+				if (AsTwoWayTypedAncestorBinding(child, property) is { } candidate)
+				{
+					if (ancestor is not null && !allowMultipleWritableChildren)
+						return null;
+
+					ancestor ??= candidate;
+				}
 				else if (child.Mode is not (BindingMode.OneWay or BindingMode.OneTime) ||
 					(!HasExplicitSource(child) && !HasAncestorContextSource(child)))
 					return null;

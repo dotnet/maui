@@ -5551,10 +5551,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
+		[InlineData(false, false)]
 		[InlineData(false, true)]
-		public void WritableTypedAncestorItemPreservesInlineSelectionNotificationOrder(bool editItems, bool echoSelection = false)
+		[InlineData(false, false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(true, false, true)]
+		public void WritableTypedAncestorItemPreservesInlineSelectionNotificationOrder(bool composite, bool editItems,
+			bool echoSelection = false)
 		{
 			var previous = new PickerSelectionContext(null, "A") { Caption = "Previous" };
 			var next = new PickerSelectionContext(null, "B") { Caption = "Next" };
@@ -5562,29 +5566,56 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.Items.Add("A");
 			picker.Items.Add("B");
 			var parent = new ContentView { Content = picker, BindingContext = previous };
-			var mapper = new PropertyMapper<IPicker, IViewHandler>();
-			if (editItems || echoSelection)
-				mapper.AppendToMapping(nameof(Picker.Title), (_, view) =>
-				{
-					if (view.Title != "Next")
-						return;
-					if (echoSelection)
-						view.SelectedIndex = -1;
-					if (editItems)
-						((Picker)view).Items.RemoveAt(0);
-				});
-			new IndependentPickerHandler(mapper).SetVirtualView(picker);
+			var owner = composite && echoSelection
+				? new ContentView { Content = parent, BindingContext = new PickerSelectionContext(null, "A") }
+				: null;
+			if (!composite)
+			{
+				var mapper = new PropertyMapper<IPicker, IViewHandler>();
+				if (editItems || echoSelection)
+					mapper.AppendToMapping(nameof(Picker.Title), (_, view) =>
+					{
+						if (view.Title != "Next")
+							return;
+						if (echoSelection)
+							view.SelectedIndex = -1;
+						if (editItems)
+							((Picker)view).Items.RemoveAt(0);
+					});
+				new IndependentPickerHandler(mapper).SetVirtualView(picker);
+			}
 
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
-			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+			TypedBinding<PickerSelectionContext, string> BindItem(int ancestorLevel = 1) => new(
 				model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
 			{
 				Mode = BindingMode.TwoWay,
-				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
-			});
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
+					typeof(PickerSelectionContext), ancestorLevel)
+			};
+			picker.SetBinding(Picker.SelectedItemProperty, composite
+				? new MultiBinding
+				{
+					Bindings = [BindItem(owner is null ? 1 : 2), BindItem()],
+					Converter = new PickerItemConverter(sourceIndex: owner is null ? 0 : 1, skipOtherSources: owner is not null),
+					Mode = BindingMode.TwoWay
+				}
+				: BindItem());
 			if (editItems || echoSelection)
+			{
 				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+				if (composite)
+					picker.PropertyChanged += (_, args) =>
+					{
+						if (args.PropertyName != nameof(Picker.Title))
+							return;
+						if (echoSelection)
+							picker.SelectedIndex = -1;
+						if (editItems)
+							picker.Items.RemoveAt(0);
+					};
+			}
 
 			var outgoingWrites = previous.ItemWrites;
 			parent.BindingContext = next;
@@ -5595,6 +5626,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(outgoingWrites, previous.ItemWrites);
 			Assert.Equal("B", next.SelectedItem);
 			Assert.Equal(0, next.ChangedItemWrites);
+			GC.KeepAlive(owner);
 		}
 
 		[Theory]
