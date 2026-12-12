@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
-using Microsoft.Maui.ApplicationModel;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.Maui.Storage;
 using Xunit;
 
@@ -247,114 +249,7 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 		public void FailsWithUnsupportedType() =>
 			Assert.Throws<NotSupportedException>(() => Preferences.Default.Set("anything", new int[] { 1 }));
 
-		[Fact]
-		public void Set_Get_AppTheme_NonStatic()
-		{
-			const string key = nameof(Set_Get_AppTheme_NonStatic);
-			var preferences = Preferences.Default;
-
-			try
-			{
-				preferences.Set(key, AppTheme.Dark);
-
-				Assert.Equal(AppTheme.Dark, preferences.Get(key, AppTheme.Light));
-			}
-			finally
-			{
-				preferences.Remove(key);
-			}
-		}
-
-		[Fact]
-		public void Signed_Enum_Containers_Are_Isolated_NonStatic()
-		{
-			const string key = nameof(Signed_Enum_Containers_Are_Isolated_NonStatic);
-			var preferences = Preferences.Default;
-
-			try
-			{
-				preferences.Set(key, SignedPreference.Negative);
-				preferences.Set(key, SignedPreference.Positive, sharedNameTestData);
-
-				Assert.Equal(SignedPreference.Negative, preferences.Get(key, SignedPreference.None));
-				Assert.Equal(SignedPreference.Positive, preferences.Get(key, SignedPreference.None, sharedNameTestData));
-
-				preferences.Remove(key, sharedNameTestData);
-
-				Assert.Equal(SignedPreference.None, preferences.Get(key, SignedPreference.None, sharedNameTestData));
-				Assert.Equal(SignedPreference.Negative, preferences.Get(key, SignedPreference.None));
-			}
-			finally
-			{
-				preferences.Remove(key);
-				preferences.Remove(key, sharedNameTestData);
-			}
-		}
-
-		[Theory]
-		[InlineData(null)]
-		[InlineData(sharedNameTestData)]
-		public void Unsigned_Enum_RoundTrips_And_Uses_Default_NonStatic(string sharedName)
-		{
-			const string key = nameof(Unsigned_Enum_RoundTrips_And_Uses_Default_NonStatic);
-			var preferences = Preferences.Default;
-			preferences.Remove(key, sharedName);
-
-			try
-			{
-				Assert.Equal(UnsignedPreference.HighBit, preferences.Get(key, UnsignedPreference.HighBit, sharedName));
-
-				preferences.Set(key, UnsignedPreference.Max, sharedName);
-				Assert.Equal(UnsignedPreference.Max, preferences.Get(key, UnsignedPreference.None, sharedName));
-				Assert.Equal(UnsignedPreference.Max, preferences.Get(key, UnsignedPreference.HighBit, sharedName));
-
-				preferences.Remove(key, sharedName);
-				Assert.Equal(UnsignedPreference.Max, preferences.Get(key, UnsignedPreference.Max, sharedName));
-			}
-			finally
-			{
-				preferences.Remove(key, sharedName);
-			}
-		}
-
-		enum SignedPreference : long
-		{
-			None = 0,
-			Negative = long.MinValue,
-			Positive = 1
-		}
-
-		enum UnsignedPreference : ulong
-		{
-			None = 0,
-			HighBit = 1UL << 63,
-			Max = ulong.MaxValue
-		}
-
 #if WINDOWS
-		[Theory]
-		[InlineData(null)]
-		[InlineData(sharedNameTestData)]
-		public void Get_Enum_From_Legacy_Int_Packaged_Windows(string sharedName)
-		{
-			if (!AppInfoUtils.IsPackagedApp)
-				return;
-
-			const string key = nameof(Get_Enum_From_Legacy_Int_Packaged_Windows);
-			var preferences = Preferences.Default;
-
-			try
-			{
-				preferences.Set(key, (int)AppTheme.Dark, sharedName);
-
-				Assert.Equal(AppTheme.Dark, preferences.Get(key, AppTheme.Light, sharedName));
-			}
-			finally
-			{
-				preferences.Remove(key, sharedName);
-			}
-		}
-
 		[Fact]
 		public void DateTime_Supports_Reading_String_Compat()
 		{
@@ -372,6 +267,114 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 			var get = Preferences.Default.Get("datetime_compat", DateTime.MinValue, null);
 
 			Assert.Equal(testDateTime, get);
+		}
+
+		[Fact]
+		public void Unpackaged_Save_Replaces_File_And_Leaves_No_Temporary_Files()
+		{
+			var directory = Path.Combine(Path.GetTempPath(), $"maui-preferences-{Guid.NewGuid():N}");
+			var path = Path.Combine(directory, "preferences.dat");
+
+			try
+			{
+				var preferences = new UnpackagedPreferencesImplementation(path);
+				preferences.Set("first", "1");
+				preferences.Set("second", "2", sharedNameTestData);
+				preferences.Remove("first");
+				preferences.Set("third", 3);
+
+				Assert.Equal(new[] { path }, Directory.GetFiles(directory));
+
+				var reloaded = new UnpackagedPreferencesImplementation(path);
+				Assert.False(reloaded.ContainsKey("first"));
+				Assert.Equal("2", reloaded.Get<string>("second", null, sharedNameTestData));
+				Assert.Equal(3, reloaded.Get("third", 0));
+			}
+			finally
+			{
+				if (Directory.Exists(directory))
+					Directory.Delete(directory, recursive: true);
+			}
+		}
+
+		[Fact]
+		public void Unpackaged_Leftover_Temporary_File_Is_Ignored_And_Reused()
+		{
+			var directory = Path.Combine(Path.GetTempPath(), $"maui-preferences-{Guid.NewGuid():N}");
+			var path = Path.Combine(directory, "preferences.dat");
+
+			try
+			{
+				new UnpackagedPreferencesImplementation(path).Set("kept", "value");
+
+				// A process killed during a save leaves a partial temporary file next to the intact one.
+				File.WriteAllText($"{path}.tmp", "{\"\":{\"kept\":\"tru");
+
+				var reloaded = new UnpackagedPreferencesImplementation(path);
+				Assert.Equal("value", reloaded.Get<string>("kept", null));
+
+				// The next save reuses the temporary file name, so nothing is left behind.
+				reloaded.Set("next", "value");
+				Assert.Equal(new[] { path }, Directory.GetFiles(directory));
+				Assert.Equal("value", new UnpackagedPreferencesImplementation(path).Get<string>("kept", null));
+			}
+			finally
+			{
+				if (Directory.Exists(directory))
+					Directory.Delete(directory, recursive: true);
+			}
+		}
+
+		[Fact]
+		public void Unpackaged_Failed_Save_Preserves_Committed_Preferences()
+		{
+			var directory = Path.Combine(Path.GetTempPath(), $"maui-preferences-{Guid.NewGuid():N}");
+			var path = Path.Combine(directory, "preferences.dat");
+
+			try
+			{
+				var preferences = new UnpackagedPreferencesImplementation(path);
+				preferences.Set("existing", "committed");
+
+				// Fail at the staging path without protecting the committed file from a direct write.
+				Directory.CreateDirectory($"{path}.tmp");
+				Assert.Throws<UnauthorizedAccessException>(() => preferences.Set("existing", "uncommitted"));
+
+				var reloaded = new UnpackagedPreferencesImplementation(path);
+				Assert.Equal("committed", reloaded.Get<string>("existing", null));
+			}
+			finally
+			{
+				if (Directory.Exists(directory))
+					Directory.Delete(directory, recursive: true);
+			}
+		}
+
+		[Fact]
+		public async Task Unpackaged_Concurrent_Sets_Do_Not_Throw()
+		{
+			var directory = Path.Combine(Path.GetTempPath(), $"maui-preferences-{Guid.NewGuid():N}");
+			var path = Path.Combine(directory, "preferences.dat");
+
+			try
+			{
+				var preferences = new UnpackagedPreferencesImplementation(path);
+
+				await Task.WhenAll(Enumerable.Range(0, 8).Select(worker => Task.Run(() =>
+				{
+					for (var i = 0; i < 50; i++)
+						preferences.Set($"worker{worker}", i);
+				})));
+
+				var reloaded = new UnpackagedPreferencesImplementation(path);
+				for (var worker = 0; worker < 8; worker++)
+					Assert.Equal(49, reloaded.Get($"worker{worker}", -1));
+			}
+			finally
+			{
+				if (Directory.Exists(directory))
+					Directory.Delete(directory, recursive: true);
+			}
 		}
 #endif
 

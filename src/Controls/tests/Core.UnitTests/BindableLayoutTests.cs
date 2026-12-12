@@ -6,7 +6,6 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Handlers;
@@ -605,31 +604,91 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void EmptyViewTemplateSelectorUsesEmptyViewAndLayout()
+		{
+			var firstEmptyView = new object();
+			var secondEmptyView = new object();
+			var firstTemplate = new DataTemplate(() => new Label { Text = "First" });
+			var secondTemplate = new DataTemplate(() => new Button { Text = "Second" });
+			var layout = new VerticalStackLayout { BindingContext = "Layout context" };
+			var items = new ObservableCollection<string>();
+			BindableLayout.SetItemsSource(layout, items);
+			BindableLayout.SetEmptyView(layout, firstEmptyView);
+			BindableLayout.SetEmptyViewTemplate(layout, new MyDataTemplateSelectorTest((item, container) =>
+			{
+				Assert.Same(layout, container);
+				return item == firstEmptyView ? firstTemplate : secondTemplate;
+			}));
+
+			var firstView = Assert.IsType<Label>(Assert.Single(layout.Children));
+			Assert.Equal("First", firstView.Text);
+			Assert.Equal(layout.BindingContext, firstView.BindingContext);
+
+			items.Add("item");
+			BindableLayout.SetEmptyView(layout, secondEmptyView);
+			Assert.IsType<Label>(Assert.Single(layout.Children));
+
+			items.Clear();
+			var secondView = Assert.IsType<Button>(Assert.Single(layout.Children));
+			Assert.Equal("Second", secondView.Text);
+			Assert.Equal(layout.BindingContext, secondView.BindingContext);
+
+			BindableLayout.SetEmptyView(layout, firstEmptyView);
+			Assert.IsType<Label>(Assert.Single(layout.Children));
+		}
+
+		[Fact]
+		public void EmptyViewTemplateSelectorReceivesNullEmptyView()
+		{
+			var layout = new StackLayout { IsPlatformEnabled = true, BindingContext = "Layout context" };
+			var nullTemplate = new DataTemplate(() => new Label { Text = "Null" });
+			var valueTemplate = new DataTemplate(() => new Button());
+			object selectedItem = new object();
+			BindableLayout.SetEmptyViewTemplate(layout, new MyDataTemplateSelectorTest((item, container) =>
+			{
+				Assert.Same(layout, container);
+				selectedItem = item;
+				return item == null ? nullTemplate : valueTemplate;
+			}));
+
+			Assert.Null(selectedItem);
+			var emptyView = Assert.IsType<Label>(Assert.Single(layout.Children));
+			Assert.Equal("Null", emptyView.Text);
+			Assert.Equal(layout.BindingContext, emptyView.BindingContext);
+
+			BindableLayout.SetEmptyView(layout, "value");
+			Assert.Equal("value", selectedItem);
+			Assert.IsType<Button>(Assert.Single(layout.Children));
+
+			BindableLayout.SetEmptyView(layout, null);
+			Assert.Null(selectedItem);
+			Assert.IsType<Label>(Assert.Single(layout.Children));
+		}
+
+		[Fact]
 		public async Task DoesNotLeak()
 		{
+			WeakReference controllerRef, proxyRef;
 			var list = new ObservableCollection<string> { "Foo", "Bar", "Baz" };
-			var (controllerRef, proxyRef) = CreateBindableLayout(list);
+
+			// Scope for BindableLayout
+			{
+				var layout = new StackLayout { IsPlatformEnabled = true };
+				BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new Label()));
+				BindableLayout.SetItemsSource(layout, list);
+
+				var controller = BindableLayout.GetBindableLayoutController(layout);
+				controllerRef = new WeakReference(controller);
+
+				// BindableLayoutController._collectionChangedProxy
+				var flags = BindingFlags.NonPublic | BindingFlags.Instance;
+				var proxy = controller.GetType().GetField("_collectionChangedProxy", flags).GetValue(controller);
+				Assert.NotNull(proxy);
+				proxyRef = new WeakReference(proxy);
+			}
 
 			Assert.False(await controllerRef.WaitForCollect(), "BindableLayoutController should not be alive!");
 			Assert.False(await proxyRef.WaitForCollect(), "WeakCollectionChangedProxy should not be alive!");
-			GC.KeepAlive(list);
-		}
-
-		[MethodImpl(MethodImplOptions.NoInlining)]
-		static (WeakReference controllerRef, WeakReference proxyRef) CreateBindableLayout(ObservableCollection<string> list)
-		{
-			var layout = new StackLayout { IsPlatformEnabled = true };
-			BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new Label()));
-			BindableLayout.SetItemsSource(layout, list);
-
-			var controller = BindableLayout.GetBindableLayoutController(layout);
-
-			// BindableLayoutController._collectionChangedProxy
-			var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-			var proxy = controller.GetType().GetField("_collectionChangedProxy", flags).GetValue(controller);
-			Assert.NotNull(proxy);
-
-			return (new WeakReference(controller), new WeakReference(proxy));
 		}
 
 		[Fact("BindableLayout Still Updates after a GC")]

@@ -1,4 +1,5 @@
-﻿using Android.Views;
+﻿using System;
+using Android.Views;
 using Microsoft.Maui.Graphics;
 using static Microsoft.Maui.Layouts.LayoutExtensions;
 
@@ -25,6 +26,19 @@ namespace Microsoft.Maui.Handlers
 		{
 			base.ConnectHandler(platformView);
 			platformView.ScrollChange += ScrollChange;
+			UpdateVirtualViewOffsets(platformView);
+		}
+
+		void UpdateVirtualViewOffsets(MauiScrollView platformView)
+		{
+			var context = platformView.Context ?? throw new InvalidOperationException("The Android ScrollView must have a context when its handler connects.");
+			var horizontalOffset = context.FromPixels(platformView.HorizontalScrollOffset);
+			var verticalOffset = context.FromPixels(platformView.ScrollY);
+
+			if (VirtualView is IScrollOffsetReceiver receiver)
+			{
+				receiver.UpdateScrollOffsets(horizontalOffset, verticalOffset);
+			}
 		}
 
 		protected override void DisconnectHandler(MauiScrollView platformView)
@@ -321,11 +335,9 @@ namespace Microsoft.Maui.Handlers
 			The methods below exist to support inserting/updating the extra padding/margin layer.
 		*/
 
-		// Tracked by the scroll view: FindViewWithTag would search the whole content tree, and create a
-		// java.lang.String peer for the tag, on every measure invalidation.
 		static ContentViewGroup? FindInsetPanel(IScrollViewHandler handler)
 		{
-			return handler.PlatformView.InsetPanel;
+			return handler.PlatformView.FindViewWithTag(InsetPanelTag) as ContentViewGroup;
 		}
 
 		static void UpdateInsetView(IScrollView scrollView, IScrollViewHandler handler, ICrossPlatformLayout crossPlatformLayout)
@@ -345,7 +357,7 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			var nativeContent = scrollView.PresentedContent.ToPlatformForHandler(handler.MauiContext);
+			var nativeContent = scrollView.PresentedContent.ToPlatform(handler.MauiContext);
 
 			if (currentPaddingLayer is not null)
 			{
@@ -374,20 +386,16 @@ namespace Microsoft.Maui.Handlers
 
 			var paddingShim = new ContentViewGroup(handler.MauiContext.Context)
 			{
-				CrossPlatformLayout = crossPlatformLayout
+				CrossPlatformLayout = crossPlatformLayout,
+				Tag = InsetPanelTag
 			};
-
-			using (var tag = new Java.Lang.String(InsetPanelTag))
-			{
-				paddingShim.Tag = tag;
-			}
 
 			UpdateClipForShadow(paddingShim, handler.PlatformView, scrollView.PresentedContent);
 
 			handler.PlatformView.RemoveAllViews();
 			nativeContent.RemoveFromParent();
 			paddingShim.AddView(nativeContent);
-			handler.PlatformView.SetInsetPanel(paddingShim);
+			handler.PlatformView.SetContent(paddingShim);
 		}
 
 		static void UpdateClipForShadow(ContentViewGroup paddingShim, MauiScrollView scrollView, IView? content)

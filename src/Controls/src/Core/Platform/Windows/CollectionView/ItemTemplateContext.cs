@@ -14,14 +14,17 @@ namespace Microsoft.Maui.Controls.Platform
 		public double ItemHeight { get; }
 		public double ItemWidth { get; }
 		public Thickness ItemSpacing { get; }
+		internal bool IsHeaderOrFooter { get; }
 
 		internal ItemTemplateContext(DataTemplate formsDataTemplate, object item, BindableObject container,
-			double? height = null, double? width = null, Thickness? itemSpacing = null, IMauiContext mauiContext = null)
+			double? height = null, double? width = null, Thickness? itemSpacing = null, IMauiContext mauiContext = null,
+			bool isHeaderOrFooter = false)
 		{
 			FormsDataTemplate = formsDataTemplate;
 			Item = item;
 			_container = new(container);
 			MauiContext = mauiContext;
+			IsHeaderOrFooter = isHeaderOrFooter;
 
 			if (height.HasValue)
 				ItemHeight = height.Value;

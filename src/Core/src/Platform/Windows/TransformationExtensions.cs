@@ -8,7 +8,6 @@ public static class TransformationExtensions
 {
 	public static void UpdateTransformation(this FrameworkElement frameworkElement, IView view)
 	{
-		TransformationDiagnostics.OnRebuilt(view);
 		double rotationX = view.RotationX;
 		double rotationY = view.RotationY;
 		double rotation = view.Rotation;
@@ -67,6 +66,12 @@ public static class TransformationExtensions
 					TranslateY = translationY
 				};
 			}
+		}
+
+		// A render transform alone does not arrange the parent again.
+		if (!view.IsConnectingHandler() && VisualTreeHelper.GetParent(frameworkElement) is LayoutPanel layout)
+		{
+			layout.UpdateConstrainedStackClip();
 		}
 	}
 }
