@@ -118,6 +118,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData("about:blank#second", false, null, "about:blank#second")]
 		[InlineData("index.html", true, null, MauiWebView.AssetBaseUrl + "index.html")]
+		[InlineData("maui-test://bundle/second", true, null, "maui-test://bundle/second")]
 		[InlineData("https://example.test/second", true, null, "https://example.test/second")]
 		[InlineData("https://example.test/second", true, "https://other.example.test/", "https://example.test/second")]
 		[InlineData("https://example.test/second", true, "https://example.test/", "https://example.test/second")]

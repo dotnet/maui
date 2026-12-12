@@ -186,13 +186,9 @@ namespace Microsoft.Maui.Platform
 				if (headers is not { Count: > 0 } && view is IWebView nativeManagedView &&
 					platformView is WebView attachedView && attachedView.IsAlive() && !string.IsNullOrWhiteSpace(url))
 				{
-					if (nativeManagedView.Cookies is not null && WebViewHandler.CreateUriForCookies(url) is { } uri)
-					{
-						if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
-							return;
-
+					if (nativeManagedView.Cookies is not null && WebViewHandler.CreateUriForCookies(url) is { } uri &&
+						(uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
 						_handler.SyncPlatformCookies(url);
-					}
 
 					if (!nativeManagedView.Navigating(_handler.CurrentNavigationEvent, url) &&
 						ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
