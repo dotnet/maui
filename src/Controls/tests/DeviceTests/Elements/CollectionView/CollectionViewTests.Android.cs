@@ -2884,11 +2884,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(4, true, false, 4)]
-		[InlineData(4, false, false, 0)]
-		[InlineData(4, true, true, 0)]
-		[InlineData(3, true, false, 0)]
-		public async Task LegacyIndexlessOverlappingRefreshUsesAnInBoundsRange(int groupCount, bool legacy, bool strict, int changedRows)
+		[InlineData(4, true, false, false, 4)]
+		[InlineData(4, false, false, false, 0)]
+		[InlineData(4, true, true, false, 0)]
+		[InlineData(3, true, false, false, 0)]
+		[InlineData(4, true, false, true, 8)]
+		[InlineData(3, true, false, true, 0)]
+		[InlineData(4, true, true, true, 0)]
+		public async Task LegacyIndexlessOverlappingRefreshUsesAnInBoundsRange(int groupCount, bool legacy, bool strict, bool groupHeader, int changedRows)
 		{
 			SetupBuilder();
 
@@ -2904,7 +2907,12 @@ namespace Microsoft.Maui.DeviceTests
 					groups.Add(group);
 
 				using var recyclerView = new RecyclerView(MauiContext.Context);
-				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = groupHeader ? new DataTemplate(() => new Label()) : null,
+				});
 				using var observer = new ChangeObserver();
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
@@ -2919,7 +2927,7 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						Assert.Empty(observer.Changes);
 					Assert.Equal(changedRows > 0 ? 0 : 1, observer.ResetCount);
-					Assert.Equal(groupCount, adapter.ItemCount);
+					Assert.Equal(groupCount * (groupHeader ? 2 : 1), adapter.ItemCount);
 				}
 				finally
 				{
