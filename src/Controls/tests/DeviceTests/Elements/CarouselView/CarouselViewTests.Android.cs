@@ -999,11 +999,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task QueuedIndexScrollRunsBeforeYoungerObserverMutation(bool removeEarlierItem, bool repeatedTarget)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(true, false, true, false)]
+		[InlineData(false, false, true, true)]
+		public async Task QueuedScrollRunsBeforeYoungerObserverMutation(
+			bool removeEarlierItem, bool repeatedTarget, bool scrollToItem, bool removeAfterTarget)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1015,7 +1019,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = false,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = removeAfterTarget
+					? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
@@ -1032,7 +1037,9 @@ namespace Microsoft.Maui.DeviceTests
 				var mutated = false;
 				handler.OnNextInsertion = () =>
 				{
-					if (removeEarlierItem)
+					if (removeAfterTarget)
+						items.RemoveAt(4);
+					else if (removeEarlierItem)
 						items.RemoveAt(0);
 					else
 						items.Insert(0, "X");
@@ -1041,14 +1048,24 @@ namespace Microsoft.Maui.DeviceTests
 
 				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
-				carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+				if (scrollToItem)
+				{
+					// Keep the observer's edit queued until after the deferred element scroll.
+					items.Add("E");
+					carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+				}
+				else
+					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
 
-				var expectedPosition = removeEarlierItem ? 2 : 4;
+				var expectedPosition = removeAfterTarget ? 3 : removeEarlierItem ? 2 : 4;
 				await AssertEventually(() => mutated && adapter.ItemCount == items.Count &&
 					carousel.Position == expectedPosition && Equals(carousel.CurrentItem, "D") &&
 					GetPlatformPosition(handler) == expectedPosition);
-				Assert.Contains((3, 4), scrolls);
-				Assert.Contains((expectedPosition, items.Count), scrolls);
+				Assert.Contains((3, scrollToItem ? 5 : 4), scrolls);
+				if (removeAfterTarget)
+					Assert.DoesNotContain(scrolls, jump => jump.Count == items.Count && jump.Position != expectedPosition);
+				else
+					Assert.Contains((expectedPosition, items.Count), scrolls);
 			});
 		}
 

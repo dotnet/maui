@@ -1365,8 +1365,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								_pendingItemRequest = null;
 						}, reportMissing: true);
 					}
-					else if (scroll.Mode == ScrollToMode.Position)
-						KeepReplayTarget(adapter, scroll.Index, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter,
+					else if (!Carousel.Loop || scroll.Mode == ScrollToMode.Position)
+						KeepReplayTarget(adapter, scroll.Mode == ScrollToMode.Position ? scroll.Index : position,
+							pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter,
 							scroll, entry: pending.Entry);
 				}
 				return;
@@ -1477,10 +1478,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				else if (index != originalIndex)
 				{
 					// Native layout may not have consumed the original jump when the item moves.
-					var adjusted = scroll != null
+					var adjusted = scroll?.Mode == ScrollToMode.Position
 						? new ScrollToRequestEventArgs(index, scroll.GroupIndex, scroll.ScrollToPosition, scroll.IsAnimated)
-						: new SelectionReplayScrollRequest(index, animate);
-					var position = DetermineTargetPosition(adjusted);
+						: scroll ?? new SelectionReplayScrollRequest(index, animate);
+					var position = scroll?.Mode == ScrollToMode.Element ? index : DetermineTargetPosition(adjusted);
 					if (position < 0 || position >= adapter.ItemCount)
 						return;
 
@@ -1500,6 +1501,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						ReplayApplicationScroll(adjusted, position, entry);
 					else
 						ApplyScrollTo(adjusted, position);
+				}
+				else if (scroll?.Mode == ScrollToMode.Element)
+				{
+					_scrollToCounter++;
 				}
 
 				// The correction itself can queue more collection changes via PositionChanged.
