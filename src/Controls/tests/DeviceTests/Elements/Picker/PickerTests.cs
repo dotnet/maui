@@ -110,6 +110,8 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(true, true, false, false, false, false)]
+		[InlineData(true, true, false, true, false, false)]
+		[InlineData(true, true, false, true, false, true, true)]
 		[InlineData(true)]
 		[InlineData(false)]
 		[InlineData(false, false, false, true, false, true, false, true)]

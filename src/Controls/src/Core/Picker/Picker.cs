@@ -1150,17 +1150,15 @@ namespace Microsoft.Maui.Controls
 				!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping))
 				return false;
 
-			// For a standalone input-only index, ItemsSource can run the app's Items callback
-			// in order and detect whether it actually changes selection.
-			if (inputOnlySelection && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)
+			// For input-only selection, let ItemsSource run the app's Items callback in order
+			// and detect whether it actually changes selection.
+			if (inputOnlySelection)
 				return true;
 			if (!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))
 				return false;
 
 #if WINDOWS
-			// The stock Items mapper cannot write to an outgoing model through input-only selection.
-			return inputOnlySelection ||
-				ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
+			return ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
 #else
 			return true;
 #endif
