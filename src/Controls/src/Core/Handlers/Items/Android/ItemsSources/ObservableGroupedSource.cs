@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Source, int FirstDestination, int SecondDestination)? _pendingNativeMove;
 		(int Start, long End)? _pendingNativeRangeChange;
 		bool _nativeGroupCountsUncertain;
-		(int Position, int Count)? _unreconciledNativeInsertion;
+		(int Position, int Change)? _unreconciledNativeCountChange;
 		bool _pendingSnapshotRefresh;
 		bool _disposed;
 
@@ -254,7 +254,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
 				return;
 
-			_unreconciledNativeInsertion = null;
+			_unreconciledNativeCountChange = null;
 			if (_nativeGroupCountsUncertain)
 				return;
 
@@ -419,7 +419,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingNativeInsertion = null;
 			_pendingNativeMove = null;
 			_pendingNativeRangeChange = null;
-			_unreconciledNativeInsertion = null;
+			_unreconciledNativeCountChange = null;
 			_nativeGroupCountsUncertain = false;
 			// A full adapter refresh publishes live data, including unobserved group changes.
 			for (int n = 0; n < _groups.Count; n++)
@@ -454,10 +454,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_pendingNativeRangeChange = null;
 
-			var unreconciled = _unreconciledNativeInsertion;
-			_unreconciledNativeInsertion = null;
-			if (unreconciled is { } insertion && change < 0
-				&& TryReconcileNativeInsertThenRemove(insertion.Position, insertion.Count, position, -change))
+			var unreconciled = _unreconciledNativeCountChange;
+			_unreconciledNativeCountChange = null;
+			if (unreconciled is { } previous && (previous.Change < 0) != (change < 0)
+				&& TryReconcileMixedNativeGroupCount(previous.Position, previous.Change, position, change))
 			{
 				_nativeGroupCountsUncertain = false;
 				return;
@@ -480,7 +480,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (pendingInsertion != null)
 					_nativeGroupCountsUncertain = true;
 				else if (!TryReconcileNativeGroupRemoval(position, -change))
+				{
 					MarkUnreconciledNativeRange(position, change);
+					if (_nativeGroupCountsUncertain)
+						_unreconciledNativeCountChange = (position, change);
+				}
 				return;
 			}
 
@@ -520,25 +524,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!TryReconcileNativeGroupInsertion(position, change))
 			{
 				MarkUnreconciledNativeRange(position, change);
-				_unreconciledNativeInsertion = (position, change);
+				_unreconciledNativeCountChange = (position, change);
 			}
 		}
 
-		bool TryReconcileNativeInsertThenRemove(int insertion, int inserted, int removal, int removed)
+		bool TryReconcileMixedNativeGroupCount(int firstPosition, int firstChange, int secondPosition, int secondChange)
 		{
 			var offset = HasHeader ? 1 : 0;
 			var match = -1;
-			var netChange = inserted - removed;
-			for (int n = 0; n < _groups.Count && offset <= insertion; n++)
+			var netChange = firstChange + secondChange;
+			for (int n = 0; n < _groups.Count && offset <= firstPosition; n++)
 			{
 				var group = _groups[n];
 				var start = offset + (group.HasHeader ? 1 : 0);
 				offset += _groupCounts[n];
 				var end = offset - (group.HasFooter ? 1 : 0);
-				// Test the removal against the intermediate data rows, not against the
-				// cached decorations or the final size. Both changes must fit one group.
-				if (insertion >= start && insertion <= end
-					&& removal >= start && removal <= (long)end + netChange
+				// Both operations must fit one group in their own pre-notification coordinates.
+				if (firstPosition >= start && firstPosition <= (long)end + Math.Min(firstChange, 0)
+					&& secondPosition >= start && secondPosition <= (long)end + firstChange + Math.Min(secondChange, 0)
 					&& CanReconcileNativeCount(group) && group.Count - _groupCounts[n] == netChange)
 				{
 					if (match >= 0)
@@ -568,7 +571,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (count <= 0)
 				return;
 
-			_unreconciledNativeInsertion = null;
+			_unreconciledNativeCountChange = null;
 			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 				return;
 
@@ -859,7 +862,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void AdjustGroupCount(IItemsViewSource group, int change)
 		{
-			_unreconciledNativeInsertion = null;
+			_unreconciledNativeCountChange = null;
 			var groupIndex = _groups.IndexOf(group);
 			if (groupIndex >= 0)
 			{
@@ -947,7 +950,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_pendingNativeInsertion = null;
 			_pendingNativeMove = null;
-			_unreconciledNativeInsertion = null;
+			_unreconciledNativeCountChange = null;
 			_nativeGroupCountsUncertain = false;
 			_pendingNativeRangeChange = null;
 			for (int n = _groups.Count - 1; n >= 0; n--)
@@ -975,7 +978,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_disposed)
 				return;
 
-			_unreconciledNativeInsertion = null;
+			_unreconciledNativeCountChange = null;
 			_pendingNativeRangeChange = null;
 			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 			{
