@@ -100,6 +100,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				mauiNavView.SizeChanged += OnTabBarSizeChanged;
 				mauiNavView.SelectionChanged += OnNavigationTabChanged;
+				mauiNavView.ItemInvoked += OnNavigationItemInvoked;
 				mauiNavView.OnApplyTemplateFinished += OnNavigationViewApplyTemplateFinished;
 				TrackOverflowMenuItems(mauiNavView.TopNavMenuItemsOverflowHost);
 			}
@@ -120,6 +121,7 @@ namespace Microsoft.Maui.Controls.Handlers
 				RestoreSidebarAppearance();
 				mnv.SizeChanged -= OnTabBarSizeChanged;
 				mnv.SelectionChanged -= OnNavigationTabChanged;
+				mnv.ItemInvoked -= OnNavigationItemInvoked;
 				mnv.OnApplyTemplateFinished -= OnNavigationViewApplyTemplateFinished;
 				if (mnv.AutoSuggestBox is { } autoSuggestBox)
 				{
@@ -263,6 +265,30 @@ namespace Microsoft.Maui.Controls.Handlers
 				{
 					parentShell.CurrentItem = shellContent;
 				}
+			}
+		}
+
+		void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+		{
+			if (((IElementHandler)this).VirtualView is not ShellItem { CurrentItem: { } currentSection } shellItem ||
+				args.InvokedItemContainer is not NavigationViewItem { SelectsOnInvoked: true, DataContext: NavigationViewItemViewModel invokedItem })
+			{
+				return;
+			}
+
+			var selectedItem = sender.SelectedItem;
+			// WinUI invokes the header before moving selection away from its active child.
+			var reselectedHeader = ReferenceEquals(invokedItem.Data, currentSection) &&
+				selectedItem is NavigationViewItemViewModel { Data: ShellContent selectedContent } selectedChild &&
+				ReferenceEquals(selectedContent, currentSection.CurrentItem) &&
+				invokedItem.MenuItemsSource?.Contains(selectedChild) == true;
+
+			if (reselectedHeader ||
+				(ReferenceEquals(invokedItem, selectedItem) &&
+					(ReferenceEquals(invokedItem.Data, currentSection) ||
+						ReferenceEquals(invokedItem.Data, currentSection.CurrentItem))))
+			{
+				shellItem.SendTabReselectedAsync(currentSection).FireAndForget(this);
 			}
 		}
 
