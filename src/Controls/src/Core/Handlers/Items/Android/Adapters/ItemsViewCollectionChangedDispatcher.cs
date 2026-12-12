@@ -640,7 +640,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							UsesSynchronousReplacementCompatibilityMode(snapshot) &&
 							_pendingMainThreadChangeCount == 0)) &&
 							CanDeliverReplacementInline(snapshot, change)
-						: _deliveringBackgroundChange && CanDeliverObserverMoveInline(snapshot, change))));
+						: CanDeliverMoveInline(snapshot, change))));
 				if (!deliverInline)
 				{
 					// Publish pending work before enqueueing so the lock-free UI guard cannot miss it.
@@ -731,10 +731,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(_collectionView is { IsGrouped: false } ||
 			 (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true));
 
-		bool CanDeliverObserverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+		bool CanDeliverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{
-			if (_collectionView is null || snapshot.IsGroupedRoot || change.Action != NotifyCollectionChangedAction.Move ||
-				change.OldStartingIndex < 0 || change.NewStartingIndex < 0)
+			if (_collectionView is null || snapshot.IsGroupedRoot || !IsIndexedMove(change))
+				return false;
+			if (!_deliveringBackgroundChange &&
+				(_deliveringMainThreadChange || IsReorderingAhead ||
+				 _collectionView is not { IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
+				 !HasOnlyBackgroundReplacements(snapshot)))
 				return false;
 
 			var start = Math.Min(change.NewStartingIndex, change.OldStartingIndex);

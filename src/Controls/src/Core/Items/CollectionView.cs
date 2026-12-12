@@ -17,10 +17,12 @@ namespace Microsoft.Maui.Controls
 	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled", true)</c>
 	/// restores immediate lookup and insertion notification outside native layout when the queue contains only indexed background
 	/// replacements in the same ungrouped collection or the same uniquely occurring group.
-	/// The insertion notification then precedes those replacement notifications. With the same anchor mode and
-	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> (or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>
-	/// for ungrouped collections), an indexed UI-thread replacement can precede disjoint indexed background edits when
-	/// it doesn't change item count, its indices are unaffected, and native layout is not running.
+	/// The insertion notification then precedes those replacement notifications. Outside native layout and with the
+	/// same anchor mode, an indexed UI-thread replacement can precede disjoint indexed background edits when it doesn't
+	/// change item count and its indices are unaffected. This applies with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>
+	/// or with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/> for ungrouped collections or distinct groups when
+	/// only indexed background replacements in one other group are pending. With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,
+	/// an ungrouped UI-thread move can also precede indexed background replacements that don't overlap the moved range.
 	/// </remarks>
 #if IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Items2.CollectionViewHandler2))]
