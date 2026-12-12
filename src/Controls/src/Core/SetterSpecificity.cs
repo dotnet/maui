@@ -58,6 +58,7 @@ namespace Microsoft.Maui.Controls
 		public bool IsVsm => (_value & VsmMask) != 0;
 		public bool IsVsmImplicit => (_value & ImplicitVsmMask) != 0;
 		public bool IsManual => ((_value >> 28) & 0xFFFF) == 1;
+		internal bool IsTrigger => !IsHandler && ((_value >> 28) & 0xFFFF) >= ManualTriggerBaseline;
 		public ushort TriggerIndex => GetTriggerIndex();
 		public bool IsDynamicResource => ((_value >> 24) & 0x02) != 0;
 		public bool IsBinding => ((_value >> 24) & 0x01) != 0;

@@ -435,6 +435,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData("Manual")]
 		[InlineData("Binding")]
 		[InlineData("DynamicResource")]
+		[InlineData("Trigger")]
 		public void LocalVisualStateRestoresRawSliderRequest(string sourceKind)
 		{
 			var slider = new Slider { Maximum = 10, StepSize = 3 };
@@ -445,6 +446,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				slider.Resources["selection"] = 4d;
 				slider.SetDynamicResource(Slider.ValueProperty, "selection");
+			}
+			else if (sourceKind == "Trigger")
+			{
+				slider.Triggers.Add(new DataTrigger(typeof(Slider))
+				{
+					Binding = new Binding(nameof(Slider.Value), mode: BindingMode.OneWay, source: source),
+					Value = 4d,
+					Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+				});
 			}
 			else
 				slider.Value = 4;
@@ -477,6 +487,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				slider.Resources["selection"] = 5d;
 				Assert.Equal(5d, slider.Value);
+			}
+			else if (sourceKind == "Trigger")
+			{
+				source.Value = 5;
+				Assert.Equal(0d, slider.Value);
 			}
 		}
 
