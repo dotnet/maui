@@ -233,8 +233,13 @@ namespace Microsoft.Maui.Handlers
 		static bool IsStockShape(IView view, PlatformView nativeView) =>
 			view.Handler is ShapeViewHandler { IsStockShapeHandler: true } handler
 			&& ShapeViewHandler.PlatformViewFactory is null
-			&& handler.UsesOnlyFrameworkMappings && ReferenceEquals(handler.PlatformView, nativeView)
-			&& nativeView.GetType() == typeof(Platform.MauiShapeView);
+			&& handler.UsesOnlyFrameworkMappings
+			&& handler.PlatformView is { } platformView
+			&& platformView.GetType() == typeof(Platform.MauiShapeView)
+			&& (ReferenceEquals(platformView, nativeView)
+				|| (nativeView.GetType() == typeof(WrapperView)
+					&& ReferenceEquals(handler.ContainerView, nativeView)
+					&& ReferenceEquals(platformView.Superview, nativeView)));
 
 		public void Update(int index, IView child)
 		{

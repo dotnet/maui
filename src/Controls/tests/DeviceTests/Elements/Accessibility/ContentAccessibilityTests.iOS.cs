@@ -886,21 +886,23 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Theory]
-	[InlineData(DecorationWrapper.None)]
-	[InlineData(DecorationWrapper.ContentView)]
-	[InlineData(DecorationWrapper.Border)]
-	[InlineData(DecorationWrapper.Grid)]
-	[InlineData(DecorationWrapper.GridWithBorder)]
-	[InlineData(DecorationWrapper.BorderWithGrid)]
-	[InlineData(DecorationWrapper.GridWithBorderWithGrid)]
-	public Task BindableLayoutDecorativeChangesDoNotProbeExistingChildren(DecorationWrapper wrapper) =>
+	[InlineData(DecorationWrapper.None, false)]
+	[InlineData(DecorationWrapper.ContentView, false)]
+	[InlineData(DecorationWrapper.Border, false)]
+	[InlineData(DecorationWrapper.Grid, false)]
+	[InlineData(DecorationWrapper.GridWithBorder, false)]
+	[InlineData(DecorationWrapper.BorderWithGrid, false)]
+	[InlineData(DecorationWrapper.GridWithBorderWithGrid, false)]
+	[InlineData(DecorationWrapper.None, true)]
+	[InlineData(DecorationWrapper.GridWithBorderWithGrid, true)]
+	public Task BindableLayoutDecorativeChangesDoNotProbeExistingChildren(DecorationWrapper wrapper, bool clipped) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<int>();
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var layout = new VerticalStackLayout();
-			BindableLayout.SetItemTemplateSelector(layout, new IncrementalAccessibilityTemplateSelector(sentinel, wrapper));
+			BindableLayout.SetItemTemplateSelector(layout, new IncrementalAccessibilityTemplateSelector(sentinel, wrapper, clipped));
 			BindableLayout.SetItemsSource(layout, items);
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Items");
@@ -921,7 +923,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				stockDecoration = stockDecoration is ILayout wrapperLayout
 					? wrapperLayout[0]
 					: Assert.IsAssignableFrom<IView>(((IContentView)stockDecoration).PresentedContent);
-			Assert.IsType<Controls.Handlers.BoxViewHandler>(stockDecoration.Handler);
+			var stockHandler = Assert.IsType<Controls.Handlers.BoxViewHandler>(stockDecoration.Handler);
+			if (clipped)
+			{
+				var nativeWrapper = Assert.IsType<WrapperView>(stockHandler.ContainerView);
+				Assert.Same(nativeWrapper, stockHandler.PlatformView!.Superview);
+			}
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 			Assert.Equal(updates, handler.SemanticsUpdates);
 
@@ -2049,11 +2056,24 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		GridWithBorderWithGrid,
 	}
 
-	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel, DecorationWrapper wrapper) : DataTemplateSelector
+	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel, DecorationWrapper wrapper, bool clipped = false) : DataTemplateSelector
 	{
 		readonly DataTemplate _sentinel = new(() => WrapDecoration(sentinel, wrapper));
-		readonly DataTemplate _decoration = new(() => WrapDecoration(new BoxView(), wrapper));
-		readonly DataTemplate _action = new(() => new Button { Text = "Action" });
+		readonly DataTemplate _decoration = new(() => WrapDecoration(CreateBoxView(clipped), wrapper));
+		readonly DataTemplate _action = new(() =>
+		{
+			if (!clipped)
+				return new Button { Text = "Action" };
+
+			var shape = CreateBoxView(clipped);
+			SemanticProperties.SetDescription(shape, "Accessible swatch");
+			return shape;
+		});
+
+		static BoxView CreateBoxView(bool clipped) => new()
+		{
+			Clip = clipped ? new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) } : null,
+		};
 
 		protected override DataTemplate OnSelectTemplate(object item, BindableObject container) =>
 			(int)item switch { 0 => _sentinel, -1 => _action, _ => _decoration };
