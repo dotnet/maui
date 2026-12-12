@@ -1096,10 +1096,25 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		[InlineData("16px/1.5 Arial")]
 		[InlineData("16px / 1.5 Arial")]
 		[InlineData("16px/ 1.5 Arial")]
+		[InlineData("16px/calc(3 / 2) Arial")]
 		public void FontShorthandAllowsWhitespaceAfterLineHeightSeparator(string font)
 		{
 			var label = new Label();
 			CreatePage($"label {{ font: {font}; }}", label);
+			Assert.Equal(16, label.FontSize);
+			Assert.Equal(1.5, label.LineHeight);
+			Assert.Equal("Arial", label.FontFamily);
+		}
+
+		[Theory]
+		[InlineData("24px")]
+		[InlineData("1.5em")]
+		[InlineData("calc(16px + 8px)")]
+		public void FontShorthandDoesNotTreatLengthLineHeightAsMultiplier(string length)
+		{
+			var label = new Label();
+			CreatePage($"label {{ line-height: 1.5; font: 16px/{length} Arial; }}", label);
+
 			Assert.Equal(16, label.FontSize);
 			Assert.Equal(1.5, label.LineHeight);
 			Assert.Equal("Arial", label.FontFamily);

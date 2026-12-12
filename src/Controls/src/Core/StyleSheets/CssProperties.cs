@@ -30,6 +30,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>Converts CSS units and keywords to values the property's type converter accepts. Returns <see langword="null"/> for an invalid value.</summary>
 		public static string? NormalizeValue(string name, BindableProperty property, string value)
 		{
+			if (name == "line-height")
+			{
+				// MAUI accepts a multiplier, not an absolute line height.
+				if (CssValueResolver.TryResolveMultiplier(value, out var multiplier))
+					return multiplier.ToString(CultureInfo.InvariantCulture);
+				MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: '{name}: {value}' is ignored; line-height requires a unitless multiplier.");
+				return null;
+			}
 			var type = property.ReturnType;
 			if (type == typeof(double) || type == typeof(float) || type == typeof(int)
 				|| type == typeof(Thickness) || type == typeof(CornerRadius) || type == typeof(DoubleCollection)

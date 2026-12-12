@@ -34,8 +34,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			var text = value.AsSpan().Trim();
 			if (text.StartsWith("calc(".AsSpan(), StringComparison.OrdinalIgnoreCase))
 			{
-				text = text.Slice(5);
-				if (TryEvaluateSum(ref text, 0, out var result) && text.SequenceEqual(")".AsSpan())
+				if (TryEvaluateCalc(text, allowLengths: true, out var result)
 					&& !double.IsNaN(result) && !double.IsInfinity(result))
 					return result.ToString(CultureInfo.InvariantCulture);
 				return value;
@@ -46,39 +45,54 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return value;
 		}
 
-		static bool TryEvaluateSum(ref ReadOnlySpan<char> text, int depth, out double result)
+		internal static bool TryResolveMultiplier(string value, out double multiplier)
 		{
-			if (!TryEvaluateProduct(ref text, depth, out result))
+			var text = value.AsSpan().Trim();
+			var parsed = text.StartsWith("calc(".AsSpan(), StringComparison.OrdinalIgnoreCase)
+				? TryEvaluateCalc(text, allowLengths: false, out multiplier)
+				: TryParseNumber(text, out multiplier);
+			return parsed && multiplier >= 0 && !double.IsInfinity(multiplier);
+		}
+
+		static bool TryEvaluateCalc(ReadOnlySpan<char> text, bool allowLengths, out double result)
+		{
+			text = text.Slice(5);
+			return TryEvaluateSum(ref text, 0, allowLengths, out result) && text.SequenceEqual(")".AsSpan());
+		}
+
+		static bool TryEvaluateSum(ref ReadOnlySpan<char> text, int depth, bool allowLengths, out double result)
+		{
+			if (!TryEvaluateProduct(ref text, depth, allowLengths, out result))
 				return false;
 
 			while (!text.IsEmpty && text[0] is '+' or '-')
 			{
 				char op = text[0];
 				text = text.Slice(1);
-				if (!TryEvaluateProduct(ref text, depth, out var right))
+				if (!TryEvaluateProduct(ref text, depth, allowLengths, out var right))
 					return false;
 				result = op == '+' ? result + right : result - right;
 			}
 			return true;
 		}
 
-		static bool TryEvaluateProduct(ref ReadOnlySpan<char> text, int depth, out double result)
+		static bool TryEvaluateProduct(ref ReadOnlySpan<char> text, int depth, bool allowLengths, out double result)
 		{
-			if (!TryEvaluateOperand(ref text, depth, out result))
+			if (!TryEvaluateOperand(ref text, depth, allowLengths, out result))
 				return false;
 
 			while (!text.IsEmpty && text[0] is '*' or '/')
 			{
 				char op = text[0];
 				text = text.Slice(1);
-				if (!TryEvaluateOperand(ref text, depth, out var right) || (op == '/' && right == 0))
+				if (!TryEvaluateOperand(ref text, depth, allowLengths, out var right) || (op == '/' && right == 0))
 					return false;
 				result = op == '*' ? result * right : result / right;
 			}
 			return true;
 		}
 
-		static bool TryEvaluateOperand(ref ReadOnlySpan<char> text, int depth, out double result)
+		static bool TryEvaluateOperand(ref ReadOnlySpan<char> text, int depth, bool allowLengths, out double result)
 		{
 			result = 0;
 			text = text.TrimStart();
@@ -92,7 +106,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				if (depth >= MaxCalcNesting)
 					return false;
 				text = text.Slice(groupStartLength);
-				if (!TryEvaluateSum(ref text, depth + 1, out result) || text.IsEmpty || text[0] != ')')
+				if (!TryEvaluateSum(ref text, depth + 1, allowLengths, out result) || text.IsEmpty || text[0] != ')')
 					return false;
 				text = text.Slice(1).TrimStart();
 				return true;
@@ -108,7 +122,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 			var token = text.Slice(0, end);
 			text = text.Slice(end).TrimStart();
-			TryReadUnit(ref token, out var multiplier);
+			if (TryReadUnit(ref token, out var multiplier) && !allowLengths)
+				return false;
 			if (!TryParseNumber(token, out var number))
 				return false;
 			result = number * multiplier;
