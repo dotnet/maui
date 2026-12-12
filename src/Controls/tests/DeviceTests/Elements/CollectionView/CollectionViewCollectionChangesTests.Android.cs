@@ -2084,6 +2084,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundInsertion(bool overlap)
+		{
+			var items = new ObservableCollection<string> { "a", "b", "c" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => items.Insert(overlap ? 1 : 3, "d")).GetAwaiter().GetResult();
+					items.Move(0, 1);
+					Assert.Equal(overlap ? 0 : 1, adapter.GetPositionForItem("a"));
+					Assert.Equal(overlap ? Array.Empty<string>() : new[] { "move:0:1:1|b,a,c" }, observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(overlap
+						? new[] { "insert:1:1|a,d,b,c", "move:0:1:1|d,a,b,c" }
+						: new[] { "move:0:1:1|b,a,c", "insert:3:1|b,a,c,d" }, observer.Events);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
 		public Task SynchronousAppendSwitchDoesNotAllowNotificationsDuringNativeLayout(ItemsUpdatingScrollMode scrollMode)

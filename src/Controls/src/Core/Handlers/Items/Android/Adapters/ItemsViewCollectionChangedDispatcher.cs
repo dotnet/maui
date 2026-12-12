@@ -765,7 +765,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(_deliveringMainThreadChange || IsReorderingAhead ||
 				 _collectionView is not { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
-				 !HasOnlyBackgroundReplacements(snapshot)))
+				 _pendingMainThreadChangeCount != 0 || _indexedSuffixCount != _pending.Count ||
+				 !ReferenceEquals(snapshot, _indexedSuffixSnapshot) || _orderedRemovalCount != 0))
 				return false;
 
 			var start = Math.Min(change.NewStartingIndex, change.OldStartingIndex);
