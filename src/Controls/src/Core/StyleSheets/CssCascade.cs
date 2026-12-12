@@ -348,7 +348,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			ResolveValues(candidates, variables);
 			candidates.Sort(static (a, b) => b.CompareTo(a));
 
-			return new ElementState(variables, ComputeInherited(candidates, parentState.Inherited), usesState, usesSiblings) { UsesHover = usesHover };
+			var state = new ElementState(variables, null, usesState, usesSiblings) { UsesHover = usesHover };
+			state.Inherited = ComputeInherited(element, candidates, parentState, state);
+			return state;
 		}
 
 		static Dictionary<string, string>? ComputeVariables(List<Candidate> candidates, Dictionary<string, string>? inherited)
@@ -423,8 +425,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		// Inherited properties (color, font-*, ...) that aren't declared on the children take the value computed here.
-		static Dictionary<string, List<Candidate>>? ComputeInherited(List<Candidate> sortedCandidates, Dictionary<string, List<Candidate>>? inherited)
+		static Dictionary<string, List<Candidate>>? ComputeInherited(Element element, List<Candidate> sortedCandidates, ElementState parentState, ElementState state)
 		{
+			var inherited = parentState.Inherited;
 			Dictionary<string, List<Candidate>>? declared = null;
 			HashSet<string>? inheritParent = null;
 			foreach (var candidate in sortedCandidates)
@@ -435,6 +438,15 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				if (IsKeyword(candidate.Value, "inherit") || IsKeyword(candidate.Value, "unset") || IsKeyword(candidate.Value, "revert"))
 				{
 					(inheritParent ??= new HashSet<string>(StringComparer.Ordinal)).Add(candidate.Name);
+					if (element is not VisualElement visual || ((IStylable)visual).GetProperty(candidate.Name, inheriting: false) is not { } property
+						|| !TryConvert(visual, property, candidate, parentState, state, out var value))
+						continue;
+
+					// Carry the resolved value rather than asking a descendant to resolve the keyword again.
+					declared ??= new Dictionary<string, List<Candidate>>(StringComparer.Ordinal);
+					if (!declared.TryGetValue(candidate.Name, out var explicitValues))
+						declared[candidate.Name] = explicitValues = new List<Candidate>();
+					explicitValues.Add(candidate.AsInherited(property.ReturnType, value));
 					continue;
 				}
 
@@ -716,6 +728,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		static bool TryConvert(VisualElement element, BindableProperty property, Candidate candidate, ElementState parentState, ElementState state, out object? value)
 		{
+			if (candidate.ComputedType is { } computedType)
+			{
+				value = candidate.ComputedValue;
+				return computedType == property.ReturnType;
+			}
 			if (candidate.TransformValue is double transformValue)
 			{
 				value = transformValue;
@@ -844,7 +861,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		readonly struct Candidate
 		{
-			public Candidate(string name, string value, bool important, Selector.SelectorSpecificity specificity, int order, double? transformValue = null)
+			public Candidate(string name, string value, bool important, Selector.SelectorSpecificity specificity, int order, double? transformValue = null,
+				Type? computedType = null, object? computedValue = null)
 			{
 				Name = name;
 				Value = value;
@@ -852,6 +870,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				Specificity = specificity;
 				Order = order;
 				TransformValue = transformValue;
+				ComputedType = computedType;
+				ComputedValue = computedValue;
 			}
 
 			public string Name { get; }
@@ -859,6 +879,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			public bool Important { get; }
 			public Selector.SelectorSpecificity Specificity { get; }
 			public double? TransformValue { get; }
+			public Type? ComputedType { get; }
+			public object? ComputedValue { get; }
 
 			/// <summary>The position in the cascade; -1 for a value inherited from an ancestor.</summary>
 			public int Order { get; }
@@ -867,7 +889,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 			public Candidate WithTransformValue(double value) => new Candidate(Name, Value, Important, Specificity, Order, value);
 
-			public Candidate AsInherited() => new Candidate(Name, Value, Important, Specificity, -1);
+			public Candidate AsInherited(Type? computedType = null, object? computedValue = null)
+				=> new Candidate(Name, Value, Important, Specificity, -1, computedType: computedType, computedValue: computedValue);
 
 			public int CompareTo(Candidate other)
 			{
@@ -902,7 +925,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			public Dictionary<string, string>? Variables { get; }
 
 			/// <summary>Values of inherited properties, for the children.</summary>
-			public Dictionary<string, List<Candidate>>? Inherited { get; }
+			public Dictionary<string, List<Candidate>>? Inherited { get; set; }
 
 			public bool UsesStatePseudoClasses { get; }
 			public bool UsesHover { get; init; }

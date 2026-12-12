@@ -366,6 +366,61 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Theory]
+		[InlineData("inherit")]
+		[InlineData("unset")]
+		[InlineData("revert")]
+		public void ExplicitInheritanceFlowsToGrandchildren(string keyword)
+		{
+			var leaf = new Label();
+			var middle = new Label { StyleId = "middle" };
+			var outer = new Label { FontSize = 20 };
+			outer.AddLogicalChild(middle);
+			middle.AddLogicalChild(leaf);
+			CreatePage($"#middle {{ font-size: {keyword}; }}", outer);
+
+			Assert.Equal(20, middle.FontSize);
+			Assert.Equal(20, leaf.FontSize);
+
+			outer.FontSize = 24;
+			Assert.Equal(24, middle.FontSize);
+			Assert.Equal(24, leaf.FontSize);
+		}
+
+		[Theory]
+		[InlineData("inherit", 20)]
+		[InlineData("inherit; font-size: 15", 15)]
+		public void ExplicitInheritanceCrossesAnElementWithoutTheProperty(string value, double expected)
+		{
+			var leaf = new Label();
+			var middle = new Label { StyleId = "middle" };
+			var outer = new Label { FontSize = 20 };
+			outer.AddLogicalChild(middle);
+			middle.AddLogicalChild(new StackLayout { Children = { leaf } });
+			CreatePage($"#middle {{ font-size: {value}; }}", outer);
+
+			Assert.Equal(expected, middle.FontSize);
+			Assert.Equal(expected, leaf.FontSize);
+			outer.FontSize = 24;
+			Assert.Equal(expected == 20 ? 24 : 15, leaf.FontSize);
+		}
+
+		[Theory]
+		[InlineData("", FontAttributes.Bold | FontAttributes.Italic)]
+		[InlineData("font-weight: normal;", FontAttributes.Italic)]
+		public void ExplicitFontStyleInheritancePreservesCssFontComponents(string weight, FontAttributes expected)
+		{
+			var leaf = new Label();
+			var middle = new Label { StyleId = "middle" };
+			var outer = new Label { StyleId = "outer" };
+			outer.AddLogicalChild(middle);
+			middle.AddLogicalChild(leaf);
+			CreatePage($"#outer {{ font-style: Bold, Italic; {weight} }} #middle {{ font-style: inherit; }}", outer);
+
+			Assert.Equal(expected, middle.FontAttributes);
+			Assert.Equal(expected, leaf.FontAttributes);
+		}
+
+		[Theory]
 		[InlineData("label/**/.primary", true)]
 		[InlineData("label /**/.primary", false)]
 		[InlineData("label/**/ .primary", false)]
