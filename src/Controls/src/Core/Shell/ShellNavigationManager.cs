@@ -246,22 +246,35 @@ namespace Microsoft.Maui.Controls
 
 					if (nextRouteIndex < routes.Count && canProbe)
 					{
-						var snapshot = modalCount == 0 ? stack.ToArray() : stack;
-						var page = nextActiveSection.CreateGlobalRoutePage(navigationRequest, nextRouteIndex, parameters, _shell.FindMauiContext()?.Services);
+						var snapshot = nextActiveSection.Stack.ToArray();
+						var services = _shell.FindMauiContext()?.Services;
 						preparedPages = new (Page, bool)[routes.Count];
-						preparedPages[nextRouteIndex] = (page, true);
-						// Route creation and query callbacks can change the destination stack.
-						var currentStack = nextActiveSection.Stack;
-						var currentModalStack = nextActiveSection.Navigation.ModalStack;
-						bool stackStillMatches = currentModalStack.Count == modalCount &&
-							StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) &&
-							(modalCount != 0 || CanProbeMoreRoute(currentStack, routes, nextRouteIndex)) &&
-							(modalCount == 0 ? currentStack : BuildFlattenedNavigationStack(currentStack, currentModalStack))
-								.SequenceEqual(snapshot, ShellSection.PageReferenceComparer.Instance);
-						bool isModal = ShellSection.IsModal(page);
-						// A populated prefix can reconcile its trailing pages on its owning controller.
-						preparesRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && nextRouteIndex > 0;
-						deferGlobalRouteUntilMoreTabIsSelected = !stackStillMatches || (!isModal && !preparesRetainedMoreStack);
+						if (modalCount > 0)
+						{
+							// The first modal doesn't match; dismiss it before a replacement query can observe it.
+							await nextActiveSection.PrepareMoreTabModalReplacement(navigationRequest, parameters, services, preparedPages);
+						}
+
+						if (modalCount == 0 || StackStillMatches())
+						{
+							var page = nextActiveSection.CreateGlobalRoutePage(navigationRequest, nextRouteIndex, parameters, services);
+							preparedPages[nextRouteIndex] = (page, true);
+							// Route creation and query callbacks can change the destination stack.
+							bool stackStillMatches = StackStillMatches();
+							bool isModal = ShellSection.IsModal(page);
+							// A populated prefix can reconcile its trailing pages on its owning controller.
+							preparesRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && nextRouteIndex > 0;
+							deferGlobalRouteUntilMoreTabIsSelected = !stackStillMatches || (!isModal && !preparesRetainedMoreStack);
+						}
+
+						bool StackStillMatches()
+						{
+							var currentStack = nextActiveSection.Stack;
+							return nextActiveSection.Navigation.ModalStack.Count == 0 &&
+								StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) &&
+								CanProbeMoreRoute(currentStack, routes, nextRouteIndex) &&
+								currentStack.SequenceEqual(snapshot, ShellSection.PageReferenceComparer.Instance);
+						}
 					}
 
 					void AdvanceRetainedPrefix()

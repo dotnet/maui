@@ -1210,6 +1210,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, true, false)]
 		[InlineData(false, false, false, true)]
 		[InlineData(true, false, false, true)]
+		[InlineData(false, false, true, true)]
+		[InlineData(true, false, true, true)]
 		public async Task MoreTabAbsoluteRoutePreparesModalBeforeSelection(bool useShellHandler, bool extendModalStack, bool retainNonModalPrefix, bool replaceModal)
 		{
 			if (useShellHandler)
@@ -1220,8 +1222,18 @@ namespace Microsoft.Maui.DeviceTests
 			const string route = "more-tab-retained-modal";
 			const string secondRoute = "more-tab-additional-modal";
 			const string detailRoute = "more-tab-modal-prefix";
+			MoreTabQueryPage? replacement = null;
+			int replacementCreations = 0;
+			var secondFactory = new MoreTabQueryPageFactory(() =>
+			{
+				if (!replaceModal)
+					return new MoreTabModalPage();
+
+				replacementCreations++;
+				return replacement = new MoreTabQueryPage();
+			});
 			Routing.RegisterRoute(route, typeof(MoreTabModalPage));
-			Routing.RegisterRoute(secondRoute, typeof(MoreTabModalPage));
+			Routing.RegisterRoute(secondRoute, secondFactory);
 			Routing.RegisterRoute(detailRoute, typeof(MoreTabQueryPage));
 			try
 			{
@@ -1250,6 +1262,16 @@ namespace Microsoft.Maui.DeviceTests
 					var tabs = shell.CurrentItem;
 					var moreTab = tabs.Items[5];
 					Assert.Same(modal, Assert.Single(moreTab.Navigation.ModalStack));
+					int? firstQueryModalCount = null;
+					if (replaceModal)
+					{
+						secondFactory.OnQuery = () =>
+						{
+							firstQueryModalCount ??= shell.Navigation.ModalStack.Count;
+							Shell.SetPresentationMode(replacement!, PresentationMode.ModalNotAnimated);
+						};
+					}
+					int? detailQueryCount = detail?.QueryCount;
 					var selection = new List<(Page Page, string Id, int ModalCount, string? DetailId)>();
 					void OnSelectionChanged(object sender, PropertyChangedEventArgs args)
 					{
@@ -1274,7 +1296,10 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(extendModalStack ? 2 : 1, shell.Navigation.ModalStack.Count);
 						if (replaceModal)
 						{
+							Assert.Equal(0, firstQueryModalCount);
 							Assert.NotSame(modal, shell.Navigation.ModalStack[0]);
+							Assert.Same(replacement, shell.Navigation.ModalStack[0]);
+							Assert.Equal(1, replacementCreations);
 							Assert.Equal(secondRoute, Routing.GetRoute(shell.Navigation.ModalStack[0]));
 						}
 						else
@@ -1283,10 +1308,14 @@ namespace Microsoft.Maui.DeviceTests
 							Assert.Equal("Unsaved edit", modal.Title);
 						}
 						if (retainNonModalPrefix)
+						{
 							Assert.Same(detail, moreTab.Stack[1]);
+							Assert.Equal(detailQueryCount + 1, detail?.QueryCount);
+						}
 					}
 					finally
 					{
+						secondFactory.OnQuery = null;
 						tabs.PropertyChanged -= OnSelectionChanged;
 						while (shell.Navigation.ModalStack.Count > 0)
 							await shell.Navigation.PopModalAsync(false).WaitAsync(TimeSpan.FromSeconds(5));

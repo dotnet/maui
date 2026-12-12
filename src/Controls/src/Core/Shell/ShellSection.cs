@@ -339,7 +339,10 @@ namespace Microsoft.Maui.Controls
 			return (ShellSection)(ShellContent)page;
 		}
 
-		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, bool reconcileMoreStack, (Page Page, bool Created)[] preparedPages)
+		internal Task PrepareMoreTabModalReplacement(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, (Page Page, bool Created)[] preparedPages) =>
+			PrepareCurrentStackForBeingReplaced(request, queryData, services, false, request.Request.GlobalRoutes, request.Request.ResolvedGlobalRoutes, false, false, preparedPages, dismissModalsOnly: true);
+
+		async Task PrepareCurrentStackForBeingReplaced(ShellNavigationRequest request, ShellRouteParameters queryData, IServiceProvider services, bool? animate, List<string> globalRoutes, List<string> resolvedRoutes, bool isRelativePopping, bool reconcileMoreStack, (Page Page, bool Created)[] preparedPages, bool dismissModalsOnly = false)
 		{
 			string route = "";
 			List<Page> navStack = null;
@@ -370,7 +373,7 @@ namespace Microsoft.Maui.Controls
 				// If we already have a modal stack then we don't worry about doing this
 				// Modal pages can't be selectively inserted/removed so this only matters when there are
 				// no modal pages present
-				if (Navigation.ModalStack.Count == 0)
+				if (!dismissModalsOnly && Navigation.ModalStack.Count == 0)
 				{
 					List<Page> pagesToInsert = new List<Page>();
 					for (int i = 0; i < globalRoutes.Count; i++)
@@ -442,7 +445,12 @@ namespace Microsoft.Maui.Controls
 							// pop everything after this route
 							popCount = i + 2;
 							if (preparedPages == null || preparedPages[i].Created || !ReferenceEquals(preparedPages[i].Page, navPage))
+							{
 								ShellNavigationManager.ApplyQueryAttributes(navPage, queryData, isLast, isRelativePopping);
+								// Don't re-query a retained page when the deferred route is resumed.
+								if (dismissModalsOnly)
+									preparedPages[i] = (navPage, false);
+							}
 
 							// Update ResolvedRoute for reused template pages
 							if (resolvedRoutes?.Count > i && Routing.IsTemplateRoute(route))

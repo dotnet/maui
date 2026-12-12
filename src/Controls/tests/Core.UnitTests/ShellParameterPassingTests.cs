@@ -108,6 +108,58 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task PreparingMoreTabModalReplacementDismissesOldModalAndQueriesRetainedPageOnce()
+		{
+			const string prefixRoute = "prepared-modal-prefix";
+			const string replacementRoute = "prepared-modal-query";
+			var replacement = new QueryPreviewPage();
+			Routing.RegisterRoute(prefixRoute, typeof(QueryPreviewPage));
+			Routing.RegisterRoute(replacementRoute, new TestShell.ConcretePageFactory(replacement));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+
+				var prefix = new QueryPreviewPage();
+				Routing.SetRoute(prefix, prefixRoute);
+				await destination.Navigation.PushAsync(prefix, false);
+				var modalNavigation = new NavigationProxy();
+				destination.NavigationProxy.Inner = modalNavigation;
+				await modalNavigation.PushModalAsync(new ContentPage(), false);
+				int prefixQueries = 0;
+				prefix.OnQuery = () => prefixQueries++;
+				int? firstQueryModalCount = null;
+				replacement.OnQuery = () =>
+				{
+					firstQueryModalCount ??= modalNavigation.ModalStack.Count;
+					Shell.SetPresentationMode(replacement, PresentationMode.ModalNotAnimated);
+				};
+				var request = ShellUriHandler.GetNavigationRequest(
+					shell, CreateUri($"//tabs/destination/root/{prefixRoute}/{replacementRoute}"));
+				var query = new ShellRouteParameters { [$"{prefixRoute}.id"] = "prefix", ["id"] = "replacement" };
+				var prepared = new (Page Page, bool Created)[2];
+
+				await destination.PrepareMoreTabModalReplacement(request, query, null, prepared);
+				prepared[1] = (destination.CreateGlobalRoutePage(request, 1, query, null), true);
+				await destination.GoToAsync(request, query, null, false, false, preparedPages: prepared);
+
+				Assert.Equal(0, firstQueryModalCount);
+				Assert.Equal(1, prefixQueries);
+				Assert.Same(prefix, destination.Stack[1]);
+				Assert.Same(replacement, Assert.Single(modalNavigation.ModalStack));
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(replacementRoute);
+				Routing.UnRegisterRoute(prefixRoute);
+			}
+		}
+
+		[Fact]
 		public async Task RetainedMoreTabNewPageQuerySeesPrunedMiddlePages()
 		{
 			const string retainedRoute = "more-query-pruned-retained";
