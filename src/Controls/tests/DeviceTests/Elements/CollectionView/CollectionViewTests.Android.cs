@@ -1252,6 +1252,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task CollectionViewUsesInheritedIsEnabledMappingWithoutTapObservers()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView { ItemsSource = new[] { "Item" } };
+				var mapper = SelectableItemsViewHandler<ReorderableItemsView>.SelectableItemsViewMapper;
+				var oldChain = mapper.Chained;
+				var parent = new PropertyMapper<IView, CollectionViewHandler>(oldChain)
+				{
+					[nameof(IView.IsEnabled)] = (handler, view) =>
+					{
+						ViewHandler.ViewMapper.UpdateProperty(handler, view, nameof(IView.IsEnabled));
+						handler.PlatformView.Alpha = view.IsEnabled ? 1f : 0.5f;
+					},
+				};
+				try
+				{
+					mapper.Chained = [parent];
+					var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+
+					collectionView.IsEnabled = false;
+					Assert.False(platform.Enabled);
+					Assert.Equal(0.5f, platform.Alpha);
+
+					collectionView.IsEnabled = true;
+					Assert.True(platform.Enabled);
+					Assert.Equal(1f, platform.Alpha);
+				}
+				finally
+				{
+					mapper.Chained = oldChain;
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]

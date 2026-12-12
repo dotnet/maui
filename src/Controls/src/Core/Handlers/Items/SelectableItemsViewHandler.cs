@@ -24,9 +24,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			[SelectableItemsView.SelectedItemsProperty.PropertyName] = MapSelectedItems,
 			[SelectableItemsView.SelectionModeProperty.PropertyName] = MapSelectionMode,
 			[SelectableItemsView.IsItemTapEnabledMapperKey] = MapIsItemTapEnabled,
-#if ANDROID
-			[nameof(IView.IsEnabled)] = MapIsEnabled,
-#endif
 		};
 
 		internal static void MapIsItemTapEnabled(SelectableItemsViewHandler<TItemsView> handler, SelectableItemsView itemsView)

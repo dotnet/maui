@@ -213,6 +213,16 @@ namespace Microsoft.Maui.Controls
 		/// </summary>
 		internal bool IsItemTapEnabled => _itemTapped is not null || ItemTappedCommand is not null;
 
+#if ANDROID
+		private protected override void UpdateHandlerValue(string property, bool valueChanged)
+		{
+			base.UpdateHandlerValue(property, valueChanged);
+
+			if (valueChanged && property == nameof(IsEnabled) && IsItemTapEnabled && SelectionMode == SelectionMode.None)
+				Handler?.UpdateValue(IsItemTapEnabledMapperKey);
+		}
+#endif
+
 		void OnIsItemTapEnabledChanged(bool wasEnabled)
 		{
 			if (wasEnabled != IsItemTapEnabled)
