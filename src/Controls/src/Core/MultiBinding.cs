@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls
 		BindableProperty _targetProperty;
 		WeakReference<BindableObject> _weakTarget;
 		SetterSpecificity _specificity;
-		BindableObject _proxyObject;
+		ProxyElement _proxyObject;
 		BindableProperty[] _bpProxies;
 		bool _applying;
 
@@ -107,7 +107,9 @@ namespace Microsoft.Maui.Controls
 
 		internal static readonly object DoNothing = new object(); // this object instance must be the same as Binding.DoNothing
 
-		internal override void Apply(bool fromTarget)
+		internal override void Apply(bool fromTarget) => Apply(fromTarget, skipImplicitSources: false);
+
+		internal void Apply(bool fromTarget, bool skipImplicitSources)
 		{
 			if (_applying)
 				return;
@@ -158,7 +160,13 @@ namespace Microsoft.Maui.Controls
 					{
 						if (ReferenceEquals(values[i], DoNothing) || ReferenceEquals(values[i], BindableProperty.UnsetValue))
 							continue;
-						_proxyObject.SetValue(_bpProxies[i], values[i]);
+						if (!skipImplicitSources)
+							_proxyObject.SetValue(_bpProxies[i], values[i]);
+						else if (!Bindings[i].HasOutgoingBindingContextSource(_proxyObject))
+							_proxyObject.SetValueCore(_bpProxies[i], values[i],
+								SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource,
+								BindableObject.SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates,
+								SetterSpecificity.ManualValueSetter);
 					}
 				}
 				finally
@@ -185,7 +193,7 @@ namespace Microsoft.Maui.Controls
 			if (!ReferenceEquals(currentTarget, targetObject))
 			{
 				_weakTarget = new WeakReference<BindableObject>(targetObject);
-				_proxyObject = new ProxyElement() { Parent = targetObject as Element };
+				_proxyObject = new ProxyElement(targetProperty) { Parent = targetObject as Element };
 				_targetProperty = targetProperty;
 
 				if (_bpProxies == null)
@@ -244,8 +252,45 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		class ProxyElement : Element
+		internal class ProxyElement(BindableProperty targetProperty) : Element
 		{
+			internal BindableProperty TargetProperty { get; } = targetProperty;
+		}
+
+		internal void ReapplyOutgoingChildrenForBindingContextChange()
+		{
+			if (_applying || _bpProxies is not { } properties || _proxyObject is not { } proxyObject)
+				return;
+
+			// Don't run the converter with a mix of outgoing and incoming inputs.
+			bool changed = false;
+			_applying = true;
+			try
+			{
+				for (var i = 0; i < properties.Length; i++)
+				{
+					if (!ReferenceEquals(proxyObject, _proxyObject))
+						return;
+
+					var property = properties[i];
+					var context = proxyObject.GetContext(property);
+					if (context?.Bindings.GetValue() is not { } binding || !binding.HasOutgoingBindingContextSource(proxyObject))
+						continue;
+
+					var previous = proxyObject.GetValue(property);
+					var specificity = context.Bindings.GetSpecificity();
+					binding.Unapply(fromBindingContextChanged: true);
+					binding.Apply(proxyObject.BindingContext, proxyObject, property, fromBindingContextChanged: true, specificity);
+					changed |= !Equals(previous, proxyObject.GetValue(property));
+				}
+			}
+			finally
+			{
+				_applying = false;
+			}
+
+			if (changed && ReferenceEquals(proxyObject, _proxyObject))
+				Apply(fromTarget: false);
 		}
 
 		object[] GetValueArray()

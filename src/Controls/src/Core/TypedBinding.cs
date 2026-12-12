@@ -200,7 +200,7 @@ namespace Microsoft.Maui.Controls.Internals
 			var source = Source ?? Context ?? context;
 			var isApplied = IsApplied;
 
-			if (Source != null && isApplied && fromBindingContextChanged)
+			if (Source is not null && isApplied && fromBindingContextChanged && !RefreshAncestorSourceForPicker(bindObj))
 				return;
 
 			base.Apply(source, bindObj, targetProperty, fromBindingContextChanged, specificity);
@@ -300,8 +300,12 @@ namespace Microsoft.Maui.Controls.Internals
 
 		internal override void Unapply(bool fromBindingContextChanged = false)
 		{
-			if (Source != null && fromBindingContextChanged && IsApplied)
-				return;
+			if (Source is not null && fromBindingContextChanged && IsApplied)
+			{
+				_weakTarget.TryGetTarget(out var target);
+				if (!RefreshAncestorSourceForPicker(target))
+					return;
+			}
 
 #if (!DO_NOT_CHECK_FOR_BINDING_REUSE)
 			base.Unapply(fromBindingContextChanged:fromBindingContextChanged);
@@ -500,6 +504,29 @@ namespace Microsoft.Maui.Controls.Internals
 					return i;
 			}
 			return -1;
+		}
+
+		internal override bool HasAppliedSource(object source) =>
+			_weakSource.TryGetTarget(out var appliedSource) && ReferenceEquals(appliedSource, source);
+
+		bool RefreshAncestorSourceForPicker(BindableObject target)
+		{
+			if (Source is not RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } relativeSource)
+				return false;
+
+			var relativeTarget = RelativeSourceTargetOverride ?? target as Element;
+			var targetProperty = _targetProperty;
+			while (target is MultiBinding.ProxyElement proxy)
+			{
+				targetProperty = proxy.TargetProperty;
+				target = proxy.Parent;
+			}
+
+			if (target is not Picker picker || relativeTarget is null || !picker.NeedsEarlyAncestorSourceRefresh(targetProperty))
+				return false;
+
+			_weakSource.TryGetTarget(out var currentSource);
+			return !ReferenceEquals(currentSource, relativeSource.ResolveAncestorBindingContext(relativeTarget));
 		}
 
 		void OnElementBindingContextChanged(object sender, EventArgs e)

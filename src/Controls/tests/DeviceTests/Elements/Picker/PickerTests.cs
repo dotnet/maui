@@ -2,8 +2,10 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
@@ -56,6 +58,903 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal("2", await GetPlatformControlText(handler.PlatformView));
 			await InvokeOnMainThreadAsync(() => picker.ItemsSource = newItems);
 			Assert.NotEqual("2", await GetPlatformControlText(handler.PlatformView));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(true, true)]
+		[InlineData(true, true, true)]
+		[InlineData(true, true, false, false, true)]
+		[InlineData(false, true)]
+		[InlineData(false, true, true, false, true)]
+		[InlineData(true, false, false, false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, false, false, true)]
+		[InlineData(false, false, false, false, true, false, false, false, false, null, true)]
+		[InlineData(true, false, false, false, true, false, false, false, false, null, true)]
+		[InlineData(false, false, false, false, false, false, true, false, false, null, true)]
+		[InlineData(true, false, false, false, false, false, true, false, false, null, true)]
+		[InlineData(false, false, false, false, false, true, true, false, false, null, true)]
+		[InlineData(true, false, false, false, false, true, true, false, false, null, true)]
+#if WINDOWS
+		[InlineData(true, true, false, false, true, true)]
+		[InlineData(true, true, false, false, false, false, true)]
+#endif
+#if ANDROID
+		[InlineData(false, false, false, true, true, false, false, false, false, null, true)]
+		[InlineData(false, false, false, true, false, false, true, false, false, null, true)]
+		[InlineData(true, false, false, true, false, false, true, false, false, null, true)]
+		[InlineData(false, false, true, true, true)]
+		[InlineData(false, true, false, true)]
+		[InlineData(true, false, false, false, true, false, false, true)]
+		[InlineData(true, false, false, true, false, false, false, true)]
+		[InlineData(true, false, false, false, false, false, true, true)]
+		[InlineData(true, true, false, true, true)]
+		[InlineData(true, true, false, true, false, false, true)]
+		[InlineData(false, false, false, false, true, false, false, true)]
+		[InlineData(true, true, false, true, false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, false, true, true)]
+		[InlineData(true, true, false, true, false, false, false, false, false, "TemplatedParent")]
+		[InlineData(true, true, false, true, false, false, false, false, false, "MultiBinding")]
+		[InlineData(false, false, false, false, false, false, false, true, false, "TemplatedParent")]
+		[InlineData(false, false, false, false, false, false, false, true, false, "MultiBinding")]
+		[InlineData(false, false, false, false, false, false, false, true, true)]
+#endif
+		public async Task PickerPreservesWritableAncestorSelectionOrderWithStableItems(bool bindIndex, bool wrapIndexMapper = false,
+			bool assignItemsSource = false, bool material = false, bool bindItemsSource = false, bool replaceBoundItems = false,
+			bool bindSelfItems = false, bool wrapItemsMapper = false, bool bindAncestorItems = false, string otherItemsSource = null,
+			bool wrapItemsSourceMapper = false)
+		{
+			var items = new[] { "A", "B" };
+			var picker = bindSelfItems ? new SelfItemsPicker { Options = items } :
+				assignItemsSource ? new Picker { ItemsSource = items } :
+				bindItemsSource || bindAncestorItems || otherItemsSource is not null ? new Picker() : new Picker { Items = { "A", "B" } };
+			if (bindSelfItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfItemsPicker.Options),
+					BindingMode.OneWay, source: RelativeBindingSource.Self));
+			if (replaceBoundItems)
+				picker.SetBinding(Picker.TitleProperty, nameof(AncestorItemContext.Choice));
+			var itemsOwner = bindItemsSource ? new ContentView { BindingContext = items } : null;
+			if (itemsOwner is not null)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(BindableObject.BindingContext),
+					BindingMode.OneWay, source: itemsOwner));
+			var previous = new AncestorItemContext { Choice = "A", Index = 0 };
+			var next = new AncestorItemContext { Choice = "B", Index = 1 };
+			var parent = new PickerOptionsHost { BindingContext = previous, Options = items };
+			if (otherItemsSource == "TemplatedParent")
+			{
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay,
+					source: RelativeBindingSource.TemplatedParent));
+				parent.ControlTemplate = new ControlTemplate(() => picker);
+			}
+			else
+			{
+				parent.Content = picker;
+				if (otherItemsSource == "MultiBinding")
+					picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
+					{
+						Mode = BindingMode.OneWay,
+						Bindings = [new Binding(nameof(PickerOptionsHost.Options), source: parent)],
+						Converter = new FirstValueConverter()
+					});
+			}
+			if (bindAncestorItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
+			if (replaceBoundItems)
+			{
+				picker.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(Picker.Title))
+					{
+						if (picker is SelfItemsPicker selfPicker)
+							selfPicker.Options = ["C", "D"];
+						else
+							itemsOwner.BindingContext = new[] { "C", "D" };
+					}
+				};
+			}
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext));
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<AncestorItemContext, int>(
+					model => (model.Index, true), (model, index) => model.Index = index, null)
+				{
+					Mode = BindingMode.TwoWay,
+					Source = source
+				});
+			else
+				picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<AncestorItemContext, string>(
+					model => (model.Choice, true), (model, item) => model.Choice = item, null)
+				{
+					Mode = BindingMode.TwoWay,
+					Source = source
+				});
+
+#if ANDROID
+			if (material)
+			{
+				await AttachAndRun<PickerHandler2>(picker, async handler =>
+				{
+					await VerifyOrder(handler, new PropertyMapper<IPicker, PickerHandler2>(handler._mapper));
+					await InvokeOnMainThreadAsync(() => Assert.Equal("B", handler.PlatformView.Picker.Text));
+				});
+				return;
+			}
+#endif
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				await VerifyOrder(handler, new PropertyMapper<IPicker, IPickerHandler>(handler._mapper));
+				Assert.Equal(replaceBoundItems ? "D" : "B", await GetPlatformControlText(handler.PlatformView));
+			});
+
+			Task VerifyOrder<THandler>(ElementHandler handler, PropertyMapper<IPicker, THandler> mapper) where THandler : IElementHandler =>
+				InvokeOnMainThreadAsync(() =>
+				{
+					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+					observed.Clear();
+					if (wrapIndexMapper || wrapItemsMapper || wrapItemsSourceMapper)
+					{
+						var handlerMapper = handler._mapper;
+						var calls = 0;
+						var mappingKey = wrapIndexMapper ? nameof(IPicker.SelectedIndex) :
+							wrapItemsSourceMapper ? nameof(Picker.ItemsSource) : nameof(IPicker.Items);
+						mapper.AppendToMapping(mappingKey, (_, _) => calls++);
+						handler._mapper = mapper;
+						try
+						{
+							parent.BindingContext = next;
+						}
+						finally
+						{
+							handler._mapper = handlerMapper;
+						}
+						if (wrapIndexMapper || replaceBoundItems)
+							Assert.True(calls > 0);
+						else
+							Assert.Equal(0, calls);
+					}
+					else
+						parent.BindingContext = next;
+					Assert.Equal(replaceBoundItems ? (1, (object)"D") : (0, (object)"A"), Assert.Single(observed));
+					Assert.Equal((1, (object)(replaceBoundItems ? "D" : "B")), (picker.SelectedIndex, picker.SelectedItem));
+					Assert.Equal(("A", 0), (previous.Choice, previous.Index));
+					Assert.Equal(("B", 1), (next.Choice, next.Index));
+				});
+		}
+
+		sealed class AncestorItemContext
+		{
+			public string Choice { get; set; }
+			public int Index { get; set; }
+		}
+
+		sealed class SelfItemsPicker : Picker
+		{
+			string[] _options;
+
+			public string[] Options
+			{
+				get => _options;
+				set
+				{
+					_options = value;
+					OnPropertyChanged();
+				}
+			}
+		}
+
+		sealed class PickerOptionsHost : ContentView
+		{
+			public string[] Options { get; init; }
+		}
+
+		sealed class FirstValueConverter : IMultiValueConverter
+		{
+			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) => values[0];
+
+			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+				throw new NotSupportedException();
+		}
+
+		[Theory]
+		[InlineData(true, true, false, false, false, false)]
+		[InlineData(true, true, false, true, false, false)]
+		[InlineData(true, true, false, true, false, true, true)]
+		[InlineData(true)]
+		[InlineData(false)]
+		[InlineData(false, false, false, true, false, true, false, true)]
+#if ANDROID
+		[InlineData(true, true)]
+		[InlineData(true, true, false, false, false, true, true)]
+		[InlineData(true, true, false, false, false, false, false, false, true)]
+#elif WINDOWS
+		[InlineData(true, false, true)]
+		[InlineData(true, false, true, true)]
+		[InlineData(true, false, true, true, true)]
+		[InlineData(false, false, true, false, false, true, false, true, true)]
+		[InlineData(false, false, true, false, true, true, false, true)]
+		[InlineData(false, false, true, false, false, true, false, true, false, true)]
+#endif
+		public async Task TypedAncestorIndexPreservesNotificationOrderWithEquivalentItems(bool equivalentItems,
+			bool customItemsMapping = false, bool customSelectedIndexMapping = false, bool bindItem = false,
+			bool customIndexChangesSelection = false, bool customItemsChangesSelection = true, bool useConcreteSetter = false,
+			bool replacementKeepsSelection = false, bool instanceMapperOnly = false, bool customIndexChangesNativeSelection = false)
+		{
+			var picker = new Picker();
+			var parent = new ContentView
+			{
+				BindingContext = new AncestorIndexContext(["A", "B"], 0),
+				Content = picker
+			};
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			var observed = new List<(int Index, object Item)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<AncestorIndexContext, string>(
+					model => (model.Item, true), null, null)
+				{
+					Mode = BindingMode.OneWay,
+					Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorIndexContext))
+				});
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<AncestorIndexContext, int>(
+				model => (model.Index, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorIndexContext))
+			});
+
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					Assert.Equal("A", picker.SelectedItem);
+					observed.Clear();
+					var next = equivalentItems
+						? new AncestorIndexContext(["A", "B"], 1)
+						: new AncestorIndexContext([replacementKeepsSelection ? "A" : "C", "D"], 1);
+					if (customItemsMapping || customSelectedIndexMapping)
+					{
+						var stockMapper = PickerHandler.Mapper;
+						var handlerMapper = handler._mapper;
+						var mappingKey = customSelectedIndexMapping ? nameof(IPicker.SelectedIndex) : nameof(IPicker.Items);
+						var stockMapping = stockMapper.GetProperty(mappingKey);
+						int echoes = 0;
+						var mapper = new PropertyMapper<IPicker, IPickerHandler>(stockMapper);
+						if (instanceMapperOnly)
+							mapper.AppendToMapping(mappingKey, (_, _) => echoes++);
+						else
+						{
+							mapper[mappingKey] = (h, view) =>
+							{
+								stockMapping(h, view);
+								echoes++;
+#if WINDOWS
+								if (customIndexChangesNativeSelection && echoes == 1)
+								{
+									handler.UpdatingItemSource = true;
+									try
+									{
+										handler.PlatformView.SelectedIndex = -1;
+									}
+									finally
+									{
+										handler.UpdatingItemSource = false;
+									}
+								}
+#endif
+								if ((customItemsMapping && customItemsChangesSelection) || (customIndexChangesSelection && echoes == 1))
+								{
+									if (useConcreteSetter)
+										picker.SelectedIndex = -1;
+									else
+										view.SelectedIndex = -1;
+								}
+							};
+						}
+
+						if (!instanceMapperOnly)
+							PickerHandler.Mapper = mapper;
+						handler._mapper = mapper;
+						try
+						{
+							parent.BindingContext = next;
+						}
+						finally
+						{
+							handler._mapper = handlerMapper;
+							if (!instanceMapperOnly)
+								PickerHandler.Mapper = stockMapper;
+						}
+						Assert.True(echoes > 0);
+					}
+					else
+						parent.BindingContext = next;
+
+					var expected = (equivalentItems || replacementKeepsSelection) && !(customItemsMapping && customItemsChangesSelection) &&
+						!customIndexChangesSelection && !customIndexChangesNativeSelection ? (0, (object)"A") :
+						(1, (object)(equivalentItems ? "B" : "D"));
+					Assert.Equal(expected, Assert.Single(observed));
+					Assert.Equal(1, picker.SelectedIndex);
+#if WINDOWS
+					Assert.Equal(1, handler.PlatformView.SelectedIndex);
+#endif
+				});
+				Assert.Equal(equivalentItems ? "B" : "D", await GetPlatformControlText(handler.PlatformView));
+			});
+		}
+
+#if ANDROID || IOS || MACCATALYST
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(true, true)]
+		[InlineData(true, false, false)]
+		[InlineData(false, false, true, true)]
+		public async Task PrependedItemsSourceMappingSeesRefreshedItems(bool bindItem, bool wrapItemsMapper = false, bool bindIndex = true,
+			bool explicitIndex = false)
+		{
+			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(AncestorIndexContext.Item), BindingMode.OneWay);
+			if (explicitIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(AncestorItemContext.Index),
+					BindingMode.TwoWay, source: new AncestorItemContext { Index = 0 }));
+			else if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
+
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal("A", handler.PlatformView.Text);
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+				var observed = new List<string>();
+				var itemsCalls = 0;
+				if (wrapItemsMapper)
+					mapper.AppendToMapping(nameof(IPicker.Items), (_, _) => itemsCalls++);
+				mapper.PrependToMapping(nameof(Picker.ItemsSource), (_, _) => observed.Add(handler.PlatformView.Text));
+				handler._mapper = mapper;
+				try
+				{
+					picker.BindingContext = new AncestorIndexContext(["B"], 0);
+					Assert.Equal("B", Assert.Single(observed));
+					Assert.Equal("B", handler.PlatformView.Text);
+					if (wrapItemsMapper)
+						Assert.True(itemsCalls > 0);
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+			}));
+		}
+#endif
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PrependedItemsSourceMappingSeesSnapshotFromItemsMapping(bool bindIndex)
+		{
+			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
+
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+				var snapshot = Assert.Single(picker.Items);
+				var observed = new List<string>();
+				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) => snapshot = Assert.Single(view.Items));
+				mapper.PrependToMapping(nameof(Picker.ItemsSource), (_, _) => observed.Add(snapshot));
+				handler._mapper = mapper;
+				try
+				{
+					picker.BindingContext = new AncestorIndexContext(["B"], 0);
+					Assert.Equal("B", Assert.Single(observed));
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+			}));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PrependedItemsSourceMappingRefreshesPendingItemsForStableImplicitTwoWaySelection(bool bindItem)
+		{
+			var previous = new PendingItemsContext(["A"], 0);
+			var picker = new Picker { BindingContext = previous };
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PendingItemsContext.Items), BindingMode.OneWay);
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PendingItemsContext.Item), BindingMode.TwoWay);
+			else
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PendingItemsContext.Index), BindingMode.TwoWay);
+
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+				var previousWrites = previous.IndexWrites;
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+				var snapshotCount = picker.Items.Count;
+				var observed = new List<int>();
+				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) => snapshotCount = view.Items.Count);
+				mapper.PrependToMapping(nameof(Picker.ItemsSource), (_, _) => observed.Add(snapshotCount));
+				handler._mapper = mapper;
+				try
+				{
+					var next = new PendingItemsContext(["A", "B"], 0);
+					picker.BindingContext = next;
+
+					Assert.Equal(2, Assert.Single(observed));
+					Assert.Equal(2, snapshotCount);
+					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+					Assert.Equal(previousWrites, previous.IndexWrites);
+					Assert.Equal(0, next.IndexWrites);
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+			}));
+		}
+
+#if ANDROID
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(true, false)]
+		[InlineData(false, true, true)]
+		public async Task MaterialItemsSourceMappingSeesRefreshedItems(bool bindItem, bool bindIndex = true, bool explicitIndexSource = false)
+		{
+			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(AncestorIndexContext.Item), BindingMode.OneWay);
+			if (explicitIndexSource)
+				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(AncestorItemContext.Index), BindingMode.TwoWay,
+					source: new AncestorItemContext { Index = 0 }));
+			else if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
+
+			await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal("A", handler.PlatformView.Picker.Text);
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, PickerHandler2>(originalMapper);
+				var observed = new List<string>();
+				mapper.AppendToMapping(nameof(Picker.ItemsSource), (_, _) => observed.Add(handler.PlatformView.Picker.Text));
+				handler._mapper = mapper;
+				try
+				{
+					picker.BindingContext = new AncestorIndexContext(["B"], 0);
+					Assert.Equal("B", Assert.Single(observed));
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+			}));
+		}
+#endif
+
+		sealed class AncestorIndexContext(string[] items, int index)
+		{
+			public string[] Items { get; } = items;
+			public int Index { get; } = index;
+			public string Item => Items[Index];
+		}
+
+		sealed class PendingItemsContext(string[] items, int index)
+		{
+			public string[] Items { get; } = items;
+			public int IndexWrites { get; private set; }
+			public string Item
+			{
+				get => index >= 0 ? Items[index] : null;
+				set => Index = Array.IndexOf(Items, value);
+			}
+
+			public int Index
+			{
+				get => index;
+				set
+				{
+					index = value;
+					IndexWrites++;
+				}
+			}
+		}
+
+		public sealed class InheritedPickerHandler : PickerHandler
+		{
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(false, nameof(Picker.ItemsSource))]
+		[InlineData(false, nameof(Picker.ItemsSource), true)]
+		[InlineData(false, nameof(Picker.ItemsSource), false, true)]
+		[InlineData(false, nameof(Picker.ItemsSource), true, true)]
+		[InlineData(false, nameof(Picker.ItemsSource), false, false, true)]
+		[InlineData(false, nameof(Picker.ItemsSource), true, false, true)]
+#if ANDROID
+		[InlineData(true)]
+		[InlineData(true, nameof(IPicker.SelectedIndex), false, false, false, false, true)]
+		[InlineData(true, nameof(IPicker.SelectedIndex), false, true, false, false, true)]
+		[InlineData(true, nameof(IPicker.Items))]
+		[InlineData(true, nameof(Picker.ItemsSource))]
+		[InlineData(true, nameof(IPicker.Items), true)]
+		[InlineData(true, nameof(Picker.ItemsSource), true)]
+		[InlineData(true, null, false, true)]
+		[InlineData(true, nameof(IPicker.Items), false, true)]
+		[InlineData(true, nameof(IPicker.Items), true, true)]
+		[InlineData(true, nameof(IPicker.Items), true, true, false, true)]
+#endif
+		public async Task PickerHandlersPreserveAncestorIndexOrderWithEquivalentItems(bool material, string customMapping = null,
+			bool changesSelection = false, bool bindItem = false, bool alsoAppendItems = false, bool clearSelectedItem = false,
+			bool replacementKeepsSelection = false)
+		{
+			var picker = new Picker();
+			var parent = new ContentView
+			{
+				BindingContext = new AncestorIndexContext(["A", "B"], 0),
+				Content = picker
+			};
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorIndexContext));
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<AncestorIndexContext, string>(
+					model => (model.Item, true), null, null) { Mode = BindingMode.OneWay, Source = source });
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<AncestorIndexContext, int>(
+				model => (model.Index, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = source
+			});
+
+			void ChangeContext()
+			{
+				Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+				observed.Clear();
+				parent.BindingContext = new AncestorIndexContext(["A", replacementKeepsSelection ? "D" : "B"], 1);
+				Assert.Equal(changesSelection ? (1, (object)"B") : (0, (object)"A"), Assert.Single(observed));
+				Assert.Equal((1, (object)(replacementKeepsSelection ? "D" : "B")), (picker.SelectedIndex, picker.SelectedItem));
+			}
+
+#if ANDROID
+			if (material)
+			{
+				await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
+				{
+					var originalMapper = handler._mapper;
+					int customCalls = 0;
+					if (customMapping is not null)
+					{
+						var originalMapping = originalMapper.GetProperty(customMapping);
+						handler._mapper = new PropertyMapper<IPicker, PickerHandler2>(originalMapper)
+						{
+							[customMapping] = (h, view) =>
+							{
+								customCalls++;
+								originalMapping?.Invoke(h, view);
+								if (clearSelectedItem)
+									((Picker)view).SelectedItem = null;
+								else if (changesSelection)
+									view.SelectedIndex = -1;
+							}
+						};
+					}
+
+					try
+					{
+						ChangeContext();
+						Assert.Equal(replacementKeepsSelection ? "D" : "B", handler.PlatformView.Picker.Text);
+						if (customMapping is not null)
+							Assert.Equal(1, customCalls);
+					}
+					finally
+					{
+						handler._mapper = originalMapper;
+					}
+				}));
+				return;
+			}
+#endif
+			await AttachAndRun<InheritedPickerHandler>(picker, async handler =>
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					var originalMapper = handler._mapper;
+					var sharedMapper = PickerHandler.Mapper;
+					int calls = 0;
+					int itemsCalls = 0;
+					if (customMapping is not null)
+					{
+						var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+						mapper.AppendToMapping(customMapping, (_, view) =>
+						{
+							calls++;
+							if (changesSelection)
+								view.SelectedIndex = -1;
+						});
+						if (alsoAppendItems)
+							mapper.AppendToMapping(nameof(IPicker.Items), (_, _) => itemsCalls++);
+						PickerHandler.Mapper = mapper;
+						handler._mapper = mapper;
+					}
+
+					try
+					{
+						ChangeContext();
+						if (customMapping is not null)
+							Assert.Equal(1, calls);
+						if (alsoAppendItems)
+							Assert.Equal(1, itemsCalls);
+					}
+					finally
+					{
+						handler._mapper = originalMapper;
+						PickerHandler.Mapper = sharedMapper;
+					}
+				});
+				Assert.Equal("B", await GetPlatformControlText(handler.PlatformView));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task BindingContextChangeRefreshesDisplayedSelection(bool bindSelectionFirst)
+		{
+			var apple = new PickerSelectionContext("Apple", true);
+			var banana = new PickerSelectionContext("Banana", true);
+			var none = new PickerSelectionContext("Orange", false);
+			var picker = new Picker { ItemDisplayBinding = new Binding(nameof(PickerOption.Text)) };
+
+			void BindSelection() => picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			if (bindSelectionFirst)
+				BindSelection();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			if (!bindSelectionFirst)
+				BindSelection();
+
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				foreach (var (context, expected, index) in new[]
+				{
+					(apple, "Apple", 0), (banana, "Banana", 0), (none, (string)null, -1), (apple, "Apple", 0)
+				})
+				{
+					await InvokeOnMainThreadAsync(() => { picker.BindingContext = context; });
+
+					Assert.Same(index < 0 ? null : context.Items[index], picker.SelectedItem);
+					Assert.Equal(index, picker.SelectedIndex);
+					var displayed = await GetDisplayedSelectionText(handler);
+					Assert.Equal(expected ?? string.Empty, displayed ?? string.Empty);
+				}
+
+				Task<string> GetDisplayedSelectionText(PickerHandler handler)
+				{
+#if WINDOWS
+					return InvokeOnMainThreadAsync(() =>
+					{
+						handler.PlatformView.UpdateLayout();
+						return handler.PlatformView
+							.GetDescendantByName<UI.Xaml.Controls.ContentPresenter>("ContentPresenter")
+							?.GetFirstDescendant<UI.Xaml.Controls.TextBlock>()?.Text;
+					});
+#else
+					return GetPlatformControlText(handler.PlatformView);
+#endif
+				}
+
+				Assert.Same(apple.Items[0], apple.SelectedItem);
+				Assert.Same(banana.Items[0], banana.SelectedItem);
+				Assert.Null(none.SelectedItem);
+				Assert.Equal(0, apple.ChangedSelectionWrites + banana.ChangedSelectionWrites + none.ChangedSelectionWrites);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task BindingContextChangeMapsSelectionBeforeLaterTitleNotification(bool sameIndex)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items");
+			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.BindingContext = new { Items = new[] { "A", "B" }, Choice = "A", Caption = "First" };
+
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					Assert.Equal("A", GetNativeSelection());
+					string observedSelection = null;
+					picker.PropertyChanged += (_, args) =>
+					{
+						if (args.PropertyName == nameof(Picker.Title))
+							observedSelection = GetNativeSelection();
+					};
+
+					picker.BindingContext = new { Items = sameIndex ? new[] { "B", "A" } : new[] { "A", "B" }, Choice = "B", Caption = "Second" };
+
+					Assert.Equal("B", observedSelection);
+
+					string GetNativeSelection()
+					{
+#if WINDOWS
+						int index = handler.PlatformView.SelectedIndex;
+						return index < 0 ? null : (string)handler.PlatformView.Items[index];
+#else
+						return handler.PlatformView.Text;
+#endif
+					}
+				});
+			});
+		}
+
+#if ANDROID
+		[Fact]
+		public async Task MaterialItemsSourceRefreshesNativeSelectionBeforeLaterTitleBinding()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(TitleSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(TitleSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(TitleSelectionContext.Choice), BindingMode.OneWay);
+			picker.BindingContext = new TitleSelectionContext("First", "A");
+
+			await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal("A", handler.PlatformView.Picker.Text);
+				string observedSelection = null;
+				picker.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(Picker.Title))
+						observedSelection = handler.PlatformView.Picker.Text;
+				};
+
+				picker.BindingContext = new TitleSelectionContext("Second", "B");
+
+				Assert.Equal("B", observedSelection);
+				Assert.Equal("B", handler.PlatformView.Picker.Text);
+			}));
+		}
+#endif
+
+		[Fact]
+		public async Task TitleMappingDoesNotRefreshNativeSelectionBeforeSelectedItemBinding()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(TitleSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(TitleSelectionContext.Caption));
+			picker.SetBinding(SemanticProperties.DescriptionProperty, nameof(TitleSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(TitleSelectionContext.Choice), BindingMode.TwoWay);
+			picker.BindingContext = new TitleSelectionContext("First", "A");
+
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					Assert.Equal("A", GetNativeSelection());
+					string selectionAtDescription = null;
+					object managedSelectionAtDescription = null;
+					picker.PropertyChanged += (_, args) =>
+					{
+						if (args.PropertyName == SemanticProperties.DescriptionProperty.PropertyName)
+						{
+							selectionAtDescription = GetNativeSelection();
+							managedSelectionAtDescription = picker.SelectedItem;
+						}
+					};
+
+					picker.BindingContext = new TitleSelectionContext("Second", "B");
+
+					Assert.Equal("A", managedSelectionAtDescription);
+					Assert.Equal(managedSelectionAtDescription, selectionAtDescription);
+					Assert.Equal("B", GetNativeSelection());
+
+					string GetNativeSelection()
+					{
+#if WINDOWS
+						int index = handler.PlatformView.SelectedIndex;
+						return index < 0 ? null : (string)handler.PlatformView.Items[index];
+#else
+						return handler.PlatformView.Text;
+#endif
+					}
+				});
+			});
+		}
+
+		sealed class TitleSelectionContext(string caption, string choice)
+		{
+			public string Caption { get; } = caption;
+			public string Choice { get; set; } = choice;
+			public string[] Items { get; } = [choice];
+		}
+
+		[Fact]
+		public async Task BoundItemsRemovalUpdatesAttachedSelectionBeforeCollectionObservers()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding("Items", source: new { Items = items }));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(CollectionSelectionContext.Choice), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(CollectionSelectionContext.Caption));
+			var previous = new CollectionSelectionContext("First");
+			picker.BindingContext = previous;
+
+			await AttachAndRun<PickerHandler>(picker, async handler =>
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					var observed = new List<(string, int, object)>();
+					picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+					items.CollectionChanged += (_, _) => observed.Add(("Items", picker.SelectedIndex, picker.SelectedItem));
+					picker.PropertyChanged += (_, args) =>
+					{
+						if (args.PropertyName == nameof(Picker.Title))
+							items.RemoveAt(0);
+					};
+
+					picker.BindingContext = new CollectionSelectionContext("Second");
+
+					Assert.Equal(new[] { ("Index", 0, (object)"B"), ("Items", 0, (object)"B") }, observed);
+#if WINDOWS
+					Assert.Equal(0, handler.PlatformView.SelectedIndex);
+#else
+					Assert.Equal("B", handler.PlatformView.Text);
+#endif
+					Assert.Equal("B", previous.Choice);
+				});
+			});
+		}
+
+		sealed class CollectionSelectionContext(string caption)
+		{
+			public string Caption { get; } = caption;
+			public string Choice { get; set; } = "B";
+		}
+
+		sealed class PickerOption(string text)
+		{
+			public string Text { get; } = text;
+		}
+
+		sealed class PickerSelectionContext
+		{
+			PickerOption _selectedItem;
+
+			public PickerSelectionContext(string label, bool hasSelection)
+			{
+				Items = new[] { new PickerOption(label) };
+				_selectedItem = hasSelection ? Items[0] : null;
+			}
+
+			public PickerOption[] Items { get; }
+			public int ChangedSelectionWrites { get; private set; }
+
+			public PickerOption SelectedItem
+			{
+				get => _selectedItem;
+				set
+				{
+					if (_selectedItem != value)
+						ChangedSelectionWrites++;
+					_selectedItem = value;
+				}
+			}
 		}
 
 		[Fact]

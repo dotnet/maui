@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text;
@@ -76,6 +77,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class BindableObjectUnitTests : BaseTestFixture
 	{
+		[Fact]
+		public void ConvertBackFailureDoesNotBlockSourceUpdatesForOtherProperties()
+		{
+			var source = new MockBindable { Text = "initial text", Foo = "initial placeholder" };
+			var target = new Entry { BindingContext = source };
+			target.SetBinding(Entry.TextProperty, new Binding(nameof(MockBindable.Text), BindingMode.TwoWay,
+				converter: new ThrowingConvertBackConverter()));
+			target.SetBinding(Entry.PlaceholderProperty, new Binding(nameof(MockBindable.Foo), BindingMode.TwoWay));
+
+			Assert.Throws<InvalidOperationException>(() => target.Text = "rejected");
+			Assert.Equal("initial text", source.Text);
+
+			target.Placeholder = "updated placeholder";
+
+			Assert.Equal("updated placeholder", source.Foo);
+		}
+
+		sealed class ThrowingConvertBackConverter : IValueConverter
+		{
+			public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value;
+
+			public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+				=> value is "rejected" ? throw new InvalidOperationException() : value;
+		}
+
 		[Fact]
 		public void TriggerSpecificityIsNotAllocatedWithoutTriggers()
 		{
@@ -625,6 +651,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			mock.SetValue(property, newv);
 
 			Assert.True(changed, "PropertyChanged was not called");
+		}
+
+		[Fact]
+		public void DelayedSettersPreserveSourceUpdateSuppressionPerRequest()
+		{
+			var sourceWrites = new List<string>();
+			var targetChanges = new List<string>();
+			var target = new MockBindable();
+			target.SetBinding(MockBindable.TextProperty, new TypedBinding<List<string>, string>(
+				_ => ("Initial", true), (source, value) => source.Add(value), null) { Source = sourceWrites });
+			sourceWrites.Clear();
+
+			target.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName != nameof(MockBindable.Text))
+					return;
+
+				var value = target.Text;
+				targetChanges.Add(value);
+				if (value != "First")
+					return;
+
+				target.SetValueCore(MockBindable.TextProperty, "Second", SetValueFlags.None,
+					BindableObject.SetValuePrivateFlags.SkipSourceUpdate, SetterSpecificity.ManualValueSetter);
+				target.Text = "Third";
+			};
+
+			target.Text = "First";
+
+			Assert.Equal(new[] { "First", "Second", "Third" }, targetChanges);
+			Assert.Equal(new[] { "First", "Third" }, sourceWrites);
 		}
 
 		[Fact]

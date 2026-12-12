@@ -58,7 +58,9 @@ namespace Microsoft.Maui.Handlers
 
 		public static void MapTitle(IPickerHandler handler, IPicker picker)
 		{
-			handler.PlatformView?.UpdateTitle(picker);
+			// Selection text follows the Items and SelectedIndex mappings, not the placeholder.
+			if (handler.PlatformView is { } platformView)
+				platformView.Hint = picker.Title;
 		}
 
 		public static void MapTitleColor(IPickerHandler handler, IPicker picker)

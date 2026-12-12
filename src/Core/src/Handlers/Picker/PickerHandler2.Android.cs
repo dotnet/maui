@@ -8,7 +8,13 @@ using AResource = Android.Resource;
 
 namespace Microsoft.Maui.Handlers;
 
-public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTextInputLayout>
+internal interface IMaterialPickerHandler
+{
+	bool HasDefaultSelectionMappings(string itemsSourceProperty, bool skipIndexMappingCheck, bool allowItemsMappingCustomization,
+		bool allowItemsSourceMappingCustomization);
+}
+
+public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTextInputLayout>, IMaterialPickerHandler
 {
 	AppCompatAlertDialog? _dialog;
 	ColorStateList? _defaultHintTextColors;
@@ -29,6 +35,18 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 			[nameof(ITextAlignment.VerticalTextAlignment)] = MapVerticalTextAlignment,
 			[nameof(IPicker.IsOpen)] = MapIsOpen,
 		};
+
+	static readonly Action<IElementHandler, IElement>? s_defaultItemsMapping =
+		Mapper.GetProperty(nameof(IPicker.Items));
+	static readonly Action<IElementHandler, IElement>? s_defaultSelectedIndexMapping =
+		Mapper.GetProperty(nameof(IPicker.SelectedIndex));
+
+	bool IMaterialPickerHandler.HasDefaultSelectionMappings(string itemsSourceProperty, bool skipIndexMappingCheck,
+		bool allowItemsMappingCustomization, bool allowItemsSourceMappingCustomization) =>
+		(allowItemsMappingCustomization ||
+			ReferenceEquals(_mapper.GetProperty(nameof(IPicker.Items)), s_defaultItemsMapping)) &&
+		(skipIndexMappingCheck || ReferenceEquals(_mapper.GetProperty(nameof(IPicker.SelectedIndex)), s_defaultSelectedIndexMapping)) &&
+		(allowItemsSourceMappingCustomization || _mapper.GetProperty(itemsSourceProperty) is null);
 
 	public static CommandMapper<IPicker, PickerHandler2> CommandMapper = new(ViewCommandMapper)
 	{

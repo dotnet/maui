@@ -4,6 +4,7 @@ using System.Collections;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Controls.Internals;
 
 namespace Microsoft.Maui.Controls
 {
@@ -104,6 +105,24 @@ namespace Microsoft.Maui.Controls
 		internal object Context { get; set; }
 
 		internal bool IsApplied { get; private set; }
+
+		internal bool HasOutgoingBindingContextSource(Element target) => this switch
+		{
+			Binding binding => IsOutgoingContextSource(binding.Source, target),
+			TypedBindingBase binding => IsOutgoingContextSource(binding.Source, target),
+			_ => false
+		};
+
+		bool IsOutgoingContextSource(object source, Element target) => source switch
+		{
+			null => true,
+			RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } relativeSource =>
+				(RelativeSourceTargetOverride ?? target) is not { } relativeTarget ||
+				!HasAppliedSource(relativeSource.ResolveAncestorBindingContext(relativeTarget)),
+			_ => false
+		};
+
+		internal virtual bool HasAppliedSource(object source) => false;
 
 		internal Element RelativeSourceTargetOverride
 		{

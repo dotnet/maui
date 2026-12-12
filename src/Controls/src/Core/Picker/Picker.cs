@@ -268,8 +268,793 @@ namespace Microsoft.Maui.Controls
 
 		bool _hasPendingSelectedIndex;
 		int _pendingSelectedIndex;
+		int _selectionRequestVersion;
+		bool _updatingItemForClearedIndex;
 		bool _settingSelectedIndexInternally;
 		bool _suppressSelectedIndexChanged;
+
+		// While the bindings are re-applied to a new BindingContext, the SelectedItem/SelectedIndex bindings may still
+		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
+		bool _itemsChangedWhileApplyingBindingContext;
+		bool _itemsSourceChangedSinceBindingsCompleted;
+		bool _itemsSourceReplacedSelection;
+		bool _itemsResetWhileApplyingBindingContext;
+		bool _itemsChangedBeforeAbortedBindingContext;
+		bool _itemsResetBeforeAbortedBindingContext;
+		bool _itemsResetAfterIndexRequest;
+		bool _reconcileCollectionAfterIndex;
+		bool _selectedItemChangedWhileApplyingBindingContext;
+		bool _selectedItemChangedBeforeAbortedBindingContext;
+		bool _itemSelectedAfterIndexRequest;
+		bool _handlerItemsPending;
+		IViewHandler _deferredItemsSourceHandler;
+		bool _replayingItemsSourceMapping;
+		bool _mappingItemsBeforeIndexReattached;
+		bool _reenteredBindingContext;
+		bool _itemBindingApplied;
+		BindingBase _reattachedItemBinding;
+		BindingBase _reattachedIndexBinding;
+		BindingBase _reattachedItemsSourceBinding;
+		bool _reattachedIndexBeforeItem;
+		bool _indexRequestedAfterItemBinding;
+		bool _indexRequestedAfterItemChange;
+		bool _manualIndexAfterBindingRequest;
+		bool _indexWriteDeferredUntilItemsSourceReattaches;
+		int _indexRequestVersion;
+		(BindingBase Binding, int Index, SetValueFlags Attributes, SetValuePrivateFlags PrivateAttributes, SetterSpecificity Specificity,
+			bool WasPending, bool AppliedImmediately, bool MatchesSelection)? _indexRequest;
+
+		bool ShouldDeferSelectionForBindingContext => IsApplyingBindingContext &&
+			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
+			 GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null);
+
+		bool ShouldDeferItemsForBindingContext
+		{
+			get
+			{
+				if (!IsApplyingBindingContext)
+					return false;
+
+				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+				if (itemBinding is not null)
+					return !HasOnlyIndependentSources(itemBinding, this) ||
+						(indexBinding is not null && !HasOnlyIndependentSources(indexBinding, this));
+
+				return indexBinding is not null &&
+					(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not null ||
+					 indexBinding.GetRealizedMode(SelectedIndexProperty) is not (BindingMode.OneWay or BindingMode.OneTime));
+			}
+		}
+
+		bool CanReconcileIndependentCollectionInOrder
+		{
+			get
+			{
+				if (CanReconcileReattachedSelectionOnItemsSource)
+					return true;
+
+				if (_itemsChangedWhileApplyingBindingContext || _indexRequest is { AppliedImmediately: false })
+					return false;
+
+				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+				if (indexBinding is null && IsInputOnlySelectionBinding(SelectedItemProperty))
+					return true;
+
+				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+				if (itemBinding is null &&
+					(itemsBinding is null || HasOnlyIndependentSources(itemsBinding, this) ||
+					 (itemsBinding == _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding))) &&
+					CanReconcileWithReattachedOutputIndex(indexBinding))
+					return true;
+
+				if (itemsBinding is null && itemBinding is null && CanReconcileWithReattachedIndex(indexBinding) &&
+					GetStandaloneTwoWayTypedAncestorIndexBinding(out _)?.HasOutgoingBindingContextSource(this) != true)
+					return true;
+
+				if (HasTwoInputOnlySelectionBindings)
+					return true;
+
+				bool indexIsUnbound = indexBinding is null;
+				if (itemBinding is null && IsInputOnlySelectionBinding(SelectedIndexProperty))
+					return true;
+
+				if (itemBinding is null && _indexRequest is null && !_itemsSourceChangedSinceBindingsCompleted &&
+					!_itemsChangedBeforeAbortedBindingContext && itemsBinding == _reattachedItemsSourceBinding &&
+					IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext) &&
+					CanReconcileWithReattachedIndex(indexBinding) &&
+					HasAppliedExplicitSource(indexBinding))
+					return true;
+
+				if (itemBinding is null && !_hasPendingSelectedIndex &&
+					indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
+					((HasExplicitSource(itemsBinding) && HasExplicitSource(indexBinding)) ||
+					 (HasSelfSource(itemsBinding) && HasAppliedExplicitSource(indexBinding))))
+					return true;
+
+				if (HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding ||
+					(IsIndependentItemsSourceMultiBinding(itemsBinding) && !_itemsSourceChangedSinceBindingsCompleted))
+				{
+					return ((IsInputOnlySelectionBinding(SelectedIndexProperty) || CanReconcileWithAppliedIndex(indexBinding)) &&
+							itemBinding is null) ||
+						(indexIsUnbound && CanReconcileWithReattachedItem) ||
+						((indexIsUnbound || CanReconcileWithAppliedIndex(indexBinding)) &&
+						 itemBinding is MultiBinding multiBinding && HasOnlyIndependentSources(multiBinding, this));
+				}
+
+				if (itemBinding is null &&
+					(HasSelfSource(itemsBinding) || (HasTemplatedParentSource(itemsBinding) &&
+					 !_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext)) &&
+					CanReconcileWithAppliedIndex(indexBinding))
+					return true;
+
+				if (itemBinding is null && CanReconcileIndexBeforeImplicitItemsSourceReattaches(itemsBinding, indexBinding))
+					return true;
+
+				return _reattachedItemsSourceBinding is not null &&
+					_reattachedItemsSourceBinding == GetContext(ItemsSourceProperty)?.Bindings.GetValue() &&
+					(indexIsUnbound
+						? CanReconcileWithReattachedItem
+						: itemBinding is null && CanReconcileWithAppliedIndex(indexBinding));
+			}
+		}
+
+		bool CanReconcileWithReattachedItem =>
+			!_hasPendingSelectedIndex &&
+			_reattachedItemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+			_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
+			(SelectedItem is not null || SelectedIndex >= 0);
+
+		bool CanReconcileWithAppliedIndex(BindingBase indexBinding) =>
+			_indexRequest is { AppliedImmediately: true } request &&
+			request.Binding == indexBinding && indexBinding == _reattachedIndexBinding &&
+			!_hasPendingSelectedIndex &&
+			indexBinding.GetRealizedMode(SelectedIndexProperty) is BindingMode.TwoWay or BindingMode.OneWay or BindingMode.OneTime;
+
+		bool CanReconcileWithReattachedIndex(BindingBase indexBinding) =>
+			!_hasPendingSelectedIndex &&
+			indexBinding == _reattachedIndexBinding &&
+			indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay;
+
+		bool CanReconcileWithReattachedOutputIndex(BindingBase indexBinding) =>
+			!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext &&
+			!_hasPendingSelectedIndex && indexBinding == _reattachedIndexBinding &&
+			indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWayToSource &&
+			(HasOnlyIndependentSources(indexBinding, this) ||
+			 ((indexBinding is MultiBinding || IsImplicitBinding(indexBinding)) &&
+			  HasReattachedSelectionSources(indexBinding, BindingContext)));
+
+		bool CanReconcileIndexBeforeImplicitItemsSourceReattaches(BindingBase itemsBinding, BindingBase indexBinding) =>
+			itemsBinding != _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
+			IsImplicitBinding(indexBinding) && CanReconcileWithReattachedIndex(indexBinding) &&
+			CanReconcileWithAppliedIndex(indexBinding) && indexBinding.HasAppliedSource(BindingContext) &&
+			!_itemsSourceChangedSinceBindingsCompleted && !_manualIndexAfterBindingRequest && !_itemSelectedAfterIndexRequest;
+
+		private protected override bool TryDeferBindingContextValue(BindableProperty property, object value,
+			SetValueFlags attributes, ref SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
+		{
+			if (property == SelectedIndexProperty &&
+				((specificity == SetterSpecificity.FromHandler && _mappingItemsBeforeIndexReattached) ||
+				 (specificity == SetterSpecificity.ManualValueSetter &&
+				  (_reenteredBindingContext || (privateAttributes & SetValuePrivateFlags.Converted) == 0))))
+				privateAttributes |= GetOutgoingIndexWriteFlags(checkAppliedSource: specificity == SetterSpecificity.ManualValueSetter);
+
+			if (property == SelectedItemProperty)
+			{
+				if ((privateAttributes & SetValuePrivateFlags.Converted) != 0)
+				{
+					if (GetContext(property)?.Bindings.GetSpecificity() == specificity)
+					{
+						if (value is not null && HasTwoInputOnlySelectionBindings &&
+							GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
+							{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
+							GetIndexOfItem(value) < 0)
+						{
+							var bindingContext = BindingContext;
+							var bindingBeforeRefresh = GetContext(property)?.Bindings.GetValue();
+							RefreshTypedAncestorItemsBeforeClamping();
+							if (!ReferenceEquals(bindingContext, BindingContext) ||
+								bindingBeforeRefresh != GetContext(property)?.Bindings.GetValue())
+								return true;
+						}
+
+						// A composite may publish its cached value before all its writable ancestor children reattach.
+						if (!HasOutgoingTwoWayTypedAncestorItemBinding())
+						{
+							_itemBindingApplied = true;
+							_indexRequestedAfterItemBinding = false;
+						}
+					}
+				}
+				else if (specificity == SetterSpecificity.ManualValueSetter && _indexRequest is not null)
+					_itemSelectedAfterIndexRequest = true;
+			}
+
+			if (property == SelectedItemProperty &&
+				(specificity == SetterSpecificity.FromHandler || specificity == SetterSpecificity.ManualValueSetter) &&
+				!_itemBindingApplied && GetContext(property)?.Bindings.GetValue() is { } itemBinding &&
+				itemBinding != _reattachedItemBinding)
+			{
+				var (implicitWrite, independentWrite) = GetSelectionBindingWrites(itemBinding, property.DefaultBindingMode);
+				if (implicitWrite)
+				{
+					// An app can select an item before its binding has switched contexts.
+					privateAttributes |= independentWrite ? SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates
+						: SetValuePrivateFlags.SkipSourceUpdate;
+				}
+			}
+
+			if (property != SelectedIndexProperty)
+				return false;
+
+			if (_settingSelectedIndexInternally)
+			{
+				if (specificity == SetterSpecificity.FromHandler && (int)value != SelectedIndex &&
+					GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+					CanReconcileIndexBeforeImplicitItemsSourceReattaches(
+						GetContext(ItemsSourceProperty)?.Bindings.GetValue(), GetContext(SelectedIndexProperty)?.Bindings.GetValue()))
+				{
+					// Normalize the current items now, but don't write their index to a model that may supply a different list.
+					privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
+					_indexWriteDeferredUntilItemsSourceReattaches = true;
+				}
+				return false;
+			}
+
+			if (specificity == SetterSpecificity.ManualValueSetter)
+			{
+				_manualIndexAfterBindingRequest = _indexRequest is not null;
+				if (GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)
+					_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
+				return false;
+			}
+
+			if (!ShouldDeferSelectionForBindingContext)
+				return false;
+
+			var context = GetContext(SelectedIndexProperty);
+			if (context?.Bindings.GetValue() is not { } binding || context.Bindings.GetSpecificity() != specificity)
+				return false;
+
+			// A composite's cached value is not a request from the incoming ancestor.
+			if (binding is MultiBinding &&
+				GetStandaloneTwoWayTypedAncestorIndexBinding(out _)?.HasOutgoingBindingContextSource(this) == true)
+				return true;
+
+			// Apply in binding order when the linked selection cannot write to the outgoing
+			// context and coercion cannot write an incorrect index back.
+			var indexMode = binding.GetRealizedMode(SelectedIndexProperty);
+			var index = (int)value;
+			if (index >= Items.Count && indexMode is BindingMode.OneWay or BindingMode.OneTime &&
+				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || HasTwoInputOnlySelectionBindings))
+			{
+				var bindingContext = BindingContext;
+				RefreshTypedAncestorItemsBeforeClamping();
+				// Reloading the items can synchronously rebind selection.
+				if (!ReferenceEquals(bindingContext, BindingContext) || binding != context.Bindings.GetValue())
+					return true;
+			}
+
+			int itemCount = Items.Count;
+			bool explicitItemsSource = HasExplicitItemsSourceBinding;
+			bool applyImmediately = itemCount > 0 &&
+				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
+				 CanApplyInputOnlySelectionInOrder || CanUseRebuiltItemsForSelectionInOrder ||
+				 CanApplyIndexWithFixedIndependentItemSource(index, itemCount)) &&
+				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
+				 (explicitItemsSource || (index >= -1 && index < itemCount))));
+			_indexRequestVersion = unchecked(_indexRequestVersion + 1);
+			_indexWriteDeferredUntilItemsSourceReattaches = false;
+			_indexRequest = (binding, index, attributes, privateAttributes, specificity,
+				itemCount == 0 && index >= 0, applyImmediately,
+				!applyImmediately && _itemsResetWhileApplyingBindingContext && !_hasPendingSelectedIndex &&
+				indexMode is BindingMode.OneWay or BindingMode.OneTime && index == SelectedIndex &&
+				index >= 0 && SelectedItem is { } item && GetIndexOfItem(item) == index);
+			_itemSelectedAfterIndexRequest = false;
+			_manualIndexAfterBindingRequest = false;
+			_itemsResetAfterIndexRequest = false;
+			_reconcileCollectionAfterIndex = false;
+			_indexRequestedAfterItemBinding = _itemBindingApplied;
+			_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
+			return !applyImmediately;
+		}
+
+		private protected override void OnBindingContextBindingApplied(BindableProperty property, BindingBase binding)
+		{
+			if (property == SelectedItemProperty)
+			{
+				if (binding == GetContext(property)?.Bindings.GetValue() && HasOutgoingTwoWayTypedAncestorItemBinding())
+					return;
+
+				_reattachedItemBinding = binding;
+				if (SelectedItem is { } item && (CanUseRebuiltItemsForSelectionInOrder || CanSelectReattachedItemFromRebuiltItems))
+				{
+					var index = GetIndexOfItem(item);
+					if (index >= 0)
+					{
+						if (CanSelectReattachedItemFromRebuiltItems)
+							UpdateSelectedIndex(index);
+						// An unchanged index does not trigger its mapper.
+						if (_handlerItemsPending && index == SelectedIndex)
+							UpdateHandlerItems();
+					}
+				}
+			}
+			else if (property == SelectedIndexProperty)
+			{
+				if (GetStandaloneTwoWayTypedAncestorIndexBinding(out var indexBinding) is { } ancestorIndex &&
+					binding == indexBinding && ancestorIndex.HasOutgoingBindingContextSource(this))
+					return;
+
+				_reattachedIndexBinding = binding;
+				_reattachedIndexBeforeItem = _reattachedItemBinding is null;
+			}
+			else if (property == ItemsSourceProperty)
+			{
+				_reattachedItemsSourceBinding = binding;
+				if (_indexWriteDeferredUntilItemsSourceReattaches && !_itemsSourceChangedSinceBindingsCompleted)
+				{
+					_indexWriteDeferredUntilItemsSourceReattaches = false;
+					if (!_manualIndexAfterBindingRequest && !_itemSelectedAfterIndexRequest &&
+						_indexRequest is { AppliedImmediately: true } request && request.Index != SelectedIndex &&
+						request.Binding == GetContext(SelectedIndexProperty)?.Bindings.GetValue() &&
+						request.Binding.HasAppliedSource(BindingContext) &&
+						binding == GetContext(ItemsSourceProperty)?.Bindings.GetValue())
+						ApplyBindingFromTarget(request.Binding);
+				}
+
+				if (_itemsSourceChangedSinceBindingsCompleted && !HasExplicitSource(binding) && !HasSelfSource(binding) &&
+					binding == GetContext(ItemsSourceProperty)?.Bindings.GetValue())
+				{
+					if (IsImplicitBinding(binding) && HasTwoInputOnlySelectionBindings)
+					{
+						// Earlier ancestor bindings may have waited to see whether the items were replaced.
+						var context = BindingContext;
+						bool indexFirst = _reattachedIndexBeforeItem;
+						if (indexFirst)
+							RefreshReattachedAncestorSelection(SelectedIndexProperty, _reattachedIndexBinding);
+						if (ReferenceEquals(context, BindingContext))
+							RefreshReattachedAncestorSelection(SelectedItemProperty, _reattachedItemBinding);
+						if (!indexFirst && ReferenceEquals(context, BindingContext))
+							RefreshReattachedAncestorSelection(SelectedIndexProperty, _reattachedIndexBinding);
+					}
+					else if (_itemsSourceReplacedSelection && GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
+						IsInputOnlySelectionBinding(SelectedItemProperty))
+						RefreshReattachedAncestorSelection(SelectedItemProperty, _reattachedItemBinding);
+				}
+			}
+		}
+
+		void RefreshReattachedAncestorSelection(BindableProperty property, BindingBase binding)
+		{
+			if (binding is not TypedBindingBase
+				{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } ||
+				GetContext(property) is not { } context || binding != context.Bindings.GetValue())
+				return;
+
+			var specificity = context.Bindings.GetSpecificity();
+			binding.Unapply(fromBindingContextChanged: true);
+			binding.Apply(BindingContext, this, property, fromBindingContextChanged: true, specificity);
+		}
+
+		SetValuePrivateFlags GetOutgoingIndexWriteFlags(bool checkAppliedSource = false)
+		{
+			if (GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not { } binding ||
+				binding == _reattachedIndexBinding || (checkAppliedSource && HasReattachedSelectionSources(binding, BindingContext)))
+				return SetValuePrivateFlags.Default;
+
+			var (implicitWrite, independentWrite) = GetSelectionBindingWrites(binding, SelectedIndexProperty.DefaultBindingMode);
+			return !implicitWrite ? SetValuePrivateFlags.Default :
+				independentWrite ? SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates : SetValuePrivateFlags.SkipSourceUpdate;
+		}
+
+		(bool ImplicitWrite, bool IndependentWrite) GetSelectionBindingWrites(BindingBase binding, BindingMode defaultMode)
+		{
+			var mode = binding.Mode == BindingMode.Default ? defaultMode : binding.Mode;
+			if (mode is not (BindingMode.TwoWay or BindingMode.OneWayToSource))
+				return default;
+
+			if (binding is MultiBinding multiBinding)
+			{
+				bool implicitWrite = false, independentWrite = false;
+				for (var i = 0; i < multiBinding.Bindings.Count; i++)
+				{
+					var writes = GetSelectionBindingWrites(multiBinding.Bindings[i], mode);
+					implicitWrite |= writes.ImplicitWrite;
+					independentWrite |= writes.IndependentWrite;
+				}
+				return (implicitWrite, independentWrite);
+			}
+
+			return binding.HasOutgoingBindingContextSource(this) ? (true, false) : (false, true);
+		}
+
+		static bool HasOnlyIndependentSources(BindingBase binding, Element target = null)
+		{
+			if (binding is not MultiBinding multiBinding)
+			{
+				return HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding) ||
+					HasTemplatedParentSource(binding) ||
+					(target is not null && HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(target));
+			}
+
+			for (var i = 0; i < multiBinding.Bindings.Count; i++)
+				if (!HasOnlyIndependentSources(multiBinding.Bindings[i], target))
+					return false;
+
+			return multiBinding.Bindings.Count > 0;
+		}
+
+		static bool HasExplicitSource(BindingBase binding) => binding is
+			Binding { Source: not (null or RelativeBindingSource) } or TypedBindingBase { Source: not (null or RelativeBindingSource) };
+
+		static bool HasAppliedExplicitSource(BindingBase binding) => binding switch
+		{
+			Binding { Source: not (null or RelativeBindingSource) } ordinary => ordinary.HasAppliedSource(ordinary.Source),
+			TypedBindingBase { Source: not (null or RelativeBindingSource) } typed => typed.HasAppliedSource(typed.Source),
+			_ => false
+		};
+
+		static bool IsImplicitBinding(BindingBase binding) => binding is
+			Binding { Source: null } or TypedBindingBase { Source: null };
+
+		bool HasReattachedSelectionSources(BindingBase binding, object source, bool allowIndependentMultiBinding = false)
+		{
+			bool hasImplicitSource = false;
+			return HasSafeReattachedSelectionSources(binding, source, ref hasImplicitSource) &&
+				(hasImplicitSource || (allowIndependentMultiBinding && binding is MultiBinding));
+		}
+
+		bool HasSafeReattachedSelectionSources(BindingBase binding, object source, ref bool hasImplicitSource)
+		{
+			if (binding is not MultiBinding multiBinding)
+			{
+				if (!IsImplicitBinding(binding))
+					return HasOnlyIndependentSources(binding, this);
+
+				hasImplicitSource = true;
+				return binding.HasAppliedSource(source);
+			}
+
+			var bindings = multiBinding.Bindings;
+			for (int i = 0; i < bindings.Count; i++)
+				if (!HasSafeReattachedSelectionSources(bindings[i], source, ref hasImplicitSource))
+					return false;
+
+			return bindings.Count > 0;
+		}
+
+		static bool HasAncestorElementSource(BindingBase binding) => binding is
+			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } } or
+			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestor } };
+
+		static bool HasSelfSource(BindingBase binding) => binding is
+			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } } or
+			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.Self } };
+
+		static bool HasTemplatedParentSource(BindingBase binding) => binding is
+			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } } or
+			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } };
+
+		static bool HasAncestorContextSource(BindingBase binding) => binding is
+			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } or
+			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } };
+
+		bool HasExplicitItemsSourceBinding => HasExplicitSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
+
+		bool HasAncestorItemsSourceBinding => HasAncestorElementSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
+
+		bool IsIndependentItemsSourceMultiBinding(BindingBase binding) =>
+			binding is MultiBinding && HasOnlyIndependentSources(binding, this);
+
+		bool CanApplyInputOnlySelectionInOrder =>
+			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null || HasExplicitItemsSourceBinding ||
+			 (!_itemsChangedWhileApplyingBindingContext && _indexRequest is not { AppliedImmediately: false })) &&
+			HasTwoInputOnlySelectionBindings;
+
+		bool HasTwoInputOnlySelectionBindings =>
+			IsInputOnlySelectionBinding(SelectedItemProperty) && IsInputOnlySelectionBinding(SelectedIndexProperty);
+
+		// On a bound list, synchronize the incoming TwoWay item only if it resolves in the current items.
+		bool CanApplyTwoWayItemBeforeIndex(int index) =>
+			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
+			(index >= 0 || GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null) &&
+			GetContext(SelectedItemProperty)?.Bindings.GetValue()?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+			IsInputOnlySelectionBinding(SelectedIndexProperty);
+
+		bool CanApplyItemBeforeIndependentIndex =>
+			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
+			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
+			 (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext &&
+			  HasOnlyIndependentSources(itemsBinding, this))) &&
+			IsInputOnlySelectionBinding(SelectedItemProperty) &&
+			HasOnlyIndependentSources(GetContext(SelectedIndexProperty)?.Bindings.GetValue(), this);
+
+		bool CanApplyIndexWithFixedIndependentItemSource(int index, int itemCount)
+		{
+			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+			return !_itemsChangedWhileApplyingBindingContext && HasOnlyIndependentSources(itemBinding, this) &&
+				(itemsBinding is null ||
+				 (HasOnlyIndependentSources(itemsBinding, this) &&
+				  !_itemsSourceChangedSinceBindingsCompleted &&
+				  !_itemsChangedBeforeAbortedBindingContext && index >= -1 && index < itemCount));
+		}
+
+		bool IsInputOnlySelectionBinding(BindableProperty property) =>
+			GetContext(property)?.Bindings.GetValue()?.GetRealizedMode(property) is BindingMode.OneWay or BindingMode.OneTime;
+
+		bool HasUnboundInputOnlyOrExplicitIndex
+		{
+			get
+			{
+				var binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				return binding is null || HasExplicitSource(binding) ||
+					binding.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime;
+			}
+		}
+
+		void RefreshTypedAncestorItemsBeforeClamping()
+		{
+			var itemsContext = GetContext(ItemsSourceProperty);
+			if (itemsContext?.Bindings.GetValue() is not TypedBindingBase
+				{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } binding ||
+				!binding.HasOutgoingBindingContextSource(this))
+				return;
+
+			// Leave input-only ancestor bindings in notification order unless the outgoing items would clamp the request.
+			var specificity = itemsContext.Bindings.GetSpecificity();
+			binding.Unapply();
+			binding.Apply(BindingContext, this, ItemsSourceProperty, fromBindingContextChanged: false, specificity);
+		}
+
+		internal bool NeedsEarlyAncestorSourceRefresh(BindableProperty property)
+		{
+			var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
+				(itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
+				 (!_itemsSourceChangedSinceBindingsCompleted && (HasSelfSource(itemsSourceBinding) ||
+				  HasAncestorElementSource(itemsSourceBinding) || HasTemplatedParentSource(itemsSourceBinding) ||
+				  IsIndependentItemsSourceMultiBinding(itemsSourceBinding))) ||
+				 (IsImplicitBinding(itemsSourceBinding) && (itemsSourceBinding == _reattachedItemsSourceBinding ||
+				  GetContext(property)?.Bindings.GetValue() is TypedBindingBase))) &&
+				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+				!_itemsSourceReplacedSelection &&
+				HasTwoInputOnlySelectionBindings)
+				return false;
+
+			if (property == ItemsSourceProperty)
+			{
+				var index = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				var item = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+				if (index is not null)
+				{
+					if (!IsInputOnlySelectionBinding(SelectedIndexProperty))
+						return true;
+
+					if (item is not null)
+						return !IsInputOnlySelectionBinding(SelectedItemProperty) ||
+							!HasUnchangedSelectionForItemsReload(allowUnselected: itemsSourceBinding is TypedBindingBase);
+
+					return itemsSourceBinding is not TypedBindingBase;
+				}
+
+				return item is not null && !IsInputOnlySelectionBinding(SelectedItemProperty);
+			}
+
+			if (property == SelectedItemProperty)
+			{
+				// With stable items and no index binding, the index mapping only follows the item update.
+				// If a later binding changes the items, completion refreshes the ancestor selection first.
+				bool independentItems = itemsSourceBinding is null || HasOnlyIndependentSources(itemsSourceBinding, this);
+				bool inlineItems = itemsSourceBinding is null && ItemsSource is null;
+				if ((independentItems || IsImplicitBinding(itemsSourceBinding)) &&
+					!_itemsSourceChangedSinceBindingsCompleted &&
+					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
+					GetTwoWayTypedAncestorItemBinding(out _, allowMultipleWritableChildren: inlineItems) is not null &&
+					((inlineItems && !_handlerItemsPending) ||
+					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
+						 allowStableItemsMappingCustomization: independentItems,
+						 allowStableItemsSourceMappingCustomization: (HasExplicitSource(itemsSourceBinding) ||
+							 HasSelfSource(itemsSourceBinding)) && !_handlerItemsPending)))
+					return false;
+
+				bool selectionNeedsRefresh = HasTypedAncestorSource(GetContext(property)?.Bindings.GetValue())
+					? _itemsSourceReplacedSelection
+					: _itemsSourceChangedSinceBindingsCompleted;
+				return !IsInputOnlySelectionBinding(property) ||
+					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null ||
+					(itemsSourceBinding is not null &&
+						(_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext ||
+						 (selectionNeedsRefresh &&
+						  !HasExplicitSource(itemsSourceBinding) && !HasSelfSource(itemsSourceBinding))));
+			}
+
+			if (property != SelectedIndexProperty)
+				return false;
+
+			if (!IsInputOnlySelectionBinding(property))
+			{
+				// A standalone index over stable items has no other selection binding to write to.
+				// Without an ItemsSource binding, there is no automatic reload to check.
+				if (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedWhileApplyingBindingContext &&
+					!_itemsChangedBeforeAbortedBindingContext &&
+					GetStandaloneTwoWayTypedAncestorIndexBinding(out _) is not null &&
+					(itemsSourceBinding is null ||
+					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
+						allowStableItemsMappingCustomization: HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
+							HasIndependentAncestorContextSource(itemsSourceBinding),
+						allowStableItemsSourceMappingCustomization: (HasExplicitSource(itemsSourceBinding) ||
+							HasSelfSource(itemsSourceBinding)) && !_handlerItemsPending)))
+					return false;
+
+				return true;
+			}
+
+			if (itemsSourceBinding is not null &&
+				(_itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext || _itemsSourceReplacedSelection))
+				return true;
+
+			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
+		}
+
+		TypedBindingBase GetStandaloneTwoWayTypedAncestorIndexBinding(out BindingBase binding)
+		{
+			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+			binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+			if (GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null ||
+				binding?.GetRealizedMode(SelectedIndexProperty) != BindingMode.TwoWay ||
+				(itemsBinding is not null && !HasOnlyIndependentSources(itemsBinding, this) &&
+				 !IsImplicitBinding(itemsBinding)))
+				return null;
+
+			return GetTwoWayTypedAncestorSelectionBinding(binding, SelectedIndexProperty);
+		}
+
+		bool HasIndependentAncestorContextSource(BindingBase binding) =>
+			HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(this);
+
+		bool HasOutgoingTwoWayTypedAncestorItemBinding() =>
+			GetTwoWayTypedAncestorItemBinding(out var binding) is { } ancestor &&
+			(binding is MultiBinding
+				? GetSelectionBindingWrites(binding, SelectedItemProperty.DefaultBindingMode).ImplicitWrite
+				: ancestor.HasOutgoingBindingContextSource(this));
+
+		TypedBindingBase GetTwoWayTypedAncestorItemBinding(out BindingBase binding, bool allowMultipleWritableChildren = true)
+		{
+			binding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+			return GetTwoWayTypedAncestorSelectionBinding(binding, SelectedItemProperty, allowMultipleWritableChildren);
+		}
+
+		static TypedBindingBase GetTwoWayTypedAncestorSelectionBinding(BindingBase binding, BindableProperty property,
+			bool allowMultipleWritableChildren = false)
+		{
+			if (binding?.GetRealizedMode(property) != BindingMode.TwoWay)
+				return null;
+
+			if (binding is not MultiBinding multi)
+				return AsTwoWayTypedAncestorBinding(binding, property);
+
+			TypedBindingBase ancestor = null;
+			for (var i = 0; i < multi.Bindings.Count; i++)
+			{
+				var child = multi.Bindings[i];
+				if (AsTwoWayTypedAncestorBinding(child, property) is { } candidate)
+				{
+					if (ancestor is not null && !allowMultipleWritableChildren)
+						return null;
+
+					ancestor ??= candidate;
+				}
+				else if (child.Mode is not (BindingMode.OneWay or BindingMode.OneTime) ||
+					(!HasExplicitSource(child) && !HasAncestorContextSource(child)))
+					return null;
+			}
+
+			return ancestor;
+		}
+
+		static TypedBindingBase AsTwoWayTypedAncestorBinding(BindingBase binding, BindableProperty property) =>
+			binding is TypedBindingBase
+			{
+				Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext }
+			} ancestor && ancestor.GetRealizedMode(property) == BindingMode.TwoWay ? ancestor : null;
+
+		static bool HasTypedAncestorSource(BindingBase binding)
+		{
+			if (binding is MultiBinding multiBinding)
+			{
+				for (var i = 0; i < multiBinding.Bindings.Count; i++)
+					if (HasTypedAncestorSource(multiBinding.Bindings[i]))
+						return true;
+
+				return false;
+			}
+
+			return binding is TypedBindingBase
+				{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } };
+		}
+
+		static bool CanRetainAncestorItemSlot(BindingBase binding)
+		{
+			if (binding is TypedBindingBase)
+				return true;
+			if (binding is not MultiBinding multiBinding)
+				return false;
+
+			bool hasTypedAncestor = false;
+			for (var i = 0; i < multiBinding.Bindings.Count; i++)
+			{
+				var child = multiBinding.Bindings[i];
+				if (child.Mode is not (BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime))
+					return false;
+
+				if (!hasTypedAncestor && child is TypedBindingBase && HasTypedAncestorSource(child))
+					hasTypedAncestor = true;
+				else if (!IsImplicitBinding(child))
+					return false;
+			}
+			return hasTypedAncestor;
+		}
+
+		bool CanMapItemsSourceInBindingOrder =>
+			// A native index echo must not select a replacement while an item binding owns the selection.
+			(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
+			 (SelectedIndex < Items.Count && IsInputOnlySelectionBinding(SelectedItemProperty)) ||
+			 HasUnchangedSelectionForItemsReload()) &&
+			CanMapIndexInBindingOrder();
+
+		bool HasUnchangedSelectionForItemsReload(bool allowUnselected = false)
+		{
+			if (_hasPendingSelectedIndex || _indexRequest is { AppliedImmediately: false })
+				return false;
+
+			var index = SelectedIndex;
+			if (allowUnselected && index == -1)
+				return SelectedItem is null;
+
+			return index >= 0 && index < Items.Count && ItemsSource is { } items &&
+				SelectedItem is { } item && items.IndexOf(item) == index;
+		}
+
+		bool CanMapIndexInBindingOrder()
+		{
+			var binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+			return binding is null || HasExplicitSource(binding) ||
+				(binding.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime &&
+				 (SelectedIndex < Items.Count || !IsImplicitBinding(binding) ||
+				  GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null)) ||
+				CanMapStableTwoWayIndexInBindingOrder(binding);
+		}
+
+		bool CanMapStableTwoWayIndexInBindingOrder(BindingBase binding) =>
+			binding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
+			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null && HasUnchangedSelectionForItemsReload();
+
+		bool CanMapStableTwoWayItemInBindingOrder(BindingBase binding) =>
+			binding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null && HasUnchangedSelectionForItemsReload();
+
+		bool CanUseRebuiltItemsForSelectionInOrder =>
+			_itemsResetWhileApplyingBindingContext && _itemBindingApplied &&
+			IsInputOnlySelectionBinding(SelectedItemProperty) &&
+			(GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null ||
+			 (IsInputOnlySelectionBinding(SelectedIndexProperty) && _indexRequest is not { AppliedImmediately: false }));
+
+		bool CanSelectReattachedItemFromRebuiltItems =>
+			_itemsResetWhileApplyingBindingContext && _itemBindingApplied &&
+			_reattachedItemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+			_reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue() &&
+			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null;
+
+		static bool IsIndexBindingOverridden(BindablePropertyContext context, SetterSpecificity specificity)
+		{
+			var current = context.Values.GetSpecificity();
+			return (current == SetterSpecificity.FromHandler ? context.Values.GetClearedSpecificity() : current) > specificity;
+		}
 
 		string GetDisplayMember(object item)
 		{
@@ -291,6 +1076,7 @@ namespace Microsoft.Maui.Controls
 
 			if (!picker._settingSelectedIndexInternally)
 			{
+				picker._selectionRequestVersion = unchecked(picker._selectionRequestVersion + 1);
 				if (picker.Items.Count == 0)
 				{
 					if (selectedIndex >= 0)
@@ -310,7 +1096,7 @@ namespace Microsoft.Maui.Controls
 
 		void OnItemDisplayBindingChanged(BindingBase oldValue, BindingBase newValue)
 		{
-			ResetItems();
+			ResetItems(displayBindingChanged: true);
 		}
 
 		void OnItemsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
@@ -320,13 +1106,111 @@ namespace Microsoft.Maui.Controls
 			if (((LockableObservableListWrapper)Items).IsLocked)
 				return;
 
+			bool canReconcileReattachedSelection = ItemsSource is null &&
+				GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+				e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove or
+					NotifyCollectionChangedAction.Replace or NotifyCollectionChangedAction.Reset &&
+				CanReconcileReattachedSelectionInOrder;
+			if (ShouldDeferItemsForBindingContext &&
+				!(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+				  (canReconcileReattachedSelection || CanReconcileInlineCollectionInOrder())))
+			{
+				_itemsChangedWhileApplyingBindingContext = true;
+				_handlerItemsPending = true;
+				_reconcileCollectionAfterIndex =
+					!_itemsResetAfterIndexRequest && _indexRequest is { AppliedImmediately: true };
+				_itemsResetWhileApplyingBindingContext = false;
+				return;
+			}
+
+			bool completeRequest = canReconcileReattachedSelection && _indexRequest is not null;
+			var requestVersion = _indexRequestVersion;
+			var bindingContext = completeRequest ? BindingContext : null;
+			ReconcileSelectionWithInlineItems();
+			if (completeRequest)
+				FinishOrderedCollectionReconciliation(requestVersion, bindingContext);
+			Handler?.UpdateValue(nameof(IPicker.Items));
+		}
+
+		void FinishOrderedCollectionReconciliation(int requestVersion, object bindingContext)
+		{
+			if (requestVersion == _indexRequestVersion && _indexRequest is { } request &&
+				!_manualIndexAfterBindingRequest && !_itemSelectedAfterIndexRequest && ReferenceEquals(bindingContext, BindingContext) &&
+				GetContext(SelectedIndexProperty) is { } indexContext && request.Binding == indexContext.Bindings.GetValue())
+			{
+				// Only a TwoWay source was updated to the reconciled index.
+				if (request.Specificity != SetterSpecificity.FromHandler &&
+					indexContext.Values.GetSpecificity() == SetterSpecificity.FromHandler)
+					indexContext.Values.SetValue(request.Specificity,
+						request.Binding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay ? SelectedIndex : request.Index);
+				_indexRequest = null;
+			}
+		}
+
+		bool CanReconcileInlineCollectionInOrder()
+		{
+			if (!_itemsChangedWhileApplyingBindingContext && _indexRequest is not { AppliedImmediately: false } &&
+				CanApplyInputOnlySelectionInOrder)
+				return true;
+
+			var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+			return indexBinding is null
+				? IsInputOnlySelectionBinding(SelectedItemProperty) || CanReconcileWithReattachedItem
+				: !_itemsChangedWhileApplyingBindingContext && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+				  _indexRequest is not { AppliedImmediately: false } &&
+				  (CanReconcileWithReattachedIndex(indexBinding) ||
+				   (GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null && CanReconcileWithReattachedOutputIndex(indexBinding))) &&
+				  GetStandaloneTwoWayTypedAncestorIndexBinding(out _)?.HasOutgoingBindingContextSource(this) != true;
+		}
+
+		bool CanReconcileReattachedSelectionOnItemsSource =>
+			ItemsSource is not null && CanReconcileReattachedSelectionInOrder;
+
+		bool CanReconcileReattachedSelectionInOrder
+		{
+			get
+			{
+				if (!IsApplyingBindingContext || _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext ||
+					_itemsResetWhileApplyingBindingContext || _itemsResetBeforeAbortedBindingContext ||
+					_selectedItemChangedWhileApplyingBindingContext || _selectedItemChangedBeforeAbortedBindingContext ||
+					_manualIndexAfterBindingRequest || _itemSelectedAfterIndexRequest)
+					return false;
+
+				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+				bool independentItems = HasOnlyIndependentSources(itemsBinding, this);
+				if (itemsBinding is not null && (_itemsSourceChangedSinceBindingsCompleted ||
+					(!independentItems &&
+					 (!IsImplicitBinding(itemsBinding) || itemsBinding != _reattachedItemsSourceBinding))))
+					return false;
+
+				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				var indexMode = indexBinding?.GetRealizedMode(SelectedIndexProperty);
+				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+				bool reattachedInputOnlyItem = _itemBindingApplied && !_hasPendingSelectedIndex &&
+					itemBinding == _reattachedItemBinding && IsInputOnlySelectionBinding(SelectedItemProperty);
+				bool reattachedOutputItem = !_hasPendingSelectedIndex && itemBinding == _reattachedItemBinding &&
+					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource &&
+					HasReattachedSelectionSources(itemBinding, BindingContext);
+				return indexBinding == _reattachedIndexBinding &&
+					((indexBinding is null && reattachedOutputItem) || indexMode is BindingMode.OneWay or BindingMode.OneTime ||
+					 (indexMode == BindingMode.TwoWay &&
+					  (itemsBinding is null || independentItems ||
+					   (IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext))) &&
+					  HasReattachedSelectionSources(indexBinding, BindingContext, allowIndependentMultiBinding: true) &&
+					  HasReattachedSelectionSources(_reattachedItemBinding, BindingContext, allowIndependentMultiBinding: true))) &&
+					(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
+					 request.Binding == indexBinding && request.Index == SelectedIndex)) &&
+					((_itemBindingApplied && CanReconcileWithReattachedItem) || reattachedInputOnlyItem || reattachedOutputItem);
+			}
+		}
+
+		void ReconcileSelectionWithInlineItems()
+		{
 			if (!TryApplyPendingSelectedIndex(forceClamp: false))
 			{
 				int index = GetSelectedIndex();
 				ClampSelectedIndex(index);
 			}
-
-			Handler?.UpdateValue(nameof(IPicker.Items));
 		}
 
 		static void OnItemsSourceChanged(BindableObject bindable, object oldValue, object newValue)
@@ -336,6 +1220,36 @@ namespace Microsoft.Maui.Controls
 
 		void OnItemsSourceChanged(IList oldValue, IList newValue)
 		{
+			bool reconcileEquivalentItemsInOrder = false;
+			if (IsApplyingBindingContext && !ReferenceEquals(oldValue, newValue))
+			{
+				_itemsSourceChangedSinceBindingsCompleted = true;
+				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				if (!_itemsSourceReplacedSelection && HasTypedAncestorSource(itemBinding) &&
+					IsInputOnlySelectionBinding(SelectedItemProperty) && indexBinding is null)
+				{
+					var index = SelectedIndex;
+					_itemsSourceReplacedSelection = index < 0 || newValue is null ||
+						index >= newValue.Count || newValue.IndexOf(SelectedItem) != index;
+				}
+				else if (_indexRequest is null && !_hasPendingSelectedIndex &&
+					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+					IsInputOnlySelectionBinding(SelectedIndexProperty) && HasTypedAncestorSource(indexBinding) &&
+					(itemBinding is null || (IsInputOnlySelectionBinding(SelectedItemProperty) && HasTypedAncestorSource(itemBinding))) &&
+					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) &&
+					CanReconcileEquivalentItemsInOrder(inputOnlySelection: true))
+				{
+					var index = SelectedIndex;
+					reconcileEquivalentItemsInOrder = HaveEquivalentItems(oldValue, newValue) ||
+						(CanReconcileEquivalentItemsInOrderForRetainedSlot() && indexBinding is TypedBindingBase &&
+						 (itemBinding is null || CanRetainAncestorItemSlot(itemBinding)) &&
+						 index >= 0 && oldValue is not null && index < oldValue.Count &&
+						 newValue is not null && index < newValue.Count && Equals(oldValue[index], newValue[index]) &&
+						 newValue.IndexOf(SelectedItem) == index);
+				}
+			}
+
 			if (ReferenceEquals(oldValue, _subscribedItemsSourceCollection))
 			{
 				UnsubscribeFromItemsSourceCollection();
@@ -347,14 +1261,80 @@ namespace Microsoft.Maui.Controls
 			if (newValue != null)
 			{
 				((LockableObservableListWrapper)Items).IsLocked = true;
-				ResetItems();
+				ResetItems(itemsSourceChanged: true, reconcileInOrder: reconcileEquivalentItemsInOrder);
 			}
 			else
 			{
 				// Unlock, then clear, so OnItemsCollectionChanged executes
 				((LockableObservableListWrapper)Items).IsLocked = false;
 				((LockableObservableListWrapper)Items).InternalClear();
+				_itemsResetAfterIndexRequest = IsApplyingBindingContext;
+				_reconcileCollectionAfterIndex = false;
 			}
+		}
+
+		bool CanReconcileEquivalentItemsInOrderForRetainedSlot()
+		{
+			// The reload verifies the retained selection; the index mapper is not needed to preserve it.
+			return CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true);
+		}
+
+		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false, bool skipIndexMappingCheck = false,
+			bool allowStableItemsMappingCustomization = false, bool allowStableItemsSourceMappingCustomization = false)
+		{
+			var handler = Handler;
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+			if (handler is null)
+				return true;
+
+#if ANDROID
+			// Instance dispatch keeps the Material mapper out of apps that never activate the handler.
+			if (handler is IMaterialPickerHandler materialHandler)
+			{
+				// With no writable selection, Material's Items mapper can run in order even when an app wraps it.
+				return inputOnlySelection || materialHandler.HasDefaultSelectionMappings(nameof(ItemsSource),
+					skipIndexMappingCheck, allowStableItemsMappingCustomization, allowStableItemsSourceMappingCustomization);
+			}
+#endif
+			// Stock mappers retain the index: Android only refreshes text, Apple echoes
+			// the current index, and Windows suppresses selection changes during the reload.
+			if (handler is not PickerHandler pickerHandler)
+				return false;
+
+			var itemsSourceMapping = pickerHandler._mapper.GetProperty(nameof(ItemsSource));
+			if (itemsSourceMapping is null)
+				return false;
+
+			// For input-only selection, let ItemsSource run the app's Items callback in order
+			// and detect whether it actually changes selection.
+			if (inputOnlySelection)
+				return true;
+			if ((!allowStableItemsSourceMappingCustomization && !ReferenceEquals(itemsSourceMapping, s_defaultItemsSourceMapping)) ||
+				(!allowStableItemsMappingCustomization &&
+				 !ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping)))
+				return false;
+
+#if WINDOWS
+			return skipIndexMappingCheck ||
+				ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
+#else
+			return true;
+#endif
+#else
+			return handler is null;
+#endif
+		}
+
+		static bool HaveEquivalentItems(IList oldItems, IList newItems)
+		{
+			if (oldItems is null || newItems is null || oldItems.Count != newItems.Count)
+				return false;
+
+			for (int i = 0; i < oldItems.Count; i++)
+				if (!Equals(oldItems[i], newItems[i]))
+					return false;
+
+			return true;
 		}
 
 		readonly Queue<Action> _pendingIsOpenActions = new Queue<Action>();
@@ -377,6 +1357,9 @@ namespace Microsoft.Maui.Controls
 
 		protected override void OnHandlerChanged()
 		{
+			if (!ReferenceEquals(Handler, _deferredItemsSourceHandler))
+				_deferredItemsSourceHandler = null;
+
 			if (Handler is null)
 			{
 				UnsubscribeFromItemsSourceCollection();
@@ -439,6 +1422,12 @@ namespace Microsoft.Maui.Controls
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			bool completeRequest = _indexRequest is not null && CanReconcileReattachedSelectionOnItemsSource;
+			var requestVersion = _indexRequestVersion;
+			var bindingContext = completeRequest ? BindingContext : null;
+			if (IsApplyingBindingContext)
+				_handlerItemsPending = true;
+
 			switch (e.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
@@ -452,7 +1441,34 @@ namespace Microsoft.Maui.Controls
 					break;
 			}
 
-			Handler?.UpdateValue(nameof(IPicker.Items));
+			if (completeRequest && !_itemsChangedWhileApplyingBindingContext)
+				FinishOrderedCollectionReconciliation(requestVersion, bindingContext);
+
+			if ((!IsApplyingBindingContext || _handlerItemsPending) &&
+				(!ShouldDeferItemsForBindingContext || CanReconcileIndependentCollectionInOrder))
+				UpdateHandlerItems();
+		}
+
+		void UpdateHandlerItems()
+		{
+			var handler = Handler;
+			var replayItemsSource = handler is not null && ReferenceEquals(handler, _deferredItemsSourceHandler);
+			_deferredItemsSourceHandler = null;
+			_handlerItemsPending = false;
+			handler?.UpdateValue(nameof(IPicker.Items));
+			if (replayItemsSource && ReferenceEquals(handler, Handler))
+			{
+				var wasReplaying = _replayingItemsSourceMapping;
+				_replayingItemsSourceMapping = true;
+				try
+				{
+					handler.UpdateValue(nameof(ItemsSource));
+				}
+				finally
+				{
+					_replayingItemsSourceMapping = wasReplaying;
+				}
+			}
 		}
 
 		void AddItems(NotifyCollectionChangedEventArgs e)
@@ -462,6 +1478,9 @@ namespace Microsoft.Maui.Controls
 
 			foreach (object newItem in e.NewItems)
 				((LockableObservableListWrapper)Items).InternalInsert(index++, GetDisplayMember(newItem));
+
+			if (DeferItemsUpdateForBindingContext())
+				return;
 
 			if (TryApplyPendingSelectedIndex(forceClamp: false))
 				return;
@@ -493,6 +1512,9 @@ namespace Microsoft.Maui.Controls
 			foreach (object _ in e.OldItems)
 				((LockableObservableListWrapper)Items).InternalRemoveAt(index--);
 
+			if (DeferItemsUpdateForBindingContext())
+				return;
+
 			if (SelectedItem is not null)
 			{
 				ClampSelectedIndex(ItemsSource?.IndexOf(SelectedItem) ?? -1);
@@ -518,7 +1540,11 @@ namespace Microsoft.Maui.Controls
 			foreach (object item in ItemsSource)
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
 
-			Handler?.UpdateValue(nameof(IPicker.Items));
+			if (DeferItemsUpdateForBindingContext())
+				return;
+
+			if (!IsApplyingBindingContext || !CanReconcileIndependentCollectionInOrder)
+				UpdateHandlerItems();
 
 			if (SelectedItem is not null)
 			{
@@ -540,35 +1566,474 @@ namespace Microsoft.Maui.Controls
 			return newIndex >= 0 ? newIndex : SelectedIndex;
 		}
 
-		void ResetItems()
+		void ResetItems(bool itemsSourceChanged = false, bool reconcileInOrder = false, bool displayBindingChanged = false)
 		{
 			if (ItemsSource == null)
 				return;
 
+			int previousCount = Items.Count;
 			((LockableObservableListWrapper)Items).InternalClear();
 
 			foreach (object item in ItemsSource)
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
 
-			Handler?.UpdateValue(nameof(IPicker.Items));
-
-			if (!TryApplyPendingSelectedIndex(forceClamp: true))
+			if (itemsSourceChanged && IsApplyingBindingContext && Items.Count > 0 && SelectedIndex >= Items.Count &&
+				!_hasPendingSelectedIndex && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
+				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || IsInputOnlySelectionBinding(SelectedItemProperty)) &&
+				IsInputOnlySelectionBinding(SelectedIndexProperty))
 			{
-				var index = SelectedIndex;
-
-				// SelectedItem can be set before ItemsSource (e.g. because of the XAML attribute order),
-				// when it can't be found yet; select it now that the items are loaded
-				if (index < 0 && SelectedItem is not null)
-					index = ItemsSource.IndexOf(SelectedItem);
-
-				ClampSelectedIndex(index);
+				// Normalize before native reloads and later bindings can read the smaller list.
+				_handlerItemsPending = true;
+				ClampSelectedIndex(SelectedIndex);
+				if (_handlerItemsPending)
+					UpdateHandlerItems();
+				return;
 			}
+
+			if (!reconcileInOrder && !(displayBindingChanged && CanReconcileReattachedSelectionInOrder) &&
+				DeferItemsUpdateForBindingContext(reset: true, itemsSourceChanged: itemsSourceChanged,
+				itemsDidNotShrink: previousCount <= Items.Count))
+				return;
+
+#if ANDROID
+			if (reconcileInOrder && Handler is IMaterialPickerHandler)
+			{
+				var context = BindingContext;
+				var index = SelectedIndex;
+				var item = SelectedItem;
+				Handler.UpdateValue(nameof(IPicker.Items));
+				if (ReferenceEquals(context, BindingContext) && (index != SelectedIndex || !Equals(item, SelectedItem)))
+					_itemsSourceReplacedSelection = true;
+			}
+			else
+#endif
+			// Stock handlers map an equivalent replacement through ItemsSource.
+			if (!reconcileInOrder)
+				Handler?.UpdateValue(nameof(IPicker.Items));
+			ReconcileSelectionWithItems();
+		}
+
+		bool DeferItemsUpdateForBindingContext(bool reset = false, bool itemsSourceChanged = false, bool itemsDidNotShrink = false)
+		{
+			if (!ShouldDeferItemsForBindingContext)
+				return false;
+
+			bool reconcileReplacement = itemsSourceChanged && itemsDidNotShrink &&
+				CanReconcileReplacementBeforeInputOnlySelection;
+			if (reset ? CanReconcileItemsBeforeInputOnlyItem || (reconcileReplacement && Handler is null)
+				: CanReconcileIndependentCollectionInOrder)
+				return false;
+
+			bool updateItemBeforeMapping = itemsSourceChanged && SelectedIndex >= 0 && SelectedIndex < Items.Count &&
+				!_hasPendingSelectedIndex && (reconcileReplacement || CanReconcileBeforeInputOnlyItem);
+			_itemsChangedWhileApplyingBindingContext = true;
+			_handlerItemsPending = true;
+			_itemsResetWhileApplyingBindingContext |= reset;
+			_itemsResetAfterIndexRequest |= reset;
+			// A repeated input-only index need not select a different item when the rebuilt list is edited.
+			_reconcileCollectionAfterIndex = !_itemsResetAfterIndexRequest &&
+				_indexRequest is { } request && (request.AppliedImmediately || request.MatchesSelection);
+
+			// Keep the normal ItemsSource mapping, but don't rely on the handler to echo the unchanged index.
+			if (updateItemBeforeMapping)
+				UpdateSelectedItem(SelectedIndex);
+
+			return true;
+		}
+
+		bool CanReconcileItemsBeforeInputOnlyItem =>
+			(SelectedIndex >= Items.Count || (Handler is null && SelectedIndex >= 0)) &&
+			CanReconcileBeforeInputOnlyItem;
+
+		bool CanReconcileReplacementBeforeInputOnlySelection =>
+			SelectedIndex >= 0 && SelectedIndex < Items.Count && !_hasPendingSelectedIndex &&
+			!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+			_indexRequest is null && !_itemBindingApplied && _reattachedIndexBinding is null &&
+			HasTwoInputOnlySelectionBindings &&
+			IsImplicitBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue()) &&
+			IsImplicitBinding(GetContext(SelectedIndexProperty)?.Bindings.GetValue());
+
+		bool CanReconcileBeforeInputOnlyItem =>
+			!_itemsChangedWhileApplyingBindingContext && _indexRequest is null && !_itemBindingApplied &&
+			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
+			IsInputOnlySelectionBinding(SelectedItemProperty);
+
+		void ReconcileSelectionWithItems()
+		{
+			if (TryApplyPendingSelectedIndex(forceClamp: true))
+				return;
+
+			var index = SelectedIndex;
+
+			// SelectedItem can be set before ItemsSource (e.g. because of the XAML attribute order),
+			// when it can't be found yet; select it now that the items are loaded
+			if (index < 0 && SelectedItem is not null)
+				index = ItemsSource?.IndexOf(SelectedItem) ?? Items.IndexOf(SelectedItem);
+
+			ClampSelectedIndex(index);
+		}
+
+		private protected override void OnNestedBindingContextBindingsApplying()
+		{
+			CarrySelectionChangesToNextBindingPass();
+			_reenteredBindingContext = true;
+		}
+
+		private protected override void OnBindingContextBindingsAborted() => CarrySelectionChangesToNextBindingPass();
+
+		void CarrySelectionChangesToNextBindingPass()
+		{
+			// Carry target changes forward, but don't treat previous bindings as reattached to the new context.
+			_itemsChangedBeforeAbortedBindingContext |= _itemsChangedWhileApplyingBindingContext;
+			_itemsResetBeforeAbortedBindingContext |= _itemsResetWhileApplyingBindingContext;
+			_selectedItemChangedBeforeAbortedBindingContext |= _selectedItemChangedWhileApplyingBindingContext;
+			ClearBindingContextSelectionRequests();
+		}
+
+		void ClearBindingContextSelectionRequests()
+		{
+			_itemsChangedWhileApplyingBindingContext = false;
+			_itemsResetWhileApplyingBindingContext = false;
+			_itemsResetAfterIndexRequest = false;
+			_reconcileCollectionAfterIndex = false;
+			_selectedItemChangedWhileApplyingBindingContext = false;
+			_itemSelectedAfterIndexRequest = false;
+			_reenteredBindingContext = false;
+			_itemBindingApplied = false;
+			_reattachedItemBinding = null;
+			_reattachedIndexBinding = null;
+			_reattachedItemsSourceBinding = null;
+			_reattachedIndexBeforeItem = false;
+			_indexRequestedAfterItemBinding = false;
+			_indexRequestedAfterItemChange = false;
+			_manualIndexAfterBindingRequest = false;
+			_indexWriteDeferredUntilItemsSourceReattaches = false;
+			_indexRequest = null;
+		}
+
+		private protected override void OnBindingContextBindingsApplied()
+		{
+			base.OnBindingContextBindingsApplied();
+
+			var itemsChanged = _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext;
+			// A later binding can still edit the items after a selection binding kept its subscription order.
+			if (itemsChanged && GetTwoWayTypedAncestorItemBinding(out var itemSelection) is { } ancestorItem)
+			{
+				var context = BindingContext;
+				if (itemSelection is MultiBinding multiBinding)
+					multiBinding.ReapplyOutgoingChildrenForBindingContextChange();
+				else if (ancestorItem.HasOutgoingBindingContextSource(this))
+					RefreshReattachedAncestorSelection(SelectedItemProperty, ancestorItem);
+				if (!ReferenceEquals(context, BindingContext))
+					return;
+			}
+
+			if ((itemsChanged || _itemsSourceChangedSinceBindingsCompleted) &&
+				GetStandaloneTwoWayTypedAncestorIndexBinding(out var indexSelection) is { } ancestorIndex &&
+				ancestorIndex.HasOutgoingBindingContextSource(this))
+			{
+				var context = GetContext(SelectedIndexProperty);
+				var specificity = context.Bindings.GetSpecificity();
+				var bindingContext = BindingContext;
+				if (indexSelection is MultiBinding multiBinding)
+					multiBinding.ReapplyOutgoingChildrenForBindingContextChange();
+				else
+				{
+					ancestorIndex.Unapply();
+					ancestorIndex.Apply(bindingContext, this, SelectedIndexProperty, fromBindingContextChanged: false, specificity);
+				}
+				if (!ReferenceEquals(bindingContext, BindingContext))
+					return;
+			}
+
+			var itemsReset = _itemsResetWhileApplyingBindingContext || _itemsResetBeforeAbortedBindingContext;
+			var reconcileCollectionAfterIndex = _reconcileCollectionAfterIndex;
+			var itemSupersedesIndex = _itemSelectedAfterIndexRequest &&
+				(_itemsResetAfterIndexRequest || _indexRequest is { AppliedImmediately: false });
+			var selectedItemChanged = _selectedItemChangedWhileApplyingBindingContext || _selectedItemChangedBeforeAbortedBindingContext;
+			var indexRequestedAfterItemChange = _indexRequestedAfterItemChange;
+			var indexRequestedAfterItemBinding = _indexRequestedAfterItemBinding;
+			var restoringIndexAfterItemsReplacement = _indexWriteDeferredUntilItemsSourceReattaches &&
+				_itemsSourceChangedSinceBindingsCompleted;
+			var request = _indexRequest;
+			if (request is { } currentRequest &&
+				!ReferenceEquals(currentRequest.Binding, GetContext(SelectedIndexProperty)?.Bindings.GetValue()))
+			{
+				request = null;
+				indexRequestedAfterItemChange = false;
+				indexRequestedAfterItemBinding = false;
+			}
+			var manualIndexAfterBindingRequest = _manualIndexAfterBindingRequest;
+			bool emptyWithPendingIndex = _hasPendingSelectedIndex && SelectedIndex == -1 && SelectedItem is null && Items.Count == 0;
+			bool keepManualPendingIndex = request is null && indexRequestedAfterItemChange && emptyWithPendingIndex &&
+				GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null;
+			_itemsChangedBeforeAbortedBindingContext = false;
+			_itemsSourceChangedSinceBindingsCompleted = false;
+			_itemsSourceReplacedSelection = false;
+			_itemsResetBeforeAbortedBindingContext = false;
+			_selectedItemChangedBeforeAbortedBindingContext = false;
+			ClearBindingContextSelectionRequests();
+
+			// Every binding points at the new context now: select what the new context selects, in its items
+			if (manualIndexAfterBindingRequest && request is { } superseded &&
+				GetContext(SelectedIndexProperty) is { } manualIndexContext &&
+				manualIndexContext.Values.GetValue(SetterSpecificity.ManualValueSetter) is not null &&
+				(superseded.Specificity == SetterSpecificity.FromHandler ||
+				 IsIndexBindingOverridden(manualIndexContext, superseded.Specificity)))
+			{
+				// Keep the incoming binding as a fallback, without replaying it over the manual selection.
+				if (superseded.Specificity != SetterSpecificity.FromHandler)
+					manualIndexContext.Values.SetValue(superseded.Specificity, superseded.Index.Clamp(-1, Items.Count - 1));
+				request = null;
+				keepManualPendingIndex = emptyWithPendingIndex;
+			}
+
+			bool reconcileItemAfterDeferredIndex = itemSupersedesIndex && request is { AppliedImmediately: false };
+			var deferredIndexFallback = reconcileItemAfterDeferredIndex ? request : null;
+			if (itemSupersedesIndex)
+				request = null;
+
+			bool keepPendingIndex = (!selectedItemChanged || indexRequestedAfterItemChange) &&
+				request is { Index: >= 0 } pending && (Items.Count == 0 ||
+					(pending.WasPending && !itemsReset && pending.Index >= Items.Count));
+			var itemBinding = itemsChanged && !itemSupersedesIndex && (request is null || request.Value.Index == SelectedIndex)
+				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
+				: null;
+			bool useLaterIndex = !reconcileItemAfterDeferredIndex &&
+				(indexRequestedAfterItemChange || (itemsChanged && indexRequestedAfterItemBinding)) &&
+				(Items.Count > 0 || keepPendingIndex);
+			if (!useLaterIndex && (selectedItemChanged || reconcileItemAfterDeferredIndex ||
+				(SelectedItem is not null && itemBinding is not null &&
+				itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource)))
+			{
+				// The item wins the effective selection, but removing an override must reveal the latest bound index.
+				if ((request ?? deferredIndexFallback) is { } fallback && fallback.Specificity != SetterSpecificity.FromHandler &&
+					GetContext(SelectedIndexProperty) is { } indexContext)
+				{
+					var boundIndex = fallback.Index.Clamp(-1, Items.Count - 1);
+					if (indexContext.Values.GetSpecificity() <= fallback.Specificity && boundIndex != SelectedIndex)
+						indexContext.Values.SetValue(SetterSpecificity.FromHandler, SelectedIndex);
+					indexContext.Values.SetValue(fallback.Specificity, boundIndex);
+				}
+
+				if (!keepManualPendingIndex)
+					UpdateSelectedIndex(SelectedItem);
+				if (itemsChanged && SelectedIndex == -1 && SelectedItem is not null)
+					UpdateSelectedItem(-1);
+			}
+			else if (request is { } indexRequest)
+			{
+				var previousIndex = SelectedIndex;
+				var wasSuppressing = _suppressSelectedIndexChanged;
+				_suppressSelectedIndexChanged |= indexRequest.WasPending && itemsChanged && Items.Count > 0;
+				try
+				{
+					if (keepPendingIndex)
+					{
+						// Callbacks can replace the request or populate enough items to fulfill it.
+						var clearVersion = unchecked(_selectionRequestVersion + 1);
+						var clearFlags = indexRequest.PrivateAttributes | SetValuePrivateFlags.SkipSourceUpdate;
+						SetValueCore(SelectedIndexProperty, -1, indexRequest.Attributes, clearFlags, indexRequest.Specificity);
+						if (_selectionRequestVersion == clearVersion && Items.Count == 0 && SelectedIndex >= 0)
+						{
+							// The binding fallback was cleared, but an override still provides the effective index.
+							clearVersion = unchecked(clearVersion + 1);
+							SetValueCore(SelectedIndexProperty, -1, indexRequest.Attributes, clearFlags, SetterSpecificity.FromHandler);
+						}
+						if (_selectionRequestVersion == clearVersion)
+						{
+							SetPendingSelectedIndex(indexRequest.Index);
+							TryApplyPendingSelectedIndex(forceClamp: false);
+						}
+					}
+					else if (reconcileCollectionAfterIndex)
+					{
+						// A mutation of the current list follows the selection; it is not a new list for the request.
+						if (!indexRequest.AppliedImmediately && indexRequest.Specificity != SetterSpecificity.FromHandler &&
+							GetContext(SelectedIndexProperty) is { } indexContext)
+							indexContext.Values.SetValue(indexRequest.Specificity, indexRequest.Index.Clamp(-1, Items.Count - 1));
+						if (ItemsSource is { } mutatedItems)
+							ClampSelectedIndex(SelectedItem is null ? SelectedIndex : mutatedItems.IndexOf(SelectedItem));
+						else
+							ReconcileSelectionWithInlineItems();
+					}
+					else if (!indexRequest.AppliedImmediately || itemsChanged)
+					{
+						var privateAttributes = indexRequest.PrivateAttributes;
+						// Restoring the same bound index on a replacement list must not echo it back to the source.
+						if (restoringIndexAfterItemsReplacement && indexRequest.Index >= -1 && indexRequest.Index < Items.Count)
+							privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
+						SetValueCore(SelectedIndexProperty, indexRequest.Index, indexRequest.Attributes,
+							privateAttributes, indexRequest.Specificity);
+					}
+				}
+				finally
+				{
+					_suppressSelectedIndexChanged = wasSuppressing;
+				}
+
+				if (!keepPendingIndex && !reconcileCollectionAfterIndex &&
+					(itemsChanged || useLaterIndex) && SelectedIndex == previousIndex)
+				{
+					if (previousIndex < Items.Count)
+						UpdateSelectedItem(previousIndex);
+					else
+						ClampSelectedIndex(previousIndex);
+				}
+			}
+			else if (itemsChanged)
+			{
+				if (itemsReset)
+					ReconcileSelectionWithItems();
+				else if (ItemsSource is { } itemsSource)
+				{
+					if (!TryApplyPendingSelectedIndex(forceClamp: false))
+						ClampSelectedIndex(SelectedItem is null ? SelectedIndex : itemsSource.IndexOf(SelectedItem));
+				}
+				else
+					ReconcileSelectionWithInlineItems();
+			}
+
+			// Some handlers synchronously write SelectedIndex back when reloading the items.
+			if (_handlerItemsPending)
+				UpdateHandlerItems();
+		}
+
+		void RefreshPendingItemsBeforeItemsSourceMapping(bool stableTwoWayIndex)
+		{
+			if (!_handlerItemsPending || Handler is not { } handler)
+				return;
+
+			if (!stableTwoWayIndex &&
+				(!HasUnboundInputOnlyOrExplicitIndex ||
+				 (GetContext(SelectedItemProperty)?.Bindings.GetValue() is { } itemBinding &&
+				  !(IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count) &&
+				  !CanMapStableTwoWayItemInBindingOrder(itemBinding))))
+				return;
+
+			var itemsSourceMapping = (handler as ElementHandler)?._mapper.GetProperty(nameof(ItemsSource));
+			bool refreshItems = handler is not ElementHandler ||
+				(handler is not PickerHandler && itemsSourceMapping is not null);
+#if ANDROID
+			// Material maps Items, but has no built-in ItemsSource mapping to refresh them.
+			refreshItems |= handler is IMaterialPickerHandler;
+#endif
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+			if (handler is PickerHandler)
+				refreshItems = !ReferenceEquals(itemsSourceMapping, s_defaultItemsSourceMapping);
+#endif
+			if (refreshItems)
+			{
+				_deferredItemsSourceHandler = null;
+				UpdateHandlerItems();
+			}
+		}
+
+		private protected override void UpdateHandlerValue(string property, bool valueChanged)
+		{
+			if (property == nameof(ItemsSource) && valueChanged)
+			{
+				if (IsApplyingBindingContext && _itemsChangedWhileApplyingBindingContext)
+				{
+					if (!CanMapItemsSourceInBindingOrder)
+					{
+						// Defer the whole dispatch, including app callbacks, until selection can be displayed.
+						_deferredItemsSourceHandler = Handler;
+						return;
+					}
+
+					if (Handler is not null && SelectedIndex >= Items.Count &&
+						HasExplicitSource(GetContext(SelectedIndexProperty)?.Bindings.GetValue()))
+						ClampSelectedIndex(SelectedIndex);
+
+					var binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+					bool stableTwoWayIndex = Handler is not null && CanMapStableTwoWayIndexInBindingOrder(binding);
+					if (stableTwoWayIndex && binding != _reattachedIndexBinding)
+					{
+						_deferredItemsSourceHandler = null;
+						var wasMapping = _mappingItemsBeforeIndexReattached;
+						_mappingItemsBeforeIndexReattached = true;
+						try
+						{
+							RefreshPendingItemsBeforeItemsSourceMapping(stableTwoWayIndex: true);
+							base.UpdateHandlerValue(property, valueChanged);
+						}
+						finally
+						{
+							_mappingItemsBeforeIndexReattached = wasMapping;
+						}
+						return;
+					}
+
+					RefreshPendingItemsBeforeItemsSourceMapping(stableTwoWayIndex);
+				}
+
+				_deferredItemsSourceHandler = null;
+
+				if (_replayingItemsSourceMapping)
+				{
+					_replayingItemsSourceMapping = false;
+					try
+					{
+						base.UpdateHandlerValue(property, valueChanged);
+					}
+					finally
+					{
+						_replayingItemsSourceMapping = true;
+					}
+					return;
+				}
+
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+				// A wrapper can change the selection after the legacy ItemsSource mapper returns.
+				if (IsApplyingBindingContext && _itemsSourceChangedSinceBindingsCompleted &&
+					!_itemsSourceReplacedSelection && Handler is PickerHandler legacyHandler &&
+					!ReferenceEquals(legacyHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
+					(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
+					 IsInputOnlySelectionBinding(SelectedItemProperty)) &&
+					IsInputOnlySelectionBinding(SelectedIndexProperty))
+				{
+					var bindingContext = BindingContext;
+					var index = SelectedIndex;
+					base.UpdateHandlerValue(property, valueChanged);
+					if (ReferenceEquals(bindingContext, BindingContext) && index != SelectedIndex)
+						_itemsSourceReplacedSelection = true;
+					return;
+				}
+#endif
+			}
+
+			// Selection mappers can depend on the native items, including on customized handlers.
+			if (property == nameof(SelectedIndex) && _handlerItemsPending && Handler is not null &&
+				((valueChanged && (!IsApplyingBindingContext || !_settingSelectedIndexInternally ||
+				 CanReconcileIndependentCollectionInOrder || CanUseRebuiltItemsForSelectionInOrder ||
+				 CanSelectReattachedItemFromRebuiltItems)) ||
+				 (_indexRequest is { AppliedImmediately: true } && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)))
+			{
+				UpdateHandlerItems();
+			}
+
+			base.UpdateHandlerValue(property, valueChanged);
 		}
 
 		static void OnSelectedIndexChanged(object bindable, object oldValue, object newValue)
 		{
 			var picker = (Picker)bindable;
-			picker.UpdateSelectedItem(picker.SelectedIndex);
+			// A PropertyChanged subscriber can request a pending index before this callback clears the old item.
+			int pendingIndex = picker._hasPendingSelectedIndex && picker.SelectedIndex == -1 ? picker._pendingSelectedIndex : -1;
+			int version = picker._selectionRequestVersion;
+			var wasUpdatingItemForClearedIndex = picker._updatingItemForClearedIndex;
+			picker._updatingItemForClearedIndex = picker.SelectedIndex == -1;
+			try
+			{
+				picker.UpdateSelectedItem(picker.SelectedIndex);
+			}
+			finally
+			{
+				picker._updatingItemForClearedIndex = wasUpdatingItemForClearedIndex;
+			}
+			if (pendingIndex >= 0 && picker._selectionRequestVersion == version && picker.Items.Count == 0)
+				picker.SetPendingSelectedIndex(pendingIndex);
 
 			if (!picker._suppressSelectedIndexChanged)
 				picker.SelectedIndexChanged?.Invoke(bindable, EventArgs.Empty);
@@ -577,8 +2042,59 @@ namespace Microsoft.Maui.Controls
 		static void OnSelectedItemChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			var picker = (Picker)bindable;
-			picker.UpdateSelectedIndex(newValue);
+			if (newValue is null && picker._updatingItemForClearedIndex)
+				picker._updatingItemForClearedIndex = false;
+			else
+				picker._selectionRequestVersion = unchecked(picker._selectionRequestVersion + 1);
+
+			var index = picker.GetIndexOfItem(newValue);
+			// An available input-only item can update the index in binding order after the list is rebuilt.
+			bool canSelectFromRebuiltItems = newValue is not null && index >= 0 && picker.CanUseRebuiltItemsForSelectionInOrder;
+			bool deferSelection = false;
+			if (picker.ShouldDeferSelectionForBindingContext)
+			{
+				bool itemMissing = index == -1 && newValue is not null;
+				var itemsContext = picker.GetContext(ItemsSourceProperty);
+				// A nested context can queue its list behind the current ItemsSource callback.
+				deferSelection = picker._indexRequest is { AppliedImmediately: true }
+					? itemMissing && picker.CanSelectBoundItemFromPendingItems(itemsContext, newValue)
+					: (picker.GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not null &&
+					   !picker.CanApplyInputOnlySelectionInOrder && !picker.CanApplyTwoWayItemBeforeIndex(index) &&
+					   !picker.CanApplyItemBeforeIndependentIndex && !canSelectFromRebuiltItems) ||
+					  (picker._itemsChangedWhileApplyingBindingContext && !canSelectFromRebuiltItems) ||
+					  (itemMissing && itemsContext?.Bindings.GetValue() is not null && !picker.HasExplicitItemsSourceBinding);
+			}
+
+			if (deferSelection)
+			{
+				picker._selectedItemChangedWhileApplyingBindingContext = true;
+				picker._indexRequestedAfterItemChange = false;
+			}
+			else
+			{
+				if (picker.IsApplyingBindingContext && picker._indexRequest is { AppliedImmediately: true } &&
+					picker._itemBindingApplied && !picker._indexRequestedAfterItemBinding)
+					picker._itemSelectedAfterIndexRequest = true;
+				picker.UpdateSelectedIndex(index);
+			}
 		}
+
+		bool CanSelectBoundItemFromPendingItems(BindablePropertyContext itemsContext, object item)
+		{
+			if (itemsContext?.DelayedSetters is not { Count: > 0 } setters || !HasTwoInputOnlySelectionBindings)
+				return false;
+
+			var itemContext = GetContext(SelectedItemProperty);
+			if (itemContext.Values.GetSpecificity() != itemContext.Bindings.GetSpecificity())
+				return false;
+
+			SetValueArgs pending = null;
+			foreach (var setter in setters)
+				pending = setter;
+
+			return pending?.Value is IList items && items.IndexOf(item) >= 0;
+		}
+
 		void ClampSelectedIndex(int selectedIndex)
 		{
 			var oldIndex = selectedIndex;
@@ -590,13 +2106,15 @@ namespace Microsoft.Maui.Controls
 				UpdateSelectedItem(newIndex);
 		}
 
-		void UpdateSelectedIndex(object selectedItem)
+		int GetIndexOfItem(object item) => ItemsSource?.IndexOf(item) ?? Items.IndexOf(item);
+
+		void UpdateSelectedIndex(object selectedItem) => UpdateSelectedIndex(GetIndexOfItem(selectedItem));
+
+		void UpdateSelectedIndex(int index)
 		{
 			//FIXME use the specificity of the caller
 
 			ClearPendingSelectedIndex();
-
-			var index = ItemsSource != null ? ItemsSource.IndexOf(selectedItem) : Items.IndexOf(selectedItem);
 
 			// SelectedItem is usually updated from SelectedIndex, so they're already in sync. Setting SelectedIndex
 			// again is not only redundant: when SelectedIndex is being set (e.g. from a SelectedIndexChanged handler),
@@ -649,13 +2167,14 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
-		void SetSelectedIndexFromHandler(int selectedIndex)
+		void SetSelectedIndexFromHandler(int selectedIndex, SetValuePrivateFlags flags = SetValuePrivateFlags.Default)
 		{
 			var oldSettingSelectedIndexInternally = _settingSelectedIndexInternally;
 			_settingSelectedIndexInternally = true;
 			try
 			{
-				SetValue(SelectedIndexProperty, selectedIndex, SetterSpecificity.FromHandler);
+				SetValueCore(SelectedIndexProperty, selectedIndex, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource,
+					flags, SetterSpecificity.FromHandler);
 			}
 			finally
 			{
@@ -710,7 +2229,46 @@ namespace Microsoft.Maui.Controls
 		int IPicker.SelectedIndex
 		{
 			get => SelectedIndex;
-			set => SetSelectedIndexFromHandler(value);
+			set
+			{
+				// A handler can initialize directly from the rebuilt list before the selection bindings are reapplied.
+				if (IsApplyingBindingContext && _handlerItemsPending &&
+					value == SelectedIndex && value >= Items.Count)
+					return;
+
+				var previousIndex = SelectedIndex;
+				var requestVersion = _indexRequestVersion;
+				var bindingContext = BindingContext;
+				// A mapper can write back before all bindings have switched to the incoming context.
+				var flags = IsApplyingBindingContext
+					? GetOutgoingIndexWriteFlags(checkAppliedSource: true)
+					: SetValuePrivateFlags.Default;
+				SetSelectedIndexFromHandler(value, flags);
+				if (IsApplyingBindingContext && previousIndex != SelectedIndex &&
+					flags == SetValuePrivateFlags.Default && !_indexWriteDeferredUntilItemsSourceReattaches &&
+					requestVersion == _indexRequestVersion && ReferenceEquals(bindingContext, BindingContext) &&
+					_indexRequest is { AppliedImmediately: true } request &&
+					request.Binding == GetContext(SelectedIndexProperty)?.Bindings.GetValue() &&
+					(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
+					 (_itemBindingApplied && IsInputOnlySelectionBinding(SelectedItemProperty) &&
+					  GetIndexOfItem(SelectedItem) == SelectedIndex)))
+				{
+					// The handler has already updated the incoming selection; don't replay the earlier bound index.
+					_indexRequest = null;
+				}
+#if ANDROID || WINDOWS
+				if (IsApplyingBindingContext && _itemsSourceChangedSinceBindingsCompleted && SelectedIndex != previousIndex)
+				{
+#if ANDROID
+					if (Handler is IMaterialPickerHandler && IsInputOnlySelectionBinding(SelectedIndexProperty) &&
+						(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || IsInputOnlySelectionBinding(SelectedItemProperty)))
+#else
+					if (Handler is PickerHandler && HasTwoInputOnlySelectionBindings)
+#endif
+						_itemsSourceReplacedSelection = true;
+				}
+#endif
+			}
 		}
 
 		int IItemDelegate<string>.GetCount() => Items?.Count ?? ItemsSource?.Count ?? 0;
