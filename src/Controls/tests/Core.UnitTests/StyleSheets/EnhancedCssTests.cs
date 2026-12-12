@@ -919,12 +919,14 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 				var label = new Label();
 				var page = new ContentPage { Content = label };
 				page.Resources.Add(StyleSheet.FromString("@media (max-width: 600px) { label { opacity: 0.5; } }"));
-				var window = new Window(page);
+				var window = new CssRestyleTrackingWindow(page);
 				((IWindow)window).FrameChanged(new Rect(0, 0, 500, 768));
 				Assert.Equal(0.5, label.Opacity);
 
 				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsCssEnabled", false);
+				var childrenReads = window.VisualChildrenReads;
 				((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
+				Assert.Equal(childrenReads, window.VisualChildrenReads);
 				Assert.Equal(0.5, label.Opacity);
 
 				// The disabled resize must not consume the breakpoint change.
@@ -936,6 +938,18 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			{
 				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsCssEnabled", true);
 				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled", false);
+			}
+		}
+
+		sealed class CssRestyleTrackingWindow(Page page) : Window(page), IVisualTreeElement
+		{
+			public int VisualChildrenReads { get; private set; }
+
+			// A CSS-disabled restyle would still walk the visual tree via the legacy path.
+			IReadOnlyList<IVisualTreeElement> IVisualTreeElement.GetVisualChildren()
+			{
+				VisualChildrenReads++;
+				return LogicalChildrenInternal;
 			}
 		}
 	}
