@@ -28,11 +28,12 @@ namespace Microsoft.Maui.Controls
 	/// before attaching the handler to restore live reads for a nonlooping carousel with this source.
 	/// With this switch, avoid mutating the source during native RecyclerView layout because changes are not deferred.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, a UI-thread
-	/// append may wait behind a background replacement, so a <see cref="Position"/> calculated from the adapter's
+	/// insertion may wait behind a background replacement, so a <see cref="Position"/> calculated from the adapter's
 	/// count immediately after appending may still refer to the previous last item.
 	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled", true)</c>
-	/// restores immediate insertion outside native layout when only indexed background replacements in the
-	/// same collection are queued. The insertion notification then precedes those replacement notifications.
+	/// restores immediate insertion outside native layout when only indexed background replacements in the same
+	/// collection are queued and the insertion is at the end or after every queued replacement range.
+	/// The insertion notification then precedes those replacement notifications.
 	/// An indexed UI-thread replacement outside native layout can also precede disjoint indexed background
 	/// replacements with these settings, without enabling the switch.
 	/// </remarks>

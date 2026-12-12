@@ -17,12 +17,13 @@ namespace Microsoft.Maui.Controls
 	/// before attaching the handler to restore live reads. With this switch, avoid mutating the source during native
 	/// RecyclerView layout, since the adapter no longer defers those changes.
 	///
-	/// On Android, a UI-thread append may wait behind a background replacement until the pending changes are delivered.
+	/// On Android, a UI-thread insertion may wait behind a background replacement until the pending changes are delivered.
 	/// When using <see cref="ScrollAnchorMode.None"/> with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>
 	/// or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
 	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled", true)</c>
 	/// restores immediate lookup and insertion notification outside native layout when the queue contains only indexed background
-	/// replacements in the same ungrouped collection or the same uniquely occurring group.
+	/// replacements in the same ungrouped collection or the same uniquely occurring group and the insertion is at the
+	/// end or after every queued replacement range.
 	/// The insertion notification then precedes those replacement notifications. Outside native layout and with the
 	/// same anchor mode, an indexed UI-thread replacement can precede disjoint indexed background edits when it doesn't
 	/// change item count and its indices are unaffected. This applies with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>

@@ -688,7 +688,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				deliverInline = kind == PendingKind.MainThreadChange &&
 					_recyclerView?.IsComputingLayout != true && snapshot is not null && change is not null &&
 					(TryAcceptReorderChange(snapshot, change) ||
-					 CanDeliverAppendInline(snapshot, change) ||
+					 CanDeliverInsertionInline(snapshot, change) ||
 					 CanDeliverRemovalInline(snapshot, change) ||
 					 (!_deliveringSelection && (preservesIndices
 						? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
@@ -769,7 +769,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } &&
 			 GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true);
 
-		bool UsesSynchronousAppendCompatibilityMode =>
+		bool UsesSynchronousInsertionCompatibilityMode =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
 			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
@@ -779,14 +779,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) &&
 			_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0;
 
-		bool CanDeliverAppendInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
+		bool CanDeliverInsertionInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
 			// Keep queued notification order by default. Apps that need the old immediate
 			// lookup can opt into overtaking background replacements in this snapshot.
 			!_deliveringBackgroundChange && !_deliveringSelection &&
-			change.Action == NotifyCollectionChangedAction.Add && change.NewStartingIndex == snapshot.Count &&
+			change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0, NewItems.Count: > 0 } &&
+			(change.NewStartingIndex == snapshot.Count ||
+			 (change.NewStartingIndex < snapshot.Count && _replacementMaxEnd <= change.NewStartingIndex &&
+			  !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null)) &&
 			HasOnlyBackgroundReplacements(snapshot) &&
 			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled &&
-			UsesSynchronousAppendCompatibilityMode &&
+			UsesSynchronousInsertionCompatibilityMode &&
 			(_carouselView is not null || _collectionView is { IsGrouped: false } ||
 			 (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true));
 

@@ -1983,6 +1983,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		public Task MainThreadAppendCompatibilitySwitchOvertakesPendingBackgroundReplacement(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode)
+			=> VerifySynchronousInsertion(synchronous, grouped, scrollMode, 3);
+
+		[Theory]
+		[InlineData(false, 1)]
+		[InlineData(true, 1)]
+		[InlineData(true, 0)]
+		public Task MainThreadInsertionCompatibilitySwitchOnlyOvertakesEarlierReplacement(bool synchronous, int index)
+			=> VerifySynchronousInsertion(synchronous, false, ItemsUpdatingScrollMode.KeepScrollOffset, index);
+
+		Task VerifySynchronousInsertion(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode, int index)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
@@ -2004,18 +2014,22 @@ namespace Microsoft.Maui.DeviceTests
 					try
 					{
 						AppContext.SetSwitch(switchName, synchronous);
-						items.Add("d");
+						items.Insert(index, "d");
 					}
 					finally
 					{
 						AppContext.SetSwitch(switchName, originalValue);
 					}
-					Assert.Equal(synchronous ? 4 : 3, adapter.ItemCount);
-					Assert.Equal(synchronous ? 3 : -1, adapter.GetPositionForItem("d"));
-					Assert.Equal(synchronous ? new[] { "insert:3:1|a,b,c,d" } : Array.Empty<string>(), observer.Events);
+					var inline = synchronous && index > 0;
+					var beforeReplacement = new List<string> { "a", "b", "c" };
+					beforeReplacement.Insert(index, "d");
+					Assert.Equal(inline ? 4 : 3, adapter.ItemCount);
+					Assert.Equal(inline ? index : -1, adapter.GetPositionForItem("d"));
+					Assert.Equal(inline ? new[] { $"insert:{index}:1|{string.Join(",", beforeReplacement)}" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(synchronous ? new[] { "insert:3:1|a,b,c,d", "change:0:1|x,b,c,d" } :
-						new[] { "change:0:1|x,b,c", "insert:3:1|x,b,c,d" }, observer.Events);
+					var final = string.Join(",", items);
+					Assert.Equal(inline ? new[] { $"insert:{index}:1|{string.Join(",", beforeReplacement)}", $"change:0:1|{final}" } :
+						new[] { "change:0:1|x,b,c", $"insert:{index}:1|{final}" }, observer.Events);
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
 				}
