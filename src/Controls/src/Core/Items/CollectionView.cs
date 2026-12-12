@@ -26,8 +26,8 @@ namespace Microsoft.Maui.Controls
 	/// end or after every queued replacement range.
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
 	/// uniquely occurring groups when no other changes are pending.
-	/// In an ungrouped collection with the same anchor mode, the switch also restores synchronous appends in
-	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>.
+	/// In an ungrouped collection with the same anchor mode, the switch also restores synchronous insertions
+	/// after every queued replacement range in <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>.
 	/// The insertion notification then precedes those replacement notifications. Outside native layout and with the
 	/// same anchor mode, an indexed UI-thread replacement can precede disjoint indexed background edits when it doesn't
 	/// change item count and its indices are unaffected. This applies with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>
@@ -41,9 +41,10 @@ namespace Microsoft.Maui.Controls
 	/// With <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and <see cref="ScrollAnchorMode.None"/>,
 	/// an indexed ungrouped replacement outside native layout can precede disjoint indexed background replacements
 	/// and trailing insertions.
-	/// Other edits can still wait behind queued changes. Examples include replacements with
-	/// <see cref="ScrollAnchorMode.End"/>, middle insertions or removals with
-	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, and grouped moves behind queued appends.
+	/// With <see cref="ScrollAnchorMode.End"/>, the same switch lets an indexed ungrouped replacement precede
+	/// disjoint background replacements when only indexed background replacements are pending.
+	/// Other edits can still wait behind queued changes. Examples include removals with
+	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and grouped moves behind queued appends.
 	/// Until delivery, adapter lookups reflect the previous snapshot, and adapter notifications can arrive in a
 	/// different order than before.
 	/// A scroll called directly on the Android platform view may be deferred. Custom platform views should move

@@ -1953,11 +1953,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(false, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
-		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundEdits(bool overlap, bool insert, ItemsUpdatingScrollMode scrollMode)
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End, false)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End, true)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End, true)]
+		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundEdits(bool overlap, bool insert, ItemsUpdatingScrollMode scrollMode,
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool synchronous = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var view = CreateCollectionView(items);
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
 			var index = overlap ? 0 : 1;
 			return WithRecyclerView(view, async (handler, adapter) =>
@@ -1975,16 +1980,28 @@ namespace Microsoft.Maui.DeviceTests
 						else
 							items[0] = "x";
 					}).GetAwaiter().GetResult();
-					items[index] = "y";
-					var inline = !overlap;
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						items[index] = "y";
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+					var inline = !overlap && (anchorMode == ScrollAnchorMode.None || (synchronous && !insert));
 					Assert.Equal(inline ? index : -1, adapter.GetPositionForItem("y"));
 					Assert.Equal(inline ? new[] { "change:1:1|a,y,c" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal((overlap, insert) switch
+					Assert.Equal((overlap, insert, inline) switch
 					{
-						(true, false) => new[] { "change:0:1|x,b,c", "change:0:1|y,b,c" },
-						(false, false) => new[] { "change:1:1|a,y,c", "change:0:1|x,y,c" },
-						(true, true) => new[] { "insert:0:1|x,a,b,c", "change:0:1|y,a,b,c" },
+						(true, false, _) => new[] { "change:0:1|x,b,c", "change:0:1|y,b,c" },
+						(false, false, false) => new[] { "change:0:1|x,b,c", "change:1:1|x,y,c" },
+						(false, false, _) => new[] { "change:1:1|a,y,c", "change:0:1|x,y,c" },
+						(true, true, _) => new[] { "insert:0:1|x,a,b,c", "change:0:1|y,a,b,c" },
+						(false, true, false) => new[] { "insert:3:1|a,b,c,x", "change:1:1|a,y,c,x" },
 						_ => new[] { "change:1:1|a,y,c", "insert:3:1|a,y,c,x" }
 					}, observer.Events);
 					Layout(recycler);
@@ -2131,9 +2148,12 @@ namespace Microsoft.Maui.DeviceTests
 		public Task MainThreadInsertionCompatibilitySwitchOnlyOvertakesEarlierReplacement(bool synchronous, int index)
 			=> VerifySynchronousInsertion(synchronous, false, ItemsUpdatingScrollMode.KeepScrollOffset, index);
 
-		[Fact]
-		public Task KeepLastItemInViewDoesNotDeliverNonAppendInsertionsEarly()
-			=> VerifySynchronousInsertion(true, false, ItemsUpdatingScrollMode.KeepLastItemInView, 1);
+		[Theory]
+		[InlineData(false, 1)]
+		[InlineData(true, 1)]
+		[InlineData(true, 0)]
+		public Task KeepLastItemInViewInsertionCompatibilitySwitchOnlyOvertakesEarlierReplacement(bool synchronous, int index)
+			=> VerifySynchronousInsertion(synchronous, false, ItemsUpdatingScrollMode.KeepLastItemInView, index);
 
 		Task VerifySynchronousInsertion(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode, int index)
 		{
@@ -2163,8 +2183,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						AppContext.SetSwitch(switchName, originalValue);
 					}
-					var inline = synchronous && index > 0 &&
-						(scrollMode != ItemsUpdatingScrollMode.KeepLastItemInView || index == 3);
+					var inline = synchronous && index > 0;
 					var beforeReplacement = new List<string> { "a", "b", "c" };
 					beforeReplacement.Insert(index, "d");
 					Assert.Equal(inline ? 4 : 3, adapter.ItemCount);
