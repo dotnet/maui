@@ -15,6 +15,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public static void MapSelectedItems(SelectableItemsViewHandler<TItemsView> handler, SelectableItemsView itemsView)
 			=> handler.PlatformView.UpdateSelection(itemsView);
 
+		static void MapIsEnabled(SelectableItemsViewHandler<TItemsView> handler, TItemsView itemsView)
+		{
+			ViewHandler.MapIsEnabled(handler, itemsView);
+			if (itemsView.IsItemTapEnabled && itemsView.SelectionMode == SelectionMode.None)
+				handler.UpdateIsItemTapEnabled(itemsView);
+		}
+
 		public static void MapSelectionMode(SelectableItemsViewHandler<TItemsView> handler, SelectableItemsView itemsView)
 		{
 			// CollectionView (the only SelectableItemsView today) uses ReorderableItemsViewAdapter at runtime.

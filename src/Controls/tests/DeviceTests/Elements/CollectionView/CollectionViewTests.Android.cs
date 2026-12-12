@@ -1208,6 +1208,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TapOnlyRowsAreClickableOnlyWhileCollectionViewIsEnabled(bool initiallyEnabled)
+		{
+			SetupBuilder();
+			var taps = 0;
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				SelectionMode = SelectionMode.None,
+				IsEnabled = initiallyEnabled,
+				ItemTappedCommand = new Command(() => taps++)
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var row = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				Assert.Equal(initiallyEnabled, row.Clickable);
+				Assert.Equal(initiallyEnabled, row.HasOnClickListeners);
+
+				collectionView.IsEnabled = true;
+				Assert.True(row.Clickable);
+				Assert.True(row.PerformClick());
+				Assert.Equal(1, taps);
+
+				collectionView.IsEnabled = false;
+				Assert.False(row.Clickable);
+				Assert.False(row.HasOnClickListeners);
+				Assert.False(row.PerformClick());
+				using var nodeInfo = row.CreateAccessibilityNodeInfo();
+				Assert.DoesNotContain(nodeInfo.ActionList, action =>
+					action.Id == AndroidX.Core.View.Accessibility.AccessibilityNodeInfoCompat.ActionClick);
+				Assert.Equal(1, taps);
+
+				var adapter = handler.PlatformView.GetAdapter();
+				var newHolder = adapter.OnCreateViewHolder(handler.PlatformView, adapter.GetItemViewType(0));
+				adapter.OnBindViewHolder(newHolder, 0);
+				Assert.False(newHolder.ItemView.Clickable);
+				Assert.False(newHolder.ItemView.HasOnClickListeners);
+				adapter.OnViewRecycled(newHolder);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

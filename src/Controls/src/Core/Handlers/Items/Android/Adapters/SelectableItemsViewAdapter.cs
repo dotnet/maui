@@ -216,7 +216,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return IsItemClickEnabled;
 		}
 
-		bool IsItemClickEnabled => ItemsView.SelectionMode != SelectionMode.None || ItemsView.IsItemTapEnabled;
+		bool IsItemClickEnabled => ItemsView.SelectionMode != SelectionMode.None ||
+			(ItemsView.IsItemTapEnabled && ItemsView.IsEnabled);
 
 		// Goes through IsSelectionEnabled so that adapters overriding it keep control over which items are clickable
 		bool IsClickEnabled(SelectableViewHolder holder)
