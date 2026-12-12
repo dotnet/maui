@@ -502,19 +502,17 @@ namespace Microsoft.Maui.DeviceTests
 				void OnObservationTick(UI.Dispatching.DispatcherQueueTimer sender, object args)
 				{
 					Capture("Timer");
+					// Observe the arranged template root rather than a managed child SizeChanged event.
+					if (firstViewportSample.HasValue && firstArrangedItemSample is null &&
+						scrollViewer.GetChildren<ItemContentControl>().Any(item =>
+							item?.Content is UI.Xaml.FrameworkElement { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 }))
+					{
+						firstArrangedItemSample = clock.Elapsed;
+					}
+
 					if (firstViewportSample is { } viewport && firstArrangedItemSample is { } arranged &&
 						clock.Elapsed - (viewport > arranged ? viewport : arranged) >= observationWindow)
 						startupComplete.TrySetResult();
-				}
-
-				void OnItemLabelSizeChanged(object sender, EventArgs args)
-				{
-					if (sender is Label { Width: > 0, Height: > 0 } label)
-					{
-						label.SizeChanged -= OnItemLabelSizeChanged;
-						if (observing)
-							firstArrangedItemSample ??= clock.Elapsed;
-					}
 				}
 
 				var collectionView = new CollectionView
@@ -541,8 +539,6 @@ namespace Microsoft.Maui.DeviceTests
 					grid.Add(image);
 					var name = new Label { FontAttributes = FontAttributes.Bold, LineBreakMode = LineBreakMode.TailTruncation };
 					name.SetBinding(Label.TextProperty, ".");
-					// WinUI hosts the grid directly; its MAUI layout manager arranges the children.
-					name.SizeChanged += OnItemLabelSizeChanged;
 					grid.Add(name, 1, 0);
 					grid.Add(new Label
 					{
