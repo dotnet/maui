@@ -689,8 +689,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
 					when !HasStatesOrTriggers(contentView) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
-						(IsPresentationProperty(property) || property == Element.AutomationIdProperty) &&
-						HasExplicitSource(binding)),
+						(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
+							property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: 0 } contentView
 					when !HasStatesOrTriggers(contentView) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
