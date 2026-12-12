@@ -178,17 +178,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (!_disposed)
 			{
+				_disposed = true;
 				if (disposing)
 				{
-					StopObservingGroupCounts();
 					ItemsSource?.Dispose();
 					ItemsView.PropertyChanged -= ItemsViewPropertyChanged;
-				}
 
-				_disposed = true;
+					// Keep the Java peer alive until we can unregister outside any
+					// in-progress reverse-index dispatch.
+					if (_groupCountObserver != null && ItemsView.Dispatcher.Dispatch(FinishDisposingGroupCounts))
+						return;
+				}
 
 				base.Dispose(disposing);
 			}
+		}
+
+		void FinishDisposingGroupCounts()
+		{
+			StopObservingGroupCounts();
+			base.Dispose(true);
 		}
 
 		public override long GetItemId(int position)
@@ -226,7 +235,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			public GroupCountObserver(ItemsViewAdapter<TItemsView, TItemsViewSource> adapter) => _adapter = adapter;
 
-			ObservableGroupedSource ActiveSource => _adapter._attachedRecyclerViews != 0
+			ObservableGroupedSource ActiveSource => !_adapter._disposed && _adapter._attachedRecyclerViews != 0
 				&& _adapter.ItemsSource is ObservableGroupedSource source ? source : null;
 
 			public override void OnChanged() => ActiveSource?.UpdateGroupCounts();

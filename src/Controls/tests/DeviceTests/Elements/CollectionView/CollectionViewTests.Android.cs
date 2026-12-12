@@ -2259,8 +2259,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task AdapterCanDetachInsideNativeInsertionCallback()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AdapterCanDetachInsideNativeInsertionCallback(bool dispose)
 		{
 			SetupBuilder();
 
@@ -2280,14 +2282,19 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						observer.AfterInsertion = null;
 						recyclerView.SetAdapter(null);
+						if (dispose)
+							adapter.Dispose();
 					};
 					group.Add("Inserted");
 					adapter.NotifyItemInserted(1);
 					Assert.NotEmpty(observer.Insertions);
 					Assert.Null(recyclerView.GetAdapter());
 
-					recyclerView.SetAdapter(adapter);
-					Assert.Same(adapter, recyclerView.GetAdapter());
+					if (!dispose)
+					{
+						recyclerView.SetAdapter(adapter);
+						Assert.Same(adapter, recyclerView.GetAdapter());
+					}
 				}
 				finally
 				{
