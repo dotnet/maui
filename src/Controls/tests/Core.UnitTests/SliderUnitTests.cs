@@ -432,14 +432,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void LocalVisualStateRestoresRawSliderRequest(bool bound)
+		[InlineData("Manual")]
+		[InlineData("Binding")]
+		[InlineData("DynamicResource")]
+		public void LocalVisualStateRestoresRawSliderRequest(string sourceKind)
 		{
 			var slider = new Slider { Maximum = 10, StepSize = 3 };
 			var source = new Slider(0, 10, 4);
-			if (bound)
+			if (sourceKind == "Binding")
 				slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), mode: BindingMode.OneWay, source: source));
+			else if (sourceKind == "DynamicResource")
+			{
+				slider.Resources["selection"] = 4d;
+				slider.SetDynamicResource(Slider.ValueProperty, "selection");
+			}
 			else
 				slider.Value = 4;
 			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
@@ -462,9 +468,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			slider.StepSize = null;
 			Assert.Equal(4d, slider.Value);
-			if (bound)
+			if (sourceKind == "Binding")
 			{
 				source.Value = 5;
+				Assert.Equal(5d, slider.Value);
+			}
+			else if (sourceKind == "DynamicResource")
+			{
+				slider.Resources["selection"] = 5d;
 				Assert.Equal(5d, slider.Value);
 			}
 		}
