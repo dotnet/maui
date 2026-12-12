@@ -1119,6 +1119,40 @@ public class AsyncTypedBindingTests : IDisposable
 		return (new WeakReference(binding), new WeakReference(target));
 	}
 
+	[Fact]
+	public async Task AbandonedContextGettersUnsubscribeFromLiveSource()
+	{
+		var model = new Model();
+		var baseline = model.SubscriberCount;
+		for (var i = 0; i < 3; i++)
+			await CompleteContextGetter(model);
+
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+		Assert.Equal(baseline, model.SubscriberCount);
+		GC.KeepAlive(model);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task CompleteContextGetter(Model model)
+	{
+		var task = new TaskCompletionSource<string>();
+		var binding = new TypedBinding<Model, string>((source, context, token) =>
+		{
+			context.Listen(source, nameof(Model.Name));
+			return task.Task;
+		}, 1, null);
+		var target = new MockBindable { BindingContext = model };
+		var before = model.SubscriberCount;
+		target.SetBinding(ValueProperty, binding);
+		Assert.Equal(before + 1, model.SubscriberCount);
+		task.SetResult("ready");
+		await _dispatcher.WaitForDelivery();
+		_dispatcher.Drain();
+		Assert.Equal("ready", target.GetValue(ValueProperty));
+	}
+
 	sealed class BackConverter : IValueConverter
 	{
 		public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value;
