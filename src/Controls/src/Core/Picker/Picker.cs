@@ -1755,7 +1755,7 @@ namespace Microsoft.Maui.Controls
 						HasExplicitSource(GetContext(SelectedIndexProperty)?.Bindings.GetValue()))
 						ClampSelectedIndex(SelectedIndex);
 
-#if ANDROID || IOS || MACCATALYST
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 					if (_handlerItemsPending && Handler is PickerHandler pickerHandler &&
 						!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
 						(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||

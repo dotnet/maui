@@ -317,6 +317,37 @@ namespace Microsoft.Maui.DeviceTests
 
 			await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
 			{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PrependedItemsSourceMappingSeesSnapshotFromItemsMapping(bool bindIndex)
+		{
+			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
+
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+				var snapshot = Assert.Single(picker.Items);
+				var observed = new List<string>();
+				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) => snapshot = Assert.Single(view.Items));
+				mapper.PrependToMapping(nameof(Picker.ItemsSource), (_, _) => observed.Add(snapshot));
+				handler._mapper = mapper;
+				try
+				{
+					picker.BindingContext = new AncestorIndexContext(["B"], 0);
+					Assert.Equal("B", Assert.Single(observed));
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+			}));
+		}
+
 				Assert.Equal("A", handler.PlatformView.Picker.Text);
 				var originalMapper = handler._mapper;
 				var mapper = new PropertyMapper<IPicker, PickerHandler2>(originalMapper);
