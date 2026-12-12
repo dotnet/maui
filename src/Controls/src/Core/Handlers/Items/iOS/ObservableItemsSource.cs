@@ -14,9 +14,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _grouped;
 		readonly int _section;
 		readonly IEnumerable _itemsSource;
-		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
-		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
-		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
 
 		public ObservableItemsSource(IEnumerable itemSource, UICollectionViewController collectionViewController, int group = -1)
@@ -27,12 +24,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_grouped = group >= 0;
 
 			_itemsSource = itemSource;
-			_collectionChangedHandler = CollectionChanged;
 
 			Count = ItemsCount();
 
-			_collectionChangedProxy.Subscribe((INotifyCollectionChanged)itemSource, _collectionChangedHandler);
-			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _collectionChangedProxy);
+			((INotifyCollectionChanged)itemSource).CollectionChanged += CollectionChanged;
 		}
 
 		internal event NotifyCollectionChangedEventHandler CollectionViewUpdating;
@@ -57,8 +52,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (disposing)
 				{
-					WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, _collectionChangedProxy);
-					_collectionChangedProxy.Unsubscribe();
+					((INotifyCollectionChanged)_itemsSource).CollectionChanged -= CollectionChanged;
 				}
 
 				_disposed = true;
@@ -82,8 +76,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public NSIndexPath GetIndexForItem(object item)
 		{
-			int index = ItemsSourceHelper.IndexOf(_itemsSource, item, Count);
-			return index < 0 ? NSIndexPath.Create(-1, -1) : NSIndexPath.Create(_section, index);
+			for (int n = 0; n < Count; n++)
+			{
+				if (Equals(this[n], item))
+				{
+					return NSIndexPath.Create(_section, n);
+				}
+			}
+
+			return NSIndexPath.Create(-1, -1);
 		}
 
 		public int GroupCount => 1;
@@ -319,16 +320,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			OnCollectionViewUpdating(args);
-			var observer = controller as IItemsUpdateObserver;
-			observer?.ItemsUpdating();
-			try
-			{
-				update(collectionView);
-			}
-			finally
-			{
-				observer?.ItemsUpdated();
-			}
+			update(collectionView);
 			OnCollectionViewUpdated(args);
 		}
 

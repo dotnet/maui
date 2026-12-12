@@ -2,7 +2,6 @@
 using System.Diagnostics;
 using Microsoft.Maui;
 using Microsoft.Maui.Graphics;
-using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Layouts;
 
 namespace Microsoft.Maui.Controls
@@ -16,11 +15,10 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 	[ContentProperty("Content")]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
-	[ElementHandler(typeof(ContentViewHandler))]
 	public partial class ContentView : TemplatedView, IContentView, ISafeAreaView2, ISafeAreaElementController
 	{
 		/// <summary>Bindable property for <see cref="Content"/>.</summary>
-		public static readonly BindableProperty ContentProperty = BindableProperty<View>.CreateCompatible(nameof(Content), typeof(ContentView), null, propertyChanged: TemplateUtilities.OnContentChanged);
+		public static readonly BindableProperty ContentProperty = BindableProperty.Create(nameof(Content), typeof(View), typeof(ContentView), null, propertyChanged: TemplateUtilities.OnContentChanged);
 
 		/// <summary>
 		/// Gets or sets the content of the ContentView. This is a bindable property.
@@ -28,8 +26,8 @@ namespace Microsoft.Maui.Controls
 		/// <value>A <see cref="View"/> that contains the content.</value>
 		public View Content
 		{
-			get { return GetValue((BindableProperty<View>)ContentProperty); }
-			set { SetValue((BindableProperty<View>)ContentProperty, value); }
+			get { return (View)GetValue(ContentProperty); }
+			set { SetValue(ContentProperty, value); }
 		}
 
 		/// <summary>Bindable property for <see cref="SafeAreaEdges"/>.</summary>
@@ -46,8 +44,8 @@ namespace Microsoft.Maui.Controls
 		/// </remarks>
 		public SafeAreaEdges SafeAreaEdges
 		{
-			get => GetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty);
-			set => SetValue((BindableProperty<SafeAreaEdges>)SafeAreaElement.SafeAreaEdgesProperty, value);
+			get => (SafeAreaEdges)GetValue(SafeAreaElement.SafeAreaEdgesProperty);
+			set => SetValue(SafeAreaElement.SafeAreaEdgesProperty, value);
 		}
 
 		protected override void OnBindingContextChanged()
