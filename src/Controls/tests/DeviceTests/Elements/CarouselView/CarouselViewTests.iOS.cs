@@ -1890,11 +1890,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ScrolledCanRedirectSelectionDuringVerticalBoundsRestoration(bool redirectTwice)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task ScrolledCanRedirectSelectionDuringVerticalBoundsRestoration(bool redirectTwice, bool animate)
 		{
-			SetupBuilder();
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, ReplayTrackingCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var indicator = new IndicatorView();
 			var carousel = new CarouselView
@@ -1908,17 +1916,18 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = items,
 				IndicatorView = indicator,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
-				IsScrollAnimated = false,
+				IsScrollAnimated = animate,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 
-			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
 			{
-				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
 				var collectionView = controller.CollectionView;
 				await WaitForInitialPosition(controller);
 				await AssertEventually(() => controller.InitialPositionSet &&
 					carousel.Position == 2 && ReferenceEquals(carousel.CurrentItem, items[2]));
+				controller.SelectionScrolls.Clear();
 
 				controller.UpdateResizeState();
 				var bounds = collectionView.Bounds;
@@ -1957,6 +1966,15 @@ namespace Microsoft.Maui.DeviceTests
 				controller.ViewDidLayoutSubviews();
 
 				var finalPosition = redirectTwice ? 1 : 4;
+				if (animate)
+				{
+					Assert.Equal(1, redirects);
+					Assert.Equal((finalPosition, UICollectionViewScrollPosition.CenteredVertically, true),
+						Assert.Single(controller.SelectionScrolls));
+					Assert.Same(items[finalPosition], carousel.CurrentItem);
+					Assert.Equal(2, carousel.Position);
+				}
+
 				if (redirectTwice)
 				{
 					Assert.Equal(2, redirects);

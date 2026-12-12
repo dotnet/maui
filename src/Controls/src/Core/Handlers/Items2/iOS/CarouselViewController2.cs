@@ -308,29 +308,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
-			if (ShouldReplayBoundsSelectionAnimation())
+			if (TryReplayBoundsSelectionAnimation())
 			{
-				// Replay after the rotation hook so a selection it redirected can also animate.
-				bool sourceResetFromPosition = carousel.Position == position &&
-					(_sourceResetDebounceOrigin >= 0 || (_gotoPosition == position && _sourceResetTargetFromPosition));
-				bool sourceReset = sourceResetFromPosition ||
-					(_gotoPosition == position && (_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset) &&
-						ItemsSource is { } resetSource &&
-						IsCurrentSourceResetTarget(carousel, resetSource, position, _sourceResetTargetFromPosition));
-				CancelPositionDebounce();
-				var alignment = _boundsScrollToAlignment;
-				CancelBoundsChangeRestoration();
-				if (alignment is { } nativeAlignment)
-				{
-					// Replay the original native request without raising the public event again.
-					ReplayAnimatedScrollToItem(indexPath, nativeAlignment);
-				}
-				else
-				{
-					_gotoPosition = -1;
-					ScrollToPosition(position, carousel.Position, true, forceScroll: true, sourceReset: sourceReset,
-						sourceResetFromPosition: sourceResetFromPosition);
-				}
 				return;
 			}
 
@@ -388,6 +367,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						CancelBoundsChangeRestoration();
 						return;
 					}
+
+					if (TryReplayBoundsSelectionAnimation())
+					{
+						return;
+					}
 				}
 
 #if MACCATALYST
@@ -423,6 +407,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				{
 					_boundsSelectionSync = previous;
 				}
+			}
+
+			bool TryReplayBoundsSelectionAnimation()
+			{
+				if (!ShouldReplayBoundsSelectionAnimation())
+				{
+					return false;
+				}
+
+				bool sourceResetFromPosition = carousel.Position == position &&
+					(_sourceResetDebounceOrigin >= 0 || (_gotoPosition == position && _sourceResetTargetFromPosition));
+				bool sourceReset = sourceResetFromPosition ||
+					(_gotoPosition == position && (_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset) &&
+						ItemsSource is { } resetSource &&
+						IsCurrentSourceResetTarget(carousel, resetSource, position, _sourceResetTargetFromPosition));
+				CancelPositionDebounce();
+				var alignment = _boundsScrollToAlignment;
+				CancelBoundsChangeRestoration();
+				if (alignment is { } nativeAlignment)
+				{
+					// Replay the original native request without raising the public event again.
+					ReplayAnimatedScrollToItem(indexPath, nativeAlignment);
+				}
+				else
+				{
+					_gotoPosition = -1;
+					ScrollToPosition(position, carousel.Position, true, forceScroll: true, sourceReset: sourceReset,
+						sourceResetFromPosition: sourceResetFromPosition);
+				}
+				return true;
 			}
 		}
 
