@@ -1536,7 +1536,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void IndependentPickerHandlerRefreshesItemsBeforeItemsSourceMapping(bool echoIndex)
+		[InlineData(false, true)]
+		public void IndependentPickerHandlerRefreshesItemsBeforeItemsSourceMapping(bool echoIndex, bool interfaceOnly = false)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
@@ -1559,7 +1560,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				},
 				[nameof(Picker.ItemsSource)] = (_, _) => calls.Add((nameof(Picker.ItemsSource), snapshot))
 			};
-			new IndependentPickerHandler(mapper).SetVirtualView(picker);
+			if (interfaceOnly)
+			{
+				var handler = Substitute.For<IViewHandler>();
+				handler.When(h => h.UpdateValue(Arg.Any<string>())).Do(call => mapper.UpdateProperty(handler, picker, call.Arg<string>()));
+				picker.Handler = handler;
+				handler.UpdateValue(nameof(IPicker.Items));
+			}
+			else
+				new IndependentPickerHandler(mapper).SetVirtualView(picker);
 			Assert.Equal("old", snapshot);
 			calls.Clear();
 			reloading = true;

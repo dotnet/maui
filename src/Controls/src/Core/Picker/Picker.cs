@@ -1763,15 +1763,16 @@ namespace Microsoft.Maui.Controls
 
 		void RefreshPendingItemsBeforeItemsSourceMapping(bool stableTwoWayIndex)
 		{
-			if (!_handlerItemsPending || Handler is not ElementHandler handler ||
+			if (!_handlerItemsPending || Handler is not { } handler ||
 				!stableTwoWayIndex &&
 				(!HasUnboundInputOnlyOrExplicitIndex ||
 				 (GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null &&
 				  !(IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count))))
 				return;
 
-			var itemsSourceMapping = handler._mapper.GetProperty(nameof(ItemsSource));
-			bool refreshItems = handler is not PickerHandler && itemsSourceMapping is not null;
+			var itemsSourceMapping = (handler as ElementHandler)?._mapper.GetProperty(nameof(ItemsSource));
+			bool refreshItems = handler is not ElementHandler ||
+				(handler is not PickerHandler && itemsSourceMapping is not null);
 #if ANDROID
 			// Material maps Items, but has no built-in ItemsSource mapping to refresh them.
 			refreshItems |= handler is IMaterialPickerHandler;
