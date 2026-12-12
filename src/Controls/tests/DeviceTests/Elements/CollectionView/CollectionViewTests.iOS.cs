@@ -451,7 +451,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					// Choose the native endpoint from the layout's header position, not MAUI flow direction.
 					var midpoint = (GetEdgeOffset(atEnd: false) + GetEdgeOffset(atEnd: true) + (double)platformView.Bounds.Width) / 2;
-					headerAtEnd = (double)header.Frame.MidX > midpoint;
+					headerAtEnd = (double)header.Frame.GetMidX() > midpoint;
 					ScrollToEdge(atEnd: headerAtEnd);
 
 					header = GetGlobalSupplementaryAttributes(layout, headerKind);
