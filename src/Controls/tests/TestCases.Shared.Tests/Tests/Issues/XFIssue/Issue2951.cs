@@ -24,10 +24,14 @@ public class Issue2951 : _IssuesUITest
 		var buttonToClick = App.FindElements("btnChangeStatus").ElementAt(1);
 		buttonToClick.Click();
 
-		var updatedButton = App.FindElements("btnChangeStatus").ElementAt(1);
-		Assert.That(updatedButton.GetText(), Is.EqualTo("B"));
+		IUIElement? updatedButton = null;
+		UtilExtensions.RetryAssert(App, () =>
+		{
+			updatedButton = App.FindElements("btnChangeStatus").ElementAtOrDefault(1);
+			Assert.That(updatedButton?.GetText(), Is.EqualTo("B"));
+		});
 
-		updatedButton.Click();
+		updatedButton!.Click();
 		Assert.That(() => App.FindElements("btnChangeStatus").Count(),
 			Is.EqualTo(2).After(5000, 100));
 
