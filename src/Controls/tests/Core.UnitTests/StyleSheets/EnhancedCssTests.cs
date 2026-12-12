@@ -82,6 +82,52 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(new Label().TextColor, label.TextColor);
 		}
 
+		[Fact]
+		public void SiblingStateChangedDuringHoverRestyleIsApplied()
+		{
+			var hovered = new Label { StyleClass = ["a"] };
+			var sibling = new Label { StyleClass = ["b"] };
+			CreatePage(".a:hover { opacity: 0.5; } .b:disabled { opacity: 0.2; }",
+				new StackLayout { Children = { hovered, sibling } });
+			hovered.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity))
+					sibling.IsEnabled = hovered.Opacity == 1;
+			};
+			var pointer = Assert.IsType<PointerGestureRecognizer>(Assert.Single(((IGestureController)hovered).CompositeGestureRecognizers));
+
+			pointer.SendPointerEntered(hovered, null);
+			Assert.False(sibling.IsEnabled);
+			Assert.Equal(0.2, sibling.Opacity);
+
+			pointer.SendPointerExited(hovered, null);
+			Assert.True(sibling.IsEnabled);
+			Assert.Equal(1, sibling.Opacity);
+		}
+
+		[Fact]
+		public void HoverRestyleDoesNotReplayStateFeedbackOnTheSameElement()
+		{
+			var label = new Label();
+			CreatePage("label:hover { opacity: 0.5; } label:disabled { opacity: 0.2; }", label);
+			var opacityChanges = 0;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity))
+				{
+					opacityChanges++;
+					label.IsEnabled = false;
+				}
+			};
+			var pointer = Assert.IsType<PointerGestureRecognizer>(Assert.Single(((IGestureController)label).CompositeGestureRecognizers));
+
+			pointer.SendPointerEntered(label, null);
+
+			Assert.False(label.IsEnabled);
+			Assert.Equal(1, opacityChanges);
+			Assert.Equal(0.5, label.Opacity);
+		}
+
 		[Theory]
 		[InlineData("label:not(#)")]
 		[InlineData("label:not(#, .excluded)")]

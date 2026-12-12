@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static bool s_walking;
 
 		[ThreadStatic]
-		static Queue<(Element Element, List<StyleSheet>? Sheets)>? s_pendingWalks;
+		static Queue<(Element Element, List<StyleSheet>? Sheets, bool StateChanged)>? s_pendingWalks;
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
@@ -50,7 +50,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			// A property callback can invalidate this subtree before its applied values are recorded.
 			if (s_walking)
 			{
-				(s_pendingWalks ??= new()).Enqueue((element, sheets));
+				(s_pendingWalks ??= new()).Enqueue((element, sheets, false));
 				return;
 			}
 
@@ -61,7 +61,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				while (s_pendingWalks is { Count: > 0 } pending)
 				{
 					var next = pending.Dequeue();
-					ApplySubtree(next.Element, next.Sheets);
+					if (next.StateChanged)
+						RestyleStateDependentElements(next.Element);
+					else
+						ApplySubtree(next.Element, next.Sheets);
 				}
 			}
 			finally
@@ -91,28 +94,26 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>Restyles an element when its <c>:hover</c>, <c>:focus</c>, <c>:enabled</c> or <c>:disabled</c> state changes.</summary>
 		public static void OnStateChanged(Element element)
 		{
-			// A state change caused by restyling (e.g. a :focus rule that changes IsEnabled) doesn't restyle again.
-			if (s_restyling || element == s_applyingValues)
+			// Ignore feedback on the element being styled, but keep invalidations for other elements.
+			if (element == s_applyingValues)
 				return;
-			var usesState = s_states.TryGetValue(element, out var state) && state.UsesStatePseudoClasses;
-			if (!usesState && !s_parentsWithScopedStateRules.TryGetValue(element, out _))
+			if (s_walking)
+			{
+				if ((s_states.TryGetValue(element, out var state) && state.UsesStatePseudoClasses)
+					|| s_parentsWithScopedStateRules.TryGetValue(element, out _))
+					(s_pendingWalks ??= new()).Enqueue((element, null, true));
 				return;
-			s_restyling = true;
-			try
-			{
-				if (usesState)
-					element.ApplyStyleSheets();
-				else
-					RestyleStateDependentDescendants(element);
 			}
-			finally
-			{
-				s_restyling = false;
-			}
+			RestyleStateDependentElements(element);
 		}
 
-		[ThreadStatic]
-		static bool s_restyling;
+		static void RestyleStateDependentElements(Element element)
+		{
+			if (s_states.TryGetValue(element, out var state) && state.UsesStatePseudoClasses)
+				element.ApplyStyleSheets();
+			else if (s_parentsWithScopedStateRules.TryGetValue(element, out _))
+				RestyleStateDependentDescendants(element);
+		}
 
 		[ThreadStatic]
 		static Element? s_applyingValues;
