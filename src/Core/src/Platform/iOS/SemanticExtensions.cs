@@ -20,6 +20,11 @@ namespace Microsoft.Maui.Platform
 	{
 	}
 
+	internal interface IStockDecorativeAccessibilityHandler
+	{
+		bool IsStockDecorativeAccessibilityBranch(UIView platformView, bool excludedByParent);
+	}
+
 	public static partial class SemanticExtensions
 	{
 		static readonly ConditionalWeakTable<UIView, ContentSemanticsDefaults> s_contentSemanticsDefaults = new();

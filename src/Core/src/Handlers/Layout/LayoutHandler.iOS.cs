@@ -186,7 +186,9 @@ namespace Microsoft.Maui.Handlers
 							depth + 1, ref pending));
 			}
 
-			return IsStockShape(child, childPlatformView)
+			return (child.Handler is Platform.IStockDecorativeAccessibilityHandler stockAccessibilityHandler
+					&& stockAccessibilityHandler.IsStockDecorativeAccessibilityBranch(childPlatformView, excludedByParent))
+				|| IsStockShape(child, childPlatformView)
 				|| (childPlatformView.GetType() == typeof(WrapperView)
 					&& child.Handler is ButtonHandler buttonHandler && buttonHandler.GetType() == typeof(ButtonHandler)
 					&& ButtonHandler.PlatformViewFactory is null

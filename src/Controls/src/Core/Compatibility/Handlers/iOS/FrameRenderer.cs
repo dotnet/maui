@@ -9,7 +9,7 @@ using UIKit;
 namespace Microsoft.Maui.Controls.Handlers.Compatibility
 {
 	[Obsolete("Frame is obsolete as of .NET 9. Please use Border instead.")]
-	public class FrameRenderer : VisualElementRenderer<Frame>
+	public class FrameRenderer : VisualElementRenderer<Frame>, Microsoft.Maui.Platform.IStockDecorativeAccessibilityHandler
 	{
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The mapper is static shared handler metadata and is not retained by renderer instances.")]
 		public static IPropertyMapper<Frame, FrameRenderer> Mapper
@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				[VisualElement.IsVisibleProperty.PropertyName] = (h, _) => h.SetupLayer(),
 				[Controls.Frame.HasShadowProperty.PropertyName] = (h, _) => h.UpdateShadow(),
 				[Microsoft.Maui.Controls.Frame.ContentProperty.PropertyName] = (h, _) => h.UpdateContent(),
-			};
+			}.TrackFrameworkMappings();
 
 		public static CommandMapper<Frame, FrameRenderer> CommandMapper
 			= new CommandMapper<Frame, FrameRenderer>(VisualElementRendererCommandMapper);
@@ -34,6 +34,15 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		bool _isDisposed;
 
 		internal UIView NativeFrameView => _actualView;
+
+		bool Microsoft.Maui.Platform.IStockDecorativeAccessibilityHandler.IsStockDecorativeAccessibilityBranch(
+			UIView platformView, bool excludedByParent) =>
+			GetType() == typeof(FrameRenderer)
+			&& Element?.GetType() == typeof(Frame)
+			&& ReferenceEquals(platformView, this)
+			&& !HasLegacyRendererCallbacks
+			&& _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
+			&& (excludedByParent || !Microsoft.Maui.Platform.SemanticExtensions.IsAccessibleBranch(this));
 
 		public FrameRenderer() : base(Mapper, CommandMapper)
 		{

@@ -44,7 +44,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			[AutomationProperties.LabeledByProperty.PropertyName] = MapAutomationPropertiesLabeledBy,
 #pragma warning restore CS0618 // Type or member is obsolete
 #endif
+#if IOS || MACCATALYST
+		}.TrackFrameworkMappings();
+#else
 		};
+#endif
 
 		public static CommandMapper<TElement, IPlatformViewHandler> VisualElementRendererCommandMapper = new CommandMapper<TElement, IPlatformViewHandler>(ViewHandler.ViewCommandMapper);
 
@@ -121,6 +125,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		partial void ElementPropertyChangedPartial(object sender, PropertyChangedEventArgs e);
 
 #if IOS || MACCATALYST
+		internal bool HasLegacyRendererCallbacks =>
+			ElementChanged is not null || ElementPropertyChanged is not null;
+
 		static readonly ConditionalWeakTable<Type, FrameworkPropertyChangedCallback> s_frameworkPropertyChangedCallbacks = new();
 		[ThreadStatic]
 		static WeakReference<IViewHandler>? s_rendererMappingAutomationRole;

@@ -2681,6 +2681,80 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+#pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
+	[Fact]
+	public Task BindableLayoutHiddenFramesDoNotRescanAncestorAndRecoverTheirRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<int>();
+			var layout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplate(layout,
+				new DataTemplate(() => new Frame { IsVisible = false, Content = new Button { Text = "Action" } }));
+			BindableLayout.SetItemsSource(layout, items);
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			int updates = handler.SemanticsUpdates;
+			for (int i = 0; i < 16; i++)
+				items.Add(i);
+			Assert.Equal(16, layout.Count);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+
+			var frame = Assert.IsType<Frame>(layout[0]);
+			Assert.IsType<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame.Handler);
+			frame.IsVisible = true;
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			frame.IsVisible = false;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			updates = handler.SemanticsUpdates;
+			while (items.Count > 0)
+				items.RemoveAt(items.Count - 1);
+			Assert.Empty(layout);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+		});
+
+	[Fact]
+	public Task HiddenFrameWithCustomMapperStillRefreshesAncestorAccessibilityRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
+			mapper.AppendToMapping(nameof(IView.Visibility), (_, frame) =>
+			{
+				if (!frame.IsVisible)
+					nativeSentinel.IsAccessibilityElement = true;
+			});
+			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+			try
+			{
+				var layout = new VerticalStackLayout { sentinel };
+				var host = new ContentView { Content = layout };
+				SemanticProperties.SetDescription(host, "Items");
+				var handler = CreateHandler<ContentViewHandler>(host);
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+				var frame = new Frame { Content = new BoxView(), IsVisible = false };
+				CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+				Assert.True(nativeSentinel.IsAccessibilityElement);
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+				layout.Add(frame);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = original;
+			}
+		});
+#pragma warning restore CS0618
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
