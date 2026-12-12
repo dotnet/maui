@@ -3928,6 +3928,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, true, 1)]
+		[InlineData(true, false, 3)]
+		[InlineData(false, true, 3)]
+		public async Task NativeRangeChangesMustCoverBothShiftedGroupBoundaries(bool firstRange, bool lastRange, int removedRows)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A", "B", "C" };
+				var second = new List<string> { "D" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					second.AddRange(first.GetRange(1, 2));
+					first.RemoveRange(1, 2);
+					if (firstRange)
+						adapter.NotifyItemRangeChanged(1, 1);
+					if (lastRange)
+						adapter.NotifyItemRangeChanged(2, 2);
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, removedRows), Assert.Single(observer.Removals));
+					Assert.Equal(0, observer.ResetCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, "forward")]
 		[InlineData(true, "forward")]
 		[InlineData(false, "backward")]

@@ -21,6 +21,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _hasGroupFooters;
 		(int Position, int Count, int FirstGroup, int LastGroup)? _pendingNativeInsertion;
 		(int Source, int FirstDestination, int SecondDestination)? _pendingNativeMove;
+		(int Start, long End)? _pendingNativeRangeChange;
 		bool _nativeGroupCountsUncertain;
 		(int Position, int Count)? _unreconciledNativeInsertion;
 		bool _pendingSnapshotRefresh;
@@ -249,6 +250,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
 		{
+			_pendingNativeRangeChange = null;
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
 				return;
 
@@ -406,6 +408,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_pendingNativeInsertion = null;
 			_pendingNativeMove = null;
+			_pendingNativeRangeChange = null;
 			_unreconciledNativeInsertion = null;
 			_nativeGroupCountsUncertain = false;
 			// A full adapter refresh publishes live data, including unobserved group changes.
@@ -422,6 +425,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupCount(int position, int change)
 		{
+			_pendingNativeRangeChange = null;
 			if (change == 0 || _notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
 				return;
 
@@ -530,6 +534,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupChange(int position, int count)
 		{
+			var pending = _pendingNativeRangeChange;
+			_pendingNativeRangeChange = null;
 			if (count <= 0 || _notifier is AdapterNotifier notifier && notifier.TryConsumeRangeChange(position, count))
 				return;
 
@@ -541,6 +547,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var offset = HasHeader ? 1 : 0;
 			if (position < offset)
 				return;
+
+			if (pending is { } range && position <= range.End && end >= range.Start)
+			{
+				// Adjacent callbacks can publish a boundary that neither covers alone.
+				position = Math.Min(position, range.Start);
+				end = Math.Max(end, range.End);
+			}
 
 			var first = 0;
 			while (first < _groups.Count && offset + _groupCounts[first] < position)
@@ -561,7 +574,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					if (Math.Min(liveEnd, publishedEnd) - (group.HasFooter ? 1 : 0) < position
 						|| Math.Max(liveEnd, publishedEnd) + (_hasGroupHeaders ? 1L : 0) > end)
+					{
+						_pendingNativeRangeChange = (position, end);
 						return;
+					}
 					shifted = true;
 				}
 			}
@@ -903,6 +919,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingNativeMove = null;
 			_unreconciledNativeInsertion = null;
 			_nativeGroupCountsUncertain = false;
+			_pendingNativeRangeChange = null;
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
 				_groups[n].Dispose();
@@ -929,6 +946,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_unreconciledNativeInsertion = null;
+			_pendingNativeRangeChange = null;
 			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 			{
 				// An outer change can invalidate a deferred range or need still-unassigned native rows.
