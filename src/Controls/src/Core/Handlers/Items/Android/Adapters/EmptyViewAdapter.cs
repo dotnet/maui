@@ -635,8 +635,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Grid { Count: 0 } when element.GetType() == typeof(Grid) && !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsLeafGridNonSizingBinding(property, binding) || IsPresentationProperty(property) ||
-						((property == VisualElement.TranslationXProperty || property == VisualElement.TranslationYProperty ||
-							property == VisualElement.RotationProperty) && HasExplicitSource(binding))),
+						(IsTransformProperty(property) && HasExplicitSource(binding))),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
 						? static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
@@ -745,6 +744,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			property == VisualElement.OpacityProperty ||
 			property == VisualElement.InputTransparentProperty ||
 			property == VisualElement.BackgroundColorProperty;
+
+		static bool IsTransformProperty(BindableProperty property) =>
+			property == VisualElement.TranslationXProperty ||
+			property == VisualElement.TranslationYProperty ||
+			property == VisualElement.RotationProperty ||
+			property == VisualElement.RotationXProperty ||
+			property == VisualElement.RotationYProperty ||
+			property == VisualElement.ScaleProperty ||
+			property == VisualElement.ScaleXProperty ||
+			property == VisualElement.ScaleYProperty;
 
 		static bool HasPotentialSizingDisabledState(VisualElement element)
 		{

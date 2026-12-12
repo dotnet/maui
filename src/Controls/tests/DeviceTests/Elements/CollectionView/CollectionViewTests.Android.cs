@@ -683,6 +683,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.TranslationX), false)]
 		[InlineData(null, nameof(VisualElement.TranslationY), false)]
 		[InlineData(null, nameof(VisualElement.Rotation), false)]
+		[InlineData(null, nameof(VisualElement.RotationX), false)]
+		[InlineData(null, nameof(VisualElement.RotationY), false)]
+		[InlineData(null, nameof(VisualElement.Scale), false)]
+		[InlineData(null, nameof(VisualElement.ScaleX), false)]
+		[InlineData(null, nameof(VisualElement.ScaleY), false)]
 		[InlineData(null, nameof(VisualElement.Opacity), false)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(Grid), false, true)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(Grid), true)]
@@ -784,6 +789,16 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.TranslationYProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(VisualElement.Rotation))
 						footer.SetBinding(VisualElement.RotationProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.RotationX))
+						footer.SetBinding(VisualElement.RotationXProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.RotationY))
+						footer.SetBinding(VisualElement.RotationYProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.Scale))
+						footer.SetBinding(VisualElement.ScaleProperty, new Binding(".", source: 1d));
+					else if (footerBinding == nameof(VisualElement.ScaleX))
+						footer.SetBinding(VisualElement.ScaleXProperty, new Binding(".", source: 1d));
+					else if (footerBinding == nameof(VisualElement.ScaleY))
+						footer.SetBinding(VisualElement.ScaleYProperty, new Binding(".", source: 1d));
 					else if (footerBinding == nameof(VisualElement.Opacity))
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 					else if (footerBinding == nameof(VisualElement.InputTransparent))
