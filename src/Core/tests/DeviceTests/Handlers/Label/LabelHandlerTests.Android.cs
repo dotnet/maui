@@ -524,7 +524,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			ILabel ILabelHandler.VirtualView => VirtualView;
 
-			TextView ILabelHandler.PlatformView => PlatformView;
+			AppCompatTextView ILabelHandler.PlatformView => PlatformView;
 		}
 	}
 }

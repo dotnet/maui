@@ -232,66 +232,77 @@ namespace Microsoft.Maui.Controls
 				bindable.ClearValue(ScaleYProperty);
 				return;
 			}
-			var transforms = ((string)newValue).AsSpan();
+			ParseTransform(((string)newValue).AsSpan(), bindable,
+				static (target, property, value) => target.SetValue((BindableProperty<double>)property, value));
+		}
+
+		internal static void ParseTransform<TState>(ReadOnlySpan<char> transforms, TState state,
+			Action<TState, BindableProperty, double> set, bool strict = false)
+		{
 			foreach (Range range in transforms.Split(' '))
 			{
 				var transform = transforms[range];
 				var openBracket = transform.IndexOf('(');
 				var closeBracket = transform.IndexOf(')');
-				if (transform.IsEmpty || openBracket < 0 || closeBracket < 0)
+				if (openBracket < 0 || closeBracket < 0 || (strict && (closeBracket < openBracket || closeBracket != transform.Length - 1)))
 					throw new FormatException("Format for transform is 'none | transform(value) [transform(value) ]*'");
 				var transformName = transform.Slice(0, openBracket);
 				var value = transform.Slice(openBracket + 1, closeBracket - openBracket - 1);
 				double translationX, translationY, scaleX, scaleY, rotateX, rotateY, rotate;
-				if (transformName.StartsWith("translateX", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out translationX))
-					bindable.SetValue((BindableProperty<double>)TranslationXProperty, translationX);
-				else if (transformName.StartsWith("translateY", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out translationY))
-					bindable.SetValue((BindableProperty<double>)TranslationYProperty, translationY);
-				else if (transformName.StartsWith("translate", StringComparison.OrdinalIgnoreCase))
+				if (MatchesTransformName(transformName, "translateX", strict) && TryParseTransformValue(value, strict, out translationX))
+					set(state, TranslationXProperty, translationX);
+				else if (MatchesTransformName(transformName, "translateY", strict) && TryParseTransformValue(value, strict, out translationY))
+					set(state, TranslationYProperty, translationY);
+				else if (MatchesTransformName(transformName, "translate", strict))
 				{
 					// translate(tx) is the same as translate(tx, 0)
-					SplitTransformValues(value, out var first, out var second, out var hasSecond);
+					SplitTransformValues(value, strict, out var first, out var second, out var hasSecond);
 					translationY = 0;
-					if (TryParseTransformValue(first, out translationX) && (!hasSecond || TryParseTransformValue(second, out translationY)))
+					if (TryParseTransformValue(first, strict, out translationX) && (!hasSecond || TryParseTransformValue(second, strict, out translationY)))
 					{
-						bindable.SetValue((BindableProperty<double>)TranslationXProperty, translationX);
-						bindable.SetValue((BindableProperty<double>)TranslationYProperty, translationY);
+						set(state, TranslationXProperty, translationX);
+						set(state, TranslationYProperty, translationY);
 					}
+					else if (strict)
+						throw new FormatException("Invalid translate arguments");
 				}
-				else if (transformName.StartsWith("scaleX", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out scaleX))
-					bindable.SetValue((BindableProperty<double>)ScaleXProperty, scaleX);
-				else if (transformName.StartsWith("scaleY", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out scaleY))
-					bindable.SetValue((BindableProperty<double>)ScaleYProperty, scaleY);
-				else if (transformName.StartsWith("scale", StringComparison.OrdinalIgnoreCase))
+				else if (MatchesTransformName(transformName, "scaleX", strict) && TryParseTransformValue(value, strict, out scaleX))
+					set(state, ScaleXProperty, scaleX);
+				else if (MatchesTransformName(transformName, "scaleY", strict) && TryParseTransformValue(value, strict, out scaleY))
+					set(state, ScaleYProperty, scaleY);
+				else if (MatchesTransformName(transformName, "scale", strict))
 				{
 					// scale(s) is the same as scale(s, s)
-					SplitTransformValues(value, out var first, out var second, out var hasSecond);
-					if (TryParseTransformValue(first, out scaleX))
+					SplitTransformValues(value, strict, out var first, out var second, out var hasSecond);
+					scaleY = 0;
+					if (TryParseTransformValue(first, strict, out scaleX) && (!hasSecond || TryParseTransformValue(second, strict, out scaleY)))
 					{
-						scaleY = scaleX;
-						if (!hasSecond || TryParseTransformValue(second, out scaleY))
-						{
-							bindable.SetValue((BindableProperty<double>)ScaleXProperty, scaleX);
-							bindable.SetValue((BindableProperty<double>)ScaleYProperty, scaleY);
-						}
+						set(state, ScaleXProperty, scaleX);
+						set(state, ScaleYProperty, hasSecond ? scaleY : scaleX);
 					}
+					else if (strict)
+						throw new FormatException("Invalid scale arguments");
 				}
-				else if (transformName.StartsWith("rotateX", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out rotateX))
-					bindable.SetValue((BindableProperty<double>)RotationXProperty, rotateX);
-				else if (transformName.StartsWith("rotateY", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out rotateY))
-					bindable.SetValue((BindableProperty<double>)RotationYProperty, rotateY);
-				else if (transformName.StartsWith("rotate", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out rotate))
-					bindable.SetValue((BindableProperty<double>)RotationProperty, rotate);
+				else if (MatchesTransformName(transformName, "rotateX", strict) && TryParseTransformValue(value, strict, out rotateX))
+					set(state, RotationXProperty, rotateX);
+				else if (MatchesTransformName(transformName, "rotateY", strict) && TryParseTransformValue(value, strict, out rotateY))
+					set(state, RotationYProperty, rotateY);
+				else if (MatchesTransformName(transformName, "rotate", strict) && TryParseTransformValue(value, strict, out rotate))
+					set(state, RotationProperty, rotate);
 				else
 					throw new FormatException("Invalid transform name");
 			}
 		}
 
-		static bool TryParseTransformValue(ReadOnlySpan<char> value, out double result)
-			=> double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out result);
+		static bool MatchesTransformName(ReadOnlySpan<char> name, string expected, bool strict)
+			=> strict ? name.Equals(expected, StringComparison.OrdinalIgnoreCase) : name.StartsWith(expected, StringComparison.OrdinalIgnoreCase);
 
-		// Mirrors value.Split(',')[0] and [1]; any further values are ignored
-		static void SplitTransformValues(ReadOnlySpan<char> value, out ReadOnlySpan<char> first, out ReadOnlySpan<char> second, out bool hasSecond)
+		static bool TryParseTransformValue(ReadOnlySpan<char> value, bool strict, out double result)
+			=> double.TryParse(value, strict ? NumberStyles.Float : NumberStyles.Float | NumberStyles.AllowThousands,
+				CultureInfo.InvariantCulture, out result) && (!strict || double.IsFinite(result));
+
+		// The legacy transform property ignores any arguments after the second.
+		static void SplitTransformValues(ReadOnlySpan<char> value, bool strict, out ReadOnlySpan<char> first, out ReadOnlySpan<char> second, out bool hasSecond)
 		{
 			int comma = value.IndexOf(',');
 			if (comma < 0)
@@ -306,7 +317,11 @@ namespace Microsoft.Maui.Controls
 			second = value.Slice(comma + 1);
 			int nextComma = second.IndexOf(',');
 			if (nextComma >= 0)
+			{
+				if (strict)
+					throw new FormatException("Expected at most two transform arguments");
 				second = second.Slice(0, nextComma);
+			}
 			hasSecond = true;
 		}
 
@@ -1855,6 +1870,22 @@ namespace Microsoft.Maui.Controls
 			_isPointerOver = value;
 			if (callChangeVisualState)
 				ChangeVisualState();
+			OnCssStateChanged();
+		}
+
+		private protected override bool IsInCssState(StyleSheets.CssPseudoClass pseudoClass) => pseudoClass switch
+		{
+			StyleSheets.CssPseudoClass.Hover => IsPointerOver,
+			StyleSheets.CssPseudoClass.Focus => IsFocused,
+			StyleSheets.CssPseudoClass.Disabled => !IsEnabled,
+			StyleSheets.CssPseudoClass.Enabled => IsEnabled,
+			_ => false,
+		};
+
+		void OnCssStateChanged()
+		{
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				StyleSheets.CssCascade.OnStateChanged(this);
 		}
 
 		/// <summary>
@@ -1948,6 +1979,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			element.ChangeVisualState();
+			element.OnCssStateChanged();
 
 			(bindable as IPropertyPropagationController)?.PropagatePropertyChanged(VisualElement.IsEnabledProperty.PropertyName);
 		}
@@ -1988,6 +2020,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			element.ChangeVisualState();
+			element.OnCssStateChanged();
 		}
 
 		static void OnRequestChanged(BindableObject bindable, object oldvalue, object newvalue)

@@ -369,9 +369,33 @@ internal class KnownMarkups
 
 		if (styleNode != null)
 		{
+			var styleContent = (styleNode as ValueNode)!.Value as string ?? "";
+			if (context.ProjectItem.EnhancedCss && Css.CssCodeGenerator.CanEmitCompiledEnhancedCss(context.Compilation))
+			{
+				var enhanced = Css.CssParser.ParseEnhanced(styleContent, context.SourceProductionContext.CancellationToken);
+				foreach (var diagnostic in enhanced.Diagnostics)
+					context.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind),
+						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)styleNode, ""), diagnostic.Message));
+				value = Css.CssCodeGenerator.EmitCreateCompiledEnhanced(enhanced.Sheet, styleContent);
+				return true;
+			}
+
+			if (Css.CssCodeGenerator.CanEmitCompiledCss(context.Compilation))
+			{
+				var result = Css.CssParser.Parse(styleContent);
+				foreach (var diagnostic in Css.CssParser.WithEnhancedCssHint(result.Diagnostics, styleContent, context.SourceProductionContext.CancellationToken))
+					context.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind),
+						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)styleNode, ""), diagnostic.Message));
+
+				if (result.Rules != null)
+				{
+					value = Css.CssCodeGenerator.EmitCreateCompiled(result.Rules);
+					return true;
+				}
+			}
+
 			// Escape quotes for verbatim string literal (@"") by doubling them
-			var styleContent = ((styleNode as ValueNode)!.Value as string)?.Replace("\"", "\"\"") ?? "";
-			value = $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString(@\"{styleContent}\")";
+			value = $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString(@\"{styleContent.Replace("\"", "\"\"")}\")";
 			return true;
 		}
 		else // sourceNode != null

@@ -322,10 +322,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 						return false;
 					}
 
-					accept = ReferenceEquals(viewController, tabController.SelectedViewController) &&
-						ShellItem.CurrentItem == renderer.ShellSection
-						? ShellItem.ProposeTabReselection(renderer.ShellSection)
-						: ((IShellItemController)ShellItem).ProposeSection(renderer.ShellSection, false);
+					accept = ((IShellItemController)ShellItem).ProposeSection(renderer.ShellSection, false);
 				}
 
 				return accept;

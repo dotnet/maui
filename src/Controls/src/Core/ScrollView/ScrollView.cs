@@ -241,7 +241,8 @@ namespace Microsoft.Maui.Controls
 		public Point GetScrollPositionForElement(VisualElement item, ScrollToPosition pos)
 		{
 			ScrollToPosition position = pos;
-			(double x, double y) = GetOffsetInContent(item);
+			double y = GetCoordinate(item, "Y", 0);
+			double x = GetCoordinate(item, "X", 0);
 
 			// The scrollable viewport can be smaller than this ScrollView's frame: on iOS, content
 			// insets (safe area, ContentInset) obscure part of the frame and (0,0) in scroll
@@ -615,16 +616,16 @@ namespace Microsoft.Maui.Controls
 			_scrollCompletionSource = new TaskCompletionSource<bool>();
 		}
 
-		(double X, double Y) GetOffsetInContent(VisualElement item)
+		double GetCoordinate(Element item, string coordinateName, double coordinate)
 		{
-			double x = 0, y = 0;
-			for (VisualElement current = item; current is not null && current != this; current = current.RealParent as VisualElement)
+			if (item == this)
 			{
-				x += current.X;
-				y += current.Y;
+				return coordinate;
 			}
 
-			return (x, y);
+			coordinate += (double)typeof(VisualElement).GetProperty(coordinateName).GetValue(item, null);
+			var visualParentElement = item.RealParent as VisualElement;
+			return visualParentElement is not null ? GetCoordinate(visualParentElement, coordinateName, coordinate) : coordinate;
 		}
 
 		void OnScrollToRequested(ScrollToRequestedEventArgs e)

@@ -41,8 +41,34 @@ namespace Microsoft.Maui.Controls
 		/// <inheritdoc/>
 		IStyleSelectable IStyleSelectable.Parent => Parent;
 
+		// The top of the tree, and every element that declares stylesheets: like the document element in browsers,
+		// :root then matches the top of the tree each stylesheet applies to.
+		bool IStyleSelectable.IsCssRoot => Parent is null or Window or Application || (this as IResourcesProvider)?.GetStyleSheets() != null;
+
+		bool IStyleSelectable.IsInState(CssPseudoClass pseudoClass) => IsInCssState(pseudoClass);
+
+		private protected virtual bool IsInCssState(CssPseudoClass pseudoClass) => false;
+
 		//on parent set, or on parent stylesheet changed, reapply all
 		internal void ApplyStyleSheets()
+		{
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+			{
+				CssCascade.Apply(this, GetStyleSheetsInScope(cascadeOrder: true));
+				return;
+			}
+
+			ApplyStyleSheets(GetStyleSheetsInScope(), this);
+		}
+
+		void OnCssChildrenChanged()
+		{
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				CssCascade.OnChildrenChanged(this);
+		}
+
+		/// <summary>Returns the sheets in scope, or <see langword="null"/>. Cascade order is ancestor first, preserving insertion order within each scope.</summary>
+		internal List<StyleSheet> GetStyleSheetsInScope(bool cascadeOrder = false)
 		{
 			List<StyleSheet> sheets = null;
 			Element parent = this;
@@ -50,11 +76,18 @@ namespace Microsoft.Maui.Controls
 			{
 				var vpSheets = (parent as IResourcesProvider)?.GetStyleSheets();
 				if (vpSheets != null)
-					(sheets ??= new List<StyleSheet>(vpSheets.Count)).AddRange(vpSheets);
+				{
+					sheets ??= new List<StyleSheet>(vpSheets.Count);
+					var start = sheets.Count;
+					sheets.AddRange(vpSheets);
+					if (cascadeOrder)
+						sheets.Reverse(start, sheets.Count - start);
+				}
 				parent = parent.Parent;
 			}
-
-			ApplyStyleSheets(sheets, this);
+			if (cascadeOrder)
+				sheets?.Reverse();
+			return sheets;
 		}
 
 		// sheets may be null when no ancestor declares any stylesheet

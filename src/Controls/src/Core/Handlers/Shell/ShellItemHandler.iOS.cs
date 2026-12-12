@@ -97,14 +97,6 @@ namespace Microsoft.Maui.Controls.Handlers
             _ = _tabBarController.View;
             _tabBarController.ShouldSelectViewController = (tabController, viewController) =>
             {
-                // Prevent UIKit from popping the active tab to root while its navigation transition is in progress.
-                if ((OperatingSystem.IsIOSVersionAtLeast(26) || OperatingSystem.IsMacCatalystVersionAtLeast(26)) &&
-                    ReferenceEquals(viewController, _tabBarController.SelectedViewController) &&
-                    _tabBarController.SelectedViewController?.GetTransitionCoordinator() is not null)
-                {
-                    return false;
-                }
-
                 bool accept = true;
                 var renderer = viewController is null ? null : RendererForViewController(viewController);
                 if (renderer is not null)
@@ -115,10 +107,7 @@ namespace Microsoft.Maui.Controls.Handlers
                         return false;
                     }
 
-                    accept = ReferenceEquals(viewController, tabController.SelectedViewController) &&
-                        VirtualView.CurrentItem == renderer.ShellSection
-                        ? VirtualView.ProposeTabReselection(renderer.ShellSection, manageSinglePagePop: true)
-                        : ((IShellItemController)VirtualView).ProposeSection(renderer.ShellSection, false);
+                    accept = ((IShellItemController)VirtualView).ProposeSection(renderer.ShellSection, false);
                 }
 
                 // UIKit does not call setSelectedViewController: for individual More-list item picks,
