@@ -236,8 +236,55 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task IndexlessTemplatedGroupAddOnlyKeepsUnrelatedRowsForAppend(bool append) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var group = new RangeNotifyingGroup { "A", "B" };
+				var owner = new CollectionView();
+				var projection = new GroupedItemTemplateCollection2(
+					new[] { group, new RangeNotifyingGroup { "Sibling" } }, new DataTemplate(() => new Label()), null, null, owner);
+				try
+				{
+					var unrelated = projection[2];
+					var changes = new List<NotifyCollectionChangedEventArgs>();
+					projection.CollectionChanged += (_, args) => changes.Add(args);
+
+					if (append)
+						group.AppendWithoutIndex("C");
+					else
+						group.ChangeWithoutIndex(NotifyCollectionChangedAction.Add);
+
+					var change = Assert.Single(changes);
+					if (append)
+					{
+						Assert.Equal(NotifyCollectionChangedAction.Add, change.Action);
+						Assert.Equal(2, change.NewStartingIndex);
+						Assert.Same(unrelated, projection[3]);
+					}
+					else
+					{
+						Assert.Equal(NotifyCollectionChangedAction.Reset, change.Action);
+					}
+					Assert.Equal(group.Append("Sibling"), projection.Cast<ItemTemplateContext2>().Select(row => Assert.IsType<string>(row.Item)));
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
 		sealed class RangeNotifyingGroup : ObservableCollection<string>
 		{
+			internal void AppendWithoutIndex(string item)
+			{
+				Items.Add(item);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
 			internal void ChangeWithoutIndex(NotifyCollectionChangedAction action)
 			{
 				var oldItem = Items[1];

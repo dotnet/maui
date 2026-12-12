@@ -572,7 +572,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if (!_groupSubscriptions.TryGetValue(group, out var subscription))
 			return;
 
-		if (_updatingGroupItems || !CanApplyGroupItemsChange(e) ||
+		if (_updatingGroupItems ||
+			(!CanApplyGroupItemsChange(e) && !TryResolveTemplatedAppend(group, ref e)) ||
 			(group is not IList && (_itemTemplate is not null || group is ICollection)))
 		{
 			Reset(changedGroup: group);
@@ -602,6 +603,35 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		if (resetAfterUpdate)
 			Reset(pendingChanges: pendingChanges);
+	}
+
+	bool TryResolveTemplatedAppend(object group, ref NotifyCollectionChangedEventArgs change)
+	{
+		// Preserve the legacy scoped append for templated IList groups without guessing other edits.
+		if (_itemTemplate is null || group is not IList list ||
+			change.Action != NotifyCollectionChangedAction.Add || change.NewItems is not { Count: > 0 } added)
+			return false;
+
+		int index = list.Count - added.Count;
+		if (index < 0)
+			return false;
+
+		foreach (var entry in _groupEntries)
+		{
+			if (ReferenceEquals(entry.Group, group) && entry.ItemCount != index)
+				return false;
+		}
+
+		for (int i = 0; i < added.Count; i++)
+		{
+			var item = added[i];
+			var tail = list[index + i];
+			if (!ReferenceEquals(item, tail) && (item is not ValueType || !Equals(item, tail)))
+				return false;
+		}
+
+		change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index);
+		return true;
 	}
 
 	bool TryProjectGroupChange(IEnumerable group, ref NotifyCollectionChangedEventArgs change)
