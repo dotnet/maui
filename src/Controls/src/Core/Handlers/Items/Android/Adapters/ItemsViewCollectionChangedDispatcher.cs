@@ -844,10 +844,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 			if (!_deliveringBackgroundChange &&
 				(_deliveringMainThreadChange || IsReorderingAhead ||
-				 _collectionView is not { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				 _collectionView is not { AnchorMode: ScrollAnchorMode.None,
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
 				 _pendingMainThreadChangeCount != 0 || _indexedSuffixCount != _pending.Count ||
-				 !ReferenceEquals(snapshot, _indexedSuffixSnapshot) || _orderedRemovalCount != 0))
+				 !ReferenceEquals(snapshot, _indexedSuffixSnapshot) || _orderedRemovalCount != 0 ||
+				 (_collectionView.IsGrouped && (_orderedAddIndices is { Count: > 0 } ||
+					GroupedSource?.IsUniqueGroupSnapshot(snapshot) != true))))
 				return false;
 
 			var start = Math.Min(change.NewStartingIndex, change.OldStartingIndex);

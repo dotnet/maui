@@ -2303,14 +2303,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false)]
-		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true)]
-		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false)]
-		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true)]
-		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundReplacement(ItemsUpdatingScrollMode scrollMode, bool overlap)
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
+		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundReplacement(ItemsUpdatingScrollMode scrollMode, bool overlap, bool grouped)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
-			var view = CreateCollectionView(items);
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
