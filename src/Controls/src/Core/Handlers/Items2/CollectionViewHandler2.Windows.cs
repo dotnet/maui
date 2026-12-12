@@ -305,10 +305,6 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 						return IsRegeneratedGroup(projection, firstRead, candidate);
 				}
 
-				static bool IsRegeneratedGroup(GroupedItemTemplateCollection2 projection, object firstRead, object? candidate) =>
-					candidate is not null && candidate.GetType() == firstRead.GetType() &&
-					!GroupedItemTemplateCollection2.IsSameGroup(firstRead, candidate) && !projection.HasDisplayedGroup(candidate);
-
 				return false;
 			}
 
@@ -441,6 +437,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		static bool IsSameItem(object? current, object? item, bool isValueType) =>
 			ReferenceEquals(current, item) || (isValueType && Equals(current, item));
 	}
+
+	static bool IsRegeneratedGroup(GroupedItemTemplateCollection2 projection, object firstRead, object? candidate) =>
+		candidate is not null && candidate.GetType() == firstRead.GetType() &&
+		!GroupedItemTemplateCollection2.IsSameGroup(firstRead, candidate) && !projection.HasDisplayedGroup(candidate);
 
 	static int CountUnmatchedGroups(IEnumerable groups, GroupedItemTemplateCollection2? projection,
 		List<(IEnumerable Items, int SourceIndex, int DisplayedCount)> unmatched)
