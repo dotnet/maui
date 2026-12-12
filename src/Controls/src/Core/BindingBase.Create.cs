@@ -40,6 +40,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="fallbackValue">The value to use instead of the default value for the property, if no specified value exists.</param>
 		/// <param name="targetNullValue">The value to supply for a bound property when the target of the binding is <see langword="null" />.</param>
 		/// <exception cref="ArgumentNullException"></exception>
+		[OverloadResolutionPriority(2)] // Preserve an inferred raw getter type, including Task subclasses.
 		public static BindingBase Create<TSource, TProperty>(
 			Func<TSource, TProperty> getter,
 			BindingMode mode = BindingMode.Default,

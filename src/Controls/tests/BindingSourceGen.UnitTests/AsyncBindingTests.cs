@@ -1021,6 +1021,32 @@ public class AsyncBindingTests
 		Assert.Equal(true, RunScenario(source));
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void RawTaskSubclassPreservesValue(bool create)
+	{
+		var source = $$"""
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class PendingTask() : Task<string>(() => "ready") { }
+			public sealed class VM { public PendingTask Pending { get; } = new(); }
+			public sealed class Scenario : BindableObject
+			{
+				public static readonly BindableProperty ResultProperty = BindableProperty.Create("Result", typeof(object), typeof(Scenario));
+				public static bool Run()
+				{
+					var vm = new VM();
+					var target = new Scenario { BindingContext = vm };
+					{{(create ? "target.SetBinding(ResultProperty, Binding.Create(" : "target.SetBinding(ResultProperty, ")}}
+						static (VM vm) => vm.Pending, mode: BindingMode.OneWay{{(create ? ")" : "")}});
+					return ReferenceEquals(vm.Pending, target.GetValue(ResultProperty));
+				}
+			}
+			""";
+		Assert.Equal(true, RunScenario(source));
+	}
+
 	[Fact]
 	public void AmbiguousObservableLeafRemainsRaw()
 	{
