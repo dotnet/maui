@@ -784,17 +784,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool CanDeliverInsertionInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
 			// Keep queued notification order by default. Apps that need the old immediate
-			// lookup can opt into overtaking background replacements in this snapshot.
+			// lookup can opt into overtaking background replacements.
 			!_deliveringBackgroundChange && !_deliveringSelection &&
 			change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0, NewItems.Count: > 0 } &&
 			(change.NewStartingIndex == snapshot.Count ||
 			 (change.NewStartingIndex < snapshot.Count && _replacementMaxEnd <= change.NewStartingIndex &&
 			  !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null)) &&
-			HasOnlyBackgroundReplacements(snapshot) &&
 			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled &&
 			UsesSynchronousInsertionCompatibilityMode(change.NewStartingIndex == snapshot.Count) &&
 			(_carouselView is not null || _collectionView is { IsGrouped: false } ||
-			 (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true));
+			 (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true)) &&
+			(HasOnlyBackgroundReplacements(snapshot) || CanAppendAheadOfGroupedReplacements(snapshot, change.NewStartingIndex));
+
+		bool CanAppendAheadOfGroupedReplacements(MarshalingObservableCollection snapshot, int index) =>
+			index == snapshot.Count && _collectionView is { IsGrouped: true } &&
+			!_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
+			// Appending changes no existing child indices. Pending replacements resolve flattened offsets at delivery.
+			_indexedSuffixSnapshot is { IsGroupedRoot: false } sibling &&
+			!ReferenceEquals(snapshot.OriginalCollection, sibling.OriginalCollection) &&
+			HasOnlyBackgroundReplacements(sibling) && GroupedSource?.IsUniqueGroupSnapshot(sibling) == true;
 
 		bool CanDeliverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{

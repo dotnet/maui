@@ -1988,6 +1988,68 @@ namespace Microsoft.Maui.DeviceTests
 			=> VerifySynchronousInsertion(synchronous, grouped, scrollMode, 3);
 
 		[Theory]
+		[InlineData(true, false, false)]
+		[InlineData(false, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, false, true)]
+		public Task GroupedAppendCompatibilitySwitchOvertakesOnlySiblingReplacements(bool synchronous, bool siblingInsert, bool repeatedSibling)
+		{
+			var items = new ObservableCollection<string> { "a", "b", "c" };
+			var sibling = new ObservableCollection<string> { "d" };
+			var view = CreateCollectionView(repeatedSibling ? new[] { items, sibling, sibling } : new[] { items, sibling });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, repeatedSibling ? 3 : 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						if (siblingInsert)
+							sibling.Insert(0, "x");
+						else
+							sibling[0] = "x";
+					}).GetAwaiter().GetResult();
+					Assert.Empty(observer.Events);
+
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						items.Add("e");
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+
+					var inline = synchronous && !siblingInsert && !repeatedSibling;
+					Assert.Equal(inline || repeatedSibling ? 5 : 4, adapter.ItemCount);
+					Assert.Equal(inline ? 3 : -1, adapter.GetPositionForItem("e"));
+					Assert.Equal(inline ? new[] { "insert:3:1|a,b,c,e,d" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(inline ? new[] { "insert:3:1|a,b,c,e,d", "change:4:1|a,b,c,e,x" } :
+						siblingInsert ? new[] { "insert:3:1|a,b,c,x,d", "insert:3:1|a,b,c,e,x,d" } :
+						repeatedSibling ? new[] { "change:3:1|a,b,c,x,d", "change:4:1|a,b,c,x,x", "insert:3:1|a,b,c,e,x,x" } :
+						new[] { "change:3:1|a,b,c,x", "insert:3:1|a,b,c,e,x" }, observer.Events);
+					Assert.Equal(3, adapter.GetPositionForItem("e"));
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, 1)]
 		[InlineData(true, 1)]
 		[InlineData(true, 0)]
