@@ -222,12 +222,10 @@ namespace Microsoft.Maui.Platform
 							LoadRequest(CreateRequest(new NSUrl(WebViewHandler.CreateAbsoluteRequestUri(url).AbsoluteUri), null));
 						else if (view is not null && handler?.PlatformView is { } attachedView && IsIndependentView(handler))
 						{
-							var requestUri = WebViewHandler.CreateAbsoluteRequestUri(url);
-							if (view.Cookies is not null)
+							bool usesHttp = nativeUri.Scheme == Uri.UriSchemeHttp || nativeUri.Scheme == Uri.UriSchemeHttps;
+							var requestUri = usesHttp ? WebViewHandler.CreateAbsoluteRequestUri(url) : nativeUri;
+							if (view.Cookies is not null && usesHttp)
 							{
-								if (requestUri.Scheme != Uri.UriSchemeHttp && requestUri.Scheme != Uri.UriSchemeHttps)
-									return;
-
 								if (attachedView.Configuration.WebsiteDataStore.Handle == Configuration.WebsiteDataStore.Handle)
 								{
 									CookieContainer? independentCookieJar;

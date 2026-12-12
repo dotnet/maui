@@ -520,6 +520,50 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<WebViewHandler>(webView, handler => AssertNativeManagedBundleLoad(handler, useAbsoluteUrl: false));
 		}
 
+		[Fact]
+		public async Task SecondNativeManagedWebViewLoadsRegisteredSchemeWithCookies()
+		{
+			SetupBuilder();
+
+			const string scheme = "maui-test";
+			const string url = scheme + "://bundle/page";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				using var schemeHandler = new BundleSchemeHandler();
+				using var configuration = new WKWebViewConfiguration();
+				configuration.SetUrlSchemeHandler(schemeHandler, scheme);
+				using var view = new MauiWKWebView(CoreGraphics.CGRect.Empty, handler, configuration);
+				using var nativeDelegate = new StandaloneNavigationDelegate();
+				view.NavigationDelegate = nativeDelegate;
+
+				await view.AttachAndRun(async () =>
+				{
+					view.LoadUrl(url);
+					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+					Assert.Equal("custom scheme", (await view.EvaluateJavaScriptAsync("document.body.innerText")).ToString());
+				});
+			});
+		}
+
+		sealed class BundleSchemeHandler : NSObject, IWKUrlSchemeHandler
+		{
+			[Export("webView:startURLSchemeTask:")]
+			public void StartUrlSchemeTask(WKWebView webView, IWKUrlSchemeTask task)
+			{
+				using var data = NSData.FromString("<html><body>custom scheme</body></html>");
+				using var response = new NSUrlResponse(task.Request.Url!, "text/html", (nint)data.Length, "utf-8");
+				task.DidReceiveResponse(response);
+				task.DidReceiveData(data);
+				task.DidFinish();
+			}
+
+			[Export("webView:stopURLSchemeTask:")]
+			public void StopUrlSchemeTask(WKWebView webView, IWKUrlSchemeTask task)
+			{
+			}
+		}
+
 		[Theory]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, false, false, false)]
