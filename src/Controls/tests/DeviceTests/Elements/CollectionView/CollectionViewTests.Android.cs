@@ -681,6 +681,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(null, null, false)]
 		[InlineData(null, nameof(VisualElement.TranslationX), false)]
+		[InlineData(null, nameof(VisualElement.TranslationY), false)]
 		[InlineData(null, nameof(VisualElement.Opacity), false)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(Grid), false, true)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(Grid), true)]
@@ -728,6 +729,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalStackLayout))]
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
@@ -776,6 +778,8 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else if (footerBinding == nameof(VisualElement.TranslationX))
 						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.TranslationY))
+						footer.SetBinding(VisualElement.TranslationYProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(VisualElement.Opacity))
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 					else if (footerBinding == nameof(VisualElement.InputTransparent))

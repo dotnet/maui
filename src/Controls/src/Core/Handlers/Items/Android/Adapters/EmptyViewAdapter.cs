@@ -628,7 +628,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Grid { Count: 0 } when element.GetType() == typeof(Grid) && !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsLeafGridNonSizingBinding(property, binding) || IsPresentationProperty(property) ||
-						(property == VisualElement.TranslationXProperty && HasExplicitSource(binding))),
+						((property == VisualElement.TranslationXProperty || property == VisualElement.TranslationYProperty) &&
+							HasExplicitSource(binding))),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
 						? static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
@@ -640,15 +641,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					: static (property, binding) => ((property == VisualElement.ZIndexProperty ||
 						property == Element.AutomationIdProperty) && HasExplicitSource(binding)) ||
 						IsExplicitSourceLeafGridBinding(property, binding)),
-				VerticalStackLayout { Count: 0 }
-					when !hasStatesOrTriggers && element.GetType() == typeof(VerticalStackLayout) =>
+				StackBase { Count: 0 } when !hasStatesOrTriggers &&
+					(element.GetType() == typeof(VerticalStackLayout) || element.GetType() == typeof(HorizontalStackLayout)) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
 							property == VisualElement.HeightRequestProperty) &&
 						HasExplicitSource(binding)),
-				StackBase { Count: 0 } when !hasStatesOrTriggers &&
-					(element is VerticalStackLayout || element.GetType() == typeof(HorizontalStackLayout)) =>
+				VerticalStackLayout { Count: 0 } when !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
