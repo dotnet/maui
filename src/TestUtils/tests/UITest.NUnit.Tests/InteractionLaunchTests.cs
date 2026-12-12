@@ -10,7 +10,7 @@ public class InteractionLaunchTests
 	public void TapWaitsForDirectLaunchElementBeforeClicking()
 	{
 		var command = new RecordingCommand();
-		using var app = new DelayedElementApp(command, directLaunch: true);
+		using var app = new DelayedElementApp(command, directLaunch: true, missedIdQueries: 1);
 
 		app.Tap("DirectLaunchButton");
 
@@ -19,15 +19,15 @@ public class InteractionLaunchTests
 	}
 
 	[Test]
-	public void TapPreservesImmediateLookupForGalleryLaunch()
+	public void TapDoesNotRetryMissingElementForGalleryLaunch()
 	{
 		var command = new RecordingCommand();
-		using var app = new DelayedElementApp(command, directLaunch: false);
+		using var app = new DelayedElementApp(command, directLaunch: false, missedIdQueries: 1);
 
-		app.Tap("GalleryButton");
+		Assert.That(() => app.Tap("GalleryButton"), Throws.Exception);
 
-		Assert.That(command.Commands, Is.EqualTo(new[] { "click" }));
 		Assert.That(app.IdQueries, Is.EqualTo(1));
+		Assert.That(command.Commands, Is.Empty);
 	}
 
 	sealed class RecordingCommand : ICommandExecution
@@ -46,12 +46,12 @@ public class InteractionLaunchTests
 		readonly ICommandExecution _command;
 		readonly IConfig _config;
 		readonly RecordingElement _element;
-		readonly bool _directLaunch;
+		readonly int _missedIdQueries;
 
-		public DelayedElementApp(ICommandExecution command, bool directLaunch)
+		public DelayedElementApp(ICommandExecution command, bool directLaunch, int missedIdQueries)
 		{
 			_command = command;
-			_directLaunch = directLaunch;
+			_missedIdQueries = missedIdQueries;
 			_config = new Config();
 			_config.SetProperty("DirectLaunch", directLaunch);
 			_element = new(command);
@@ -64,7 +64,7 @@ public class InteractionLaunchTests
 		public IUIElementQueryable Query => throw new NotSupportedException();
 		public string ElementTree => throw new NotSupportedException();
 
-		public IUIElement FindElement(string id) => ++IdQueries > (_directLaunch ? 1 : 0) ? _element : null;
+		public IUIElement FindElement(string id) => ++IdQueries > _missedIdQueries ? _element : null;
 		public IUIElement FindElement(IQuery query) => throw new NotSupportedException();
 		public IUIElement FindElementByText(string text) => null;
 		public IReadOnlyCollection<IUIElement> FindElements(string id) => throw new NotSupportedException();
