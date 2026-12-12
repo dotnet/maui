@@ -2385,6 +2385,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReattachedGroupCountsArePublishedBeforeReentrantRemoval()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var insertions = new InsertionObserver();
+				using var removals = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(insertions);
+				adapter.RegisterAdapterDataObserver(removals);
+				try
+				{
+					adapter.NotifyDataSetChanged();
+					removals.ResetCount = 0;
+					recyclerView.SetAdapter(null);
+					recyclerView.SetAdapter(adapter);
+					insertions.AfterInsertion = () => groups.RemoveAt(0);
+
+					first.Add("Inserted");
+					adapter.NotifyItemInserted(1);
+
+					Assert.Equal((0, 2), Assert.Single(removals.Removals));
+					Assert.Equal(0, removals.ResetCount);
+					Assert.Equal(1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(removals);
+					adapter.UnregisterAdapterDataObserver(insertions);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(0, 0, 1, false)]
 		[InlineData(0, 0, 1, true)]

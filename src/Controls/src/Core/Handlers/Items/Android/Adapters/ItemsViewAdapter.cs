@@ -76,8 +76,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ItemsSource is ObservableGroupedSource groupedSource && _attachedRecyclerViews++ == 0)
 			{
-				_otherObserverRemoved = false;
+				if (_groupCountObserver == null)
+					_otherObserverRemoved = false;
+
 				groupedSource.UpdateGroupCounts();
+				if (_groupCountObserver is { } previousObserver
+					&& ItemsView.Dispatcher.Dispatch(() => UnregisterGroupCountObserver(previousObserver)))
+				{
+					// Restore reverse dispatch order without removing an entry from a
+					// potentially active native observer traversal.
+					_groupCountObserver = null;
+				}
+
 				if (_groupCountObserver == null)
 				{
 					_groupCountObserver = new GroupCountObserver(this);
@@ -113,12 +123,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void StopObservingGroupCounts()
 		{
-			if (_groupCountObserver != null)
+			if (_groupCountObserver is { } observer)
 			{
-				base.UnregisterAdapterDataObserver(_groupCountObserver);
-				_groupCountObserver.Dispose();
+				UnregisterGroupCountObserver(observer);
 				_groupCountObserver = null;
 			}
+		}
+
+		void UnregisterGroupCountObserver(GroupCountObserver observer)
+		{
+			base.UnregisterAdapterDataObserver(observer);
+			observer.Dispose();
 		}
 
 		protected virtual void ItemsViewPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs property)
@@ -263,6 +278,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			public GroupCountObserver(ItemsViewAdapter<TItemsView, TItemsViewSource> adapter) => _adapter = adapter;
 
 			ObservableGroupedSource ActiveSource => !_adapter._disposed && _adapter._attachedRecyclerViews != 0
+				&& ReferenceEquals(_adapter._groupCountObserver, this)
 				&& _adapter.ItemsSource is ObservableGroupedSource source ? source : null;
 
 			public bool IsDispatching => _dispatchDepth != 0;
