@@ -1041,9 +1041,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task PlainListReorderOvertakesInsertionsOnlyInLaterGroups(bool earlierGroup)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task PlainListReorderOvertakesDisjointGroupEdits(bool earlierGroup, bool move)
 		{
 			var plain = new List<string> { "a", "b", "c" };
 			var other = new ObservableCollection<string> { "d", "e" };
@@ -1062,13 +1064,26 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Layout(recycler);
-					Task.Run(() => other.Add("f")).GetAwaiter().GetResult();
-					Assert.Equal(!earlierGroup, adapter.OnItemMove(earlierGroup ? 2 : 0, earlierGroup ? 3 : 1));
-					Assert.Equal(earlierGroup ? 0 : 1, completed);
-					Assert.Equal(earlierGroup ? Array.Empty<string>() : new[] { "move:0:1:1|b,a,c,d,e" }, observer.Events);
+					Task.Run(() =>
+					{
+						if (move)
+							other.Move(0, 1);
+						else
+							other.Add("f");
+					}).GetAwaiter().GetResult();
+					var inline = move || !earlierGroup;
+					var drag = earlierGroup ? "move:2:3:1|d,e,b,a,c" : "move:0:1:1|b,a,c,d,e";
+					Assert.Equal(inline, adapter.OnItemMove(earlierGroup ? 2 : 0, earlierGroup ? 3 : 1));
+					Assert.Equal(inline ? 1 : 0, completed);
+					Assert.Equal(inline ? new[] { drag } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(earlierGroup ? new[] { "insert:2:1|d,e,f,a,b,c" } :
-						new[] { "move:0:1:1|b,a,c,d,e", "insert:5:1|b,a,c,d,e,f" }, observer.Events);
+					Assert.Equal((move, earlierGroup) switch
+					{
+						(true, true) => new[] { drag, "move:0:1:1|e,d,b,a,c" },
+						(true, false) => new[] { drag, "move:3:4:1|b,a,c,e,d" },
+						(false, true) => new[] { "insert:2:1|d,e,f,a,b,c" },
+						_ => new[] { drag, "insert:5:1|b,a,c,d,e,f" }
+					}, observer.Events);
 					Assert.False(observer.NotifiedDuringLayout);
 				}
 				finally
