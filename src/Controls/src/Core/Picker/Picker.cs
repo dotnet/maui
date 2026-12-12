@@ -1042,7 +1042,7 @@ namespace Microsoft.Maui.Controls
 					  (itemsBinding is null || independentItems ||
 					   (IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext))) &&
 					  HasReattachedSelectionSources(indexBinding, BindingContext, allowIndependentMultiBinding: true) &&
-					  HasReattachedSelectionSources(_reattachedItemBinding, BindingContext))) &&
+					  HasReattachedSelectionSources(_reattachedItemBinding, BindingContext, allowIndependentMultiBinding: true))) &&
 					(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
 					 request.Binding == indexBinding && request.Index == SelectedIndex)) &&
 					((_itemBindingApplied && CanReconcileWithReattachedItem) || reattachedInputOnlyItem || reattachedOutputItem);

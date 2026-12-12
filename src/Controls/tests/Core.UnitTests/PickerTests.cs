@@ -3196,6 +3196,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true, true)]
 		[InlineData(false, true, true, true)]
 		[InlineData(true, true, true, true)]
+		[InlineData(false, true, false, true)]
 		public void ReattachedSelectionMultiBindingSurvivesCollectionRemoval(bool removeSelection, bool useIndependentSource = false,
 			bool bindIndexInstead = false, bool independentOnly = false)
 		{
@@ -3217,7 +3218,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.SelectedIndexProperty, bindIndexInstead
 				? multiBinding : new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			picker.ItemsSource = items;
+			if (independentOnly && !bindIndexInstead)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: new PickerSelectionContext(items)));
+			else
+				picker.ItemsSource = items;
 			var previous = new PickerSelectionContext(null, "B", 1) { Caption = "First" };
 			picker.BindingContext = previous;
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
@@ -3236,7 +3241,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var expected = removeSelection ? (-1, (object)null) : (0, (object)"B");
 			Assert.Equal(expected, Assert.Single(observed));
 			Assert.Equal(expected, (picker.SelectedIndex, picker.SelectedItem));
-			Assert.Equal(independentOnly ? (1, expected.Item2) : expected, (next.SelectedIndex, (object)next.SelectedItem));
+			Assert.Equal((independentOnly && bindIndexInstead ? 1 : expected.Item1, independentOnly && !bindIndexInstead ? "B" : expected.Item2),
+				(next.SelectedIndex, (object)next.SelectedItem));
 			Assert.Equal(previousWrites, (previous.ItemWrites, previous.IndexWrites));
 			if (independent is not null)
 			{
