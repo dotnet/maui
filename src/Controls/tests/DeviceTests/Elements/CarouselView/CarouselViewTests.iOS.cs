@@ -98,9 +98,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 2, true, 0, true, 1, SnapPointsType.MandatorySingle)]
 		[InlineData(false, 2, false, 0, true, 1, SnapPointsType.MandatorySingle, 10)]
 		[InlineData(false, 2, true, 0, true, 1, SnapPointsType.MandatorySingle, 10)]
+		[InlineData(false, 2, false, 0, true, 1, SnapPointsType.MandatorySingle, 0, SnapPointsAlignment.Start)]
+		[InlineData(false, 2, true, 0, true, 1, SnapPointsType.MandatorySingle, 0, SnapPointsAlignment.Start)]
+		[InlineData(false, 2, false, 0, true, 1, SnapPointsType.Mandatory, 10, SnapPointsAlignment.Center)]
+		[InlineData(false, 2, true, 0, true, 1, SnapPointsType.Mandatory, 10, SnapPointsAlignment.Center)]
 		public async Task ReplacingSourceWithSingletonDefersSelection(bool loop, int initialItemCount, bool assignCurrentItem,
 			int horizontalPeek, bool vertical = false, int initialPosition = 0,
-			SnapPointsType snapPointsType = SnapPointsType.None, int itemSpacing = 0)
+			SnapPointsType snapPointsType = SnapPointsType.None, int itemSpacing = 0,
+			SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center)
 		{
 			SetupBuilder();
 			var items = initialItemCount == 1 ? new[] { "First" } : new[] { "First", "Second" };
@@ -121,7 +126,7 @@ namespace Microsoft.Maui.DeviceTests
 				carousel.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
 				{
 					SnapPointsType = snapPointsType,
-					SnapPointsAlignment = SnapPointsAlignment.Center,
+					SnapPointsAlignment = snapPointsAlignment,
 					ItemSpacing = itemSpacing
 				};
 			}

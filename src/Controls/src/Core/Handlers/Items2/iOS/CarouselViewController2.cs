@@ -424,10 +424,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 			bool settledLoopReset = current?.Loop == true && !needsResetForSelection;
 			bool deferSettledSelection = settledLoopReset || (!needsResetForSelection && resetNativeOffset);
-			// Unsnapped and centered full-page vertical layouts have a valid first page at zero offset.
-			bool deferVerticalSelection = current is { Loop: false } &&
+			var layout = current?.ItemsLayout;
+			// With no vertical peek, a singleton fills the page regardless of snap alignment or spacing.
+			bool supportsDeferredSingletonSelection = current is { Loop: false } &&
 				current.PeekAreaInsets.VerticalThickness == 0 &&
-				current.ItemsLayout is { Orientation: ItemsLayoutOrientation.Vertical } layout &&
+				layout is { Orientation: ItemsLayoutOrientation.Vertical };
+			// Multi-item layouts must also account for how snapping affects the first page.
+			bool deferVerticalSelection = supportsDeferredSingletonSelection &&
 				(layout.SnapPointsType == SnapPointsType.None ||
 					layout is
 					{
@@ -435,20 +438,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						SnapPointsAlignment: SnapPointsAlignment.Center,
 						ItemSpacing: 0
 					});
-			// A singleton's full-page offset is unambiguous, including when spacing
-			// would affect a multi-item MandatorySingle layout.
-			bool deferSingletonVerticalSelection = current is { Loop: false } &&
-				current.PeekAreaInsets.VerticalThickness == 0 &&
-				current.ItemsLayout is
-				{
-					Orientation: ItemsLayoutOrientation.Vertical,
-					SnapPointsType: SnapPointsType.MandatorySingle,
-					SnapPointsAlignment: SnapPointsAlignment.Center
-				};
 			bool wasReloadingDeferredSelection = _isReloadingDeferredSelection;
 			bool wasDeferringSingletonReloadSelection = _deferSingletonReloadSelection;
 			_isReloadingDeferredSelection |= deferSettledSelection || deferVerticalSelection;
-			_deferSingletonReloadSelection |= deferSingletonVerticalSelection;
+			_deferSingletonReloadSelection |= supportsDeferredSingletonSelection;
 			try
 			{
 				base.UpdateItemsSource();
@@ -519,7 +512,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				// Native offset repair must not publish the default selection before the app can redirect it.
-				bool deferSingletonSelection = resetSource.ItemCount == 1 && deferSingletonVerticalSelection;
+				bool deferSingletonSelection = resetSource.ItemCount == 1 && supportsDeferredSingletonSelection;
 				bool deferSelection = !needsResetForSelection || deferVerticalSelection || deferSingletonSelection;
 				if (resetNativeOffset || carousel.Loop)
 				{
