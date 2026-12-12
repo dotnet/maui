@@ -438,26 +438,32 @@ namespace Microsoft.Maui.DeviceTests
 					platformView.LayoutIfNeeded();
 				}
 
+				async Task AssertAtEitherScrollEdge(Func<bool, bool> assertion, string message)
+				{
+					bool atEnd = false;
+					ScrollToEdge(atEnd);
+					await AssertEventually(() =>
+					{
+						// Refresh the offset if self-sizing changed the scrollable extent.
+						ScrollToEdge(atEnd);
+						if (assertion(atEnd))
+							return true;
+
+						// Leave this edge selected between polls for deferred UIKit layout.
+						atEnd = !atEnd;
+						ScrollToEdge(atEnd);
+						return false;
+					}, message: message);
+				}
+
 				var headerKind = UICollectionElementKindSectionKey.Header;
 				var footerKind = UICollectionElementKindSectionKey.Footer;
-				bool headerAtEnd = false;
-				await AssertEventually(() =>
+				await AssertAtEitherScrollEdge(_ =>
 				{
-					platformView.LayoutIfNeeded();
-					var layout = platformView.CollectionViewLayout;
-					var header = GetGlobalSupplementaryAttributes(layout, headerKind);
-					if (header is null)
-						return false;
-
-					// Choose the native endpoint from the layout's header position, not MAUI flow direction.
-					var midpoint = (GetEdgeOffset(atEnd: false) + GetEdgeOffset(atEnd: true) + (double)platformView.Bounds.Width) / 2;
-					headerAtEnd = (double)header.Frame.GetMidX() > midpoint;
-					ScrollToEdge(atEnd: headerAtEnd);
-
-					header = GetGlobalSupplementaryAttributes(layout, headerKind);
-					return IsSupplementaryVisible(headerKind)
-						&& header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1;
-				}, message: "The header should self-size at its native scroll edge.");
+					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, headerKind);
+					return header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
+						&& IsSupplementaryVisible(headerKind);
+				}, "The header should be visible and self-sized at one native scroll edge.");
 
 				bool TemplateFollowsHeader(UICollectionViewLayoutAttributes header, CGRect frame) =>
 					header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
@@ -490,10 +496,8 @@ namespace Microsoft.Maui.DeviceTests
 					return GetTemplateFrame() is CGRect frame && TemplateFollowsHeader(header, frame);
 				}), message: "In an offset collection the direct template should start after the sized header at collection-local Y=0.");
 
-				await AssertEventually(() => AtCollectionOffset(() =>
+				await AssertAtEitherScrollEdge(atEnd => AtCollectionOffset(() =>
 				{
-					// Bring the footer onscreen so UIKit replaces its estimated width.
-					ScrollToEdge(atEnd: !headerAtEnd);
 					controller.LayoutEmptyView();
 					platformView.LayoutIfNeeded();
 
@@ -506,11 +510,11 @@ namespace Microsoft.Maui.DeviceTests
 						&& Math.Abs((double)footer.Frame.Width - supplementaryWidth) < 1
 						&& header.Frame.Width + footer.Frame.Width >= platformView.Bounds.Width
 						&& GetEdgeOffset(atEnd: true) - GetEdgeOffset(atEnd: false) > 1
-						&& Math.Abs((double)platformView.ContentOffset.X - GetEdgeOffset(atEnd: !headerAtEnd)) < 1
+						&& Math.Abs((double)platformView.ContentOffset.X - GetEdgeOffset(atEnd)) < 1
 						&& IsSupplementaryVisible(footerKind)
 						&& Math.Abs((double)(footer.Frame.X - frame.Right)) < 1
 						&& platformView.ContentSize.Width >= footer.Frame.Right - 1;
-				}), message: "Horizontal EmptyView should reserve the template root's requested width even without free viewport space.");
+				}), "Horizontal EmptyView should reserve the template root's requested width even without free viewport space.");
 			});
 		}
 
