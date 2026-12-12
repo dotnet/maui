@@ -851,7 +851,7 @@ namespace Microsoft.Maui.Controls
 					!_itemsSourceChangedSinceBindingsCompleted &&
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
-					GetTwoWayTypedAncestorItemBinding(out _, allowMultipleWritableChildren: inlineItems) is not null &&
+					GetTwoWayTypedAncestorItemBinding(out _, allowMultipleWritableChildren: itemsSourceBinding is null) is not null &&
 					((inlineItems && !_handlerItemsPending) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						 allowStableItemsMappingCustomization: independentItems,

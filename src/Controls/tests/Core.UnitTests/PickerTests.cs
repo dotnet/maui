@@ -5557,14 +5557,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false)]
 		[InlineData(true, true)]
 		[InlineData(true, false, true)]
-		public void WritableTypedAncestorItemPreservesInlineSelectionNotificationOrder(bool composite, bool editItems,
-			bool echoSelection = false)
+		[InlineData(true, false, false, true)]
+		public void WritableTypedAncestorItemPreservesUnboundItemsSelectionNotificationOrder(bool composite, bool editItems,
+			bool echoSelection = false, bool assignItemsSource = false)
 		{
 			var previous = new PickerSelectionContext(null, "A") { Caption = "Previous" };
 			var next = new PickerSelectionContext(null, "B") { Caption = "Next" };
 			var picker = new Picker();
-			picker.Items.Add("A");
-			picker.Items.Add("B");
+			if (assignItemsSource)
+				picker.ItemsSource = new[] { "A", "B" };
+			else
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
 			var parent = new ContentView { Content = picker, BindingContext = previous };
 			var owner = composite && echoSelection
 				? new ContentView { Content = parent, BindingContext = new PickerSelectionContext(null, "A") }
