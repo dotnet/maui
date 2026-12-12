@@ -148,7 +148,7 @@ namespace Microsoft.Maui.Platform
 
 				bool allowStandaloneNavigation = view is null && headerSnapshot is null &&
 					isHostless && (uri.IsFile || uri.Scheme == "data" ||
-						string.Equals(uri.AbsoluteUri, "about:blank", StringComparison.OrdinalIgnoreCase));
+						string.Equals(uri.GetLeftPart(UriPartial.Query), "about:blank", StringComparison.OrdinalIgnoreCase));
 
 				if (handler is not null && headerSnapshot is not null && !IsUriWithLocalScheme(uri))
 				{
