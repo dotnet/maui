@@ -16,7 +16,12 @@ using AViewCompat = AndroidX.Core.View.ViewCompat;
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 
-	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView
+	internal interface IItemViewRecycling
+	{
+		bool KeepItemViewsParented { get; }
+	}
+
+	public class MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource> : RecyclerView, IMauiRecyclerView<TItemsView>, IMauiRecyclerView, IScrollAnchorRecyclerView, IItemViewRecycling
 		where TItemsView : ItemsView
 		where TAdapter : ItemsViewAdapter<TItemsView, TItemsViewSource>
 		where TItemsViewSource : IItemsViewSource
@@ -39,6 +44,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly DataChangeObserver _emptyCollectionObserver;
 		readonly DataChangeObserver _itemsUpdateScrollObserver;
 		readonly DataChangeObserver _scrollAnchorObserver;
+		readonly ItemViewRecyclePool _ownedPool;
+		bool _usingOwnedPool;
+		bool IItemViewRecycling.KeepItemViewsParented => _usingOwnedPool;
+		readonly PoolResetObserver _poolResetObserver;
 		readonly Func<MotionEvent, bool> _dispatchTouchEventToRecyclerView;
 		ParentScrollGestureDispatcher _parentScrollGestureDispatcher;
 
@@ -75,20 +84,81 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_emptyCollectionObserver = new DataChangeObserver(_ => UpdateEmptyViewVisibility());
 			_itemsUpdateScrollObserver = new DataChangeObserver(AdjustScrollForItemUpdate);
 			_scrollAnchorObserver = new DataChangeObserver(_ => ScrollAnchorItemsChanged());
+			if (!AppContext.TryGetSwitch("Microsoft.Maui.RuntimeFeature.UseLegacyAndroidItemViewLifecycle", out var useLegacy) || !useLegacy)
+			{
+				_ownedPool = new ItemViewRecyclePool();
+				base.SetRecycledViewPool(_ownedPool);
+				_usingOwnedPool = true;
+				_poolResetObserver = new PoolResetObserver(ClearOwnedPool, ClearOwnedPoolIfSourceEmpty);
+			}
 			_dispatchTouchEventToRecyclerView = DispatchTouchEventToRecyclerView;
 			_parentScrollGestureDispatcher = new ParentScrollGestureDispatcher(this);
 		}
 
 		public override void SetAdapter(Adapter adapter)
 		{
+			StopWatchingPoolResets();
 			base.SetAdapter(adapter);
+			StartWatchingPoolResets(adapter);
 			_accessibilityMetadata?.InvalidateCache();
 		}
 
 		public override void SwapAdapter(Adapter adapter, bool removeAndRecycleExistingViews)
 		{
+			StopWatchingPoolResets();
 			base.SwapAdapter(adapter, removeAndRecycleExistingViews);
+			StartWatchingPoolResets(adapter);
 			_accessibilityMetadata?.InvalidateCache();
+		}
+
+		public override void SetRecycledViewPool(RecycledViewPool pool)
+		{
+			var previouslyUsingOwnedPool = _usingOwnedPool;
+			_usingOwnedPool = _ownedPool is not null && pool == _ownedPool;
+			base.SetRecycledViewPool(pool);
+			if (previouslyUsingOwnedPool && !_usingOwnedPool)
+			{
+				_ownedPool.Clear();
+			}
+		}
+
+		void StopWatchingPoolResets()
+		{
+			if (_poolResetObserver is not null)
+			{
+				GetAdapter()?.UnregisterAdapterDataObserver(_poolResetObserver);
+			}
+		}
+
+		void StartWatchingPoolResets(Adapter adapter)
+		{
+			if (_poolResetObserver is not null)
+			{
+				adapter?.RegisterAdapterDataObserver(_poolResetObserver);
+			}
+		}
+
+		void ClearOwnedPool()
+		{
+			if (_usingOwnedPool)
+			{
+				_ownedPool.Clear();
+			}
+		}
+
+		void ClearOwnedPoolIfSourceEmpty(int positionStart)
+		{
+			if (!_usingOwnedPool || GetAdapter() is not IItemsViewAdapter { ItemsSource: { } source })
+			{
+				return;
+			}
+
+			var headerCount = source.HasHeader ? 1 : 0;
+			// A removal after the first data position cannot empty the source.
+			if (positionStart <= headerCount && source.Count == headerCount + (source.HasFooter ? 1 : 0))
+			{
+				ClearOwnedPool();
+			}
 		}
 
 		protected override void OnAttachedToWindow()
