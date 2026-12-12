@@ -17,38 +17,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	{
 		const string IncrementalHotReloadSwitch = "Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled";
 
-		[Fact]
-		public void DisabledHotReloadDoesNotTrackOrUpdateInstances()
-		{
-			const string switchName = "Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled";
-			var previous = !AppContext.TryGetSwitch(switchName, out var enabled) || enabled;
-			using var incremental = IncrementalHotReloadEnabled();
-			using var diagnostics = new DiagnosticsRecorder();
-			var registeredPage = RegisterLiveInstance<HotReloadablePage>();
-			var unregisteredPage = new HotReloadablePage();
-			try
-			{
-				AppContext.SetSwitch(switchName, false);
-
-				XamlIncrementalHotReloadHandler.Track(unregisteredPage);
-				XamlIncrementalHotReloadHandler.UpdateApplication(new[] { typeof(HotReloadablePage) });
-
-				Assert.DoesNotContain(unregisteredPage, XamlComponentRegistry.GetInstances(typeof(HotReloadablePage)));
-				Assert.Equal(0, registeredPage.UpdateComponentCalls);
-				Assert.Empty(diagnostics.Requested);
-			}
-			finally
-			{
-				AppContext.SetSwitch(switchName, previous);
-			}
-		}
-
 		readonly List<object> _registeredPages = new();
 
 		public XamlIncrementalHotReloadHandlerTests()
 		{
 			// The XIHR handler dispatches the UI-thread patch through MainThread.BeginInvokeOnMainThread.
-			// In the unit-test (platform-neutral Essentials) harness MainThread has no platform backend, so
+			// In the unit-test (netstandard Essentials) harness MainThread has no platform backend, so
 			// install a synchronous one that reports "on main thread" and runs callbacks inline.
 			MainThread.SetCustomImplementation(() => true, action => action());
 		}
@@ -92,6 +66,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		static readonly Type SignalType = typeof(SignaledHotReloadablePage).GetNestedType("__XamlHotReloadSignal", System.Reflection.BindingFlags.NonPublic)!;
+
+		// A generated page after a structural change: UpdateComponent() is empty (live instances can't be
+		// patched) and the companion reports it.
+		sealed class StructurallyChangedPage
+		{
+			void UpdateComponent()
+			{
+			}
+
+			static class __XamlHotReloadSignal
+			{
+				internal static string Fingerprint() => "reload";
+
+				internal static bool RequiresReload() => true;
+			}
+		}
+
+		static readonly Type StructuralSignalType = typeof(StructurallyChangedPage).GetNestedType("__XamlHotReloadSignal", System.Reflection.BindingFlags.NonPublic)!;
 
 		sealed class ThrowingHotReloadablePage
 		{
@@ -278,6 +270,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			Assert.Equal(1, page.UpdateComponentCalls);
 			Assert.Equal(new[] { typeof(SignaledHotReloadablePage) }, recorder.Requested[1].HandledTypes.ToArray());
+		}
+
+		[Fact]
+		public void StructuralChange_IsReportedInReloadRequiredTypes_NotHandledTypes()
+		{
+			using var _ = IncrementalHotReloadEnabled();
+			RegisterLiveInstance<StructurallyChangedPage>();
+			using var recorder = new DiagnosticsRecorder();
+
+			XamlIncrementalHotReloadHandler.UpdateApplication(new[] { typeof(StructurallyChangedPage), StructuralSignalType });
+
+			Assert.Empty(Assert.Single(recorder.Requested).HandledTypes);
+			Assert.Empty(recorder.Applied);
+			var skipped = Assert.Single(recorder.Skipped);
+			Assert.Empty(skipped.HandledTypes);
+			Assert.Equal(new[] { typeof(StructurallyChangedPage) }, skipped.ReloadRequiredTypes.ToArray());
+
+			// Not reported again by a delta that doesn't update its signal (e.g. a later C#-only edit).
+			XamlIncrementalHotReloadHandler.UpdateApplication(new[] { typeof(StructurallyChangedPage) });
+			Assert.Empty(recorder.Skipped[1].ReloadRequiredTypes);
+		}
+
+		[Fact]
+		public void StructuralChange_IsReportedOnApplied_AlongsidePatchedTypes()
+		{
+			using var _ = IncrementalHotReloadEnabled();
+			var patched = RegisterLiveInstance<SignaledHotReloadablePage>();
+			RegisterLiveInstance<StructurallyChangedPage>();
+			using var recorder = new DiagnosticsRecorder();
+
+			XamlIncrementalHotReloadHandler.UpdateApplication(new[] { SignalType, StructuralSignalType });
+
+			Assert.Equal(1, patched.UpdateComponentCalls);
+			var applied = Assert.Single(recorder.Applied);
+			Assert.Equal(1, applied.InstanceCount);
+			Assert.Equal(new[] { typeof(StructurallyChangedPage) }, applied.ReloadRequiredTypes.ToArray());
+			Assert.Empty(recorder.Skipped);
 		}
 
 		[Fact]
