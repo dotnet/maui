@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
@@ -2061,9 +2062,15 @@ namespace Microsoft.Maui.DeviceTests
 
 				if (items is ObservableGeneratingGroup notifying)
 				{
+					NotifyCollectionChangedAction? updateAction = null;
+					var observableSource = Assert.IsType<ObservableItemsSource>(
+						isGrouped ? source.GroupItemsViewSource(index) : source);
+					observableSource.CollectionViewUpdating += (_, args) => updateAction = args.Action;
+
 					notifying.ReplaceLastItem();
 					Assert.Same(item, source[index]);
 					Assert.Same(item, SelectedItem());
+					Assert.Equal(NotifyCollectionChangedAction.Replace, updateAction);
 				}
 
 				((UICollectionViewDelegate)platform.Delegate).ItemDeselected(platform, index);

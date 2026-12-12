@@ -139,16 +139,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!collectionView.Hidden)
 				collectionView.NumberOfItemsInSection(_section);
 
-			if (_deferredItems is not null)
+			if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args))
 			{
-				if (!TryUpdateDeferredItems(_deferredItems, _itemsSource, args))
-					_deferredItems = MaterializeItems();
+				_deferredItems = MaterializeItems();
 				Reload();
 				return;
 			}
 
 			if (_itemsSource is not IList && _groupedSource?.TryGetTarget(out var groupedSource) == true &&
-				groupedSource.UpdateDeferredGroup(_section, _itemsSource, args))
+				groupedSource.DeferredGroupNeedsReload(_section, _itemsSource, args))
 			{
 				Reload();
 				return;
@@ -286,7 +285,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var start = Math.Min(args.OldStartingIndex, args.NewStartingIndex);
 			var end = Math.Max(args.OldStartingIndex, args.NewStartingIndex) + count;
 
-			Update(c => c.ReloadItems(CreateIndexesFrom(start, end)), args);
+			Update(c => c.ReloadItems(CreateIndexesFrom(start, end - start)), args);
 		}
 
 		internal int ItemsCount()
@@ -357,48 +356,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			foreach (var item in _itemsSource)
 				items.Add(item);
 			return items;
-		}
-
-		internal static bool TryUpdateDeferredItems(IList items, IEnumerable source, NotifyCollectionChangedEventArgs change)
-		{
-			if (change.Action == NotifyCollectionChangedAction.Reset)
-				return false;
-
-			var oldCount = change.OldItems?.Count ?? 0;
-			var newCount = change.NewItems?.Count ?? 0;
-			var oldStart = change.OldStartingIndex;
-			var newStart = change.NewStartingIndex;
-			var survivorCount = items.Count - oldCount;
-			if (survivorCount < 0 ||
-				(oldCount > 0 && (uint)oldStart > (uint)survivorCount) ||
-				(newCount > 0 && (uint)newStart > (uint)survivorCount))
-				return false;
-
-			// The event identifies the edit, but its payload need not contain the projected objects.
-			var inserted = newCount == 0 ? Array.Empty<object>() : new object[newCount];
-			if (change.Action == NotifyCollectionChangedAction.Move)
-			{
-				for (var i = 0; i < newCount; i++)
-					inserted[i] = items[oldStart + i];
-			}
-			else
-			{
-				var index = 0;
-				foreach (var current in source)
-				{
-					if (newCount > 0 && (uint)(index - newStart) < (uint)newCount)
-						inserted[index - newStart] = current;
-					index++;
-				}
-				if (index != survivorCount + newCount)
-					return false;
-			}
-
-			for (var i = 0; i < oldCount; i++)
-				items.RemoveAt(oldStart);
-			for (var i = 0; i < newCount; i++)
-				items.Insert(newStart + i, inserted[i]);
-			return true;
 		}
 
 		void Update(Action<UICollectionView> update, NotifyCollectionChangedEventArgs args)

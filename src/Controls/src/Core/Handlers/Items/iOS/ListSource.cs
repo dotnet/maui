@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using Foundation;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
@@ -61,6 +62,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public int ItemCount => _itemsSource.Count;
 
 		public int Count => _itemsSource.Count;
+
+		internal bool TryUpdateSnapshot(IEnumerable source, NotifyCollectionChangedEventArgs change) =>
+			_itemsSource is List<object> snapshot && DeferredItemsSnapshot.TryUpdate(snapshot, source, change);
 
 		public bool IsReadOnly => _itemsSource.IsReadOnly;
 

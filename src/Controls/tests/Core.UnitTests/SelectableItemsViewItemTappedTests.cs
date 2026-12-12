@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
+using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Handlers;
 using Xunit;
 
@@ -7,6 +9,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class SelectableItemsViewItemTappedTests : BaseTestFixture
 	{
+		[Fact]
+		public void DeferredSnapshotRemovesRangeWithoutEnumeratingTheSource()
+		{
+			var snapshot = new List<object> { new(), new(), new(), new() };
+			var first = snapshot[0];
+			var last = snapshot[3];
+			var reads = 0;
+			var source = Enumerable.Range(0, 2).Select(_ => { reads++; return new object(); });
+			var change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, new[] { 1, 2 }, 1);
+
+			Assert.True(DeferredItemsSnapshot.TryUpdate(snapshot, source, change));
+
+			Assert.Equal(0, reads);
+			Assert.Collection(snapshot, item => Assert.Same(first, item), item => Assert.Same(last, item));
+		}
+
 		[Fact]
 		public void UngroupedTapReportsItemAndSourceIndex()
 		{
