@@ -2738,14 +2738,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 61)]
-		[InlineData(true, 0)]
-		public Task QueuedGroupedIndexScrollRetainsOnlyUniquePlainListAcrossIndexlessRootMove(bool repeated, int expectedPosition)
+		[InlineData(false, false, 61)]
+		[InlineData(true, false, 0)]
+		[InlineData(false, true, 60)]
+		public Task QueuedGroupedIndexScrollRetainsOnlyUniquePlainListAcrossAmbiguousRootChange(bool repeated, bool insert, int expectedPosition)
 		{
 			var first = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
-			var groups = new RangeObservableCollection<List<string>> { first, new() { "second" } };
+			var second = new List<string> { "second" };
+			var groups = new RangeObservableCollection<List<string>> { first, second };
 			if (repeated)
 				groups.Add(first);
+			if (insert)
+				groups.Add(second);
 
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
@@ -2760,7 +2764,11 @@ namespace Microsoft.Maui.DeviceTests
 				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
 					onInsert: _ =>
 					{
-						if (++insertions == 2)
+						if (++insertions != 2)
+							return;
+						if (insert)
+							groups.InsertWithoutIndex(1, second);
+						else
 							groups.MoveWithoutOldIndex(0, 1);
 					});
 				recycler.SetAdapter(null);
@@ -2776,7 +2784,7 @@ namespace Microsoft.Maui.DeviceTests
 					await DispatchBarrier(view);
 					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}",
-						$"reset|count={initialCount + 2}" }, observer.Events);
+						$"reset|count={initialCount + (insert ? 3 : 2)}" }, observer.Events);
 					Layout(recycler);
 					Assert.Equal(expectedPosition, Assert.IsAssignableFrom<LinearLayoutManager>(
 						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
