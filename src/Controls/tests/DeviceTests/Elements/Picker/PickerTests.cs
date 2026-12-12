@@ -210,7 +210,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#if ANDROID
+#if ANDROID || IOS || MACCATALYST
 		[Fact]
 		public async Task PrependedItemsSourceMappingSeesRefreshedItems()
 		{
