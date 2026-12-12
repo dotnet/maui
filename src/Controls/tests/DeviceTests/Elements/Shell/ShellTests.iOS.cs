@@ -161,6 +161,23 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		protected async Task OpenFlyout(ShellRenderer shellRenderer, TimeSpan? timeOut = null)
+		{
+			var flyoutView = GetFlyoutPlatformView(shellRenderer);
+			shellRenderer.Shell.FlyoutIsPresented = true;
+
+			await AssertEventually(() => flyoutView.Frame.X == 0, timeOut?.Milliseconds ?? 1000);
+
+			return;
+		}
+
+		protected UIView GetFlyoutPlatformView(ShellRenderer shellRenderer)
+		{
+			var vcs = shellRenderer.ViewController;
+			var flyoutContent = vcs.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().First();
+			return flyoutContent.View;
+		}
+
 #if !MACCATALYST
 		[Fact(DisplayName = "Page Adjust When Top Tabs Are Present")]
 		public async Task PageAdjustsWhenTopTabsArePresent()
@@ -841,16 +858,6 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		protected async Task OpenFlyout(ShellRenderer shellRenderer, TimeSpan? timeOut = null)
-		{
-			var flyoutView = GetFlyoutPlatformView(shellRenderer);
-			shellRenderer.Shell.FlyoutIsPresented = true;
-
-			await AssertEventually(() => flyoutView.Frame.X == 0, timeOut?.Milliseconds ?? 1000);
-
-			return;
-		}
-
 		internal Graphics.Rect GetFrameRelativeToFlyout(ShellRenderer shellRenderer, IView view)
 		{
 			var platformView = (view.Handler as IPlatformViewHandler).PlatformView;
@@ -862,13 +869,6 @@ namespace Microsoft.Maui.DeviceTests
 			var platformView = GetFlyoutPlatformView(renderer);
 			Assert.Equal(result, platformView.Frame.X == 0);
 			return Task.CompletedTask;
-		}
-
-		protected UIView GetFlyoutPlatformView(ShellRenderer shellRenderer)
-		{
-			var vcs = shellRenderer.ViewController;
-			var flyoutContent = vcs.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().First();
-			return flyoutContent.View;
 		}
 
 		internal Graphics.Rect GetFlyoutFrame(ShellRenderer shellRenderer)
