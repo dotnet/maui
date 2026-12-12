@@ -224,6 +224,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task BackgroundReplayPreservesColorChangedByNativeCallback()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			tabs.BarBackgroundColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null &&
+					nav.PaneContentGrid?.Background is WSolidColorBrush brush && brush.Color == Colors.Blue.ToWindowsColor());
+				var top = nav.TopNavArea;
+				top.Background = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				var property = UI.Xaml.Controls.StackPanel.BackgroundProperty;
+				bool updated = false;
+				long token = top.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (updated)
+						return;
+					updated = true;
+					tabs.BarBackgroundColor = Colors.Green;
+				});
+				try
+				{
+					tabs.Handler.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
+					Assert.True(updated);
+					Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(top.Background).Color);
+					Assert.Equal(Colors.Green.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(nav.PaneContentGrid.Background).Color);
+				}
+				finally
+				{
+					top.UnregisterPropertyChangedCallback(property, token);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task InitialPaneModeCallbackCanDisconnectTabbedPageHandler()
 		{
 			SetupBuilder();

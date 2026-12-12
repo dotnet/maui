@@ -668,9 +668,14 @@ namespace Microsoft.Maui.Controls
 			if (!_replayingAdaptiveBackground)
 				_topBackgroundBeforeOptIn = null;
 
-			var background = BarBackground ?? BarBackgroundColor?.AsPaint();
+			var brush = BarBackground;
+			var color = brush is null ? BarBackgroundColor : null;
+			var background = brush ?? color?.AsPaint();
 			var topSnapshot = _topBackgroundBeforeOptIn?.Background;
 			navigationView.UpdateTopNavAreaBackground(background);
+			// A synchronous native callback can map a newer background on the same view.
+			if (!ReferenceEquals(BarBackground, brush) || (brush is null && !Equals(BarBackgroundColor, color)))
+				return;
 			if (topSnapshot is not null && ReferenceEquals(_topBackgroundBeforeOptIn?.Background, topSnapshot))
 				topSnapshot.RecordAppliedValue();
 			if (TabBarDisplayMode != TabBarDisplayMode.Default && GetActiveTabNavigationView() == navigationView)
