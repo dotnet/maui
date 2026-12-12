@@ -263,13 +263,15 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(true, true)]
-		public async Task PrependedItemsSourceMappingSeesRefreshedItems(bool bindItem, bool wrapItemsMapper = false)
+		[InlineData(true, false, false)]
+		public async Task PrependedItemsSourceMappingSeesRefreshedItems(bool bindItem, bool wrapItemsMapper = false, bool bindIndex = true)
 		{
 			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
 			if (bindItem)
 				picker.SetBinding(Picker.SelectedItemProperty, nameof(AncestorIndexContext.Item), BindingMode.OneWay);
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
 
 			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
 			{
@@ -302,13 +304,15 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task MaterialItemsSourceMappingSeesRefreshedItems(bool bindItem)
+		[InlineData(true, false)]
+		public async Task MaterialItemsSourceMappingSeesRefreshedItems(bool bindItem, bool bindIndex = true)
 		{
 			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
 			if (bindItem)
 				picker.SetBinding(Picker.SelectedItemProperty, nameof(AncestorIndexContext.Item), BindingMode.OneWay);
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
 
 			await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
 			{
