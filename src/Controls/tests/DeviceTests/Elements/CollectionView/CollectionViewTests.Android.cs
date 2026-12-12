@@ -830,8 +830,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task VerticalEmptyViewWaitsForContentViewFooterHeightFromTrigger()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task VerticalEmptyViewWaitsForFooterHeightFromInheritedIsEnabledTrigger(bool useGrid)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -848,19 +850,17 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = Array.Empty<string>(),
 				FooterTemplate = new DataTemplate(() =>
 				{
-					var footer = new ContentView
+					View footer = useGrid ? new Grid() : new ContentView();
+					footer.Triggers.Add(new Trigger(footer.GetType())
 					{
-						Triggers =
-						{
-							new Trigger(typeof(ContentView))
-							{
-								Property = VisualElement.IsEnabledProperty,
-								Value = false,
-								Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
-							}
-						}
-					};
-					footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
+						Property = VisualElement.IsEnabledProperty,
+						Value = false,
+						Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
+					});
+					if (useGrid)
+						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".", source: 0d));
+					else
+						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 					Assert.True(footer.IsEnabled);
 					Assert.Equal(-1d, footer.HeightRequest);
 					return footer;
@@ -885,8 +885,9 @@ namespace Microsoft.Maui.DeviceTests
 				}, timeout: 5000);
 				Assert.Equal(0d, firstHeight);
 				var footerHolder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(1));
-				var realizedFooter = Assert.IsType<ContentView>(footerHolder.View);
+				var realizedFooter = Assert.IsAssignableFrom<View>(footerHolder.View);
 				Assert.False(realizedFooter.IsEnabled);
+				Assert.False(realizedFooter.GetIsBound(VisualElement.IsEnabledProperty));
 				Assert.Equal(48d, realizedFooter.HeightRequest);
 			});
 		}
