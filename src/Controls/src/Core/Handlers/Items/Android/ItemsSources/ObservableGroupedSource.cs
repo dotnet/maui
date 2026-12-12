@@ -230,7 +230,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
 		{
-			if (count != 1 || fromPosition == toPosition
+			if (count != 1
 				|| _notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
 				return;
 

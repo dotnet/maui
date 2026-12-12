@@ -3171,16 +3171,20 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task RemovingGroupAfterNativeCrossGroupMoveUsesPublishedCount(bool forward, bool decoratedEmptyDestination)
+		[InlineData(false, false, 1, false)]
+		[InlineData(true, false, 1, false)]
+		[InlineData(true, true, 1, false)]
+		[InlineData(true, false, 2, false)]
+		[InlineData(true, false, 1, true)]
+		public async Task RemovingGroupAfterNativeCrossGroupMoveUsesPublishedCount(bool forward, bool decoratedEmptyDestination, int moves, bool samePosition)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var first = new List<string> { "First", "Middle" };
+				if (moves > 1)
+					first.Add("Prior to batch");
 				var second = decoratedEmptyDestination ? new List<string>() : new List<string> { "Second" };
 				var groups = new ObservableCollection<List<string>> { first, second };
 				var collectionView = new CollectionView
@@ -3200,9 +3204,14 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					if (forward)
 					{
-						second.Add(first[1]);
-						first.RemoveAt(1);
-						adapter.NotifyItemMoved(decoratedEmptyDestination ? 2 : 1, decoratedEmptyDestination ? 4 : 2);
+						for (int n = 0; n < moves; n++)
+						{
+							second.Insert(samePosition ? 0 : second.Count, first[1]);
+							first.RemoveAt(1);
+						}
+						for (int n = 0; n < moves; n++)
+							adapter.NotifyItemMoved(decoratedEmptyDestination ? 2 : 1,
+								decoratedEmptyDestination ? 4 : samePosition ? 1 : moves + 1);
 					}
 					else
 					{
