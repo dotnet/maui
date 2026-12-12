@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	/// </summary>
 	public sealed partial class StyleSheet : IStyle
 	{
-		static readonly ConcurrentDictionary<string, CompiledSheet> s_compiledRules = new(StringComparer.Ordinal);
+		static readonly ConditionalWeakTable<Assembly, ConcurrentDictionary<string, CompiledSheet>> s_compiledRules = new();
 
 		// Enhanced: whether the rules were read with the enhanced CSS grammar (MauiEnhancedCssEnabled).
 		sealed record CompiledSheet(Func<CompiledCssRule[]> Rules, string[] Imports, bool Enhanced);
@@ -31,14 +31,15 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>
 		/// Registers the pre-parsed rules of a CSS resource. Used by source-generated code; not intended to be called directly.
 		/// </summary>
-		/// <param name="key">The resource key, formatted as <c>"{AssemblyName}|{resourcePath}"</c>.</param>
+		/// <param name="assembly">The assembly containing the resource.</param>
+		/// <param name="resourcePath">The path of the resource in the assembly.</param>
 		/// <param name="rules">Returns the rules, in source order, that <see cref="FromResource(string, Assembly, XamlLineInfo)"/> would parse from the resource.</param>
 		[EditorBrowsable(EditorBrowsableState.Never)]
-		public static void RegisterCompiled(string key, Func<CompiledCssRule[]> rules)
+		public static void RegisterCompiled(Assembly assembly, string resourcePath, Func<CompiledCssRule[]> rules)
 		{
-			if (key == null)
-				throw new ArgumentNullException(nameof(key));
-			s_compiledRules[key] = new CompiledSheet(rules ?? throw new ArgumentNullException(nameof(rules)), null, Enhanced: false);
+			ArgumentNullException.ThrowIfNull(resourcePath);
+			var compiled = new CompiledSheet(rules ?? throw new ArgumentNullException(nameof(rules)), null, Enhanced: false);
+			s_compiledRules.GetValue(assembly, static _ => new(StringComparer.Ordinal))[resourcePath] = compiled;
 		}
 
 		/// <summary>
@@ -70,8 +71,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 		}
 
-		internal static string GetCompiledKey(Assembly assembly, string resourcePath)
-			=> assembly.GetName().Name + "|" + resourcePath;
+		static CompiledSheet FindCompiled(Assembly assembly, string resourcePath)
+			=> assembly != null && resourcePath != null && s_compiledRules.TryGetValue(assembly, out var resources)
+				&& resources.TryGetValue(resourcePath, out var compiled) ? compiled : null;
 
 		// Retained for compatibility with existing compiled XAML.
 		/// <summary>Creates a <see cref="StyleSheet"/> from an embedded resource.</summary>
@@ -94,7 +96,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 
 			var resString = GetResourceOverride(resourcePath, assembly, styleSheet);
-			if (resString == null && assembly != null && s_compiledRules.TryGetValue(GetCompiledKey(assembly, resourcePath), out var compiled) && !compiled.Enhanced)
+			if (resString == null && FindCompiled(assembly, resourcePath) is { Enhanced: false } compiled)
 			{
 				Populate(styleSheet, compiled.Rules());
 				return styleSheet;

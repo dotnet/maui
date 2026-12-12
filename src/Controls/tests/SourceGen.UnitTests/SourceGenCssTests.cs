@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -167,7 +169,7 @@ label { color: white; }
 		var source = CompiledSource(result);
 		Assert.Contains("[global::System.Runtime.CompilerServices.ModuleInitializer]", source, StringComparison.Ordinal);
 		Assert.Contains("RegisterCompiled(typeof(__CompiledCss_Styles_App_", source, StringComparison.Ordinal);
-		Assert.Contains("+ \"|Styles/App.css\", GetRules)", source, StringComparison.Ordinal);
+		Assert.Contains(".Assembly, \"Styles/App.css\", GetRules)", source, StringComparison.Ordinal);
 		Assert.Contains("new global::Microsoft.Maui.Controls.StyleSheets.CompiledCssRule(\".primary \", ", source, StringComparison.Ordinal);
 		Assert.Contains("KeyValuePair<string, string>(\"background-color\", \"#FF5733\")", source, StringComparison.Ordinal);
 		// The resource id attribute is emitted once, by the CSS code-behind.
@@ -236,7 +238,7 @@ label { color: white; }
 				public class StyleSheet
 				{
 					public static StyleSheet CreateCompiled(CompiledCssRule[] rules) => throw new System.NotImplementedException();
-					public static void RegisterCompiled(string path, System.Func<CompiledCssRule[]> factory) { }
+					public static void RegisterCompiled(System.Reflection.Assembly assembly, string path, System.Func<CompiledCssRule[]> factory) { }
 				}
 			}
 			namespace Microsoft.Maui.Controls.Xaml
@@ -459,7 +461,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	public sealed class StyleSheet
 	{
 		public static StyleSheet CreateCompiled(CompiledCssRule[] rules) => throw new System.NotImplementedException();
-		public static void RegisterCompiled(string key, System.Func<CompiledCssRule[]> factory) => throw new System.NotImplementedException();
+		public static void RegisterCompiled(System.Reflection.Assembly assembly, string path, System.Func<CompiledCssRule[]> factory) => throw new System.NotImplementedException();
 	}
 }
 
@@ -592,6 +594,54 @@ namespace Test
 	[Collection("Enhanced CSS runtime")]
 	public class EnhancedCssRuntimeTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void CompiledCssResourcesAreIsolatedAcrossLoadContexts(bool enhanced)
+		{
+			const string path = "Styles/App.css";
+			const string enhancedSwitch = "Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled";
+			var compilation = CreateMauiCompilation($"CssPlugin{Guid.NewGuid():N}");
+			var first = new AssemblyLoadContext("RedCssPlugin", isCollectible: true);
+			var second = new AssemblyLoadContext("BlueCssPlugin", isCollectible: true);
+			AppContext.TryGetSwitch(enhancedSwitch, out var previous);
+			AppContext.SetSwitch(enhancedSwitch, enhanced);
+			try
+			{
+				var redAssembly = Load(first, "label { color: red; }");
+				var blueAssembly = Load(second, "label { color: blue; }");
+				Assert.Equal(redAssembly.FullName, blueAssembly.FullName);
+				Assert.Equal(Colors.Red, Apply(redAssembly));
+				Assert.Equal(Colors.Blue, Apply(blueAssembly));
+			}
+			finally
+			{
+				AppContext.SetSwitch(enhancedSwitch, previous);
+				first.Unload();
+				second.Unload();
+			}
+
+			Assembly Load(AssemblyLoadContext context, string css)
+			{
+				var generated = RunGenerator<XamlGenerator>(compilation, new AdditionalCssFile(path, css, TargetPath: path, Enhanced: enhanced));
+				using var stream = new MemoryStream();
+				var emit = compilation.AddSyntaxTrees(generated.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+				Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+				stream.Position = 0;
+				var assembly = context.LoadFromStream(stream);
+				RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
+				return assembly;
+			}
+
+			static Color Apply(Assembly assembly)
+			{
+				var label = new Label();
+				var page = new ContentPage { Content = label };
+				page.Resources.Add(Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(path, assembly));
+				return label.TextColor;
+			}
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]

@@ -1,4 +1,3 @@
-using System.Collections;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -38,8 +37,8 @@ public partial class StyleSheet : ContentPage
 		internal void CssResourcesAreCompiledToTheParsedStyleSheet(string path)
 		{
 			var assembly = typeof(StyleSheet).Assembly;
-			var compiledRules = (IDictionary)typeof(CssStyleSheet).GetField("s_compiledRules", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-			Assert.True(compiledRules.Contains(CssStyleSheet.GetCompiledKey(assembly, path)));
+			var findCompiled = typeof(CssStyleSheet).GetMethod("FindCompiled", BindingFlags.Static | BindingFlags.NonPublic)!;
+			Assert.NotNull(findCompiled.Invoke(null, [assembly, path]));
 
 			string css;
 			using (var stream = assembly.GetManifestResourceStream(XamlResourceIdAttribute.GetResourceIdForPath(assembly, path)!)!)

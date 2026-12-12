@@ -1497,9 +1497,9 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		public void ImportsOfRegisteredResourcesAreApplied()
 		{
 			var assembly = typeof(EnhancedCssTests).Assembly;
-			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, "Styles/theme/colors.css"),
+			StyleSheet.RegisterCompiledEnhancedCss(assembly, "Styles/theme/colors.css",
 				() => [new CompiledCssRule(":root", [new("--c", "red")])], []);
-			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, "Styles/app.css"),
+			StyleSheet.RegisterCompiledEnhancedCss(assembly, "Styles/app.css",
 				() => [new CompiledCssRule("label", [new("color", "var(--c)")])], ["theme/colors.css"]);
 
 			var label = new Label();
@@ -1532,7 +1532,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			const string path = "HotReload/enhanced.css";
 			const string hotReloadSwitch = "Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled";
 			var assembly = typeof(EnhancedCssTests).Assembly;
-			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, path),
+			StyleSheet.RegisterCompiledEnhancedCss(assembly, path,
 				() => [new CompiledCssRule("label", [new("color", "red")])], []);
 
 			object instance = null;
@@ -1569,11 +1569,11 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			var imports = new string[StyleSheet.MaxEnhancedImportAttempts + 1];
 			Array.Fill(imports, "theme.css");
 			imports[^1] = "later.css";
-			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, "ImportBudget/theme.css"),
+			StyleSheet.RegisterCompiledEnhancedCss(assembly, "ImportBudget/theme.css",
 				() => [new CompiledCssRule("label", [new("color", "red"), new("opacity", "0.5")])], []);
-			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, "ImportBudget/later.css"),
+			StyleSheet.RegisterCompiledEnhancedCss(assembly, "ImportBudget/later.css",
 				() => [new CompiledCssRule("label", [new("opacity", "0.25")])], []);
-			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, root),
+			StyleSheet.RegisterCompiledEnhancedCss(assembly, root,
 				() => [new CompiledCssRule("label", [new("color", "blue")])], imports);
 
 			var label = new Label();
@@ -1595,7 +1595,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 				var rules = i == limit - 1
 					? new CompiledCssRule[] { new("label", [new("opacity", "0.5")]) }
 					: i == limit ? [new("label", [new("color", "red")])] : [];
-				StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, $"ImportDepth/{i}.css"),
+				StyleSheet.RegisterCompiledEnhancedCss(assembly, $"ImportDepth/{i}.css",
 					() => rules, i < limit ? [$"{i + 1}.css"] : []);
 			}
 
@@ -1614,9 +1614,9 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			imported[0] = new CompiledCssRule("button, entry", [new("opacity", "0.5")]);
 			imported[^2] = new CompiledCssRule("label", [new("opacity", "0.5")]);
 			imported[^1] = new CompiledCssRule("label", [new("opacity", "0.25")]);
-			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, "ImportedRuleBudget/theme.css"),
+			StyleSheet.RegisterCompiledEnhancedCss(assembly, "ImportedRuleBudget/theme.css",
 				() => imported, []);
-			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, root),
+			StyleSheet.RegisterCompiledEnhancedCss(assembly, root,
 				() => [new CompiledCssRule("label", [new("color", "blue")])], ["theme.css"]);
 
 			var label = new Label();
@@ -1725,11 +1725,10 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			const string path = "ResourceFixtures/grammar.css";
 			const string enhancedSwitch = "Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled";
 			var assembly = typeof(EnhancedCssDisabledTests).Assembly;
-			var key = StyleSheet.GetCompiledKey(assembly, path);
 			if (enhanced)
-				StyleSheet.RegisterCompiled(key, () => []);
+				StyleSheet.RegisterCompiled(assembly, path, () => []);
 			else
-				StyleSheet.RegisterCompiledEnhancedCss(key, () => [new CompiledCssRule("label", [new("opacity", "0.5")])], []);
+				StyleSheet.RegisterCompiledEnhancedCss(assembly, path, () => [new CompiledCssRule("label", [new("opacity", "0.5")])], []);
 
 			var previous = RuntimeFeature.IsEnhancedCssEnabled;
 			AppContext.SetSwitch(enhancedSwitch, enhanced);

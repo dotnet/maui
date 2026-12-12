@@ -61,7 +61,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			var assembly = typeof(CompiledStyleSheetTests).Assembly;
 			var path = UniquePath();
 			var calls = 0;
-			StyleSheet.RegisterCompiled(StyleSheet.GetCompiledKey(assembly, path), () =>
+			StyleSheet.RegisterCompiled(assembly, path, () =>
 			{
 				calls++;
 				return new[] { Rule("label", "color", "red") };
@@ -81,7 +81,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		public void RegisteredRulesAreScopedToTheirAssembly()
 		{
 			var path = UniquePath();
-			StyleSheet.RegisterCompiled(StyleSheet.GetCompiledKey(typeof(CompiledStyleSheetTests).Assembly, path), () => new[] { Rule("label", "color", "red") });
+			StyleSheet.RegisterCompiled(typeof(CompiledStyleSheetTests).Assembly, path, () => new[] { Rule("label", "color", "red") });
 
 			Assert.Throws<Xaml.XamlParseException>(() => StyleSheet.FromResource(path, typeof(StyleSheet).Assembly));
 		}
@@ -91,7 +91,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		{
 			var assembly = typeof(CompiledStyleSheetTests).Assembly;
 			var path = UniquePath();
-			StyleSheet.RegisterCompiled(StyleSheet.GetCompiledKey(assembly, path), () => new[] { Rule("label", "color", "red") });
+			StyleSheet.RegisterCompiled(assembly, path, () => new[] { Rule("label", "color", "red") });
 			object instance = null;
 			ResourceLoader.ResourceProvider2 = query =>
 			{
@@ -110,7 +110,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		{
 			var assembly = typeof(CompiledStyleSheetTests).Assembly;
 			var path = UniquePath();
-			StyleSheet.RegisterCompiled(StyleSheet.GetCompiledKey(assembly, path), () => new[] { Rule("label", "color", "red") });
+			StyleSheet.RegisterCompiled(assembly, path, () => new[] { Rule("label", "color", "red") });
 			object instance = null;
 			ResourceLoader.ResourceProvider2 = query =>
 			{

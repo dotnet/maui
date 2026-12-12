@@ -18,15 +18,16 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>
 		/// Registers the pre-parsed rules of a CSS resource, read with the enhanced CSS grammar. Used by source-generated code; not intended to be called directly.
 		/// </summary>
-		/// <param name="key">The resource key, formatted as <c>"{AssemblyName}|{resourcePath}"</c>.</param>
+		/// <param name="assembly">The assembly containing the resource.</param>
+		/// <param name="resourcePath">The path of the resource in the assembly.</param>
 		/// <param name="rules">Returns the style rules of the resource, in source order.</param>
 		/// <param name="imports">The <c>@import</c> urls of the resource, in source order.</param>
 		[EditorBrowsable(EditorBrowsableState.Never)]
-		public static void RegisterCompiledEnhancedCss(string key, Func<CompiledCssRule[]> rules, string[] imports)
+		public static void RegisterCompiledEnhancedCss(Assembly assembly, string resourcePath, Func<CompiledCssRule[]> rules, string[] imports)
 		{
-			if (key == null)
-				throw new ArgumentNullException(nameof(key));
-			s_compiledRules[key] = new CompiledSheet(rules ?? throw new ArgumentNullException(nameof(rules)), imports ?? Array.Empty<string>(), Enhanced: true);
+			ArgumentNullException.ThrowIfNull(resourcePath);
+			var compiled = new CompiledSheet(rules ?? throw new ArgumentNullException(nameof(rules)), imports ?? Array.Empty<string>(), Enhanced: true);
+			s_compiledRules.GetValue(assembly, static _ => new(StringComparer.Ordinal))[resourcePath] = compiled;
 		}
 
 		/// <summary>
@@ -95,7 +96,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				try
 				{
 					var css = GetResourceOverride(path, assembly, target);
-					if (css == null && s_compiledRules.TryGetValue(GetCompiledKey(assembly, path), out var compiled) && compiled.Enhanced)
+					if (css == null && FindCompiled(assembly, path) is { Enhanced: true } compiled)
 					{
 						var rules = compiled.Rules();
 						ResolveImports(path, compiled.Imports);
