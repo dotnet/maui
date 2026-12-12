@@ -625,6 +625,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			bool hasBindings = element switch
 			{
 				// Keep the broader exemptions limited to plain, childless Grid templates.
+				Grid { Count: 0 } when element.GetType() == typeof(Grid) && !hasStatesOrTriggers =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						IsLeafGridNonSizingBinding(property, binding) || IsPresentationProperty(property) ||
+						(property == VisualElement.TranslationXProperty && HasExplicitSource(binding))),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
 						? static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||

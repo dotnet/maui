@@ -680,6 +680,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(null, null, false)]
+		[InlineData(null, nameof(VisualElement.TranslationX), false)]
 		[InlineData(null, nameof(VisualElement.Opacity), false)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(Grid), false, true)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(Grid), true)]
@@ -772,6 +773,8 @@ namespace Microsoft.Maui.DeviceTests
 						});
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".") { FallbackValue = 1d });
 					}
+					else if (footerBinding == nameof(VisualElement.TranslationX))
+						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(VisualElement.Opacity))
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 					else if (footerBinding == nameof(VisualElement.InputTransparent))
