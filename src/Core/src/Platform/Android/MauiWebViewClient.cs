@@ -37,13 +37,15 @@ namespace Microsoft.Maui.Platform
 				if (virtualView is not IWebView webView || string.IsNullOrWhiteSpace(url))
 					return true;
 
+				var sourceVersion = handler.SourceVersion;
 				handler.SyncPlatformCookies(url);
 				if (webView.Navigating(independent.IndependentNavigationEvent, url))
 					return true;
 
 				if (!ReferenceEquals(elementHandler.PlatformView, platformView) ||
 					!ReferenceEquals(elementHandler.VirtualView, virtualView) ||
-					navigationVersion != handler.NavigationVersion || !independent.IsIndependentView(handler))
+					!independent.IsCurrentIndependentNavigation(webView, navigationVersion, sourceVersion) ||
+					!independent.IsIndependentView(handler))
 					return true;
 
 				if (isMainFrame)
@@ -114,6 +116,7 @@ namespace Microsoft.Maui.Platform
 					return;
 
 				var version = handler.NavigationVersion;
+				var sourceVersion = handler.SourceVersion;
 				if (!string.IsNullOrWhiteSpace(url))
 					handler.SyncPlatformCookiesToVirtualView(url);
 
@@ -121,7 +124,8 @@ namespace Microsoft.Maui.Platform
 					(string.IsNullOrWhiteSpace(url) || virtualView.Navigating(independent.IndependentNavigationEvent, url));
 				if (!ReferenceEquals(elementHandler.PlatformView, attachedView) ||
 					!ReferenceEquals(elementHandler.VirtualView, virtualView) ||
-					version != handler.NavigationVersion || !independent.IsIndependentView(handler))
+					!independent.IsCurrentIndependentNavigation(virtualView, version, sourceVersion) ||
+					!independent.IsIndependentView(handler))
 					return;
 
 				_navigationResult = canceled ? WebNavigationResult.Cancel : WebNavigationResult.Success;

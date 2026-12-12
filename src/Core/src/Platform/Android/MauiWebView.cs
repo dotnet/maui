@@ -33,6 +33,13 @@ namespace Microsoft.Maui.Platform
 
 		internal WebNavigationEvent IndependentNavigationEvent => _independentNavigationEvent ?? _handler.CurrentNavigationEvent;
 
+		internal bool IsCurrentIndependentNavigation(IWebView view, int navigationVersion, int sourceVersion) =>
+			_handler.NavigationVersion == navigationVersion ||
+			// A single Source clear can start a synthetic layout page, not replace the secondary navigation.
+			(view.Source is null && _handler.SourceVersion == sourceVersion + 1 &&
+				_handler.NavigationVersion == navigationVersion + 1 &&
+				((IElementHandler)_handler).PlatformView is MauiWebView { IsLoadingForLayout: true });
+
 		internal void ApproveIndependentNavigation(string? url) => _approvedIndependentUrl = url;
 
 		internal bool TakeIndependentNavigationApproval(string? url)

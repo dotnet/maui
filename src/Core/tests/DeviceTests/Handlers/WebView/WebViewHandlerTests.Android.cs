@@ -288,6 +288,56 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task SecondaryNavigationAllowsOnlyAnUncancelledPrimarySourceClear(bool cancel, bool replace)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string url = "https://example.test/secondary";
+				var webView = new Controls.WebView();
+				var handler = CreateHandler(webView);
+				try
+				{
+					using var view = new MauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new MauiWebViewClient(handler);
+					using var requestUrl = AndroidUri.Parse(url)!;
+					using var request = new MainFrameRequest(requestUrl);
+					webView.Source = new Controls.HtmlWebViewSource { Html = "<p>primary</p>" };
+					var replacement = replace ? new Controls.HtmlWebViewSource { Html = "<p>replacement</p>" } : null;
+					webView.Navigating += (_, args) =>
+					{
+						if (args.Url == url)
+						{
+							webView.Source = replacement;
+							args.Cancel = cancel;
+						}
+					};
+
+					var version = handler.NavigationVersion;
+					Assert.Equal(cancel || replace, client.ShouldOverrideUrlLoading(view, request));
+					Assert.Same(replacement, webView.Source);
+					Assert.Equal(version + 1, handler.NavigationVersion);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class MainFrameRequest(AndroidUri url) : Java.Lang.Object, IWebResourceRequest
+		{
+			public AndroidUri Url => url;
+			public bool HasGesture => true;
+			public bool IsForMainFrame => true;
+			public bool IsRedirect => false;
+			public string Method => "GET";
+			public IDictionary<string, string> RequestHeaders { get; } = new Dictionary<string, string>();
+		}
+
 		sealed class DelegateLoadTrackingMauiWebView(WebViewHandler handler, Context context) : MauiWebView(handler, context)
 		{
 			public string RequestedUrl { get; private set; }
