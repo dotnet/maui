@@ -2171,14 +2171,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0, true, ItemsUpdatingScrollMode.KeepScrollOffset)]
-		[InlineData(2, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
-		[InlineData(0, true, ItemsUpdatingScrollMode.KeepItemsInView)]
-		[InlineData(2, false, ItemsUpdatingScrollMode.KeepItemsInView)]
-		public Task MainThreadRemovalOvertakesOnlyUnaffectedBackgroundReplacement(int replacedIndex, bool inline, ItemsUpdatingScrollMode scrollMode)
+		[InlineData(0, true, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
+		[InlineData(2, false, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
+		[InlineData(0, true, ItemsUpdatingScrollMode.KeepItemsInView, false)]
+		[InlineData(2, false, ItemsUpdatingScrollMode.KeepItemsInView, false)]
+		[InlineData(0, true, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
+		[InlineData(2, false, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
+		public Task MainThreadRemovalOvertakesOnlyUnaffectedBackgroundReplacement(int replacedIndex, bool inline, ItemsUpdatingScrollMode scrollMode, bool grouped)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
-			var view = CreateCollectionView(items);
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
