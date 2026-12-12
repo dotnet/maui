@@ -370,9 +370,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						return false;
 					if (IsIndexedMove(change))
 					{
-						if (ReferenceEquals(snapshot, toSnapshot)
-							? Math.Max(change.OldStartingIndex, change.NewStartingIndex) + change.NewItems!.Count <= destinationMoveBoundary
-							: !ReferenceEquals(snapshot, fromSnapshot) && grouped.IsUniqueGroupSnapshot(snapshot))
+						var moveEnd = Math.Max(change.OldStartingIndex, change.NewStartingIndex) + change.NewItems!.Count;
+						if (ReferenceEquals(snapshot, fromSnapshot)
+							? moveEnd <= from
+							: ReferenceEquals(snapshot, toSnapshot)
+								? moveEnd <= destinationMoveBoundary
+								: grouped.IsUniqueGroupSnapshot(snapshot))
 							continue;
 						return false;
 					}

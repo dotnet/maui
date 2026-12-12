@@ -2657,6 +2657,54 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(3, 0, 1, true)]
+		[InlineData(1, 2, 3, false)]
+		[InlineData(3, 1, 3, false)]
+		[InlineData(1, 0, 1, false)]
+		public Task NativeCrossGroupReorderOvertakesOnlyMovesBeforeSourceItem(int from, int moveFrom, int moveTo,
+			bool movesInline)
+		{
+			var first = new ObservableCollection<string> { "a", "b", "c", "d" };
+			var second = new ObservableCollection<string> { "e", "f" };
+			var view = CreateCollectionView(new[] { first, second });
+			view.IsGrouped = view.CanReorderItems = view.CanMixGroups = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completed = 0;
+			view.ReorderCompleted += (_, _) => completed++;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => first.Move(moveFrom, moveTo)).GetAwaiter().GetResult();
+
+					Assert.Equal(movesInline, adapter.OnItemMove(from, 4));
+					Assert.Equal(movesInline ? 1 : 0, completed);
+					await DispatchBarrier(view);
+					Assert.Equal(first.Concat(second), Items(adapter.ItemsSource));
+					if (movesInline)
+						Assert.Equal(new[]
+						{
+							"move:3:4:1|a,b,c,e,d,f",
+							"move:0:1:1|b,a,c,e,d,f"
+						}, observer.Events);
+					else
+						Assert.Equal($"move:{moveFrom}:{moveTo}:1|{string.Join(',', first.Concat(second))}",
+							Assert.Single(observer.Events));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false)]
