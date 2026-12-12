@@ -509,7 +509,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					(transform ??= new()).Clear();
 					try
 					{
-						VisualElement.ParseTransform(text.AsSpan(), transform, static (values, component, value) => values[component] = value);
+						VisualElement.ParseTransform(text.AsSpan(), transform, static (values, component, value) => values[component] = value, strict: true);
 					}
 					catch (FormatException e)
 					{

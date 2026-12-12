@@ -286,6 +286,27 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(0.3, label.AnchorY);
 		}
 
+		[Theory]
+		[InlineData("scale(bogus)")]
+		[InlineData("scale(1,2,3)")]
+		[InlineData("scale(NaN)")]
+		[InlineData("translate(20,bogus)")]
+		[InlineData("translateX(bogus)")]
+		[InlineData("scaleUnknown(2)")]
+		[InlineData("scale(2)bogus")]
+		[InlineData("translate(20,30) bogus")]
+		[InlineData("translate(20,30) scale(bogus)")]
+		[InlineData("rotate)45()")]
+		public void InvalidTransformFallsBackWithoutRetainingAnyComponents(string invalid)
+		{
+			var label = new Label { StyleClass = ["bad"] };
+			CreatePage($"label {{ transform: rotate(45); }} .bad {{ transform: {invalid}; }}", label);
+
+			Assert.Equal(45, label.Rotation);
+			Assert.Equal(0, label.TranslationX);
+			Assert.Equal(0, label.TranslationY);
+		}
+
 		[Fact]
 		public void TransformNoneRevealsIndependentCssComponent()
 		{
