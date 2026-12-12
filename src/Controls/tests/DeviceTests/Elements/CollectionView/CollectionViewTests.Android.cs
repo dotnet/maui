@@ -2230,6 +2230,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SelectionOnlyBindingPreservesCustomRowClickOptOut()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, BindingClickOptOutCollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Unavailable" },
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<BindingClickOptOutCollectionViewHandler>(collectionView).PlatformView;
+				var holder = LayoutAndGetViewHolder(platform);
+				Assert.False(holder.ItemView.Clickable);
+				Assert.False(holder.ItemView.HasOnClickListeners);
+				Assert.Null(collectionView.SelectedItem);
+			});
+		}
+
+		class BindingClickOptOutCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new BindingClickOptOutAdapter(VirtualView);
+
+			class BindingClickOptOutAdapter(ReorderableItemsView view) : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>(view)
+			{
+				protected override void BindTemplatedItemViewHolder(TemplatedItemViewHolder holder, object context)
+				{
+					base.BindTemplatedItemViewHolder(holder, context);
+					holder.ItemView.SetOnClickListener(null);
+					holder.ItemView.Clickable = false;
+				}
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

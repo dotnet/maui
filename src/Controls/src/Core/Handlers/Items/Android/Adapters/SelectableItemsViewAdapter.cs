@@ -26,23 +26,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
 		{
-			base.OnBindViewHolder(holder, position);
-
-			if (!(holder is SelectableViewHolder selectable))
-			{
-				return;
-			}
-
 			// Header and footer view holders should not participate in selection tracking.
 			// They are not data items and calling GetItem() on their positions would cause
 			// an ArgumentOutOfRangeException due to the header index adjustment.
-			if (ItemsSource.IsHeader(position) || ItemsSource.IsFooter(position))
+			if (holder is not SelectableViewHolder selectable || ItemsSource.IsHeader(position) || ItemsSource.IsFooter(position))
 			{
+				base.OnBindViewHolder(holder, position);
 				return;
 			}
 
-			// Recycled ViewHolders may have been created before SelectionMode or item tapping changed
+			// Refresh recycled holders before a custom binding can opt the row out of clicks.
 			UpdateClickListener(selectable, refreshSelectionListener: !ItemsView.IsItemTapEnabled);
+			base.OnBindViewHolder(holder, position);
 
 			// RecyclerView can rebind a holder without recycling it first.
 			if (!_currentViewHolders.Contains(selectable))
