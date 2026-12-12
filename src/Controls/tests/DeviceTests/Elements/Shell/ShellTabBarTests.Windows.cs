@@ -525,6 +525,61 @@ namespace Microsoft.Maui.DeviceTests
 			}, MauiContext);
 		});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task StockTabBadgePreservesNativeValueAndVisibility(bool useBinding) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
+			var model = new NavigationViewItemViewModel { BadgeText = "1" };
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => item.IsLoaded && badge.Visibility == UI.Xaml.Visibility.Collapsed);
+				item.DataContext = model;
+				await AssertEventually(() => badge.Value == 1 && badge.Visibility == UI.Xaml.Visibility.Visible);
+				var source = new UI.Xaml.Controls.InfoBadge { Value = 42, Visibility = UI.Xaml.Visibility.Collapsed };
+				var valueProperty = UI.Xaml.Controls.InfoBadge.ValueProperty;
+				var visibilityProperty = UI.Xaml.UIElement.VisibilityProperty;
+				if (useBinding)
+				{
+					badge.SetBinding(valueProperty, new UI.Xaml.Data.Binding
+					{
+						Source = source,
+						Path = new UI.Xaml.PropertyPath(nameof(source.Value))
+					});
+					badge.SetBinding(visibilityProperty, new UI.Xaml.Data.Binding
+					{
+						Source = source,
+						Path = new UI.Xaml.PropertyPath(nameof(source.Visibility))
+					});
+				}
+				else
+				{
+					badge.ClearValue(valueProperty);
+					badge.ClearValue(visibilityProperty);
+					badge.Value = source.Value;
+					badge.Visibility = source.Visibility;
+				}
+				await AssertEventually(() => badge.Value == 42 && badge.Visibility == UI.Xaml.Visibility.Collapsed);
+
+				model.BadgeText = "2";
+				Assert.Equal(42, badge.Value);
+				Assert.Equal(UI.Xaml.Visibility.Collapsed, badge.Visibility);
+				item.DataContext = null;
+				Assert.Equal(42, badge.Value);
+				Assert.Equal(UI.Xaml.Visibility.Collapsed, badge.Visibility);
+				if (useBinding)
+				{
+					source.Value = 7;
+					source.Visibility = UI.Xaml.Visibility.Visible;
+					await AssertEventually(() => badge.Value == 7 && badge.Visibility == UI.Xaml.Visibility.Visible);
+				}
+			}, MauiContext);
+		});
+
 		[Fact]
 		public Task DetachingStockTabBadgeRestoresNativeStyleColors() => InvokeOnMainThreadAsync(async () =>
 		{

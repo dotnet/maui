@@ -5,7 +5,7 @@
     <DataTemplate x:Key="TabBarNavigationViewMenuItem">
         <maui:ShellNavigationViewItem x:Name="navViewItem" Tag="MauiTabNavigationItem">
             <maui:ShellNavigationViewItem.InfoBadge>
-                <InfoBadge Visibility="Collapsed" />
+                <InfoBadge />
             </maui:ShellNavigationViewItem.InfoBadge>
         </maui:ShellNavigationViewItem>
     </DataTemplate>

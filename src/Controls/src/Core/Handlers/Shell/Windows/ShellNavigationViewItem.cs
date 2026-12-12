@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.Platform
 		TemplateValueSource _templateBackground, _templateContent, _templateAccessibilityView, _templateIsEnabled;
 		TemplateValueSource _templateMenuItemsSource, _templateAutomationId, _templateIcon;
 		TemplateValueSource _templateBadgeBackground, _templateBadgeForeground;
+		TemplateValueSource _templateBadgeValue, _templateBadgeVisibility;
 		InfoBadge _templateBadge;
 		long _flyoutSelectionToken;
 		bool _trackingItem;
@@ -55,7 +56,10 @@ namespace Microsoft.Maui.Controls.Platform
 			{
 				bool refresh = _refreshAfterUnload;
 				_refreshAfterUnload = false;
-				SetViewModel(DataContext as NavigationViewItemViewModel, refresh);
+				var viewModel = DataContext as NavigationViewItemViewModel;
+				SetViewModel(viewModel, refresh);
+				if (viewModel is null && !refresh && IsDefaultTabItem)
+					UpdateBadge();
 			}
 		}
 
@@ -85,15 +89,27 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnInfoBadgeChanged(DependencyObject sender, DependencyProperty property)
 		{
+			// Clearing a binding can reenter this callback. Detach the old sources first.
 			var previousBadge = _templateBadge;
+			var value = _templateBadgeValue;
+			var visibility = _templateBadgeVisibility;
+			var background = _templateBadgeBackground;
+			var foreground = _templateBadgeForeground;
 			_templateBadge = null;
-			if (previousBadge != null)
-			{
-				TemplateValueSource.Clear(ref _templateBadgeBackground, previousBadge, BackgroundProperty);
-				TemplateValueSource.Clear(ref _templateBadgeForeground, previousBadge, ForegroundProperty);
-			}
+			_templateBadgeValue = null;
+			_templateBadgeVisibility = null;
 			_templateBadgeBackground = null;
 			_templateBadgeForeground = null;
+			if (previousBadge != null)
+			{
+				TemplateValueSource.Clear(ref value, previousBadge, InfoBadge.ValueProperty);
+				TemplateValueSource.Clear(ref visibility, previousBadge, VisibilityProperty);
+				TemplateValueSource.Clear(ref background, previousBadge, BackgroundProperty);
+				TemplateValueSource.Clear(ref foreground, previousBadge, ForegroundProperty);
+			}
+
+			if (_trackingItem && IsDefaultTabItem && !ReferenceEquals(_templateBadge, InfoBadge))
+				UpdateBadge();
 		}
 
 		void SetViewModel(NavigationViewItemViewModel viewModel, bool refresh = false)
@@ -187,34 +203,40 @@ namespace Microsoft.Maui.Controls.Platform
 						IsSelected = _viewModel.IsSelected;
 				}
 
-				if (InfoBadge is InfoBadge badge)
-				{
-					_templateBadge = badge;
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeValue))
-						badge.Value = _viewModel?.BadgeValue ?? -1;
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeVisibility))
-						badge.Visibility = _viewModel?.BadgeVisibility ?? WVisibility.Collapsed;
-
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeBackground))
-					{
-						if (_viewModel?.BadgeBackground is { } background)
-							TemplateValueSource.Update(ref _templateBadgeBackground, badge, BackgroundProperty, background);
-						else
-							TemplateValueSource.Clear(ref _templateBadgeBackground, badge, BackgroundProperty);
-					}
-
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeForeground))
-					{
-						if (_viewModel?.BadgeForeground is { } foreground)
-							TemplateValueSource.Update(ref _templateBadgeForeground, badge, ForegroundProperty, foreground);
-						else
-							TemplateValueSource.Clear(ref _templateBadgeForeground, badge, ForegroundProperty);
-					}
-				}
+				UpdateBadge(propertyName);
 			}
 			finally
 			{
 				_updatingItem = false;
+			}
+		}
+
+		void UpdateBadge(string propertyName = null)
+		{
+			if (InfoBadge is not InfoBadge badge)
+				return;
+
+			bool updateAll = string.IsNullOrEmpty(propertyName) || _templateBadge != badge;
+			_templateBadge = badge;
+			if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeValue))
+				TemplateValueSource.Update(ref _templateBadgeValue, badge, InfoBadge.ValueProperty, _viewModel?.BadgeValue ?? -1);
+			if (ReferenceEquals(_templateBadge, badge) && (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeVisibility)))
+				TemplateValueSource.Update(ref _templateBadgeVisibility, badge, VisibilityProperty, _viewModel?.BadgeVisibility ?? WVisibility.Collapsed);
+
+			if (ReferenceEquals(_templateBadge, badge) && (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeBackground)))
+			{
+				if (_viewModel?.BadgeBackground is { } background)
+					TemplateValueSource.Update(ref _templateBadgeBackground, badge, BackgroundProperty, background);
+				else
+					TemplateValueSource.Clear(ref _templateBadgeBackground, badge, BackgroundProperty);
+			}
+
+			if (ReferenceEquals(_templateBadge, badge) && (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeForeground)))
+			{
+				if (_viewModel?.BadgeForeground is { } foreground)
+					TemplateValueSource.Update(ref _templateBadgeForeground, badge, ForegroundProperty, foreground);
+				else
+					TemplateValueSource.Clear(ref _templateBadgeForeground, badge, ForegroundProperty);
 			}
 		}
 
