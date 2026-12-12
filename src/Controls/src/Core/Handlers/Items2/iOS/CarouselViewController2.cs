@@ -1653,7 +1653,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var alignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection());
 			// A pending Position write can disagree with the settled page. UIKit may skip callbacks
 			// when the explicit request scrolls back to that same native destination.
-			bool alreadyAtDestination = supersedesPositionDebounce && !IsNotifyingSourceReset &&
+			bool alreadyAtDestination = supersedesPositionDebounce &&
+				(!IsCapturingSourceResetScroll || (IsNotifyingSourceReset && supersedesSourceResetDebounce)) &&
 				!IsHorizontal &&
 				(supersedesSourceResetDebounce || target == _positionDebounceCurrentItem) && target != carousel.Position &&
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment);
@@ -1666,11 +1667,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			var alignment = Items.ScrollToPositionExtensions.ToVerticalCollectionViewScrollPosition(scrollToPosition);
 			if (_scrollToTarget == target && _scrollToAlignment == alignment &&
-				!_scrollToIsSourceReset && _scrollDebounce is null && _gotoPosition < 0 && !_isRotating && !_isResizing &&
+				(!_scrollToIsSourceReset || IsNotifyingSourceReset) &&
+				_scrollDebounce is null && _gotoPosition < 0 && !_isRotating && !_isResizing &&
 				ItemsView is { Loop: false } carousel && carousel.Position == _scrollToOrigin &&
 				!IsHorizontal && !IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment))
 			{
-				SetPosition(target);
+				if (_scrollToIsSourceReset)
+				{
+					// Complete after the reset notification unwinds, unless a newer request replaces this one.
+					ClearScrollToRange();
+					RecordSourceResetScrollTarget(target);
+				}
+				else
+				{
+					SetPosition(target);
+				}
 			}
 		}
 

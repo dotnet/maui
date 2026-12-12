@@ -3356,12 +3356,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(ScrollToPosition.MakeVisible, false)]
-		[InlineData(ScrollToPosition.Center, false)]
-		[InlineData(ScrollToPosition.Start, false)]
-		[InlineData(ScrollToPosition.End, false)]
-		[InlineData(ScrollToPosition.Center, true)]
-		public async Task AnimatedScrollToSettledPageSupersedesPendingPosition(ScrollToPosition alignment, bool replaceSource)
+		[InlineData(ScrollToPosition.MakeVisible, false, false)]
+		[InlineData(ScrollToPosition.Center, false, false)]
+		[InlineData(ScrollToPosition.Start, false, false)]
+		[InlineData(ScrollToPosition.End, false, false)]
+		[InlineData(ScrollToPosition.Center, true, false)]
+		[InlineData(ScrollToPosition.Center, true, true)]
+		public async Task AnimatedScrollToSettledPageSupersedesPendingPosition(
+			ScrollToPosition alignment, bool replaceSource, bool scrollDuringReset)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -3395,6 +3397,7 @@ namespace Microsoft.Maui.DeviceTests
 				var settledOffset = collectionView.ContentOffset;
 				Assert.Same(items[0], carousel.CurrentItem);
 
+				bool redirected = false;
 				if (replaceSource)
 				{
 					carousel.CurrentItemChanged += (_, e) =>
@@ -3402,13 +3405,28 @@ namespace Microsoft.Maui.DeviceTests
 						if (e.CurrentItem is null)
 						{
 							carousel.Position = 3;
+							if (scrollDuringReset)
+							{
+								Assert.Equal(3, carousel.Position);
+								redirected = true;
+								carousel.ScrollTo(0, position: alignment, animate: true);
+							}
 						}
 					};
 					carousel.ItemsSource = replacement;
+					if (scrollDuringReset)
+					{
+						Assert.True(redirected);
+						Assert.False(controller.HasPendingAnimatedScrollTo);
+					}
+
 					collectionView.LayoutIfNeeded();
 					var cell = Assert.IsAssignableFrom<TemplatedCell2>(collectionView.CellForItem(controller.GetScrollToIndexPath(0)));
 					Assert.Same(replacement[0], Assert.IsAssignableFrom<View>(cell.PlatformHandler?.VirtualView).BindingContext);
-					Assert.Null(carousel.CurrentItem);
+					if (!scrollDuringReset)
+					{
+						Assert.Null(carousel.CurrentItem);
+					}
 				}
 				else
 				{
@@ -3416,17 +3434,24 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(items[0], carousel.CurrentItem);
 				}
 
-				Assert.Equal(3, indicator.Position);
+				if (!scrollDuringReset)
+				{
+					Assert.Equal(3, indicator.Position);
+				}
+
 				Assert.Equal(settledOffset, collectionView.ContentOffset);
 				var expectedItems = replaceSource ? replacement : items;
 
-				if (alignment == ScrollToPosition.MakeVisible)
+				if (!scrollDuringReset)
 				{
-					carousel.ScrollTo(0);
-				}
-				else
-				{
-					carousel.ScrollTo(0, position: alignment, animate: true);
+					if (alignment == ScrollToPosition.MakeVisible)
+					{
+						carousel.ScrollTo(0);
+					}
+					else
+					{
+						carousel.ScrollTo(0, position: alignment, animate: true);
+					}
 				}
 
 				Assert.False(controller.HasPendingAnimatedScrollTo);
