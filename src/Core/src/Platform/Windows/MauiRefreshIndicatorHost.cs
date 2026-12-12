@@ -39,9 +39,10 @@ namespace Microsoft.Maui.Platform
 		long _visualizerCallbackToken;
 		long _pullDirectionCallbackToken;
 		long _orientationCallbackToken;
-		bool _waitingForVisualizer;
+		bool _observingVisualizer;
 		bool _observingPullDirection;
 		bool _counterAnimationsStarted;
+		bool _restoreDefaultContent;
 
 		MauiRefreshIndicatorHost(RefreshContainer container)
 		{
@@ -127,7 +128,7 @@ namespace Microsoft.Maui.Platform
 				return;
 
 			_container.TryGetTarget(out var container);
-			StopWaitingForVisualizer(container);
+			StopObservingVisualizer(container);
 			StopObservingPullDirection(container);
 
 			DisconnectVisualizer();
@@ -158,19 +159,21 @@ namespace Microsoft.Maui.Platform
 			if (!_container.TryGetTarget(out var container))
 				return;
 
-			// RefreshContainer creates its visualizer when its template is applied.
+			// The visualizer can be created by the native template or replaced by the app at any time.
+			if (!_observingVisualizer)
+			{
+				_observingVisualizer = true;
+				_visualizerCallbackToken = container.RegisterPropertyChangedCallback(RefreshContainer.VisualizerProperty, OnVisualizerChanged);
+			}
+
 			if (container.Visualizer is not RefreshVisualizer visualizer)
 			{
-				if (!_waitingForVisualizer)
-				{
-					_waitingForVisualizer = true;
-					_visualizerCallbackToken = container.RegisterPropertyChangedCallback(RefreshContainer.VisualizerProperty, OnVisualizerChanged);
-				}
-
+				DisconnectVisualizer();
+				if (report)
+					Report(RefreshVisualizerState.Idle);
 				return;
 			}
 
-			StopWaitingForVisualizer(container);
 			StartObservingPullDirection(container);
 
 			if (!ReferenceEquals(Visualizer, visualizer))
@@ -178,6 +181,7 @@ namespace Microsoft.Maui.Platform
 				DisconnectVisualizer();
 				_visualizer = new WeakReference<RefreshVisualizer>(visualizer);
 				_originalContent = visualizer.Content;
+				_restoreDefaultContent = _originalContent is null && VisualTreeHelper.GetChildrenCount(visualizer) == 0;
 				visualizer.Content = this;
 				visualizer.RefreshStateChanged += OnRefreshStateChanged;
 				// The visualizer resets the content's opacity when its orientation changes, without raising RefreshStateChanged.
@@ -197,12 +201,13 @@ namespace Microsoft.Maui.Platform
 				visualizer.RefreshStateChanged -= OnRefreshStateChanged;
 				visualizer.UnregisterPropertyChangedCallback(RefreshVisualizer.OrientationProperty, _orientationCallbackToken);
 				if (ReferenceEquals(visualizer.Content, this))
-					visualizer.Content = _originalContent ?? CreateDefaultContent(visualizer);
+					visualizer.Content = _restoreDefaultContent ? CreateDefaultContent(visualizer) : _originalContent;
 			}
 
 			StopCounterAnimations();
 			_visualizer = null;
 			_originalContent = null;
+			_restoreDefaultContent = false;
 		}
 
 		// A visualizer whose template was applied without content creates a default icon and stores it in Content. When
@@ -220,7 +225,7 @@ namespace Microsoft.Maui.Platform
 
 		void OnVisualizerChanged(DependencyObject sender, DependencyProperty dp)
 		{
-			if (sender is RefreshContainer container && container.Visualizer is not null && Indicator is not null)
+			if (_observingVisualizer && Indicator is not null)
 				ConnectVisualizer(report: true);
 		}
 
@@ -313,12 +318,12 @@ namespace Microsoft.Maui.Platform
 				RemoveFromTabNavigation(VisualTreeHelper.GetChild(element, i));
 		}
 
-		void StopWaitingForVisualizer(RefreshContainer? container)
+		void StopObservingVisualizer(RefreshContainer? container)
 		{
-			if (!_waitingForVisualizer)
+			if (!_observingVisualizer)
 				return;
 
-			_waitingForVisualizer = false;
+			_observingVisualizer = false;
 			container?.UnregisterPropertyChangedCallback(RefreshContainer.VisualizerProperty, _visualizerCallbackToken);
 		}
 

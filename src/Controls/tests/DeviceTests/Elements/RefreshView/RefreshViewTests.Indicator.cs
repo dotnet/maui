@@ -487,6 +487,47 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 #elif WINDOWS
+		[Fact]
+		public async Task ReplacingVisualizerMovesIndicatorAndRestoresOriginalContent()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: false);
+				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+				{
+					var container = (Microsoft.UI.Xaml.Controls.RefreshContainer)refreshView.Handler.PlatformView;
+					await AssertEventually(() => container.Visualizer is not null);
+					var original = container.Visualizer;
+					var originalContent = new Microsoft.UI.Xaml.Controls.SymbolIcon(Microsoft.UI.Xaml.Controls.Symbol.Refresh);
+					original.Content = originalContent;
+					refreshView.IndicatorTemplate = new DataTemplate(() => new Label { Text = "Indicator" });
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+
+					var replacementContent = new Microsoft.UI.Xaml.Controls.SymbolIcon(Microsoft.UI.Xaml.Controls.Symbol.Refresh);
+					var replacement = new Microsoft.UI.Xaml.Controls.RefreshVisualizer { Content = replacementContent };
+					container.Visualizer = replacement;
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+					Assert.Same(originalContent, original.Content);
+
+					refreshView.IsRefreshing = true;
+					await WaitForIndicatorState(refreshView, RefreshIndicatorState.Refreshing, "The replacement visualizer did not report Refreshing");
+					refreshView.IsRefreshing = false;
+					await WaitForIndicatorState(refreshView, RefreshIndicatorState.Idle, "The replacement visualizer did not return to Idle");
+
+					container.Visualizer = original;
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+					Assert.Same(replacementContent, replacement.Content);
+
+					refreshView.IndicatorTemplate = null;
+					Assert.Same(originalContent, original.Content);
+					container.Visualizer = replacement;
+					Assert.Same(replacementContent, replacement.Content);
+				});
+			});
+		}
+
 		static object GetIndicatorHost(RefreshView refreshView) =>
 			MauiRefreshIndicatorHost.GetHost((Microsoft.UI.Xaml.Controls.RefreshContainer)refreshView.Handler.PlatformView);
 
