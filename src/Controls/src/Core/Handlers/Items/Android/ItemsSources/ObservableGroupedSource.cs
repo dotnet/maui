@@ -269,16 +269,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_pendingNativeMove = null;
 				var first = FindNextNativeTransfer(pending.Source, pending.FirstDestination, fromPosition, toPosition);
-				(int From, int To) second = pending.SecondDestination >= 0
+				(int From, int To, bool Complete) second = pending.SecondDestination >= 0
 					? FindNextNativeTransfer(pending.Source, pending.SecondDestination, fromPosition, toPosition)
-					: (-1, -1);
-				if ((first.From >= 0) != (second.From >= 0))
+					: (-1, -1, false);
+				if (first.Complete != second.Complete)
 				{
-					var (from, to) = first.From >= 0 ? first : second;
+					var (from, to, _) = first.Complete ? first : second;
 					_groupCounts[pending.Source]--;
-					_groupCounts[first.From >= 0 ? pending.FirstDestination : pending.SecondDestination]++;
+					_groupCounts[first.Complete ? pending.FirstDestination : pending.SecondDestination]++;
 					_groupCounts[from]--;
 					_groupCounts[to]++;
+				}
+				else if (pending.SecondDestination < 0 && first.From == pending.FirstDestination)
+				{
+					// The next move has another unambiguous interior transit group.
+					// Advance the published offsets, but keep the batch pending until it balances.
+					_groupCounts[pending.Source]--;
+					_groupCounts[pending.FirstDestination]++;
+					_pendingNativeMove = (first.From, first.To, -1);
 				}
 				else
 				{
@@ -320,10 +328,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		(int From, int To) FindNextNativeTransfer(int from, int to, int fromPosition, int toPosition)
+		(int From, int To, bool Complete) FindNextNativeTransfer(int from, int to, int fromPosition, int toPosition)
 		{
-			// A second move can disambiguate a shared boundary. Keep the trials private
-			// until the entire pair accounts for the live non-observable sizes.
+			// A later move can disambiguate a shared boundary. Trial each pending destination
+			// against the offsets that would have been published by the preceding move.
 			_groupCounts[from]--;
 			_groupCounts[to]++;
 			try
@@ -332,16 +340,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Every matching destination still needs a row. One move cannot
 				// account for the final sizes if two such destinations remain.
 				if (nextTo < 0 || other != -1)
-					return (-1, -1);
+					return (-1, -1, false);
 
 				for (int n = 0; n < _groups.Count; n++)
 				{
 					var published = _groupCounts[n] - (n == nextFrom ? 1 : 0) + (n == nextTo ? 1 : 0);
 					if (CanReconcileNativeCount(_groups[n]) && _groups[n].Count != published)
-						return (-1, -1);
+						return _groups[nextTo].Count == _groupCounts[nextTo]
+							? (nextFrom, nextTo, false)
+							: (-1, -1, false);
 				}
 
-				return (nextFrom, nextTo);
+				return (nextFrom, nextTo, true);
 			}
 			finally
 			{

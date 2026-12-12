@@ -3883,6 +3883,50 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RemovingGroupsAfterThreeNativeMovesThroughTransitGroupsUsesPublishedCounts()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A0", "A1" };
+				var second = new List<string> { "B0", "B1", "B2" };
+				var third = new List<string> { "C0", "C1", "C2" };
+				var fourth = new List<string> { "D0" };
+				var groups = new ObservableCollection<List<string>> { first, second, third, fourth };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					second.Insert(1, first[1]);
+					first.RemoveAt(1);
+					third.Insert(1, second[3]);
+					second.RemoveAt(3);
+					fourth.Add(third[3]);
+					third.RemoveAt(3);
+
+					adapter.NotifyItemMoved(1, 2);
+					adapter.NotifyItemMoved(4, 5);
+					adapter.NotifyItemMoved(7, 8);
+
+					groups.RemoveAt(0);
+					groups.RemoveAt(2);
+					Assert.Equal(new[] { (0, 1), (6, 2) }, observer.Removals);
+					Assert.Equal(0, observer.ResetCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReorderDoesNotReconcileUnrelatedSilentCountDeltas()
 		{
 			SetupBuilder();
