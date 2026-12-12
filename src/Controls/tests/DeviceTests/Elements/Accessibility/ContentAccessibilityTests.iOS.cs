@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
@@ -3827,6 +3828,47 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
+	}
+
+	[Fact]
+	public Task ReplacedAutomationRoleMappingDoesNotRetainApplicationCallback() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var originalMapper = ViewHandler.ViewMapper;
+			var originalRole = Microsoft.Maui.Platform.SemanticExtensions.DefaultAutomationRoleMapping;
+			try
+			{
+				var mapper = new PropertyMapper<IView, IViewHandler>();
+				ViewHandler.ViewMapper = mapper;
+				var callback = RemapThenReplaceAutomationRole(mapper);
+
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+				GC.Collect();
+
+				Assert.False(callback.IsAlive);
+				GC.KeepAlive(mapper);
+			}
+			finally
+			{
+				ViewHandler.ViewMapper = originalMapper;
+				Microsoft.Maui.Platform.SemanticExtensions.DefaultAutomationRoleMapping = originalRole;
+			}
+		});
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static WeakReference RemapThenReplaceAutomationRole(PropertyMapper<IView, IViewHandler> mapper)
+	{
+		var captured = new object();
+		var key = AutomationProperties.IsInAccessibleTreeProperty.PropertyName;
+		mapper.Add(key, (_, _) => GC.KeepAlive(captured));
+		Microsoft.Maui.Controls.Element.RemapForControls();
+		var identity = Microsoft.Maui.Platform.SemanticExtensions.DefaultAutomationRoleMapping;
+		Assert.NotNull(identity);
+		Assert.True(identity.TryGetTarget(out var registered));
+		Assert.Same(mapper.GetProperty(key), registered);
+		mapper.Add(key, static (_, _) => { });
+		return new WeakReference(captured);
 	}
 
 	[Fact]

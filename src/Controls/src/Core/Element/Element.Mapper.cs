@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls
 				mapper.ReplaceMapping<Maui.IElement, IElementHandler>(AutomationProperties.IsInAccessibleTreeProperty.PropertyName, MapAutomationPropertiesIsInAccessibleTree);
 #if IOS || MACCATALYST
 				Microsoft.Maui.Platform.SemanticExtensions.DefaultAutomationRoleMapping =
-					mapper.GetProperty(AutomationProperties.IsInAccessibleTreeProperty.PropertyName);
+					new(mapper.GetProperty(AutomationProperties.IsInAccessibleTreeProperty.PropertyName));
 #endif
 				mapper.ReplaceMapping<Maui.IElement, IElementHandler>(AutomationProperties.ExcludedWithChildrenProperty.PropertyName, MapAutomationPropertiesExcludedWithChildren);
 			});

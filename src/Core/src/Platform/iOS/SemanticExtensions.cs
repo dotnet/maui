@@ -591,7 +591,7 @@ namespace Microsoft.Maui.Platform
 		[ThreadStatic]
 		static UIView? s_recheckingAutomationRole;
 
-		internal static Action<IElementHandler, IElement>? DefaultAutomationRoleMapping { get; set; }
+		internal static WeakReference<Action<IElementHandler, IElement>>? DefaultAutomationRoleMapping { get; set; }
 
 		internal static void ApplyAutomationRoleMapping(Action<IElementHandler, IElement> mapping, IElementHandler handler, IElement view)
 		{
@@ -624,7 +624,8 @@ namespace Microsoft.Maui.Platform
 					&& previousUnsetRole != effectiveRole)
 				{
 					s_contentRoleDefaults.Remove(platformView);
-					if (!ReferenceEquals(mapping, DefaultAutomationRoleMapping))
+					if (DefaultAutomationRoleMapping?.TryGetTarget(out var defaultMapping) != true
+						|| !ReferenceEquals(mapping, defaultMapping))
 					{
 						bool defaultRole = s_contentSemanticsDefaults.TryGetValue(platformView, out var semantics)
 							? semantics.IsAccessibilityElement : nativeRole;
