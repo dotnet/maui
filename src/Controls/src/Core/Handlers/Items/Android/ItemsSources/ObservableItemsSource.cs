@@ -54,19 +54,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int GetPosition(object item)
 		{
-			for (int n = 0; n < ItemsCount(); n++)
+			if (_itemsSource is IList list)
 			{
-				var elementByIndex = ElementAt(n);
-				var isEqual = elementByIndex == item || (elementByIndex != null && item != null && elementByIndex.Equals(item));
-
-				if (isEqual)
+				var count = list.Count;
+				for (int n = 0; n < count; n++)
 				{
-					return AdjustPositionForHeader(n);
+					if (IsSameItem(list[n], item))
+					{
+						return AdjustPositionForHeader(n);
+					}
 				}
+
+				return -1;
+			}
+
+			int index = 0;
+			foreach (var elementByIndex in _itemsSource)
+			{
+				if (IsSameItem(elementByIndex, item))
+				{
+					return AdjustPositionForHeader(index);
+				}
+
+				index++;
 			}
 
 			return -1;
 		}
+
+		static bool IsSameItem(object elementByIndex, object item) =>
+			elementByIndex == item || (elementByIndex != null && item != null && elementByIndex.Equals(item));
 
 		public object GetItem(int position)
 		{
