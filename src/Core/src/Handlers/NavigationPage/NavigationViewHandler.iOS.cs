@@ -166,8 +166,17 @@ namespace Microsoft.Maui.Handlers
 					{
 						// Pop to root
 						var rootVC = GetOrCreateViewController(newStack[0]);
-						_pendingNavigationStack = new List<IView>(newStack);
-						navManager.PopToRootViewController(rootVC, animated);
+						var pendingStack = new List<IView>(newStack);
+						_pendingNavigationStack = pendingStack;
+
+						bool isOnscreen = navManager.NavigationController.ViewIfLoaded?.Window is not null;
+						navManager.PopToRootViewController(rootVC, animated && isOnscreen);
+						// Only offscreen tabs need the fallback: onscreen pops wait for UIKit to show the root.
+						if (!isOnscreen && ReferenceEquals(_pendingNavigationStack, pendingStack))
+						{
+							navManager.UpdateTopVCCache(rootVC);
+							CompletePendingNavigation();
+						}
 
 						return;
 					}
@@ -228,6 +237,30 @@ namespace Microsoft.Maui.Handlers
 		}
 
 
+
+		void CompletePendingNavigation()
+		{
+			if (_pendingNavigationStack is not { } pendingStack)
+				return;
+
+			_pendingNavigationStack = null;
+
+			// Re-pushing a popped page must create a fresh VC and refresh its loaded state.
+			if (pendingStack.Count < NavigationStack.Count)
+			{
+				var newSet = new HashSet<IView>(pendingStack);
+				foreach (var view in NavigationStack)
+				{
+					if (!newSet.Contains(view) && _viewControllerMap.Remove(view, out var vc))
+					{
+						(vc as IDisposable)?.Dispose();
+					}
+				}
+			}
+
+			NavigationStack = pendingStack;
+			NavigationView.NavigationFinished(pendingStack);
+		}
 
 		bool SyncMiddleOfStack(IReadOnlyList<IView> newStack)
 		{
@@ -378,26 +411,6 @@ namespace Microsoft.Maui.Handlers
 
 			public bool ShouldBeginInteractivePop() => ShouldPop();
 
-			public IView? NavigationView => _handlerRef.TryGetTarget(out var handler) ? ((IElementHandler)handler).VirtualView as IView : null;
-
-			public IView? GetViewForViewController(UIViewController viewController)
-			{
-				if (!_handlerRef.TryGetTarget(out var handler))
-				{
-					return null;
-				}
-
-				foreach (var kvp in handler._viewControllerMap)
-				{
-					if (kvp.Value == viewController)
-					{
-						return kvp.Key;
-					}
-				}
-
-				return null;
-			}
-
 			public bool ShouldPop()
 			{
 				if (!_handlerRef.TryGetTarget(out var handler) || ((IElementHandler)handler).VirtualView is null)
@@ -432,37 +445,7 @@ namespace Microsoft.Maui.Handlers
 
 				if (handler._pendingNavigationStack is not null)
 				{
-					// A MAUI-initiated push or pop has completed (DidShowViewController fired).
-					// Consume the pending stack and call NavigationFinished synchronously here
-					// on the main thread. This avoids the ContinueWith double-fire issue where
-					// the pop's ContinueWith fires after the second push has begun, incorrectly
-					// completing the push TCS with the wrong (pop) stack.
-					var pendingStack = handler._pendingNavigationStack;
-					handler._pendingNavigationStack = null;
-
-					// If this is a pop, remove the popped pages from the VC map so that
-					// re-pushing the same page instance creates a fresh VC via CreateForPage.
-					// This ensures page.ToPlatform() is called again, which refreshes MAUI's
-					// platform-loaded state so OnLoadedAsync can complete.
-					if (pendingStack.Count < handler.NavigationStack.Count)
-					{
-						var newSet = new HashSet<IView>(pendingStack);
-						foreach (var view in handler.NavigationStack)
-						{
-							if (!newSet.Contains(view))
-							{
-								if (handler._viewControllerMap.TryGetValue(view, out var vc))
-								{
-									(vc as IDisposable)?.Dispose();
-								}
-
-								handler._viewControllerMap.Remove(view);
-							}
-						}
-					}
-
-					handler.NavigationStack = pendingStack;
-					handler.NavigationView.NavigationFinished(pendingStack);
+					handler.CompletePendingNavigation();
 				}
 				else if (uikitCount < mauiCount)
 				{

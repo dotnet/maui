@@ -1,77 +1,72 @@
 <Border xmlns:chart="clr-namespace:Syncfusion.Maui.Toolkit.Charts;assembly=Syncfusion.Maui.Toolkit"
-        xmlns:controls="clr-namespace:MauiApp._1.Pages.Controls" 
         xmlns:shimmer="clr-namespace:Syncfusion.Maui.Toolkit.Shimmer;assembly=Syncfusion.Maui.Toolkit"
         xmlns:pageModels="clr-namespace:MauiApp._1.PageModels"
         xmlns:models="clr-namespace:MauiApp._1.Models"
         x:Class="MauiApp._1.Pages.Controls.CategoryChart"
         x:DataType="pageModels:MainPageModel"
-        SemanticProperties.Description="{Binding TodoCategoryData, Converter={controls:ChartDataSemanticConverter}}"
-        HeightRequest="{OnIdiom 300, Phone=200}"
         Margin="0, 12"
         Style="{StaticResource CardStyle}">
-    <shimmer:SfShimmer
-        AutomationProperties.IsInAccessibleTree="False"
-        BackgroundColor="Transparent"
-        VerticalOptions="Fill"
-        IsActive="{Binding IsBusy}">
-        <shimmer:SfShimmer.CustomView>
-            <Grid>
-                <BoxView
-                    CornerRadius="12"
-                    VerticalOptions="Fill"
-                    Style="{StaticResource ShimmerCustomViewStyle}"/>
-            </Grid>
-        </shimmer:SfShimmer.CustomView>
-        <shimmer:SfShimmer.Content>
-            <chart:SfCircularChart x:Name="Chart"
-                    SemanticProperties.Description="Task Categories Chart">
-                <chart:SfCircularChart.Resources>
-                    <controls:ChartDataLabelConverter x:Key="ChartDataLabelConverter"/>
-                </chart:SfCircularChart.Resources>
-                <chart:DoughnutSeries 
-                    ItemsSource="{Binding TodoCategoryData}"
-                    PaletteBrushes="{Binding TodoCategoryColors}"
-                    XBindingPath="Title"
-                    YBindingPath="Count"
-                    ShowDataLabels="True"
-                    EnableTooltip="False"
-                    x:Name="doughnutSeries"
-                    Radius="{OnIdiom 0.6, Phone=0.5}"
-                    InnerRadius="0.7">
-                    <chart:DoughnutSeries.LabelTemplate>
-                        <DataTemplate>
-                            <HorizontalStackLayout x:DataType="chart:ChartDataLabel">
-                                <Label Text="{Binding Item, Converter={StaticResource ChartDataLabelConverter}, ConverterParameter='title'}"
-                                        TextColor="{AppThemeBinding 
-                                    Light={StaticResource DarkOnLightBackground},
-                                    Dark={StaticResource LightOnDarkBackground}}"
-                                        FontSize="{OnIdiom 18, Phone=14}"/>
-                                <Label Text=": "
-                                        TextColor="{AppThemeBinding
-                                    Light={StaticResource DarkOnLightBackground},
-                                    Dark={StaticResource LightOnDarkBackground}}"
-                                        FontSize="{OnIdiom 18, Phone=14}"/>
-                                <Label Text="{Binding Item, Converter={StaticResource ChartDataLabelConverter}, ConverterParameter='count'}"
-                                        TextColor="{AppThemeBinding
-                                    Light={StaticResource DarkOnLightBackground},
-                                    Dark={StaticResource LightOnDarkBackground}}"
-                                        FontSize="{OnIdiom 18, Phone=14}"/>
-                            </HorizontalStackLayout>
-                        </DataTemplate>
-                    </chart:DoughnutSeries.LabelTemplate>
+    <VerticalStackLayout Spacing="{StaticResource size120}">
+        <!-- The chart is a visual summary only. The category list below carries the same data as text,
+             so it stays readable with large font sizes and screen readers. -->
+        <shimmer:SfShimmer
+            AutomationProperties.IsInAccessibleTree="False"
+            BackgroundColor="Transparent"
+            HeightRequest="{OnIdiom 240, Phone=160}"
+            IsActive="{Binding IsBusy}">
+            <shimmer:SfShimmer.CustomView>
+                <Grid>
+                    <BoxView
+                        CornerRadius="12"
+                        VerticalOptions="Fill"
+                        Style="{StaticResource ShimmerCustomViewStyle}"/>
+                </Grid>
+            </shimmer:SfShimmer.CustomView>
+            <shimmer:SfShimmer.Content>
+                <chart:SfCircularChart x:Name="Chart">
+                    <chart:DoughnutSeries
+                        ItemsSource="{Binding TodoCategoryData}"
+                        PaletteBrushes="{Binding TodoCategoryColors}"
+                        XBindingPath="Title"
+                        YBindingPath="Count"
+                        ShowDataLabels="False"
+                        EnableTooltip="False"
+                        x:Name="doughnutSeries"
+                        Radius="0.9"
+                        InnerRadius="0.6"/>
+                </chart:SfCircularChart>
+            </shimmer:SfShimmer.Content>
+        </shimmer:SfShimmer>
 
-                    <chart:DoughnutSeries.DataLabelSettings>
-                        <chart:CircularDataLabelSettings LabelPosition="Outside"
-                                SmartLabelAlignment="Shift">
-                            <chart:CircularDataLabelSettings.ConnectorLineSettings>
-                                <chart:ConnectorLineStyle ConnectorType="Line"
-                                        StrokeWidth="3"></chart:ConnectorLineStyle>
-                            </chart:CircularDataLabelSettings.ConnectorLineSettings>
-                        </chart:CircularDataLabelSettings>
-                    </chart:DoughnutSeries.DataLabelSettings>
-                </chart:DoughnutSeries>
-
-            </chart:SfCircularChart>
-        </shimmer:SfShimmer.Content>
-    </shimmer:SfShimmer>
+        <VerticalStackLayout
+            BindableLayout.ItemsSource="{Binding TodoCategoryData}"
+            Spacing="{StaticResource size80}">
+            <BindableLayout.ItemTemplate>
+                <DataTemplate x:DataType="models:CategoryChartData">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource size120}">
+                        <BoxView
+                            AutomationProperties.IsInAccessibleTree="False"
+                            Color="{Binding Color}"
+                            CornerRadius="6"
+                            WidthRequest="12"
+                            HeightRequest="12"
+                            VerticalOptions="Center"/>
+                        <Label
+                            Grid.Column="1"
+                            Style="{StaticResource Body1}"
+                            LineBreakMode="WordWrap"
+                            SemanticProperties.Description="{Binding Description}">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="{Binding Title}"/>
+                                    <Span Text=": "/>
+                                    <Span Text="{Binding Count}" FontAttributes="Bold"/>
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                    </Grid>
+                </DataTemplate>
+            </BindableLayout.ItemTemplate>
+        </VerticalStackLayout>
+    </VerticalStackLayout>
 </Border>

@@ -1,8 +1,11 @@
+using System;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using AndroidX.AppCompat.Widget;
 using AndroidX.Core.View.Accessibility;
+using global::Android.App;
+using global::Android.Content;
 using global::Android.Text;
 using global::Android.Text.Method;
 using global::Android.Views.InputMethods;
@@ -15,6 +18,7 @@ using Xunit;
 using AColor = Android.Graphics.Color;
 using AEditText = Android.Widget.EditText;
 using ALinearLayout = Android.Widget.LinearLayout;
+using ATextView = Android.Widget.TextView;
 using AView = Android.Views.View;
 using AViewGroup = Android.Views.ViewGroup;
 using FocusSearchDirection = Android.Views.FocusSearchDirection;
@@ -23,6 +27,71 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EntryHandlerTests
 	{
+		[Theory]
+		[InlineData("Entry")]
+		[InlineData("Search")]
+		[InlineData("Hide")]
+		[InlineData("Show")]
+		public Task InputMethodServiceRemainsUsable(string operation) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var editText = new AppCompatEditText(Application.Context);
+				var service = editText.Context.GetSystemService(Context.InputMethodService);
+				Assert.NotNull(service);
+				Assert.True(service.PeerReference.IsValid);
+
+				switch (operation)
+				{
+					case "Entry":
+						editText.UpdateReturnType(new EntryStub());
+						break;
+					case "Search":
+						editText.UpdateReturnType(new SearchBarStub());
+						break;
+					case "Hide":
+						editText.HideSoftInput();
+						break;
+					case "Show":
+						editText.ShowSoftInput();
+						break;
+					default:
+						throw new ArgumentOutOfRangeException(nameof(operation));
+				}
+
+				Assert.True(service.PeerReference.IsValid);
+			});
+
+		[Fact]
+		public Task ShowSoftInputPreservesCustomTextViewTarget() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				using var container = new ALinearLayout(MauiContext.Context);
+				using var textView = new AppCompatTextView(MauiContext.Context)
+				{
+					FocusableInTouchMode = true,
+					KeyListener = TextKeyListener.GetInstance(false, TextKeyListener.Capitalize.None)
+				};
+				textView.SetRawInputType(InputTypes.ClassText);
+				textView.SetText("Editable TextView", ATextView.BufferType.Editable);
+				using var otherInput = new AppCompatEditText(MauiContext.Context);
+				container.AddView(textView);
+				container.AddView(otherInput);
+
+				await container.AttachAndRun(async () =>
+				{
+					Assert.True(textView.OnCheckIsTextEditor());
+					await textView.ShowKeyboardForView(timeout: 3000);
+					await textView.WaitForKeyboardToShow(timeout: 3000);
+					await textView.HideKeyboardForView(timeout: 3000);
+					await textView.WaitForKeyboardToHide(timeout: 3000);
+					Assert.True(textView.IsFocused);
+
+					Assert.True(((AView)container).ShowSoftInput());
+					await textView.WaitForKeyboardToShow(timeout: 3000);
+					await textView.HideKeyboardForView(timeout: 3000);
+				});
+			});
+
 		[Theory]
 		[InlineData("sk-SK", false, "3,14")]
 		[InlineData("sk-SK", true, "3,14")]

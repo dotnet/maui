@@ -83,9 +83,12 @@ stages:
               arguments: >-
                 --configuration ${{ configuration }}
                 --report-trx
+                --hangdump --hangdump-timeout 10m --hangdump-type Mini
                 --results-directory "$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/${{ replace(project, '/', '_') }}"
                 -bl:"$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/${{ replace(project, '/', '_') }}/test.binlog"
                 -p:_SkipUpdateBuildNumber=true
+                -p:EnableUnitTestHangDump=true
+              timeoutInMinutes: 30
               continueOnError: false
               useExitCodeForErrors: true
               condition: succeededOrFailed()
@@ -107,9 +110,12 @@ stages:
               arguments: >-
                 --configuration ${{ configuration }}
                 --report-trx
+                --hangdump --hangdump-timeout 10m --hangdump-type Mini
                 --results-directory "$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/BlazorWebView.Windows.UnitTests"
                 -bl:"$(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)/BlazorWebView.Windows.UnitTests/test.binlog"
                 -p:_SkipUpdateBuildNumber=true
+                -p:EnableUnitTestHangDump=true
+              timeoutInMinutes: 30
               continueOnError: false
               useExitCodeForErrors: true
               condition: succeededOrFailed()
@@ -132,7 +138,7 @@ stages:
 
         - task: ${{ parameters.publishTaskPrefix }}PublishPipelineArtifact@1
           condition: always()
-          displayName: Publish results
+          displayName: Publish results and hang dumps
           inputs:
             targetPath: $(Build.ArtifactStagingDirectory)/tests/$(System.JobId)/$(System.JobAttempt)
             artifact: UnitTests-${{ job.name }}-${{ configuration }}-$(System.JobAttempt)

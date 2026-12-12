@@ -12,10 +12,7 @@ namespace Microsoft.Maui.Controls
 		static int s_routeCount = 0;
 		static Dictionary<string, RouteFactory> s_routes = new(StringComparer.Ordinal);
 		static Dictionary<string, Page> s_implicitPageRoutes = new(StringComparer.Ordinal);
-		// The registered-route layer only changes on RegisterRoute/UnRegisterRoute/Clear; implicit
-		// page routes change on every navigation and are layered on top of it.
-		static RouteKeyIndex s_registeredRouteKeys;
-		static RouteKeyIndex s_routeKeys;
+		static HashSet<string> s_routeKeys;
 
 		// Parsed templates for routes that contain "{param}" segments. The key
 		// here is the same key used in <see cref="s_routes"/> (e.g.
@@ -71,6 +68,14 @@ namespace Microsoft.Maui.Controls
 		// If the users pushes pages without using routes we want these page keys tracked
 		internal static void RegisterImplicitPageRoutes(Shell shell)
 		{
+			foreach (var page in GetPushedPages(shell))
+			{
+				RegisterImplicitPageRoute(page);
+			}
+		}
+
+		internal static IEnumerable<Page> GetPushedPages(Shell shell)
+		{
 			foreach (var item in shell.Items)
 			{
 				foreach (var section in item.Items)
@@ -78,19 +83,19 @@ namespace Microsoft.Maui.Controls
 					var navigationStackCount = section.Navigation.NavigationStack.Count;
 					for (int i = 1; i < navigationStackCount; i++)
 					{
-						RegisterImplicitPageRoute(section.Navigation.NavigationStack[i]);
+						yield return section.Navigation.NavigationStack[i];
 					}
 					var navigationModalStackCount = section.Navigation.ModalStack.Count;
 					for (int i = 0; i < navigationModalStackCount; i++)
 					{
 						var page = section.Navigation.ModalStack[i];
-						RegisterImplicitPageRoute(page);
+						yield return page;
 
 						if (page is INavigationPageController np)
 						{
 							foreach (var npPages in np.Pages)
 							{
-								RegisterImplicitPageRoute(npPages);
+								yield return npPages;
 							}
 						}
 					}
@@ -147,7 +152,6 @@ namespace Microsoft.Maui.Controls
 			s_implicitPageRoutes.Clear();
 			s_routes.Clear();
 			s_routeTemplates.Clear();
-			s_registeredRouteKeys = null;
 			s_routeKeys = null;
 		}
 
@@ -181,13 +185,13 @@ namespace Microsoft.Maui.Controls
 		[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2111:ReflectionToDynamicallyAccessedMembers",
 			Justification = "Same as RouteProperty — BindableProperty only needs Get* methods, not RegisterRoute.")]
 		private static BindableProperty CreateResolvedRouteProperty()
-			=> BindableProperty<string>.CreateCompatible("ResolvedRoute", typeof(Routing), null);
+			=> BindableProperty.CreateAttached("ResolvedRoute", typeof(string), typeof(Routing), null);
 
 		internal static string GetResolvedRoute(BindableObject obj)
-			=> obj.GetValue((BindableProperty<string>)ResolvedRouteProperty);
+			=> (string)obj.GetValue(ResolvedRouteProperty);
 
 		internal static void SetResolvedRoute(Element obj, string value)
-			=> obj.SetValue((BindableProperty<string>)ResolvedRouteProperty, value);
+			=> obj.SetValue(ResolvedRouteProperty, value);
 
 		[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2111:ReflectionToDynamicallyAccessedMembers",
 			Justification = "The CreateAttached method has a DynamicallyAccessedMembers annotation for all public methods"
@@ -195,32 +199,30 @@ namespace Microsoft.Maui.Controls
 			+ "DynamicallyAccessedMembers annotation and the trimmer can't guarantee the availability of the requirements"
 			+ "of the method. `BindableProperty` only needs methods starting with `Get`, so `RegisterRoute` is never accessed via reflection.")]
 		private static BindableProperty CreateRouteProperty()
-			=> BindableProperty<string>.CreateCompatible("Route", typeof(Routing), null,
+			=> BindableProperty.CreateAttached("Route", typeof(string), typeof(Routing), null,
 				defaultValueCreator: CreateDefaultRoute);
 
-		static string CreateDefaultRoute(BindableObject bindable)
+		static object CreateDefaultRoute(BindableObject bindable)
 		{
 			return $"{DefaultPrefix}{bindable.GetType().Name}{++s_routeCount}";
 		}
 
-		internal static RouteKeyIndex GetRouteKeys()
+		internal static HashSet<string> GetRouteKeys()
 		{
 			var keys = s_routeKeys;
 			if (keys != null)
 				return keys;
 
-			var registered = s_registeredRouteKeys ??= new RouteKeyIndex(FormatRouteKeys(s_routes.Keys));
-			keys = s_implicitPageRoutes.Count == 0
-				? registered
-				: new RouteKeyIndex(registered, FormatRouteKeys(s_implicitPageRoutes.Keys));
-
+			keys = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var key in s_routes.Keys)
+			{
+				keys.Add(ShellUriHandler.FormatUri(key));
+			}
+			foreach (var key in s_implicitPageRoutes.Keys)
+			{
+				keys.Add(ShellUriHandler.FormatUri(key));
+			}
 			return s_routeKeys = keys;
-		}
-
-		static IEnumerable<string> FormatRouteKeys(IEnumerable<string> keys)
-		{
-			foreach (var key in keys)
-				yield return ShellUriHandler.FormatUri(key);
 		}
 
 		/// <summary>Gets or creates content for the specified route using dependency injection services.</summary>
@@ -250,7 +252,7 @@ namespace Microsoft.Maui.Controls
 		/// <returns>The route string associated with the object.</returns>
 		public static string GetRoute(BindableObject obj)
 		{
-			return obj.GetValue((BindableProperty<string>)RouteProperty);
+			return (string)obj.GetValue(RouteProperty);
 		}
 
 		internal static string GetRoutePathIfNotImplicit(Element obj)
@@ -304,7 +306,6 @@ namespace Microsoft.Maui.Controls
 					s_routeTemplates[route] = template;
 			}
 
-			s_registeredRouteKeys = null;
 			s_routeKeys = null;
 		}
 
@@ -315,7 +316,6 @@ namespace Microsoft.Maui.Controls
 			if (s_routes.Remove(route))
 			{
 				s_routeTemplates.Remove(route);
-				s_registeredRouteKeys = null;
 				s_routeKeys = null;
 			}
 		}
@@ -335,7 +335,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The route string to set.</param>
 		public static void SetRoute(Element obj, string value)
 		{
-			obj.SetValue((BindableProperty<string>)RouteProperty, value);
+			obj.SetValue(RouteProperty, value);
 		}
 
 		internal static void ValidateForDuplicates(Element element, string route)

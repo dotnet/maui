@@ -39,54 +39,43 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 		}
 
 		[Theory]
+		[InlineData(null)]
 		[InlineData(FileProviderLocation.Internal)]
 		[InlineData(FileProviderLocation.PreferExternal)]
 		[InlineData(FileProviderLocation.External)]
 		[Trait(Traits.FileProvider, Traits.FeatureSupport.Supported)]
-		public void Get_Shareable_Uri_Always_Uses_Internal_Cache(FileProviderLocation location)
+		public void Get_Shareable_Uri_Always_Uses_Internal_Cache(FileProviderLocation? location)
 		{
-			// Save a local cache data directory file
-			var file = CreateFile(FileSystem.AppDataDirectory);
+			var file = CreateFile(FileSystem.AppDataDirectory, $"{Guid.NewGuid():N}.txt");
+			string sharedPath = null;
 
-			// Make sure it is where we expect it to be
-			Assert.False(FileProvider.IsFileInPublicLocation(file));
+			try
+			{
+				Assert.False(FileProvider.IsFileInPublicLocation(file));
 
-			// Actually get a safe shareable file uri
-			var shareableUri = GetShareableUri(file, location);
+				using var shareableUri = location is { } configuredLocation
+					? GetShareableUri(file, configuredLocation)
+					: FileSystemUtils.GetShareableFileUri(new ReadOnlyFile(file));
 
-			// Make sure the uri is what we expected
-			Assert.NotNull(shareableUri);
-			Assert.Equal("content", shareableUri.Scheme);
-			Assert.Equal("com.microsoft.maui.essentials.devicetests.fileProvider", shareableUri.Authority);
-			Assert.Equal(4, shareableUri.PathSegments.Count);
-			Assert.Equal("internal_cache", shareableUri.PathSegments[0]);
-			Assert.Equal("2203693cc04e0be7f4f024d5f9499e13", shareableUri.PathSegments[1]);
-			Assert.True(Guid.TryParseExact(shareableUri.PathSegments[2], "N", out var guid));
-			Assert.Equal(Path.GetFileName(file), shareableUri.PathSegments[3]);
+				Assert.NotNull(shareableUri);
+				Assert.Equal("content", shareableUri.Scheme);
+				Assert.Equal("com.microsoft.maui.essentials.devicetests.fileProvider", shareableUri.Authority);
+				Assert.Equal(4, shareableUri.PathSegments.Count);
+				Assert.Equal("internal_cache", shareableUri.PathSegments[0]);
+				Assert.Equal("2203693cc04e0be7f4f024d5f9499e13", shareableUri.PathSegments[1]);
+				Assert.True(Guid.TryParseExact(shareableUri.PathSegments[2], "N", out var guid));
+				Assert.Equal(Path.GetFileName(file), shareableUri.PathSegments[3]);
 
-			// Make sure the underlying file exists
-			var realPath = Path.Combine(shareableUri.PathSegments.ToArray())
-				.Replace("internal_cache", Platform.AppContext.CacheDir.AbsolutePath, StringComparison.Ordinal);
-			Assert.True(File.Exists(realPath));
-		}
-
-		[Fact]
-		[Trait(Traits.FileProvider, Traits.FeatureSupport.Supported)]
-		public void Default_Location_Copies_Private_File_To_Internal_Cache()
-		{
-			Assert.Equal(FileProviderLocation.Internal, FileProvider.TemporaryLocation);
-
-			var file = CreateFile(FileSystem.AppDataDirectory);
-			Assert.False(FileProvider.IsFileInPublicLocation(file));
-
-			var shareableUri = FileSystemUtils.GetShareableFileUri(new ReadOnlyFile(file));
-
-			Assert.Equal("content", shareableUri.Scheme);
-			Assert.Equal("internal_cache", shareableUri.PathSegments[0]);
-
-			var realPath = Path.Combine(shareableUri.PathSegments.ToArray())
-				.Replace("internal_cache", Platform.AppContext.CacheDir.AbsolutePath, StringComparison.Ordinal);
-			Assert.True(File.Exists(realPath));
+				sharedPath = Path.Combine(Platform.AppContext.CacheDir.CanonicalPath,
+					Path.Combine(shareableUri.PathSegments.Skip(1).ToArray()));
+				Assert.Equal(File.ReadAllBytes(file), File.ReadAllBytes(sharedPath));
+			}
+			finally
+			{
+				if (FileSystemUtils.IsMauiOwnedTemporaryFile(sharedPath))
+					File.Delete(sharedPath);
+				File.Delete(file);
+			}
 		}
 
 		[Theory]
@@ -98,27 +87,15 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 		public void EnsurePhysicalPath_Always_Caches_Content_In_Internal_Cache(FileProviderLocation? location)
 		{
 			var previousLocation = FileProvider.TemporaryLocation;
+			var bytes = new byte[] { 0x00, 0x23, 0x80, 0xff };
+			var sourcePath = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.bin");
+			string cachedPath = null;
 
 			try
 			{
 				if (location is { } configuredLocation)
 					FileProvider.TemporaryLocation = configuredLocation;
 
-				AssertPickerContentCopiedToInternalCache();
-			}
-			finally
-			{
-				FileProvider.TemporaryLocation = previousLocation;
-			}
-		}
-
-		static void AssertPickerContentCopiedToInternalCache()
-		{
-			var bytes = new byte[] { 0x00, 0x23, 0x80, 0xff };
-			var sourcePath = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}.bin");
-			string cachedPath = null;
-			try
-			{
 				File.WriteAllBytes(sourcePath, bytes);
 				using var source = new Java.IO.File(sourcePath);
 				using var uri = FileProvider.GetUriForFile(source);
@@ -127,18 +104,17 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 				// FileProvider exposes a stream and display name but does not publish a _data path,
 				// so the picker helper has to copy the content.
 				cachedPath = FileSystemUtils.EnsurePhysicalPath(uri);
-				var root = Platform.AppContext.CacheDir;
-				Assert.NotNull(root);
 				Assert.NotEqual(source.CanonicalPath, cachedPath);
-				Assert.StartsWith(Path.Combine(root.CanonicalPath, FileSystemUtils.EssentialsFolderHash) + Path.DirectorySeparatorChar,
-					cachedPath, StringComparison.Ordinal);
+				Assert.StartsWith(Path.Combine(Platform.AppContext.CacheDir.CanonicalPath,
+					FileSystemUtils.EssentialsFolderHash) + Path.DirectorySeparatorChar, cachedPath, StringComparison.Ordinal);
 				Assert.Equal(bytes, File.ReadAllBytes(cachedPath));
+				Assert.Equal(bytes, File.ReadAllBytes(sourcePath));
 			}
 			finally
 			{
+				FileProvider.TemporaryLocation = previousLocation;
 				if (FileSystemUtils.IsMauiOwnedTemporaryFile(cachedPath))
 					File.Delete(cachedPath);
-
 				File.Delete(sourcePath);
 			}
 		}
@@ -238,6 +214,7 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 
 		static global::Android.Net.Uri GetShareableUri(string file, FileProviderLocation location)
 		{
+			var previousLocation = FileProvider.TemporaryLocation;
 			try
 			{
 				// use the specific location
@@ -249,7 +226,7 @@ namespace Microsoft.Maui.Essentials.DeviceTests.Shared
 			finally
 			{
 				// reset the location
-				FileProvider.TemporaryLocation = FileProviderLocation.Internal;
+				FileProvider.TemporaryLocation = previousLocation;
 			}
 		}
 	}

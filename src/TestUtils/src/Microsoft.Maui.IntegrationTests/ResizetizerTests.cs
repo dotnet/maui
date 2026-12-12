@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Text.RegularExpressions;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Logging.StructuredLogger;
 
@@ -204,7 +203,8 @@ public class ResizetizerTests : BaseBuildTest
 		// new lib
 		var libDir = Path.Combine(TestDirectory, "thelib");
 		var libFile = Path.Combine(libDir, $"{Path.GetFileName(libDir)}.csproj");
-		CreateLibrary(libid, libDir, libFile);
+		Assert.True(DotnetInternal.New(libid, libDir, DotNetCurrent, output: _output),
+			$"Unable to create template {libid}. Check test output for errors.");
 
 		// add a project reference
 		FileUtilities.ReplaceInFile(appFile,
@@ -239,7 +239,7 @@ public class ResizetizerTests : BaseBuildTest
 		var androidFramework = $"{DotNetCurrent}-android";
 		Assert.True(DotnetInternal.Build(appFile, "Debug", framework: androidFramework, properties: BuildProps, output: _output),
 			$"Project {Path.GetFileName(appFile)} failed to build for Android. Check test output/attachments for errors.");
-		Assert.True(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "the_image.webp")),
+		Assert.True(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "the_image.png")),
 			"Android was missing the image file.");
 
 		// build and assert iOS
@@ -934,23 +934,9 @@ public class ResizetizerTests : BaseBuildTest
 		Assert.NotEmpty(processedAssets);
 	}
 
-	void CreateLibrary(string libid, string libDir, string libFile)
-	{
-		// The SDK's classlib template can lag behind DotNetCurrent (the .NET 12 preview SDK only
-		// offers net11.0), so create it with the template default and retarget it.
-		var isClassLib = libid == "classlib";
-		Assert.True(DotnetInternal.New(libid, libDir, isClassLib ? "" : DotNetCurrent, output: _output),
-			$"Unable to create template {libid}. Check test output for errors.");
-		if (isClassLib)
-		{
-			File.WriteAllText(libFile, Regex.Replace(File.ReadAllText(libFile),
-				"<TargetFramework>[^<]*</TargetFramework>", $"<TargetFramework>{DotNetCurrent}</TargetFramework>"));
-		}
-	}
-
 	static bool SupportsAppleIconComposer(string platform)
 	{
-		if (!DotNetCurrent.StartsWith("net12.", StringComparison.OrdinalIgnoreCase))
+		if (!DotNetCurrent.StartsWith("net11.", StringComparison.OrdinalIgnoreCase))
 			return false;
 
 		var packsDirectory = Path.Combine(TestEnvironment.GetMauiDirectory(), ".dotnet", "packs");
@@ -1068,7 +1054,8 @@ public class ResizetizerTests : BaseBuildTest
 		// new lib
 		var libDir = Path.Combine(TestDirectory, "thelib");
 		var libFile = Path.Combine(libDir, $"{Path.GetFileName(libDir)}.csproj");
-		CreateLibrary(libid, libDir, libFile);
+		Assert.True(DotnetInternal.New(libid, libDir, DotNetCurrent, output: _output),
+			$"Unable to create template {libid}. Check test output for errors.");
 
 		// add a project reference with AdditionalProperties to exclude library images
 		FileUtilities.ReplaceInFile(appFile,
@@ -1104,7 +1091,7 @@ public class ResizetizerTests : BaseBuildTest
 		var androidFramework = $"{DotNetCurrent}-android";
 		Assert.True(DotnetInternal.Build(appFile, "Debug", framework: androidFramework, properties: BuildProps, output: _output),
 			$"Project {Path.GetFileName(appFile)} failed to build for Android. Check test output/attachments for errors.");
-		Assert.False(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "the_image.webp")),
+		Assert.False(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "the_image.png")),
 			"Android should NOT have the image file (AdditionalProperties should have excluded it).");
 
 		if (TestEnvironment.IsWindows)
@@ -1137,7 +1124,8 @@ public class ResizetizerTests : BaseBuildTest
 		// new lib
 		var libDir = Path.Combine(TestDirectory, "thelib");
 		var libFile = Path.Combine(libDir, $"{Path.GetFileName(libDir)}.csproj");
-		CreateLibrary(libid, libDir, libFile);
+		Assert.True(DotnetInternal.New(libid, libDir, DotNetCurrent, output: _output),
+			$"Unable to create template {libid}. Check test output for errors.");
 
 		// add a project reference with AdditionalProperties to select the alternate image
 		FileUtilities.ReplaceInFile(appFile,
@@ -1174,9 +1162,9 @@ public class ResizetizerTests : BaseBuildTest
 		var androidFramework = $"{DotNetCurrent}-android";
 		Assert.True(DotnetInternal.Build(appFile, "Debug", framework: androidFramework, properties: BuildProps, output: _output),
 			$"Project {Path.GetFileName(appFile)} failed to build for Android. Check test output/attachments for errors.");
-		Assert.True(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "alternate_image.webp")),
+		Assert.True(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "alternate_image.png")),
 			"Android was missing alternate_image — AdditionalProperties was not propagated.");
-		Assert.False(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "default_image.webp")),
+		Assert.False(File.Exists(Path.Combine(appDir, "obj", "Debug", androidFramework, "resizetizer", "r", "drawable-mdpi", "default_image.png")),
 			"Android should NOT have default_image — AdditionalProperties should have selected the alternate.");
 
 		if (TestEnvironment.IsWindows)
