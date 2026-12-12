@@ -263,11 +263,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, SnapPointsType.MandatorySingle, SnapPointsAlignment.Start, true)]
 		[InlineData(false, SnapPointsType.Mandatory, SnapPointsAlignment.Start, true)]
 		[InlineData(true, SnapPointsType.Mandatory, SnapPointsAlignment.Start, true)]
+		[InlineData(false, SnapPointsType.MandatorySingle, SnapPointsAlignment.Start, false, 10)]
+		[InlineData(true, SnapPointsType.MandatorySingle, SnapPointsAlignment.Start, false, 10)]
 		[InlineData(false, SnapPointsType.Mandatory, SnapPointsAlignment.End)]
 		[InlineData(true, SnapPointsType.Mandatory, SnapPointsAlignment.End)]
 		public async Task ReplacingVerticalSourceFromNonzeroPositionDefersFirstItemSelection(bool assignCurrentItem,
 			SnapPointsType snapPointsType, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center,
-			bool isScrollAnimated = false)
+			bool isScrollAnimated = false, int itemSpacing = 0)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second" };
@@ -282,7 +284,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
 				{
 					SnapPointsType = snapPointsType,
-					SnapPointsAlignment = snapPointsAlignment
+					SnapPointsAlignment = snapPointsAlignment,
+					ItemSpacing = itemSpacing
 				},
 				IsScrollAnimated = isScrollAnimated,
 				ItemTemplate = new DataTemplate(() => new Label())
