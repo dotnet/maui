@@ -144,6 +144,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				DefaultCell2.Label.Text = ItemsSource[indexpathAdjusted].ToString();
 			}
 
+			(collectionView as MauiCollectionView)?.InvalidateAccessibilityContent();
 			return cell;
 		}
 
@@ -908,6 +909,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal virtual void CellDisplayingEndedFromDelegate(UICollectionViewCell cell, NSIndexPath indexPath)
 		{
+			(CollectionView as MauiCollectionView)?.InvalidateAccessibilityContent();
 			if (cell is TemplatedCell2 templatedCell2 &&
 				(templatedCell2.PlatformHandler?.VirtualView as View)?.BindingContext is { } bindingContext)
 			{

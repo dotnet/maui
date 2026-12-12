@@ -1,11 +1,190 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
+using Foundation;
+using Microsoft.Maui.Handlers;
+using ObjCRuntime;
 using UIKit;
 
 namespace Microsoft.Maui.Platform
 {
+	internal interface IContentViewAccessibility
+	{
+		bool HasAccessibleGesture { get; }
+		bool? IsInAccessibleTree { get; }
+	}
+
+	internal interface IRefreshesContentRolesAfterMapping
+	{
+	}
+
+	internal interface IStockDecorativeAccessibilityHandler
+	{
+		UIView? GetStockAccessibilityContentHost(UIView platformView);
+	}
+
 	public static partial class SemanticExtensions
 	{
+		static readonly ConditionalWeakTable<UIView, ContentSemanticsDefaults> s_contentSemanticsDefaults = new();
+		static readonly ConditionalWeakTable<UIView, ContentRoleDefault> s_contentRoleDefaults = new();
+		static readonly ConditionalWeakTable<UIView, SubviewScanPosition> s_subviewScanPositions = new();
+		static readonly Selector s_accessibilityElementsSelector = new("accessibilityElements");
+		static readonly Selector s_accessibilityElementCountSelector = new("accessibilityElementCount");
+		static readonly Selector s_accessibilityElementAtIndexSelector = new("accessibilityElementAtIndex:");
+		static readonly IntPtr s_defaultViewAccessibilityCount = GetMethodImplementation(
+			Class.GetHandle("UIView"), s_accessibilityElementCountSelector.Handle);
+		static readonly IntPtr s_defaultObjectAccessibilityCount = GetMethodImplementation(
+			Class.GetHandle("NSObject"), s_accessibilityElementCountSelector.Handle);
+		static readonly IntPtr s_defaultViewAccessibilityElements = GetMethodImplementation(
+			Class.GetHandle("UIView"), s_accessibilityElementsSelector.Handle);
+		static readonly NSString s_accessibilityElementsKey = new("accessibilityElements");
+		static readonly Selector s_isAccessibilityElementSelector = new("isAccessibilityElement");
+		static readonly IntPtr s_defaultViewIsAccessibilityElement = GetMethodImplementation(
+			Class.GetHandle("UIView"), s_isAccessibilityElementSelector.Handle);
+		static readonly NSString s_isAccessibilityElementKey = new("isAccessibilityElement");
+		static readonly NSString s_subviewsKey = new("subviews");
+		const int MaxAccessibleSubviewDepth = 32;
+		const int MaxCustomAccessibilityVisits = 512;
+		[ThreadStatic]
+		static ContentRoleRefreshBatch? s_contentRoleRefreshBatch;
+		[ThreadStatic]
+		static bool s_collectContentRoleRefreshes;
+		[ThreadStatic]
+		static UIView? s_mappingExplicitRole;
+		[ThreadStatic]
+		static IViewHandler? s_mappingExplicitRoleHandler;
+		[ThreadStatic]
+		static UIView? s_automationMappingView;
+		[ThreadStatic]
+		static bool s_roleBeforeAutomationCustomization;
+		[ThreadStatic]
+		static int s_handlerLifecycleCallbackVersion;
+
+		internal static int HandlerLifecycleCallbackVersion => s_handlerLifecycleCallbackVersion;
+
+		internal static void NotifyHandlerLifecycleCallback() => s_handlerLifecycleCallbackVersion++;
+
+		internal const string ExcludedWithChildrenPropertyName = "ExcludedWithChildren";
+
+		[ThreadStatic]
+		static IElementHandler? s_roleMappingHandler;
+		[ThreadStatic]
+		static string? s_roleMappingProperty;
+
+		internal static bool IsMappingContentRole(IElementHandler handler, string property) =>
+			ReferenceEquals(s_roleMappingHandler, handler) && s_roleMappingProperty == property;
+
+		internal static bool RefreshesAfterContentMapping(IElementHandler handler) =>
+			RuntimeFeature.IsAccessibilityContentHierarchyEnabled && handler is Handlers.ElementHandler and IViewHandler
+				&& handler.VirtualView is IContentView or IRefreshView;
+
+		internal static void ContentMapped(IViewHandler handler)
+		{
+			// ElementHandler refreshes after app mappings; keep direct mapper calls working too.
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled && (!RefreshesAfterContentMapping(handler)
+				|| (!handler.IsMappingProperties() && !IsMappingContentRole(handler, nameof(IContentView.Content)))))
+				ContentChanged(handler);
+		}
+
+		internal static void UpdateContentRoleMapping(IPropertyMapper? mapper, IElementHandler handler, IElement view, string property)
+		{
+			var previousHandler = s_roleMappingHandler;
+			var previousProperty = s_roleMappingProperty;
+			s_roleMappingHandler = handler;
+			s_roleMappingProperty = property;
+			try
+			{
+				mapper?.UpdateProperty(handler, view, property);
+			}
+			finally
+			{
+				s_roleMappingHandler = previousHandler;
+				s_roleMappingProperty = previousProperty;
+			}
+		}
+
+		internal static ContentRoleRefreshScope BeginContentRoleRefresh()
+		{
+			if (s_collectContentRoleRefreshes || !RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+				return default;
+
+			s_collectContentRoleRefreshes = true;
+			return new(true);
+		}
+
+		internal readonly struct ContentRoleRefreshScope(bool ownsBatch) : IDisposable
+		{
+			public void Dispose()
+			{
+				if (!ownsBatch)
+					return;
+
+				s_collectContentRoleRefreshes = false;
+				var batch = s_contentRoleRefreshBatch;
+				s_contentRoleRefreshBatch = null;
+				batch?.Flush();
+			}
+		}
+
+		sealed class ContentRoleRefreshBatch
+		{
+			HashSet<UIView>? _visited;
+			List<UIView>? _hosts;
+			HashSet<UIView>? _deferredContent;
+
+			internal void DeferContent(UIView platformView) =>
+				(_deferredContent ??= new()).Add(platformView);
+
+			internal void Collect(UIView? ancestor)
+			{
+				int firstHost = _hosts?.Count ?? 0;
+				for (; ancestor is not null && (_visited ??= new()).Add(ancestor); ancestor = ancestor.Superview)
+				{
+					if (s_contentSemanticsDefaults.TryGetValue(ancestor, out var saved))
+					{
+						if (saved.IsRefreshingMapper)
+						{
+							saved.NeedsRoleRefresh = true;
+							break;
+						}
+						(_hosts ??= new()).Add(ancestor);
+					}
+				}
+
+				// Add new hosts outermost first; a previously visited host already has its
+				// ancestors ahead of it. Reversing the full list at flush gives inside-out order.
+				_hosts?.Reverse(firstHost, _hosts.Count - firstHost);
+			}
+
+			public void Flush()
+			{
+				if (_deferredContent is not null)
+				{
+					foreach (var platformView in _deferredContent)
+					{
+						if (IsAccessibleBranch(platformView) && platformView.Superview is { } parent && !HasInaccessibleAncestor(parent))
+							Collect(parent);
+					}
+				}
+
+				// Evaluate content hosts after descendants finish mapping and attaching.
+				if (_hosts is not null)
+					for (int i = _hosts.Count - 1; i >= 0; i--)
+						RefreshContentHost(_hosts[i]);
+
+				if (_deferredContent is not null)
+				{
+					foreach (var platformView in _deferredContent)
+					{
+						if (platformView.Superview is { } parent && _visited?.Contains(parent) != true)
+							RefreshAncestorContentRoles(platformView, stopAtInaccessibleAncestor: true);
+					}
+				}
+			}
+		}
+
 		internal static void UpdateSemantics(this UIBarItem platformView, Semantics? semantics)
 		{
 			if (semantics == null)
@@ -89,6 +268,12 @@ namespace Microsoft.Maui.Platform
 		public static void UpdateSemantics(this UIView platformView, IView view)
 		{
 			var semantics = view?.Semantics;
+
+			if (view is IContentView contentView && UsesContentSemantics(platformView, view))
+			{
+				UpdateContentSemantics(platformView, contentView, semantics);
+				return;
+			}
 
 			// Null semantics (e.g. ClearValue): reverse any previous promotion so the layout
 			// stops announcing stale content and its children become navigable again.
@@ -186,6 +371,708 @@ namespace Microsoft.Maui.Platform
 			UpdateSemantics(platformView, semantics);
 		}
 
+		static void UpdateContentSemantics(UIView platformView, IContentView view, Semantics? semantics)
+		{
+			bool? explicitRole = GetExplicitContentRole(platformView, view);
+			if (semantics is null || !HasContentSemantics(semantics))
+			{
+				if (s_contentSemanticsDefaults.TryGetValue(platformView, out var saved))
+				{
+					saved.Restore(platformView, explicitRole);
+					s_contentSemanticsDefaults.Remove(platformView);
+					RecheckMatchingAutomationRole(platformView, view, explicitRole, platformView.IsAccessibilityElement);
+				}
+
+				return;
+			}
+
+			var defaults = s_contentSemanticsDefaults.GetValue(platformView, static native => new(native));
+			defaults.SetContent(view, semantics.IsHeading);
+			if (HasSemanticText(semantics) || view is IContentViewAccessibility { HasAccessibleGesture: true })
+			{
+				platformView.AccessibilityLabel = semantics.Description;
+				platformView.AccessibilityHint = semantics.Hint;
+				ApplyContentRole(platformView, view, defaults, explicitRole);
+			}
+			else
+			{
+				// A heading trait alone does not make a container a leaf.
+				defaults.RestoreRoleAndText(platformView, explicitRole);
+				RecheckMatchingAutomationRole(platformView, view, explicitRole, platformView.IsAccessibilityElement);
+			}
+			UpdateSemanticsHeading(platformView, semantics.IsHeading || defaults.IsHeading);
+		}
+
+		static void ApplyContentRole(UIView platformView, IContentView view, ContentSemanticsDefaults defaults, bool? explicitRole)
+		{
+			var settings = view as IContentViewAccessibility;
+			bool groupChildren = explicitRole != true && !defaults.HasSemanticHeading
+				&& !defaults.IsAccessibilityElement && !defaults.IsHeading && settings?.HasAccessibleGesture != true
+				&& view.PresentedContent is not null && HasAccessibleSubview(platformView);
+
+			var isElement = explicitRole ?? !groupChildren;
+			if (platformView.IsAccessibilityElement != isElement)
+				platformView.IsAccessibilityElement = isElement;
+			if (platformView.ShouldGroupAccessibilityChildren != groupChildren)
+				platformView.ShouldGroupAccessibilityChildren = groupChildren;
+
+			RecheckMatchingAutomationRole(platformView, view, explicitRole, isElement);
+		}
+
+		static void RecheckMatchingAutomationRole(UIView platformView, IContentView view, bool? explicitRole, bool isElement)
+		{
+			// A matching custom mapping may have assigned the fallback or done nothing.
+			// Replay it only when the framework role actually diverges.
+			if (explicitRole is null && view.Handler is IViewHandler handler
+				&& !ReferenceEquals(s_automationMappingView, platformView)
+				&& !handler.IsMappingProperties()
+				&& s_contentRoleDefaults.TryGetValue(platformView, out var saved)
+				&& saved.IsOwnedBy(view) && saved.MatchingFallback is { } previous && previous != isElement)
+			{
+				var previousReplay = s_recheckingAutomationRole;
+				s_recheckingAutomationRole = platformView;
+				try
+				{
+					handler.UpdateValue(nameof(IContentViewAccessibility.IsInAccessibleTree));
+				}
+				finally
+				{
+					s_recheckingAutomationRole = previousReplay;
+				}
+				if (ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, platformView)
+					&& platformView.IsAccessibilityElement && platformView.ShouldGroupAccessibilityChildren)
+					platformView.ShouldGroupAccessibilityChildren = false;
+			}
+		}
+
+		internal static void RefreshAncestorContentRoles(UIView platformView, bool stopAtInaccessibleAncestor = false)
+		{
+			if (!RuntimeFeature.IsAccessibilityContentHierarchyEnabled || ReferenceEquals(s_mappingExplicitRole, platformView)
+				|| ReferenceEquals(s_recheckingAutomationRole, platformView)
+				|| (s_contentSemanticsDefaults.TryGetValue(platformView, out var current) && current.IsRefreshingMapper))
+				return;
+
+			if (stopAtInaccessibleAncestor && !IsAccessibleBranch(platformView))
+				return;
+
+			if (s_collectContentRoleRefreshes)
+			{
+				if (platformView.Superview is { } parent)
+				{
+					if (stopAtInaccessibleAncestor && HasInaccessibleAncestor(parent))
+					{
+						// A partial walk would break the batch's inside-out ordering if the branch is re-included.
+						(s_contentRoleRefreshBatch ??= new()).DeferContent(platformView);
+						return;
+					}
+
+					if (s_contentRoleRefreshBatch is null && !HasContentRoleHost(parent))
+						return;
+
+					(s_contentRoleRefreshBatch ??= new()).Collect(parent);
+				}
+				return;
+			}
+
+			// Run the effective mapper inside-out, including app appends, before visiting the next host.
+			for (var ancestor = platformView.Superview; ancestor is not null; ancestor = ancestor.Superview)
+			{
+				// Refresh hosts below the exclusion so their roles are current when the subtree is re-included.
+				if ((stopAtInaccessibleAncestor && !IsAccessibleBranch(ancestor)) || !RefreshContentHost(ancestor))
+					return;
+			}
+		}
+
+		static bool HasContentRoleHost(UIView? ancestor)
+		{
+			for (; ancestor is not null; ancestor = ancestor.Superview)
+				if (s_contentSemanticsDefaults.TryGetValue(ancestor, out _))
+					return true;
+
+			return false;
+		}
+
+		static bool HasInaccessibleAncestor(UIView? ancestor)
+		{
+			for (; ancestor is not null; ancestor = ancestor.Superview)
+				if (!IsAccessibleBranch(ancestor))
+					return true;
+
+			return false;
+		}
+
+		static bool RefreshContentHost(UIView ancestor)
+		{
+			if (s_contentSemanticsDefaults.TryGetValue(ancestor, out var saved)
+					&& saved.TryGetContent(out var view)
+					&& view.Handler is IViewHandler handler
+					&& ReferenceEquals(handler.PlatformView, ancestor)
+					&& ReferenceEquals(handler.VirtualView, view))
+			{
+				// The active walk will continue past this host after its mapper finishes.
+				if (saved.IsRefreshingMapper)
+				{
+					saved.NeedsRoleRefresh = true;
+					return false;
+				}
+
+				saved.IsRefreshingMapper = true;
+				try
+				{
+					handler.UpdateValue(nameof(IView.Semantics));
+					// Replay once with the final descendant state, preserving app mapper overrides.
+					// A mapper which repeatedly mutates the tree must not cause an endless refresh.
+					if (saved.NeedsRoleRefresh)
+					{
+						saved.NeedsRoleRefresh = false;
+						handler.UpdateValue(nameof(IView.Semantics));
+					}
+				}
+				finally
+				{
+					saved.IsRefreshingMapper = false;
+					saved.NeedsRoleRefresh = false;
+				}
+			}
+
+			return true;
+		}
+
+		internal static bool UsesContentSemantics(UIView platformView, IView view) =>
+			RuntimeFeature.IsAccessibilityContentHierarchyEnabled && IsContentSemanticsHost(platformView, view);
+
+		internal static bool IsContentSemanticsHost(UIView platformView, IView view) =>
+			view is IContentView and not ILayout && platformView is not (UIControl or SemanticSwitchContentView);
+
+		static bool HasContentSemantics(Semantics semantics) =>
+			semantics.IsHeading || HasSemanticText(semantics);
+
+		static bool HasSemanticText(Semantics semantics) =>
+			!string.IsNullOrWhiteSpace(semantics.Description) || !string.IsNullOrWhiteSpace(semantics.Hint);
+
+		internal static bool CanRefreshContentSemantics(IViewHandler handler) =>
+			handler.VirtualView is { } view && handler.PlatformView is UIView platformView
+				&& UsesContentSemantics(platformView, view)
+				&& view.Semantics is { } semantics && HasContentSemantics(semantics);
+
+		internal static bool RefreshContentSemantics(IViewHandler handler)
+		{
+			if (!CanRefreshContentSemantics(handler))
+				return false;
+
+			handler.UpdateValue(nameof(IView.Semantics));
+			return true;
+		}
+
+		internal static void ContentChanged(IViewHandler handler)
+		{
+			if (handler.PlatformView is UIView platformView && (!RefreshContentSemantics(handler)
+				|| handler is not (Handlers.ElementHandler or IRefreshesContentRolesAfterMapping)))
+				RefreshAncestorContentRoles(platformView);
+		}
+
+		static bool? GetExplicitContentRole(UIView platformView, IContentView view)
+		{
+			bool? role = (view as IContentViewAccessibility)?.IsInAccessibleTree;
+			if (view.Handler is { } handler
+				&& !ReferenceEquals(s_mappingExplicitRole, platformView)
+				&& !ReferenceEquals(s_automationMappingView, platformView)
+				&& !handler.IsMappingProperties()
+				&& !IsMappingContentRole(handler, nameof(IContentViewAccessibility.IsInAccessibleTree))
+				&& s_contentRoleDefaults.TryGetValue(platformView, out var saved)
+				&& saved.IsOwnedBy(view)
+				&& saved.RequestedRole == role
+				&& saved.EffectiveRole is { } effectiveRole)
+				return effectiveRole;
+
+			return role;
+		}
+
+		[ThreadStatic]
+		static UIView? s_recheckingAutomationRole;
+
+		internal static WeakReference<Action<IElementHandler, IElement>>? DefaultAutomationRoleMapping { get; set; }
+
+		internal static void ApplyAutomationRoleMapping(Action<IElementHandler, IElement> mapping, IElementHandler handler, IElement view)
+		{
+			if (!RuntimeFeature.IsAccessibilityContentHierarchyEnabled || view is not IView content
+				|| !ReferenceEquals(handler.VirtualView, view) || handler.PlatformView is not UIView platformView
+				|| !IsContentSemanticsHost(platformView, content))
+			{
+				mapping(handler, view);
+				return;
+			}
+
+			var previousView = s_automationMappingView;
+			var previousRole = s_roleBeforeAutomationCustomization;
+			bool nativeRole = platformView.IsAccessibilityElement;
+			s_contentRoleDefaults.TryGetValue(platformView, out var previous);
+			bool? previousUnsetRole = previous is { RequestedRole: null } && previous.IsOwnedBy(view)
+				? previous.EffectiveRole : null;
+			s_automationMappingView = platformView;
+			s_roleBeforeAutomationCustomization = nativeRole;
+			try
+			{
+				mapping(handler, view);
+				if (!ReferenceEquals(handler.VirtualView, view) || !ReferenceEquals(handler.PlatformView, platformView))
+					return;
+
+				var requestedRole = (content as IContentViewAccessibility)?.IsInAccessibleTree;
+				bool effectiveRole = platformView.IsAccessibilityElement;
+				// A remap while the fallback agrees with a known override does not disprove it.
+				if (requestedRole is null && effectiveRole == s_roleBeforeAutomationCustomization
+					&& previousUnsetRole != effectiveRole)
+				{
+					s_contentRoleDefaults.Remove(platformView);
+					if (DefaultAutomationRoleMapping?.TryGetTarget(out var defaultMapping) != true
+						|| !ReferenceEquals(mapping, defaultMapping))
+					{
+						bool defaultRole = s_contentSemanticsDefaults.TryGetValue(platformView, out var semantics)
+							? semantics.IsAccessibilityElement : nativeRole;
+						var matching = new ContentRoleDefault(defaultRole);
+						matching.SaveMatchingFallback(view, effectiveRole);
+						s_contentRoleDefaults.Add(platformView, matching);
+					}
+					return;
+				}
+
+				SaveAutomationRole(platformView, view, requestedRole, effectiveRole, previous?.Value ?? nativeRole);
+			}
+			finally
+			{
+				s_automationMappingView = previousView;
+				s_roleBeforeAutomationCustomization = previousRole;
+			}
+		}
+
+		static void SaveAutomationRole(UIView platformView, IElement owner, bool? requestedRole, bool effectiveRole, bool nativeDefault)
+		{
+			if (!s_contentRoleDefaults.TryGetValue(platformView, out var saved))
+			{
+				bool defaultRole = s_contentSemanticsDefaults.TryGetValue(platformView, out var semantics)
+					? semantics.IsAccessibilityElement : nativeDefault;
+				saved = new(defaultRole);
+				s_contentRoleDefaults.Add(platformView, saved);
+			}
+
+			saved.SaveOverride(owner, requestedRole, effectiveRole);
+		}
+
+		internal static void SaveRendererAutomationRole(IViewHandler handler, UIView platformView, bool mappedRole)
+		{
+			bool effectiveRole = platformView.IsAccessibilityElement;
+			if (effectiveRole != mappedRole && handler.VirtualView is IView content
+				&& content is IContentViewAccessibility view && IsContentSemanticsHost(platformView, content))
+				SaveAutomationRole(platformView, content, view.IsInAccessibleTree, effectiveRole, mappedRole);
+		}
+
+		internal static bool MapContentAccessibilityRole(IViewHandler handler, bool? role)
+		{
+			if (handler.VirtualView is not { } view || handler.PlatformView is not UIView platformView
+				|| !UsesContentSemantics(platformView, view))
+				return false;
+
+			// A semantics refresh has already applied the fallback for this replay.
+			if (!role.HasValue && ReferenceEquals(s_recheckingAutomationRole, platformView))
+			{
+				s_roleBeforeAutomationCustomization = platformView.IsAccessibilityElement;
+				return true;
+			}
+
+			if (role.HasValue && !s_contentRoleDefaults.TryGetValue(platformView, out _))
+			{
+				bool originalRole = s_contentSemanticsDefaults.TryGetValue(platformView, out var saved)
+					? saved.IsAccessibilityElement : platformView.IsAccessibilityElement;
+				s_contentRoleDefaults.Add(platformView, new(originalRole));
+			}
+
+			if (!role.HasValue && s_contentRoleDefaults.TryGetValue(platformView, out var previousRole))
+			{
+				platformView.IsAccessibilityElement = previousRole.Value;
+				s_contentRoleDefaults.Remove(platformView);
+			}
+
+			// A Semantics customization can reapply the automation role on the same view.
+			var previousHandler = s_mappingExplicitRoleHandler;
+			if (!ReferenceEquals(previousHandler, handler))
+			{
+				// This Semantics update is part of the active automation mapping, not its final state.
+				var previousMapping = s_mappingExplicitRole;
+				s_mappingExplicitRoleHandler = handler;
+				s_mappingExplicitRole = platformView;
+				try
+				{
+					RefreshContentSemantics(handler);
+				}
+				finally
+				{
+					s_mappingExplicitRoleHandler = previousHandler;
+					s_mappingExplicitRole = previousMapping;
+				}
+			}
+
+			// A replacement Semantics mapping can map the label and hint without applying the role.
+			if (role.HasValue)
+				platformView.IsAccessibilityElement = role.Value;
+
+			// Compare appends with the role produced by the framework, not with the role on entry.
+			if (ReferenceEquals(s_automationMappingView, platformView))
+				s_roleBeforeAutomationCustomization = platformView.IsAccessibilityElement;
+
+			if (handler is not (Handlers.ElementHandler or IRefreshesContentRolesAfterMapping))
+				RefreshAncestorContentRoles(platformView);
+			return true;
+		}
+
+		internal static bool IsNonTransparent(IViewHandler handler, UIView platformView) =>
+			platformView.Alpha > 0 && (handler.ContainerView is not UIView container || container.Alpha > 0);
+
+		internal static bool IsAccessibleLeaf(IViewHandler handler, UIView view) =>
+			view.IsAccessibilityElement && IsAccessibleBranch(view)
+				&& (handler.ContainerView is not UIView container || ReferenceEquals(container, view)
+					|| IsAccessibleBranch(container));
+
+		internal static bool IsAccessibleSubtree(IViewHandler handler, UIView view)
+		{
+			var scan = new AccessibilityScan();
+			return HasAccessibleBranch(handler.ContainerView as UIView ?? view, 0, ref scan);
+		}
+
+		internal static bool CanDeferVisibilityProbe(IViewHandler handler, UIView view) =>
+			s_collectContentRoleRefreshes && (handler.ContainerView as UIView ?? view).Superview is { Hidden: true };
+
+		internal static bool IsAccessibleBranch(UIView view) =>
+			!view.Hidden && view.Alpha > 0 && !view.AccessibilityElementsHidden;
+
+		internal static bool ChildCanChangeContentRole(LayoutView layout, UIView child)
+		{
+			// Inserting or removing a decorative branch cannot change ordinary traversal.
+			// Custom providers can use the child to produce other entries.
+			var scan = new AccessibilityScan();
+			return !ReferenceEquals(child.Superview, layout) || HasAccessibleBranch(child, 0, ref scan)
+				|| HasCustomContentRoleProvider(layout);
+		}
+
+		internal static bool HasCustomContentRoleProvider(UIView? next)
+		{
+			for (var ancestor = next; ancestor is not null; ancestor = ancestor.Superview)
+			{
+				if (!s_contentSemanticsDefaults.TryGetValue(ancestor, out _))
+					continue;
+
+				var end = ancestor.Superview;
+				for (; next is not null && !ReferenceEquals(next, end); next = next.Superview)
+				{
+					var type = GetObjectClass(next.Handle);
+					GC.KeepAlive(next);
+					if (GetMethodImplementation(type, s_isAccessibilityElementSelector.Handle) != s_defaultViewIsAccessibilityElement
+						|| GetMethodImplementation(type, s_accessibilityElementsSelector.Handle) != s_defaultViewAccessibilityElements
+						|| GetExplicitAccessibilityElements(next) is not null || HasIndexedAccessibilityProvider(next))
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		static bool HasAccessibleSubview(UIView platformView)
+		{
+			var scan = new AccessibilityScan();
+			return HasAccessibleSubview(platformView, 0, ref scan);
+		}
+
+		static bool HasAccessibleSubview(UIView platformView, int depth, ref AccessibilityScan scan)
+		{
+			if (platformView.AccessibilityElementsHidden || scan.HasExpandedProvider(platformView))
+				return false;
+
+			// Even an empty explicit array replaces UIKit's subview traversal.
+			if (GetExplicitAccessibilityElements(platformView) is { } elements)
+				return HasAccessibleElement(platformView, elements, depth, ref scan);
+			if (TryGetAccessibleIndexedChildren(platformView, depth, out bool hasAccessibleChild, ref scan))
+				return hasAccessibleChild;
+
+			// The typed Subviews getter marshals every child, even when the first one qualifies.
+			if (platformView.ValueForKey(s_subviewsKey) is NSArray subviews)
+			{
+				var count = subviews.Count;
+				s_subviewScanPositions.TryGetValue(platformView, out var position);
+				nuint index = position is not null && position.Index < count ? position.Index : 0;
+				// Start at the last successful index, but re-read native state and wrap
+				// around: app mappings can change visibility or reorder any subview.
+				for (nuint scanned = 0; scanned < count; scanned++)
+				{
+					if (subviews.GetItem<UIView>(index) is { } child && HasAccessibleBranch(child, depth, ref scan))
+					{
+						if (position is not null)
+							position.Index = index;
+						else if (index != 0)
+							s_subviewScanPositions.GetValue(platformView, static _ => new()).Index = index;
+						return true;
+					}
+
+					if (++index == count)
+						index = 0;
+				}
+
+				return false;
+			}
+
+			var children = platformView.Subviews;
+			foreach (var child in children)
+			{
+				if (HasAccessibleBranch(child, depth, ref scan))
+					return true;
+			}
+
+			return false;
+		}
+
+		static bool HasAccessibleBranch(UIView view, int parentDepth, ref AccessibilityScan scan) =>
+			IsAccessibleBranch(view) && (view.IsAccessibilityElement
+				|| (parentDepth < MaxAccessibleSubviewDepth ? HasAccessibleSubview(view, parentDepth + 1, ref scan)
+					: scan.ScanDeep(view)));
+
+		struct AccessibilityScan()
+		{
+			HashSet<NSObject>? _customProviders;
+			HashSet<NSObject>? _deferred;
+			Stack<NSObject>? _pending;
+			int _remainingCustomVisits = MaxCustomAccessibilityVisits;
+			bool _scanningDeep;
+
+			public bool HasExpandedProvider(NSObject provider) => _customProviders?.Contains(provider) == true;
+
+			public bool CustomVisitBudgetExhausted => _remainingCustomVisits == 0;
+
+			public bool BeginCustomProvider(NSObject provider) =>
+				TryExpandCustomProvider(provider) && TryVisitCustomEntry();
+
+			public bool TryExpandCustomProvider(NSObject provider) =>
+				_remainingCustomVisits > 0
+				&& (_customProviders ??= new(ReferenceEqualityComparer.Instance)).Add(provider);
+
+			public bool TryVisitCustomEntry()
+			{
+				if (_remainingCustomVisits == 0)
+					return false;
+
+				_remainingCustomVisits--;
+				return true;
+			}
+
+			public bool ScanDeep(NSObject entry)
+			{
+				if (!(_deferred ??= new(ReferenceEqualityComparer.Instance)).Add(entry))
+					return false;
+
+				var pending = _pending ??= new();
+				pending.Push(entry);
+				if (_scanningDeep)
+					return false;
+
+				// Resolve the deep branch before moving to siblings so the subview cursor can cache it.
+				_scanningDeep = true;
+				bool found = false;
+				while (!found && pending.TryPop(out var next))
+					found = next is UIView view
+						? HasAccessibleSubview(view, MaxAccessibleSubviewDepth, ref this)
+						: HasAccessibleObjectChildren(next, MaxAccessibleSubviewDepth, ref this);
+
+				_scanningDeep = false;
+				return found;
+			}
+		}
+
+		sealed class SubviewScanPosition
+		{
+			public nuint Index { get; set; }
+		}
+
+		static NSArray? GetExplicitAccessibilityElements(NSObject container) =>
+			container.RespondsToSelector(s_accessibilityElementsSelector)
+				? container.ValueForKey(s_accessibilityElementsKey) as NSArray : null;
+
+		static bool HasAccessibleElement(NSObject container, NSArray elements, int depth, ref AccessibilityScan scan)
+		{
+			if (!scan.BeginCustomProvider(container))
+			{
+				// An unvisited, nonempty provider may still contain an action.
+				return scan.CustomVisitBudgetExhausted && !scan.HasExpandedProvider(container) && elements.Count != 0;
+			}
+
+			// The array is finite; charge its provider, not each materialized entry.
+			var count = elements.Count;
+			for (nuint i = 0; i < count; i++)
+			{
+				if (IsAccessibleEntry(elements.GetItem<NSObject>(i), depth, ref scan))
+					return true;
+			}
+
+			return false;
+		}
+
+		static bool IsAccessibleEntry(NSObject? entry, int depth, ref AccessibilityScan scan)
+		{
+			if (entry is null || scan.HasExpandedProvider(entry))
+				return false;
+
+			if (entry is UIView view)
+				return HasAccessibleBranch(view, depth, ref scan);
+
+			if (entry is UIAccessibilityElement element ? element.IsAccessibilityElement
+				: entry.RespondsToSelector(s_isAccessibilityElementSelector)
+					&& entry.ValueForKey(s_isAccessibilityElementKey) is NSNumber { BoolValue: true })
+				return true;
+
+			return depth < MaxAccessibleSubviewDepth ? HasAccessibleObjectChildren(entry, depth + 1, ref scan)
+				: scan.ScanDeep(entry);
+		}
+
+		static bool HasAccessibleObjectChildren(NSObject entry, int depth, ref AccessibilityScan scan) =>
+			!scan.HasExpandedProvider(entry)
+				&& (GetExplicitAccessibilityElements(entry) is { } children ? HasAccessibleElement(entry, children, depth, ref scan)
+					: TryGetAccessibleIndexedChildren(entry, depth, out bool hasAccessibleChild, ref scan) && hasAccessibleChild);
+
+		static bool HasIndexedAccessibilityProvider(NSObject container)
+		{
+			if (!container.RespondsToSelector(s_accessibilityElementCountSelector)
+				|| !container.RespondsToSelector(s_accessibilityElementAtIndexSelector))
+				return false;
+
+			// UIKit's inherited default is not an explicit container, even if it returns zero.
+			var defaultCount = container is UIView ? s_defaultViewAccessibilityCount : s_defaultObjectAccessibilityCount;
+			return GetMethodImplementation(GetObjectClass(container.Handle), s_accessibilityElementCountSelector.Handle) != defaultCount;
+		}
+
+		static bool TryGetAccessibleIndexedChildren(NSObject container, int depth, out bool hasAccessibleChild, ref AccessibilityScan scan)
+		{
+			hasAccessibleChild = false;
+			if (!HasIndexedAccessibilityProvider(container))
+				return false;
+
+			var handle = container.Handle;
+			nint count = SendAccessibilityElementCount(handle, s_accessibilityElementCountSelector.Handle);
+			if (count <= 0 || count == nint.MaxValue)
+			{
+				GC.KeepAlive(container);
+				return count == 0;
+			}
+
+			// Charge index reads; a nonempty provider consumes at least one visit.
+			bool canExpand = scan.TryExpandCustomProvider(container);
+			for (nint i = 0; i < count; i++)
+			{
+				if (!canExpand || !scan.TryVisitCustomEntry())
+				{
+					// An incomplete indexed scan cannot prove the parent is safe to promote to a leaf.
+					hasAccessibleChild = scan.CustomVisitBudgetExhausted;
+					break;
+				}
+
+				var entry = Runtime.GetNSObject(SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i));
+				if (IsAccessibleEntry(entry, depth, ref scan))
+				{
+					hasAccessibleChild = true;
+					break;
+				}
+			}
+
+			GC.KeepAlive(container);
+			return true;
+		}
+
+		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "object_getClass")]
+		static extern IntPtr GetObjectClass(IntPtr instance);
+
+		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "class_getMethodImplementation")]
+		static extern IntPtr GetMethodImplementation(IntPtr type, IntPtr selector);
+
+		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+		static extern nint SendAccessibilityElementCount(IntPtr instance, IntPtr selector);
+
+		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
+		static extern IntPtr SendAccessibilityElementAtIndex(IntPtr instance, IntPtr selector, nint index);
+
+		sealed class ContentRoleDefault(bool value)
+		{
+			WeakReference<IElement>? _owner;
+
+			public bool Value { get; } = value;
+			public bool? RequestedRole { get; private set; }
+			public bool? EffectiveRole { get; private set; }
+			public bool? MatchingFallback { get; private set; }
+
+			public bool IsOwnedBy(IElement owner) =>
+				_owner?.TryGetTarget(out var target) == true && ReferenceEquals(target, owner);
+
+			public void SaveOverride(IElement owner, bool? requestedRole, bool effectiveRole)
+			{
+				SaveOwner(owner);
+				RequestedRole = requestedRole;
+				EffectiveRole = effectiveRole;
+				MatchingFallback = null;
+			}
+
+			public void SaveMatchingFallback(IElement owner, bool fallback)
+			{
+				SaveOwner(owner);
+				MatchingFallback = fallback;
+			}
+
+			void SaveOwner(IElement owner)
+			{
+				if (_owner is null)
+					_owner = new(owner);
+				else
+					_owner.SetTarget(owner);
+			}
+		}
+
+		sealed class ContentSemanticsDefaults(UIView platformView)
+		{
+			WeakReference<IContentView>? _content;
+			readonly string? _label = platformView.AccessibilityLabel;
+			readonly string? _hint = platformView.AccessibilityHint;
+			readonly bool _groupsChildren = platformView.ShouldGroupAccessibilityChildren;
+			public bool IsAccessibilityElement { get; } = s_contentRoleDefaults.TryGetValue(platformView, out var role)
+				? role.Value : platformView.IsAccessibilityElement;
+			public bool IsHeading { get; } = (platformView.AccessibilityTraits & UIAccessibilityTrait.Header) != 0;
+
+			public bool HasSemanticHeading { get; private set; }
+			public bool IsRefreshingMapper { get; set; }
+			public bool NeedsRoleRefresh { get; set; }
+
+			public void SetContent(IContentView view, bool isHeading)
+			{
+				HasSemanticHeading = isHeading;
+				if (_content is null)
+					_content = new(view);
+				else
+					_content.SetTarget(view);
+			}
+
+			public bool TryGetContent([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IContentView? view)
+			{
+				view = null;
+				return _content?.TryGetTarget(out view) == true;
+			}
+
+			public void Restore(UIView platformView, bool? explicitRole)
+			{
+				RestoreRoleAndText(platformView, explicitRole);
+				UpdateSemanticsHeading(platformView, IsHeading);
+			}
+
+			public void RestoreRoleAndText(UIView platformView, bool? explicitRole)
+			{
+				platformView.AccessibilityLabel = _label;
+				platformView.AccessibilityHint = _hint;
+				platformView.ShouldGroupAccessibilityChildren = _groupsChildren;
+				platformView.IsAccessibilityElement = explicitRole ?? IsAccessibilityElement;
+			}
+		}
+
 		internal static void UpdateSemantics(this UIView platformView, Semantics? semantics)
 		{
 			if (semantics == null)
@@ -218,12 +1105,15 @@ namespace Microsoft.Maui.Platform
 			UpdateSemanticsHeading(platformView, semantics);
 		}
 
-		static void UpdateSemanticsHeading(UIView platformView, Semantics semantics)
+		static void UpdateSemanticsHeading(UIView platformView, Semantics semantics) =>
+			UpdateSemanticsHeading(platformView, semantics.IsHeading);
+
+		static void UpdateSemanticsHeading(UIView platformView, bool isHeading)
 		{
 			var accessibilityTraits = platformView.AccessibilityTraits;
 			var hasHeader = (accessibilityTraits & UIAccessibilityTrait.Header) == UIAccessibilityTrait.Header;
 
-			if (semantics.IsHeading)
+			if (isHeading)
 			{
 				if (!hasHeader)
 				{

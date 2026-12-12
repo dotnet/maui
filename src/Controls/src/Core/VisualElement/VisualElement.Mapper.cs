@@ -3,6 +3,7 @@ using System;
 using Microsoft.Maui.Controls.Compatibility;
 using Microsoft.Maui.Handlers;
 #if IOS || MACCATALYST
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Platform;
 using UIKit;
 #endif
@@ -32,6 +33,12 @@ namespace Microsoft.Maui.Controls
 		{
 			Element.RemapIfNeeded();
 
+			PropertyMapper.RegisterFrameworkMappings(viewMapper, RemapPropertiesForControls);
+			commandMapper.ModifyMapping<VisualElement, IViewHandler>(nameof(IView.Focus), MapFocus);
+		}
+
+		static void RemapPropertiesForControls(IPropertyMapper<IView, IViewHandler> viewMapper)
+		{
 #if WINDOWS
 			viewMapper.ReplaceMapping<IView, IViewHandler>(PlatformConfiguration.WindowsSpecific.VisualElement.AccessKeyHorizontalOffsetProperty.PropertyName, MapAccessKeyHorizontalOffset);
 			viewMapper.ReplaceMapping<IView, IViewHandler>(PlatformConfiguration.WindowsSpecific.VisualElement.AccessKeyPlacementProperty.PropertyName, MapAccessKeyPlacement);
@@ -52,8 +59,6 @@ namespace Microsoft.Maui.Controls
 			viewMapper.ReplaceMapping<IView, IViewHandler>(SemanticProperties.HeadingLevelProperty.PropertyName, MapSemanticPropertiesHeadingLevelProperty);
 
 			viewMapper.AppendToMapping<VisualElement, IViewHandler>(nameof(IViewHandler.ContainerView), MapContainerView);
-
-			commandMapper.ModifyMapping<VisualElement, IViewHandler>(nameof(IView.Focus), MapFocus);
 		}
 
 		public static void MapBackgroundColor(IViewHandler handler, IView view) =>
@@ -135,14 +140,46 @@ namespace Microsoft.Maui.Controls
 		void UpdateSemanticsFromMapper()
 		{
 			UpdateSemantics();
-			Handler?.UpdateValue(nameof(IView.Semantics));
-
+#if IOS || MACCATALYST
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& Handler is ElementHandler handler && OverridesHandlerUpdateValue(handler))
+			{
+				// The override can change UIKit accessibility after the base mapper returns.
+				using var refresh = Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh();
+				((IElementHandler)handler).UpdateValue(nameof(IView.Semantics));
+				if (ReferenceEquals(Handler, handler) && ReferenceEquals(handler.VirtualView, this)
+					&& handler.PlatformView is UIView native)
+					Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(native);
+			}
+			else
+#endif
+			{
+				Handler?.UpdateValue(nameof(IView.Semantics));
+			}
 #if IOS || MACCATALYST
 			UpdateCollectionViewAccessibilityTraits();
 #endif
 		}
 
 #if IOS || MACCATALYST
+		static readonly ConditionalWeakTable<Type, HandlerUpdateDispatch> s_handlerUpdateDispatch = new();
+
+		sealed class HandlerUpdateDispatch(bool hasOverride)
+		{
+			internal bool HasOverride { get; } = hasOverride;
+		}
+
+		static bool OverridesHandlerUpdateValue(IElementHandler handler)
+		{
+			var handlerType = handler.GetType();
+			return (s_handlerUpdateDispatch.TryGetValue(handlerType, out var dispatch)
+				? dispatch : GetOrCreateHandlerUpdateDispatch(handlerType, handler)).HasOverride;
+		}
+
+		static HandlerUpdateDispatch GetOrCreateHandlerUpdateDispatch(Type type, IElementHandler handler) =>
+			s_handlerUpdateDispatch.GetValue(type,
+				_ => new(new Action<string>(handler.UpdateValue).Method.DeclaringType != typeof(ElementHandler)));
+
 		void UpdateCollectionViewAccessibilityTraits()
 		{
 			if (this.FindParentOfType<CollectionView>() is not CollectionView collectionView ||

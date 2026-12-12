@@ -13,7 +13,8 @@ namespace Microsoft.Maui.Controls.Shapes
 	{
 		internal new static void RemapForControls()
 		{
-			ShapeViewHandler.Mapper.ReplaceMapping<IShapeView, IShapeViewHandler>(nameof(StrokeDashArray), MapStrokeDashArray);
+			PropertyMapper.RegisterFrameworkMappings(ShapeViewHandler.Mapper, static mapper =>
+				mapper.ReplaceMapping<IShapeView, IShapeViewHandler>(nameof(StrokeDashArray), MapStrokeDashArray));
 		}
 	}
 }

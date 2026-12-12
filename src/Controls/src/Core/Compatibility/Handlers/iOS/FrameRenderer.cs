@@ -5,11 +5,12 @@ using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
 using Microsoft.Maui.Controls.Platform;
 using UIKit;
+using ContentSemantics = Microsoft.Maui.Platform.SemanticExtensions;
 
 namespace Microsoft.Maui.Controls.Handlers.Compatibility
 {
 	[Obsolete("Frame is obsolete as of .NET 9. Please use Border instead.")]
-	public class FrameRenderer : VisualElementRenderer<Frame>
+	public class FrameRenderer : VisualElementRenderer<Frame>, Microsoft.Maui.Platform.IStockDecorativeAccessibilityHandler
 	{
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The mapper is static shared handler metadata and is not retained by renderer instances.")]
 		public static IPropertyMapper<Frame, FrameRenderer> Mapper
@@ -23,7 +24,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				[VisualElement.IsVisibleProperty.PropertyName] = (h, _) => h.SetupLayer(),
 				[Controls.Frame.HasShadowProperty.PropertyName] = (h, _) => h.UpdateShadow(),
 				[Microsoft.Maui.Controls.Frame.ContentProperty.PropertyName] = (h, _) => h.UpdateContent(),
-			};
+			}.TrackFrameworkMappings();
 
 		public static CommandMapper<Frame, FrameRenderer> CommandMapper
 			= new CommandMapper<Frame, FrameRenderer>(VisualElementRendererCommandMapper);
@@ -32,6 +33,16 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		FrameView _actualView;
 		CGSize _previousSize;
 		bool _isDisposed;
+
+		internal UIView NativeFrameView => _actualView;
+
+		UIView Microsoft.Maui.Platform.IStockDecorativeAccessibilityHandler.GetStockAccessibilityContentHost(UIView platformView) =>
+			GetType() == typeof(FrameRenderer)
+			&& Element?.GetType() == typeof(Frame)
+			&& ReferenceEquals(platformView, this)
+			&& !HasLegacyRendererCallbacks
+			&& _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
+			? _actualView : null;
 
 		public FrameRenderer() : base(Mapper, CommandMapper)
 		{
@@ -81,11 +92,12 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			var content = Element?.Content;
 
-			if (content == null || MauiContext == null)
-				return;
+			if (content != null && MauiContext != null)
+				_actualView.AddSubview(content.ToPlatform(MauiContext));
 
-			var platformView = content.ToPlatform(MauiContext);
-			_actualView.AddSubview(platformView);
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& ContentSemantics.IsMappingContentRole(this, nameof(IContentView.Content)))
+				ContentSemantics.RefreshContentSemantics(this);
 		}
 
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)

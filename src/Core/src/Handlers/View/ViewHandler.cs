@@ -20,6 +20,10 @@ namespace Microsoft.Maui.Handlers
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	public abstract partial class ViewHandler : ElementHandler, IViewHandler
 	{
+#if IOS || MACCATALYST
+		internal bool UsedPlatformViewFactory { get; private protected set; }
+#endif
+
 		/// <summary>
 		/// A dictionary that maps the virtual view properties to their platform view counterparts.
 		/// </summary>
@@ -79,7 +83,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || IOS || MACCATALYST
 				[nameof(ISafeAreaElement.SafeAreaEdges)] = MapSafeAreaEdges
 #endif
-			};
+			}.TrackFrameworkMappings();
 
 		/// <summary>
 		/// A dictionary that maps the virtual view commands to their platform view counterparts.
@@ -94,6 +98,11 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IView.Focus)] = MapFocus,
 			[nameof(IView.Unfocus)] = MapUnfocus,
 		};
+
+#if __IOS__ || MACCATALYST
+		internal static readonly System.Action<IElementHandler, IElement>? DefaultVisibilityMapping = ViewMapper.GetProperty(nameof(IView.Visibility));
+		internal static readonly System.Action<IElementHandler, IElement>? DefaultOpacityMapping = ViewMapper.GetProperty(nameof(IView.Opacity));
+#endif
 
 		bool _hasContainer;
 
@@ -526,6 +535,11 @@ namespace Microsoft.Maui.Handlers
 #endif
 
 			((PlatformView?)handler.PlatformView)?.UpdateVisibility(view);
+#if __IOS__ || MACCATALYST
+			if (!Platform.SemanticExtensions.IsMappingContentRole(handler, nameof(IView.Visibility))
+				&& handler.PlatformView is PlatformView platformView)
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
+#endif
 		}
 
 		/// <summary>
@@ -587,6 +601,15 @@ namespace Microsoft.Maui.Handlers
 				return;
 #endif
 
+#if __IOS__ || MACCATALYST
+			var platformView = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& handler is not IRefreshesContentRolesAfterMapping
+				&& !(handler is ElementHandler && (handler.IsMappingProperties()
+					|| Platform.SemanticExtensions.IsMappingContentRole(handler, nameof(IView.Opacity))))
+				? handler.PlatformView as PlatformView : null;
+			bool wasNonTransparent = platformView is not null && Platform.SemanticExtensions.IsNonTransparent(handler, platformView);
+#endif
+
 			if (handler.HasContainer)
 			{
 				((PlatformView?)handler.ContainerView)?.UpdateOpacity(view);
@@ -595,6 +618,11 @@ namespace Microsoft.Maui.Handlers
 			}
 			else
 				((PlatformView?)handler.PlatformView)?.UpdateOpacity(view);
+
+#if __IOS__ || MACCATALYST
+			if (platformView is not null && wasNonTransparent != Platform.SemanticExtensions.IsNonTransparent(handler, platformView))
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
+#endif
 		}
 
 		/// <summary>
@@ -659,6 +687,14 @@ namespace Microsoft.Maui.Handlers
 		{
 			MappingSemantics(handler, view);
 			((PlatformView?)handler.PlatformView)?.UpdateSemantics(view);
+#if __IOS__ || MACCATALYST
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& handler is not IRefreshesContentRolesAfterMapping
+				&& !(handler is ElementHandler && (handler.IsMappingProperties()
+					|| Platform.SemanticExtensions.IsMappingContentRole(handler, nameof(IView.Semantics))))
+				&& handler.PlatformView is PlatformView platformView)
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
+#endif
 		}
 
 		/// <summary>

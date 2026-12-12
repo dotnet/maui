@@ -6,7 +6,8 @@ public partial class Stepper
 {
 	internal static new void RemapForControls()
 	{
-		StepperHandler.Mapper.AppendToMapping(nameof(Stepper.Increment), MapInterval);
+		PropertyMapper.RegisterFrameworkMappings(StepperHandler.Mapper, static mapper =>
+			mapper.AppendToMapping(nameof(Stepper.Increment), MapInterval));
 	}
 
 	internal static void MapInterval(IStepperHandler handler, IStepper stepper)

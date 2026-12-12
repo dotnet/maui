@@ -29,7 +29,11 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IActivityIndicator.Height)] = MapHeight,
 			[nameof(IActivityIndicator.Background)] = MapBackground,
 #endif
-		};
+		}.TrackFrameworkMappings();
+
+#if __IOS__ || MACCATALYST
+		internal static readonly System.Action<IElementHandler, IElement>? DefaultIsRunningMapping = Mapper.GetProperty(nameof(IActivityIndicator.IsRunning));
+#endif
 
 		public static CommandMapper<IActivityIndicator, IActivityIndicatorHandler> CommandMapper = new(ViewCommandMapper);
 

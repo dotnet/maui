@@ -12,24 +12,27 @@ namespace Microsoft.Maui.Controls
 	{
 		// IButton does not include the ContentType property, so we map it here to handle Image Positioning
 
-		internal new static void RemapForControls()
+		internal new static void RemapForControls() =>
+			PropertyMapper.RegisterFrameworkMappings(ButtonHandler.Mapper, RemapPropertiesForControls);
+
+		static void RemapPropertiesForControls(IPropertyMapper<IButton, IButtonHandler> mapper)
 		{
-			ButtonHandler.Mapper.ReplaceMapping<Button, IButtonHandler>(nameof(ContentLayout), MapContentLayout);
+			mapper.ReplaceMapping<Button, IButtonHandler>(nameof(ContentLayout), MapContentLayout);
 #if IOS
-			ButtonHandler.Mapper.ReplaceMapping<Button, IButtonHandler>(nameof(Padding), MapPadding);
-			ButtonHandler.Mapper.ReplaceMapping<Button, IButtonHandler>(nameof(BorderWidth), MapBorderWidth);
+			mapper.ReplaceMapping<Button, IButtonHandler>(nameof(Padding), MapPadding);
+			mapper.ReplaceMapping<Button, IButtonHandler>(nameof(BorderWidth), MapBorderWidth);
 #endif
 #if ANDROID
-			ButtonHandler.Mapper.ReplaceMapping<Button, IButtonHandler>(PlatformConfiguration.AndroidSpecific.Button.RippleColorProperty.PropertyName, MapRippleColor);
-			ButtonHandler.Mapper.AppendToMapping<Button, IButtonHandler>(nameof(Background), MapRippleColor);
+			mapper.ReplaceMapping<Button, IButtonHandler>(PlatformConfiguration.AndroidSpecific.Button.RippleColorProperty.PropertyName, MapRippleColor);
+			mapper.AppendToMapping<Button, IButtonHandler>(nameof(Background), MapRippleColor);
 #endif
 #if WINDOWS
-			ButtonHandler.Mapper.ReplaceMapping<Button, IButtonHandler>(nameof(ImageSource), MapImageSource);
+			mapper.ReplaceMapping<Button, IButtonHandler>(nameof(ImageSource), MapImageSource);
 #endif
-			ButtonHandler.Mapper.ReplaceMapping<Button, IButtonHandler>(nameof(Text), MapText);
+			mapper.ReplaceMapping<Button, IButtonHandler>(nameof(Text), MapText);
 
-			ButtonHandler.Mapper.ReplaceMapping<Button, IButtonHandler>(nameof(TextTransform), MapText);
-			ButtonHandler.Mapper.ReplaceMapping<Button, IButtonHandler>(nameof(Button.LineBreakMode), MapLineBreakMode);
+			mapper.ReplaceMapping<Button, IButtonHandler>(nameof(TextTransform), MapText);
+			mapper.ReplaceMapping<Button, IButtonHandler>(nameof(Button.LineBreakMode), MapLineBreakMode);
 		}
 
 		/// <summary>

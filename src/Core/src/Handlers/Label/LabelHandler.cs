@@ -44,7 +44,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID
 			[nameof(ILabel.Background)] = MapBackground,
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<ILabel, ILabelHandler> CommandMapper = new(ViewCommandMapper)
 		{

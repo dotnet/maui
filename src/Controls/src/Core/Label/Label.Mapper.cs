@@ -14,31 +14,35 @@ namespace Microsoft.Maui.Controls
 		private new static void RemapForControls()
 		{
 			VisualElement.RemapIfNeeded();
+			PropertyMapper.RegisterFrameworkMappings(LabelHandler.Mapper, RemapPropertiesForControls);
+		}
 
+		static void RemapPropertiesForControls(IPropertyMapper<ILabel, ILabelHandler> mapper)
+		{
 			// Adjust the mappings to preserve Controls.Label legacy behaviors
 			// ILabel does not include the TextType property, so we map it here to handle HTML text
 			// And we map some of the other property handlers to Controls-specific versions that avoid stepping on HTML text settings
 
 			// these just refresh Text / FormattedText
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(TextType), MapTextType);
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(TextTransform), MapTextTransform);
+			mapper.ReplaceMapping<Label, ILabelHandler>(nameof(TextType), MapTextType);
+			mapper.ReplaceMapping<Label, ILabelHandler>(nameof(TextTransform), MapTextTransform);
 
 			// these are really a single property
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(Text), MapText);
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(FormattedText), MapFormattedText);
+			mapper.ReplaceMapping<Label, ILabelHandler>(nameof(Text), MapText);
+			mapper.ReplaceMapping<Label, ILabelHandler>(nameof(FormattedText), MapFormattedText);
 
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(LineBreakMode), MapLineBreakMode);
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(nameof(MaxLines), MapMaxLines);
+			mapper.ReplaceMapping<Label, ILabelHandler>(nameof(LineBreakMode), MapLineBreakMode);
+			mapper.ReplaceMapping<Label, ILabelHandler>(nameof(MaxLines), MapMaxLines);
 
 #if ANDROID || IOS
 			// these are for platforms that do no support view properties reaching spans
-			LabelHandler.Mapper.ModifyMapping<Label, ILabelHandler>(nameof(ILabel.Font), MapFont);
-			LabelHandler.Mapper.ModifyMapping<Label, ILabelHandler>(nameof(TextColor), MapTextColor);
+			mapper.ModifyMapping<Label, ILabelHandler>(nameof(ILabel.Font), MapFont);
+			mapper.ModifyMapping<Label, ILabelHandler>(nameof(TextColor), MapTextColor);
 
 			// these are for properties that should only apply to plain text (not spans nor html)
-			LabelHandler.Mapper.ModifyMapping<Label, ILabelHandler>(nameof(TextDecorations), MapTextDecorations);
-			LabelHandler.Mapper.ModifyMapping<Label, ILabelHandler>(nameof(CharacterSpacing), MapCharacterSpacing);
-			LabelHandler.Mapper.ModifyMapping<Label, ILabelHandler>(nameof(LineHeight), MapLineHeight);
+			mapper.ModifyMapping<Label, ILabelHandler>(nameof(TextDecorations), MapTextDecorations);
+			mapper.ModifyMapping<Label, ILabelHandler>(nameof(CharacterSpacing), MapCharacterSpacing);
+			mapper.ModifyMapping<Label, ILabelHandler>(nameof(LineHeight), MapLineHeight);
 #endif
 
 #if IOS || MACCATALYST
@@ -47,12 +51,12 @@ namespace Microsoft.Maui.Controls
 			// FlowDirection mapper only updates the native semantic direction and
 			// HorizontalTextAlignment, so a later FlowDirection change would leave a formatted
 			// label carrying its stale paragraph style. Rebuild FormattedText for spanned labels.
-			LabelHandler.Mapper.AppendToMapping<Label, ILabelHandler>(nameof(IView.FlowDirection), MapFlowDirection);
+			mapper.AppendToMapping<Label, ILabelHandler>(nameof(IView.FlowDirection), MapFlowDirection);
 #endif
 
 			// platform-specifics
 #if WINDOWS
-			LabelHandler.Mapper.ReplaceMapping<Label, ILabelHandler>(PlatformConfiguration.WindowsSpecific.InputView.DetectReadingOrderFromContentProperty.PropertyName, MapDetectReadingOrderFromContent);
+			mapper.ReplaceMapping<Label, ILabelHandler>(PlatformConfiguration.WindowsSpecific.InputView.DetectReadingOrderFromContentProperty.PropertyName, MapDetectReadingOrderFromContent);
 #endif
 		}
 

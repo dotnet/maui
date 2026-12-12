@@ -11,6 +11,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	public class SemanticPropertyUnitTests : BaseTestFixture
 	{
 		[Fact]
+		public void HasAccessibleTapGesture_SecondaryTapDoesNotHideLaterPrimaryTap()
+		{
+			var view = new Border();
+			view.GestureRecognizers.Add(new TapGestureRecognizer { Buttons = ButtonsMask.Secondary });
+			var primary = new TapGestureRecognizer { Buttons = ButtonsMask.Primary };
+			view.GestureRecognizers.Add(primary);
+
+			Assert.False(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out _));
+			Assert.True(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out var tap, searchAll: true));
+			Assert.Same(primary, tap);
+		}
+
+		[Fact]
+		public void HasAccessibleTapGesture_SecondaryOnlyIsNotAccessible()
+		{
+			var view = new Border();
+			view.GestureRecognizers.Add(new TapGestureRecognizer { Buttons = ButtonsMask.Secondary });
+			view.GestureRecognizers.Add(new TapGestureRecognizer { NumberOfTapsRequired = 2 });
+
+			Assert.False(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out _, searchAll: true));
+		}
+
+		[Fact]
+		public void CheckingForAccessibleGesturesDoesNotAllocate()
+		{
+			var view = new Border();
+			view.GestureRecognizers.Add(new PanGestureRecognizer());
+			Assert.False(Platform.SemanticExtensions.HasAccessibleTapGesture(view));
+			Assert.False(Platform.SemanticExtensions.HasAccessibleLongPressGesture(view));
+
+			long initial = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+			{
+				Platform.SemanticExtensions.HasAccessibleTapGesture(view);
+				Platform.SemanticExtensions.HasAccessibleLongPressGesture(view);
+			}
+			Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - initial);
+
+			var tap = new TapGestureRecognizer();
+			var longPress = new LongPressGestureRecognizer();
+			view.GestureRecognizers.Add(tap);
+			view.GestureRecognizers.Add(longPress);
+			Assert.True(Platform.SemanticExtensions.HasAccessibleTapGesture(view, out var matchedTap));
+			Assert.Same(tap, matchedTap);
+			Assert.True(Platform.SemanticExtensions.HasAccessibleLongPressGesture(view, out var matchedLongPress));
+			Assert.Same(longPress, matchedLongPress);
+		}
+
+		[Fact]
 		public void FakeBindSemanticProperties_PropertiesPropagate()
 		{
 			Grid source = new Grid();

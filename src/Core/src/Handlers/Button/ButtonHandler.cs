@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Handlers
 		public static IPropertyMapper<IImage, IButtonHandler> ImageButtonMapper = new PropertyMapper<IImage, IButtonHandler>()
 		{
 			[nameof(IImage.Source)] = MapImageSource
-		};
+		}.TrackFrameworkMappings();
 
 		public static IPropertyMapper<ITextButton, IButtonHandler> TextButtonMapper = new PropertyMapper<ITextButton, IButtonHandler>()
 		{
@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ITextStyle.Font)] = MapFont,
 			[nameof(ITextStyle.TextColor)] = MapTextColor,
 			[nameof(IText.Text)] = MapText
-		};
+		}.TrackFrameworkMappings();
 
 		public static IPropertyMapper<IButton, IButtonHandler> Mapper = new PropertyMapper<IButton, IButtonHandler>(TextButtonMapper, ImageButtonMapper, ViewHandler.ViewMapper)
 		{
@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IButtonStroke.StrokeThickness)] = MapStrokeThickness,
 			[nameof(IButtonStroke.StrokeColor)] = MapStrokeColor,
 			[nameof(IButtonStroke.CornerRadius)] = MapCornerRadius
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IButton, IButtonHandler> CommandMapper = new(ViewCommandMapper);
 

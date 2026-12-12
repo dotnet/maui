@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Handlers
 #if __IOS__ || MACCATALYST
 			[nameof(IView.FlowDirection)] = MapFlowDirection,
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IProgress, IProgressBarHandler> CommandMapper = new(ViewCommandMapper)
 		{

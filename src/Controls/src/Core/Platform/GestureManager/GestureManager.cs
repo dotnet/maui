@@ -109,6 +109,10 @@ namespace Microsoft.Maui.Controls.Platform
 			var factory = GetOptionalGesturePlatformManagerFactory(handler.MauiContext?.Services);
 			if (factory is not null)
 			{
+#if IOS || MACCATALYST
+				if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+					Microsoft.Maui.Platform.SemanticExtensions.NotifyHandlerLifecycleCallback();
+#endif
 				return factory.CreateGesturePlatformManager(handler)
 					?? throw new InvalidOperationException($"{nameof(IGesturePlatformManagerFactory)}.{nameof(IGesturePlatformManagerFactory.CreateGesturePlatformManager)} cannot return null.");
 			}

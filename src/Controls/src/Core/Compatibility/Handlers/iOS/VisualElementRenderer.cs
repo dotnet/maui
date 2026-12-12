@@ -6,7 +6,8 @@ using UIKit;
 
 namespace Microsoft.Maui.Controls.Handlers.Compatibility
 {
-	public abstract partial class VisualElementRenderer<TElement> : UIView, IPlatformViewHandler, IElementHandler, IPlatformMeasureInvalidationController
+	public abstract partial class VisualElementRenderer<TElement> : UIView, IPlatformViewHandler, IElementHandler, IPlatformMeasureInvalidationController,
+		Microsoft.Maui.Platform.IRefreshesContentRolesAfterMapping
 		where TElement : Element, IView
 	{
 		bool _invalidateParentWhenMovedToWindow;

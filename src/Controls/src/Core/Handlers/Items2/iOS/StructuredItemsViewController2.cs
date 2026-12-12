@@ -112,6 +112,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					break;
 			}
 
+			(collectionView as Items.MauiCollectionView)?.InvalidateAccessibilityContent();
 			return view;
 		}
 

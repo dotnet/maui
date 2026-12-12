@@ -26,7 +26,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IImage.Background)] = MapBackground,
 #endif
 			[nameof(IImage.Source)] = MapSource,
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IImage, IImageHandler> CommandMapper = new(ViewHandler.ViewCommandMapper)
 		{

@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID
 			[nameof(ISearchBar.FlowDirection)] = MapFlowDirection,
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<ISearchBar, ISearchBarHandler> CommandMapper = new(ViewCommandMapper)
 		{

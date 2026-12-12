@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Handlers
 			new PropertyMapper<IContentView, IContentViewHandler>(ViewMapper)
 			{
 				[nameof(IContentView.Content)] = MapContent,
-			};
+			}.TrackFrameworkMappings();
 
 		public static CommandMapper<IContentView, IContentViewHandler> CommandMapper =
 			new(ViewCommandMapper);

@@ -18,7 +18,7 @@ namespace Microsoft.Maui.Handlers
 		private static readonly IPropertyMapper<IEntry, IEntryHandler> EntryPriorityMapper = new PropertyMapper<IEntry, IEntryHandler>()
 		{
 			[nameof(IEntry.MaxLength)] = MapMaxLength,
-		};
+		}.TrackFrameworkMappings();
 
 		public static IPropertyMapper<IEntry, IEntryHandler> Mapper = new PropertyMapper<IEntry, IEntryHandler>(ViewHandler.ViewMapper, EntryPriorityMapper)
 		{
@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IEntry.TextColor)] = MapTextColor,
 			[nameof(IEntry.CursorPosition)] = MapCursorPosition,
 			[nameof(IEntry.SelectionLength)] = MapSelectionLength
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IEntry, IEntryHandler> CommandMapper = new(ViewCommandMapper)
 		{
