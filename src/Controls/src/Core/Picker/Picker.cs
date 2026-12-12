@@ -2065,13 +2065,24 @@ namespace Microsoft.Maui.Controls
 					value == SelectedIndex && value >= Items.Count)
 					return;
 
-#if ANDROID || WINDOWS
 				var previousIndex = SelectedIndex;
-#endif
+				var requestVersion = _indexRequestVersion;
+				var bindingContext = BindingContext;
 				// A mapper can write back before all bindings have switched to the incoming context.
-				SetSelectedIndexFromHandler(value, IsApplyingBindingContext
+				var flags = IsApplyingBindingContext
 					? GetOutgoingIndexWriteFlags(checkAppliedSource: true)
-					: SetValuePrivateFlags.Default);
+					: SetValuePrivateFlags.Default;
+				SetSelectedIndexFromHandler(value, flags);
+				if (IsApplyingBindingContext && previousIndex != SelectedIndex &&
+					flags == SetValuePrivateFlags.Default && !_indexWriteDeferredUntilItemsSourceReattaches &&
+					requestVersion == _indexRequestVersion && ReferenceEquals(bindingContext, BindingContext) &&
+					_indexRequest is { AppliedImmediately: true } request &&
+					request.Binding == GetContext(SelectedIndexProperty)?.Bindings.GetValue() &&
+					GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)
+				{
+					// The handler has already updated the incoming selection; don't replay the earlier bound index.
+					_indexRequest = null;
+				}
 #if ANDROID || WINDOWS
 				if (IsApplyingBindingContext && _itemsSourceChangedSinceBindingsCompleted && SelectedIndex != previousIndex)
 				{
