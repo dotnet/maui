@@ -2883,6 +2883,54 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(4, true, false, 4)]
+		[InlineData(4, false, false, 0)]
+		[InlineData(4, true, true, 0)]
+		[InlineData(3, true, false, 0)]
+		public async Task LegacyIndexlessOverlappingRefreshUsesAnInBoundsRange(int groupCount, bool legacy, bool strict, int changedRows)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
+				var group = new List<string> { "Repeated" };
+				var groups = new IndexlessGroupCollection();
+				for (int n = 0; n < groupCount; n++)
+					groups.Add(group);
+
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, legacy);
+					System.AppContext.SetSwitch(strictSwitch, strict);
+					groups.RefreshRangeWithoutIndex(new object[] { group, group });
+
+					if (changedRows > 0)
+						Assert.Equal((0, changedRows), Assert.Single(observer.Changes));
+					else
+						Assert.Empty(observer.Changes);
+					Assert.Equal(changedRows > 0 ? 0 : 1, observer.ResetCount);
+					Assert.Equal(groupCount, adapter.ItemCount);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task LegacyIndexlessReplacementFindsDifferentReferencesInRepeatedRange()
 		{

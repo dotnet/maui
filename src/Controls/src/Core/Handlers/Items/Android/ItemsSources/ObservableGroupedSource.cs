@@ -1260,8 +1260,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var legacyOverlap = false;
 			if (start < 0)
-				start = FindIndexlessRefreshRange(args.OldItems, args.NewItems);
+				start = FindIndexlessRefreshRange(args.OldItems, args.NewItems, out legacyOverlap);
 
 			if (start < 0 || start > _groups.Count - groupCount)
 			{
@@ -1308,17 +1309,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (previousCount != CountItemsInGroups(start, groupCount))
+			var count = CountItemsInGroups(start, groupCount);
+			if (previousCount != count)
 			{
 				_notifier.NotifyDataSetChanged();
 				return;
 			}
 
+			if (legacyOverlap && count > 1)
+			{
+				var position = GetAbsolutePosition(_groups[start], 0);
+				var legacyCount = 2L * count;
+				// The historical range was doubled. Only publish it when it fits
+				// in the adapter and includes any refreshed snapshots.
+				if (legacyCount > Count - position)
+				{
+					_notifier.NotifyDataSetChanged();
+					return;
+				}
+
+				if (refreshStart == start
+					&& CountItemsInGroups(refreshStart, refreshEnd - refreshStart) <= legacyCount)
+				{
+					_notifier.NotifyItemRangeChanged(this, position, (int)legacyCount);
+					return;
+				}
+			}
+
 			NotifyRefreshedRows(refreshStart, refreshEnd);
 		}
 
-		int FindIndexlessRefreshRange(IList oldItems, IList newItems)
+		int FindIndexlessRefreshRange(IList oldItems, IList newItems, out bool legacyOverlap)
 		{
+			legacyOverlap = false;
 			if (newItems.Count == 0)
 				return -1;
 
@@ -1378,7 +1401,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (matched == newItems.Count)
 					{
 						if (start >= 0)
-							return -1;
+						{
+							legacyOverlap = legacy && !strict && !changesReferences && !_hasGroupHeaders && !_hasGroupFooters;
+							return legacyOverlap ? start : -1;
+						}
 						start = n - matched + 1;
 						matched = prefixes[matched - 1];
 					}
