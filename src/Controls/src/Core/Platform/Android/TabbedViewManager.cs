@@ -716,7 +716,17 @@ internal class TabbedViewManager
                     _tabLayoutMediator.Attach();
                 }
 
-                UpdateTabIcons();
+                if (IsSidebarVisible)
+                {
+                    var deferred = _deferredTabIconUpdates ??= new();
+                    int count = element.Tabs.Count;
+                    for (int i = 0; i < count; i++)
+                        deferred.Add(i);
+                }
+                else
+                {
+                    UpdateTabIcons();
+                }
 #pragma warning disable CS0618 // Type or member is obsolete
                 tabs.RemoveOnTabSelectedListener(_listeners);
                 tabs.AddOnTabSelectedListener(_listeners);

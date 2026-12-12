@@ -18,6 +18,7 @@ using Google.Android.Material.Badge;
 using Google.Android.Material.BottomNavigation;
 using Google.Android.Material.Navigation;
 using Google.Android.Material.Shape;
+using Google.Android.Material.Tabs;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -129,12 +130,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task SidebarIconUpdateDoesNotLoadForHiddenBottomTabs(bool addTab)
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public async Task SidebarIconUpdateDoesNotLoadForHiddenTabs(bool bottomTabs, bool addTab)
 		{
 			SetupBuilder();
-			var page = CreateBasicTabbedPage(bottomTabs: true, pages: new[] { new ContentPage { Title = "First" } });
+			var page = CreateBasicTabbedPage(bottomTabs, pages: new[] { new ContentPage { Title = "First" } });
 			var started = new TaskCompletionSource<System.Threading.CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
 			var iconGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			int loads = 0;
@@ -142,7 +145,9 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
 			{
 				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
-				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>() is not null);
+				await AssertEventually(() => bottomTabs
+					? layout.GetFirstChildOfType<BottomNavigationView>() is not null
+					: layout.GetFirstChildOfType<TabLayout>() is not null);
 				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
 				var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
 
@@ -176,7 +181,9 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => sidebar.Menu.GetItem(index).Icon is not null);
 
 				page.TabBarDisplayMode = TabBarDisplayMode.Default;
-				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(index)?.Icon is not null);
+				await AssertEventually(() => bottomTabs
+					? layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(index)?.Icon is not null
+					: layout.GetFirstChildOfType<TabLayout>()?.GetTabAt(index)?.Icon is not null);
 				Assert.Equal(2, loads);
 			});
 		}
