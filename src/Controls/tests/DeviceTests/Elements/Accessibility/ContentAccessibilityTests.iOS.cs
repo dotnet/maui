@@ -1899,6 +1899,54 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public Task BindableLayoutExcludedBordersWithAccessibleChildrenDoNotRefreshAncestorRole(bool nested, bool useIndicator) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<int>();
+			var layout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplate(layout, new DataTemplate(() =>
+			{
+				View child = useIndicator ? new ActivityIndicator { IsRunning = true } : new Button { Text = "Action" };
+				if (useIndicator)
+					SemanticProperties.SetDescription(child, "Loading");
+				var border = new Border { Content = nested ? new Grid { child } : child };
+				AutomationProperties.SetExcludedWithChildren(border, true);
+				return border;
+			}));
+			BindableLayout.SetItemsSource(layout, items);
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			int updates = handler.SemanticsUpdates;
+			for (int i = 0; i < 16; i++)
+				items.Add(i);
+			Assert.Equal(16, layout.Count);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+
+			for (int i = 15; i > 0; i--)
+				items.RemoveAt(i);
+			var remaining = Assert.IsType<Border>(Assert.Single(layout.Children));
+			var nativeBorder = Assert.IsType<BorderHandler>(remaining.Handler).PlatformView;
+			var leaf = nested ? Assert.Single(Assert.IsType<Grid>(remaining.Content).Children) : remaining.Content;
+			var nativeLeaf = Assert.IsAssignableFrom<UIView>(leaf?.Handler?.PlatformView);
+			Assert.True(nativeBorder.AccessibilityElementsHidden);
+			Assert.True(nativeLeaf.IsAccessibilityElement);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			AutomationProperties.SetExcludedWithChildren(remaining, false);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			items.RemoveAt(0);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+
 	[Fact]
 	public Task HiddenButtonAppendRefreshesRoleAfterCustomPlatformViewFactory() =>
 		InvokeOnMainThreadAsync(() =>

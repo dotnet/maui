@@ -111,26 +111,26 @@ namespace Microsoft.Maui.Handlers
 
 		static bool IsStockDecorativeCandidate(IView child, PlatformView childPlatformView)
 		{
-			Stack<(IView View, PlatformView Native)>? pending = null;
-			if (!IsStockDecorativeCandidate(child, childPlatformView, 0, ref pending))
+			Stack<(IView View, PlatformView Native, bool ExcludedByParent)>? pending = null;
+			if (!IsStockDecorativeCandidate(child, childPlatformView, false, 0, ref pending))
 				return false;
 
 			while (pending is not null && pending.TryPop(out var branch))
 			{
-				if (!IsStockDecorativeCandidate(branch.View, branch.Native, 0, ref pending))
+				if (!IsStockDecorativeCandidate(branch.View, branch.Native, branch.ExcludedByParent, 0, ref pending))
 					return false;
 			}
 
 			return true;
 		}
 
-		static bool IsStockDecorativeCandidate(IView child, PlatformView childPlatformView, int depth,
-			ref Stack<(IView View, PlatformView Native)>? pending)
+		static bool IsStockDecorativeCandidate(IView child, PlatformView childPlatformView, bool excludedByParent, int depth,
+			ref Stack<(IView View, PlatformView Native, bool ExcludedByParent)>? pending)
 		{
 			// Only unusually deep templates need a worklist; keep the normal path allocation-free.
 			if (depth == 32)
 			{
-				(pending ??= new()).Push((child, childPlatformView));
+				(pending ??= new()).Push((child, childPlatformView, excludedByParent));
 				return true;
 			}
 
@@ -140,12 +140,13 @@ namespace Microsoft.Maui.Handlers
 				&& layoutHandler.UsesOnlyFrameworkMappings && ReferenceEquals(layoutHandler.PlatformView, childPlatformView)
 				&& childPlatformView.GetType() == typeof(LayoutView))
 			{
+				bool excludesChildren = excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView);
 				for (int i = 0, count = layout.Count; i < count; i++)
 				{
 					var item = layout[i];
 					if (GetNativeRoot(item) is not { } nativeItem
 						|| !ReferenceEquals(nativeItem.Superview, childPlatformView)
-						|| !IsStockDecorativeCandidate(item, nativeItem, depth + 1, ref pending))
+						|| !IsStockDecorativeCandidate(item, nativeItem, excludesChildren, depth + 1, ref pending))
 						return false;
 				}
 
@@ -163,7 +164,8 @@ namespace Microsoft.Maui.Handlers
 				return content is null
 					|| (GetNativeRoot(content) is { } nativeContent
 						&& ReferenceEquals(nativeContent.Superview, childPlatformView)
-						&& IsStockDecorativeCandidate(content, nativeContent, depth + 1, ref pending));
+						&& IsStockDecorativeCandidate(content, nativeContent,
+							excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView), depth + 1, ref pending));
 			}
 
 			return IsStockShape(child, childPlatformView)
@@ -172,30 +174,30 @@ namespace Microsoft.Maui.Handlers
 					&& ButtonHandler.PlatformViewFactory is null
 					&& ReferenceEquals(buttonHandler.ContainerView, childPlatformView)
 					&& buttonHandler.UsesOnlyFrameworkMappings
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is ImageHandler imageHandler && imageHandler.GetType() == typeof(ImageHandler)
 					&& ImageHandler.PlatformViewFactory is null && imageHandler.UsesOnlyFrameworkMappings
 					&& imageHandler.PlatformView?.GetType() == typeof(Platform.MauiImageView)
 					&& (ReferenceEquals(imageHandler.PlatformView, childPlatformView)
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(imageHandler.ContainerView, childPlatformView)))
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is LabelHandler labelHandler && labelHandler.GetType() == typeof(LabelHandler)
 					&& LabelHandler.PlatformViewFactory is null && labelHandler.UsesOnlyFrameworkMappings
 					&& labelHandler.PlatformView?.GetType() == typeof(Platform.MauiLabel)
 					&& (ReferenceEquals(labelHandler.PlatformView, childPlatformView)
-						? !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
+						? excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
 							|| !childPlatformView.IsAccessibilityElement
 						: childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(labelHandler.ContainerView, childPlatformView)
-							&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+							&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))))
 				|| (child.Handler is EntryHandler entryHandler && entryHandler.GetType() == typeof(EntryHandler)
 					&& EntryHandler.PlatformViewFactory is null && entryHandler.UsesOnlyFrameworkMappings
 					&& entryHandler.PlatformView?.GetType() == typeof(Platform.MauiTextField)
 					&& (ReferenceEquals(entryHandler.PlatformView, childPlatformView)
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(entryHandler.ContainerView, childPlatformView)))
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is DatePickerHandler datePickerHandler && datePickerHandler.GetType() == typeof(DatePickerHandler)
 					&& DatePickerHandler.PlatformViewFactory is null && datePickerHandler.UsesOnlyFrameworkMappings
 					&& datePickerHandler.PlatformView is { } datePicker && datePicker.GetType() == typeof(NativeDatePicker)
@@ -203,7 +205,7 @@ namespace Microsoft.Maui.Handlers
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(datePickerHandler.ContainerView, childPlatformView)
 							&& ReferenceEquals(datePicker.Superview, childPlatformView)))
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is TimePickerHandler timePickerHandler && timePickerHandler.GetType() == typeof(TimePickerHandler)
 					&& TimePickerHandler.PlatformViewFactory is null && timePickerHandler.UsesOnlyFrameworkMappings
 					&& timePickerHandler.PlatformView is { } timePicker && timePicker.GetType() == typeof(NativeTimePicker)
@@ -211,34 +213,34 @@ namespace Microsoft.Maui.Handlers
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(timePickerHandler.ContainerView, childPlatformView)
 							&& ReferenceEquals(timePicker.Superview, childPlatformView)))
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is EditorHandler editorHandler && editorHandler.GetType() == typeof(EditorHandler)
 					&& EditorHandler.PlatformViewFactory is null && editorHandler.UsesOnlyFrameworkMappings
 					&& editorHandler.PlatformView?.GetType() == typeof(Platform.MauiTextView)
 					&& (ReferenceEquals(editorHandler.PlatformView, childPlatformView)
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(editorHandler.ContainerView, childPlatformView)))
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is SwitchHandler switchHandler && switchHandler.GetType() == typeof(SwitchHandler)
 					&& SwitchHandler.PlatformViewFactory is null && switchHandler.UsesOnlyFrameworkMappings
 					&& switchHandler.PlatformView?.GetType() == typeof(UISwitch)
 					&& childPlatformView.GetType() == typeof(WrapperView)
 					&& ReferenceEquals(switchHandler.ContainerView, childPlatformView)
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is CheckBoxHandler checkBoxHandler && checkBoxHandler.GetType() == typeof(CheckBoxHandler)
 					&& CheckBoxHandler.PlatformViewFactory is null && checkBoxHandler.UsesOnlyFrameworkMappings
 					&& checkBoxHandler.PlatformView?.GetType() == typeof(Platform.MauiCheckBox)
 					&& (ReferenceEquals(checkBoxHandler.PlatformView, childPlatformView)
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(checkBoxHandler.ContainerView, childPlatformView)))
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is SliderHandler sliderHandler && sliderHandler.GetType() == typeof(SliderHandler)
 					&& SliderHandler.PlatformViewFactory is null && sliderHandler.UsesOnlyFrameworkMappings
 					&& sliderHandler.PlatformView?.GetType() == typeof(UISlider)
 					&& (ReferenceEquals(sliderHandler.PlatformView, childPlatformView)
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(sliderHandler.ContainerView, childPlatformView)))
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is ProgressBarHandler progressHandler && progressHandler.GetType() == typeof(ProgressBarHandler)
 					&& ProgressBarHandler.PlatformViewFactory is null && progressHandler.UsesOnlyFrameworkMappings
 					&& progressHandler.PlatformView is { } progressView && progressView.GetType() == typeof(UIProgressView)
@@ -246,16 +248,16 @@ namespace Microsoft.Maui.Handlers
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(progressHandler.ContainerView, childPlatformView)
 							&& ReferenceEquals(progressView.Superview, childPlatformView)))
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is ActivityIndicatorHandler activityIndicatorHandler
 					&& activityIndicatorHandler.GetType() == typeof(ActivityIndicatorHandler)
 					&& ActivityIndicatorHandler.PlatformViewFactory is null
 					&& activityIndicatorHandler.UsesOnlyFrameworkMappings
 					&& ReferenceEquals(activityIndicatorHandler.PlatformView, childPlatformView)
 					&& childPlatformView.GetType() == typeof(Platform.MauiActivityIndicator)
-					&& (child.Visibility != Visibility.Visible || child.Opacity <= 0
+					&& (excludedByParent || (child.Visibility != Visibility.Visible || child.Opacity <= 0
 						? !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
-						: childPlatformView.AccessibilityElementsHidden));
+						: childPlatformView.AccessibilityElementsHidden)));
 		}
 
 		static PlatformView? GetNativeRoot(IView view) =>
