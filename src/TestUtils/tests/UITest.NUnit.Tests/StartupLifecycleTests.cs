@@ -66,6 +66,8 @@ public class StartupLifecycleTests
 		config.SetProperty("TestDevice", device);
 		using var driver = new RecordingIOSDriver();
 		using var app = new RecordingApp(driver, config);
+		driver.OnTerminate = () => app.State = ApplicationState.NotRunning;
+		driver.OnLaunch = () => app.State = ApplicationState.Running;
 		var lifecycle = new AppiumLifecycleActions(app);
 		lifecycle.Execute("launchApp", new Dictionary<string, object> { ["testName"] = "Second issue" });
 		lifecycle.Execute("resetApp", new Dictionary<string, object>());
@@ -74,6 +76,37 @@ public class StartupLifecycleTests
 			$"{prefix}: terminateApp", $"{prefix}: launchApp" }));
 		Assert.That(driver.LaunchedTargets, Is.EqualTo(new[] { "Second issue", "Second issue" }));
 		Assert.That(driver.LaunchedConfigurations, Is.EqualTo(new[] { "ShellRenderer", "ShellRenderer" }));
+	}
+
+	[TestCase(true, 0)]
+	[TestCase(false, 1)]
+	public void MacTerminationMustReachNotRunningBeforeSuccessfulRelaunch(bool appStops, int fallbackCalls)
+	{
+		var config = CreateConfig();
+		config.SetProperty("TestDevice", TestDevice.Mac);
+		using var driver = new RecordingIOSDriver();
+		using var app = new RecordingApp(driver, config);
+		ApplicationState? stateAtLaunch = null;
+		driver.OnLaunch = () =>
+		{
+			stateAtLaunch = app.State;
+			app.State = ApplicationState.Running;
+		};
+		if (appStops)
+			driver.OnTerminate = () => app.State = ApplicationState.NotRunning;
+		var actualFallbackCalls = 0;
+		var lifecycle = new AppiumLifecycleActions(app, _ =>
+		{
+			actualFallbackCalls++;
+			app.State = ApplicationState.NotRunning;
+			return CommandResponse.SuccessEmptyResponse;
+		});
+
+		lifecycle.Execute("launchApp", new Dictionary<string, object>());
+
+		Assert.That(actualFallbackCalls, Is.EqualTo(fallbackCalls));
+		Assert.That(driver.LaunchedTargets, Is.EqualTo(new[] { "First issue" }));
+		Assert.That(stateAtLaunch, Is.EqualTo(ApplicationState.NotRunning));
 	}
 
 	[TestCase(TestDevice.iOS)]
@@ -263,6 +296,7 @@ public class StartupLifecycleTests
 		public bool FailTermination { get; set; }
 		public bool TerminateResult { get; set; } = true;
 		public Action OnTerminate { get; set; }
+		public Action OnLaunch { get; set; }
 
 		protected override Response Execute(string driverCommandToExecute, Dictionary<string, object> parameters)
 		{
@@ -285,6 +319,14 @@ public class StartupLifecycleTests
 				{
 					if (FailTermination)
 						throw new WebDriverException("Termination failed");
+					OnTerminate?.Invoke();
+					return new Response("recording", true, WebDriverResult.Success);
+				}
+				if ((string)script == "macos: terminateApp")
+				{
+					if (FailTermination)
+						throw new WebDriverException("Termination failed");
+					OnTerminate?.Invoke();
 					return new Response("recording", true, WebDriverResult.Success);
 				}
 				if ((string)script is "mobile: launchApp" or "macos: launchApp")
@@ -295,6 +337,7 @@ public class StartupLifecycleTests
 					env.TryGetValue("test", out var target);
 					LaunchedTargets.Add((string)target);
 					LaunchedConfigurations.Add((string)env["TEST_CONFIGURATION_ARGS"]);
+					OnLaunch?.Invoke();
 				}
 			}
 			return new Response("recording", null, WebDriverResult.Success);

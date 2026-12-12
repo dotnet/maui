@@ -203,7 +203,7 @@ namespace UITest.Appium
 			catch (Exception)
 			{
 				// App might be too locked up to even report state — try force close
-				return ForceCloseApp(parameters);
+				return ForceCloseAppAndWaitForMac(parameters);
 			}
 
 			// Try normal Appium termination with a timeout to prevent hanging when app is unresponsive
@@ -217,6 +217,8 @@ namespace UITest.Appium
 						{
 							{ "bundleId", _app.GetAppId() },
 						});
+						if (_app.Config.GetProperty<bool>("DirectLaunch") && !WaitForNotRunning())
+							throw new InvalidOperationException("macOS termination did not reach NotRunning.");
 					}
 					else if (_app.Driver is WindowsDriver windowsDriver)
 					{
@@ -230,9 +232,7 @@ namespace UITest.Appium
 				});
 
 				if (closeTask.Wait(TimeSpan.FromSeconds(15)))
-				{
 					return CommandResponse.SuccessEmptyResponse;
-				}
 
 				// Normal close timed out — app is likely unresponsive, use force close
 				Debug.WriteLine(">>>>> CloseApp timed out after 15s, falling back to ForceCloseApp");
@@ -243,7 +243,50 @@ namespace UITest.Appium
 				Debug.WriteLine($">>>>> CloseApp threw an exception, falling back to ForceCloseApp: {ex.Message}");
 			}
 
-			return ForceCloseApp(parameters);
+			return ForceCloseAppAndWaitForMac(parameters);
+		}
+
+		CommandResponse ForceCloseAppAndWaitForMac(IDictionary<string, object> parameters)
+		{
+			if (_app.GetTestDevice() != TestDevice.Mac || !_app.Config.GetProperty<bool>("DirectLaunch"))
+				return ForceCloseApp(parameters);
+
+			try
+			{
+				var closeTask = Task.Run(() =>
+				{
+					var result = ForceCloseApp(parameters);
+					if (result.Result != CommandResponseResult.Success)
+						return result;
+
+					return WaitForNotRunning()
+						? CommandResponse.SuccessEmptyResponse
+						: CommandResponse.FailedEmptyResponse;
+				});
+
+				return closeTask.Wait(TimeSpan.FromSeconds(15))
+					? closeTask.Result
+					: CommandResponse.FailedEmptyResponse;
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($">>>>> Mac force close verification failed: {ex.Message}");
+				return CommandResponse.FailedEmptyResponse;
+			}
+		}
+
+		bool WaitForNotRunning()
+		{
+			var timeout = Stopwatch.StartNew();
+			while (timeout.Elapsed < TimeSpan.FromSeconds(5))
+			{
+				if (_app.AppState == ApplicationState.NotRunning)
+					return true;
+
+				Thread.Sleep(100);
+			}
+
+			return _app.AppState == ApplicationState.NotRunning;
 		}
 
 		/// <summary>
