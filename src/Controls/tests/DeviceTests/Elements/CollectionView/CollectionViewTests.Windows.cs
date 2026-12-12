@@ -687,6 +687,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CollectionView2ClearsInitiallySelectedItemVisualState()
+		{
+			SetupBuilderCollectionView2();
+			var items = new[] { "First", "Second" };
+			var rows = new List<Label>();
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 160,
+				SelectionMode = SelectionMode.Single,
+				ItemsSource = items,
+				SelectedItem = items[0],
+				ItemTemplate = new Controls.DataTemplate(() =>
+				{
+					var row = new Label { HeightRequest = 40 };
+					row.SetBinding(Label.TextProperty, ".");
+					var commonStates = new Controls.VisualStateGroup { Name = "CommonStates" };
+					commonStates.States.Add(new Controls.VisualState { Name = "Normal" });
+					var selected = new Controls.VisualState { Name = "Selected" };
+					selected.Setters.Add(new Controls.Setter { Property = Label.BackgroundColorProperty, Value = Colors.Red });
+					commonStates.States.Add(selected);
+					Controls.VisualStateManager.SetVisualStateGroups(row, new VisualStateGroupList { commonStates });
+					rows.Add(row);
+					return row;
+				})
+			};
+
+			var layout = new VerticalStackLayout { collectionView };
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				var nativeView = (MauiItemsView)collectionView.Handler.PlatformView;
+				await AssertEventually(() => nativeView.IsTabStop &&
+					rows.Any(row => row.Text == items[0] && row.BackgroundColor == Colors.Red));
+				var first = rows.Single(row => row.Text == items[0]);
+				nativeView.Select(1);
+
+				await AssertEventually(() => Equals(collectionView.SelectedItem, items[1]) &&
+					first.BackgroundColor != Colors.Red &&
+					rows.Any(row => row.Text == items[1] && row.BackgroundColor == Colors.Red));
+			});
+		}
+
+		[Fact]
 		public async Task LegacyCollectionResetRefreshesWholeItemBinding()
 		{
 			SetupBuilder();

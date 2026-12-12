@@ -125,11 +125,8 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 				wrapper.UpdateAccessibilityView();
 				itemsView.AddLogicalChild(view);
 
-				// Sync the CommonStates VSM group to match actual selection state on every
-				// rebind (new or recycled container). GoToState(Normal) only transitions
-				// within the CommonStates VisualStateGroup and cannot affect states in other
-				// groups, so it will not clobber app-defined custom states. This matches the
-				// Selected : Normal contract that Android and iOS both honour.
+				// Keep the selection flag in sync with the visual state on every bind.
+				// The handler uses the flag to detect when an item must leave Selected.
 				if (view is VisualElement visualElement &&
 					itemsView is SelectableItemsView selectableItemsView)
 				{
@@ -138,10 +135,18 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 							? object.Equals(selectableItemsView.SelectedItem, templateContext.Item)
 							: selectableItemsView.SelectedItems.Contains(templateContext.Item));
 
-					VisualStateManager.GoToState(visualElement,
-						isSelected
+					if (visualElement.IsItemSelected != isSelected)
+					{
+						visualElement.IsItemSelected = isSelected;
+					}
+					else
+					{
+						// A new or recycled template can need its CommonStates reset even
+						// when the flag already matches the item.
+						VisualStateManager.GoToState(visualElement, isSelected
 							? VisualStateManager.CommonStates.Selected
 							: VisualStateManager.CommonStates.Normal);
+					}
 				}
 
 			}
