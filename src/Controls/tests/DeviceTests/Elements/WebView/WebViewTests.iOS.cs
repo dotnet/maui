@@ -306,6 +306,66 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DisconnectWhileRetrievingAppleCookiesDoesNotAffectReplacementLoad()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
+			var abandoned = new Uri($"{server.Origin}/abandoned");
+			var replacement = new Uri($"{server.Origin}/replacement");
+			var cookieName = $"MauiReusePending{Guid.NewGuid():N}";
+			var abandonedCookieName = $"{cookieName}Abandoned";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			webView.Cookies.Add(abandoned, new Cookie(cookieName, "obsolete", "/"));
+			webView.Cookies.Add(abandoned, new Cookie(abandonedCookieName, "obsolete", abandoned.AbsolutePath));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var oldPlatformView = Assert.IsType<MauiWKWebView>(handler.PlatformView);
+				var abandonedLoad = oldPlatformView.LoadUrlAsync(abandoned.AbsoluteUri,
+					new Dictionary<string, string> { [RequestHeaderName] = "obsolete" });
+				Assert.True(oldPlatformView.HasPendingHeaderLoad);
+
+				IElementHandler elementHandler = handler;
+				elementHandler.DisconnectHandler();
+				var nextView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+				nextView.Cookies.Add(replacement, new Cookie(cookieName, "replacement", "/"));
+				handler.SetVirtualView(nextView);
+				try
+				{
+					Assert.NotSame(oldPlatformView, handler.PlatformView);
+					await handler.PlatformView.AttachAndRun(async () =>
+					{
+						var loaded = WaitForNavigatedAsync(nextView, replacement.AbsoluteUri);
+						nextView.Source = new UrlWebViewSource
+						{
+							Url = replacement.AbsoluteUri,
+							Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+						};
+						await abandonedLoad;
+						await loaded;
+
+						var reloaded = WaitForNavigatedAsync(nextView, replacement.AbsoluteUri);
+						nextView.Reload();
+						await reloaded;
+					});
+
+					Assert.Empty(server.RequestsFor(abandoned.AbsolutePath));
+					var requests = server.RequestsFor(replacement.AbsolutePath);
+					AssertAllCarryHeader(requests, expectedCount: 2);
+					Assert.All(requests, request => Assert.Contains($"{cookieName}=replacement", request.GetHeader("Cookie"), StringComparison.Ordinal));
+					Assert.Equal("obsolete", webView.Cookies.GetCookies(abandoned)[cookieName]?.Value);
+					var cookies = await handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
+					Assert.DoesNotContain(cookies, cookie => cookie.Name == abandonedCookieName);
+				}
+				finally
+				{
+					elementHandler.DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ReloadUsesReplacementCookieContainer()
 		{
 			SetupBuilder();
