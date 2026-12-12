@@ -146,6 +146,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
 		[InlineData(SelectionMode.Single, false)]
 		[InlineData(SelectionMode.Single, true)]
 		[InlineData(SelectionMode.Multiple, false)]
