@@ -681,6 +681,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 #if MACCATALYST
 				var mauiCollectionView = CollectionView as Items.MauiCollectionView;
 				bool loop = carousel.Loop;
+				int section = (int)indexPath.Section;
+				int item = (int)indexPath.Item;
 				mauiCollectionView?.ClearPendingScrollRestore();
 #endif
 
@@ -690,7 +692,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (!HasSourceResetScrollRedirect() && ReferenceEquals(ItemsView, carousel) &&
 					ReferenceEquals(ItemsSource, source) && carousel.Loop == loop)
 				{
-					mauiCollectionView?.SetPendingScrollRestore((int)indexPath.Section, (int)indexPath.Item, scrollPosition);
+					mauiCollectionView?.SetPendingScrollRestore(section, item, scrollPosition);
 				}
 #endif
 				return _sourceResetScrollTarget;

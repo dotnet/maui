@@ -496,10 +496,18 @@ namespace Microsoft.Maui.DeviceTests
 		public Task SourceOffsetRepairScrollToRedirectCentersReplacementItem(ScrollToMode scrollToMode, bool loop, int target) =>
 			AssertSourceOffsetRepairRedirectCentersReplacementItem(scrollToMode, loop: loop, target: target);
 
+#if MACCATALYST
+		[Fact]
+		public Task SourceOffsetRepairAllowsReentrantScrollToFirstPage() =>
+			AssertSourceOffsetRepairRedirectCentersReplacementItem(
+				ScrollToMode.Position, loop: false, target: 0, macCatalystFirstPageRepair: true);
+#endif
+
 		async Task AssertSourceOffsetRepairRedirectCentersReplacementItem(
-			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true, int target = 3)
+			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true, int target = 3,
+			bool macCatalystFirstPageRepair = false)
 		{
-			if (!loop && !OperatingSystem.IsIOSVersionAtLeast(26))
+			if (!macCatalystFirstPageRepair && !loop && !OperatingSystem.IsIOSVersionAtLeast(26))
 			{
 				return;
 			}
@@ -518,7 +526,7 @@ namespace Microsoft.Maui.DeviceTests
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
-				PeekAreaInsets = Thickness.Zero,
+				PeekAreaInsets = macCatalystFirstPageRepair ? new Thickness(0, -20) : Thickness.Zero,
 				IsScrollAnimated = false,
 				ItemsSource = items,
 				IndicatorView = indicator,
@@ -561,13 +569,13 @@ namespace Microsoft.Maui.DeviceTests
 				carousel.ItemsSource = replacement;
 				Assert.True(redirected, "Native offset repair did not raise Scrolled with the replacement selection still unset.");
 				Assert.Equal(target, carousel.Position);
-				if (!debouncesPositionRedirect)
-				{
-					Assert.Same(replacement[target], carousel.CurrentItem);
-				}
-				else
+				if (debouncesPositionRedirect)
 				{
 					Assert.Null(carousel.CurrentItem);
+				}
+				else if (!macCatalystFirstPageRepair)
+				{
+					Assert.Same(replacement[target], carousel.CurrentItem);
 				}
 
 				using var targetPath = controller.GetScrollToIndexPath(target);
@@ -582,7 +590,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 
 					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
-					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
+					return macCatalystFirstPageRepair || Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
 				}, message: "The redirect did not bring the requested replacement item into view.");
 				if (!debouncesPositionRedirect)
 				{
