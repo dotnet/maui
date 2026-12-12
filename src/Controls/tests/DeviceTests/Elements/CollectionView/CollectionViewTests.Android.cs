@@ -2397,8 +2397,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ReattachedGroupCountsArePublishedBeforeReentrantRemoval()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GroupCountsArePublishedBeforeReentrantRemoval(bool reattach)
 		{
 			SetupBuilder();
 
@@ -2411,14 +2413,16 @@ namespace Microsoft.Maui.DeviceTests
 				using var insertions = new InsertionObserver();
 				using var removals = new RemovalObserver();
 				recyclerView.SetAdapter(adapter);
+				adapter.NotifyDataSetChanged();
 				adapter.RegisterAdapterDataObserver(insertions);
 				adapter.RegisterAdapterDataObserver(removals);
 				try
 				{
-					adapter.NotifyDataSetChanged();
-					removals.ResetCount = 0;
-					recyclerView.SetAdapter(null);
-					recyclerView.SetAdapter(adapter);
+					if (reattach)
+					{
+						recyclerView.SetAdapter(null);
+						recyclerView.SetAdapter(adapter);
+					}
 					insertions.AfterInsertion = () => groups.RemoveAt(0);
 
 					first.Add("Inserted");

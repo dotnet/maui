@@ -59,7 +59,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			base.RegisterAdapterDataObserver(observer);
 			if (ItemsSource is ObservableGroupedSource)
+			{
 				(_otherAdapterObservers ??= new()).Add(observer);
+				if (!_disposed && _attachedRecyclerViews != 0)
+					PrioritizeGroupCountObserver();
+			}
 		}
 
 		public override void UnregisterAdapterDataObserver(RecyclerView.AdapterDataObserver observer)
@@ -80,20 +84,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_otherObserverRemoved = false;
 
 				groupedSource.UpdateGroupCounts();
-				if (_groupCountObserver is { } previousObserver
-					&& ItemsView.Dispatcher.Dispatch(() => UnregisterGroupCountObserver(previousObserver)))
-				{
-					// Restore reverse dispatch order without removing an entry from a
-					// potentially active native observer traversal.
-					_groupCountObserver = null;
-				}
-
-				if (_groupCountObserver == null)
-				{
-					_groupCountObserver = new GroupCountObserver(this);
-					base.RegisterAdapterDataObserver(_groupCountObserver);
-				}
+				PrioritizeGroupCountObserver();
 			}
+		}
+
+		void PrioritizeGroupCountObserver()
+		{
+			// AndroidX visits the newest observer first. Do not remove the previous
+			// observer from an active traversal when a callback registers another observer.
+			if (_groupCountObserver is { } previousObserver
+				&& !ItemsView.Dispatcher.Dispatch(() => UnregisterGroupCountObserver(previousObserver)))
+			{
+				return;
+			}
+
+			_groupCountObserver = new GroupCountObserver(this);
+			base.RegisterAdapterDataObserver(_groupCountObserver);
 		}
 
 		public override void OnDetachedFromRecyclerView(RecyclerView recyclerView)
