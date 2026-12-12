@@ -251,7 +251,17 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var handler = CreateHandler(new WebViewStub());
+				const string url = "https://example.test/secondary";
+				var events = new List<WebNavigationEvent>();
+				var handler = CreateHandler(new WebViewStub
+				{
+					NavigatingDelegate = (navigationEvent, _) =>
+					{
+						events.Add(navigationEvent);
+						return false;
+					},
+					NavigatedDelegate = (navigationEvent, _, _) => events.Add(navigationEvent),
+				});
 				try
 				{
 					var state = handler.GetOrCreateRequestHeaders();
@@ -261,11 +271,13 @@ namespace Microsoft.Maui.DeviceTests
 					handler.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
 					using var view = new MauiWebView(handler, handler.MauiContext!.Context!);
-					using var client = new WebViewClient();
-					view.SetWebViewClient(client);
+					using var client = new MauiWebViewClient(handler);
 
-					((IWebViewDelegate)view).LoadHtml("<html><body>second view</body></html>", null);
+					((IWebViewDelegate)view).LoadHtml("<html><body>second view</body></html>", url);
+					client.OnPageStarted(view, url, null);
+					client.OnPageFinished(view, url);
 
+					Assert.Equal(new[] { WebNavigationEvent.NewPage, WebNavigationEvent.NewPage }, events);
 					Assert.Same(pending, state.PendingScope);
 					Assert.Equal(WebNavigationEvent.Refresh, handler.CurrentNavigationEvent);
 				}

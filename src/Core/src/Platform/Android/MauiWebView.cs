@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Platform
 		float _lastTouchY;
 		volatile bool _detachPending;
 		string? _approvedIndependentUrl;
+		WebNavigationEvent? _independentNavigationEvent;
 		int? _decidingPlainNavigationVersion;
 		int? _deferredLayoutNavigationVersion;
 
@@ -29,6 +30,8 @@ namespace Microsoft.Maui.Platform
 		internal bool IsIndependentView(WebViewHandler handler) =>
 			ReferenceEquals(_handler, handler) && ((IElementHandler)handler).PlatformView is WebView attachedView &&
 			!ReferenceEquals(attachedView, this) && attachedView.IsAlive() && this.IsAlive();
+
+		internal WebNavigationEvent IndependentNavigationEvent => _independentNavigationEvent ?? _handler.CurrentNavigationEvent;
 
 		internal void ApproveIndependentNavigation(string? url) => _approvedIndependentUrl = url;
 
@@ -166,6 +169,10 @@ namespace Microsoft.Maui.Platform
 				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
 				_handler.RequestHeaders?.BeginOtherNavigation();
 			}
+			else
+			{
+				_independentNavigationEvent = WebNavigationEvent.NewPage;
+			}
 
 			LoadDataWithBaseURL(baseUrl ?? AssetBaseUrl, html ?? string.Empty, "text/html", "UTF-8", null);
 		}
@@ -190,7 +197,7 @@ namespace Microsoft.Maui.Platform
 						(uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
 						_handler.SyncPlatformCookies(url);
 
-					if (!nativeManagedView.Navigating(_handler.CurrentNavigationEvent, url) &&
+					if (!nativeManagedView.Navigating(IndependentNavigationEvent, url) &&
 						ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
 						(_handler.SourceVersion == version || nativeManagedView.Source is null) &&
 						attachedView.IsAlive() && this.IsAlive())

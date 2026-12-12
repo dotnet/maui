@@ -38,7 +38,7 @@ namespace Microsoft.Maui.Platform
 					return true;
 
 				handler.SyncPlatformCookies(url);
-				if (webView.Navigating(handler.CurrentNavigationEvent, url))
+				if (webView.Navigating(independent.IndependentNavigationEvent, url))
 					return true;
 
 				if (!ReferenceEquals(elementHandler.PlatformView, platformView) ||
@@ -118,7 +118,7 @@ namespace Microsoft.Maui.Platform
 					handler.SyncPlatformCookiesToVirtualView(url);
 
 				bool canceled = !independent.TakeIndependentNavigationApproval(url) &&
-					(string.IsNullOrWhiteSpace(url) || virtualView.Navigating(handler.CurrentNavigationEvent, url));
+					(string.IsNullOrWhiteSpace(url) || virtualView.Navigating(independent.IndependentNavigationEvent, url));
 				if (!ReferenceEquals(elementHandler.PlatformView, attachedView) ||
 					!ReferenceEquals(elementHandler.VirtualView, virtualView) ||
 					version != handler.NavigationVersion || !independent.IsIndependentView(handler))
@@ -203,7 +203,9 @@ namespace Microsoft.Maui.Platform
 					handler.PlatformView?.UpdateCanGoBackForward(virtualView);
 				}
 
-				virtualView.Navigated(handler.CurrentNavigationEvent, GetValidUrl(url), _navigationResult);
+				var navigationEvent = !ReferenceEquals(attachedView, view) && mauiWebView is not null
+					? mauiWebView.IndependentNavigationEvent : handler.CurrentNavigationEvent;
+				virtualView.Navigated(navigationEvent, GetValidUrl(url), _navigationResult);
 			}
 			else if (isLayoutLoad && (_navigationResult == WebNavigationResult.Failure || _navigationResult == WebNavigationResult.Cancel))
 			{
