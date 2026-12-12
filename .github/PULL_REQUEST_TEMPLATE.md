@@ -32,7 +32,7 @@ Fixes #
 
 ### Let AI finish this PR
 
-- [ ] **Let the MAUI agent address review feedback and fix remaining issues on this PR.** Maintainers still decide whether it is merged. For PRs from forks, keep "Allow edits by maintainers" on so the agent can push to your branch; otherwise it opens a follow-up PR that keeps your commits.
+- [ ] **Let the MAUI agent address review feedback and fix remaining issues on this PR.** Maintainers still decide whether it is merged. For PRs from forks, the agent opens a follow-up PR that keeps your commits.
 
 <!--
 Verify the target branch follows the release workflow in docs/ReleaseBranchWorkflow.md.
