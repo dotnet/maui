@@ -1023,6 +1023,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if !MACCATALYST
+#nullable enable annotations
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
@@ -1189,7 +1190,7 @@ namespace Microsoft.Maui.DeviceTests
 					void OnSelectionChanged(object sender, PropertyChangedEventArgs args)
 					{
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
-							selection.Add((shell.CurrentPage, moreTab.Navigation.ModalStack.Count, moreTab.Stack.Count, (shell.CurrentPage as MoreTabModalPage)?.Id));
+							selection.Add((shell.CurrentPage, moreTab.Navigation.ModalStack.Count, moreTab.Stack.Count, (shell.CurrentPage as MoreTabModalPage)?.QueryId));
 					}
 				}
 			}
@@ -1251,13 +1252,13 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						await shell.GoToAsync($"//MoreTabs/Tab6/{detailRoute}?id=old-detail", false).WaitAsync(TimeSpan.FromSeconds(5));
 						detail = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
-						Assert.Equal("old-detail", detail.Id);
+						Assert.Equal("old-detail", detail.QueryId);
 						await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
 					}
 
 					await shell.GoToAsync($"//MoreTabs/Tab1/{route}?id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
 					var modal = Assert.IsType<MoreTabModalPage>(Assert.Single(shell.Navigation.ModalStack));
-					Assert.Equal("old", modal.Id);
+					Assert.Equal("old", modal.QueryId);
 					modal.Title = "Unsaved edit";
 					var tabs = shell.CurrentItem;
 					var moreTab = tabs.Items[5];
@@ -1276,8 +1277,8 @@ namespace Microsoft.Maui.DeviceTests
 					void OnSelectionChanged(object sender, PropertyChangedEventArgs args)
 					{
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
-							selection.Add((shell.CurrentPage, (moreTab.Navigation.ModalStack.FirstOrDefault() as MoreTabModalPage)?.Id ?? string.Empty,
-								moreTab.Navigation.ModalStack.Count, detail?.Id));
+							selection.Add((shell.CurrentPage, (moreTab.Navigation.ModalStack.FirstOrDefault() as MoreTabModalPage)?.QueryId ?? string.Empty,
+								moreTab.Navigation.ModalStack.Count, detail?.QueryId));
 					}
 					tabs.PropertyChanged += OnSelectionChanged;
 
@@ -1379,7 +1380,7 @@ namespace Microsoft.Maui.DeviceTests
 					var detail = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
 					var detailController = ((IPlatformViewHandler)detail.Handler).ViewController;
 					await AssertEventually(() => more.TopViewController == detailController && detailController.View.Window is not null);
-					Assert.Equal("old", detail.Id);
+					Assert.Equal("old", detail.QueryId);
 
 					for (int i = 0; i < oldSuffixCount; i++)
 					{
@@ -1414,7 +1415,7 @@ namespace Microsoft.Maui.DeviceTests
 					PropertyChangedEventHandler onSelectionChanged = (_, args) =>
 					{
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
-							selections.Add((detail.Id, moreTab.Stack.ToArray()));
+							selections.Add((detail.QueryId, moreTab.Stack.ToArray()));
 					};
 					void BeforeSelection(object? sender, Controls.PropertyChangingEventArgs args)
 					{
@@ -1424,7 +1425,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					EventHandler onDetailAppearing = (_, _) =>
 					{
-						observedIds.Add(detail.Id);
+						observedIds.Add(detail.QueryId);
 						if (newSuffixCount > 0)
 							tabs.CurrentItem = tabs.Items[0];
 					};
@@ -1483,7 +1484,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		class MoreTabQueryPage : ContentPage, IQueryAttributable
 		{
-			public string Id { get; private set; } = string.Empty;
+			public string QueryId { get; private set; } = string.Empty;
 			public int QueryCount { get; private set; }
 			public Action? Queried { get; set; }
 
@@ -1491,7 +1492,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				QueryCount++;
 				if (query.TryGetValue("id", out var id))
-					Id = (string)id;
+					QueryId = (string)id;
 				Queried?.Invoke();
 			}
 		}
@@ -1825,8 +1826,8 @@ namespace Microsoft.Maui.DeviceTests
 					var moreTab = tabs.CurrentItem;
 					var discarded = Assert.IsType<MoreTabQueryPage>(moreTab.Stack[1]);
 					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
-					Assert.Equal("old", original.Id);
-					Assert.Equal("old-detail", discarded.Id);
+					Assert.Equal("old", original.QueryId);
+					Assert.Equal("old-detail", discarded.QueryId);
 					int previousQueryCount = original.QueryCount;
 					int discardedQueryCount = discarded.QueryCount;
 					Page? prefixAtQuery = null;
@@ -1875,7 +1876,7 @@ namespace Microsoft.Maui.DeviceTests
 					void OnSelectionChanged(object? sender, PropertyChangedEventArgs args)
 					{
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
-							selection.Add((moreTab.Navigation.NavigationStack[1], original.Id));
+							selection.Add((moreTab.Navigation.NavigationStack[1], original.QueryId));
 					}
 				}
 			}
@@ -2376,6 +2377,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			shell.Items.Add(tabs);
 		}
+#nullable restore annotations
 #endif
 
 		void SetupShellHandlerHierarchy() =>
@@ -2568,7 +2570,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				var pageHandler = (IPlatformViewHandler)e.Page.ToHandler(ShellSection.FindMauiContext()!);
 				PushViewController(pageHandler.ViewController, e.Animated);
-				e.Task = Task.CompletedTask;
+				e.Task = Task.FromResult(true);
 			}
 
 			public override UIViewController[] PopToRootViewController(bool animated)
