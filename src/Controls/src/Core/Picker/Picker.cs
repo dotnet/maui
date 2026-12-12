@@ -843,7 +843,8 @@ namespace Microsoft.Maui.Controls
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 					GetTwoWayTypedAncestorItemBinding(out _) is not null &&
 					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
-						allowStableItemsMappingCustomization: independentItems))
+						allowStableItemsMappingCustomization: independentItems,
+						allowStableItemsSourceMappingCustomization: HasExplicitSource(itemsSourceBinding) && !_handlerItemsPending))
 					return false;
 
 				bool selectionNeedsRefresh = HasTypedAncestorSource(GetContext(property)?.Bindings.GetValue())
@@ -1198,7 +1199,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false, bool skipIndexMappingCheck = false,
-			bool allowStableItemsMappingCustomization = false)
+			bool allowStableItemsMappingCustomization = false, bool allowStableItemsSourceMappingCustomization = false)
 		{
 			var handler = Handler;
 #if ANDROID || IOS || MACCATALYST || WINDOWS
@@ -1227,7 +1228,7 @@ namespace Microsoft.Maui.Controls
 			// and detect whether it actually changes selection.
 			if (inputOnlySelection)
 				return true;
-			if (!ReferenceEquals(itemsSourceMapping, s_defaultItemsSourceMapping) ||
+			if ((!allowStableItemsSourceMappingCustomization && !ReferenceEquals(itemsSourceMapping, s_defaultItemsSourceMapping)) ||
 				(!allowStableItemsMappingCustomization &&
 				 !ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping)))
 				return false;

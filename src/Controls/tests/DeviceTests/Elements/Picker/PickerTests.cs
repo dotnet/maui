@@ -70,6 +70,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, true, true, false, true)]
 		[InlineData(true, false, false, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, false, false, true)]
+		[InlineData(false, false, false, false, true, false, false, false, false, null, true)]
 #if WINDOWS
 		[InlineData(true, true, false, false, true, true)]
 		[InlineData(true, true, false, false, false, false, true)]
@@ -93,7 +94,8 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 		public async Task PickerPreservesWritableAncestorSelectionOrderWithStableItems(bool bindIndex, bool wrapIndexMapper = false,
 			bool assignItemsSource = false, bool material = false, bool bindItemsSource = false, bool replaceBoundItems = false,
-			bool bindSelfItems = false, bool wrapItemsMapper = false, bool bindAncestorItems = false, string otherItemsSource = null)
+			bool bindSelfItems = false, bool wrapItemsMapper = false, bool bindAncestorItems = false, string otherItemsSource = null,
+			bool wrapItemsSourceMapper = false)
 		{
 			var items = new[] { "A", "B" };
 			var picker = bindSelfItems ? new SelfItemsPicker { Options = items } :
@@ -179,11 +181,13 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 					observed.Clear();
-					if (wrapIndexMapper || wrapItemsMapper)
+					if (wrapIndexMapper || wrapItemsMapper || wrapItemsSourceMapper)
 					{
 						var handlerMapper = handler._mapper;
 						var calls = 0;
-						mapper.AppendToMapping(wrapIndexMapper ? nameof(IPicker.SelectedIndex) : nameof(IPicker.Items), (_, _) => calls++);
+						var mappingKey = wrapIndexMapper ? nameof(IPicker.SelectedIndex) :
+							wrapItemsSourceMapper ? nameof(Picker.ItemsSource) : nameof(IPicker.Items);
+						mapper.AppendToMapping(mappingKey, (_, _) => calls++);
 						handler._mapper = mapper;
 						try
 						{
