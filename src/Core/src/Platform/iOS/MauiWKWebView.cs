@@ -1,22 +1,35 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.IO;
+using System.Net;
 using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Extensions.Logging;
+using ObjCRuntime;
 using UIKit;
 using WebKit;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiWKWebView : WKWebView, IWebViewDelegate, IUIViewLifeCycleEvents
+	public class MauiWKWebView : WKWebView, IWebViewDelegate, IWebViewRequestDelegate, IUIViewLifeCycleEvents
 	{
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Used to persist cookies across WebView instances. Not a leak.")]
 		static WKProcessPool? SharedPool;
 
 		string? _pendingUrl;
+		int _loadVersion;
+		int _reloadVersion;
+		int? _pendingUrlLoadVersion;
+		bool _pendingUrlLoadHasHeaders;
+		int _navigationVersion;
+		bool _hasDisconnected;
+		List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope, bool FromSource)>? _headerNavigations;
+		List<(string? Url, WebViewRequestHeaderScope Scope)>? _initialHeaderPolicies;
+		NativeHandle? _provisionalNavigation;
+		bool _loadingPolicyRequest;
 		readonly WeakReference<WebViewHandler> _handler;
 
 		public MauiWKWebView(WebViewHandler handler)
@@ -100,6 +113,7 @@ namespace Microsoft.Maui.Platform
 
 		public void LoadHtml(string? html, string? baseUrl)
 		{
+			InvalidatePendingLoad();
 			if (html != null)
 			{
 				// Use the provided baseUrl, or fall back to the app bundle path so that
@@ -143,54 +157,355 @@ namespace Microsoft.Maui.Platform
 			return new NSUrl(baseUrl, true);
 		}
 
-		async Task LoadUrlAsync(string? url)
+		internal void InvalidatePendingLoad(bool replacesNavigation = true) => BeginLoad(replacesNavigation);
+
+		internal void DisconnectRequestLoads()
 		{
+			_hasDisconnected = true;
+			InvalidatePendingLoad();
+			_headerNavigations = null;
+			_initialHeaderPolicies = null;
+			_provisionalNavigation = null;
+		}
+
+		int BeginLoad(bool replacesNavigation = true)
+		{
+			// Clearing Source only abandons a pending header load, not the navigation being decided.
+			if (replacesNavigation)
+				++_navigationVersion;
+			++_reloadVersion;
+			return ++_loadVersion;
+		}
+
+		internal int BeginReload() => ++_reloadVersion;
+
+		internal bool IsCurrentReload(int version) => _reloadVersion == version;
+
+		internal bool HasPendingUrlLoad => _pendingUrlLoadVersion == _loadVersion;
+		internal bool HasPendingHeaderLoad => HasPendingUrlLoad && _pendingUrlLoadHasHeaders;
+
+		internal int LoadVersion => _loadVersion;
+		internal int NavigationVersion => _navigationVersion;
+
+		internal bool IsIndependentView(IWebViewHandler handler) =>
+			!_hasDisconnected && _handler.TryGetTarget(out var owner) && ReferenceEquals(handler, owner) &&
+			handler.PlatformView is { } attachedView && !ReferenceEquals(attachedView, this);
+
+		bool IsCurrentLoad(IElementHandler handler, IWebView view, int version, bool allowDuringCreation) =>
+			_loadVersion == version &&
+			ReferenceEquals(handler.VirtualView, view) &&
+			(ReferenceEquals(handler.PlatformView, this) ||
+				(allowDuringCreation && !_hasDisconnected && handler.PlatformView is null &&
+					handler is IElementHandlerStateExhibitor { State: ElementHandlerState.Connecting }));
+
+		internal async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
+		{
+			var version = BeginLoad();
+			_handler.TryGetTarget(out var handler);
+			var view = ((IElementHandler?)handler)?.VirtualView as IWebView;
+			// A custom handler can call the public LoadUrl before CreatePlatformView returns.
+			bool allowDuringCreation = headers is null;
 			try
 			{
-				var uri = new Uri(url ?? string.Empty);
-				var safeHostUri = new Uri($"{uri.Scheme}://{uri.Authority}", UriKind.Absolute);
-				var safeRelativeUri = new Uri($"{uri.PathAndQuery}{uri.Fragment}", UriKind.Relative);
-				var safeFullUri = new Uri(safeHostUri, safeRelativeUri);
-				NSUrlRequest request = new NSUrlRequest(new NSUrl(safeFullUri.AbsoluteUri));
-
-				if (_handler.TryGetTarget(out var handler))
+				if (handler is null || view is null || !IsCurrentLoad(handler, view, version, allowDuringCreation))
 				{
-					if (handler.HasCookiesToLoad(safeFullUri.AbsoluteUri) &&
-						!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11)))
+					// Native-managed loads never change the attached view's request headers.
+					if (!_hasDisconnected && headers is not { Count: > 0 } &&
+						(NavigationDelegate is not MauiWebViewNavigationDelegate ||
+							(handler is not null && IsIndependentView(handler))) &&
+						!string.IsNullOrEmpty(url))
 					{
-						return;
+						if (!Uri.TryCreate(url, UriKind.Absolute, out var nativeUri))
+							LoadBundledFile(url, handler);
+						else if (nativeUri.IsFile && nativeUri.Host.Length == 0)
+							LoadRequest(CreateRequest(new NSUrl(WebViewHandler.CreateAbsoluteRequestUri(url).AbsoluteUri), null));
+						else if (view is not null && handler?.PlatformView is { } attachedView && IsIndependentView(handler))
+						{
+							bool usesHttp = nativeUri.Scheme == Uri.UriSchemeHttp || nativeUri.Scheme == Uri.UriSchemeHttps;
+							var requestUri = usesHttp ? WebViewHandler.CreateAbsoluteRequestUri(url) : nativeUri;
+							if (view.Cookies is not null && usesHttp)
+							{
+								if (attachedView.Configuration.WebsiteDataStore.Handle == Configuration.WebsiteDataStore.Handle)
+								{
+									CookieContainer? independentCookieJar;
+									bool independentCookiesSynced;
+									do
+									{
+										independentCookieJar = view.Cookies;
+										independentCookiesSynced = await handler.SyncPlatformCookiesAsync(requestUri.AbsoluteUri, OwnsIndependentLoad);
+										if (!OwnsIndependentLoad())
+											return;
+									}
+									while (!independentCookiesSynced || !ReferenceEquals(independentCookieJar, view.Cookies));
+								}
+							}
+
+							LoadRequest(CreateRequest(new NSUrl(requestUri.AbsoluteUri), null));
+
+							bool OwnsIndependentLoad() => _loadVersion == version && IsIndependentView(handler) &&
+								ReferenceEquals(((IElementHandler)handler).VirtualView, view) &&
+								ReferenceEquals(handler.PlatformView, attachedView);
+						}
 					}
 
-					await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri);
+					return;
 				}
 
-				LoadRequest(request);
+				var safeFullUri = WebViewHandler.CreateAbsoluteRequestUri(url);
+				// A hostless URL, such as an absolute bundle file URL, does not use the cookie store.
+				allowDuringCreation &= view.Cookies is null || safeFullUri.Host.Length == 0;
+				if (!IsCurrentLoad(handler, view, version, allowDuringCreation))
+					return;
+
+				var headerSnapshot = WebViewRequestHeaderScope.Snapshot(headers);
+				var request = CreateRequest(new NSUrl(safeFullUri.AbsoluteUri), headerSnapshot);
+
+				if (handler.HasCookiesToLoad(safeFullUri.AbsoluteUri) &&
+					!(OperatingSystem.IsIOSVersionAtLeast(11) || OperatingSystem.IsTvOSVersionAtLeast(11) || OperatingSystem.IsMacCatalyst()))
+				{
+					return;
+				}
+
+				_pendingUrlLoadVersion = version;
+				_pendingUrlLoadHasHeaders = headerSnapshot is not null;
+				Func<bool> ownsLoad = () => IsCurrentLoad(handler, view, version, allowDuringCreation);
+				CookieContainer? cookieJar;
+				bool cookiesSynced;
+				// Cookie sync abandons a replaced jar; sync its replacement before sending the request.
+				do
+				{
+					cookieJar = view.Cookies;
+					cookiesSynced = await handler.SyncPlatformCookiesAsync(safeFullUri.AbsoluteUri, ownsLoad);
+					if (!ownsLoad())
+						return;
+				}
+				while (!cookiesSynced || !ReferenceEquals(cookieJar, view.Cookies));
+
+				// Reloading the previous page may not supersede this Source once it can navigate.
+				++_reloadVersion;
+				if (headerSnapshot is not null)
+					LoadRequestWithHeaders(handler, request, headerSnapshot);
+				else
+					LoadRequest(request);
 			}
-			catch (UriFormatException formatException)
+			catch (UriFormatException)
 			{
 				// If we got a format exception trying to parse the URI, it might be because
 				// someone is passing in a local bundled file page. If we can find a better way
 				// to detect that scenario, we should use it; until then, we'll fall back to 
 				// local file loading here and see if that works:
-				if (!string.IsNullOrEmpty(url))
+				if (!string.IsNullOrEmpty(url) && handler is not null && view is not null &&
+					IsCurrentLoad(handler, view, version, allowDuringCreation))
 				{
-					if (!LoadFile(url))
-					{
-						if (_handler.TryGetTarget(out var handler))
-							handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {formatException}");
-					}
+					++_reloadVersion;
+					LoadBundledFile(url, handler);
 				}
 			}
 			catch (Exception exc)
 			{
-				if (_handler.TryGetTarget(out var handler))
-					handler.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {exc}");
+				handler?.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning($"Unable to Load Url {url}: {exc}");
 			}
+			finally
+			{
+				if (_pendingUrlLoadVersion == version)
+					_pendingUrlLoadVersion = null;
+			}
+		}
+
+		void LoadBundledFile(string url, WebViewHandler? handler)
+		{
+			if (!LoadFile(url))
+				handler?.MauiContext?.CreateLogger<MauiWKWebView>()?.LogWarning("Unable to load bundled URL {Url}.", url);
+		}
+
+		internal void LoadRequestWithHeaders(WebViewHandler handler, NSUrlRequest request, IReadOnlyDictionary<string, string> headers)
+		{
+			var url = request.Url?.AbsoluteString;
+			var scope = handler.GetOrCreateRequestHeaders().BeginAppleRequest(url, headers);
+			LoadTrackedRequest(request, scope, fromSource: true);
+		}
+
+		/// <inheritdoc />
+		public override WKNavigation? LoadRequest(NSUrlRequest request)
+		{
+			// A native request issued by the app can explicitly supply headers that happen to match a
+			// previous Source. Track its initial action without making those headers part of MAUI Reload.
+			if (!_loadingPolicyRequest &&
+				_handler.TryGetTarget(out var handler) && handler.RequestHeaders is not null &&
+				ReferenceEquals(((IElementHandler)handler).PlatformView, this) &&
+				request.Headers is { Count: > 0 } nativeHeaders)
+			{
+				var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+				foreach (var header in nativeHeaders)
+				{
+					if (header.Key.ToString() is { } name && header.Value?.ToString() is { } value)
+						headers[name] = value;
+				}
+
+				var scope = new WebViewRequestHeaderScope(request.Url?.AbsoluteString, headers);
+				return LoadTrackedRequest(request, scope, fromSource: false);
+			}
+
+			return base.LoadRequest(request);
+		}
+
+		internal WKNavigation? LoadPolicyRequest(NSUrlRequest request)
+		{
+			var previouslyLoading = _loadingPolicyRequest;
+			_loadingPolicyRequest = true;
+			try
+			{
+				return LoadRequest(request);
+			}
+			finally
+			{
+				_loadingPolicyRequest = previouslyLoading;
+			}
+		}
+
+		WKNavigation? LoadTrackedRequest(NSUrlRequest request, WebViewRequestHeaderScope scope, bool fromSource)
+		{
+			var url = request.Url?.AbsoluteString;
+			var policies = _initialHeaderPolicies ??= new();
+			if (policies.Count == WebViewRequestHeaders.MaxScopes)
+				policies.RemoveAt(0);
+			policies.Add((WebViewRequestHeaders.NormalizeUrl(url), scope));
+
+			var navigation = fromSource ? LoadPolicyRequest(request) : base.LoadRequest(request);
+			if (navigation is null)
+			{
+				ClearInitialHeaderPolicy(scope);
+				return null;
+			}
+
+			// A policy cancellation may not deliver a failure callback. Keep at most as many
+			// native navigation tokens as the header state keeps for request history.
+			var navigations = _headerNavigations ??= new();
+			if (navigations.Count == WebViewRequestHeaders.MaxScopes)
+				navigations.RemoveAt(0);
+
+			navigations.Add((navigation, scope, fromSource));
+			return navigation;
+		}
+
+		internal void OnProvisionalNavigationStarted(WKNavigation navigation)
+		{
+			if (_headerNavigations is not null)
+			{
+				_provisionalNavigation = navigation.Handle;
+				ClearInitialHeaderPolicy(FindHeaderScope(navigation.Handle, remove: false), includingOlderPolicies: true);
+			}
+		}
+
+		internal WebViewRequestHeaderScope? GetHeaderPolicyScope(NSUrlRequest request, WKNavigation? navigation)
+		{
+			if (navigation is not null)
+				return FindHeaderScope(navigation.Handle, remove: false);
+
+			if (_provisionalNavigation is null && _initialHeaderPolicies is { Count: > 0 } policies)
+			{
+				var url = WebViewRequestHeaders.NormalizeUrl(request.Url?.AbsoluteString);
+				for (int i = policies.Count - 1; i >= 0; i--)
+				{
+					var initial = policies[i];
+					if (string.Equals(initial.Url, url, StringComparison.Ordinal) && MatchesInitialHeaders(request, initial.Scope))
+						return initial.Scope;
+				}
+			}
+
+			// A pending initial action may not authorize a redirect from the provisional navigation.
+			return FindHeaderScope(_provisionalNavigation, remove: false);
+
+			static bool MatchesInitialHeaders(NSUrlRequest request, WebViewRequestHeaderScope scope)
+			{
+				if (request.Headers is not { } nativeHeaders)
+					return false;
+
+				int matches = 0;
+				foreach (var header in nativeHeaders)
+				{
+					if (header.Key.ToString() is { } name && scope.Owns(name, header.Value?.ToString()))
+						++matches;
+				}
+
+				return matches == scope.Headers.Count;
+			}
+		}
+
+		internal WebViewRequestHeaderScope? TakeHeaderScope(WKNavigation? navigation)
+		{
+			var navigationHandle = navigation?.Handle;
+			if (navigationHandle is not null && _provisionalNavigation == navigationHandle)
+				_provisionalNavigation = null;
+
+			var scope = FindHeaderScope(navigationHandle, remove: true, out var fromSource);
+			ClearInitialHeaderPolicy(scope);
+			return fromSource ? scope : null;
+		}
+
+		void ClearInitialHeaderPolicy(WebViewRequestHeaderScope? scope, bool includingOlderPolicies = false)
+		{
+			if (scope is null || _initialHeaderPolicies is not { } policies)
+				return;
+
+			for (int i = policies.Count - 1; i >= 0; i--)
+			{
+				if (!ReferenceEquals(scope, policies[i].Scope))
+					continue;
+
+				if (includingOlderPolicies)
+					policies.RemoveRange(0, i + 1);
+				else
+					policies.RemoveAt(i);
+				return;
+			}
+		}
+
+		WebViewRequestHeaderScope? FindHeaderScope(NativeHandle? navigation, bool remove) =>
+			FindHeaderScope(navigation, remove, out _);
+
+		WebViewRequestHeaderScope? FindHeaderScope(NativeHandle? navigation, bool remove, out bool fromSource)
+		{
+			fromSource = false;
+			if (navigation is null || _headerNavigations is not { } navigations)
+				return null;
+
+			for (int i = 0; i < navigations.Count; i++)
+			{
+				var pending = navigations[i];
+				if (pending.Navigation.Handle != navigation.Value)
+					continue;
+
+				if (remove)
+					navigations.RemoveAt(i);
+				fromSource = pending.FromSource;
+				return pending.Scope;
+			}
+
+			return null;
 		}
 
 		public void LoadUrl(string? url)
 		{
-			LoadUrlAsync(url).FireAndForget();
+			LoadUrlAsync(url, null).FireAndForget();
+		}
+
+		void IWebViewRequestDelegate.LoadUrl(string? url, IReadOnlyDictionary<string, string>? headers)
+		{
+			LoadUrlAsync(url, headers).FireAndForget();
+		}
+
+		/// <summary>A GET request for <paramref name="url"/> with <paramref name="headers"/>, when there are any.</summary>
+		internal static NSUrlRequest CreateRequest(NSUrl url, IReadOnlyDictionary<string, string>? headers)
+		{
+			if (headers is not { Count: > 0 })
+				return new NSUrlRequest(url);
+
+			var nativeHeaders = new NSMutableDictionary();
+			foreach (var header in headers)
+				nativeHeaders[new NSString(header.Key)] = new NSString(header.Value);
+
+			return new NSMutableUrlRequest(url) { Headers = nativeHeaders };
 		}
 
 		// https://developer.apple.com/forums/thread/99674
