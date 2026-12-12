@@ -62,7 +62,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task PickerPreservesWritableAncestorSelectionOrderWithInlineItems(bool bindIndex)
+		[InlineData(true, true)]
+		public async Task PickerPreservesWritableAncestorSelectionOrderWithInlineItems(bool bindIndex, bool wrapIndexMapper = false)
 		{
 			var picker = new Picker { Items = { "A", "B" } };
 			var previous = new AncestorItemContext { Choice = "A", Index = 0 };
@@ -92,7 +93,28 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 					observed.Clear();
-					parent.BindingContext = next;
+					if (wrapIndexMapper)
+					{
+						var stockMapper = PickerHandler.Mapper;
+						var handlerMapper = handler._mapper;
+						var mapper = new PropertyMapper<IPicker, IPickerHandler>(stockMapper);
+						var calls = 0;
+						mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, _) => calls++);
+						PickerHandler.Mapper = mapper;
+						handler._mapper = mapper;
+						try
+						{
+							parent.BindingContext = next;
+						}
+						finally
+						{
+							handler._mapper = handlerMapper;
+							PickerHandler.Mapper = stockMapper;
+						}
+						Assert.True(calls > 0);
+					}
+					else
+						parent.BindingContext = next;
 					Assert.Equal((0, (object)"A"), Assert.Single(observed));
 					Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 					Assert.Equal(("A", 0), (previous.Choice, previous.Index));

@@ -820,7 +820,8 @@ namespace Microsoft.Maui.Controls
 				// A standalone index over stable items has no other selection binding to write to.
 				if (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedWhileApplyingBindingContext &&
 					!_itemsChangedBeforeAbortedBindingContext &&
-					GetStandaloneTwoWayTypedAncestorIndexBinding() is not null && CanReconcileEquivalentItemsInOrder())
+					GetStandaloneTwoWayTypedAncestorIndexBinding() is not null &&
+					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: ItemsSource is null && itemsSourceBinding is null))
 					return false;
 
 				return true;
@@ -1134,7 +1135,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false)
+		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false, bool skipIndexMappingCheck = false)
 		{
 			var handler = Handler;
 #if ANDROID || IOS || MACCATALYST || WINDOWS
@@ -1165,7 +1166,8 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 #if WINDOWS
-			return ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
+			return skipIndexMappingCheck ||
+				ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
 #else
 			return true;
 #endif
