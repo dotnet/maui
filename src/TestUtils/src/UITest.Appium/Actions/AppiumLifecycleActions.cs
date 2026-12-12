@@ -18,6 +18,7 @@ namespace UITest.Appium
 		const string RefreshCommand = "refresh";
 
 		protected readonly AppiumApp _app;
+		readonly Func<ProcessStartInfo, CommandResponse> _runTermination;
 
 		readonly List<string> _commands = new()
 		{
@@ -33,8 +34,14 @@ namespace UITest.Appium
 		};
 
 		public AppiumLifecycleActions(AppiumApp app)
+			: this(app, RunTermination)
+		{
+		}
+
+		internal AppiumLifecycleActions(AppiumApp app, Func<ProcessStartInfo, CommandResponse> runTermination)
 		{
 			_app = app;
+			_runTermination = runTermination;
 		}
 
 		public bool IsCommandSupported(string commandName)
@@ -254,7 +261,7 @@ namespace UITest.Appium
 					if (!string.IsNullOrEmpty(udid))
 					{
 						Debug.WriteLine($">>>>> ForceCloseApp: xcrun simctl terminate {udid} {appId}");
-						return RunTermination(new ProcessStartInfo
+						return _runTermination(new ProcessStartInfo
 						{
 							FileName = "xcrun",
 							ArgumentList = { "simctl", "terminate", udid, appId },
@@ -274,14 +281,14 @@ namespace UITest.Appium
 					var startInfo = CreateAdbStartInfo();
 					foreach (var argument in new[] { "shell", "am", "force-stop", appId })
 						startInfo.ArgumentList.Add(argument);
-					return RunTermination(startInfo);
+					return _runTermination(startInfo);
 				}
 				else if (testDevice == TestDevice.Mac)
 				{
 					// Use pkill -9 instead of osascript "tell app to quit" because a hung app
 					// won't process the cooperative Apple Event from osascript.
 					Debug.WriteLine($">>>>> ForceCloseApp: macOS force-kill for {appId}");
-					return RunTermination(new ProcessStartInfo
+					return _runTermination(new ProcessStartInfo
 					{
 						FileName = "pkill",
 						ArgumentList = { "-9", "-f", appId },
@@ -292,11 +299,15 @@ namespace UITest.Appium
 				}
 				else if (testDevice == TestDevice.Windows)
 				{
-					Debug.WriteLine($">>>>> ForceCloseApp: Windows taskkill for {appId}");
-					return RunTermination(new ProcessStartInfo
+					var appPath = _app.Config.GetProperty<string>("AppPath");
+					var imageName = appPath?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true
+						? Path.GetFileName(appPath.Replace('\\', '/'))
+						: $"{appId}.exe";
+					Debug.WriteLine($">>>>> ForceCloseApp: Windows taskkill for {imageName}");
+					return _runTermination(new ProcessStartInfo
 					{
 						FileName = "taskkill",
-						ArgumentList = { "/F", "/IM", $"{appId}.exe" },
+						ArgumentList = { "/F", "/IM", imageName },
 						RedirectStandardOutput = true,
 						RedirectStandardError = true,
 						UseShellExecute = false,

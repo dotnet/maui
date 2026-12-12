@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using NUnit.Framework;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
 using OpenQA.Selenium.Appium.Android;
 using OpenQA.Selenium.Appium.iOS;
+using OpenQA.Selenium.Appium.Windows;
 using OpenQA.Selenium.Remote;
 using UITest.Appium;
 using UITest.Core;
@@ -113,6 +115,32 @@ public class StartupLifecycleTests
 		Assert.That(driver.LaunchedTargets, Is.Empty);
 	}
 
+	[TestCase(@"C:\MAUI test output\Controls.TestCases.HostApp.exe", "Controls.TestCases.HostApp.exe")]
+	[TestCase(@"C:\MAUI test output\Custom Host.EXE", "Custom Host.EXE")]
+	[TestCase("Microsoft.Maui.Controls", "com.microsoft.maui.uitests.exe")]
+	[TestCase(null, "com.microsoft.maui.uitests.exe")]
+	public void WindowsCloseAfterSessionLossUsesTheConfiguredExecutable(string appPath, string imageName)
+	{
+		var config = CreateConfig();
+		config.SetProperty("TestDevice", TestDevice.Windows);
+		if (appPath is not null)
+			config.SetProperty("AppPath", appPath);
+		using var driver = new DisconnectedWindowsDriver();
+		using var app = new RecordingApp(driver, config) { State = ApplicationState.Unknown };
+		ProcessStartInfo termination = null;
+		var lifecycle = new AppiumLifecycleActions(app, startInfo =>
+		{
+			termination = startInfo;
+			return CommandResponse.SuccessEmptyResponse;
+		});
+
+		Assert.That(lifecycle.Execute("closeApp", new Dictionary<string, object>()).Result,
+			Is.EqualTo(CommandResponseResult.Success));
+		Assert.That(termination, Is.Not.Null);
+		Assert.That(termination.FileName, Is.EqualTo("taskkill"));
+		Assert.That(termination.ArgumentList, Is.EqualTo(new[] { "/F", "/IM", imageName }));
+	}
+
 	static Config CreateConfig()
 	{
 		var config = new Config();
@@ -126,7 +154,20 @@ public class StartupLifecycleTests
 
 	sealed class RecordingApp(AppiumDriver driver, IConfig config) : AppiumApp(driver, config)
 	{
-		public override ApplicationState AppState => ApplicationState.Running;
+		public ApplicationState State { get; set; } = ApplicationState.Running;
+		public override ApplicationState AppState => State;
+	}
+
+	sealed class DisconnectedWindowsDriver() : WindowsDriver(new Uri("http://127.0.0.1:1"), new AppiumOptions())
+	{
+		protected override Response Execute(string driverCommandToExecute, Dictionary<string, object> parameters)
+		{
+			if (driverCommandToExecute == DriverCommand.NewSession)
+				return new Response("recording", new Dictionary<string, object> { ["platformName"] = "Windows" }, WebDriverResult.Success);
+			if (driverCommandToExecute == DriverCommand.Quit)
+				return new Response("recording", null, WebDriverResult.Success);
+			throw new WebDriverException("The Windows driver session is invalid.");
+		}
 	}
 
 	sealed class RecordingAndroidDriver() : AndroidDriver(new Uri("http://127.0.0.1:1"), new AppiumOptions())
