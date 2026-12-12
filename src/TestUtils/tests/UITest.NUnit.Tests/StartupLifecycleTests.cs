@@ -141,6 +141,41 @@ public class StartupLifecycleTests
 		Assert.That(termination.ArgumentList, Is.EqualTo(new[] { "/F", "/IM", imageName }));
 	}
 
+	[TestCase("launchApp", false)]
+	[TestCase("resetApp", false)]
+	[TestCase("launchApp", true)]
+	[TestCase("resetApp", true)]
+	public void FalseTerminationResultOnlyAllowsLaunchWhenTheAppHasStopped(string command, bool appStopped)
+	{
+		var config = CreateConfig();
+		config.SetProperty("Udid", "recording-simulator");
+		using var driver = new RecordingIOSDriver { TerminateResult = false };
+		using var app = new RecordingApp(driver, config);
+		if (appStopped)
+			driver.OnTerminate = () => app.State = ApplicationState.NotRunning;
+		var fallbackCalls = 0;
+		var lifecycle = new AppiumLifecycleActions(app, _ =>
+		{
+			fallbackCalls++;
+			return CommandResponse.FailedEmptyResponse;
+		});
+		var parameters = new Dictionary<string, object>();
+
+		if (appStopped)
+		{
+			Assert.That(lifecycle.Execute(command, parameters).Result, Is.EqualTo(CommandResponseResult.Success));
+			Assert.That(driver.LaunchedTargets, Is.EqualTo(new[] { "First issue" }));
+			Assert.That(fallbackCalls, Is.Zero);
+		}
+		else
+		{
+			Assert.Throws<InvalidOperationException>(() => lifecycle.Execute(command, parameters));
+			Assert.That(driver.LaunchedTargets, Is.Empty);
+			Assert.That(fallbackCalls, Is.EqualTo(1));
+		}
+		Assert.That(driver.Calls.Count(call => call == "mobile: terminateApp"), Is.EqualTo(1));
+	}
+
 	static Config CreateConfig()
 	{
 		var config = new Config();
@@ -204,6 +239,8 @@ public class StartupLifecycleTests
 		public List<string> LaunchedTargets { get; } = new();
 		public List<string> LaunchedConfigurations { get; } = new();
 		public bool FailTermination { get; set; }
+		public bool TerminateResult { get; set; } = true;
+		public Action OnTerminate { get; set; }
 
 		protected override Response Execute(string driverCommandToExecute, Dictionary<string, object> parameters)
 		{
@@ -215,7 +252,8 @@ public class StartupLifecycleTests
 				Calls.Add("mobile: terminateApp");
 				if (FailTermination)
 					throw new WebDriverException("Termination failed");
-				return new Response("recording", true, WebDriverResult.Success);
+				OnTerminate?.Invoke();
+				return new Response("recording", TerminateResult, WebDriverResult.Success);
 			}
 
 			if (parameters is not null && parameters.TryGetValue("script", out var script))
