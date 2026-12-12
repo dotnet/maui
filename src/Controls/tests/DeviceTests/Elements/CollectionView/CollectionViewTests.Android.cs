@@ -1367,7 +1367,10 @@ namespace Microsoft.Maui.DeviceTests
 
 		class RemovalObserver : RecyclerView.AdapterDataObserver
 		{
+			public int ResetCount;
 			public readonly List<(int Index, int Count)> Removals = new();
+
+			public override void OnChanged() => ResetCount++;
 
 			public override void OnItemRangeRemoved(int positionStart, int itemCount)
 			{
@@ -3498,6 +3501,51 @@ namespace Microsoft.Maui.DeviceTests
 					var decorations = decoratedEmptyDestination ? 2 : 0;
 					Assert.Equal((0, first.Count + decorations), Assert.Single(observer.Removals));
 					Assert.Equal(second.Count + decorations, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task RemovingGroupAfterAmbiguousNativeCrossGroupMovesReloadsPublishedCounts()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A0", "A1", "A2" };
+				var second = new List<string> { "B" };
+				var third = new List<string> { "C" };
+				var groups = new ObservableCollection<List<string>> { first, second, third };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					second.Add(first[1]);
+					third.Insert(0, first[2]);
+					first.RemoveRange(1, 2);
+					adapter.NotifyItemMoved(1, 3);
+					adapter.NotifyItemMoved(1, 3);
+					Assert.Equal(0, observer.ResetCount);
+
+					groups.RemoveAt(0);
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Empty(observer.Removals);
+					Assert.Equal(4, adapter.ItemCount);
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
 				}
 				finally
 				{

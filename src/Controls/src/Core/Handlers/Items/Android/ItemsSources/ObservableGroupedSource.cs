@@ -288,7 +288,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& CanReconcileNativeCount(group) && group.Count > _groupCounts[n])
 				{
 					if (toGroup >= 0)
+					{
+						// The move is already published, but its destination group is ambiguous.
+						_nativeGroupCountsUncertain = true;
 						return;
+					}
 					toGroup = n;
 				}
 				if (end > toPosition)
