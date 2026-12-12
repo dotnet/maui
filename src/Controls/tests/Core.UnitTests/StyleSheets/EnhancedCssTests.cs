@@ -88,6 +88,27 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void UnchangedDashArrayDoesNotReplayClassChangeFeedback()
+		{
+			var border = new Border { StyleClass = ["dash"] };
+			var changes = 0;
+			border.PropertyChanged += (_, e) =>
+			{
+				// Queue just one walk so the original bug fails without hanging the test.
+				if (e.PropertyName == nameof(Border.StrokeDashArray) && ++changes == 1)
+					border.StyleClass = ["dash"];
+			};
+			CreatePage(".dash { stroke-dasharray: 1 2; } .other.dense { stroke-dasharray: 3 4; }", border);
+
+			Assert.Equal(1, changes);
+			Assert.Equal(new double[] { 1, 2 }, border.StrokeDashArray);
+			border.StyleClass = ["other", "dense"];
+			Assert.Equal(new double[] { 3, 4 }, border.StrokeDashArray);
+			border.StyleClass = [];
+			Assert.Empty(border.StrokeDashArray);
+		}
+
+		[Fact]
 		public void SiblingStateChangedDuringHoverRestyleIsApplied()
 		{
 			var hovered = new Label { StyleClass = ["a"] };

@@ -605,8 +605,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			{
 				foreach (var pair in byProperty)
 				{
-					var oldSpecificity = previous != null && previous.TryGetValue(pair.Key, out var old) ? old.Specificity : default;
-					if (TryGetValue(element, pair.Key, pair.Value, parentState, state, oldSpecificity, out var value))
+					var oldValue = previous != null && previous.TryGetValue(pair.Key, out var old) ? old : default;
+					if (TryGetValue(element, pair.Key, pair.Value, parentState, state, oldValue, out var value))
 						(applied ??= new Dictionary<BindableProperty, AppliedValue>())[pair.Key] = value;
 				}
 			}
@@ -623,7 +623,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			{
 				foreach (var pair in applied)
 				{
-					if (previous != null && previous.TryGetValue(pair.Key, out var old) && old.Specificity == pair.Value.Specificity && Equals(old.Value, pair.Value.Value))
+					if (previous != null && previous.TryGetValue(pair.Key, out var old) && old.Specificity == pair.Value.Specificity
+						&& (old.ConvertedText != null || pair.Value.ConvertedText != null
+							? ReferenceEquals(old.Value, pair.Value.Value)
+							: Equals(old.Value, pair.Value.Value)))
 						continue;
 					element.SetValue(pair.Key, pair.Value.Value, pair.Value.Specificity);
 				}
@@ -632,19 +635,19 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		static bool TryGetValue(VisualElement element, BindableProperty property, List<Candidate> candidates, ElementState parentState,
-			ElementState state, SetterSpecificity oldSpecificity, out AppliedValue applied)
+			ElementState state, AppliedValue previous, out AppliedValue applied)
 		{
 			// font-style and font-weight both set FontAttributes.
 			if (property == FontElement.FontAttributesProperty)
 				return TryGetFontAttributes(element, property, candidates, parentState, state, out applied);
 			if (property == View.MarginProperty || property == PaddingElement.PaddingProperty)
-				return TryGetThickness(element, property, candidates, parentState, state, oldSpecificity, out applied);
+				return TryGetThickness(element, property, candidates, parentState, state, previous.Specificity, out applied);
 
 			foreach (var candidate in candidates)
 			{
-				if (TryConvert(element, property, candidate, parentState, state, out var value))
+				if (TryConvert(element, property, candidate, parentState, state, previous, out var value, out var convertedText))
 				{
-					applied = new AppliedValue(candidate.GetSpecificity(), value);
+					applied = new AppliedValue(candidate.GetSpecificity(), value, convertedText);
 					return true;
 				}
 			}
@@ -760,7 +763,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		static bool TryConvert(VisualElement element, BindableProperty property, Candidate candidate, ElementState parentState, ElementState state, out object? value)
+			=> TryConvert(element, property, candidate, parentState, state, default, out value, out _);
+
+		static bool TryConvert(VisualElement element, BindableProperty property, Candidate candidate, ElementState parentState, ElementState state,
+			AppliedValue previous, out object? value, out string? convertedText)
 		{
+			convertedText = null;
 			if (candidate.ComputedType is { } computedType)
 			{
 				value = candidate.ComputedValue;
@@ -807,9 +815,18 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				value = null;
 				return false;
 			}
+			// Keep mutable conversions local to this element and stable across deferred walks.
+			if (normalized == previous.ConvertedText)
+			{
+				value = previous.Value;
+				convertedText = normalized;
+				return true;
+			}
 			try
 			{
 				value = CssProperties.Convert(element, normalized, property);
+				if (!CssProperties.CanShareConversion(value))
+					convertedText = normalized;
 				return true;
 			}
 			catch (Exception e)
@@ -882,14 +899,16 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		readonly struct AppliedValue
 		{
-			public AppliedValue(SetterSpecificity specificity, object? value)
+			public AppliedValue(SetterSpecificity specificity, object? value, string? convertedText = null)
 			{
 				Specificity = specificity;
 				Value = value;
+				ConvertedText = convertedText;
 			}
 
 			public SetterSpecificity Specificity { get; }
 			public object? Value { get; }
+			public string? ConvertedText { get; }
 		}
 
 		readonly struct Candidate

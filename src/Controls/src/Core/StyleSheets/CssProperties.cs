@@ -115,7 +115,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 			var result = Style.Convert(target, value, property);
 			// Mutable values (brushes, collections, ...) aren't shared between elements.
-			if (result is null or string or ValueType or Graphics.Color)
+			if (CanShareConversion(result))
 			{
 				lock (s_convertedValues)
 				{
@@ -125,5 +125,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 			return result;
 		}
+
+		internal static bool CanShareConversion(object? value) => value is null or string or ValueType or Graphics.Color;
 	}
 }
