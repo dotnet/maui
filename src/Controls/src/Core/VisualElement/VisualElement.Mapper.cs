@@ -141,7 +141,7 @@ namespace Microsoft.Maui.Controls
 		{
 			UpdateSemantics();
 #if IOS || MACCATALYST
-			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IContentView
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& Handler is ElementHandler handler && OverridesHandlerUpdateValue(handler))
 			{
 				// The override can change UIKit accessibility after the base mapper returns.

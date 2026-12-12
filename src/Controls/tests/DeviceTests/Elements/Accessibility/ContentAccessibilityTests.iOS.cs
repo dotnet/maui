@@ -5048,6 +5048,40 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task AncestorRoleUsesFinalLabelSemanticsUpdateOverride() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new Label { Text = "Child" };
+			SemanticProperties.SetDescription(child, "Child");
+			var childHandler = CreateHandler<HideAfterSemanticsLabelHandler>(child);
+			var host = new ContentView { Content = child };
+			SemanticProperties.SetDescription(host, "Parent");
+			var native = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+
+			childHandler.HideBranch = true;
+			SemanticProperties.SetHint(child, "Child hint");
+
+			Assert.True(childHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class HideAfterSemanticsLabelHandler : LabelHandler
+	{
+		internal bool HideBranch { get; set; }
+
+		public override void UpdateValue(string property)
+		{
+			base.UpdateValue(property);
+			if (property == nameof(IView.Semantics) && HideBranch)
+				PlatformView.AccessibilityElementsHidden = true;
+		}
+	}
+
+	[Fact]
 	public Task HeadingWithoutTextDoesNotHideChildActions() =>
 		InvokeOnMainThreadAsync(() =>
 		{
