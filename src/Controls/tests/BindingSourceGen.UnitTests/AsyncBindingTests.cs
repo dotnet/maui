@@ -849,10 +849,14 @@ public class AsyncBindingTests
 	[InlineData(true, "setter: VM.Assign")]
 	[InlineData(false, "setter: static (vm, value, ct) => vm.LastAssigned = value")]
 	[InlineData(true, "setter: static (vm, value, ct) => vm.LastAssigned = value")]
+	[InlineData(false, "setter: static (vm, value, ct) => vm.LastAssigned = value", false)]
+	[InlineData(true, "setter: static (vm, value, ct) => vm.LastAssigned = value", false)]
 	[InlineData(false, "asyncSetter: static (vm, value) => vm.AssignAsync(value)")]
 	[InlineData(true, "asyncSetter: static (vm, value) => vm.AssignAsync(value)")]
 	[InlineData(false, "asyncSetter: static (vm, value, ct) => vm.AssignAsync(value)")]
 	[InlineData(true, "asyncSetter: static (vm, value, ct) => vm.AssignAsync(value)")]
+	[InlineData(false, "asyncSetter: static (vm, value, ct) => vm.AssignAsync(value)", false)]
+	[InlineData(true, "asyncSetter: static (vm, value, ct) => vm.AssignAsync(value)", false)]
 	public void AsyncGetterSupportsBroadSetter(bool create, string setter, bool cancellationAware = true)
 	{
 		var getter = cancellationAware
@@ -983,10 +987,20 @@ public class AsyncBindingTests
 	[InlineData(true, true, true, true)]
 	[InlineData(false, true, true, false, true)]
 	[InlineData(true, false, true, false, true)]
-	public void RawTaskGetterPreservesTask(bool create, bool cancellationAware, bool inferredSetter = false, bool valueTask = false, bool methodGroup = false)
+	[InlineData(false, false, true, false, false, true)]
+	[InlineData(true, false, true, false, false, true)]
+	[InlineData(false, true, true, false, false, true)]
+	[InlineData(true, true, true, false, false, true)]
+	[InlineData(false, false, true, false, false, true, true)]
+	[InlineData(true, false, true, false, false, true, true)]
+	[InlineData(false, true, true, false, false, true, true)]
+	[InlineData(true, true, true, false, false, true, true)]
+	public void RawTaskGetterPreservesTask(bool create, bool cancellationAware, bool inferredSetter = false, bool valueTask = false, bool methodGroup = false, bool tokenSetter = false, bool asyncSetter = false)
 	{
 		var getter = cancellationAware ? "static (VM vm, CancellationToken ct) => vm.Value" : "static (VM vm) => vm.Value";
 		var setter = methodGroup ? "VM.Assign"
+			: asyncSetter ? "static (vm, value, ct) => { vm.LastAssigned = value; return Task.CompletedTask; }"
+			: tokenSetter ? "static (vm, value, ct) => vm.LastAssigned = value"
 			: cancellationAware && !inferredSetter ? "static (VM vm, Task<string> value) => vm.LastAssigned = value"
 			: "static (vm, value) => vm.LastAssigned = value";
 		var taskType = valueTask ? "ValueTask<string>" : "Task<string>";
@@ -1011,7 +1025,7 @@ public class AsyncBindingTests
 					var vm = new VM();
 					var target = new Scenario { BindingContext = vm };
 					{{(create ? "target.SetBinding(ResultProperty, Binding.Create(" : "target.SetBinding(ResultProperty, ")}}
-						{{getter}}, setter: {{setter}},
+						{{getter}}, {{(asyncSetter ? "asyncSetter" : "setter")}}: {{setter}},
 						mode: BindingMode.TwoWay{{(create ? ")" : "")}});
 					var read = {{equal}}(vm.Value, target.GetValue(ResultProperty));
 					var edited = {{createTask}}("edited");

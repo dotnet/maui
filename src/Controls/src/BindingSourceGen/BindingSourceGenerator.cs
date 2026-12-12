@@ -244,11 +244,26 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		var isAsyncLambda = lambdaResult.Value.Modifiers.Any(SyntaxKind.AsyncKeyword);
 		var hasToken = lambdaSymbol?.Parameters.Length == 2;
 		INamedTypeSymbol? bindBackType = null;
+		var getterReturnType = lambdaSymbol?.ReturnType;
 		ArgumentSyntax? bindBackArgument = null;
 		if (hasBindBack)
 		{
 			var method = context.SemanticModel.GetSymbolInfo(invocation, t).Symbol as IMethodSymbol;
+			if (method is null && interceptedMethodTypeResult.Value == InterceptedMethodType.SetBinding
+				&& invocation.Expression is MemberAccessExpressionSyntax access)
+			{
+				// The x:Name field can be generated later. Bind the same overload with a typed receiver
+				// instead of using the unrelated delegate type chosen by error recovery.
+				var extension = SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
+					SyntaxFactory.ParseExpression("global::Microsoft.Maui.Controls.BindableObjectExtensions"), access.Name);
+				var receiver = SyntaxFactory.Argument(SyntaxFactory.ParseExpression("default(global::Microsoft.Maui.Controls.BindableObject)!"));
+				var call = invocation.WithExpression(extension)
+					.WithArgumentList(invocation.ArgumentList.WithArguments(invocation.ArgumentList.Arguments.Insert(0, receiver)));
+				method = context.SemanticModel.GetSpeculativeSymbolInfo(invocation.SpanStart, call, SpeculativeBindingOption.BindAsExpression).Symbol as IMethodSymbol;
+			}
 			bindBackType = method?.Parameters.FirstOrDefault(p => InvocationParser.IsSetterParameter(p.Name))?.Type as INamedTypeSymbol;
+			if (method?.Parameters.FirstOrDefault(static p => p.Name == "getter")?.Type is INamedTypeSymbol { DelegateInvokeMethod: { } getter })
+				getterReturnType = getter.ReturnType;
 			if (bindBackType is null && (bindBackArgument = InvocationParser.GetBindBackArgument(invocation, interceptedMethodTypeResult.Value)) is { } argument)
 			{
 				var info = context.SemanticModel.GetTypeInfo(argument.Expression, t);
@@ -265,14 +280,14 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			: bindBackArgument is not null && InvocationParser.GetBindBackArity(bindBackArgument.Expression) == 3;
 		var bindBackReturnsTask = bindBackInvoke is not null ? !bindBackInvoke.ReturnsVoid
 			: bindBackArgument?.NameColon?.Name.Identifier.ValueText == "asyncSetter";
-		if (!isAsyncLambda && lambdaSymbol is not null && bindBackInvoke is { Parameters.Length: >= 2 }
-			&& AsyncBindingType.Get(lambdaSymbol.ReturnType).Kind is "Task" or "ValueTask"
-			&& !context.SemanticModel.Compilation.ClassifyConversion(lambdaSymbol.ReturnType, bindBackInvoke.Parameters[1].Type).IsImplicit)
+		if (!isAsyncLambda && getterReturnType is not null && bindBackInvoke is { Parameters.Length: >= 2 }
+			&& AsyncBindingType.Get(getterReturnType).Kind is "Task" or "ValueTask"
+			&& !context.SemanticModel.Compilation.ClassifyConversion(getterReturnType, bindBackInvoke.Parameters[1].Type).IsImplicit)
 			return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.AsyncGetterRequiresAwait(lambdaResult.Value.GetLocation()));
 
 		if (isAsyncLambda || hasToken)
 		{
-			if (lambdaResult.Value.ExpressionBody is not { } expression || lambdaSymbol is null)
+			if (lambdaResult.Value.ExpressionBody is not { } expression || lambdaSymbol is null || getterReturnType is null)
 				return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.GetterLambdaBodyIsNotExpression(lambdaResult.Value.Body.GetLocation()));
 			if (lambdaSymbol.Parameters.Length is < 1 or > 2
 				|| (hasToken && lambdaSymbol.Parameters[1].Type.ToDisplayString() != "System.Threading.CancellationToken"))
@@ -281,7 +296,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			if (AsyncBindingExpression.FindUntrackedPattern(expression) is { } pattern)
 				return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.AsyncGetterUsesUnsupportedPattern(pattern.GetLocation()));
 
-			ITypeSymbol? result = lambdaSymbol.ReturnType;
+			ITypeSymbol? result = getterReturnType;
 			if (isAsyncLambda)
 			{
 				result = result is INamedTypeSymbol { Name: "AsyncBindingResult", Arity: 1 } bindingResult
@@ -323,7 +338,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return Result<BindingInvocationDescription>.Success(new BindingInvocationDescription(
 				new InterceptableLocationRecord(interceptableLocation.Version, interceptableLocation.Data),
 				sourceCodeLocation.ToSimpleLocation(), lambdaParamTypeResult.Value.CreateTypeDescription(enabledNullable),
-				lambdaSymbol.ReturnType.CreateTypeDescription(enabledNullable), new EquatableArray<IPathPart>([]),
+				getterReturnType.CreateTypeDescription(enabledNullable), new EquatableArray<IPathPart>([]),
 				new SetterOptions(false), enabledNullable, interceptedMethodTypeResult.Value, HasBindBack: hasBindBack)
 			{
 				AsyncResultType = result.CreateTypeDescription(enabledNullable),
@@ -393,7 +408,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			BindBackDelegateType = bindBackType?.CreateTypeDescription(enabledNullable).ToString(),
 			BindBackHasCancellationToken = bindBackHasToken,
 			BindBackReturnsTask = bindBackReturnsTask,
-			GetterReturnType = hasBindBack && lambdaSymbol?.ReturnType is { TypeKind: not TypeKind.Error } returnType
+			GetterReturnType = hasBindBack && getterReturnType is { TypeKind: not TypeKind.Error } returnType
 				? returnType.CreateTypeDescription(enabledNullable) : null,
 		};
 

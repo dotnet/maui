@@ -40,7 +40,7 @@ public static partial class BindableObjectExtensions
 		=> BindingBase.MissingCompiledBinding();
 
 	/// <summary>Sets a compiled binding with cancellation-aware asynchronous write-back.</summary>
-	[OverloadResolutionPriority(-1)]
+	[OverloadResolutionPriority(-2)]
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, TProperty> getter, Func<TSource, TProperty, CancellationToken, Task> asyncSetter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
@@ -73,6 +73,14 @@ public static partial class BindableObjectExtensions
 	/// <summary>Sets a compiled binding with an explicitly async getter and cancellation-aware asynchronous write-back.</summary>
 	[OverloadResolutionPriority(-1)]
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
+		Func<TSource, AsyncBindingResult<TProperty>> getter, Func<TSource, TProperty, CancellationToken, Task> asyncSetter,
+		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
+		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)
+		=> BindingBase.MissingCompiledBinding();
+
+	/// <summary>Sets a compiled binding with a task-returning getter and cancellation-aware asynchronous write-back.</summary>
+	[OverloadResolutionPriority(-3)]
+	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, Task<TProperty>> getter, Func<TSource, TProperty, CancellationToken, Task> asyncSetter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
 		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)
@@ -103,6 +111,14 @@ public static partial class BindableObjectExtensions
 
 	/// <summary>Sets a compiled binding with cancellation-aware asynchronous reads and writes.</summary>
 	[OverloadResolutionPriority(-1)]
+	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
+		Func<TSource, CancellationToken, AsyncBindingResult<TProperty>> getter, Func<TSource, TProperty, CancellationToken, Task> asyncSetter,
+		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
+		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)
+		=> BindingBase.MissingCompiledBinding();
+
+	/// <summary>Sets a compiled binding with a cancellation-aware task-returning getter and asynchronous write-back.</summary>
+	[OverloadResolutionPriority(-3)]
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, CancellationToken, Task<TProperty>> getter, Func<TSource, TProperty, CancellationToken, Task> asyncSetter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
@@ -144,6 +160,14 @@ public static partial class BindableObjectExtensions
 	/// <summary>Sets a compiled binding with an explicitly async getter and cancellation-aware synchronous write-back.</summary>
 	[OverloadResolutionPriority(-1)]
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
+		Func<TSource, AsyncBindingResult<TProperty>> getter, Action<TSource, TProperty, CancellationToken> setter,
+		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
+		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)
+		=> BindingBase.MissingCompiledBinding();
+
+	/// <summary>Sets a compiled binding with an explicitly async getter returning a task and cancellation-aware synchronous write-back.</summary>
+	[OverloadResolutionPriority(-3)]
+	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, Task<TProperty>> getter, Action<TSource, TProperty, CancellationToken> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
 		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)
@@ -159,6 +183,14 @@ public static partial class BindableObjectExtensions
 
 	/// <summary>Sets a compiled binding with a cancellation-aware async getter and synchronous write-back.</summary>
 	[OverloadResolutionPriority(-1)]
+	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
+		Func<TSource, CancellationToken, AsyncBindingResult<TProperty>> getter, Action<TSource, TProperty, CancellationToken> setter,
+		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
+		string? stringFormat = null, object? source = null, object? fallbackValue = null, object? targetNullValue = null)
+		=> BindingBase.MissingCompiledBinding();
+
+	/// <summary>Sets a compiled binding with a cancellation-aware async getter returning a task and synchronous write-back.</summary>
+	[OverloadResolutionPriority(-3)]
 	public static void SetBinding<TSource, TProperty>(this BindableObject self, BindableProperty targetProperty,
 		Func<TSource, CancellationToken, Task<TProperty>> getter, Action<TSource, TProperty, CancellationToken> setter,
 		BindingMode mode = BindingMode.Default, IValueConverter? converter = null, object? converterParameter = null,
