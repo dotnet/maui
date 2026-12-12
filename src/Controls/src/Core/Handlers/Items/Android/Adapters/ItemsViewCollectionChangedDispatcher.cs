@@ -884,7 +884,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 _pendingMainThreadChangeCount == 0 && _indexedSuffixCount == _pending.Count &&
 			 ReferenceEquals(snapshot, _indexedSuffixSnapshot) && _orderedRemovalCount == 0) ||
 			(!IsReorderingAhead &&
-			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } &&
+			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
 			 GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true);
 
 		bool UsesSynchronousInsertionCompatibilityMode(bool append) =>
@@ -1041,7 +1042,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var end = start + change.NewItems!.Count;
 			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowOtherGroups: true,
 				allowOtherGroupShifts: _deliveringBackgroundChange, replacementsOnly: !_deliveringBackgroundChange &&
-					_collectionView is { IsGrouped: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView });
+					_collectionView is { IsGrouped: true,
+						ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView });
 		}
 
 		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false,

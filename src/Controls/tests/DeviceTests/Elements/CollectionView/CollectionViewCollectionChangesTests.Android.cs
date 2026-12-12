@@ -2576,6 +2576,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, true, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, true, true)]
 		public Task MainThreadGroupedReplacementOvertakesOnlyDisjointBackgroundReplacement(
 			ItemsUpdatingScrollMode scrollMode, bool sameGroup, bool overlap)
 		{
