@@ -3486,6 +3486,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, true)]
 		[InlineData(false, false, false, true)]
 		[InlineData(false, true, false, false, true)]
+		[InlineData(false, false, false, false, true)]
 		public void FixedItemsReconcileBeforeObserversAfterOutputIndexReattaches(bool inlineItems, bool explicitSource = false,
 			bool bindItems = false, bool selfBoundItems = false, bool multiBinding = false)
 		{
