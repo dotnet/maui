@@ -825,7 +825,7 @@ namespace Microsoft.Maui.Controls
 					GetTwoWayTypedAncestorItemBinding() is not null &&
 					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						allowStableItemsMappingCustomization: itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
-							HasSelfSource(itemsSourceBinding)))
+							HasSelfSource(itemsSourceBinding) || HasAncestorElementSource(itemsSourceBinding)))
 					return false;
 
 				bool selectionNeedsRefresh = HasTypedAncestorSource(GetContext(property)?.Bindings.GetValue())
