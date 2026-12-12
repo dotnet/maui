@@ -79,4 +79,9 @@ namespace Microsoft.Maui
 		/// </summary>
 		void ProcessTerminated(WebProcessTerminatedEventArgs args) { }
 	}
+
+	internal interface IWebViewSourceChangeState
+	{
+		(int Count, bool ClearsSource)? QueuedSourceChanges { get; }
+	}
 }
