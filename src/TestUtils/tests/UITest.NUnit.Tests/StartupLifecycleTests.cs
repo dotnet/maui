@@ -109,6 +109,28 @@ public class StartupLifecycleTests
 		Assert.That(stateAtLaunch, Is.EqualTo(ApplicationState.NotRunning));
 	}
 
+	[TestCase("launchApp")]
+	[TestCase("resetApp")]
+	public void MacForceCloseSuccessCannotRelaunchWhileTheAppIsStillRunning(string command)
+	{
+		var config = CreateConfig();
+		config.SetProperty("TestDevice", TestDevice.Mac);
+		using var driver = new RecordingIOSDriver();
+		using var app = new RecordingApp(driver, config);
+		var fallbackCalls = 0;
+		var lifecycle = new AppiumLifecycleActions(app, _ =>
+		{
+			fallbackCalls++;
+			return CommandResponse.SuccessEmptyResponse;
+		});
+
+		Assert.Throws<InvalidOperationException>(() => lifecycle.Execute(command, new Dictionary<string, object>()));
+		Assert.That(driver.Calls, Is.EqualTo(new[] { "macos: terminateApp" }));
+		Assert.That(fallbackCalls, Is.EqualTo(1));
+		Assert.That(app.State, Is.EqualTo(ApplicationState.Running));
+		Assert.That(driver.LaunchedTargets, Is.Empty);
+	}
+
 	[TestCase(TestDevice.iOS)]
 	[TestCase(TestDevice.Mac)]
 	public void DisabledDirectLaunchDoesNotAddTargetsDuringLaunchResetOrFixtureSwitch(TestDevice device)
