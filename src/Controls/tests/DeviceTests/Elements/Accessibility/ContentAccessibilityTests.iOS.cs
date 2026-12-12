@@ -1111,6 +1111,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ClippedSlider", false)]
 	[InlineData("ProgressBar", false)]
 	[InlineData("ProgressBar", true)]
+	[InlineData("ClippedProgressBar", false)]
+	[InlineData("ClippedProgressBar", true)]
 	[InlineData("ActivityIndicator", false)]
 	[InlineData("ActivityIndicator", true)]
 	public Task BindableLayoutExcludedStockItemsDoNotRescanAncestorAndRecoverTheirRole(string control, bool transparent) =>
@@ -1144,6 +1146,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					},
 					"Slider" => new Slider(),
 					"ProgressBar" => new ProgressBar { Progress = 0.5 },
+					"ClippedProgressBar" => new ProgressBar
+					{
+						Progress = 0.5,
+						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
+					},
 					"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
 					"ClippedSlider" => new Slider
 					{
@@ -1207,12 +1214,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"Switch" => Assert.IsType<UISwitch>(Assert.IsType<SwitchHandler>(itemHandler).PlatformView),
 				"CheckBox" or "ClippedCheckBox" => Assert.IsType<MauiCheckBox>(Assert.IsType<CheckBoxHandler>(itemHandler).PlatformView),
 				"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(Assert.IsType<SliderHandler>(itemHandler).PlatformView),
-				"ProgressBar" => Assert.IsType<UIProgressView>(Assert.IsType<ProgressBarHandler>(itemHandler).PlatformView),
+				"ProgressBar" or "ClippedProgressBar" => Assert.IsType<UIProgressView>(Assert.IsType<ProgressBarHandler>(itemHandler).PlatformView),
 				"ActivityIndicator" => Assert.IsType<MauiActivityIndicator>(Assert.IsType<ActivityIndicatorHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
 			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch"
-				or "ClippedImage" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox"
+				or "ClippedImage" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox" or "ClippedProgressBar"
 				|| (control == "Editor" && itemHandler.HasContainer)
 				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Same(templateRoot == item ? boundLayout.Handler?.PlatformView : templateRoot.Handler?.PlatformView, nativeRoot.Superview);
@@ -1358,6 +1365,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("CheckBox")]
 	[InlineData("Slider")]
 	[InlineData("ProgressBar")]
+	[InlineData("ClippedProgressBar")]
 	[InlineData("ActivityIndicator")]
 	[InlineData("ClippedImage")]
 	public Task HiddenStockControlWithCustomMappingStillRefreshesAncestorAccessibilityRole(string control) =>
@@ -1405,11 +1413,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				item = new Slider { IsVisible = false };
 				itemHandler = new SliderHandler(mapper);
 			}
-			else if (control == "ProgressBar")
+			else if (control is "ProgressBar" or "ClippedProgressBar")
 			{
 				var mapper = new PropertyMapper<IProgress, IProgressBarHandler>(ProgressBarHandler.Mapper).TrackFrameworkMappings();
 				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
-				item = new ProgressBar { IsVisible = false };
+				item = new ProgressBar
+				{
+					IsVisible = false,
+					Clip = control == "ClippedProgressBar"
+						? new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) }
+						: null,
+				};
 				itemHandler = new ProgressBarHandler(mapper);
 			}
 			else if (control == "ActivityIndicator")
@@ -1436,7 +1450,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			itemHandler.SetMauiContext(handler.MauiContext!);
 			item.Handler = itemHandler;
 			Assert.True(Assert.IsAssignableFrom<UIView>(itemHandler.PlatformView).Hidden);
-			if (control == "ClippedImage")
+			if (control is "ClippedImage" or "ClippedProgressBar")
 				Assert.True(Assert.IsType<WrapperView>(itemHandler.ContainerView).Hidden);
 			Assert.True(nativeSibling.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);

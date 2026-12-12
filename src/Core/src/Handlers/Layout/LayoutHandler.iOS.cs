@@ -218,8 +218,11 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
 				|| (child.Handler is ProgressBarHandler progressHandler && progressHandler.GetType() == typeof(ProgressBarHandler)
 					&& ProgressBarHandler.PlatformViewFactory is null && progressHandler.UsesOnlyFrameworkMappings
-					&& ReferenceEquals(progressHandler.PlatformView, childPlatformView)
-					&& childPlatformView.GetType() == typeof(UIProgressView)
+					&& progressHandler.PlatformView is { } progressView && progressView.GetType() == typeof(UIProgressView)
+					&& (ReferenceEquals(progressView, childPlatformView)
+						|| (childPlatformView.GetType() == typeof(WrapperView)
+							&& ReferenceEquals(progressHandler.ContainerView, childPlatformView)
+							&& ReferenceEquals(progressView.Superview, childPlatformView)))
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
 				|| (child.Handler is ActivityIndicatorHandler activityIndicatorHandler
 					&& activityIndicatorHandler.GetType() == typeof(ActivityIndicatorHandler)
