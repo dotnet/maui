@@ -1234,6 +1234,36 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void NamedFontSizeConversionUsesTheTargetControlType()
+		{
+			var previous = DependencyService.Get<IFontNamedSizeService>();
+			DependencyService.RegisterSingleton<IFontNamedSizeService>(new TargetSpecificFontSizeService());
+			try
+			{
+				var label = new NamedSizeLabel { StyleClass = ["named-size"] };
+				var button = new NamedSizeButton { StyleClass = ["named-size"] };
+				CreatePage(".named-size { font-size: Default; }", new StackLayout { Children = { label, button } });
+				Assert.Equal(23, label.FontSize);
+				Assert.Equal(29, button.FontSize);
+			}
+			finally
+			{
+				DependencyService.RegisterSingleton(previous);
+			}
+		}
+
+		sealed class NamedSizeLabel : Label { }
+
+		sealed class NamedSizeButton : Button { }
+
+		[Obsolete]
+		sealed class TargetSpecificFontSizeService : IFontNamedSizeService
+		{
+			public double GetNamedSize(NamedSize size, Type targetElementType, bool useOldSizes)
+				=> targetElementType == typeof(NamedSizeButton) ? 29 : 23;
+		}
+
+		[Fact]
 		public void ShorthandsUseVariables()
 		{
 			var border = new Border();
