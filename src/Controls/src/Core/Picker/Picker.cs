@@ -727,13 +727,15 @@ namespace Microsoft.Maui.Controls
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } binding &&
 			(HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding));
 
-		bool CanApplyIndexWithFixedIndependentItemSource(int index, int itemCount, BindingMode indexMode) =>
-			!_itemsChangedWhileApplyingBindingContext &&
-			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null ||
-			 (indexMode is BindingMode.OneWay or BindingMode.OneTime &&
-			  HasExplicitItemsSourceBinding && !_itemsSourceChangedSinceBindingsCompleted &&
-			  !_itemsChangedBeforeAbortedBindingContext && index >= -1 && index < itemCount)) &&
-			HasOnlyIndependentSources(GetContext(SelectedItemProperty)?.Bindings.GetValue());
+		bool CanApplyIndexWithFixedIndependentItemSource(int index, int itemCount, BindingMode indexMode)
+		{
+			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+			return !_itemsChangedWhileApplyingBindingContext && HasOnlyIndependentSources(itemBinding) &&
+				(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null ||
+				 (HasExplicitItemsSourceBinding && !_itemsSourceChangedSinceBindingsCompleted &&
+				  !_itemsChangedBeforeAbortedBindingContext && index >= -1 && index < itemCount &&
+				  (indexMode is BindingMode.OneWay or BindingMode.OneTime || HasExplicitSource(itemBinding))));
+		}
 
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>
 			GetContext(property)?.Bindings.GetValue()?.GetRealizedMode(property) is BindingMode.OneWay or BindingMode.OneTime;

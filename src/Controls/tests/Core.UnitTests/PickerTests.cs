@@ -2194,6 +2194,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.TwoWay)]
 		[InlineData(true, BindingMode.TwoWay)]
 		[InlineData(false, BindingMode.OneWay, true)]
+		[InlineData(false, BindingMode.TwoWay, true)]
 		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding(bool useAncestor, BindingMode indexMode, bool bindItems = false)
 		{
 			var picker = new Picker();
