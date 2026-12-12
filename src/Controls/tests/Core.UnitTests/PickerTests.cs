@@ -3575,8 +3575,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, true)]
 		[InlineData(false, true, false, false, true)]
 		[InlineData(false, false, false, false, true)]
+		[InlineData(false, false, true, false, false, false, true)]
 		public void FixedItemsReconcileBeforeObserversAfterOutputIndexReattaches(bool inlineItems, bool explicitSource = false,
-			bool bindItems = false, bool selfBoundItems = false, bool multiBinding = false, bool ancestorBoundItems = false)
+			bool bindItems = false, bool selfBoundItems = false, bool multiBinding = false, bool ancestorBoundItems = false,
+			bool itemsMultiBinding = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = new SelfSelectionPicker { Options = items };
@@ -3587,8 +3589,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.Items.Add("B");
 			}
 			else if (bindItems)
-				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
-					source: new PickerSelectionContext(items)));
+			{
+				var itemsBinding = new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay, source: new PickerSelectionContext(items));
+				picker.SetBinding(Picker.ItemsSourceProperty, itemsMultiBinding
+					? new MultiBinding { Bindings = [itemsBinding], Mode = BindingMode.OneWay, Converter = new PickerItemConverter() }
+					: itemsBinding);
+			}
 			else if (selfBoundItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay,
 					source: RelativeBindingSource.Self));
