@@ -19,6 +19,7 @@ namespace UITest.Appium
 
 		protected readonly AppiumApp _app;
 		readonly Func<ProcessStartInfo, CommandResponse> _runTermination;
+		readonly Func<string, bool> _isWindowsImageAbsent;
 
 		readonly List<string> _commands = new()
 		{
@@ -38,10 +39,12 @@ namespace UITest.Appium
 		{
 		}
 
-		internal AppiumLifecycleActions(AppiumApp app, Func<ProcessStartInfo, CommandResponse> runTermination)
+		internal AppiumLifecycleActions(AppiumApp app, Func<ProcessStartInfo, CommandResponse> runTermination,
+			Func<string, bool>? isWindowsImageAbsent = null)
 		{
 			_app = app;
 			_runTermination = runTermination;
+			_isWindowsImageAbsent = isWindowsImageAbsent ?? IsWindowsImageAbsent;
 		}
 
 		public bool IsCommandSupported(string commandName)
@@ -304,7 +307,7 @@ namespace UITest.Appium
 						? Path.GetFileName(appPath.Replace('\\', '/'))
 						: $"{appId}.exe";
 					Debug.WriteLine($">>>>> ForceCloseApp: Windows taskkill for {imageName}");
-					return _runTermination(new ProcessStartInfo
+					var result = _runTermination(new ProcessStartInfo
 					{
 						FileName = "taskkill",
 						ArgumentList = { "/F", "/IM", imageName },
@@ -312,6 +315,10 @@ namespace UITest.Appium
 						RedirectStandardError = true,
 						UseShellExecute = false,
 					});
+					// taskkill also fails when the process has already exited.
+					return result.Result != CommandResponseResult.Success && _isWindowsImageAbsent(imageName)
+						? CommandResponse.SuccessEmptyResponse
+						: result;
 				}
 			}
 			catch (Exception ex)
@@ -320,6 +327,18 @@ namespace UITest.Appium
 			}
 
 			return CommandResponse.FailedEmptyResponse;
+		}
+
+		static bool IsWindowsImageAbsent(string imageName)
+		{
+			if (!OperatingSystem.IsWindows())
+				return false;
+
+			var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(imageName));
+			foreach (var process in processes)
+				process.Dispose();
+
+			return processes.Length == 0;
 		}
 
 		static CommandResponse RunTermination(ProcessStartInfo startInfo)

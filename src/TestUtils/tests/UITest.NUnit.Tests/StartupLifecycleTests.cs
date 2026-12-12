@@ -132,13 +132,35 @@ public class StartupLifecycleTests
 		{
 			termination = startInfo;
 			return CommandResponse.SuccessEmptyResponse;
-		});
+		}, _ => throw new InvalidOperationException("Successful termination must not be rechecked."));
 
 		Assert.That(lifecycle.Execute("closeApp", new Dictionary<string, object>()).Result,
 			Is.EqualTo(CommandResponseResult.Success));
 		Assert.That(termination, Is.Not.Null);
 		Assert.That(termination.FileName, Is.EqualTo("taskkill"));
 		Assert.That(termination.ArgumentList, Is.EqualTo(new[] { "/F", "/IM", imageName }));
+	}
+
+	[TestCase(true, CommandResponseResult.Success)]
+	[TestCase(false, CommandResponseResult.Failed)]
+	[TestCase(null, CommandResponseResult.Failed)]
+	public void WindowsCloseAfterSessionLossAndFailedTaskkillRequiresConfirmedProcessAbsence(
+		bool? imageAbsent, CommandResponseResult expected)
+	{
+		var config = CreateConfig();
+		config.SetProperty("TestDevice", TestDevice.Windows);
+		config.SetProperty("AppPath", @"C:\MAUI test output\Custom Host.EXE");
+		using var driver = new DisconnectedWindowsDriver();
+		using var app = new RecordingApp(driver, config) { State = ApplicationState.Unknown };
+		string checkedImageName = null;
+		var lifecycle = new AppiumLifecycleActions(app, _ => CommandResponse.FailedEmptyResponse, imageName =>
+		{
+			checkedImageName = imageName;
+			return imageAbsent ?? throw new InvalidOperationException("Process enumeration failed.");
+		});
+
+		Assert.That(lifecycle.Execute("closeApp", new Dictionary<string, object>()).Result, Is.EqualTo(expected));
+		Assert.That(checkedImageName, Is.EqualTo("Custom Host.EXE"));
 	}
 
 	[TestCase("launchApp", false)]
