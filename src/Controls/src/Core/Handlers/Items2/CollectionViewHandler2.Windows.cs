@@ -282,7 +282,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		ItemTappedEventArgs CreateGroupedTap(GroupedItemTemplateCollection2.GroupEntry group, int projectedIndex)
 		{
 			var source = itemsView.ItemsSource;
-			var itemIndex = GetGroupedItemIndex(source, GroupedRows, group, item, projectedIndex, rows, index, out var matchedGroup);
+			var itemIndex = GetGroupedItemIndex(source, GroupedRows, group, item, projectedIndex, index, out var matchedGroup);
 			// A deferred enumerable can materialize new group objects every time it is read.
 			if (!matchedGroup && source is not null and not ICollection and not INotifyCollectionChanged &&
 				group.Group is not INotifyCollectionChanged)
@@ -312,7 +312,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	}
 
 	static int GetGroupedItemIndex(IEnumerable? groups, GroupedItemTemplateCollection2? projection,
-		GroupedItemTemplateCollection2.GroupEntry group, object? item, int snapshotIndex, ICollectionView rows, int rowIndex, out bool matchedGroup)
+		GroupedItemTemplateCollection2.GroupEntry group, object? item, int snapshotIndex, int rowIndex, out bool matchedGroup)
 	{
 		matchedGroup = false;
 		if (groups is null)
@@ -352,19 +352,11 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			var isValueType = item?.GetType().IsValueType == true;
 			if (items is not INotifyCollectionChanged)
 			{
-				var projectedOccurrence = 0;
-				var projectedMatches = 0;
-				var firstRow = rowIndex - snapshotIndex;
-				for (var i = 0; i < group.ItemCount; i++)
-				{
-					var row = rows[firstRow + i];
-					if (IsSameItem(row is ItemTemplateContext2 context ? context.Item : row, item, isValueType))
-					{
-						if (i < snapshotIndex)
-							projectedOccurrence++;
-						projectedMatches++;
-					}
-				}
+				if (projection is null)
+					return -1;
+
+				var (projectedOccurrence, projectedMatches) =
+					projection.GetItemOccurrence(group, rowIndex - snapshotIndex, snapshotIndex);
 
 				var liveMatches = 0;
 				var resolvedIndex = -1;

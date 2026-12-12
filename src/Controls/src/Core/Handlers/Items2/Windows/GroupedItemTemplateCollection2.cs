@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Runtime.CompilerServices;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// <summary>
@@ -37,11 +38,53 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	internal sealed class GroupEntry(object group, int occurrence, int itemIndexAdjustment, int sourceIndex)
 	{
+		static readonly object NullItem = new();
+		(int Occurrence, int CountOrFirstIndex)[]? _itemOccurrences;
+
 		public object Group { get; } = group;
 		public int Occurrence { get; } = occurrence;
 		public int ItemIndexAdjustment { get; } = itemIndexAdjustment;
 		public int SourceIndex { get; } = sourceIndex;
 		public int ItemCount { get; set; }
+
+		internal (int Occurrence, int Count) GetItemOccurrence(IList<object?> rows, int firstRow, int index)
+		{
+			// Only non-observable groups use this index. Rebuilding the projection replaces their entries.
+			if (_itemOccurrences is null)
+			{
+				var firstIndexes = new Dictionary<object, int>(ItemIdentityComparer.Instance);
+				var occurrences = new (int Occurrence, int CountOrFirstIndex)[ItemCount];
+				for (int i = 0; i < occurrences.Length; i++)
+				{
+					var row = rows[firstRow + i];
+					var key = (row is ItemTemplateContext2 context ? context.Item : row) ?? NullItem;
+					if (firstIndexes.TryGetValue(key, out var firstIndex))
+						occurrences[i] = (occurrences[firstIndex].CountOrFirstIndex++, firstIndex);
+					else
+					{
+						firstIndexes.Add(key, i);
+						occurrences[i] = (0, 1);
+					}
+				}
+
+				_itemOccurrences = occurrences;
+			}
+
+			// The first row of each identity holds the count; duplicates point to that row.
+			var (occurrence, countOrFirstIndex) = _itemOccurrences[index];
+			return (occurrence, occurrence == 0 ? countOrFirstIndex : _itemOccurrences[countOrFirstIndex].CountOrFirstIndex);
+		}
+
+		sealed class ItemIdentityComparer : IEqualityComparer<object>
+		{
+			public static readonly ItemIdentityComparer Instance = new();
+
+			bool IEqualityComparer<object>.Equals(object? x, object? y) =>
+				ReferenceEquals(x, y) || (x is ValueType && object.Equals(x, y));
+
+			public int GetHashCode(object item) =>
+				item is ValueType ? item.GetHashCode() : RuntimeHelpers.GetHashCode(item);
+		}
 	}
 
 	~GroupedItemTemplateCollection2() => CleanUp();
@@ -82,6 +125,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	object? CreateItemRow(object? item, GroupEntry group) =>
 		_itemTemplate is null ? item :
 			new ItemTemplateContext2(_itemTemplate, item, _container, mauiContext: _mauiContext) { GroupEntry = group };
+
+	internal (int Occurrence, int Count) GetItemOccurrence(GroupEntry group, int firstRow, int index) =>
+		group.GetItemOccurrence(Items, firstRow, index);
 
 	internal bool TryGetUntemplatedGroupRow(int row, out GroupEntry? group, out int indexInGroup)
 	{

@@ -1371,9 +1371,75 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RepeatedGroupedItemTapsReuseProjectedOccurrenceCounts(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			var comparisons = 0;
+			void CountComparison() => comparisons++;
+			var group = new EnumerationTrackingList();
+			for (var i = 0; i < 64; i++)
+				group.Add(new ComparisonTrackingItem(i % 32, CountComparison));
+
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				handler.ReportItemTapped(32);
+				await AssertEventually(() => taps.Count == 1);
+				Assert.Equal(33, taps[0].ItemIndex);
+
+				comparisons = 0;
+				var indexedReads = group.IndexedReads;
+				handler.ReportItemTapped(33);
+				Assert.Equal(group.Count, group.IndexedReads - indexedReads);
+				Assert.InRange(comparisons, 0, group.Count + 4);
+				await AssertEventually(() => taps.Count == 2);
+				Assert.Equal(34, taps[1].ItemIndex);
+
+				group.Add(new ComparisonTrackingItem(1, CountComparison));
+				handler.ReportItemTapped(33);
+				await AssertEventually(() => taps.Count == 3);
+				Assert.Equal(-1, taps[2].ItemIndex);
+			});
+		}
+
+		readonly struct ComparisonTrackingItem(int value, Action countComparison)
+		{
+			readonly int _value = value;
+
+			public override bool Equals(object? obj)
+			{
+				countComparison();
+				return obj is ComparisonTrackingItem other && _value == other._value;
+			}
+
+			public override int GetHashCode() => _value;
+		}
+
 		sealed class EnumerationTrackingList : ArrayList
 		{
 			public int EnumerationCount { get; private set; }
+			public int IndexedReads { get; private set; }
+
+			public override object? this[int index]
+			{
+				get
+				{
+					IndexedReads++;
+					return base[index];
+				}
+				set => base[index] = value;
+			}
 
 			public override IEnumerator GetEnumerator()
 			{
