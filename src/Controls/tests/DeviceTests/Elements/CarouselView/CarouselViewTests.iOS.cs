@@ -96,8 +96,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 2, true, 0, true, 1)]
 		[InlineData(false, 2, false, 0, true, 1, SnapPointsType.MandatorySingle)]
 		[InlineData(false, 2, true, 0, true, 1, SnapPointsType.MandatorySingle)]
+		[InlineData(false, 2, false, 0, true, 1, SnapPointsType.MandatorySingle, 10)]
+		[InlineData(false, 2, true, 0, true, 1, SnapPointsType.MandatorySingle, 10)]
 		public async Task ReplacingSourceWithSingletonDefersSelection(bool loop, int initialItemCount, bool assignCurrentItem,
-			int horizontalPeek, bool vertical = false, int initialPosition = 0, SnapPointsType snapPointsType = SnapPointsType.None)
+			int horizontalPeek, bool vertical = false, int initialPosition = 0,
+			SnapPointsType snapPointsType = SnapPointsType.None, int itemSpacing = 0)
 		{
 			SetupBuilder();
 			var items = initialItemCount == 1 ? new[] { "First" } : new[] { "First", "Second" };
@@ -118,7 +121,8 @@ namespace Microsoft.Maui.DeviceTests
 				carousel.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
 				{
 					SnapPointsType = snapPointsType,
-					SnapPointsAlignment = SnapPointsAlignment.Center
+					SnapPointsAlignment = SnapPointsAlignment.Center,
+					ItemSpacing = itemSpacing
 				};
 			}
 
@@ -164,11 +168,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReplacingSpacedVerticalMandatorySingleMultiItemUsesSynchronousFallback()
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second" };
+			var replacement = new[] { "New First", "New Second", "New Third" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 1,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = SnapPointsType.MandatorySingle,
+					SnapPointsAlignment = SnapPointsAlignment.Center,
+					ItemSpacing = 10
+				},
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, items[1]) &&
+					!controller.IsScrollInteractionActive());
+
+				carousel.ItemsSource = replacement;
+
+				Assert.Equal(0, carousel.Position);
+				Assert.Same(replacement[0], carousel.CurrentItem);
+			});
+		}
+
 		[Theory]
 		[InlineData(false, SnapPointsType.None)]
 		[InlineData(true, SnapPointsType.None)]
 		[InlineData(false, SnapPointsType.MandatorySingle)]
 		[InlineData(true, SnapPointsType.MandatorySingle)]
+		[InlineData(false, SnapPointsType.Mandatory)]
+		[InlineData(true, SnapPointsType.Mandatory)]
 		public async Task ReplacingVerticalSourceFromNonzeroPositionDefersFirstItemSelection(bool assignCurrentItem, SnapPointsType snapPointsType)
 		{
 			SetupBuilder();
