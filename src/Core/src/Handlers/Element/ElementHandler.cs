@@ -200,7 +200,8 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			if ((property is nameof(IView.Visibility) or Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
+			bool runningChanged = property == nameof(IActivityIndicator.IsRunning) && VirtualView is IActivityIndicator;
+			if ((runningChanged || property is nameof(IView.Visibility) or Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
 				|| (property == nameof(IContentView.Content) && Platform.SemanticExtensions.RefreshesAfterContentMapping(this)))
 				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler roleHandler)
 			{
@@ -216,7 +217,7 @@ namespace Microsoft.Maui.Handlers
 				bool wasAccessible = visibilityView is not null
 					&& Platform.SemanticExtensions.IsAccessibleSubtree(roleHandler, visibilityView);
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
-				if (property == nameof(IView.Visibility))
+				if (runningChanged || property == nameof(IView.Visibility))
 				{
 					if (visibilityView is null || wasAccessible || !ReferenceEquals(visibilityView, PlatformView)
 						|| Platform.SemanticExtensions.IsAccessibleSubtree(roleHandler, visibilityView)

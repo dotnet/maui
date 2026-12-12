@@ -1267,6 +1267,32 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task ActivityIndicatorRunningStateRefreshesAncestorAccessibilityRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var indicator = new ActivityIndicator { IsRunning = true };
+			SemanticProperties.SetDescription(indicator, "Loading");
+			var host = new ContentView { Content = indicator };
+			SemanticProperties.SetDescription(host, "Status");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			var nativeIndicator = Assert.IsType<ActivityIndicatorHandler>(indicator.Handler).PlatformView;
+			Assert.True(nativeIndicator.IsAccessibilityElement);
+			Assert.False(nativeIndicator.Hidden);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			indicator.IsRunning = false;
+			Assert.True(nativeIndicator.Hidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			indicator.IsRunning = true;
+			Assert.False(nativeIndicator.Hidden);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
 	public Task BindableLayoutAccessibilityExcludedActivityIndicatorsDoNotRescanAncestor() =>
 		InvokeOnMainThreadAsync(() =>
 		{
