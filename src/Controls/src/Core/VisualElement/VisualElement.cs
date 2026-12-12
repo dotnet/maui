@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -2933,6 +2934,72 @@ namespace Microsoft.Maui.Controls
 		/// and the initial KVO-based loaded watcher may not have fired.
 		/// </summary>
 		internal void RefreshPlatformLoadedStatus() => HandlePlatformUnloadedLoaded();
+
+		internal static void RefreshPlatformLoadedStatusForSubtree(IVisualTreeElement element)
+		{
+			if (element is VisualElement { _watchingPlatformLoaded: true } visualElement)
+				visualElement.HandlePlatformUnloadedLoaded();
+
+			var children = element.GetVisualChildren();
+			var count = children.Count;
+			if (count == 0)
+				return;
+
+			if (count == 1)
+			{
+				var child = children[0];
+				RefreshPlatformLoadedStatusForSubtree(child);
+				RefreshNewVisualChildren(element, new ReadOnlySpan<IVisualTreeElement>(in child));
+				return;
+			}
+
+			// A synchronous Loaded callback can remove a child and shift its siblings.
+			var snapshot = ArrayPool<IVisualTreeElement>.Shared.Rent(count);
+			try
+			{
+				for (int i = 0; i < count; i++)
+					snapshot[i] = children[i];
+
+				for (int i = 0; i < count; i++)
+					RefreshPlatformLoadedStatusForSubtree(snapshot[i]);
+
+				RefreshNewVisualChildren(element, snapshot.AsSpan(0, count));
+			}
+			finally
+			{
+				ArrayPool<IVisualTreeElement>.Shared.Return(snapshot, clearArray: true);
+			}
+		}
+
+		static void RefreshNewVisualChildren(IVisualTreeElement element, ReadOnlySpan<IVisualTreeElement> visited)
+		{
+			var children = element.GetVisualChildren();
+			if (children.Count == visited.Length)
+			{
+				int i = 0;
+				while (i < children.Count && ReferenceEquals(children[i], visited[i]))
+					i++;
+				if (i == children.Count)
+					return;
+			}
+
+			// A newly attached sibling may not have received Loaded yet. Rescan after each callback
+			// since it can insert, remove, or replace another sibling anywhere in the list.
+			var refreshed = new HashSet<IVisualTreeElement>(ReferenceEqualityComparer.Instance);
+			foreach (var child in visited)
+				refreshed.Add(child);
+
+			for (int i = 0; i < children.Count; i++)
+			{
+				var child = children[i];
+				if (!refreshed.Add(child))
+					continue;
+
+				RefreshPlatformLoadedStatusForSubtree(child);
+				children = element.GetVisualChildren();
+				i = -1;
+			}
+		}
 #endif
 
 		internal IView? ParentView => ((this as IView)?.Parent as IView);

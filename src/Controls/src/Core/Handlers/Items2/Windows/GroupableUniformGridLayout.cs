@@ -66,27 +66,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			EnsureBandCache(context, span, isVerticalOrientation);
-			var realizationRange = GetRealizationIndexRange(context, span, isVerticalOrientation);
+			var (realizationRange, anchorRange) = GetRealizationRanges(context, isVerticalOrientation);
 
 			double maxMeasuredRegular = 0;
 			double maxMeasuredHeader = 0;
 
-			for (int i = realizationRange.start; i <= realizationRange.end; i++)
+			MeasureRange(realizationRange);
+			MeasureRange(anchorRange);
+
+			void MeasureRange((int start, int end) range)
 			{
-				var element = context.GetOrCreateElementAt(i);
-				bool isHeaderOrFooter = IsHeaderOrFooter(element);
-
-				// Headers span full cross-axis; regular items use their cell size.
-				element.Measure(isHeaderOrFooter ? availableSize : regularMeasureSize);
-				double primaryExtent = isVerticalOrientation ? element.DesiredSize.Height : element.DesiredSize.Width;
-
-				if (isHeaderOrFooter)
+				for (int i = range.start; i <= range.end; i++)
 				{
-					maxMeasuredHeader = Math.Max(maxMeasuredHeader, primaryExtent);
-				}
-				else
-				{
-					maxMeasuredRegular = Math.Max(maxMeasuredRegular, primaryExtent);
+					var element = context.GetOrCreateElementAt(i);
+					bool isHeaderOrFooter = IsHeaderOrFooter(element);
+
+					// Headers span full cross-axis; regular items use their cell size.
+					element.Measure(isHeaderOrFooter ? availableSize : regularMeasureSize);
+					double primaryExtent = isVerticalOrientation ? element.DesiredSize.Height : element.DesiredSize.Width;
+
+					if (isHeaderOrFooter)
+					{
+						maxMeasuredHeader = Math.Max(maxMeasuredHeader, primaryExtent);
+					}
+					else
+					{
+						maxMeasuredRegular = Math.Max(maxMeasuredRegular, primaryExtent);
+					}
 				}
 			}
 
@@ -120,7 +126,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var isVerticalOrientation = Orientation == Orientation.Horizontal;
 
 			EnsureBandCache(context, span, isVerticalOrientation);
-			var realizationRange = GetRealizationIndexRange(context, span, isVerticalOrientation);
+			var (realizationRange, anchorRange) = GetRealizationRanges(context, isVerticalOrientation);
 
 			double cellWidth;
 			double cellHeight;
@@ -141,47 +147,51 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			double maxMeasuredRegular = 0;
 			double maxMeasuredHeader = 0;
 
-			for (int i = realizationRange.start; i <= realizationRange.end; i++)
+			ArrangeRange(realizationRange);
+			ArrangeRange(anchorRange);
+
+			void ArrangeRange((int start, int end) range)
 			{
-				var child = context.GetOrCreateElementAt(i);
-				bool isHeaderOrFooter = IsHeaderOrFooter(child);
-				int bandIndex = GetBandIndex(i);
-
-				if (bandIndex < 0)
+				for (int i = range.start; i <= range.end; i++)
 				{
-					continue;
-				}
-
-				double bandStart = _bandStartOffsets[bandIndex];
-				double bandExtent = _bandExtents[bandIndex];
-
-				if (isHeaderOrFooter)
-				{
-					if (isVerticalOrientation)
+					var child = context.GetOrCreateElementAt(i);
+					bool isHeaderOrFooter = IsHeaderOrFooter(child);
+					int bandIndex = GetBandIndex(i);
+					if (bandIndex < 0)
 					{
-						child.Arrange(new Rect(0, bandStart, finalSize.Width, bandExtent));
-						maxMeasuredHeader = Math.Max(maxMeasuredHeader, child.DesiredSize.Height);
+						continue;
+					}
+
+					double bandStart = _bandStartOffsets[bandIndex];
+					double bandExtent = _bandExtents[bandIndex];
+					if (isHeaderOrFooter)
+					{
+						if (isVerticalOrientation)
+						{
+							child.Arrange(new Rect(0, bandStart, finalSize.Width, bandExtent));
+							maxMeasuredHeader = Math.Max(maxMeasuredHeader, child.DesiredSize.Height);
+						}
+						else
+						{
+							child.Arrange(new Rect(bandStart, 0, bandExtent, finalSize.Height));
+							maxMeasuredHeader = Math.Max(maxMeasuredHeader, child.DesiredSize.Width);
+						}
 					}
 					else
 					{
-						child.Arrange(new Rect(bandStart, 0, bandExtent, finalSize.Height));
-						maxMeasuredHeader = Math.Max(maxMeasuredHeader, child.DesiredSize.Width);
-					}
-				}
-				else
-				{
-					int slot = i - _bandStartIndices[bandIndex];
-					if (isVerticalOrientation)
-					{
-						double x = slot * (cellWidth + minColumnSpacing);
-						child.Arrange(new Rect(x, bandStart, cellWidth, bandExtent));
-						maxMeasuredRegular = Math.Max(maxMeasuredRegular, child.DesiredSize.Height);
-					}
-					else
-					{
-						double y = slot * (cellHeight + minRowSpacing);
-						child.Arrange(new Rect(bandStart, y, bandExtent, cellHeight));
-						maxMeasuredRegular = Math.Max(maxMeasuredRegular, child.DesiredSize.Width);
+						int slot = i - _bandStartIndices[bandIndex];
+						if (isVerticalOrientation)
+						{
+							double x = slot * (cellWidth + minColumnSpacing);
+							child.Arrange(new Rect(x, bandStart, cellWidth, bandExtent));
+							maxMeasuredRegular = Math.Max(maxMeasuredRegular, child.DesiredSize.Height);
+						}
+						else
+						{
+							double y = slot * (cellHeight + minRowSpacing);
+							child.Arrange(new Rect(bandStart, y, bandExtent, cellHeight));
+							maxMeasuredRegular = Math.Max(maxMeasuredRegular, child.DesiredSize.Width);
+						}
 					}
 				}
 			}
@@ -201,6 +211,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			return new Size(_cachedTotalPrimaryExtent, finalSize.Height);
 		}
 
+		((int start, int end) viewport, (int start, int end) anchor) GetRealizationRanges(VirtualizingLayoutContext context, bool isVerticalOrientation)
+		{
+			var viewportRange = GetRealizationIndexRange(context, isVerticalOrientation);
+			int band = GetBandIndex(context.RecommendedAnchorIndex);
+			if (band < 0)
+				return (viewportRange, (0, -1));
+
+			// WinUI can report an origin-relative viewport during a jump. On a return to
+			// the first header, that range can contain the anchor but not all its neighbors.
+			var viewport = context.VisibleRect;
+			double extent = isVerticalOrientation ? viewport.Height : viewport.Width;
+			if (!double.IsFinite(extent) || extent <= 0)
+				extent = 0;
+
+			int start = _bandStartIndices[FindBandByOffset(_bandStartOffsets[band] - extent)];
+			int end = _bandEndIndices[FindBandByOffset(_bandEndOffsets[band] + extent)];
+			if (end < viewportRange.start || start > viewportRange.end)
+				return (viewportRange, (start, end));
+
+			return ((Math.Min(start, viewportRange.start), Math.Max(end, viewportRange.end)), (0, -1));
+		}
+
 		(double start, double end) GetRealizationPrimaryRange(VirtualizingLayoutContext context, bool isVerticalOrientation)
 		{
 			if (isVerticalOrientation)
@@ -211,19 +243,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			return (context.RealizationRect.Left, context.RealizationRect.Right);
 		}
 
-		(int start, int end) GetRealizationIndexRange(VirtualizingLayoutContext context, int span, bool isVerticalOrientation)
+		(int start, int end) GetRealizationIndexRange(VirtualizingLayoutContext context, bool isVerticalOrientation)
 		{
-			if (context.ItemCount <= 0)
-			{
-				return (0, -1);
-			}
-
-			EnsureBandCache(context, span, isVerticalOrientation);
-			if (_bandStartIndices.Count == 0)
-			{
-				return (0, context.ItemCount - 1);
-			}
-
 			var (realizationStart, realizationEnd) = GetRealizationPrimaryRange(context, isVerticalOrientation);
 
 			int startBand = FindBandByOffset(realizationStart) - RealizationBufferRowsOrColumns;
