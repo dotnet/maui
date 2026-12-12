@@ -52,6 +52,11 @@ public class DatePickerFeatureTests : _GalleryUITest
         App.Tap("26");
 #endif
 		VerifyScreenshot(tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
+		if (Device == TestDevice.iOS)
+		{
+			CommitDateOnIos();
+			ResetDatePickerGallery();
+		}
 	}
 
 	[Test, Order(3)]
@@ -80,6 +85,49 @@ public class DatePickerFeatureTests : _GalleryUITest
         App.Tap("27");
 #endif
 		VerifyScreenshot(tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
+		if (Device == TestDevice.iOS)
+		{
+			CommitDateOnIos();
+			App.Tap("DatePickerControl");
+			SelectDayOnIos(26, 28);
+			var heading = App.WaitForElement("DateSelectedHeading").GetRect();
+			App.TapCoordinates(heading.X + heading.Width / 2, heading.Y + heading.Height / 2);
+			App.WaitForNoElement(AppiumQuery.ByXPath("//XCUIElementTypePickerWheel"));
+			AssertCommittedDateOnIos();
+			ResetDatePickerGallery();
+		}
+	}
+
+	void ResetDatePickerGallery()
+	{
+		Reset();
+		FixtureSetup();
+	}
+
+	void CommitDateOnIos()
+	{
+		App.Tap("DatePickerControl");
+		SelectDayOnIos(24, 26);
+		App.Tap("Done");
+		App.WaitForNoElement("Done");
+		AssertCommittedDateOnIos();
+	}
+
+	void SelectDayOnIos(int oldDay, int newDay)
+	{
+		static AppiumQuery DayWheel(int day) =>
+			AppiumQuery.ByXPath($"//XCUIElementTypePickerWheel[@value='{day}']");
+
+		App.WaitForElement("Done");
+		App.WaitForElement(DayWheel(oldDay)).SendKeys(newDay.ToString(System.Globalization.CultureInfo.InvariantCulture));
+		App.WaitForElement(DayWheel(newDay));
+	}
+
+	void AssertCommittedDateOnIos()
+	{
+		Assert.That(App.WaitForElement("DatePickerControl").GetText(), Is.EqualTo("12/26/2025"));
+		Assert.That(App.WaitForElement("NewDateSelectedLabel").GetText(), Is.EqualTo("12/26/2025 12:00:00 AM"));
+		Assert.That(App.WaitForElement("OldDateSelectedLabel").GetText(), Is.EqualTo("12/24/2025 12:00:00 AM"));
 	}
 
 #if TEST_FAILS_ON_CATALYST // Issue Links - https://github.com/dotnet/maui/issues/31167

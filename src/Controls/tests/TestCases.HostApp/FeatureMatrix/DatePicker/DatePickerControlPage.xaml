@@ -32,6 +32,7 @@
               </VerticalStackLayout>
 
               <Label Text="DateSelected Event"
+                     AutomationId="DateSelectedHeading"
                      HorizontalOptions="Center"/>
               <HorizontalStackLayout HorizontalOptions="Center">
                      <Label Text="New Date: "/>
