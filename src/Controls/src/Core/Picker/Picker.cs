@@ -582,7 +582,9 @@ namespace Microsoft.Maui.Controls
 			}
 			else if (property == SelectedIndexProperty)
 			{
-				if (binding == GetContext(property)?.Bindings.GetValue() && HasOutgoingTwoWayTypedAncestorIndexBinding())
+				if (binding == GetContext(property)?.Bindings.GetValue() &&
+					(HasOutgoingTwoWayTypedAncestorIndexBinding() ||
+					 GetStandaloneOutputAncestorIndexBinding()?.HasOutgoingBindingContextSource(this) == true))
 					return;
 
 				_reattachedIndexBinding = binding;
@@ -880,6 +882,11 @@ namespace Microsoft.Maui.Controls
 
 			if (!IsInputOnlySelectionBinding(property))
 			{
+				if (!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+					!_itemsSourceChangedSinceBindingsCompleted && !_handlerItemsPending &&
+					GetStandaloneOutputAncestorIndexBinding() is not null)
+					return false;
+
 				// A standalone index over stable items has no other selection binding to write to.
 				// Without an ItemsSource binding, there is no automatic reload to check.
 				if (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedWhileApplyingBindingContext &&
@@ -909,6 +916,13 @@ namespace Microsoft.Maui.Controls
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 				{ Mode: BindingMode.OneWay, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
 			AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null;
+
+		TypedBindingBase GetStandaloneOutputAncestorIndexBinding() =>
+			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
+				{ Mode: BindingMode.OneWayToSource, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } binding &&
+			Handler is null && ItemsSource is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null
+				? binding : null;
 
 		TypedBindingBase GetStandaloneTwoWayTypedAncestorIndexBinding(out BindingBase binding)
 		{
@@ -1733,6 +1747,15 @@ namespace Microsoft.Maui.Controls
 			base.OnBindingContextBindingsApplied();
 
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext;
+			if (itemsChanged && GetStandaloneOutputAncestorIndexBinding() is { } outputIndex &&
+				outputIndex.HasOutgoingBindingContextSource(this))
+			{
+				var context = BindingContext;
+				RefreshReattachedAncestorSelection(SelectedIndexProperty, outputIndex);
+				if (!ReferenceEquals(context, BindingContext))
+					return;
+			}
+
 			// A later binding can still edit the items after a selection binding kept its subscription order.
 			if (itemsChanged && GetTwoWayTypedAncestorItemBinding(out var itemSelection) is { } ancestorItem)
 			{
@@ -2186,6 +2209,10 @@ namespace Microsoft.Maui.Controls
 
 		void SetSelectedIndexFromHandler(int selectedIndex, SetValuePrivateFlags flags = SetValuePrivateFlags.Default)
 		{
+			// A context observer can edit the inline items before the output binding's ancestry callback.
+			if (!IsApplyingBindingContext && GetStandaloneOutputAncestorIndexBinding()?.HasOutgoingBindingContextSource(this) == true)
+				flags |= SetValuePrivateFlags.SkipSourceUpdate;
+
 			var oldSettingSelectedIndexInternally = _settingSelectedIndexInternally;
 			_settingSelectedIndexInternally = true;
 			try

@@ -5690,6 +5690,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TypedOutputAncestorIndexWritesAfterContextObserversWithFixedItems(bool editInObserver)
+		{
+			var previous = new PickerSelectionContext(null, selectedIndex: -1);
+			var next = new PickerSelectionContext(null, selectedIndex: -1);
+			var picker = new Picker { Items = { "A", "B" }, SelectedIndex = 1 };
+			var parent = new ContentView { Content = picker, BindingContext = previous };
+			var observed = new List<int>();
+			picker.BindingContextChanged += (_, _) =>
+			{
+				observed.Add(next.SelectedIndex);
+				if (editInObserver)
+					picker.Items.RemoveAt(0);
+			};
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
+				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
+			{
+				Mode = BindingMode.OneWayToSource,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			var outgoingWrites = previous.IndexWrites;
+
+			parent.BindingContext = next;
+
+			Assert.Equal(-1, Assert.Single(observed));
+			int index = editInObserver ? 0 : 1;
+			Assert.Equal((index, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(index, next.SelectedIndex);
+			picker.SelectedIndex = -1;
+			Assert.Equal(-1, next.SelectedIndex);
+			Assert.Equal(outgoingWrites, previous.IndexWrites);
+		}
+
+		[Theory]
 		[InlineData(true, false)]
 		[InlineData(true, false, true)]
 		[InlineData(true, false, true, true)]
