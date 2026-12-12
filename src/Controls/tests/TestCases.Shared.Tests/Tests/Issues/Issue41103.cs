@@ -34,32 +34,39 @@ public abstract class Issue41103Tests : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void ThreePageRouteIntoMoreTabPreservesBackStack(string routeButton)
 	{
-		App.WaitForElement(routeButton);
+		App.WaitForElement(routeButton, $"The Issue41103 home page did not show '{routeButton}'.");
 		App.Tap(routeButton);
-		App.WaitForElementTillPageNavigationSettled("Third");
 
-		var subAppearingCountBeforeBack = GetCount("SubAppearingCountBeforeBackLabel");
-		App.TapBackArrow();
-		App.WaitForElementTillPageNavigationSettled("Sub");
-		Assert.That(GetCount("SubAppearingLabel"), Is.GreaterThan(subAppearingCountBeforeBack),
+		var subAppearingCountBeforeBack = GetCount("SubAppearingCountBeforeBackLabel", "Third");
+		TapNativeBack("Third");
+		Assert.That(GetCount("SubAppearingLabel", "Sub"), Is.GreaterThan(subAppearingCountBeforeBack),
 			"SubPage.OnAppearing should run when backing out of ThirdPage.");
 
 		var detailAppearingCountBeforeBack = GetCount("DetailAppearingCountBeforeBackLabel");
-		App.TapBackArrow();
-		App.WaitForElementTillPageNavigationSettled("Detail");
-		Assert.That(GetCount("DetailAppearingLabel"), Is.GreaterThan(detailAppearingCountBeforeBack),
+		TapNativeBack("Sub");
+		Assert.That(GetCount("DetailAppearingLabel", "Detail"), Is.GreaterThan(detailAppearingCountBeforeBack),
 			"DetailPage.OnAppearing should run when backing out of SubPage.");
 
 		var tab6AppearingCountBeforeBack = GetCount("Tab6AppearingCountBeforeBackLabel");
-		App.TapBackArrow();
-		App.WaitForElementTillPageNavigationSettled("Tab 6");
-		Assert.That(GetCount("Tab6AppearingLabel"), Is.GreaterThan(tab6AppearingCountBeforeBack),
+		TapNativeBack("Detail");
+		Assert.That(GetCount("Tab6AppearingLabel", "Tab 6"), Is.GreaterThan(tab6AppearingCountBeforeBack),
 			"Tab6Page.OnAppearing should run when backing out of DetailPage.");
 	}
 
-	int GetCount(string automationId)
+	static string NavigationBar(string title) =>
+		$"//XCUIElementTypeNavigationBar[@name='{title}' or .//XCUIElementTypeStaticText[@name='{title}' or @label='{title}']]";
+
+	void TapNativeBack(string title) =>
+		App.WaitForElement(AppiumQuery.ByXPath($"({NavigationBar(title)}//XCUIElementTypeButton)[1]"),
+			$"The native navigation bar for '{title}' did not expose a Back button.").Tap();
+
+	int GetCount(string automationId, string? title = null)
 	{
-		var text = App.WaitForElement(automationId).GetText()
+		var element = App.WaitForElement(automationId, $"The page did not show '{automationId}'.");
+		if (title is not null)
+			App.WaitForElement(AppiumQuery.ByXPath(NavigationBar(title)), $"The native navigation bar did not show '{title}'.");
+
+		var text = element.GetText()
 			?? throw new AssertionException($"No appearance count text for '{automationId}'.");
 		var separator = text.LastIndexOf(':', StringComparison.Ordinal);
 		var countText = separator >= 0 ? text[(separator + 1)..].Trim() : text;
