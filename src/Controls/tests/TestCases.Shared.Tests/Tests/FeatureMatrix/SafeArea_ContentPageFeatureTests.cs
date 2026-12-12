@@ -9,7 +9,9 @@ namespace Microsoft.Maui.TestCases.Tests
 	public class SafeArea_ContentPageFeatureTests : _GalleryUITest
 	{
 		public const string SafeAreaFeatureMatrix = "SafeArea Feature Matrix";
+		const string ContentPageButtonId = "ContentPageSafeAreaButton";
 		public override string GalleryPageName => SafeAreaFeatureMatrix;
+		protected override string GalleryPageReadyElement => ContentPageButtonId;
 
 		public SafeArea_ContentPageFeatureTests(TestDevice device)
 			: base(device)
@@ -53,11 +55,11 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		public void ClickContentPageSafeAreaButton()
 		{
-			var isButtonPresent = App.FindElement("ContentPageSafeAreaButton");
+			var isButtonPresent = App.FindElement(ContentPageButtonId);
 			if (isButtonPresent != null)
 			{
-				App.WaitForElement("ContentPageSafeAreaButton");
-				App.Tap("ContentPageSafeAreaButton");
+				App.WaitForElement(ContentPageButtonId);
+				App.Tap(ContentPageButtonId);
 			}
 		}
 
