@@ -647,13 +647,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					: static (property, binding) => ((property == VisualElement.ZIndexProperty ||
 						property == Element.AutomationIdProperty) && HasExplicitSource(binding)) ||
 						IsExplicitSourceLeafGridBinding(property, binding)),
+				VerticalStackLayout { Count: 0 } when element.GetType() == typeof(VerticalStackLayout) &&
+					!hasStatesOrTriggers =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						IsNonSizingLeafStackBinding(property, binding) ||
+						(IsTransformProperty(property) && HasExplicitSource(binding))),
 				StackBase { Count: 0 } when !hasStatesOrTriggers &&
 					(element is VerticalStackLayout || element.GetType() == typeof(HorizontalStackLayout)) =>
-					element.HasBindingsOtherThan(static (property, binding) =>
-						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
-							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
-							property == VisualElement.HeightRequestProperty) &&
-						HasExplicitSource(binding)),
+					element.HasBindingsOtherThan(IsNonSizingLeafStackBinding),
 				HorizontalStackLayout { Count: 0, HeightRequest: 0 } when !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
@@ -686,11 +687,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
 							property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
 							IsPresentationProperty(property)) && HasExplicitSource(binding)),
+				// A subclass can react to inheriting a disabled state when attached.
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
 					when !HasStatesOrTriggers(contentView) =>
-					element.HasBindingsOtherThan(static (property, binding) =>
-						(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
-							property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
+					element.HasBindingsOtherThan(inheritsDisabled
+						? IsNonSizingLeafContentViewBinding
+						: static (property, binding) => IsNonSizingLeafContentViewBinding(property, binding) ||
+							(property == VisualElement.IsEnabledProperty && HasExplicitSource(binding))),
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: 0 } contentView
 					when !HasStatesOrTriggers(contentView) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
@@ -720,6 +723,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool IsExplicitSourceLeafGridBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||
 				property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding);
+
+		static bool IsNonSizingLeafStackBinding(BindableProperty property, BindingBase binding) =>
+			(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
+				property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
+				property == VisualElement.HeightRequestProperty) && HasExplicitSource(binding);
+
+		static bool IsNonSizingLeafContentViewBinding(BindableProperty property, BindingBase binding) =>
+			(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
+				property == VisualElement.ZIndexProperty) && HasExplicitSource(binding);
 
 		static bool HasPotentialSizingTrigger(Grid grid)
 		{
