@@ -53,9 +53,10 @@ namespace Microsoft.Maui.Controls
 	/// In those anchor modes with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, an ungrouped move can
 	/// precede disjoint indexed background replacements and an ungrouped removal can precede indexed background
 	/// replacements entirely before the removed range without the switch.
-	/// An ungrouped removal with <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and
-	/// <see cref="ScrollAnchorMode.None"/> can also precede indexed background replacements entirely before the
-	/// removed range. Other edits can still wait behind queued changes.
+	/// A removal in an ungrouped collection or uniquely occurring group with
+	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and <see cref="ScrollAnchorMode.None"/> can also
+	/// precede indexed background replacements entirely before the removed range. Other edits can still wait
+	/// behind queued changes.
 	/// Until delivery, adapter lookups reflect the previous snapshot, and adapter notifications can arrive in a
 	/// different order than before.
 	/// A scroll called directly on the Android platform view may be deferred. Custom platform views should move
