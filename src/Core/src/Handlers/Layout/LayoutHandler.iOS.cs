@@ -89,8 +89,12 @@ namespace Microsoft.Maui.Handlers
 			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
+			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
+			int handlerChangedCallbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerChangedCallbackVersion : 0;
 			var childPlatformView = child.ToPlatform(MauiContext);
-			bool canSkipDecorativeInsertion = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+			// HandlerChanged callbacks can mutate an already attached branch during ToPlatform.
+			bool canSkipDecorativeInsertion = useContentHierarchy
+				&& handlerChangedCallbackVersion == Platform.SemanticExtensions.HandlerChangedCallbackVersion
 				&& (uint)targetIndex < (uint)VirtualView.Count
 				&& (index.HasValue ? targetIndex == index.Value : targetIndex == VirtualView.Count - 1)
 				&& ReferenceEquals(VirtualView[targetIndex], child)

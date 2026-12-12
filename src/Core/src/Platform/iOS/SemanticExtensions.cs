@@ -54,6 +54,12 @@ namespace Microsoft.Maui.Platform
 		static UIView? s_automationMappingView;
 		[ThreadStatic]
 		static bool s_roleBeforeAutomationCustomization;
+		[ThreadStatic]
+		static int s_handlerChangedCallbackVersion;
+
+		internal static int HandlerChangedCallbackVersion => s_handlerChangedCallbackVersion;
+
+		internal static void NotifyHandlerChangedCallback() => s_handlerChangedCallbackVersion++;
 
 		internal const string ExcludedWithChildrenPropertyName = "ExcludedWithChildren";
 

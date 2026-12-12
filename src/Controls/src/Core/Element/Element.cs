@@ -1194,7 +1194,24 @@ namespace Microsoft.Maui.Controls
 		private protected virtual void OnHandlerChangedCore()
 		{
 			EffectControlProvider = (Handler != null) ? this : null;
-			HandlerChanged?.Invoke(this, EventArgs.Empty);
+			if (HandlerChanged is { } handlerChanged)
+			{
+#if IOS || MACCATALYST
+				if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+				{
+					foreach (var callback in Delegate.EnumerateInvocationList(handlerChanged))
+					{
+						// Every stock View has the built-in gesture lifecycle subscriber.
+						if (callback.Target is not Platform.GestureManager)
+						{
+							Microsoft.Maui.Platform.SemanticExtensions.NotifyHandlerChangedCallback();
+							break;
+						}
+					}
+				}
+#endif
+				handlerChanged(this, EventArgs.Empty);
+			}
 
 			OnHandlerChanged();
 		}

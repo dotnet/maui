@@ -2135,6 +2135,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	{
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task DecorativeAppendRefreshesRoleAfterHandlerChangedCallback(bool nested) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			var nativeSibling = Assert.IsAssignableFrom<UIView>(sibling.Handler?.PlatformView);
+			Assert.True(nativeHost.IsAccessibilityElement);
+			Assert.False(nativeSibling.IsAccessibilityElement);
+
+			var decoration = new BoxView();
+			decoration.HandlerChanged += ExposeSibling;
+			layout.Add(nested ? new Grid { decoration } : decoration);
+
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+
+			void ExposeSibling(object? sender, EventArgs args)
+			{
+				decoration.HandlerChanged -= ExposeSibling;
+				nativeSibling.IsAccessibilityElement = true;
+			}
+		});
+
 	[Fact]
 	public Task DecorativeShapeAppendRefreshesRoleAfterCustomPlatformViewFactory() =>
 		InvokeOnMainThreadAsync(() =>
