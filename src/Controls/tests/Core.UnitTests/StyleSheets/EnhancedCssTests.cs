@@ -60,6 +60,28 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			return page;
 		}
 
+		[Fact]
+		public void ClassChangedDuringCssPropertyCallbackRemovesObsoleteValues()
+		{
+			var label = new Label { StyleClass = ["hot"] };
+			var page = new ContentPage { Content = label };
+			var sawStyledOpacity = false;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity) && label.Opacity == 0.5)
+				{
+					sawStyledOpacity = true;
+					label.StyleClass = [];
+				}
+			};
+
+			page.Resources.Add(StyleSheet.FromString(".hot { opacity: 0.5; color: red; }"));
+
+			Assert.True(sawStyledOpacity);
+			Assert.Equal(1, label.Opacity);
+			Assert.Equal(new Label().TextColor, label.TextColor);
+		}
+
 		[Theory]
 		[InlineData("label:not(#)")]
 		[InlineData("label:not(#, .excluded)")]

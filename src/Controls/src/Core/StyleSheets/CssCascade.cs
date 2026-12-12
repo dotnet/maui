@@ -38,8 +38,40 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			VisualElement.ScaleProperty, VisualElement.ScaleXProperty, VisualElement.ScaleYProperty,
 		];
 
+		[ThreadStatic]
+		static bool s_walking;
+
+		[ThreadStatic]
+		static Queue<(Element Element, List<StyleSheet>? Sheets)>? s_pendingWalks;
+
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
+		{
+			// A property callback can invalidate this subtree before its applied values are recorded.
+			if (s_walking)
+			{
+				(s_pendingWalks ??= new()).Enqueue((element, sheets));
+				return;
+			}
+
+			s_walking = true;
+			try
+			{
+				ApplySubtree(element, sheets);
+				while (s_pendingWalks is { Count: > 0 } pending)
+				{
+					var next = pending.Dequeue();
+					ApplySubtree(next.Element, next.Sheets);
+				}
+			}
+			finally
+			{
+				s_pendingWalks = null;
+				s_walking = false;
+			}
+		}
+
+		static void ApplySubtree(Element element, List<StyleSheet>? sheets)
 		{
 			var parentState = element.Parent is { } parent ? GetComputedState(parent) : ElementState.Empty;
 			if (Walk(element, sheets, parentState, element is Window window ? StartWindowWalk(window) : new Context(FindWindow(element)))
