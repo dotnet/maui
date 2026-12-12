@@ -113,13 +113,13 @@ namespace Microsoft.Maui.Platform
 			_handler?.TryGetTarget(out handler);
 			var attachedView = ((IElementHandler?)handler)?.PlatformView as WebView2;
 			bool isLocal = IsLocalAppDirUrl(url ?? string.Empty);
-			bool isHostlessFile = uri.IsAbsoluteUri && uri.IsFile && uri.Host.Length == 0;
+			bool isHostless = uri.IsAbsoluteUri && uri.Host.Length == 0;
 			bool isHttp = uri.IsAbsoluteUri && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 			bool allowDuringCreation = headerSnapshot is null && view is not null &&
-				(view.Cookies is null || (uri.IsAbsoluteUri && uri.Host.Length == 0));
+				(view.Cookies is null || isHostless);
 			bool nativeManaged = headerSnapshot is null && view is not null && attachedView is not null &&
 				!ReferenceEquals(attachedView, this) &&
-				(isLocal || isHostlessFile || view.Cookies is null || isHttp);
+				(isLocal || isHostless || view.Cookies is null || isHttp);
 
 			bool OwnsSecondaryLoad() =>
 				!_disconnected && _loadVersion == version &&
@@ -146,7 +146,7 @@ namespace Microsoft.Maui.Platform
 			}
 
 			bool allowStandaloneNavigation = view is null && headerSnapshot is null &&
-				(isHostlessFile || string.Equals(uri.AbsoluteUri, "about:blank", StringComparison.OrdinalIgnoreCase));
+				((isHostless && uri.IsFile) || string.Equals(uri.AbsoluteUri, "about:blank", StringComparison.OrdinalIgnoreCase));
 
 			try
 			{

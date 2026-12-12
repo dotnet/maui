@@ -96,12 +96,14 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SecondNativeManagedMauiWebViewLoadsHtml()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SecondNativeManagedMauiWebViewLoadsAndClearsHtml(bool withCookies)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var handler = CreateHandler(new WebViewStub());
+				var handler = CreateHandler(new WebViewStub { Cookies = withCookies ? new CookieContainer() : null });
 				var secondView = new MauiWebView(handler);
 				try
 				{
@@ -114,6 +116,14 @@ namespace Microsoft.Maui.DeviceTests
 
 						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
 						Assert.Equal("\"second view\"", await secondView.ExecuteScriptAsync("document.body.innerText"));
+
+						navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						var blank = new Uri("about:blank");
+						secondView.LoadUrl(blank.AbsoluteUri);
+
+						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+						Assert.Equal(blank, secondView.Source);
+						Assert.Equal("\"\"", await secondView.ExecuteScriptAsync("document.body.innerText"));
 					});
 				}
 				finally
