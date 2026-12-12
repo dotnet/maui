@@ -25,7 +25,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			switch (itemsSource)
 			{
 				case INotifyCollectionChanged when itemsSource is not IList &&
-					container is CollectionView && notifier is AdapterNotifier or ObservableGroupedSource &&
+					(container is CollectionView && notifier is (AdapterNotifier or ObservableGroupedSource) ||
+					 container is CarouselView { Loop: false } && notifier is AdapterNotifier) &&
 					AppContext.TryGetSwitch(LiveEnumerableSwitch, out var liveEnumerable) && liveEnumerable:
 					return new ObservableItemsSource(itemsSource, container, notifier);
 				case IEnumerable observable when itemsSource is INotifyCollectionChanged:

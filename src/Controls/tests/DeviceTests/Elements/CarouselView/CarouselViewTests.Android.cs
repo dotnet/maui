@@ -280,6 +280,73 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, 3, -1)]
+		[InlineData(true, 4, 3)]
+		public async Task LiveEnumerableSwitchRestoresEarlySubscriberAdapterReads(bool live, int expectedCount, int expectedPosition)
+		{
+			SetupBuilder();
+			var items = new IndexlessCarouselItems(new[] { "A", "B", "B" });
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			ItemsViewAdapter<CarouselView, IItemsViewSource> adapter = null;
+			var earlyCount = -1;
+			var earlyPosition = -1;
+			items.CollectionChanged += (_, args) =>
+			{
+				if (args.Action != NotifyCollectionChangedAction.Add)
+					return;
+
+				earlyCount = adapter.ItemCount;
+				earlyPosition = adapter.GetPositionForItem("D");
+			};
+
+			const string switchName = ItemsSourceFactory.LiveEnumerableSwitch;
+			AppContext.TryGetSwitch(switchName, out var originalValue);
+			try
+			{
+				AppContext.SetSwitch(switchName, live);
+				await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+				{
+					AppContext.SetSwitch(switchName, originalValue);
+					var recycler = handler.PlatformView;
+					await recycler.WaitForLayoutOrNonZeroSize();
+					await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+					adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+					using var observer = new ReplacementObserver();
+					adapter.RegisterAdapterDataObserver(observer);
+					try
+					{
+						items.AppendWithoutIndex("D");
+						Assert.Equal(expectedCount, earlyCount);
+						Assert.Equal(expectedPosition, earlyPosition);
+						Assert.Equal(4, adapter.ItemCount);
+						Assert.Equal(3, adapter.GetPositionForItem("D"));
+
+						items.RemoveWithoutIndex(2);
+						Assert.Equal(new[] { "insert:3:1", "reset" }, observer.Events);
+						Assert.Equal(3, adapter.ItemCount);
+						Assert.Equal(2, adapter.GetPositionForItem("D"));
+						await AssertEventually(() => Equals(carousel.CurrentItem, "A") && carousel.Position == 0);
+					}
+					finally
+					{
+						adapter.UnregisterAdapterDataObserver(observer);
+					}
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, originalValue);
+			}
+		}
+
 		[Fact]
 		public async Task DisjointMainThreadReplacementKeepsImmediateCarouselLookup()
 		{
@@ -1855,6 +1922,19 @@ namespace Microsoft.Maui.DeviceTests
 			readonly List<string> _items = new(items);
 
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void AppendWithoutIndex(string item)
+			{
+				_items.Add(item);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
+			public void RemoveWithoutIndex(int index)
+			{
+				var item = _items[index];
+				_items.RemoveAt(index);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, item));
+			}
 
 			public void Replace(int index, string item)
 			{
