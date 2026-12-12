@@ -257,6 +257,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, SnapPointsType.Mandatory)]
 		[InlineData(false, SnapPointsType.MandatorySingle, SnapPointsAlignment.Start)]
 		[InlineData(true, SnapPointsType.MandatorySingle, SnapPointsAlignment.Start)]
+		[InlineData(false, SnapPointsType.MandatorySingle, SnapPointsAlignment.Start, false, 0, 20)]
+		[InlineData(true, SnapPointsType.MandatorySingle, SnapPointsAlignment.Start, false, 0, 20)]
 		[InlineData(false, SnapPointsType.Mandatory, SnapPointsAlignment.Start)]
 		[InlineData(true, SnapPointsType.Mandatory, SnapPointsAlignment.Start)]
 		[InlineData(false, SnapPointsType.MandatorySingle, SnapPointsAlignment.Start, true)]
@@ -279,7 +281,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, SnapPointsType.Mandatory, SnapPointsAlignment.End, true, 10)]
 		public async Task ReplacingVerticalSourceFromNonzeroPositionDefersFirstItemSelection(bool assignCurrentItem,
 			SnapPointsType snapPointsType, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center,
-			bool isScrollAnimated = false, int itemSpacing = 0)
+			bool isScrollAnimated = false, int itemSpacing = 0, int horizontalPeek = 0)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second" };
@@ -291,6 +293,7 @@ namespace Microsoft.Maui.DeviceTests
 				WidthRequest = 300,
 				HeightRequest = 200,
 				ItemsSource = items,
+				PeekAreaInsets = new Thickness(horizontalPeek, 0),
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
 				{
 					SnapPointsType = snapPointsType,
@@ -307,7 +310,7 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => controller.InitialPositionSet &&
 					carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, items[1]) &&
 					!controller.IsScrollInteractionActive());
-				if (isScrollAnimated)
+				if (isScrollAnimated || horizontalPeek != 0)
 				{
 					await WaitForQueuedInitialPositionPasses();
 				}

@@ -438,7 +438,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool isSettledVertical = supportsDeferredSingletonSelection &&
 				InitialPositionSet &&
 				CollectionView.Window is not null &&
-				current.PeekAreaInsets.HorizontalThickness == 0 &&
 				!hadPendingScroll &&
 				!IsScrollInteractionActive();
 			// Multi-item layouts must also account for how snapping affects the first page.
