@@ -142,22 +142,30 @@ namespace Microsoft.Maui.Controls
 		}
 
 		/// <summary>Runs <paramref name="animation"/> on <paramref name="self"/>.</summary>
+		/// <remarks>An explicitly assigned <see cref="Microsoft.Maui.Animations.Animation.StartDelay"/> is measured in seconds and is added before <paramref name="length"/>, which is measured in milliseconds. Negative delays that are finite when expressed in milliseconds are treated as zero. Child animation timing remains relative to the parent animation's duration.</remarks>
+		/// <exception cref="ArgumentOutOfRangeException">The explicit start delay is not finite when expressed in milliseconds.</exception>
 		public static void Animate(this IAnimatable self, string name, Animation animation, uint rate = 16, uint length = 250, Easing easing = null, Action<double, bool> finished = null,
 								   Func<bool> repeat = null)
 		{
-			if (repeat == null)
-				self.Animate(name, animation.GetCallback(), rate, length, easing, finished, null);
-			else
+			var startDelay = animation.ExplicitStartDelay * 1000;
+			if (double.IsNaN(startDelay) || double.IsInfinity(startDelay))
+				throw new ArgumentOutOfRangeException(nameof(animation), "The animation's StartDelay must be finite when expressed in milliseconds.");
+
+			startDelay = Math.Max(0, startDelay);
+
+			Func<bool> repeatCallback = repeat;
+			if (repeat != null)
 			{
-				Func<bool> r = () =>
+				repeatCallback = () =>
 				{
 					var val = repeat();
 					if (val)
 						animation.ResetChildren();
 					return val;
 				};
-				self.Animate(name, animation.GetCallback(), rate, length, easing, finished, r);
 			}
+
+			AnimateCore(self, name, x => x, animation.GetCallback(), rate, length, easing, finished, repeatCallback, null, startDelay);
 		}
 
 		/// <summary>Animates <paramref name="self"/> from <paramref name="start"/> to <paramref name="end"/>.</summary>
@@ -179,6 +187,13 @@ namespace Microsoft.Maui.Controls
 			uint rate = 16, uint length = 250, Easing easing = null,
 			Action<T, bool> finished = null, Func<bool> repeat = null, IAnimationManager animationManager = null)
 		{
+			AnimateCore(self, name, transform, callback, rate, length, easing, finished, repeat, animationManager, 0);
+		}
+
+		static void AnimateCore<T>(IAnimatable self, string name, Func<double, T> transform, Action<T> callback,
+			uint rate, uint length, Easing easing, Action<T, bool> finished, Func<bool> repeat,
+			IAnimationManager animationManager, double startDelay)
+		{
 			if (transform == null)
 				throw new ArgumentNullException(nameof(transform));
 			if (callback == null)
@@ -188,7 +203,7 @@ namespace Microsoft.Maui.Controls
 
 			animationManager ??= self.GetAnimationManager();
 
-			Action animate = () => AnimateInternal(self, animationManager, name, transform, callback, rate, length, easing, finished, repeat);
+			Action animate = () => AnimateInternal(self, animationManager, name, transform, callback, rate, length, easing, finished, repeat, startDelay);
 			DoAction(self, animate);
 		}
 
@@ -273,7 +288,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		static void AnimateInternal<T>(IAnimatable self, IAnimationManager animationManager, string name, Func<double, T> transform, Action<T> callback,
-			uint rate, uint length, Easing easing, Action<T, bool> finished, Func<bool> repeat)
+			uint rate, uint length, Easing easing, Action<T, bool> finished, Func<bool> repeat, double startDelay)
 		{
 			var key = new AnimatableKey(self, name);
 
@@ -286,7 +301,7 @@ namespace Microsoft.Maui.Controls
 
 			var info = new Info { Rate = rate, Length = length, Easing = easing ?? Easing.Linear, AnimationManager = animationManager };
 
-			var tweener = new Tweener(info.Length, info.Rate, animationManager);
+			var tweener = new Tweener(info.Length, info.Rate, animationManager, startDelay);
 			tweener.Handle = key;
 			tweener.ValueUpdated += HandleTweenerUpdated;
 			tweener.Finished += HandleTweenerFinished;
@@ -299,7 +314,11 @@ namespace Microsoft.Maui.Controls
 
 			s_animations[key] = info;
 
-			info.Callback(0.0f);
+			if (startDelay <= 0)
+			{
+				info.Callback(0.0f);
+			}
+
 			tweener.Start();
 		}
 
@@ -359,7 +378,7 @@ namespace Microsoft.Maui.Controls
 				// If the Ticker has been disabled (e.g., by power save mode), then don't repeat the animation
 				var animationsEnabled = info.AnimationManager.Ticker.SystemEnabled;
 
-				if (owner != null && info.Repeat != null && animationsEnabled)
+				if (info.Repeat != null && animationsEnabled)
 				{
 					repeat = info.Repeat();
 				}
