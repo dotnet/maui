@@ -310,33 +310,39 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		// Either side of a combinator can supply hover state. Use type constraints to avoid
 		// installing a gesture manager on unrelated views without depending on current state.
 		internal bool CanTrackHover(IStyleSelectable element)
-			=> MatchesType(element) && SubjectUsesHover || CanTrackRelatedHover(element, ancestorsOnly: false);
+			=> CanTrackSubjectHover(element) || CanTrackRelatedHover(element, ancestorsOnly: false);
 
 		internal bool CanTrackAncestorHover(IStyleSelectable element)
 			=> CanTrackRelatedHover(element, ancestorsOnly: true);
 
-		bool SubjectUsesHover => this switch
+		bool CanTrackSubjectHover(IStyleSelectable element) => MatchesType(element) && SubjectUsesHover(element);
+
+		bool SubjectUsesHover(IStyleSelectable element) => this switch
 		{
 			State { PseudoClass: CssPseudoClass.Hover } => true,
-			And and => and.Left.SubjectUsesHover || and.Right.SubjectUsesHover,
-			Not not => not.Inner.SubjectUsesHover,
+			And and => and.Left.SubjectUsesHover(element) || and.Right.SubjectUsesHover(element),
+			Or or => or.Left.CanTrackSubjectHover(element) || or.Right.CanTrackSubjectHover(element),
+			Not not => not.Inner.CanTrackSubjectHover(element),
+			Child or Descendent or Adjacent or Sibling => ((Operator)this).Right.SubjectUsesHover(element),
 			_ => false,
 		};
 
 		bool CanTrackRelatedHover(IStyleSelectable element, bool ancestorsOnly) => this switch
 		{
-			And and => and.Left.CanTrackRelatedHover(element, ancestorsOnly),
-			Child or Descendent => ((Operator)this).Left.CanTrackHover(element),
+			And and => and.Left.CanTrackRelatedHover(element, ancestorsOnly) || and.Right.CanTrackRelatedHover(element, ancestorsOnly),
+			Child or Descendent => ((Operator)this).Left.CanTrackHover(element) || ((Operator)this).Right.CanTrackRelatedHover(element, ancestorsOnly),
 			Adjacent or Sibling => ancestorsOnly
-				? ((Operator)this).Left.CanTrackAncestorHover(element)
-				: ((Operator)this).Left.CanTrackHover(element),
+				? ((Operator)this).Left.CanTrackAncestorHover(element) || ((Operator)this).Right.CanTrackAncestorHover(element)
+				: ((Operator)this).Left.CanTrackHover(element) || ((Operator)this).Right.CanTrackRelatedHover(element, ancestorsOnly),
 			Or or => or.Left.CanTrackRelatedHover(element, ancestorsOnly) || or.Right.CanTrackRelatedHover(element, ancestorsOnly),
+			Not not => not.Inner.CanTrackRelatedHover(element, ancestorsOnly),
 			_ => false,
 		};
 
 		bool MatchesType(IStyleSelectable element) => this switch
 		{
 			And and => and.Left.MatchesType(element) && and.Right.MatchesType(element),
+			Child or Descendent or Adjacent or Sibling => ((Operator)this).Right.MatchesType(element),
 			Element or Base => Matches(element),
 			_ => true,
 		};

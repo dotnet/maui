@@ -80,6 +80,41 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void NegatedSelectorListTracksPointerEntryAndExit()
+		{
+			var label = new Label();
+			var unrelated = new Button();
+			CreatePage("label:not(:hover, .disabled) { opacity: 0.5; }", new StackLayout { Children = { label, unrelated } });
+			Assert.Equal(0.5, label.Opacity);
+			Assert.Empty(((IGestureController)unrelated).CompositeGestureRecognizers);
+			var pointer = Assert.IsType<PointerGestureRecognizer>(Assert.Single(((IGestureController)label).CompositeGestureRecognizers));
+
+			pointer.SendPointerEntered(label, null);
+			Assert.Equal(1, label.Opacity);
+			pointer.SendPointerExited(label, null);
+			Assert.Equal(0.5, label.Opacity);
+
+			label.StyleClass = ["disabled"];
+			Assert.Equal(1, label.Opacity);
+		}
+
+		[Fact]
+		public void NegatedSelectorListTracksAncestorHoverFromDescendantSheet()
+		{
+			var label = new Label();
+			var layout = new StackLayout { Children = { label } };
+			label.Resources.Add(StyleSheet.FromString("label:not(stacklayout:hover > label, .disabled) { opacity: 0.5; }"));
+			Assert.Equal(0.5, label.Opacity);
+			Assert.Empty(((IGestureController)label).CompositeGestureRecognizers);
+			var pointer = Assert.IsType<PointerGestureRecognizer>(Assert.Single(((IGestureController)layout).CompositeGestureRecognizers));
+
+			pointer.SendPointerEntered(layout, null);
+			Assert.Equal(1, label.Opacity);
+			pointer.SendPointerExited(layout, null);
+			Assert.Equal(0.5, label.Opacity);
+		}
+
+		[Fact]
 		public void DescendantStylesheetTracksAndReleasesAncestorHover()
 		{
 			var label = new Label();
