@@ -5,6 +5,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
@@ -46,6 +47,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		bool _isListViewRealized;
 		object _newValue;
 		WeakReference<object> _unloadedRowContext;
+		TemplateValueSource _templateHeight;
 		bool UsesDefaultCellHeight => Name == "MauiRenderHeightCell";
 
 		public CellControl()
@@ -246,11 +248,11 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		void UpdateHeight(Cell cell)
 #pragma warning restore CS0618 // Type or member is obsolete
 		{
-			if (!UsesDefaultCellHeight || IsGroupHeader || GetBindingExpression(HeightProperty) is not null)
+			if (!UsesDefaultCellHeight || IsGroupHeader)
 				return;
 
 			double height = cell?.RenderHeight ?? -1;
-			Height = height > 0 ? height : double.NaN;
+			TemplateValueSource.Update(ref _templateHeight, this, HeightProperty, height > 0 ? height : double.NaN);
 		}
 
 		void UpdateOnColor()

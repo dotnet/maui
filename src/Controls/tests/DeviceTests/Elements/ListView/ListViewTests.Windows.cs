@@ -74,9 +74,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task NativeCellHeightBindingIsNotOverwritten(bool useDefaultTemplate) => InvokeOnMainThreadAsync(async () =>
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task NativeCellHeightOverrideIsNotOverwritten(bool useDefaultTemplate, bool useLiteral) => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();
 #pragma warning disable CS0618 // Exercise the TableView compatibility renderer.
@@ -93,6 +94,16 @@ namespace Microsoft.Maui.DeviceTests
 				nativeCell.Cell = cell;
 				await nativeCell.AttachAndRun(async () =>
 				{
+					if (useLiteral)
+					{
+						Assert.Equal(40d, nativeCell.Height);
+						nativeCell.ClearValue(FrameworkElement.HeightProperty);
+						nativeCell.Height = 40;
+						cell.Height = 60;
+						Assert.Equal(40d, nativeCell.Height);
+						return;
+					}
+
 					var heightSource = new WBorder { Height = 100 };
 					nativeCell.SetBinding(FrameworkElement.HeightProperty, new WBinding
 					{
