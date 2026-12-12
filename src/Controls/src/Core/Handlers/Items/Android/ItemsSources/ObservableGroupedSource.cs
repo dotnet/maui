@@ -617,10 +617,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// A queued Move can arrive after an earlier notification has already read the live order.
-			if (!GroupOrderMatchesSource(args.OldStartingIndex, args.NewStartingIndex, groupCount))
+			var replayMove = GroupOrderMatchesSource(args.OldStartingIndex, args.NewStartingIndex, groupCount);
+			if (!replayMove && !GroupOrderMatchesSource(0, 0, 0))
 			{
-				if (!GroupOrderMatchesSource(0, 0, 0))
-					Reload();
+				Reload();
 				return;
 			}
 
@@ -633,6 +633,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Reload();
 					return;
 				}
+			}
+
+			if (!replayMove)
+			{
+				start = _groups.Count;
+				end = 0;
+				if (!RefreshGroupSnapshots(0, 0, ref start, ref end))
+					NotifyRefreshedRows(start, end);
+				return;
 			}
 
 			var movedGroups = _groups.GetRange(args.OldStartingIndex, groupCount);

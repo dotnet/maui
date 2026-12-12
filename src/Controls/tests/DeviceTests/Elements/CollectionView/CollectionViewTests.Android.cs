@@ -2132,6 +2132,49 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, "Change", 0, 1)]
+		[InlineData(true, "Reset", -1, 0)]
+		public async Task QueuedMovesBackToTrackedOrderRefreshSnapshot(bool grow, string action, int position, int count)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var snapshot = new Queue<string>(new[] { "Old" });
+				var groups = new ObservableCollection<IEnumerable<string>> { snapshot, new List<string> { "Second" } };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				RunWhileUiQueueIsBlocked(() =>
+				{
+					if (!grow)
+						snapshot.Dequeue();
+					snapshot.Enqueue("New");
+					groups.Move(0, 1);
+					groups.Move(1, 0);
+				});
+				Assert.Empty(notifier.Changes);
+
+				await collectionView.Dispatcher.DispatchAsync(() =>
+				{
+					Assert.Equal((action, position, count), Assert.Single(notifier.Changes));
+					Assert.Equal(grow ? new[] { "Old", "New", "Second" } : new[] { "New", "Second" },
+						Enumerable.Range(0, source.Count).Select(index => (string)source.GetItem(index)));
+				}).WaitAsync(System.TimeSpan.FromSeconds(5));
+			});
+		}
+
+		static void RunWhileUiQueueIsBlocked(System.Action action)
+		{
+			var mutations = new Task(action);
+			var worker = new System.Threading.Thread(() => mutations.RunSynchronously()) { IsBackground = true };
+			worker.Start();
+			Assert.True(worker.Join(System.TimeSpan.FromSeconds(5)));
+			mutations.GetAwaiter().GetResult();
+		}
+
 		[Fact]
 		public async Task MovingIgnoredScalarDoesNotReorderGroups()
 		{
