@@ -178,6 +178,15 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.Tap("Apply");
 		App.WaitForElement("Options");
 		Assert.That(App.FindElement("IsRefreshingValueLabel").GetText(), Is.EqualTo("True"));
+		if (Device == TestDevice.Windows)
+		{
+			App.WaitForElement("RefreshIndicatorProbeButton");
+			App.RetryAssert(() =>
+			{
+				App.Tap("RefreshIndicatorProbeButton");
+				Assert.That(App.WaitForElement("RefreshIndicatorStateLabel").GetText(), Is.EqualTo("Refreshing;FFFF0000"));
+			});
+		}
 	}
 
 #if TEST_FAILS_ON_WINDOWS // Issue Link - https://github.com/dotnet/maui/issues/29812

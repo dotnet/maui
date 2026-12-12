@@ -12,7 +12,8 @@
                            AutomationId="Options"/>
        </ContentPage.ToolbarItems>
 
-       <Grid Padding="20"
+       <Grid x:Name="FeatureGrid"
+             Padding="20"
              RowDefinitions="Auto, *, Auto, Auto, Auto, Auto, Auto, Auto"
              ColumnDefinitions="0.5*, 0.5*"
              RowSpacing="5"

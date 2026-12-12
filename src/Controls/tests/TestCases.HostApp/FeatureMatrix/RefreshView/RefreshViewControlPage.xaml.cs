@@ -25,7 +25,39 @@ public partial class RefreshViewControlMainPage : ContentPage
 		BindingContext = _viewModel;
 
 		SetScrollViewContent();
+#if WINDOWS
+		AddRefreshIndicatorProbe();
+#endif
 	}
+
+#if WINDOWS
+	void AddRefreshIndicatorProbe()
+	{
+		var status = new Label { AutomationId = "RefreshIndicatorStateLabel", Text = "Not inspected" };
+		var probe = new Button { AutomationId = "RefreshIndicatorProbeButton", Text = "Inspect native refresh indicator" };
+		probe.Clicked += (_, _) => status.Text = ReadNativeRefreshIndicator();
+
+		var controls = new HorizontalStackLayout { Children = { probe, status } };
+		Grid.SetRow(controls, FeatureGrid.RowDefinitions.Count);
+		Grid.SetColumnSpan(controls, 2);
+		FeatureGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+		FeatureGrid.Children.Add(controls);
+	}
+
+	string ReadNativeRefreshIndicator()
+	{
+		if (RefreshViewContainer.Children.FirstOrDefault() is RefreshView refreshView &&
+			refreshView.Handler?.PlatformView is Microsoft.UI.Xaml.Controls.RefreshContainer container &&
+			container.Visualizer is { } visualizer &&
+			visualizer.Foreground is Microsoft.UI.Xaml.Media.SolidColorBrush brush)
+		{
+			var color = brush.Color;
+			return $"{visualizer.State};{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
+		}
+
+		return "Unavailable";
+	}
+#endif
 
 	private async void NavigateToOptionsPage_Clicked(object sender, EventArgs e)
 	{
