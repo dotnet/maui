@@ -227,6 +227,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// A full adapter refresh publishes live data, including unobserved group changes.
 			for (int n = 0; n < _groups.Count; n++)
 			{
+				// Marshaled lists expose only changes already processed on the UI thread.
+				// A live enumerable's count also includes changes with callbacks still queued.
+				if (_groups[n] is ObservableItemsSource { CountRequiresEnumeration: true } observable)
+					observable.InvalidatePendingChanges();
+
 				_groupCounts[n] = _groups[n].Count;
 			}
 		}

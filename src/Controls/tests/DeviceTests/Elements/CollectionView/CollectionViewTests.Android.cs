@@ -2166,6 +2166,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true)]
+		public async Task OuterGroupResetDiscardsAbsorbedChildInsertion(bool snapshotSizeChanged)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var first = new ObservableEnumerableGroup { "First" };
+				var snapshot = new Queue<string>(new[] { "Snapshot" });
+				var groups = new ObservableCollection<IEnumerable<string>> { first, snapshot };
+				var added = new ObservableEnumerableGroup { "Added" };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				RunWhileUiQueueIsBlocked(() =>
+				{
+					if (snapshotSizeChanged)
+						snapshot.Enqueue("Grew");
+					groups.Add(added);
+					if (!snapshotSizeChanged)
+						groups.Add(new List<string> { "Another" });
+					first.Add("Queued");
+				});
+				Assert.Empty(notifier.Changes);
+
+				await collectionView.Dispatcher.DispatchAsync(() =>
+				{
+					// When two outer events are queued, only the first needs to absorb the child
+					// mutation, but a second outer reset is still allowed.
+					Assert.Equal(Enumerable.Repeat(("Reset", -1, 0), snapshotSizeChanged ? 1 : 2), notifier.Changes);
+					Assert.Equal("Queued", source.GetItem(1));
+					notifier.Changes.Clear();
+
+					first.Add("Later");
+					added.Add("Last");
+					Assert.Equal(new[] { ("Insert", 2, 1), ("Insert", snapshotSizeChanged ? 6 : 5, 1) }, notifier.Changes);
+					notifier.Changes.Clear();
+
+					groups.RemoveAt(0);
+					Assert.Equal(("Remove", 0, 3), Assert.Single(notifier.Changes));
+				}).WaitAsync(System.TimeSpan.FromSeconds(5));
+			});
+		}
+
 		static void RunWhileUiQueueIsBlocked(System.Action action)
 		{
 			var mutations = new Task(action);
@@ -2173,6 +2219,23 @@ namespace Microsoft.Maui.DeviceTests
 			worker.Start();
 			Assert.True(worker.Join(System.TimeSpan.FromSeconds(5)));
 			mutations.GetAwaiter().GetResult();
+		}
+
+		sealed class ObservableEnumerableGroup : IEnumerable<string>, INotifyCollectionChanged
+		{
+			readonly ObservableCollection<string> _items = new();
+
+			public event NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => _items.CollectionChanged += value;
+				remove => _items.CollectionChanged -= value;
+			}
+
+			public void Add(string item) => _items.Add(item);
+
+			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
+
+			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 		}
 
 		[Fact]

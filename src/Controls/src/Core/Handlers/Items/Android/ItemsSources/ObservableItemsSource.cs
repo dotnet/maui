@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Specialized;
+using System.Threading;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -13,6 +14,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ICollectionChangedNotifier _notifier;
 		readonly WeakNotifyCollectionChangedProxy _proxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
+		int _changeEpoch;
 		bool _disposed;
 
 		~ObservableItemsSource() => _proxy.Unsubscribe();
@@ -113,12 +115,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			_container.Dispatcher.DispatchIfRequired(() => CollectionChanged(args));
+			var epoch = Volatile.Read(ref _changeEpoch);
+			_container.Dispatcher.DispatchIfRequired(() => CollectionChanged(args, epoch));
 		}
 
-		void CollectionChanged(NotifyCollectionChangedEventArgs args)
+		void CollectionChanged(NotifyCollectionChangedEventArgs args, int epoch)
 		{
-			if (_disposed)
+			if (_disposed || epoch != Volatile.Read(ref _changeEpoch))
 				return;
 
 			switch (args.Action)
@@ -245,6 +248,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal bool CountRequiresEnumeration => _itemsSource is not IList;
+
+		internal void InvalidatePendingChanges() => Interlocked.Increment(ref _changeEpoch);
 
 		internal int ItemsCount()
 		{
