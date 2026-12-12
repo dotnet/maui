@@ -1,7 +1,7 @@
 #nullable disable
 using System;
-using System.Collections.Generic;
 using System.IO;
+using System.Text;
 
 namespace Microsoft.Maui.Controls.StyleSheets
 {
@@ -17,84 +17,71 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			_reader = reader;
 		}
 
-		readonly Queue<char> _cache = new Queue<char>();
+		bool _hasSlash;
 
-		//skip comments
-		//TODO unescape escaped sequences
 		public override int Peek()
 		{
-			if (_cache.Count > 0)
-				return _cache.Peek();
-
-			int p = _reader.Peek();
-			if (p <= 0)
-				return p;
-			if (unchecked((char)p) != '/')
-				return p;
-
-			_cache.Enqueue(unchecked((char)_reader.Read()));
-			p = _reader.Peek();
-			if (p <= 0)
-				return _cache.Peek();
-			if (unchecked((char)p) != '*')
-				return _cache.Peek();
-
-			_cache.Clear();
-			_reader.Read(); //consume the '*'
-
-			bool hasStar = false;
 			while (true)
 			{
-				var next = _reader.Read();
+				if (_hasSlash)
+					return '/';
+
+				var next = _reader.Peek();
+				if (next != '/')
+					return next;
+
+				_reader.Read();
+				if (_reader.Peek() != '*')
+				{
+					_hasSlash = true;
+					return '/';
+				}
+
+				_reader.Read();
+				var hasStar = false;
+				while ((next = _reader.Read()) > 0)
+				{
+					if (hasStar && next == '/')
+						break;
+					hasStar = next == '*';
+				}
 				if (next <= 0)
 					return next;
-				if (unchecked((char)next) == '*')
-					hasStar = true;
-				else if (hasStar && unchecked((char)next) == '/')
-					return Peek(); //recursively call self for comments following comments
-				else
-					hasStar = false;
 			}
 		}
 
-		//skip comments
-		//TODO unescape escaped sequences
 		public override int Read()
 		{
-			if (_cache.Count > 0)
-				return _cache.Dequeue();
+			var next = Peek();
+			if (_hasSlash)
+				_hasSlash = false;
+			else if (next >= 0)
+				_reader.Read();
+			return next;
+		}
 
-			int p = _reader.Read();
-			if (p <= 0)
-				return p;
-			var c = unchecked((char)p);
-			if (c != '/')
-				return p;
-
-			_cache.Enqueue(c);
-			p = _reader.Read();
-			if (p <= 0)
-				return _cache.Dequeue();
-			c = unchecked((char)p);
-			if (c != '*')
-				return _cache.Dequeue();
-
-			_cache.Clear();
-			_reader.Read(); //consume the '*'
-
-			bool hasStar = false;
-			while (true)
+		// The opening quote has already been consumed. Read the literal directly, without stripping comments.
+		internal string ReadQuotedValue(char quote)
+		{
+			var result = new StringBuilder();
+			int next;
+			while ((next = _reader.Read()) > 0)
 			{
-				var next = _reader.Read();
-				if (next <= 0)
-					return next;
-				if (unchecked((char)next) == '*')
-					hasStar = true;
-				else if (hasStar && unchecked((char)next) == '/')
-					return Read(); //recursively call self for comments following comments
-				else
-					hasStar = false;
+				if (next == quote)
+					return result.ToString();
+
+				if (next == '\\')
+				{
+					next = _reader.Read();
+					if (next <= 0)
+						return null;
+					if (next != '\\' && next != '"' && next != '\'')
+						result.Append('\\');
+				}
+
+				result.Append((char)next);
 			}
+			return null;
 		}
 	}
 }

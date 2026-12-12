@@ -492,3 +492,7 @@ Microsoft.Maui.Controls.StyleSheets.CompiledCssRule
 ~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.Selector.get -> string
 ~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiled(Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[] rules) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet
 ~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiled(string key, System.Func<Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[]> rules) -> void
+~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.CompiledCssRule(string selector, System.Collections.Generic.KeyValuePair<string, string>[] declarations, string media) -> void
+~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.Media.get -> string
+static Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiledEnhancedCss(Microsoft.Maui.Controls.StyleSheets.CompiledCssRule![]! rules, string! css) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet!
+static Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiledEnhancedCss(string! key, System.Func<Microsoft.Maui.Controls.StyleSheets.CompiledCssRule![]!>! rules, string![]! imports) -> void

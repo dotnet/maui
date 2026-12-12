@@ -119,7 +119,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		static object Convert(object target, object value, BindableProperty property)
+		internal static object Convert(object target, object value, BindableProperty property)
 		{
 			var serviceProvider = new StyleSheetServiceProvider(target, property);
 			Func<MemberInfo> minforetriever =

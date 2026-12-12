@@ -829,6 +829,7 @@ namespace Microsoft.Maui.Controls
 		protected virtual void OnChildAdded(Element child)
 		{
 			child.SetParent(this);
+			OnCssChildrenChanged();
 
 			ChildAdded?.Invoke(this, new ElementEventArgs(child));
 
@@ -848,6 +849,7 @@ namespace Microsoft.Maui.Controls
 		protected virtual void OnChildRemoved(Element child, int oldLogicalIndex)
 		{
 			child.SetParent(null);
+			OnCssChildrenChanged();
 
 			ChildRemoved?.Invoke(this, new ElementEventArgs(child));
 
@@ -867,7 +869,11 @@ namespace Microsoft.Maui.Controls
 		}
 
 		private protected override void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
-			=> UpdateHandlerValue(property.PropertyName, didChange);
+		{
+			UpdateHandlerValue(property.PropertyName, didChange);
+			if (didChange && RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				StyleSheets.CssCascade.OnParentValueChanged(this, property);
+		}
 
 		/// <summary>Method that is called when a bound property is changed.</summary>
 		/// <param name="propertyName">The name of the bound property that changed.</param>
@@ -1146,6 +1152,9 @@ namespace Microsoft.Maui.Controls
 			}
 
 			OnResourcesChangedKeys(newResources?.MergedResourcesKeys, ResolveValue);
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled
+				&& (oldResources?.StyleSheets is { Count: > 0 } || newResources?.StyleSheets is { Count: > 0 }))
+				ApplyStyleSheets();
 		}
 
 		Func<string, object> _resourceKeyResolver;
@@ -1753,7 +1762,12 @@ namespace Microsoft.Maui.Controls
 		}
 
 		void OnResourceChanged(BindableProperty property, object value, SetterSpecificity specificity)
-			=> SetValueCore(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearTwoWayBindings, SetValuePrivateFlags.Default, specificity);
+		{
+			SetValueCore(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearTwoWayBindings, SetValuePrivateFlags.Default, specificity);
+			if ((property == View.MarginProperty || property == PaddingElement.PaddingProperty)
+				&& RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				StyleSheets.CssCascade.OnImplicitStyleChanged(this);
+		}
 
 		/// <summary>Raised whenever the element's starts to change.</summary>
 		public event EventHandler<ParentChangingEventArgs> ParentChanging;

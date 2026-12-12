@@ -6,7 +6,10 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 using Microsoft.Maui.Controls.SourceGen;
+using Microsoft.Maui.Controls.SourceGen.Css;
 using Xunit;
 
 using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
@@ -15,11 +18,11 @@ namespace Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen;
 
 public class SourceGenCssTests : SourceGenTestsBase
 {
-	private record AdditionalCssFile(string Path, string Content, string? RelativePath = null, string? TargetPath = null, string? ManifestResourceName = null, string? TargetFramework = null)
-		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Css", RelativePath: RelativePath ?? Path, TargetPath: TargetPath, ManifestResourceName: ManifestResourceName ?? Path, TargetFramework: TargetFramework, NoWarn: "");
+	private record AdditionalCssFile(string Path, string Content, string? RelativePath = null, string? TargetPath = null, string? ManifestResourceName = null, string? TargetFramework = null, bool? Enhanced = null)
+		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Css", RelativePath: RelativePath ?? Path, TargetPath: TargetPath, ManifestResourceName: ManifestResourceName ?? Path, TargetFramework: TargetFramework, NoWarn: "", EnhancedCss: Enhanced);
 
-	private record AdditionalXamlFile(string Path, string Content, string? RelativePath = null, string? TargetPath = null, string? ManifestResourceName = null, string? TargetFramework = null)
-		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: RelativePath ?? Path, TargetPath: TargetPath, ManifestResourceName: ManifestResourceName ?? Path, TargetFramework: TargetFramework, NoWarn: "");
+	private record AdditionalXamlFile(string Path, string Content, string? RelativePath = null, string? TargetPath = null, string? ManifestResourceName = null, string? TargetFramework = null, bool? Enhanced = null)
+		: AdditionalFile(Text: SourceGeneratorDriver.ToAdditionalText(Path, Content), Kind: "Xaml", RelativePath: RelativePath ?? Path, TargetPath: TargetPath, ManifestResourceName: ManifestResourceName ?? Path, TargetFramework: TargetFramework, NoWarn: "", EnhancedCss: Enhanced);
 
 	[Fact]
 	public void TestStyleSheetSource_RootedPathCompilesWithoutInternalApiCalls()
@@ -246,7 +249,7 @@ label { color: white; }
 		var diagnostic = Assert.Single(result.Diagnostics);
 		Assert.Equal("MAUIG1050", diagnostic.Id);
 		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
-		Assert.EndsWith(message, diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+		Assert.Contains(message, diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 		var position = diagnostic.Location.GetLineSpan().StartLinePosition;
 		Assert.Equal((line, column), (position.Line + 1, position.Character + 1));
 	}
@@ -342,6 +345,189 @@ label { color: white; }
 		var rules = (Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[])factory.GetMethod("GetRules", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null)!;
 
 		Assert.Equal(expected, Describe(Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiled(rules)));
+	}
+
+	[Theory]
+	[InlineData("@media (min-width: 768px) { label { color: red; } }", true)]
+	[InlineData("label:hover { color: blue; }", true)]
+	[InlineData("label { color: red; color: blue; }", true)]
+	[InlineData("label { color: red; } [disabled] { color: blue; }", false)]
+	[InlineData("@import \"unfinished\\", false)]
+	public void CssRejectedByRuntimeParserHintsAtEnhancedCssWhenItSupportsIt(string css, bool hint)
+	{
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), new AdditionalCssFile("Bad.css", css, TargetPath: "Bad.css"));
+
+		var diagnostic = Assert.Single(result.Diagnostics);
+		Assert.Equal("MAUIG1050", diagnostic.Id);
+		var message = diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+		Assert.Equal(hint, message.Contains("MauiEnhancedCssEnabled", StringComparison.Ordinal));
+	}
+
+	public static TheoryData<string> EnhancedCss => new()
+	{
+		"",
+		":root { --accent: #512BD4; } label { color: var(--accent) !important; }",
+		"@charset \"utf-8\"; @import \"theme.css\"; @import url(other.css); label { color: red }",
+		"label { color: red; } @media screen\n  and (min-width: 768px), (prefers-color-scheme: dark) { label, .b { color: blue; } } label { color: green; }",
+		"button:not(:disabled):hover, [class~=x] > label:first-child { font: italic 700 1rem/1.2 \"Open Sans\", sans-serif; margin: calc(1rem + 2px) 0; }",
+		"label { font-family: \"A\\\"B\"; content: '}'; } /* } */ @font-face { font-family: x; } @supports (display: grid) { label { color: red; } }",
+		"label { color: red; ",
+		"@import \"unfinished\\",
+	};
+
+	[Theory]
+	[MemberData(nameof(EnhancedCss))]
+	public void EnhancedCompiledCssHasTheRulesOfTheRuntimeParser(string css)
+	{
+		var compilation = CreateMauiCompilation($"EnhancedCss{Guid.NewGuid():N}");
+		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalCssFile("Styles/Enhanced.css", css, TargetPath: "Styles/Enhanced.css", Enhanced: true));
+		Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+		Assert.Contains("RegisterCompiledEnhancedCss(", CompiledSource(result), StringComparison.Ordinal);
+
+		using var stream = new MemoryStream();
+		var emit = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+		var factory = Assembly.Load(stream.ToArray()).GetTypes().Single(t => t.Name.StartsWith("__CompiledCss_", StringComparison.Ordinal));
+		var rules = (Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[])factory.GetMethod("GetRules", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null)!;
+
+		var parsed = Microsoft.Maui.Controls.StyleSheets.CssSheetParser.Parse(css);
+		Assert.Equal(parsed.Rules.Select(r => (r.Selector, r.Media ?? "", string.Join(";", r.Declarations))),
+			rules.Select(r => (r.Selector, r.Media ?? "", string.Join(";", r.Declarations))));
+		foreach (var import in parsed.Imports)
+			Assert.Contains($"\"{import}\"", CompiledSource(result), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void EnhancedCssUsesLegacyCompiledApisWhenEnhancedApisAreMissing()
+	{
+		const string xaml = """
+<local:LegacyCssPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:local="clr-namespace:Test" x:Class="Test.InlinePage">
+	<local:LegacyCssPage.Sheet>
+		<StyleSheet>label { color: red; }</StyleSheet>
+	</local:LegacyCssPage.Sheet>
+</local:LegacyCssPage>
+""";
+		var legacyCssApi = CSharpSyntaxTree.ParseText("""
+namespace Microsoft.Maui.Controls.StyleSheets
+{
+	public sealed class CompiledCssRule(string selector, System.Collections.Generic.KeyValuePair<string, string>[] declarations);
+
+	public sealed class StyleSheet
+	{
+		public static StyleSheet CreateCompiled(CompiledCssRule[] rules) => throw new System.NotImplementedException();
+		public static void RegisterCompiled(string key, System.Func<CompiledCssRule[]> factory) => throw new System.NotImplementedException();
+	}
+}
+
+namespace Test
+{
+	public class LegacyCssPage : Microsoft.Maui.Controls.ContentPage
+	{
+		public Microsoft.Maui.Controls.StyleSheets.StyleSheet Sheet { get; set; }
+	}
+}
+""", cancellationToken: TestContext.Current.CancellationToken);
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(legacyCssApi);
+		var result = RunGenerator<XamlGenerator>(compilation,
+			[new AdditionalCssFile("Legacy.css", "label { color: red; }", TargetPath: "Legacy.css", Enhanced: true),
+			 new AdditionalXamlFile("InlinePage.xaml", xaml, Enhanced: true)]);
+
+		Assert.Empty(result.Diagnostics);
+		var compiled = CompiledSource(result);
+		var inline = result.GeneratedTrees.Single(t => t.FilePath.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)).ToString();
+		Assert.Contains("StyleSheet.RegisterCompiled(", compiled, StringComparison.Ordinal);
+		Assert.Contains("StyleSheet.CreateCompiled(", inline, StringComparison.Ordinal);
+		Assert.DoesNotContain("RegisterCompiledEnhancedCss(", compiled, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateCompiledEnhancedCss(", inline, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void EnhancedCssCompilesCommentSeparatedSelectorTokens()
+	{
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
+			new AdditionalCssFile("Comments.css", "label/**/.primary { color: red; } label /**/.secondary { color: blue; }",
+				TargetPath: "Comments.css", Enhanced: true));
+
+		Assert.Empty(result.Diagnostics);
+		var compiled = CompiledSource(result);
+		Assert.Contains("\"label.primary\"", compiled, StringComparison.Ordinal);
+		Assert.Contains("\"label .secondary\"", compiled, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("label::before")]
+	[InlineData("label:not(#)")]
+	public void EnhancedCssReportsIgnoredRulesAsInformation(string invalidSelector)
+	{
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
+			new AdditionalCssFile("Partial.css", $"label {{ color: red; }}\n{invalidSelector} {{ color: blue; }}", TargetPath: "Partial.css", Enhanced: true));
+
+		var diagnostic = Assert.Single(result.Diagnostics);
+		Assert.Equal("MAUIG1051", diagnostic.Id);
+		Assert.Equal(DiagnosticSeverity.Info, diagnostic.Severity);
+		Assert.Contains(invalidSelector, diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+		Assert.Equal(1, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void CssLimitsMalformedInputDiagnosticsWithoutLosingLaterRules(bool enhanced)
+	{
+		const int limit = CssParser.MaxEnhancedDiagnostics;
+		var css = string.Concat(Enumerable.Repeat("  }\r\n", limit + 20)) + "label { color: red; }";
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
+			new AdditionalCssFile("Malformed.css", css, TargetPath: "Malformed.css", Enhanced: enhanced));
+
+		if (!enhanced)
+		{
+			var diagnostic = Assert.Single(result.Diagnostics);
+			Assert.Equal("MAUIG1050", diagnostic.Id);
+			Assert.DoesNotContain("MauiEnhancedCssEnabled", diagnostic.GetMessage(), StringComparison.Ordinal);
+			return;
+		}
+
+		Assert.Equal(limit + 1, result.Diagnostics.Length);
+		Assert.All(result.Diagnostics, diagnostic => Assert.Equal("MAUIG1051", diagnostic.Id));
+		Assert.Equal(new LinePosition(0, 2), result.Diagnostics[0].Location.GetLineSpan().StartLinePosition);
+		Assert.Equal(new LinePosition(limit - 1, 2), result.Diagnostics[limit - 1].Location.GetLineSpan().StartLinePosition);
+		Assert.Equal(new LinePosition(limit, 2), result.Diagnostics[limit].Location.GetLineSpan().StartLinePosition);
+		Assert.Contains("suppressed", result.Diagnostics[limit].GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("\"label\"", CompiledSource(result), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ValidRulesDoNotConsumeTheEnhancedCssDiagnosticBudget()
+	{
+		const int validRules = CssParser.MaxEnhancedDiagnostics + 1;
+		var css = string.Concat(Enumerable.Repeat("label { color: red; }\n", validRules))
+			+ "{ invalid; }\n label::before { color: blue; }";
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
+			new AdditionalCssFile("LateIssues.css", css, TargetPath: "LateIssues.css", Enhanced: true));
+
+		Assert.Equal(
+			new[] { new LinePosition(validRules, 0), new LinePosition(validRules, 2), new LinePosition(validRules + 1, 1) },
+			result.Diagnostics.Select(diagnostic => diagnostic.Location.GetLineSpan().StartLinePosition));
+	}
+
+	[Fact]
+	public void EnhancedInlineXamlCssIsCompiled()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.InlinePage">
+	<ContentPage.Resources>
+		<StyleSheet>@media (min-width: 768px) { label:hover { color: red; } }</StyleSheet>
+	</ContentPage.Resources>
+</ContentPage>
+""";
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), new AdditionalXamlFile("InlinePage.xaml", xaml, Enhanced: true));
+
+		Assert.Empty(result.Diagnostics);
+		var generated = result.Results.Single().GeneratedSources.Single(gs => gs.HintName.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
+		Assert.Contains("StyleSheet.CreateCompiledEnhancedCss(", generated, StringComparison.Ordinal);
+		Assert.Contains("\"(min-width: 768px)\"", generated, StringComparison.Ordinal);
 	}
 
 	static readonly Assembly ControlsAssembly = typeof(Microsoft.Maui.Controls.StyleSheets.StyleSheet).Assembly;

@@ -267,7 +267,15 @@ namespace Microsoft.Maui.Controls
 			if (window._batchFrameUpdate == 0)
 			{
 				window.SizeChanged?.Invoke(window, EventArgs.Empty);
+				window.EvaluateCssMediaQueries();
 			}
+		}
+
+		/// <summary>Restyles the window when an enhanced CSS <c>@media</c> condition changes with its size or the app theme.</summary>
+		internal void EvaluateCssMediaQueries()
+		{
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				StyleSheets.CssCascade.OnWindowChanged(this);
 		}
 
 		void IWindow.FrameChanged(Rect frame)
@@ -293,6 +301,7 @@ namespace Microsoft.Maui.Controls
 			if (_batchFrameUpdate == 0 && shouldTriggerSizeChanged)
 			{
 				SizeChanged?.Invoke(this, EventArgs.Empty);
+				EvaluateCssMediaQueries();
 			}
 		}
 

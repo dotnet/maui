@@ -86,6 +86,7 @@ namespace Microsoft.Maui.Controls
 		bool _isViewConstructed;
 
 		PointerGestureRecognizer _recognizerForPointerOverState;
+		bool _tracksCssHover;
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="View"/> class
@@ -285,9 +286,19 @@ namespace Microsoft.Maui.Controls
 			base.ChangeVisualState();
 		}
 
+		internal void SetCssHoverTracking(bool track)
+		{
+			if (_tracksCssHover == track)
+				return;
+			_tracksCssHover = track;
+			CheckPointerOver();
+			if (_recognizerForPointerOverState == null && IsPointerOver)
+				SetPointerOver(false, false);
+		}
+
 		void CheckPointerOver() =>
 			PointerGestureRecognizer
-				.SetupForPointerOverVSM(this, static (view, result) => ((View)view).SetPointerOver(result), ref _recognizerForPointerOverState);
+				.SetupForPointerOver(this, static (view, result) => ((View)view).SetPointerOver(result), ref _recognizerForPointerOverState, _tracksCssHover);
 
 		/// <summary>
 		/// Gets the child elements that are visually beneath the specified <paramref name="point" />.

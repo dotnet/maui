@@ -5,7 +5,11 @@ namespace Microsoft.Maui.Controls.SourceGen.Css;
 /// <summary>
 /// A CSS rule as the runtime stylesheet parser reads it: the selector text before the opening brace and the declarations it keeps.
 /// </summary>
-sealed record CssRule(string Selector, IReadOnlyList<KeyValuePair<string, string>> Declarations);
+sealed record CssRule(string Selector, IReadOnlyList<KeyValuePair<string, string>> Declarations)
+{
+	/// <summary>The condition of the enclosing <c>@media</c> rule (enhanced CSS only).</summary>
+	public string? Media { get; init; }
+}
 
 enum CssDiagnosticKind
 {
@@ -22,6 +26,9 @@ sealed record CssDiagnostic(CssDiagnosticKind Kind, string Message, int Line, in
 /// The rules of a stylesheet, or <see langword="null"/> rules when it can't be compiled and must be parsed at runtime.
 /// </summary>
 sealed record CssParseResult(IReadOnlyList<CssRule>? Rules, IReadOnlyList<CssDiagnostic> Diagnostics);
+
+/// <summary>A stylesheet read with the enhanced CSS grammar (<c>MauiEnhancedCssEnabled</c>), which always loads.</summary>
+sealed record CssEnhancedParseResult(Microsoft.Maui.Controls.StyleSheets.CssParsedSheet Sheet, IReadOnlyList<CssDiagnostic> Diagnostics);
 
 static class CssDiagnostics
 {

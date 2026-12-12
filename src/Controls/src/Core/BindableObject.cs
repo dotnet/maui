@@ -1776,6 +1776,15 @@ namespace Microsoft.Maui.Controls
 			public object GetBoxedClearedValue(SetterSpecificity specificity)
 				=> Count == 0 || specificity == TopSpecificity ? GetBoxedClearedValue() : GetBoxedValue();
 
+			public object GetValueBelow(SetterSpecificity upper, SetterSpecificity excluded)
+			{
+				if (Count >= 1 && TopSpecificity < upper && TopSpecificity != excluded)
+					return GetBoxedValue();
+				if (Count >= 2 && SecondSpecificity < upper && SecondSpecificity != excluded)
+					return GetBoxedSlot(1);
+				return Count >= 3 ? Rare.Overflow.GetValueBelow(upper, excluded) : null;
+			}
+
 			public object GetBoxedValue(SetterSpecificity specificity)
 			{
 				if (Count >= 1 && TopSpecificity == specificity)
@@ -2035,6 +2044,8 @@ namespace Microsoft.Maui.Controls
 				public object GetValue(SetterSpecificity specificity) => _context.IsTyped ? Typed.GetBoxedValue(specificity) : _context.ObjectValues.GetValue(specificity);
 				public object GetClearedValue() => _context.IsTyped ? Typed.GetBoxedClearedValue() : _context.ObjectValues.GetClearedValue();
 				public object GetClearedValue(SetterSpecificity specificity) => _context.IsTyped ? Typed.GetBoxedClearedValue(specificity) : _context.ObjectValues.GetClearedValue(specificity);
+				public object GetValueBelow(SetterSpecificity upper, SetterSpecificity excluded)
+					=> _context.IsTyped ? Typed.GetValueBelow(upper, excluded) : _context.ObjectValues.GetValueBelow(upper, excluded);
 				public KeyValuePair<SetterSpecificity, object> GetSpecificityAndValue()
 					=> _context.IsTyped ? new KeyValuePair<SetterSpecificity, object>(Typed.GetSpecificity(), Typed.GetBoxedValue()) : _context.ObjectValues.GetSpecificityAndValue();
 

@@ -428,6 +428,7 @@ namespace Microsoft.Maui.Controls
 			{
 				UnApplyCore(target.Key, oldValue);
 				ApplyCore(target.Key, target.Value, newValue);
+				RefreshCssThickness(target.Key);
 			}
 		}
 
@@ -444,7 +445,10 @@ namespace Microsoft.Maui.Controls
 
 			var mergedStyle = MergedStyle.Get(bindable);
 			if (mergedStyle?.TryRefreshComposedClassStyles(this, oldValue, newValue) == true)
+			{
+				RefreshCssThickness(bindable);
 				return;
+			}
 
 			void RefreshOwner()
 			{
@@ -477,7 +481,16 @@ namespace Microsoft.Maui.Controls
 			}
 
 			if (mergedStyle?.TryRefreshImplicitSettersAbove(this, RefreshNestedOwner) != true)
+			{
 				RefreshOwner();
+				RefreshCssThickness(bindable);
+			}
+		}
+
+		static void RefreshCssThickness(BindableObject target)
+		{
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled && target is Element element)
+				StyleSheets.CssCascade.OnImplicitStyleChanged(element);
 		}
 
 		sealed class AppliedTarget

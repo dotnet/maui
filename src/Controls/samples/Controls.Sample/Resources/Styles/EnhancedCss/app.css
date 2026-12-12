@@ -1,0 +1,63 @@
+/* A small Bootstrap-like stylesheet. Requires <MauiEnhancedCssEnabled>true</MauiEnhancedCssEnabled>. */
+@import "theme.css";
+
+/* color and font-* are inherited by the labels and buttons of the page. */
+.enhanced-css {
+    background-color: var(--body-bg);
+    color: var(--body-color);
+    font: 400 1rem "Segoe UI", sans-serif;
+    padding: var(--spacer);
+}
+
+.h1 {
+    font: 700 calc(1.5rem + 4px) "Lobster Two", serif;
+}
+
+.text-muted {
+    color: var(--secondary) !important;
+}
+
+.card {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    padding: calc(var(--spacer) / 2) var(--spacer);
+    margin: 0 0 var(--spacer) 0;
+}
+
+.btn {
+    background-color: var(--secondary);
+    color: #ffffff;
+    border-radius: 6px;
+    padding: 0.375rem 0.75rem;
+}
+
+.btn-primary {
+    background-color: var(--primary);
+}
+
+.btn-danger {
+    background-color: var(--danger);
+}
+
+.btn:hover {
+    opacity: 0.85;
+}
+
+.btn:disabled {
+    opacity: 0.5;
+}
+
+.card stacklayout > label:first-child {
+    font-weight: bold;
+}
+
+/* Wide windows show the cards side by side. Later rules win over earlier ones, also across @media blocks. */
+.cards {
+    -maui-orientation: vertical;
+}
+
+@media (min-width: 768px) {
+    .cards {
+        -maui-orientation: horizontal;
+    }
+}

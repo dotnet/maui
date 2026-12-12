@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using Microsoft.Maui.Controls.StyleSheets;
 
 namespace Microsoft.Maui.Controls.SourceGen.Css;
@@ -13,6 +14,8 @@ namespace Microsoft.Maui.Controls.SourceGen.Css;
 /// </summary>
 static class CssParser
 {
+	internal const int MaxEnhancedDiagnostics = 100;
+
 	public static CssParseResult Parse(string css)
 	{
 		var diagnostics = new List<CssDiagnostic>();
@@ -180,6 +183,70 @@ static class CssParser
 		public int Column { get; } = column;
 	}
 
+	/// <summary>
+	/// Reads a stylesheet with the enhanced CSS grammar, using the runtime's own parser. Content the runtime skips is
+	/// reported as info, with the reason.
+	/// </summary>
+	public static CssEnhancedParseResult ParseEnhanced(string css, CancellationToken cancellationToken)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+		var sheet = CssSheetParser.Parse(css, MaxEnhancedDiagnostics + 1);
+		var issues = new List<CssParseIssue>(sheet.Issues);
+		foreach (var rule in sheet.Rules)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			if (issues.Count > MaxEnhancedDiagnostics)
+				break;
+			if (HasUnsupportedSelector(rule))
+				issues.Add(new CssParseIssue(rule.Position, $"rule with the unsupported selector '{rule.Selector}' is ignored."));
+		}
+		if (issues.Count == 0)
+			return new CssEnhancedParseResult(sheet, Array.Empty<CssDiagnostic>());
+		issues.Sort(static (a, b) => a.Position.CompareTo(b.Position));
+
+		var diagnostics = new List<CssDiagnostic>(issues.Count);
+		using var reader = new PositionTrackingReader(css);
+		for (var i = 0; i < issues.Count; i++)
+		{
+			var issue = issues[i];
+			cancellationToken.ThrowIfCancellationRequested();
+			reader.AdvanceTo(issue.Position, cancellationToken);
+			var message = i == MaxEnhancedDiagnostics
+				? "The stylesheet has more ignored content; additional CSS diagnostics are suppressed."
+				: issue.Message;
+			diagnostics.Add(new CssDiagnostic(CssDiagnosticKind.Ignored, message, reader.Line, reader.Column));
+		}
+		return new CssEnhancedParseResult(sheet, diagnostics);
+	}
+
+	static bool HasUnsupportedSelector(CssParsedRule rule) => Selector.ParseEnhanced(rule.Selector) == Selector.Invalid;
+
+	/// <summary>Adds a hint to the failure of a stylesheet that enhanced CSS (<c>MauiEnhancedCssEnabled</c>) loads without skipping anything.</summary>
+	public static IReadOnlyList<CssDiagnostic> WithEnhancedCssHint(IReadOnlyList<CssDiagnostic> diagnostics, string css, CancellationToken cancellationToken)
+	{
+		var failure = -1;
+		for (var i = 0; i < diagnostics.Count && failure < 0; i++)
+		{
+			if (diagnostics[i].Kind == CssDiagnosticKind.FailsAtRuntime)
+				failure = i;
+		}
+		if (failure < 0)
+			return diagnostics;
+		cancellationToken.ThrowIfCancellationRequested();
+		var sheet = CssSheetParser.Parse(css, issueLimit: 1);
+		if (sheet.Issues.Count != 0)
+			return diagnostics;
+		foreach (var rule in sheet.Rules)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			if (HasUnsupportedSelector(rule))
+				return diagnostics;
+		}
+		var result = new List<CssDiagnostic>(diagnostics);
+		result[failure] = result[failure] with { Message = result[failure].Message + " Setting MauiEnhancedCssEnabled to true in the project supports it." };
+		return result;
+	}
+
 	/// <summary>Reads a string while tracking the 1-based line and column of the next character.</summary>
 	sealed class PositionTrackingReader(string text) : TextReader
 	{
@@ -189,6 +256,16 @@ static class CssParser
 		public int Column { get; private set; } = 1;
 
 		public override int Peek() => _index < text.Length ? text[_index] : -1;
+
+		public void AdvanceTo(int position, CancellationToken cancellationToken)
+		{
+			while (_index < position && _index < text.Length)
+			{
+				if ((_index & 0xfff) == 0)
+					cancellationToken.ThrowIfCancellationRequested();
+				Read();
+			}
+		}
 
 		public override int Read()
 		{
