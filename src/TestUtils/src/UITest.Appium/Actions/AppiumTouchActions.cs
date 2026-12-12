@@ -114,17 +114,8 @@ namespace UITest.Appium
 
 			CommandResponse ProcessException()
 			{
-				if (_appiumApp.GetTestDevice() == TestDevice.iOS && _appiumApp.Config.GetProperty<bool>("DirectLaunch"))
-				{
-					var size = element.Size;
-					_appiumApp.Driver.ExecuteScript("mobile: tap", new Dictionary<string, object>
-					{
-						["elementId"] = element.Id,
-						["x"] = size.Width / 2,
-						["y"] = size.Height / 2,
-					});
-					return CommandResponse.SuccessEmptyResponse;
-				}
+				if (_appiumApp.GetTestDevice() == TestDevice.iOS)
+					return TapIOSCenter(_appiumApp, element);
 
 				// Some elements aren't "clickable" from an automation perspective (e.g., Frame renders as a Border
 				// with content in it; if the content is just a TextBlock, we'll end up here)
@@ -134,6 +125,18 @@ namespace UITest.Appium
 				TapCoordinates(p.X, p.Y);
 				return CommandResponse.SuccessEmptyResponse;
 			}
+		}
+
+		internal static CommandResponse TapIOSCenter(AppiumApp app, AppiumElement element)
+		{
+			var size = element.Size;
+			app.Driver.ExecuteScript("mobile: tap", new Dictionary<string, object>
+			{
+				["elementId"] = element.Id,
+				["x"] = size.Width / 2,
+				["y"] = size.Height / 2,
+			});
+			return CommandResponse.SuccessEmptyResponse;
 		}
 
 		CommandResponse TapCoordinates(float x, float y)

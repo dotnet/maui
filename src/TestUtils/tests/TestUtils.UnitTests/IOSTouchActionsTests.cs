@@ -10,22 +10,26 @@ namespace Microsoft.Maui.TestUtils.UnitTests;
 public class IOSTouchActionsTests
 {
 	[Theory]
-	[InlineData(TestDevice.iOS, true)]
-	[InlineData(TestDevice.iOS, false)]
-	[InlineData(TestDevice.Android, true)]
-	public void FailedNativeTapUsesElementRelativeFallbackOnlyForDirectLaunchIOS(TestDevice device, bool directLaunch)
+	[InlineData("tap", TestDevice.iOS, true)]
+	[InlineData("tap", TestDevice.iOS, false)]
+	[InlineData("tap", TestDevice.Android, true)]
+	[InlineData("click", TestDevice.iOS, true)]
+	[InlineData("click", TestDevice.iOS, false)]
+	[InlineData("click", TestDevice.Android, true)]
+	public void FailedNativeClickOrTapUsesElementRelativeFallbackOnIOS(string command, TestDevice device, bool directLaunch)
 	{
-		using var driver = new RecordingDriver { ClickFails = true };
+		using var driver = new RecordingDriver { ClickFails = true, RejectClickablePoint = device == TestDevice.iOS };
 		var config = new Config();
 		config.SetProperty("TestDevice", device);
 		config.SetProperty("DirectLaunch", directLaunch);
-		var actions = new AppiumTouchActions(new TestApp(driver, config));
+		var app = new TestApp(driver, config);
+		ICommandExecutionGroup actions = command == "tap" ? new AppiumTouchActions(app) : new AppiumMouseActions(app);
 
-		var response = actions.Execute("tap",
+		var response = actions.Execute(command,
 			new Dictionary<string, object> { ["element"] = new AppiumElement(driver, "target") });
 
 		Assert.Equal(CommandResponseResult.Success, response.Result);
-		if (device != TestDevice.iOS || !directLaunch)
+		if (device != TestDevice.iOS)
 		{
 			Assert.Null(driver.Script);
 			Assert.Equal("ClickablePoint", driver.RequestedAttribute);
@@ -44,16 +48,19 @@ public class IOSTouchActionsTests
 		Assert.Equal(10, tap["y"]);
 	}
 
-	[Fact]
-	public void SuccessfulNativeTapDoesNotFallback()
+	[Theory]
+	[InlineData("tap")]
+	[InlineData("click")]
+	public void SuccessfulNativeClickOrTapDoesNotFallback(string command)
 	{
 		using var driver = new RecordingDriver();
 		var config = new Config();
 		config.SetProperty("TestDevice", TestDevice.iOS);
 		config.SetProperty("DirectLaunch", true);
-		var actions = new AppiumTouchActions(new TestApp(driver, config));
+		var app = new TestApp(driver, config);
+		ICommandExecutionGroup actions = command == "tap" ? new AppiumTouchActions(app) : new AppiumMouseActions(app);
 
-		var response = actions.Execute("tap",
+		var response = actions.Execute(command,
 			new Dictionary<string, object> { ["element"] = new AppiumElement(driver, "target") });
 
 		Assert.Equal(CommandResponseResult.Success, response.Result);
@@ -70,6 +77,7 @@ public class IOSTouchActionsTests
 	sealed class RecordingDriver() : IOSDriver(new Uri("http://127.0.0.1:1"), new AppiumOptions())
 	{
 		public bool ClickFails { get; init; }
+		public bool RejectClickablePoint { get; init; }
 		public Dictionary<string, object>? Script { get; private set; }
 		public string? RequestedAttribute { get; private set; }
 		public bool PerformedActions { get; private set; }
@@ -94,6 +102,8 @@ public class IOSTouchActionsTests
 					break;
 				case var _ when driverCommandToExecute == DriverCommand.GetElementAttribute:
 					RequestedAttribute = (string)parameters["name"];
+					if (RejectClickablePoint && RequestedAttribute == "ClickablePoint")
+						throw new WebDriverException("The attribute 'ClickablePoint' is unknown.");
 					value = "120,90";
 					break;
 				case var _ when driverCommandToExecute == DriverCommand.Actions:
