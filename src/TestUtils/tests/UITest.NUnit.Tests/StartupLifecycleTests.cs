@@ -162,11 +162,38 @@ public class StartupLifecycleTests
 		var config = CreateConfig();
 		// An invalid simulator ID makes the real OS fallback fail without controlling a device.
 		config.SetProperty("Udid", "not-a-simulator");
-		using var driver = new RecordingIOSDriver { FailTermination = true };
+		using var driver = new RecordingIOSDriver { TerminationException = new WebDriverException("Termination failed") };
 		using var app = new RecordingApp(driver, config);
 		var lifecycle = new AppiumLifecycleActions(app);
 		Assert.Throws<InvalidOperationException>(() => lifecycle.Execute(command,
 			new Dictionary<string, object> { ["testName"] = "Second issue" }));
+		Assert.That(driver.LaunchedTargets, Is.Empty);
+	}
+
+	[TestCase("launchApp")]
+	[TestCase("resetApp")]
+	public void FailedIOSRelaunchWithoutUdidPreservesFixtureRecoveryDiagnostic(string command)
+	{
+		const string sessionLoss = "The session is either terminated or not started";
+		var config = CreateConfig();
+		config.SetProperty("DeviceName", "iPhone");
+		config.SetProperty("PlatformVersion", "18.5");
+		var sessionError = new WebDriverException(sessionLoss);
+		using var driver = new RecordingIOSDriver { TerminationException = sessionError };
+		using var app = new RecordingApp(driver, config) { State = ApplicationState.Unknown };
+
+		var error = Assert.Throws<InvalidOperationException>(() =>
+		{
+			if (command == "launchApp")
+				app.LaunchApp("Second issue");
+			else
+				app.ResetApp();
+		});
+
+		// UITest.FixtureSetup checks the full exception text before recreating the driver.
+		Assert.That(error.ToString(), Does.Contain(sessionLoss));
+		Assert.That(error.InnerException, Is.SameAs(sessionError));
+		Assert.That(driver.Calls, Is.EqualTo(new[] { "mobile: terminateApp" }));
 		Assert.That(driver.LaunchedTargets, Is.Empty);
 	}
 
@@ -315,7 +342,7 @@ public class StartupLifecycleTests
 		public List<string> Calls { get; } = new();
 		public List<string> LaunchedTargets { get; } = new();
 		public List<string> LaunchedConfigurations { get; } = new();
-		public bool FailTermination { get; set; }
+		public Exception TerminationException { get; set; }
 		public bool TerminateResult { get; set; } = true;
 		public Action OnTerminate { get; set; }
 		public Action OnLaunch { get; set; }
@@ -328,8 +355,8 @@ public class StartupLifecycleTests
 			if (driverCommandToExecute == "terminateApp")
 			{
 				Calls.Add("mobile: terminateApp");
-				if (FailTermination)
-					throw new WebDriverException("Termination failed");
+				if (TerminationException is not null)
+					throw TerminationException;
 				OnTerminate?.Invoke();
 				return new Response("recording", TerminateResult, WebDriverResult.Success);
 			}
@@ -339,15 +366,15 @@ public class StartupLifecycleTests
 				Calls.Add((string)script);
 				if ((string)script == "mobile: terminateApp")
 				{
-					if (FailTermination)
-						throw new WebDriverException("Termination failed");
+					if (TerminationException is not null)
+						throw TerminationException;
 					OnTerminate?.Invoke();
 					return new Response("recording", true, WebDriverResult.Success);
 				}
 				if ((string)script == "macos: terminateApp")
 				{
-					if (FailTermination)
-						throw new WebDriverException("Termination failed");
+					if (TerminationException is not null)
+						throw TerminationException;
 					OnTerminate?.Invoke();
 					return new Response("recording", true, WebDriverResult.Success);
 				}

@@ -186,12 +186,15 @@ namespace UITest.Appium
 
 		void RequireSuccessfulClose(IDictionary<string, object> parameters)
 		{
-			if (CloseApp(parameters).Result != CommandResponseResult.Success)
-				throw new InvalidOperationException("App termination failed; refusing to relaunch with stale startup state.");
+			if (CloseApp(parameters, out var closeError).Result != CommandResponseResult.Success)
+				throw new InvalidOperationException("App termination failed; refusing to relaunch with stale startup state.", closeError);
 		}
 
-		CommandResponse CloseApp(IDictionary<string, object> parameters)
+		CommandResponse CloseApp(IDictionary<string, object> parameters) => CloseApp(parameters, out _);
+
+		CommandResponse CloseApp(IDictionary<string, object> parameters, out Exception? closeError)
 		{
+			closeError = null;
 			try
 			{
 				if (_app is null || _app.Driver is null)
@@ -200,8 +203,9 @@ namespace UITest.Appium
 				if (_app.AppState == ApplicationState.NotRunning)
 					return CommandResponse.SuccessEmptyResponse;
 			}
-			catch (Exception)
+			catch (Exception ex)
 			{
+				closeError = ex;
 				// App might be too locked up to even report state — try force close
 				return ForceCloseAppAndWaitForMac(parameters);
 			}
@@ -240,6 +244,7 @@ namespace UITest.Appium
 			catch (Exception ex)
 			{
 				// Normal close failed — fall through to force close
+				closeError = ex.GetBaseException();
 				Debug.WriteLine($">>>>> CloseApp threw an exception, falling back to ForceCloseApp: {ex.Message}");
 			}
 
