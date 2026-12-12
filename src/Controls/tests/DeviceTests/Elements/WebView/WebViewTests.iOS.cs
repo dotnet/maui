@@ -450,9 +450,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task SecondWebViewSynchronizesCookiesForVisitedHost(bool clearCookies)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task SecondWebViewSynchronizesCookiesForVisitedHost(bool clearCookies, bool usePlainWebView)
 		{
 			SetupBuilder();
 
@@ -475,14 +476,19 @@ namespace Microsoft.Maui.DeviceTests
 				if (clearCookies)
 					webView.Cookies = new CookieContainer();
 
-				using var view = new MauiWKWebView(handler);
+				using WKWebView view = usePlainWebView
+					? new WKWebView(CoreGraphics.CGRect.Empty, handler.PlatformView.Configuration)
+					: new MauiWKWebView(handler);
 				using var navigationDelegate = new MauiWebViewNavigationDelegate(handler);
 				view.NavigationDelegate = navigationDelegate;
 				var loaded = WaitForNavigatedAsync(webView, second);
 
 				await view.AttachAndRun(async () =>
 				{
-					view.LoadUrl(second);
+					if (view is MauiWKWebView mauiWebView)
+						mauiWebView.LoadUrl(second);
+					else
+						view.LoadRequest(new NSUrlRequest(new NSUrl(second)));
 					await loaded;
 					var request = Assert.Single(server.RequestsFor("/second"));
 					if (clearCookies)

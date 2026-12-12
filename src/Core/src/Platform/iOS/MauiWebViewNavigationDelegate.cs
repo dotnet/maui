@@ -46,9 +46,11 @@ namespace Microsoft.Maui.Platform
 					attachedView.Configuration.WebsiteDataStore.Handle == webView.Configuration.WebsiteDataStore.Handle)
 					owner.ProcessNavigatedAsync(secondaryUrl, OwnsNavigation).FireAndForget();
 
-				bool OwnsNavigation() => secondary is not null && owner is not null && secondary.IsIndependentView(owner) &&
+				bool OwnsNavigation() => owner is not null && handler.IsConnected() && !webView.IsLoading &&
+					(secondary is null || secondary.IsIndependentView(owner)) &&
+					string.Equals(GetUrl(webView), secondaryUrl, StringComparison.Ordinal) &&
 					ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
-					ReferenceEquals(view.Cookies, cookieJar) && owner.SourceVersion == sourceVersion && secondary.LoadVersion == loadVersion;
+					ReferenceEquals(view.Cookies, cookieJar) && owner.SourceVersion == sourceVersion && secondary?.LoadVersion == loadVersion;
 				return;
 			}
 
