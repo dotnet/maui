@@ -1864,9 +1864,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				// A Position assignment from the null CurrentItem notification also owns the reset.
 				sourceResetOrigin = 0;
 			}
-			else if (sourceResetOrigin < 0 && _sourceResetScope is { IsOffsetRepair: true } scope &&
-				ReferenceEquals(scope.Source, ItemsSource) && carousel.CurrentItem is null &&
-				OperatingSystem.IsIOSVersionAtLeast(26))
+			else if (sourceResetOrigin < 0 && _sourceResetScope is { IsOffsetRepair: true } &&
+				IsCapturingSourceResetScroll && carousel.CurrentItem is null)
 			{
 				// Native offset repair can raise Scrolled after both reset notifications have returned.
 				sourceResetOrigin = 0;

@@ -499,12 +499,12 @@ namespace Microsoft.Maui.DeviceTests
 		async Task AssertSourceOffsetRepairRedirectCentersReplacementItem(
 			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true, int target = 3)
 		{
-			// A direct Position write during offset repair is only captured on iOS 26.
-			if ((!loop || (scrollToMode is null && !useCurrentItem)) && !OperatingSystem.IsIOSVersionAtLeast(26))
+			if (!loop && !OperatingSystem.IsIOSVersionAtLeast(26))
 			{
 				return;
 			}
 
+			bool debouncesPositionRedirect = scrollToMode is null && !useCurrentItem && OperatingSystem.IsIOSVersionAtLeast(26);
 			SetupCarouselViewHandler2();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
@@ -561,7 +561,7 @@ namespace Microsoft.Maui.DeviceTests
 				carousel.ItemsSource = replacement;
 				Assert.True(redirected, "Native offset repair did not raise Scrolled with the replacement selection still unset.");
 				Assert.Equal(target, carousel.Position);
-				if (scrollToMode is not null || useCurrentItem)
+				if (!debouncesPositionRedirect)
 				{
 					Assert.Same(replacement[target], carousel.CurrentItem);
 				}
@@ -584,12 +584,12 @@ namespace Microsoft.Maui.DeviceTests
 					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
 					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
 				}, message: "The redirect did not bring the requested replacement item into view.");
-				if (scrollToMode is not null || useCurrentItem)
+				if (!debouncesPositionRedirect)
 				{
 					Assert.Equal(new object[] { null, replacement[target] }, changes);
 				}
 
-				if (useCurrentItem)
+				if (scrollToMode is null)
 				{
 					carousel.Position = 1;
 					await AssertEventually(() => carousel.Position == 1 && indicator.Position == 1 &&
