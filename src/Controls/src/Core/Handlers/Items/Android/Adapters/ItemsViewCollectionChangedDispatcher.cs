@@ -963,6 +963,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView
 			} ||
+			(IsAnchoredCollectionWithKeepScrollOffset() && _indexScroll is null && HasOnlyBackgroundReplacements(snapshot)) ||
 			(_collectionView is
 			{
 				IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
