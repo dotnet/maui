@@ -2750,10 +2750,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task PositionChangedCanRedirectResizedSourceReplacementScroll(bool rotate, bool loop)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, true)]
+		public async Task PositionChangedCanRedirectResizedSourceReplacementScroll(bool rotate, bool loop, bool fromOffsetRepair)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -2763,9 +2765,11 @@ namespace Microsoft.Maui.DeviceTests
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var initialPosition = fromOffsetRepair ? 2 : 0;
 			var carousel = new CarouselView
 			{
 				Loop = loop,
+				Position = initialPosition,
 				WidthRequest = 300,
 				HeightRequest = 200,
 				VerticalOptions = LayoutOptions.Center,
@@ -2780,20 +2784,41 @@ namespace Microsoft.Maui.DeviceTests
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
 				var collectionView = controller.CollectionView;
 				await AssertEventually(() => controller.InitialPositionSet &&
-					carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					carousel.Position == initialPosition && ReferenceEquals(carousel.CurrentItem, items[initialPosition]) &&
 					!controller.IsScrollInteractionActive());
 				controller.UpdateResizeState();
 
 				bool requestedScroll = false;
 				bool redirected = false;
-				carousel.CurrentItemChanged += (_, args) =>
+				void RequestScroll()
 				{
-					if (!requestedScroll && args.CurrentItem is null)
+					if (!requestedScroll)
 					{
 						requestedScroll = true;
 						carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: true);
 					}
-				};
+				}
+
+				if (fromOffsetRepair)
+				{
+					carousel.Scrolled += (_, _) =>
+					{
+						if (carousel.CurrentItem is null && carousel.Position == 0)
+						{
+							RequestScroll();
+						}
+					};
+				}
+				else
+				{
+					carousel.CurrentItemChanged += (_, args) =>
+					{
+						if (args.CurrentItem is null)
+						{
+							RequestScroll();
+						}
+					};
+				}
 				carousel.PositionChanged += (_, args) =>
 				{
 					if (!redirected && args.CurrentPosition == 3)

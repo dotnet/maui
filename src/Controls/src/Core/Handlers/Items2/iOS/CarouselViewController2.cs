@@ -650,7 +650,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				// Layout itself may have notified a listener, which has already moved the carousel.
-				if (_sourceResetScrollTarget >= 0)
+				if (HasSourceResetScrollRedirect())
 				{
 					return _sourceResetScrollTarget;
 				}
@@ -674,7 +674,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				CollectionView.ScrollToItem(indexPath, scrollPosition, false);
 
 #if MACCATALYST
-				if (_sourceResetScrollTarget < 0 && ReferenceEquals(ItemsView, carousel) &&
+				if (!HasSourceResetScrollRedirect() && ReferenceEquals(ItemsView, carousel) &&
 					ReferenceEquals(ItemsSource, source) && carousel.Loop == loop)
 				{
 					mauiCollectionView?.SetPendingScrollRestore((int)indexPath.Section, (int)indexPath.Item, scrollPosition);
@@ -688,6 +688,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_sourceResetScope = previousScope;
 				_isResettingSourceOffset = wasResettingSourceOffset;
 			}
+
+			bool HasSourceResetScrollRedirect() =>
+				_sourceResetScrollTarget >= 0 || (_scrollToTarget >= 0 && _scrollToIsSourceReset) ||
+				(_gotoPosition >= 0 && (_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset));
 		}
 
 		protected override bool IsHorizontal => ItemsView?.ItemsLayout?.Orientation == ItemsLayoutOrientation.Horizontal;
@@ -1688,7 +1692,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CancelPositionDebounce();
 			_scrollToOrigin = origin;
 			_scrollToTarget = target;
-			_scrollToIsSourceReset = IsNotifyingSourceReset;
+			_scrollToIsSourceReset = IsCapturingSourceResetScroll;
 			_scrollToAlignment = alignment;
 		}
 
