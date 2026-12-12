@@ -926,7 +926,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool UsesSynchronousReplacementCompatibilityMode(MarshalingObservableCollection snapshot) =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } or
 				{ IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } ||
-			(!IsReorderingAhead && _collectionView is { IsGrouped: false } collectionView &&
+			(!IsReorderingAhead && _collectionView is { } collectionView &&
+			 (!collectionView.IsGrouped || (collectionView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset &&
+				GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true)) &&
 			 (collectionView.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None &&
 			 IsSynchronousAppendEnabled() && HasOnlyBackgroundReplacements(snapshot)) ||
 			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
