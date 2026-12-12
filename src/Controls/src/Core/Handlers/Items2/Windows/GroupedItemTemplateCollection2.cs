@@ -28,6 +28,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	Dictionary<object, GroupEntry>? _materializedReferenceGroups;
 	Dictionary<object, GroupEntry>? _materializedValueGroups;
 	HashSet<object>? _changedDeferredGroups;
+	int[]? _inactiveSourcePositions;
 	volatile bool _outerSnapshotChanged;
 	bool _suppressNotifications;
 	bool _isCleanedUp;
@@ -119,7 +120,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var groups = RebuildFlatList(previousUntemplatedRows);
 		UpdateGroupSubscriptions(groups);
 		// Track invalidation of a deferred outer snapshot even when the displayed rows stay static.
-		if (_itemsSource is INotifyCollectionChanged incc && (observeChanges || _itemsSource is not ICollection))
+		if (_itemsSource is INotifyCollectionChanged incc &&
+			(observeChanges || _itemsSource is not ICollection ||
+				(_itemTemplate is null && (_materializedReferenceGroups is not null || _materializedValueGroups is not null))))
 		{
 			_groupsProxy.Subscribe(incc, _groupsChanged);
 		}
@@ -314,31 +317,52 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 
 		return snapshots;
+	}
 
-		static int MapSourceIndex(int index, NotifyCollectionChangedEventArgs? change)
+	static int MapSourceIndex(int index, NotifyCollectionChangedEventArgs? change)
+	{
+		if (change is null || index < 0)
+			return index;
+
+		var oldCount = change.OldItems?.Count ?? 0;
+		var newCount = change.NewItems?.Count ?? 0;
+		var oldIndex = change.OldStartingIndex;
+		var newIndex = change.NewStartingIndex;
+		if (change.Action == NotifyCollectionChangedAction.Reset ||
+			(oldCount > 0 && oldIndex < 0) || (newCount > 0 && newIndex < 0))
+			return -1;
+
+		// Shift actual source positions, not group ordinals: duplicate group references
+		// can materialize distinct rows, and non-group entries can be skipped.
+		if (oldCount > 0 && index >= oldIndex)
 		{
-			if (change is null)
-				return index;
+			if (index - oldIndex < oldCount)
+				return change.Action == NotifyCollectionChangedAction.Move ? newIndex + index - oldIndex : -1;
 
-			var oldCount = change.OldItems?.Count ?? 0;
-			var newCount = change.NewItems?.Count ?? 0;
-			var oldIndex = change.OldStartingIndex;
-			var newIndex = change.NewStartingIndex;
-			if (change.Action == NotifyCollectionChangedAction.Reset ||
-				(oldCount > 0 && oldIndex < 0) || (newCount > 0 && newIndex < 0))
-				return -1;
+			index -= oldCount;
+		}
 
-			// Shift actual source positions, not group ordinals: duplicate group references
-			// can materialize distinct rows, and non-group entries can be skipped.
-			if (oldCount > 0 && index >= oldIndex)
+		return newCount > 0 && index >= newIndex ? index + newCount : index;
+	}
+
+	Dictionary<int, (GroupEntry Entry, int FirstRow)>? GetShiftedUntemplatedPositions()
+	{
+		lock (_groupsProxy)
+		{
+			if (_inactiveSourcePositions is not { } positions)
+				return null;
+
+			var shifted = new Dictionary<int, (GroupEntry, int)>();
+			var row = 0;
+			for (var i = 0; i < positions.Length; i++)
 			{
-				if (index - oldIndex < oldCount)
-					return change.Action == NotifyCollectionChangedAction.Move ? newIndex + index - oldIndex : -1;
-
-				index -= oldCount;
+				var entry = _groupEntries[i];
+				if (positions[i] >= 0 && entry.Group is not ICollection)
+					shifted.Add(positions[i], (entry, row));
+				row += entry.ItemCount;
 			}
 
-			return newCount > 0 && index >= newIndex ? index + newCount : index;
+			return shifted;
 		}
 	}
 
@@ -363,6 +387,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		Dictionary<object, int>? valueOccurrences = null;
 		var previousRow = 0;
 		var sourceIndex = -1;
+		var shiftedPositions = previousUntemplatedRows?.GetShiftedUntemplatedPositions();
 
 		// A child-only change or observer switch must not regenerate displayed deferred outer groups.
 		var groups = displayedGroups is not null ? GetDisplayedGroups(displayedGroups) : _itemsSource;
@@ -414,8 +439,18 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				Items.Add(header);
 			}
 
-			var previousGroup = previousUntemplatedRows is not null && groupIndex < previousUntemplatedRows._groupEntries.Count
-				? previousUntemplatedRows._groupEntries[groupIndex] : null;
+			GroupEntry? previousGroup = null;
+			var firstPreviousRow = previousRow;
+			if (shiftedPositions is not null)
+			{
+				if (shiftedPositions.TryGetValue(sourceIndex, out var previous))
+					(previousGroup, firstPreviousRow) = previous;
+			}
+			else if (previousUntemplatedRows is not null && groupIndex < previousUntemplatedRows._groupEntries.Count)
+			{
+				previousGroup = previousUntemplatedRows._groupEntries[groupIndex];
+				previousRow += previousGroup.ItemCount;
+			}
 			// A deferred group may generate new instances each time. The observer switch must not
 			// replace displayed rows; refresh notifying groups on opt-in only if their snapshot is no longer current.
 			if (previousDeferredRows is not null && previousDeferredRows.TryGetValue(sourceIndex, out var snapshot) &&
@@ -436,7 +471,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			{
 				groupEntry.ItemCount = previousGroup.ItemCount;
 				for (int i = 0; i < previousGroup.ItemCount; i++)
-					Items.Add(previousUntemplatedRows![previousRow + i]);
+					Items.Add(previousUntemplatedRows![firstPreviousRow + i]);
 			}
 			else
 			{
@@ -446,8 +481,6 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 					groupEntry.ItemCount++;
 				}
 			}
-
-			previousRow += previousGroup?.ItemCount ?? 0;
 
 			var footer = CreateFooterContext(group);
 			if (footer is not null)
@@ -461,6 +494,20 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	void OnGroupsChanged(object? sender, NotifyCollectionChangedEventArgs args)
 	{
+		if (!ObservesChanges && _itemTemplate is null)
+		{
+			lock (_groupsProxy)
+			{
+				// Track only the surviving positions, not the history of edits while the projection is static.
+				var previous = _inactiveSourcePositions;
+				var positions = _inactiveSourcePositions ??= new int[_groupEntries.Count];
+				for (var i = 0; i < positions.Length; i++)
+					positions[i] = MapSourceIndex(previous is null ? _groupEntries[i].SourceIndex : previous[i], args);
+				_outerSnapshotChanged = true;
+			}
+			return;
+		}
+
 		_outerSnapshotChanged = true;
 		if (ObservesChanges && _container.TryGetTarget(out var container))
 		{

@@ -1060,6 +1060,46 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task UntemplatedGroupingKeepsSelectionWhenEnablingTapsAfterOuterEdits(bool repeatedGroup)
+		{
+			SetupBuilderCollectionView2();
+			var group = Enumerable.Range(0, 1).Select(i => new GeneratedRow(i));
+			var groups = new ObservableCollection<IEnumerable> { group };
+			if (repeatedGroup)
+				groups.Add(group);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = groups
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var oldRows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var displayedRow = oldRows[repeatedGroup ? 1 : 0];
+				collectionView.SelectedItems.Add(displayedRow);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(displayedRow, item)));
+
+				if (repeatedGroup)
+					groups.RemoveAt(0);
+				var insertedRow = new GeneratedRow(1);
+				groups.Insert(0, new[] { insertedRow });
+				Assert.Same(displayedRow, oldRows[repeatedGroup ? 1 : 0]);
+
+				collectionView.ItemTapped += (_, _) => { };
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal(2, rows.Count);
+				Assert.Same(insertedRow, rows[0]);
+				Assert.Same(displayedRow, rows[1]);
+				Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+				Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task UntemplatedGroupingKeepsDisplayedRowsAcrossOuterGroupChanges(bool repeatedGroup)
 		{
 			SetupBuilderCollectionView2();
