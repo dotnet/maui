@@ -909,6 +909,8 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		[Theory]
 		[InlineData("700 16px Arial", FontAttributes.Bold, 16, "Arial")]
 		[InlineData("italic 600 1rem/1.5 \"Open Sans\", sans-serif", FontAttributes.Bold | FontAttributes.Italic, 16, "Open Sans")]
+		[InlineData("16px 'My  Font', sans-serif", FontAttributes.None, 16, "My  Font")]
+		[InlineData("16px \"My\\\"  Font\", sans-serif", FontAttributes.None, 16, "My\"  Font")]
 		[InlineData("400 20 Arial", FontAttributes.None, 20, "Arial")]
 		[InlineData("12 Arial", FontAttributes.None, 12, "Arial")]
 		[InlineData("calc(32px / 2) Arial", FontAttributes.None, 16, "Arial")]

@@ -152,12 +152,23 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 			int depth = 0;
 			int end = 0;
+			char quote = '\0';
 			for (; end < value.Length; end++)
 			{
 				char c = value[end];
+				if (quote != '\0')
+				{
+					if (c == '\\' && end + 1 < value.Length)
+						end++;
+					else if (c == quote)
+						quote = '\0';
+					continue;
+				}
 				if (depth == 0 && (char.IsWhiteSpace(c) || (commaSeparated && c == ',')))
 					break;
-				if (c == '(')
+				if (c is '\'' or '"')
+					quote = c;
+				else if (c == '(')
 					depth++;
 				else if (c == ')' && depth > 0)
 					depth--;
