@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -8,12 +9,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal class ObservableGroupedSource : IGroupableItemsViewSource, ICollectionChangedNotifier, IObservableItemsViewSource
 	{
+		const int TooManyNativeMoveDestinations = -2;
 		readonly GroupableItemsView _groupableItemsView;
 		readonly ICollectionChangedNotifier _notifier;
 		readonly IList _groupSource;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
+		readonly List<IEnumerable> _groupItems = new List<IEnumerable>();
+		// A non-observable group can change before its removal is reported to RecyclerView.
+		readonly List<int> _groupCounts = new List<int>();
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
+		(int Position, int Count, int FirstGroup, int LastGroup)? _pendingNativeInsertion;
+		(int Source, int FirstDestination, int SecondDestination)? _pendingNativeMove;
+		(int Start, long End)? _pendingNativeRangeChange;
+		bool _nativeGroupCountsUncertain;
+		(int Position, int Count)? _unreconciledNativeInsertion;
+		bool _pendingSnapshotRefresh;
 		bool _disposed;
 
 		public int Count
@@ -167,46 +178,684 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void NotifyItemChanged(IItemsViewSource group, int localIndex)
 		{
-			localIndex = GetAbsolutePosition(group, localIndex);
+			if (!TryGetPublishedPosition(group, ref localIndex))
+				return;
 			_notifier.NotifyItemChanged(this, localIndex);
 		}
 
 		public void NotifyItemInserted(IItemsViewSource group, int localIndex)
 		{
-			localIndex = GetAbsolutePosition(group, localIndex);
+			if (!TryGetPublishedPosition(group, ref localIndex))
+				return;
+			AdjustGroupCount(group, 1);
 			_notifier.NotifyItemInserted(this, localIndex);
 		}
 
 		public void NotifyItemMoved(IItemsViewSource group, int localFromIndex, int localToIndex)
 		{
-			localFromIndex = GetAbsolutePosition(group, localFromIndex);
+			if (!TryGetPublishedPosition(group, ref localFromIndex))
+				return;
 			localToIndex = GetAbsolutePosition(group, localToIndex);
 			_notifier.NotifyItemMoved(this, localFromIndex, localToIndex);
 		}
 
 		public void NotifyItemRangeChanged(IItemsViewSource group, int localStartIndex, int localEndIndex)
 		{
-			localStartIndex = GetAbsolutePosition(group, localStartIndex);
+			if (!TryGetPublishedPosition(group, ref localStartIndex))
+				return;
 			localEndIndex = GetAbsolutePosition(group, localEndIndex);
 			_notifier.NotifyItemRangeChanged(this, localStartIndex, localEndIndex);
 		}
 
 		public void NotifyItemRangeInserted(IItemsViewSource group, int localIndex, int count)
 		{
-			localIndex = GetAbsolutePosition(group, localIndex);
+			if (!TryGetPublishedPosition(group, ref localIndex))
+				return;
+			AdjustGroupCount(group, count);
 			_notifier.NotifyItemRangeInserted(this, localIndex, count);
 		}
 
 		public void NotifyItemRangeRemoved(IItemsViewSource group, int localIndex, int count)
 		{
-			localIndex = GetAbsolutePosition(group, localIndex);
+			if (!TryGetPublishedPosition(group, ref localIndex))
+				return;
+			AdjustGroupCount(group, -count);
 			_notifier.NotifyItemRangeRemoved(this, localIndex, count);
 		}
 
 		public void NotifyItemRemoved(IItemsViewSource group, int localIndex)
 		{
-			localIndex = GetAbsolutePosition(group, localIndex);
+			if (!TryGetPublishedPosition(group, ref localIndex))
+				return;
+			AdjustGroupCount(group, -1);
 			_notifier.NotifyItemRemoved(this, localIndex);
+		}
+
+		internal void NotifyItemReordered(int fromPosition, int toPosition, IItemsViewSource fromGroup, IItemsViewSource toGroup)
+		{
+			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
+			{
+				Reload();
+				return;
+			}
+
+			if (fromGroup != null && toGroup != null)
+			{
+				AdjustGroupCount(fromGroup, -1);
+				AdjustGroupCount(toGroup, 1);
+			}
+
+			_notifier.NotifyItemMoved(this, fromPosition, toPosition);
+		}
+
+		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
+		{
+			_pendingNativeRangeChange = null;
+			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
+				return;
+
+			_unreconciledNativeInsertion = null;
+			if (_nativeGroupCountsUncertain)
+				return;
+
+			if (_pendingNativeInsertion != null || count != 1)
+			{
+				_pendingNativeInsertion = null;
+				_nativeGroupCountsUncertain = true;
+				return;
+			}
+
+			if (_pendingNativeMove is { } pending)
+			{
+				_pendingNativeMove = null;
+				var first = FindNextNativeTransfer(pending.Source, pending.FirstDestination, fromPosition, toPosition);
+				(int From, int To, bool Complete) second = pending.SecondDestination >= 0
+					? FindNextNativeTransfer(pending.Source, pending.SecondDestination, fromPosition, toPosition)
+					: (-1, -1, false);
+				if (first.Complete != second.Complete)
+				{
+					var (from, to, _) = first.Complete ? first : second;
+					_groupCounts[pending.Source]--;
+					_groupCounts[first.Complete ? pending.FirstDestination : pending.SecondDestination]++;
+					_groupCounts[from]--;
+					_groupCounts[to]++;
+				}
+				else if (pending.SecondDestination < 0 && first.From == pending.FirstDestination)
+				{
+					// The next move has another unambiguous interior transit group.
+					// Advance the published offsets, but keep the batch pending until it balances.
+					_groupCounts[pending.Source]--;
+					_groupCounts[pending.FirstDestination]++;
+					_pendingNativeMove = (first.From, first.To, -1);
+				}
+				else
+				{
+					_nativeGroupCountsUncertain = true;
+				}
+				return;
+			}
+
+			var (fromGroup, toGroup, otherDestination) = FindNativeTransfer(fromPosition, toPosition);
+			if (otherDestination == TooManyNativeMoveDestinations)
+			{
+				_nativeGroupCountsUncertain = true;
+			}
+			else if (otherDestination >= 0)
+			{
+				_pendingNativeMove = (fromGroup, toGroup, otherDestination);
+			}
+			else if (toGroup >= 0)
+			{
+				// The live lists may include further transfers that have not been published yet.
+				if (_groupCounts[toGroup] == _groups[toGroup].Count)
+					_pendingNativeMove = (fromGroup, toGroup, -1);
+				else
+				{
+					_groupCounts[fromGroup]--;
+					_groupCounts[toGroup]++;
+				}
+			}
+			else
+			{
+				for (int n = 0; n < _groups.Count; n++)
+				{
+					if (CanReconcileNativeCount(_groups[n]) && _groups[n].Count != _groupCounts[n])
+					{
+						_nativeGroupCountsUncertain = true;
+						break;
+					}
+				}
+			}
+		}
+
+		(int From, int To, bool Complete) FindNextNativeTransfer(int from, int to, int fromPosition, int toPosition)
+		{
+			// A later move can disambiguate a shared boundary. Trial each pending destination
+			// against the offsets that would have been published by the preceding move.
+			_groupCounts[from]--;
+			_groupCounts[to]++;
+			try
+			{
+				var (nextFrom, nextTo, other) = FindNativeTransfer(fromPosition, toPosition);
+				// Every matching destination still needs a row. One move cannot
+				// account for the final sizes if two such destinations remain.
+				if (nextTo < 0 || other != -1)
+					return (-1, -1, false);
+
+				for (int n = 0; n < _groups.Count; n++)
+				{
+					var published = _groupCounts[n] - (n == nextFrom ? 1 : 0) + (n == nextTo ? 1 : 0);
+					if (CanReconcileNativeCount(_groups[n]) && _groups[n].Count != published)
+						return _groups[nextTo].Count == _groupCounts[nextTo]
+							? (nextFrom, nextTo, false)
+							: (-1, -1, false);
+				}
+
+				return (nextFrom, nextTo, true);
+			}
+			finally
+			{
+				_groupCounts[from]++;
+				_groupCounts[to]--;
+			}
+		}
+
+		(int From, int To, int OtherDestination) FindNativeTransfer(int fromPosition, int toPosition)
+		{
+			var offset = HasHeader ? 1 : 0;
+			var fromGroup = -1;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var end = offset + _groupCounts[n];
+				if (fromPosition < end)
+				{
+					if (fromPosition >= offset + (group.HasHeader ? 1 : 0)
+						&& fromPosition < end - (group.HasFooter ? 1 : 0)
+						&& CanReconcileNativeCount(group) && group.Count < _groupCounts[n])
+						fromGroup = n;
+					break;
+				}
+				offset = end;
+			}
+
+			if (fromGroup < 0)
+				return (-1, -1, -1);
+
+			// A move's destination is an insertion index after removing the old row.
+			offset = HasHeader ? 1 : 0;
+			var toGroup = -1;
+			var otherDestination = -1;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var end = offset + _groupCounts[n] - (n == fromGroup ? 1 : 0);
+				if (n != fromGroup && toPosition >= offset + (group.HasHeader ? 1 : 0)
+					&& toPosition <= end - (group.HasFooter ? 1 : 0)
+					&& CanReconcileNativeCount(group)
+					&& (group.Count > _groupCounts[n]
+						// An interior insertion is unambiguous even if a later move
+						// takes a row back out of this group.
+						|| group.Count == _groupCounts[n] && toPosition > offset && toPosition < end
+							&& !_hasGroupHeaders && !_hasGroupFooters))
+				{
+					if (toGroup < 0)
+						toGroup = n;
+					else if (otherDestination < 0)
+						otherDestination = n;
+					else
+						return (fromGroup, toGroup, TooManyNativeMoveDestinations);
+				}
+				if (end > toPosition)
+					break;
+				offset = end;
+			}
+
+			return (fromGroup, toGroup, otherDestination);
+		}
+
+		internal void UpdateGroupCounts()
+		{
+			_pendingNativeInsertion = null;
+			_pendingNativeMove = null;
+			_pendingNativeRangeChange = null;
+			_unreconciledNativeInsertion = null;
+			_nativeGroupCountsUncertain = false;
+			// A full adapter refresh publishes live data, including unobserved group changes.
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				// Marshaled lists expose only changes already processed on the UI thread.
+				// A live enumerable's count also includes changes with callbacks still queued.
+				if (_groups[n] is ObservableItemsSource { CountRequiresEnumeration: true } observable)
+					observable.InvalidatePendingChanges();
+
+				_groupCounts[n] = _groups[n].Count;
+			}
+		}
+
+		internal void ReconcileNativeGroupCount(int position, int change)
+		{
+			_pendingNativeRangeChange = null;
+			if (change == 0 || _notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
+				return;
+
+			var unreconciled = _unreconciledNativeInsertion;
+			_unreconciledNativeInsertion = null;
+			if (unreconciled is { } insertion && change < 0
+				&& TryReconcileNativeInsertThenRemove(insertion.Position, insertion.Count, position, -change))
+			{
+				_nativeGroupCountsUncertain = false;
+				return;
+			}
+
+			if (_nativeGroupCountsUncertain)
+				return;
+
+			if (_pendingNativeMove != null)
+			{
+				_pendingNativeMove = null;
+				_nativeGroupCountsUncertain = true;
+				return;
+			}
+
+			var pendingInsertion = _pendingNativeInsertion;
+			_pendingNativeInsertion = null;
+			if (change < 0)
+			{
+				if (pendingInsertion != null)
+					_nativeGroupCountsUncertain = true;
+				else if (!TryReconcileNativeGroupRemoval(position, -change))
+					MarkUnreconciledNativeRange(position, change);
+				return;
+			}
+
+			// A notification inside or adjacent to the pending rows extends the same range.
+			if (pendingInsertion is { } pending
+				&& position >= pending.Position && position - pending.Position <= pending.Count
+				&& TryReconcileNativeGroupInsertion(pending.Position, pending.Count + change))
+				return;
+
+			if (pendingInsertion is { } outstanding
+				&& (position < outstanding.Position || position - outstanding.Position > outstanding.Count))
+			{
+				var before = position < outstanding.Position;
+				if (before
+					? TryReconcileCompleteNativeGrowth(position, change, outstanding.Position + change, outstanding.Count)
+					: TryReconcileCompleteNativeGrowth(outstanding.Position, outstanding.Count, position, change))
+					return;
+
+				var (first, last) = FindNativeInsertionGroups(before ? position : position - outstanding.Count, change);
+				if (first >= 0 && first == last && (before ? first < outstanding.FirstGroup : first > outstanding.LastGroup))
+				{
+					_groupCounts[first] += change;
+					if (before)
+						outstanding.Position += change;
+					_pendingNativeInsertion = outstanding;
+					return;
+				}
+			}
+
+			if (pendingInsertion != null)
+			{
+				// Don't guess where the published rows went or send a reset from inside an adapter observer.
+				_nativeGroupCountsUncertain = true;
+				return;
+			}
+
+			if (!TryReconcileNativeGroupInsertion(position, change))
+			{
+				MarkUnreconciledNativeRange(position, change);
+				_unreconciledNativeInsertion = (position, change);
+			}
+		}
+
+		bool TryReconcileNativeInsertThenRemove(int insertion, int inserted, int removal, int removed)
+		{
+			var offset = HasHeader ? 1 : 0;
+			var match = -1;
+			var netChange = inserted - removed;
+			for (int n = 0; n < _groups.Count && offset <= insertion; n++)
+			{
+				var group = _groups[n];
+				var start = offset + (group.HasHeader ? 1 : 0);
+				offset += _groupCounts[n];
+				var end = offset - (group.HasFooter ? 1 : 0);
+				// Test the removal against the intermediate data rows, not against the
+				// cached decorations or the final size. Both changes must fit one group.
+				if (insertion >= start && insertion <= end
+					&& removal >= start && removal <= (long)end + netChange
+					&& CanReconcileNativeCount(group) && group.Count - _groupCounts[n] == netChange)
+				{
+					if (match >= 0)
+					{
+						_nativeGroupCountsUncertain = true;
+						return false;
+					}
+					match = n;
+				}
+			}
+
+			if (match < 0)
+				return false;
+
+			_groupCounts[match] += netChange;
+			return true;
+		}
+
+		internal void ReconcileNativeGroupChange(int position, int count)
+		{
+			var pending = _pendingNativeRangeChange;
+			_pendingNativeRangeChange = null;
+			if (count <= 0 || _notifier is AdapterNotifier notifier && notifier.TryConsumeRangeChange(position, count))
+				return;
+
+			_unreconciledNativeInsertion = null;
+			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
+				return;
+
+			var end = (long)position + count;
+			var offset = HasHeader ? 1 : 0;
+			if (position < offset)
+				return;
+
+			if (pending is { } range && position <= range.End && end >= range.Start)
+			{
+				// Adjacent callbacks can publish a boundary that neither covers alone.
+				position = Math.Min(position, range.Start);
+				end = Math.Max(end, range.End);
+			}
+
+			var first = 0;
+			while (first < _groups.Count && offset + _groupCounts[first] < position)
+				offset += _groupCounts[first++];
+
+			// A content-only notification can publish boundary changes, but only
+			// inside its range and without changing the total number of rows.
+			var publishedEnd = offset;
+			var liveEnd = offset;
+			var last = first;
+			var shifted = false;
+			for (; last < _groups.Count && Math.Min(publishedEnd, liveEnd) < end; last++)
+			{
+				var group = _groups[last];
+				publishedEnd += _groupCounts[last];
+				liveEnd += CanReconcileNativeCount(group) ? group.Count : _groupCounts[last];
+				if (liveEnd != publishedEnd)
+				{
+					if (Math.Min(liveEnd, publishedEnd) - (group.HasFooter ? 1 : 0) < position
+						|| Math.Max(liveEnd, publishedEnd) + (_hasGroupHeaders ? 1L : 0) > end)
+					{
+						_pendingNativeRangeChange = (position, end);
+						return;
+					}
+					shifted = true;
+				}
+			}
+
+			if (!shifted || publishedEnd != liveEnd)
+				return;
+
+			for (int n = first; n < last; n++)
+			{
+				if (CanReconcileNativeCount(_groups[n]))
+					_groupCounts[n] = _groups[n].Count;
+			}
+		}
+
+		void MarkUnreconciledNativeRange(int position, int change)
+		{
+			var offset = HasHeader ? 1 : 0;
+			if (position < offset || _groups.Count == 0)
+				return;
+
+			// A count change can be part of a mixed native batch even when its
+			// direction disagrees with the live size. Don't count decorations as rows.
+			if (!_hasGroupHeaders && !_hasGroupFooters)
+			{
+				_nativeGroupCountsUncertain = position <= offset + CountItemsInGroups(0, _groups.Count) + Math.Min(change, 0);
+				return;
+			}
+
+			var remaining = Math.Abs(change);
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var size = change > 0 && CanReconcileNativeCount(group) ? group.Count : _groupCounts[n];
+				var start = offset + (group.HasHeader ? 1 : 0);
+				var end = offset + size - (group.HasFooter ? 1 : 0);
+				if (position < offset + size)
+				{
+					if (position < start || position >= end)
+						return;
+
+					var rows = Math.Min(remaining, end - position);
+					if ((remaining -= rows) == 0)
+					{
+						_nativeGroupCountsUncertain = true;
+						return;
+					}
+
+					position += rows;
+					if (group.HasFooter)
+						return;
+				}
+
+				offset += size;
+			}
+		}
+
+		bool TryReconcileCompleteNativeGrowth(int first, int firstCount, int second, int secondCount)
+		{
+			// In the final coordinates, the two ranges must cover exactly the live growth in
+			// each group without covering decorations or unpublished observable rows.
+			var offset = HasHeader ? 1 : 0;
+			var remaining = firstCount + secondCount;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var liveCount = CanReconcileNativeCount(group) ? group.Count : _groupCounts[n];
+				var start = offset + (group.HasHeader ? 1 : 0);
+				var end = offset + liveCount - (group.HasFooter ? 1 : 0);
+				var covered = Math.Max(0, Math.Min(end, first + firstCount) - Math.Max(start, first))
+					+ Math.Max(0, Math.Min(end, second + secondCount) - Math.Max(start, second));
+				if (liveCount - _groupCounts[n] != covered)
+					return false;
+
+				remaining -= covered;
+				offset += liveCount;
+			}
+
+			if (remaining != 0)
+				return false;
+
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (CanReconcileNativeCount(_groups[n]))
+					_groupCounts[n] = _groups[n].Count;
+			}
+
+			return true;
+		}
+
+		bool TryReconcileNativeGroupInsertion(int position, int change)
+		{
+			// A range at a shared boundary can publish the first group's tail and part of the next group.
+			if (change > 1 && TryReconcileSpanningNativeInsertion(position, change))
+				return true;
+
+			var (matchingGroup, lastMatchingGroup) = FindNativeInsertionGroups(position, change);
+			if (matchingGroup < 0)
+				return false;
+
+			if (lastMatchingGroup == matchingGroup)
+				_groupCounts[matchingGroup] += change;
+			else
+				_pendingNativeInsertion = (position, change, matchingGroup, lastMatchingGroup);
+
+			return true;
+		}
+
+		(int FirstGroup, int LastGroup) FindNativeInsertionGroups(int position, int change)
+		{
+			var offset = HasHeader ? 1 : 0;
+			var matchingGroup = -1;
+			var lastMatchingGroup = -1;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var oldCount = _groupCounts[n];
+				var firstRow = offset + (group.HasHeader ? 1 : 0);
+				var endRow = offset + oldCount - (group.HasFooter ? 1 : 0);
+				// A bulk list edit can be followed by several smaller notifications.
+				// Advance only by the published count, and only if the group is unambiguous.
+				if (position >= firstRow && position <= endRow
+					&& CanReconcileNativeCount(group)
+					&& group.Count - oldCount >= change)
+				{
+					if (matchingGroup < 0)
+						matchingGroup = n;
+					lastMatchingGroup = n;
+				}
+
+				offset += oldCount;
+				if (offset > position)
+					break;
+			}
+
+			return (matchingGroup, lastMatchingGroup);
+		}
+
+		bool TryReconcileSpanningNativeInsertion(int position, int count)
+		{
+			var offset = HasHeader ? 1 : 0;
+			var firstGroup = -1;
+			var remaining = count;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var oldCount = _groupCounts[n];
+				var oldEnd = offset + oldCount;
+				if (position > oldEnd)
+				{
+					offset = oldEnd;
+					continue;
+				}
+
+				var growth = CanReconcileNativeCount(group) ? group.Count - oldCount : 0;
+				if (position == oldEnd && growth <= 0 && firstGroup < 0)
+				{
+					offset = oldEnd;
+					continue;
+				}
+
+				var newEnd = oldEnd + growth;
+				var inserted = Math.Min(remaining, newEnd - position);
+				if (growth < 0 || inserted > growth
+					|| position < offset + (group.HasHeader ? 1 : 0)
+					|| position + inserted > newEnd - (group.HasFooter ? 1 : 0))
+					return false;
+
+				remaining -= inserted;
+				if (remaining == 0)
+				{
+					if (firstGroup < 0)
+						return false;
+
+					// Earlier groups must have published all their growth to reach the next group.
+					// The final group can still have more rows to publish in a subsequent callback.
+					for (int index = firstGroup; index < n; index++)
+					{
+						if (CanReconcileNativeCount(_groups[index]))
+							_groupCounts[index] = _groups[index].Count;
+					}
+					_groupCounts[n] += inserted;
+					return true;
+				}
+
+				if (firstGroup < 0)
+					firstGroup = n;
+
+				offset = position = newEnd;
+			}
+
+			return false;
+		}
+
+		bool TryReconcileNativeGroupRemoval(int position, int count)
+		{
+			var offset = HasHeader ? 1 : 0;
+			var firstGroup = -1;
+			var firstRemoved = 0;
+			var remaining = count;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var oldCount = _groupCounts[n];
+				var end = offset + oldCount;
+				if (position < end)
+				{
+					var group = _groups[n];
+					var removed = Math.Min(remaining, end - position);
+					if (position < offset + (group.HasHeader ? 1 : 0)
+						|| position + removed > end - (group.HasFooter ? 1 : 0)
+						|| !CanReconcileNativeCount(group)
+						|| oldCount - group.Count < removed)
+					{
+						return false;
+					}
+
+					remaining -= removed;
+					if (remaining == 0)
+					{
+						// No cached count changes until the whole range is accounted for.
+						_groupCounts[n] -= removed;
+						if (firstGroup >= 0)
+						{
+							_groupCounts[firstGroup] -= firstRemoved;
+							for (int skipped = firstGroup + 1; skipped < n; skipped++)
+								_groupCounts[skipped] = 0;
+						}
+
+						return true;
+					}
+
+					if (firstGroup < 0)
+					{
+						firstGroup = n;
+						firstRemoved = removed;
+					}
+
+					position += removed;
+				}
+
+				offset = end;
+			}
+
+			return false;
+		}
+
+		// An observable group can have its own managed notification waiting in the dispatcher.
+		static bool CanReconcileNativeCount(IItemsViewSource group) =>
+			group is not ObservableItemsSource { ObserveChanges: true };
+
+		void AdjustGroupCount(IItemsViewSource group, int change)
+		{
+			_unreconciledNativeInsertion = null;
+			var groupIndex = _groups.IndexOf(group);
+			if (groupIndex >= 0)
+			{
+				if (_pendingNativeInsertion is { } pending)
+				{
+					if (groupIndex < pending.FirstGroup)
+					{
+						pending.Position += change;
+						_pendingNativeInsertion = pending;
+					}
+					else if (groupIndex <= pending.LastGroup)
+						_pendingNativeInsertion = null;
+				}
+
+				_groupCounts[groupIndex] += change;
+			}
 		}
 
 		protected virtual void Dispose(bool disposing)
@@ -232,28 +881,63 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void UpdateGroupTracking()
 		{
 			ClearGroupTracking();
+			InsertGroups(0, _groupSource);
+		}
 
-			for (int n = 0; n < _groupSource.Count; n++)
+		void InsertGroups(int groupIndex, IList groups)
+		{
+			// Shift the surviving suffix once for range inserts; append without buffering on reload.
+			var insertRange = groups.Count > 1 && groupIndex < _groups.Count;
+			var sources = insertRange ? new List<IItemsViewSource>(groups.Count) : _groups;
+			var items = insertRange ? new List<IEnumerable>(groups.Count) : _groupItems;
+			var counts = insertRange ? new List<int>(groups.Count) : _groupCounts;
+			var insertionIndex = insertRange ? 0 : groupIndex;
+
+			for (int n = 0; n < groups.Count; n++)
 			{
-				var group = _groupSource[n];
+				var group = groups[n];
 
 				if (group is IEnumerable list && group is not string) // Exclude string: it implements IEnumerable<char> but is a scalar value, not a group
 				{
-					var source = ItemsSourceFactory.Create(list, _groupableItemsView, this);
-					source.HasFooter = _hasGroupFooters;
-					source.HasHeader = _hasGroupHeaders;
-					_groups.Add(source);
+					var source = CreateGroupSource(list);
+					sources.Insert(insertionIndex, source);
+					items.Insert(insertionIndex, list);
+					counts.Insert(insertionIndex, source.Count);
+					insertionIndex++;
 				}
 			}
+
+			if (insertRange)
+			{
+				_groups.InsertRange(groupIndex, sources);
+				_groupItems.InsertRange(groupIndex, items);
+				_groupCounts.InsertRange(groupIndex, counts);
+			}
+		}
+
+		IItemsViewSource CreateGroupSource(IEnumerable group)
+		{
+			var source = ItemsSourceFactory.Create(group, _groupableItemsView, this);
+			source.HasFooter = _hasGroupFooters;
+			source.HasHeader = _hasGroupHeaders;
+			return source;
 		}
 
 		void ClearGroupTracking()
 		{
+			_pendingNativeInsertion = null;
+			_pendingNativeMove = null;
+			_unreconciledNativeInsertion = null;
+			_nativeGroupCountsUncertain = false;
+			_pendingNativeRangeChange = null;
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
 				_groups[n].Dispose();
 				_groups.RemoveAt(n);
 			}
+
+			_groupCounts.Clear();
+			_groupItems.Clear();
 		}
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
@@ -268,6 +952,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
+			if (_disposed)
+				return;
+
+			_unreconciledNativeInsertion = null;
+			_pendingNativeRangeChange = null;
+			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
+			{
+				// An outer change can invalidate a deferred range or need still-unassigned native rows.
+				Reload();
+				return;
+			}
+
 			switch (args.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
@@ -292,6 +988,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Reload()
 		{
+			_pendingSnapshotRefresh = false;
 			UpdateGroupTracking();
 			_notifier.NotifyDataSetChanged();
 		}
@@ -317,11 +1014,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var groupIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
+			var groupIndex = args.NewStartingIndex;
 			var groupCount = args.NewItems.Count;
 			var previousGroupCount = _groups.Count;
+			if (groupCount != count)
+			{
+				Reload();
+				return;
+			}
 
-			UpdateGroupTracking();
+			if (groupIndex < 0)
+				groupIndex = FindAddedGroupRange(args.NewItems);
+			else if (groupIndex > previousGroupCount || !GroupAdditionMatchesSource(groupIndex, args.NewItems))
+				groupIndex = -1;
+
+			if (groupIndex < 0)
+			{
+				Reload();
+				return;
+			}
+
+			// Preserve the reported counts of groups whose own changes have not been notified yet.
+			InsertGroups(groupIndex, args.NewItems);
+
+			var refreshStart = _groups.Count;
+			var refreshEnd = 0;
+			if (RefreshGroupSnapshots(groupIndex, groupCount, ref refreshStart, ref refreshEnd))
+			{
+				return;
+			}
 
 			// Determine the absolute starting position and the number of items in the groups being added
 			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);
@@ -332,18 +1053,94 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (previousGroupCount == 0 && GroupCount > 0)
 				{
 					_notifier.NotifyDataSetChanged();
+					return;
 				}
-
-				return;
 			}
-
-			if (itemCount == 1)
+			else
 			{
-				_notifier.NotifyItemInserted(this, absolutePosition);
+				NotifyCountChangeAndRefreshedRows(absolutePosition, itemCount, refreshStart, refreshEnd);
 				return;
 			}
 
-			_notifier.NotifyItemRangeInserted(this, absolutePosition, itemCount);
+			NotifyRefreshedRows(refreshStart, refreshEnd);
+		}
+
+		bool GroupAdditionMatchesSource(int start, IList addedGroups)
+		{
+			var end = start + addedGroups.Count;
+			var expectedCount = _groupItems.Count + addedGroups.Count;
+			if (_groupSource.Count < expectedCount)
+				return false;
+
+			// Raw and tracked indices agree as long as all ignored items trail the groups.
+			for (int n = 0; n < expectedCount; n++)
+			{
+				var expected = n < start ? _groupItems[n]
+					: n < end ? addedGroups[n - start] : _groupItems[n - addedGroups.Count];
+				if (!SameGroup(expected, _groupSource[n]))
+					return false;
+			}
+
+			return OnlyScalarsFollow(expectedCount);
+		}
+
+		bool OnlyScalarsFollow(int start)
+		{
+			for (int n = start; n < _groupSource.Count; n++)
+			{
+				if (_groupSource[n] is IEnumerable and not string)
+					return false;
+			}
+
+			return true;
+		}
+
+		static bool SameGroup(object group, object current) =>
+			ReferenceEquals(group, current) || (group is ValueType && group.Equals(current));
+
+		int FindAddedGroupRange(IList addedGroups)
+		{
+			// Keep the historical first match if removing that range restores the previous group order.
+			var preferred = _groupSource.IndexOf(addedGroups[0]);
+			if (preferred >= 0 && preferred <= _groupItems.Count && GroupAdditionMatchesSource(preferred, addedGroups))
+				return preferred;
+
+			var expectedCount = _groupItems.Count + addedGroups.Count;
+			if (_groupSource.Count < expectedCount || !OnlyScalarsFollow(expectedCount))
+				return -1;
+
+			// A candidate must preserve the tracked groups before and after the inserted range.
+			var prefix = 0;
+			while (prefix < _groupItems.Count && SameGroup(_groupItems[prefix], _groupSource[prefix]))
+				prefix++;
+
+			var suffix = 0;
+			while (suffix < _groupItems.Count
+				&& SameGroup(_groupItems[_groupItems.Count - 1 - suffix], _groupSource[expectedCount - 1 - suffix]))
+				suffix++;
+
+			var first = _groupItems.Count - suffix;
+			if (first > prefix)
+				return -1;
+
+			var prefixes = ArrayPool<int>.Shared.Rent(addedGroups.Count);
+			try
+			{
+				BuildMatchPrefixes(addedGroups, null, prefixes);
+				var matched = 0;
+				for (int n = first; n < prefix + addedGroups.Count; n++)
+				{
+					matched = AdvanceRefreshMatch(addedGroups, null, prefixes, matched, _groupSource[n], null);
+					if (matched == addedGroups.Count)
+						return n - matched + 1;
+				}
+			}
+			finally
+			{
+				ArrayPool<int>.Shared.Return(prefixes);
+			}
+
+			return -1;
 		}
 
 		void Remove(NotifyCollectionChangedEventArgs args)
@@ -367,98 +1164,432 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var groupIndex = args.OldStartingIndex;
-
-			if (groupIndex < 0)
+			var groupCount = args.OldItems.Count;
+			if (groupIndex < 0 || groupIndex > _groups.Count - groupCount
+				|| groupCount != count || !GroupRemovalMatchesSource(groupIndex, args.OldItems))
 			{
-				// INCC implementation isn't giving us enough information to know where the removed groups was in the
-				// collection. So the best we can do is a full reload.
 				Reload();
 				return;
 			}
 
 			// If we have a start index, we can be more clever about removing the group(s) (and get the nifty animations)
-			var groupCount = args.OldItems.Count;
-
 			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);
 
 			// Figure out how many items are in the groups we're removing
 			var itemCount = CountItemsInGroups(groupIndex, groupCount);
 			var previousGroupCount = _groups.Count;
 
-			UpdateGroupTracking();
+			for (int n = groupIndex + groupCount - 1; n >= groupIndex; n--)
+			{
+				_groups[n].Dispose();
+			}
+			_groups.RemoveRange(groupIndex, groupCount);
+			_groupItems.RemoveRange(groupIndex, groupCount);
+			_groupCounts.RemoveRange(groupIndex, groupCount);
+
+			var refreshStart = _groups.Count;
+			var refreshEnd = 0;
+			if (RefreshGroupSnapshots(0, 0, ref refreshStart, ref refreshEnd))
+			{
+				return;
+			}
 
 			if (itemCount == 0)
 			{
 				if (previousGroupCount > 0 && GroupCount == 0)
 				{
 					_notifier.NotifyDataSetChanged();
+					return;
 				}
-
-				return;
 			}
-
-			if (itemCount == 1)
+			else
 			{
-				_notifier.NotifyItemRemoved(this, absolutePosition);
+				NotifyCountChangeAndRefreshedRows(absolutePosition, -itemCount, refreshStart, refreshEnd);
 				return;
 			}
 
-			_notifier.NotifyItemRangeRemoved(this, absolutePosition, itemCount);
+			NotifyRefreshedRows(refreshStart, refreshEnd);
+		}
+
+		bool GroupRemovalMatchesSource(int start, IList removedGroups)
+		{
+			var remainingCount = _groupItems.Count - removedGroups.Count;
+			if (_groupSource.Count < remainingCount)
+				return false;
+
+			for (int n = 0; n < removedGroups.Count; n++)
+			{
+				if (!SameGroup(_groupItems[start + n], removedGroups[n]))
+					return false;
+			}
+
+			for (int n = 0; n < remainingCount; n++)
+			{
+				if (!SameGroup(_groupItems[n < start ? n : n + removedGroups.Count], _groupSource[n]))
+					return false;
+			}
+
+			return OnlyScalarsFollow(remainingCount);
 		}
 
 		void Replace(NotifyCollectionChangedEventArgs args)
 		{
+			var start = args.NewStartingIndex;
 			var groupCount = args.NewItems.Count;
-
-			if (groupCount != args.OldItems.Count)
+			if (start != args.OldStartingIndex || groupCount != args.OldItems.Count
+				|| _groupSource.Count < _groups.Count
+				|| !OnlyScalarsFollow(_groups.Count))
 			{
-				// The original and replacement sets are of unequal size; this means that most everything currently in 
-				// view will have to be updated. So just reload the whole thing.
 				Reload();
 				return;
 			}
 
-			var newStartIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
-			var oldStartIndex = args.OldStartingIndex > -1 ? args.OldStartingIndex : _groupSource.IndexOf(args.OldItems[0]);
+			if (start < 0)
+				start = FindIndexlessRefreshRange(args.OldItems, args.NewItems);
 
-			var newItemCount = CountItemsInGroups(newStartIndex, groupCount);
-			var oldItemCount = CountItemsInGroups(oldStartIndex, groupCount);
-
-			if (newItemCount != oldItemCount)
+			if (start < 0 || start > _groups.Count - groupCount)
 			{
-				// The original and replacement sets are of unequal size; this means that most everything currently in 
-				// view will have to be updated. So just reload the whole thing.
 				Reload();
 				return;
 			}
 
-			// We are replacing one set of items with a set of equal size; we can do a simple item or range notification 
-			var firstGroupIndex = Math.Min(newStartIndex, oldStartIndex);
-			var absolutePosition = GetAbsolutePosition(_groups[firstGroupIndex], 0);
+			var end = start + groupCount;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (n >= start && n < end)
+				{
+					if (args.NewItems[n - start] is IEnumerable and not string
+						&& SameGroup(_groupItems[n], args.OldItems[n - start])
+						&& SameGroup(args.NewItems[n - start], _groupSource[n]))
+					{
+						continue;
+					}
+				}
+				else if (SameGroup(_groupItems[n], _groupSource[n]) && !HasUnreportedSizeChange(n))
+				{
+					continue;
+				}
 
-			if (newItemCount == 1)
-			{
-				_notifier.NotifyItemChanged(this, absolutePosition);
-				UpdateGroupTracking();
+				Reload();
+				return;
 			}
-			else
+
+			var previousCount = CountItemsInGroups(start, groupCount);
+			for (int n = start; n < end; n++)
 			{
-				_notifier.NotifyItemRangeChanged(this, absolutePosition, newItemCount * 2);
-				UpdateGroupTracking();
+				var group = (IEnumerable)args.NewItems[n - start];
+				var source = CreateGroupSource(group);
+				_groups[n].Dispose();
+				_groups[n] = source;
+				_groupItems[n] = group;
+				_groupCounts[n] = source.Count;
 			}
+
+			var refreshStart = start;
+			var refreshEnd = end;
+			if (RefreshGroupSnapshots(start, groupCount, ref refreshStart, ref refreshEnd))
+			{
+				return;
+			}
+
+			if (previousCount != CountItemsInGroups(start, groupCount))
+			{
+				_notifier.NotifyDataSetChanged();
+				return;
+			}
+
+			NotifyRefreshedRows(refreshStart, refreshEnd);
+		}
+
+		int FindIndexlessRefreshRange(IList oldItems, IList newItems)
+		{
+			if (newItems.Count == 0)
+				return -1;
+
+			var legacy = AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh", out var enabled) && enabled;
+			var strict = AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh", out var strictEnabled) && strictEnabled;
+			// Keep the servicing default for verified, undecorated single-group replacements.
+			var compatibleSingleGroup = newItems.Count == 1 && !HasHeader && !HasFooter && !_hasGroupHeaders && !_hasGroupFooters && !strict;
+			var changesReferences = false;
+			for (int n = 0; n < newItems.Count; n++)
+			{
+				if (!SameGroup(oldItems[n], newItems[n]))
+				{
+					if (strict || !legacy && !compatibleSingleGroup)
+						return -1;
+
+					changesReferences = true;
+				}
+			}
+
+			if (newItems.Count == 1)
+			{
+				// Unchanged, undecorated single-group refreshes historically notified
+				// the first occurrence. The strict switch opts in to a full reset.
+				var firstMatch = !changesReferences && !strict && (legacy || compatibleSingleGroup);
+				var start = -1;
+				for (int n = 0; n < _groupItems.Count; n++)
+				{
+					if (SameGroup(oldItems[0], _groupItems[n])
+						&& (!changesReferences || SameGroup(newItems[0], _groupSource[n])))
+					{
+						if (firstMatch)
+							return n;
+						if (start >= 0)
+							return -1;
+						start = n;
+					}
+				}
+
+				return start;
+			}
+
+			if (newItems.Count > _groupItems.Count)
+				return -1;
+
+			// A prefix table avoids rescanning repeated group references for every start.
+			var replacementItems = changesReferences ? newItems : null;
+			var prefixes = ArrayPool<int>.Shared.Rent(oldItems.Count);
+			try
+			{
+				BuildMatchPrefixes(oldItems, replacementItems, prefixes);
+				var start = -1;
+				var matched = 0;
+				for (int n = 0; n < _groupItems.Count; n++)
+				{
+					matched = AdvanceRefreshMatch(oldItems, replacementItems,
+						prefixes, matched, _groupItems[n], changesReferences ? _groupSource[n] : null);
+					if (matched == newItems.Count)
+					{
+						if (start >= 0)
+							return -1;
+						start = n - matched + 1;
+						matched = prefixes[matched - 1];
+					}
+				}
+				return start;
+			}
+			finally
+			{
+				ArrayPool<int>.Shared.Return(prefixes);
+			}
+		}
+
+		static void BuildMatchPrefixes(IList items, IList replacementItems, int[] prefixes)
+		{
+			prefixes[0] = 0;
+			for (int n = 1; n < items.Count; n++)
+				prefixes[n] = AdvanceRefreshMatch(items, replacementItems,
+					prefixes, prefixes[n - 1], items[n], replacementItems?[n]);
+		}
+
+		static int AdvanceRefreshMatch(IList oldItems, IList newItems, int[] prefixes, int matched, object oldGroup, object newGroup)
+		{
+			while (!SameGroup(oldItems[matched], oldGroup) || newItems != null && !SameGroup(newItems[matched], newGroup))
+			{
+				if (matched == 0)
+					return 0;
+				matched = prefixes[matched - 1];
+			}
+			return matched + 1;
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)
 		{
+			var groupCount = args.NewItems.Count;
 			var start = Math.Min(args.OldStartingIndex, args.NewStartingIndex);
-			var end = Math.Max(args.OldStartingIndex, args.NewStartingIndex) + args.NewItems.Count;
+			var lastStart = Math.Max(args.OldStartingIndex, args.NewStartingIndex);
+			if (start < 0 || lastStart > _groups.Count - groupCount || _groupSource.Count < _groups.Count
+				|| !OnlyScalarsFollow(_groups.Count))
+			{
+				Reload();
+				return;
+			}
 
-			var itemCount = CountItemsInGroups(start, end - start);
-			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
+			// A queued Move can arrive after an earlier notification has already read the live order.
+			var replayMove = GroupOrderMatchesSource(args.OldStartingIndex, args.NewStartingIndex, groupCount);
+			if (!replayMove && !GroupOrderMatchesSource(0, 0, 0))
+			{
+				Reload();
+				return;
+			}
 
-			_notifier.NotifyItemRangeChanged(this, absolutePosition, itemCount);
+			var end = lastStart + groupCount;
+			// A range change cannot publish a size change anywhere in the adapter.
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (HasUnreportedSizeChange(n))
+				{
+					Reload();
+					return;
+				}
+			}
 
-			UpdateGroupTracking();
+			if (replayMove)
+			{
+				var movedGroups = _groups.GetRange(args.OldStartingIndex, groupCount);
+				var movedGroupItems = _groupItems.GetRange(args.OldStartingIndex, groupCount);
+				var movedCounts = _groupCounts.GetRange(args.OldStartingIndex, groupCount);
+				_groups.RemoveRange(args.OldStartingIndex, groupCount);
+				_groupItems.RemoveRange(args.OldStartingIndex, groupCount);
+				_groupCounts.RemoveRange(args.OldStartingIndex, groupCount);
+				_groups.InsertRange(args.NewStartingIndex, movedGroups);
+				_groupItems.InsertRange(args.NewStartingIndex, movedGroupItems);
+				_groupCounts.InsertRange(args.NewStartingIndex, movedCounts);
+			}
+
+			// Keep the range callback even when the tracked order already matches the source.
+			if (!RefreshGroupSnapshots(0, 0, ref start, ref end))
+			{
+				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), CountItemsInGroups(start, end - start));
+			}
+		}
+
+		bool GroupOrderMatchesSource(int oldStart, int newStart, int count)
+		{
+			for (int n = 0; n < _groupItems.Count; n++)
+			{
+				int trackedIndex;
+				if (n >= newStart && n < newStart + count)
+				{
+					trackedIndex = oldStart + n - newStart;
+				}
+				else
+				{
+					// Translate through the order with the moved range removed.
+					trackedIndex = n < newStart ? n : n - count;
+					if (trackedIndex >= oldStart)
+						trackedIndex += count;
+				}
+
+				var trackedGroup = _groupItems[trackedIndex];
+				var liveGroup = _groupSource[n];
+				if (!SameGroup(trackedGroup, liveGroup))
+					return false;
+			}
+
+			return true;
+		}
+
+		bool HasUnreportedSizeChange(int index)
+		{
+			var group = _groups[index];
+			return group is not ObservableItemsSource { ObserveChanges: true, CountRequiresEnumeration: true }
+				&& group.Count != _groupCounts[index];
+		}
+
+		// Returns true if a snapshot changed size and a full refresh was published.
+		bool RefreshGroupSnapshots(int skipStart, int skipCount, ref int start, ref int end)
+		{
+			var needsReset = false;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				// Newly inserted groups already have their current snapshot.
+				if (n >= skipStart && n < skipStart + skipCount)
+				{
+					continue;
+				}
+
+				if (_groupSource[n] is IEnumerable group and not string and not IList and not INotifyCollectionChanged)
+				{
+					var source = CreateGroupSource(group);
+					var previous = _groups[n];
+					var sizeChanged = source.Count != _groupCounts[n];
+					var rowsChanged = sizeChanged || SnapshotRowsChanged(previous, source);
+					previous.Dispose();
+					_groups[n] = source;
+					_groupItems[n] = group;
+					needsReset |= sizeChanged;
+					if (rowsChanged)
+					{
+						start = Math.Min(start, n);
+						end = Math.Max(end, n + 1);
+					}
+				}
+			}
+
+			if (needsReset)
+			{
+				UpdateGroupCounts();
+				_notifier.NotifyDataSetChanged();
+			}
+
+			return needsReset;
+		}
+
+		static bool SnapshotRowsChanged(IItemsViewSource previous, IItemsViewSource current)
+		{
+			var end = current.Count - (current.HasFooter ? 1 : 0);
+			for (int index = current.HasHeader ? 1 : 0; index < end; index++)
+			{
+				var oldItem = previous.GetItem(index);
+				var newItem = current.GetItem(index);
+				if (!ReferenceEquals(oldItem, newItem) && !(newItem is ValueType && newItem.Equals(oldItem)))
+					return true;
+			}
+
+			return false;
+		}
+
+		void NotifyRefreshedRows(int start, int end)
+		{
+			if (start >= end)
+			{
+				return;
+			}
+
+			var count = CountItemsInGroups(start, end - start);
+			if (count > 0)
+			{
+				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), count);
+			}
+		}
+
+		void NotifyCountChangeAndRefreshedRows(int position, int change, int refreshStart, int refreshEnd)
+		{
+			_pendingSnapshotRefresh = refreshStart < refreshEnd;
+			try
+			{
+				switch (change)
+				{
+					case 1:
+						_notifier.NotifyItemInserted(this, position);
+						break;
+					case -1:
+						_notifier.NotifyItemRemoved(this, position);
+						break;
+					case > 1:
+						_notifier.NotifyItemRangeInserted(this, position, change);
+						break;
+					default:
+						_notifier.NotifyItemRangeRemoved(this, position, -change);
+						break;
+				}
+
+				if (_pendingSnapshotRefresh && !_disposed)
+				{
+					_pendingSnapshotRefresh = false;
+					NotifyRefreshedRows(refreshStart, refreshEnd);
+				}
+			}
+			finally
+			{
+				_pendingSnapshotRefresh = false;
+			}
+		}
+
+		bool TryGetPublishedPosition(IItemsViewSource group, ref int index)
+		{
+			if (_nativeGroupCountsUncertain || _pendingNativeMove != null
+				|| _pendingNativeInsertion is { } pending
+					&& (uint)(_groups.IndexOf(group) - pending.FirstGroup) <= pending.LastGroup - pending.FirstGroup)
+			{
+				Reload();
+				return false;
+			}
+
+			index = GetAbsolutePosition(group, index);
+			return true;
 		}
 
 		int GetAbsolutePosition(IItemsViewSource group, int indexInGroup)
@@ -469,8 +1600,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			for (int n = 0; n < groupIndex; n++)
 			{
-				runningIndex += _groups[n].Count;
+				runningIndex += _groupCounts[n];
 			}
+
+			// A later group follows the published rows regardless of which group owns them.
+			if (_pendingNativeInsertion is { } pending && groupIndex > pending.LastGroup)
+				runningIndex += pending.Count;
 
 			return AdjustPositionForHeader(runningIndex + indexInGroup);
 		}
@@ -522,7 +1657,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemCount = 0;
 			for (int n = 0; n < groupCount; n++)
 			{
-				itemCount += _groups[groupStartIndex + n].Count;
+				itemCount += _groupCounts[groupStartIndex + n];
 			}
 			return itemCount;
 		}

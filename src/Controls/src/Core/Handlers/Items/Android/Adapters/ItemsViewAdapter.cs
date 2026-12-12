@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using System.Collections.Generic;
 using Android.Content;
 using Android.Widget;
 using AndroidX.RecyclerView.Widget;
@@ -20,6 +21,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		protected readonly TItemsView ItemsView;
 		readonly Func<View, Context, ItemContentView> _createItemContentView;
+		GroupCountObserver _groupCountObserver;
+		int _attachedRecyclerViews;
+		HashSet<RecyclerView.AdapterDataObserver> _otherAdapterObservers;
+		bool _otherObserverRemoved;
 		protected internal TItemsViewSource ItemsSource;
 
 		IItemsViewSource IItemsViewAdapter.ItemsSource => ItemsSource;
@@ -48,6 +53,72 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected virtual TItemsViewSource CreateItemsSource()
 		{
 			return (TItemsViewSource)ItemsSourceFactory.Create(ItemsView, this);
+		}
+
+		public override void RegisterAdapterDataObserver(RecyclerView.AdapterDataObserver observer)
+		{
+			base.RegisterAdapterDataObserver(observer);
+			if (ItemsSource is ObservableGroupedSource)
+				(_otherAdapterObservers ??= new()).Add(observer);
+		}
+
+		public override void UnregisterAdapterDataObserver(RecyclerView.AdapterDataObserver observer)
+		{
+			base.UnregisterAdapterDataObserver(observer);
+			if (_otherAdapterObservers?.Remove(observer) == true
+				&& (_otherAdapterObservers.Count != 0 || observer.GetType().DeclaringType != typeof(RecyclerView)))
+				_otherObserverRemoved = true;
+		}
+
+		public override void OnAttachedToRecyclerView(RecyclerView recyclerView)
+		{
+			base.OnAttachedToRecyclerView(recyclerView);
+
+			if (ItemsSource is ObservableGroupedSource groupedSource && _attachedRecyclerViews++ == 0)
+			{
+				_otherObserverRemoved = false;
+				groupedSource.UpdateGroupCounts();
+				if (_groupCountObserver == null)
+				{
+					_groupCountObserver = new GroupCountObserver(this);
+					base.RegisterAdapterDataObserver(_groupCountObserver);
+				}
+			}
+		}
+
+		public override void OnDetachedFromRecyclerView(RecyclerView recyclerView)
+		{
+			if (_groupCountObserver != null && --_attachedRecyclerViews == 0)
+			{
+				// AndroidX unregisters its own observer before detaching. Defer if an
+				// application observer could still be walking the list after removing itself.
+				if (_otherAdapterObservers is not { Count: > 0 } && !_otherObserverRemoved && !_groupCountObserver.IsDispatching
+					&& recyclerView.GetType() == typeof(RecyclerView))
+					StopObservingGroupCounts();
+				else
+					ItemsView.Dispatcher.Dispatch(StopObservingDetachedGroupCounts);
+			}
+
+			base.OnDetachedFromRecyclerView(recyclerView);
+		}
+
+		void StopObservingDetachedGroupCounts()
+		{
+			if (_attachedRecyclerViews == 0)
+			{
+				StopObservingGroupCounts();
+				_otherObserverRemoved = false;
+			}
+		}
+
+		void StopObservingGroupCounts()
+		{
+			if (_groupCountObserver != null)
+			{
+				base.UnregisterAdapterDataObserver(_groupCountObserver);
+				_groupCountObserver.Dispose();
+				_groupCountObserver = null;
+			}
 		}
 
 		protected virtual void ItemsViewPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs property)
@@ -133,16 +204,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (!_disposed)
 			{
+				_disposed = true;
 				if (disposing)
 				{
 					ItemsSource?.Dispose();
 					ItemsView.PropertyChanged -= ItemsViewPropertyChanged;
-				}
 
-				_disposed = true;
+					// Keep the Java peer alive until we can unregister outside any
+					// in-progress reverse-index dispatch.
+					if (_groupCountObserver != null && ItemsView.Dispatcher.Dispatch(FinishDisposingGroupCounts))
+						return;
+				}
 
 				base.Dispose(disposing);
 			}
+		}
+
+		void FinishDisposingGroupCounts()
+		{
+			StopObservingGroupCounts();
+			base.Dispose(true);
 		}
 
 		public override long GetItemId(int position)
@@ -172,6 +253,61 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_usingItemTemplate = ItemsView.ItemTemplate != null;
 			_itemTemplateSelector = ItemsView.ItemTemplate as DataTemplateSelector;
+		}
+
+		sealed class GroupCountObserver : RecyclerView.AdapterDataObserver
+		{
+			readonly ItemsViewAdapter<TItemsView, TItemsViewSource> _adapter;
+			int _dispatchDepth;
+
+			public GroupCountObserver(ItemsViewAdapter<TItemsView, TItemsViewSource> adapter) => _adapter = adapter;
+
+			ObservableGroupedSource ActiveSource => !_adapter._disposed && _adapter._attachedRecyclerViews != 0
+				&& _adapter.ItemsSource is ObservableGroupedSource source ? source : null;
+
+			public bool IsDispatching => _dispatchDepth != 0;
+
+			enum Notification { Reset, Insert, Remove, Move, Change }
+
+			void Reconcile(Notification notification, int position = 0, int count = 0, int toPosition = 0)
+			{
+				if (ActiveSource is not { } source)
+					return;
+
+				_dispatchDepth++;
+				try
+				{
+					switch (notification)
+					{
+						case Notification.Reset: source.UpdateGroupCounts(); break;
+						case Notification.Insert: source.ReconcileNativeGroupCount(position, count); break;
+						case Notification.Remove: source.ReconcileNativeGroupCount(position, -count); break;
+						case Notification.Move: source.ReconcileNativeGroupMove(position, toPosition, count); break;
+						case Notification.Change: source.ReconcileNativeGroupChange(position, count); break;
+					}
+				}
+				finally
+				{
+					_dispatchDepth--;
+				}
+			}
+
+			public override void OnChanged() => Reconcile(Notification.Reset);
+
+			public override void OnItemRangeInserted(int positionStart, int itemCount) =>
+				Reconcile(Notification.Insert, positionStart, itemCount);
+
+			public override void OnItemRangeRemoved(int positionStart, int itemCount) =>
+				Reconcile(Notification.Remove, positionStart, itemCount);
+
+			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount) =>
+				Reconcile(Notification.Move, fromPosition, itemCount, toPosition);
+
+			public override void OnItemRangeChanged(int positionStart, int itemCount) =>
+				Reconcile(Notification.Change, positionStart, itemCount);
+
+			public override void OnItemRangeChanged(int positionStart, int itemCount, Object payload) =>
+				Reconcile(Notification.Change, positionStart, itemCount);
 		}
 	}
 }

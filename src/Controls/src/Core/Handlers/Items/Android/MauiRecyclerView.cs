@@ -1149,24 +1149,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
-				var source = ItemsViewAdapter.ItemsSource;
-
 				// The adapter observer runs before the carousel's collection callback, which
 				// centers the last item itself. Don't start a competing animated scroll.
-				if (itemsInserted && ItemsView is CarouselView { Loop: true } && source is ObservableItemsSource)
+				if (itemsInserted && ItemsView is CarouselView { Loop: true } && ItemsViewAdapter.ItemsSource is ObservableItemsSource)
 					return;
 
-				int itemCount = source.Count - (source.HasHeader ? 1 : 0) - (source.HasFooter ? 1 : 0);
-
-				if (source is ObservableGroupedSource groupedSource)
-				{
-					itemCount = 0;
-					for (int groupIndex = 0; groupIndex < groupedSource.GroupCount; groupIndex++)
-					{
-						var group = groupedSource.GetGroupItemsViewSource(groupIndex);
-						itemCount += group.Count - (group.HasHeader ? 1 : 0) - (group.HasFooter ? 1 : 0);
-					}
-				}
+				var itemCount = GetDataItemCount();
 
 				if (itemCount > 0)
 				{
@@ -1182,13 +1170,57 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else if (ItemsView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView
 				&& itemsInserted && ItemsView is not CarouselView)
 			{
-				if (GetLayoutManager().ItemCount > 0)
+				if (HasDataItems())
 				{
 					ScrollTo(new ScrollToRequestEventArgs(0, -1,
 						Microsoft.Maui.Controls.ScrollToPosition.Start, false));
 				}
 			}
 		}
+
+		bool HasDataItems()
+		{
+			var source = ItemsViewAdapter.ItemsSource;
+			if (source is ObservableGroupedSource groupedSource)
+			{
+				for (int groupIndex = 0; groupIndex < groupedSource.GroupCount; groupIndex++)
+				{
+					if (HasDataItems(groupedSource.GetGroupItemsViewSource(groupIndex)))
+						return true;
+				}
+
+				return false;
+			}
+
+			return HasDataItems(source);
+		}
+
+		static bool HasDataItems(IItemsViewSource source) => source switch
+		{
+			ObservableItemsSource observable => observable.HasItems(),
+			UngroupedItemsSource ungrouped => ungrouped.HasItems(),
+			_ => GetDataItemCount(source) > 0
+		};
+
+		int GetDataItemCount()
+		{
+			var source = ItemsViewAdapter.ItemsSource;
+			if (source is ObservableGroupedSource groupedSource)
+			{
+				var itemCount = 0;
+				for (int groupIndex = 0; groupIndex < groupedSource.GroupCount; groupIndex++)
+				{
+					itemCount += GetDataItemCount(groupedSource.GetGroupItemsViewSource(groupIndex));
+				}
+
+				return itemCount;
+			}
+
+			return GetDataItemCount(source);
+		}
+
+		static int GetDataItemCount(IItemsViewSource source) =>
+			source.Count - (source.HasHeader ? 1 : 0) - (source.HasFooter ? 1 : 0);
 
 		GridLayoutManager CreateGridLayout(GridItemsLayout gridItemsLayout)
 		{
