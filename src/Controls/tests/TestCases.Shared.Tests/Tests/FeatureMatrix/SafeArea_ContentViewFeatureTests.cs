@@ -53,12 +53,12 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		public void ClickContentViewSafeAreaButton()
 		{
-			var isButtonPresent = App.FindElement("ContentViewSafeAreaButton");
-			if (isButtonPresent != null)
-			{
-				App.WaitForElement("ContentViewSafeAreaButton");
-				App.Tap("ContentViewSafeAreaButton");
-			}
+			const string entryButtonId = "ContentViewSafeAreaButton";
+			IUIElement? entryButton = null;
+			App.WaitForElement(() => App.FindElement("SafeAreaNoneButton") ?? (entryButton = App.FindElement(entryButtonId)),
+				"Timed out waiting for the SafeArea gallery or its ContentView page");
+			if (entryButton is not null)
+				App.Tap(entryButtonId);
 		}
 
 		private (int Width, int Height) GetScreenSize()
