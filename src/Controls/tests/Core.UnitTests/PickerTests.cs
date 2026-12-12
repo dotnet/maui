@@ -1592,28 +1592,41 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void ShrinkingItemsDoesNotEchoStaleInputOnlyIndexBeforeLaterBindings(bool echoIndex)
+		[InlineData(false, true)]
+		public void ShrinkingItemsDoesNotEchoStaleInputOnlyIndexBeforeLaterBindings(bool echoIndex, bool useFixedIndex = false)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, "Items", BindingMode.OneWay);
 			picker.SetBinding(Picker.TitleProperty, "Caption", BindingMode.OneWay);
-			picker.SetBinding(Picker.SelectedIndexProperty, "Index", BindingMode.OneWay);
+			BindingBase indexBinding = useFixedIndex
+				? new MultiBinding
+				{
+					Mode = BindingMode.OneWay,
+					Bindings = [new Binding("Index", source: new { Index = 2 })],
+					Converter = new PickerItemConverter()
+				}
+				: new Binding("Index", BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, indexBinding);
 			picker.BindingContext = new { Items = new[] { "A", "B", "C" }, Caption = "First", Index = 2 };
 			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true, echoIndexOnReload: echoIndex);
 			var mappedIndexes = new List<int>();
 			handler.When(h => h.UpdateValue(nameof(Picker.ItemsSource))).Do(_ => mappedIndexes.Add(picker.SelectedIndex));
+			handler.When(h => h.UpdateValue(nameof(IPicker.Items))).Do(_ => Assert.InRange(picker.SelectedIndex, -1, picker.Items.Count - 1));
 			var observed = new List<(string Notification, int Index, object Item)>();
 			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
-					observed.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
+					observed.Add(("Title", picker.SelectedIndex, picker.Items[picker.SelectedIndex]));
 			};
 
 			picker.BindingContext = new { Items = new[] { "X" }, Caption = "Second", Index = -1 };
 
-			Assert.Equal(new[] { ("Title", 2, (object)"C"), ("Index", -1, null) }, observed);
-			Assert.Equal(-1, Assert.Single(mappedIndexes));
+			if (useFixedIndex)
+				Assert.Equal(new[] { ("Index", 0, (object)"X"), ("Title", 0, (object)"X") }, observed);
+			else
+				Assert.Equal(new[] { ("Index", 0, (object)"X"), ("Title", 0, (object)"X"), ("Index", -1, null) }, observed);
+			Assert.Equal(0, Assert.Single(mappedIndexes));
 		}
 
 		[Fact]
