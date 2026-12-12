@@ -257,6 +257,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task BottomTabRemainsDisabledAfterLeavingSidebar()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage(bottomTabs: true, pages: new[]
+			{
+				new ContentPage { Title = "First" },
+				new ContentPage { Title = "Second" }
+			});
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>() is not null);
+				var bottomTabs = layout.GetFirstChildOfType<BottomNavigationView>();
+				Assert.True(bottomTabs.Menu.FindItem(1).IsEnabled);
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				page.Children[1].IsEnabled = false;
+				Assert.False(layout.GetFirstChildOfType<NavigationView>().Menu.FindItem(2).IsEnabled);
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>() == bottomTabs);
+				Assert.False(bottomTabs.Menu.FindItem(1).IsEnabled);
+			});
+		}
+
+		[Fact]
 		public async Task SidebarGradientChangeKeepsForegroundColors()
 		{
 			SetupBuilder();

@@ -319,7 +319,7 @@ public class TabbedPageManager
 		}
 		else if (e.PropertyName == VisualElement.IsEnabledProperty.PropertyName)
 		{
-			_tabbedViewManager.UpdateSidebarTabEnabled(index, page.IsEnabled);
+			_tabbedViewManager.UpdateTabEnabled(index, page.IsEnabled);
 		}
 		else if (e.PropertyName == VisualElement.IsVisibleProperty.PropertyName)
 		{
