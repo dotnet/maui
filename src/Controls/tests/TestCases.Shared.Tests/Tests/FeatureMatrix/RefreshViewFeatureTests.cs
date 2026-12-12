@@ -144,8 +144,10 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.Tap("Apply");
 		App.WaitForElement("Options");
 		App.WaitForElement("ScrollViewContentButton");
+		var previousInstance = GetNativeRefreshIndicatorInstanceOnWindows();
 		App.Tap("ScrollViewContentButton");
 		Assert.That(App.FindElement("IsRefreshingValueLabel").GetText(), Is.EqualTo("True"));
+		AssertNativeRefreshIndicatorIsRefreshingOnWindows(previousInstance: previousInstance);
 	}
 
 	[Test, Order(10)]
@@ -160,8 +162,10 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.Tap("Apply");
 		App.WaitForElement("Options");
 		App.WaitForElement("CollectionViewContentButton");
+		var previousInstance = GetNativeRefreshIndicatorInstanceOnWindows();
 		App.Tap("CollectionViewContentButton");
 		Assert.That(App.FindElement("IsRefreshingValueLabel").GetText(), Is.EqualTo("True"));
+		AssertNativeRefreshIndicatorIsRefreshingOnWindows(previousInstance: previousInstance);
 	}
 
 	[Test, Order(11)]
@@ -178,15 +182,44 @@ public class RefreshViewFeatureTests : _GalleryUITest
 		App.Tap("Apply");
 		App.WaitForElement("Options");
 		Assert.That(App.FindElement("IsRefreshingValueLabel").GetText(), Is.EqualTo("True"));
-		if (Device == TestDevice.Windows)
+		AssertNativeRefreshIndicatorIsRefreshingOnWindows("FFFF0000");
+	}
+
+	string? GetNativeRefreshIndicatorInstanceOnWindows()
+	{
+		return Device == TestDevice.Windows
+			? App.WaitForElement("RefreshIndicatorInstanceLabel").GetText()
+			: null;
+	}
+
+	void AssertNativeRefreshIndicatorIsRefreshingOnWindows(string? expectedColor = null, string? previousInstance = null)
+	{
+		if (Device != TestDevice.Windows)
 		{
-			App.WaitForElement("RefreshIndicatorProbeButton");
-			App.RetryAssert(() =>
-			{
-				App.Tap("RefreshIndicatorProbeButton");
-				Assert.That(App.WaitForElement("RefreshIndicatorStateLabel").GetText(), Is.EqualTo("Refreshing;FFFF0000"));
-			});
+			return;
 		}
+
+		App.WaitForElement("RefreshIndicatorProbeButton");
+		App.RetryAssert(() =>
+		{
+			App.Tap("RefreshIndicatorProbeButton");
+			if (previousInstance is not null)
+			{
+				Assert.That(
+					App.WaitForElement("RefreshIndicatorInstanceLabel").GetText(),
+					Is.Not.EqualTo(previousInstance));
+			}
+
+			var state = App.WaitForElement("RefreshIndicatorStateLabel").GetText();
+			if (expectedColor is null)
+			{
+				Assert.That(state, Does.StartWith("Refreshing;"));
+			}
+			else
+			{
+				Assert.That(state, Is.EqualTo($"Refreshing;{expectedColor}"));
+			}
+		});
 	}
 
 #if TEST_FAILS_ON_WINDOWS // Issue Link - https://github.com/dotnet/maui/issues/29812
