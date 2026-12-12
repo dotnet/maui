@@ -31,6 +31,10 @@ namespace Microsoft.Maui.Handlers
 #endif
 		}.TrackFrameworkMappings();
 
+#if __IOS__ || MACCATALYST
+		internal static readonly System.Action<IElementHandler, IElement>? DefaultIsRunningMapping = Mapper.GetProperty(nameof(IActivityIndicator.IsRunning));
+#endif
+
 		public static CommandMapper<IActivityIndicator, IActivityIndicatorHandler> CommandMapper = new(ViewCommandMapper);
 
 		public ActivityIndicatorHandler() : base(Mapper, CommandMapper)

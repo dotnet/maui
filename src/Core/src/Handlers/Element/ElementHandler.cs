@@ -202,6 +202,19 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			bool runningChanged = property == nameof(IActivityIndicator.IsRunning) && VirtualView is IActivityIndicator;
+			if (runningChanged && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& GetType() == typeof(ActivityIndicatorHandler) && PlatformView is Platform.MauiActivityIndicator indicator
+				&& indicator.GetType() == typeof(Platform.MauiActivityIndicator)
+				&& ReferenceEquals(_mapper?.GetProperty(property), ActivityIndicatorHandler.DefaultIsRunningMapping)
+				&& indicator.AccessibilityElementsHidden)
+			{
+				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
+				if (!ReferenceEquals(indicator, PlatformView) || !indicator.AccessibilityElementsHidden
+					|| Platform.SemanticExtensions.HasCustomContentRoleProvider(indicator.Superview))
+					RefreshAncestorContentRoles();
+				return;
+			}
+
 			if ((runningChanged || property is nameof(IView.Visibility) or Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
 				|| (property == nameof(IContentView.Content) && Platform.SemanticExtensions.RefreshesAfterContentMapping(this)))
 				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler roleHandler)

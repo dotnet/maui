@@ -1408,6 +1408,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task ExcludedActivityIndicatorWithCustomRunningMappingStillRefreshesAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			var mapper = new PropertyMapper<IActivityIndicator, IActivityIndicatorHandler>(ActivityIndicatorHandler.Mapper);
+			mapper.AppendToMapping(nameof(IActivityIndicator.IsRunning), (_, view) =>
+				nativeSibling.IsAccessibilityElement = view.IsRunning);
+			var indicator = new ActivityIndicator();
+			AutomationProperties.SetExcludedWithChildren(indicator, true);
+			var indicatorHandler = new ActivityIndicatorHandler(mapper);
+			indicatorHandler.SetMauiContext(handler.MauiContext!);
+			indicator.Handler = indicatorHandler;
+			layout.Add(indicator);
+
+			Assert.True(indicatorHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+
+			indicator.IsRunning = true;
+
+			Assert.True(indicatorHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.Equal(updates + 1, handler.SemanticsUpdates);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
+
+	[Fact]
 	public Task BindableLayoutAccessibilityExcludedActivityIndicatorsDoNotRescanAncestor() =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1430,6 +1462,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			for (int i = 0; i < 32; i++)
 				items.Add(i);
 			Assert.Equal(32, layout.Count);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+
+			foreach (var child in layout.Children)
+			{
+				var activity = Assert.IsType<ActivityIndicator>(child);
+				var nativeActivity = Assert.IsType<ActivityIndicatorHandler>(activity.Handler).PlatformView;
+				activity.IsRunning = false;
+				Assert.True(nativeActivity.Hidden);
+				activity.IsRunning = true;
+				Assert.False(nativeActivity.Hidden);
+			}
 			Assert.Equal(updates, handler.SemanticsUpdates);
 
 			while (items.Count > 1)
