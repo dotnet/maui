@@ -42,6 +42,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	internal bool HasDisplayedGroup(object group)
 	{
+		if (group is not ICollection)
+		{
+			var materialized = group.GetType().IsValueType ? _materializedValueGroups : _materializedReferenceGroups;
+			return materialized?.ContainsKey(group) == true;
+		}
+
 		foreach (var entry in _groupEntries)
 		{
 			if (IsSameGroup(entry.Group, group))
@@ -173,6 +179,15 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		var groups = group.GetType().IsValueType ? _materializedValueGroups : _materializedReferenceGroups;
 		return groups is not null && groups.TryGetValue(group, out var entry) ? entry.ItemCount : -1;
+	}
+
+	internal int GetDisplayedGroupCount(object candidate, int groupIndex, int sourceIndex)
+	{
+		if ((uint)groupIndex >= (uint)_groupEntries.Count)
+			return -1;
+
+		var entry = _groupEntries[groupIndex];
+		return entry.SourceIndex == sourceIndex && entry.Group.GetType() == candidate.GetType() ? entry.ItemCount : -1;
 	}
 
 	internal static bool IsSameGroup(object? displayed, object candidate) =>

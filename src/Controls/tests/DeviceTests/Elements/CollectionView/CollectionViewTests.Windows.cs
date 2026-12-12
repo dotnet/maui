@@ -653,8 +653,8 @@ namespace Microsoft.Maui.DeviceTests
 					var start = generation;
 					comparisons = 0;
 					handler.ReportItemTapped(row);
-					Assert.InRange(generation - start, 0, groupCount);
-					Assert.InRange(comparisons, 0, groupCount * 2);
+					Assert.InRange(generation - start, 0, 2 * groupCount);
+					Assert.InRange(comparisons, 0, groupCount * 2 + 1);
 				}
 				await AssertEventually(() => taps.Count == 2);
 				Assert.Equal(new[] { 1, groupCount * 2 - 1 }, taps.Select(tap => tap.ItemIndex));
@@ -1455,15 +1455,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, "B")]
-		[InlineData(true, "B")]
-		[InlineData(false, "A")]
-		[InlineData(true, "A")]
-		public async Task DeferredGroupedTapDoesNotUseReplacementGroupsIndex(bool templated, string replacementItem)
+		[InlineData(false, "B", false)]
+		[InlineData(true, "B", false)]
+		[InlineData(false, "B", true)]
+		[InlineData(true, "B", true)]
+		[InlineData(false, "A", true)]
+		[InlineData(true, "A", true)]
+		public async Task DeferredGroupedTapDoesNotUseReplacementGroupsIndex(bool templated, string replacementItem, bool observable)
 		{
 			SetupBuilderCollectionView2();
-			var displayedGroup = new ObservableCollection<string> { "A" };
-			var groups = new List<ObservableCollection<string>> { displayedGroup };
+			IEnumerable CreateGroup(string item) => observable ? new ObservableCollection<string> { item } : new List<string> { item };
+			var displayedGroup = CreateGroup("A");
+			var groups = new List<IEnumerable> { displayedGroup };
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
@@ -1475,7 +1478,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
-				groups[0] = new ObservableCollection<string> { replacementItem };
+				groups[0] = CreateGroup(replacementItem);
 				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
 				Assert.Equal("A", rows[0] is ItemTemplateContext2 context ? context.Item : rows[0]);
 				handler.ReportItemTapped(0);
@@ -1485,6 +1488,49 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("A", tap.Item);
 				Assert.Same(displayedGroup, tap.Group);
 				Assert.Equal(-1, tap.ItemIndex);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task DeferredGroupedTapCountsPrecedingGroups(bool templated, bool stableReplacement)
+		{
+			SetupBuilderCollectionView2();
+			var stable = new[] { "B" };
+			var precedingCount = 2;
+			var precedingItemReads = 0;
+			IEnumerable CreatePrecedingGroup() =>
+				Enumerable.Range(0, precedingCount).Select(item => { precedingItemReads++; return item; });
+			var groups = new List<Func<IEnumerable>> { CreatePrecedingGroup, () => stable };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups.Select(create => create()),
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				precedingCount = 3;
+				if (stableReplacement)
+				{
+					var replacement = CreatePrecedingGroup();
+					groups[0] = () => replacement;
+				}
+
+				var readsBeforeTap = precedingItemReads;
+				handler.ReportItemTapped(2);
+				await AssertEventually(() => taps.Count == 1);
+				var tap = Assert.Single(taps);
+				Assert.Same(stable, tap.Group);
+				Assert.Equal("B", tap.Item);
+				Assert.Equal(stableReplacement ? 5 : 4, tap.ItemIndex);
+				Assert.Equal(readsBeforeTap + (stableReplacement ? 3 : 0), precedingItemReads);
 			});
 		}
 

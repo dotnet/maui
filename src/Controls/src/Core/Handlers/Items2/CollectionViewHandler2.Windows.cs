@@ -286,13 +286,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			var itemIndex = GetGroupedItemIndex(source, projection, group, item, projectedIndex, index,
 				out var matchedGroup, out var groupAtSourceIndex, out var groupCount);
 			// Even a notifying deferred enumerable can materialize new group objects every time it is read.
-			// For observable children, distinguish a rematerialized group from a stable replacement at the same slot.
+			// A stable replacement at the same slot is not the displayed group.
 			if (!matchedGroup && source is not null and not ICollection && groupAtSourceIndex is not null &&
-				(group.Group is not INotifyCollectionChanged ||
-					(projection is not null &&
-						groupCount == projection.GroupCount && groupAtSourceIndex.GetType() == group.Group.GetType() &&
-						!projection.HasDisplayedGroup(groupAtSourceIndex) &&
-						RematerializesGroup(source, group.SourceIndex, groupAtSourceIndex, projection))))
+				projection is not null && groupCount == projection.GroupCount &&
+				groupAtSourceIndex.GetType() == group.Group.GetType() &&
+				!projection.HasDisplayedGroup(groupAtSourceIndex) &&
+				RematerializesGroup(source, group.SourceIndex, groupAtSourceIndex, projection))
 			{
 				itemIndex = index + group.ItemIndexAdjustment;
 			}
@@ -303,9 +302,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				foreach (var candidate in source)
 				{
 					if (sourceIndex-- == 0)
-						return candidate is not null && candidate.GetType() == firstRead.GetType() &&
-							!ReferenceEquals(candidate, firstRead) && !projection.HasDisplayedGroup(candidate);
+						return IsRegeneratedGroup(projection, firstRead, candidate);
 				}
+
+				static bool IsRegeneratedGroup(GroupedItemTemplateCollection2 projection, object firstRead, object? candidate) =>
+					candidate is not null && candidate.GetType() == firstRead.GetType() &&
+					!GroupedItemTemplateCollection2.IsSameGroup(firstRead, candidate) && !projection.HasDisplayedGroup(candidate);
 
 				return false;
 			}
@@ -342,7 +344,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			return -1;
 
 		var offset = 0;
-		var hasKnownOffset = true;
+		List<(IEnumerable Items, int SourceIndex, int DisplayedCount)>? uncountedGroups = null;
 		var sourceIndex = -1;
 		var occurrence = group.Occurrence;
 		foreach (var candidate in groups)
@@ -362,15 +364,16 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			{
 				var count = items is ICollection collection ? collection.Count : projection?.GetMaterializedGroupCount(candidate, groupIndex) ?? -1;
 				if (count < 0)
-					hasKnownOffset = false;
+					(uncountedGroups ??= new()).Add((items, sourceIndex,
+						projection?.GetDisplayedGroupCount(candidate, groupIndex, sourceIndex) ?? -1));
 				else
 					offset += count;
 				continue;
 			}
 
 			matchedGroup = true;
-			if (!hasKnownOffset)
-				return -1;
+			if (uncountedGroups is not null)
+				offset += CountUnmatchedGroups(groups, projection, uncountedGroups);
 
 			// Non-countable groups have already been materialized for display.
 			if (items is not ICollection)
@@ -437,6 +440,42 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		// Don't mistake an equal replacement object for the row that was tapped.
 		static bool IsSameItem(object? current, object? item, bool isValueType) =>
 			ReferenceEquals(current, item) || (isValueType && Equals(current, item));
+	}
+
+	static int CountUnmatchedGroups(IEnumerable groups, GroupedItemTemplateCollection2? projection,
+		List<(IEnumerable Items, int SourceIndex, int DisplayedCount)> unmatched)
+	{
+		IEnumerator? repeatedRead = null;
+		var sourceIndex = -1;
+		var count = 0;
+		try
+		{
+			foreach (var (items, index, displayedCount) in unmatched)
+			{
+				if (displayedCount >= 0 && projection is not null)
+				{
+					// Prefer a displayed count only when a second read confirms the group is regenerated,
+					// not when a stable replacement occupies the same source position.
+					repeatedRead ??= groups.GetEnumerator();
+					while (sourceIndex < index && repeatedRead.MoveNext())
+						sourceIndex++;
+
+					if (sourceIndex == index && IsRegeneratedGroup(projection, items, repeatedRead.Current))
+					{
+						count += displayedCount;
+						continue;
+					}
+				}
+
+				foreach (var _ in items)
+					count++;
+			}
+		}
+		finally
+		{
+			(repeatedRead as IDisposable)?.Dispose();
+		}
+		return count;
 	}
 
 	/// <summary>
