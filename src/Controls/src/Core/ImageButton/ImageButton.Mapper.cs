@@ -5,8 +5,11 @@ namespace Microsoft.Maui.Controls
 		internal new static void RemapForControls()
 		{
 #if ANDROID
-			ImageButtonHandler.Mapper.ReplaceMapping<ImageButton, IImageButtonHandler>(PlatformConfiguration.AndroidSpecific.ImageButton.RippleColorProperty.PropertyName, MapRippleColor);
-			ImageButtonHandler.Mapper.AppendToMapping<ImageButton, IImageButtonHandler>(nameof(Background), MapRippleColor);
+			PropertyMapper.RegisterFrameworkMappings(ImageButtonHandler.Mapper, static mapper =>
+			{
+				mapper.ReplaceMapping<ImageButton, IImageButtonHandler>(PlatformConfiguration.AndroidSpecific.ImageButton.RippleColorProperty.PropertyName, MapRippleColor);
+				mapper.AppendToMapping<ImageButton, IImageButtonHandler>(nameof(Background), MapRippleColor);
+			});
 #endif
 		}
 	}

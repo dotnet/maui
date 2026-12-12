@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class ImageButtonHandler : IImageButtonHandler
 	{
-		public static IPropertyMapper<IImage, IImageHandler> ImageMapper = new PropertyMapper<IImage, IImageHandler>(ImageHandler.Mapper);
+		public static IPropertyMapper<IImage, IImageHandler> ImageMapper = new PropertyMapper<IImage, IImageHandler>(ImageHandler.Mapper).TrackFrameworkMappings();
 
 		public static IPropertyMapper<IImageButton, IImageButtonHandler> Mapper = new PropertyMapper<IImageButton, IImageButtonHandler>(ImageMapper)
 		{
@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID || WINDOWS || __IOS__ || MACCATALYST
 			[nameof(IImageButton.Background)] = MapBackground,
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IImageButton, IImageButtonHandler> CommandMapper = new(ViewHandler.ViewCommandMapper)
 		{

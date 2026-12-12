@@ -188,6 +188,21 @@ namespace Microsoft.Maui.Handlers
 					&& ReferenceEquals(buttonHandler.ContainerView, childPlatformView)
 					&& buttonHandler.UsesOnlyFrameworkMappings
 					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+				|| (child.Handler is ImageButtonHandler imageButtonHandler && imageButtonHandler.GetType() == typeof(ImageButtonHandler)
+					&& ImageButtonHandler.PlatformViewFactory is null && imageButtonHandler.UsesOnlyFrameworkMappings
+					&& imageButtonHandler.PlatformView is { } imageButton && imageButton.GetType() == typeof(UIButton)
+					&& childPlatformView.GetType() == typeof(WrapperView)
+					&& ReferenceEquals(imageButtonHandler.ContainerView, childPlatformView)
+					&& ReferenceEquals(imageButton.Superview, childPlatformView)
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+				|| (child.Handler is StepperHandler stepperHandler && stepperHandler.GetType() == typeof(StepperHandler)
+					&& StepperHandler.PlatformViewFactory is null && stepperHandler.UsesOnlyFrameworkMappings
+					&& stepperHandler.PlatformView is { } stepper && stepper.GetType() == typeof(UIStepper)
+					&& (ReferenceEquals(stepper, childPlatformView)
+						|| (childPlatformView.GetType() == typeof(WrapperView)
+							&& ReferenceEquals(stepperHandler.ContainerView, childPlatformView)
+							&& ReferenceEquals(stepper.Superview, childPlatformView)))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is ImageHandler imageHandler && imageHandler.GetType() == typeof(ImageHandler)
 					&& ImageHandler.PlatformViewFactory is null && imageHandler.UsesOnlyFrameworkMappings
 					&& imageHandler.PlatformView?.GetType() == typeof(Platform.MauiImageView)

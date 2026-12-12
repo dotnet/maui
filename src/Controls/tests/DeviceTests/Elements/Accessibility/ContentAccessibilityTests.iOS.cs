@@ -1125,6 +1125,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ClippedProgressBar", true)]
 	[InlineData("ActivityIndicator", false)]
 	[InlineData("ActivityIndicator", true)]
+	[InlineData("ImageButton", false)]
+	[InlineData("ImageButton", true)]
+	[InlineData("Stepper", false)]
+	[InlineData("Stepper", true)]
 	public Task BindableLayoutExcludedStockItemsDoNotRescanAncestorAndRecoverTheirRole(string control, bool transparent) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1178,6 +1182,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
 					},
 					"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
+					"ImageButton" => new ImageButton(),
+					"Stepper" => new Stepper(),
 					"ClippedSlider" => new Slider
 					{
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
@@ -1250,9 +1256,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(Assert.IsType<SliderHandler>(itemHandler).PlatformView),
 				"ProgressBar" or "ClippedProgressBar" => Assert.IsType<UIProgressView>(Assert.IsType<ProgressBarHandler>(itemHandler).PlatformView),
 				"ActivityIndicator" => Assert.IsType<MauiActivityIndicator>(Assert.IsType<ActivityIndicatorHandler>(itemHandler).PlatformView),
+				"ImageButton" => Assert.IsType<UIButton>(Assert.IsType<ImageButtonHandler>(itemHandler).PlatformView),
+				"Stepper" => Assert.IsType<UIStepper>(Assert.IsType<StepperHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
-			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch"
+			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ImageButton"
 				or "ClippedImage" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox" or "ClippedProgressBar" or "ClippedDatePicker"
 				or "ClippedTimePicker" or "ClippedPicker"
 				|| ((control is "Editor" or "DatePicker" or "TimePicker" or "Picker") && itemHandler.HasContainer)
@@ -1268,6 +1276,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				AutomationProperties.SetIsInAccessibleTree(pickerItem, true);
 				Assert.True(handler.PlatformView.IsAccessibilityElement);
 			}
+			if (item is VisualElement stockControl && stockControl is Stepper or ImageButton)
+				AutomationProperties.SetIsInAccessibleTree(stockControl, true);
 #if MACCATALYST
 			// UIDatePicker can expose its segments rather than itself by default.
 			if (item is VisualElement picker && picker is DatePicker or TimePicker)
