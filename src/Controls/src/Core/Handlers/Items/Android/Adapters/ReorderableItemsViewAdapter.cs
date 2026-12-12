@@ -87,7 +87,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					SetObserveChanges(toItemsSource, false);
 					fromList.RemoveAt(fromItemIndex);
 					toList.Insert(toItemIndex, fromItem);
-					if (fromGroupIndex != toGroupIndex && itemsSource is ObservableGroupedSource groupedSource)
+					if (fromGroupIndex != toGroupIndex && !ReferenceEquals(fromList, toList)
+						&& itemsSource is ObservableGroupedSource groupedSource)
 					{
 						groupedSource.OnItemMovedBetweenGroups(fromItemsSource, toItemsSource);
 					}

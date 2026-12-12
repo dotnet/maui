@@ -2397,6 +2397,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task RemovingAliasedGroupAfterReorderUsesUnchangedCount()
+		{
+			SetupBuilder();
+
+			var shared = new List<string> { "First", "Second" };
+			var groups = new ObservableCollection<List<string>> { shared, shared };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				CanReorderItems = true,
+				CanMixGroups = true,
+				GroupHeaderTemplate = new DataTemplate(() => new Label())
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var adapter = handler.PlatformView.GetAdapter();
+				using var observer = new RemovalObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					Assert.True(Assert.IsAssignableFrom<IItemTouchHelperAdapter>(adapter).OnItemMove(2, 4));
+					Assert.Equal(new[] { "First", "Second" }, shared);
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, 3), Assert.Single(observer.Removals));
+					Assert.Equal(3, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					collectionView.Handler = null;
+				}
+			});
+		}
+
 		// Brute-force reference: lays the adapter positions out in order, exactly as the RecyclerView sees them.
 		static List<(int group, int index, object item, bool isGroupHeader, bool isGroupFooter)> ExpectedGroupedPositions(
 			IList<ObservableCollection<string>> groups, bool hasHeader, bool hasFooter, bool hasGroupHeader, bool hasGroupFooter)
