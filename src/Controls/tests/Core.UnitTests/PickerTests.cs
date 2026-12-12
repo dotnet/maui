@@ -4714,6 +4714,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(BindingMode.TwoWay, false, "Insert")]
 		[InlineData(BindingMode.TwoWay, false, "RemoveSelected")]
 		[InlineData(BindingMode.TwoWay, false, "RemoveDuplicate")]
+		[InlineData(BindingMode.TwoWay, false, "Replace")]
 		public void ChangingInlineItemsWithTwoInputBindingsUpdatesSelectionBeforeCollectionObservers(
 			BindingMode itemMode, bool bindIndexFirst, string mutation = "RemoveBefore")
 		{
@@ -4728,7 +4729,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.Items.Add("B");
 			if (mutation == "RemoveDuplicate")
 				picker.Items.Add("B");
-			if (mutation != "RemoveSelected")
+			if (mutation is not ("RemoveSelected" or "Replace"))
 				picker.Items.Add("C");
 			var startIndex = mutation == "RemoveDuplicate" ? 2 : 1;
 			var previous = new PickerSelectionContext(null, "B", startIndex) { Caption = "First" };
@@ -4750,6 +4751,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					picker.Items.Insert(0, "X");
 					picker.Items.Insert(0, "Y");
 				}
+				else if (mutation == "Replace")
+				{
+					picker.Items[0] = "B";
+					picker.Items[1] = "A";
+				}
 				else
 					picker.Items.RemoveAt(mutation is "RemoveSelected" or "RemoveDuplicate" ? startIndex : 0);
 			};
@@ -4762,6 +4768,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				"Insert" => [("Index", 2, "B"), ("Items", 2, "B"), ("Index", 3, "B"), ("Items", 3, "B")],
 				"RemoveDuplicate" => [("Index", 1, "B"), ("Items", 1, "B")],
 				"RemoveSelected" => [("Index", 0, "A"), ("Items", 0, "A")],
+				"Replace" => [("Index", 0, "B"), ("Items", 0, "B"), ("Items", 0, "B")],
 				_ => [("Index", 0, "B"), ("Items", 0, "B")]
 			};
 			Assert.Equal(expected, observed);
