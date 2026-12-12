@@ -37,7 +37,7 @@ namespace UITest.Appium
 			{
 				try
 				{
-					FindElement(app, element).Click();
+					FindElementForInteraction(app, element).Click();
 				}
 				catch (StaleElementReferenceException) when (app is AppiumCatalystApp)
 				{
@@ -74,8 +74,13 @@ namespace UITest.Appium
 		/// <param name="element">Target Element.</param>
 		public static void Click(this IApp app, string element)
 		{
-			RunWithTimeout(() => FindElement(app, element).Click());
+			RunWithTimeout(() => FindElementForInteraction(app, element).Click());
 		}
+
+		static IUIElement FindElementForInteraction(IApp app, string element) =>
+			app.Config.GetProperty<bool>("DirectLaunch")
+				? app.WaitForElement(element)
+				: FindElement(app, element);
 
 		/// <summary>
 		/// Performs a mouse click on the matched element.
