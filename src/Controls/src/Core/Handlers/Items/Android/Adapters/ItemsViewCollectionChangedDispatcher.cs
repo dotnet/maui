@@ -42,6 +42,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _reorderingPlainGroup;
 		(MarshalingObservableCollection? FromSnapshot, MarshalingObservableCollection? ToSnapshot,
 			object? Item, int From, int To, int Delivered)? _reorderAhead;
+		(Action Action, NotifyCollectionChangedEventArgs Change, MarshalingObservableCollection Snapshot)? _reorderRemoval;
 		volatile bool _disposed;
 		internal event Action? Disposed;
 
@@ -463,10 +464,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return GetIndexedBacklog().OnlyUnrelatedGroups(grouped, lastEndpointGroup, endpoint, endpointIndex, moveBoundary);
 		}
 
+		internal bool ReorderAheadUpdatedSnapshots => _reorderingPlainGroup || _reorderAhead is
+			{ Delivered: 2 } or { Delivered: 1, ToSnapshot: null };
+
 		internal void EndReorderAhead()
 		{
-			_reorderAhead = null;
-			_reorderingPlainGroup = false;
+			try
+			{
+				if (_reorderRemoval is { } removal)
+				{
+					_reorderRemoval = null;
+					var reorder = _reorderAhead!.Value;
+					reorder.Delivered = -1;
+					_reorderAhead = reorder;
+					DispatchChange(removal.Action, false, removal.Change, removal.Snapshot);
+				}
+			}
+			finally
+			{
+				_reorderAhead = null;
+				_reorderingPlainGroup = false;
+			}
 		}
 
 		internal void DeliverSelection(Action action)
@@ -796,23 +814,52 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
 		{
 			bool deliverInline;
+			Action? reorderRemoval = null;
 			lock (_pending)
 			{
 				if (_disposed)
 					return false;
 
 				var kind = _dispatcher.IsDispatchRequired ? PendingKind.BackgroundChange : PendingKind.MainThreadChange;
-				deliverInline = kind == PendingKind.MainThreadChange &&
-					_recyclerView?.IsComputingLayout != true && snapshot is not null && change is not null &&
-					(TryAcceptReorderChange(snapshot, change) ||
-					 CanDeliverInsertionInline(snapshot, change) ||
-					 CanDeliverRemovalInline(snapshot, change) ||
-					 (!_deliveringSelection && (preservesIndices
-						? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
-							UsesSynchronousReplacementCompatibilityMode(snapshot) &&
-							_pendingMainThreadChangeCount == 0)) &&
-							CanDeliverReplacementInline(snapshot, change)
-						: CanDeliverMoveInline(snapshot, change))));
+				var canDeliverInline = kind == PendingKind.MainThreadChange &&
+					_recyclerView?.IsComputingLayout != true && snapshot is not null && change is not null;
+				if (canDeliverInline && TryAcceptReorderChange(snapshot!, change!))
+				{
+					if (_reorderAhead is { Delivered: 1, ToSnapshot: not null })
+					{
+						// Don't apply just the removal if the producer reports the insertion as a reset.
+						_reorderRemoval = (action, change!, snapshot!);
+						return true;
+					}
+
+					reorderRemoval = _reorderRemoval?.Action;
+					_reorderRemoval = null;
+					deliverInline = true;
+				}
+				else if (kind == PendingKind.MainThreadChange && _reorderAhead is { } reorder &&
+					!ReorderAheadUpdatedSnapshots)
+				{
+					reorder.Delivered = -1;
+					_reorderAhead = reorder;
+					if (_reorderRemoval is { } removal)
+					{
+						_pendingChangeCount++;
+						_pendingMainThreadChangeCount++;
+						Enqueue(removal.Action, kind, removal.Change, removal.Snapshot);
+						_reorderRemoval = null;
+					}
+					deliverInline = false;
+				}
+				else
+					deliverInline = canDeliverInline &&
+						(CanDeliverInsertionInline(snapshot!, change!) ||
+						 CanDeliverRemovalInline(snapshot!, change!) ||
+						 (!_deliveringSelection && (preservesIndices
+							? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
+								UsesSynchronousReplacementCompatibilityMode(snapshot!) &&
+								_pendingMainThreadChangeCount == 0)) &&
+								CanDeliverReplacementInline(snapshot!, change!)
+							: CanDeliverMoveInline(snapshot!, change!))));
 				if (!deliverInline)
 				{
 					// Publish pending work before enqueueing so the lock-free UI guard cannot miss it.
@@ -859,6 +906,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (deliverInline)
 			{
+				reorderRemoval?.Invoke();
 				action();
 				return true;
 			}

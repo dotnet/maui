@@ -909,6 +909,58 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		public Task NativeReorderWithResetNotificationWaitsForSnapshotRefresh(bool resetOnRemove, bool pendingAppend, bool grouped)
+		{
+			var items = new ReorderResetCollection(resetOnRemove) { "a", "b", "c" };
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
+			view.CanReorderItems = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completedPosition = -1;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				view.ReorderCompleted += (_, _) => completedPosition = adapter.GetPositionForItem("b");
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						items[0] = "x";
+						if (pendingAppend)
+							items.Add("tail");
+					}).GetAwaiter().GetResult();
+					items.ResetOnStructuralChange = true;
+					Assert.False(adapter.OnItemMove(1, 2));
+					Assert.Equal(pendingAppend ? new[] { "x", "c", "b", "tail" } : new[] { "x", "c", "b" }, items);
+					Assert.Equal(new[] { "a", "b", "c" }, Items(adapter.ItemsSource));
+					Assert.Empty(observer.Events);
+					Assert.Equal(-1, completedPosition);
+					await DispatchBarrier(view);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					Assert.Equal(2, completedPosition);
+					Assert.Equal((resetOnRemove, pendingAppend) switch
+					{
+						(true, _) => new[] { "change:0:1|x,b,c", "reset|x,c", "insert:2:1|x,c,b" },
+						(false, true) => new[] { "change:0:1|x,b,c", "insert:3:1|x,b,c,tail", "remove:1:1|x,c,tail", "reset|x,c,b,tail" },
+						_ => new[] { "change:0:1|x,b,c", "remove:1:1|x,c", "reset|x,c,b" },
+					}, observer.Events);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(3, 4, true, false)]
 		[InlineData(2, 0, false, false)]
 		[InlineData(3, 4, true, true)]
@@ -4725,6 +4777,19 @@ namespace Microsoft.Maui.DeviceTests
 
 		// Publish one INCC event per range operation; mutations through Items bypass
 		// ObservableCollection's per-item events so the production bulk paths are exercised.
+		sealed class ReorderResetCollection(bool resetOnRemove) : ObservableCollection<string>
+		{
+			internal bool ResetOnStructuralChange { get; set; }
+
+			protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
+			{
+				base.OnCollectionChanged(ResetOnStructuralChange &&
+					e.Action == (resetOnRemove ? NotifyCollectionChangedAction.Remove : NotifyCollectionChangedAction.Add)
+					? new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset)
+					: e);
+			}
+		}
+
 		sealed class RangeObservableCollection<T> : ObservableCollection<T>
 		{
 			public RangeObservableCollection(params T[] items) : base(items)

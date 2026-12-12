@@ -113,6 +113,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 				}
 
+				bool notifyMove;
 				try
 				{
 					var fromItem = fromList[fromItemIndex];
@@ -126,7 +127,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						groupedSource.InvalidateGroupOffsets();
 					}
 
-					NotifyItemMoved(fromPosition, toPosition);
+					notifyMove = !reorderAhead || CollectionChangedDispatcher.ReorderAheadUpdatedSnapshots;
+					if (notifyMove)
+						NotifyItemMoved(fromPosition, toPosition);
 				}
 				finally
 				{
@@ -135,8 +138,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (reorderAhead)
 						CollectionChangedDispatcher.EndReorderAhead();
 				}
-				itemsView.SendReorderCompleted();
-				return true;
+				return CompleteReorder(itemsView, notifyMove);
 			}
 			else if (itemsView.ItemsSource is IList list)
 			{
@@ -148,13 +150,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					!CollectionChangedDispatcher.TryBeginReorderAhead(snapshot, fromPositionInSource, toPositionInSource)))
 					return false;
 
+				bool notifyMove;
 				try
 				{
 					var fromItem = list[fromPositionInSource];
 					SetObserveChanges(itemsSource, false);
 					list.RemoveAt(fromPositionInSource);
 					list.Insert(toPositionInSource, fromItem);
-					NotifyItemMoved(fromPosition, toPosition);
+					notifyMove = !reorderAhead || CollectionChangedDispatcher.ReorderAheadUpdatedSnapshots;
+					if (notifyMove)
+						NotifyItemMoved(fromPosition, toPosition);
 				}
 				finally
 				{
@@ -162,10 +167,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (reorderAhead)
 						CollectionChangedDispatcher.EndReorderAhead();
 				}
-				itemsView.SendReorderCompleted();
-				return true;
+				return CompleteReorder(itemsView, notifyMove);
 			}
 			return false;
+		}
+
+		bool CompleteReorder(TItemsView itemsView, bool notifiedMove)
+		{
+			// A deferred reset will refresh the adapter; do not tell ItemTouchHelper to animate a stale move.
+			if (notifiedMove || !CollectionChangedDispatcher.TryDispatchAfterPendingChanges(itemsView.SendReorderCompleted))
+				itemsView.SendReorderCompleted();
+			return notifiedMove;
 		}
 
 		void SetObserveChanges(IItemsViewSource itemsSource, bool enable)
