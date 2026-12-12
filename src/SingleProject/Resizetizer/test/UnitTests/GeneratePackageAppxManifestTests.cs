@@ -23,12 +23,14 @@ namespace Microsoft.Maui.Resizetizer.Tests
 			string? version = null,
 			string? displayName = null,
 			ITaskItem? appIcon = null,
-			ITaskItem? splashScreen = null) =>
+			ITaskItem? splashScreen = null,
+			string? metadataOutputPath = null) =>
 			new()
 			{
 				IntermediateOutputPath = DestinationDirectory,
 				BuildEngine = this,
 				GeneratedFilename = generatedFilename,
+				MetadataOutputPath = metadataOutputPath,
 				AppxManifest = new TaskItem(manifest),
 				ApplicationId = guid,
 				ApplicationDisplayVersion = displayVersion,
@@ -139,6 +141,38 @@ namespace Microsoft.Maui.Resizetizer.Tests
 		{
 			var result = GeneratePackageAppxManifest.TryMergeVersionNumbers(displayVersion, appVersion, out var merged);
 			Assert.False(result);
+		}
+
+		[Fact]
+		public void PopulatesOutputsAndWritesMetadataFile()
+		{
+			var metadataPath = Path.Combine(DestinationDirectory, "mauimanifest.metadata");
+			var task = GetNewTask(
+				"testdata/appxmanifest/empty.appxmanifest",
+				guid: "f9e4fa3e-3505-4742-9b2b-d1acdaff4ec8",
+				displayVersion: "1.0.0",
+				version: "1",
+				displayName: "Sample App",
+				metadataOutputPath: metadataPath);
+
+			var success = task.Execute();
+			Assert.True(success, $"{task.GetType()}.Execute() failed: " + LogErrorEvents.FirstOrDefault()?.Message);
+
+			Assert.Equal("f9e4fa3e-3505-4742-9b2b-d1acdaff4ec8", task.PackageName);
+			Assert.Equal("1.0.0.1", task.PackageVersion);
+			Assert.Equal(".NET Foundation", task.PublisherDisplayName);
+			Assert.Equal("Sample App", task.DisplayName);
+			Assert.Equal("$targetnametoken$.exe", task.ApplicationExecutable);
+			Assert.Equal(
+				new[]
+				{
+					"Identity=f9e4fa3e-3505-4742-9b2b-d1acdaff4ec8",
+					"Version=1.0.0.1",
+					"Publisher=.NET Foundation",
+					"DisplayName=Sample App",
+					"Executable=$targetnametoken$.exe",
+				},
+				File.ReadAllLines(metadataPath));
 		}
 	}
 }
