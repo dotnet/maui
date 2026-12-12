@@ -731,9 +731,7 @@ namespace Microsoft.Maui.Controls
 			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
 			 (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext &&
-			  (HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) || HasAncestorElementSource(itemsBinding) ||
-			   HasTemplatedParentSource(itemsBinding) ||
-			   (itemsBinding == _reattachedItemsSourceBinding && IsIndependentItemsSourceMultiBinding(itemsBinding))))) &&
+			  HasOnlyIndependentSources(itemsBinding, this))) &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
 			HasOnlyIndependentSources(GetContext(SelectedIndexProperty)?.Bindings.GetValue(), this);
 

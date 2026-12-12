@@ -2175,6 +2175,55 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData("CompositeIndex")]
+		[InlineData("CompositeItems")]
+		[InlineData("AncestorContextItems")]
+		public void ItemBindingUpdatesIndexBeforeTitleWithIndependentBindingSources(string sourceKind)
+		{
+			var picker = new SelfSelectionPicker();
+			var owner = new PickerOptionsHost { Content = picker };
+			owner.BindingContext = owner.Items;
+			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			var indexBinding = new Binding(nameof(PickerOptionsHost.Index), BindingMode.TwoWay,
+				source: sourceKind == "AncestorContextItems" ? RelativeBindingSource.Self : owner);
+			picker.SetBinding(Picker.SelectedIndexProperty, sourceKind == "CompositeIndex"
+				? new MultiBinding { Bindings = [indexBinding], Converter = new PickerItemConverter(), Mode = BindingMode.TwoWay }
+				: indexBinding);
+			if (sourceKind == "CompositeIndex")
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
+			else if (sourceKind == "CompositeItems")
+				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
+				{
+					Bindings = [new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay, source: owner)],
+					Converter = new PickerItemConverter(),
+					Mode = BindingMode.OneWay
+				});
+			else
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(".", BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
+						typeof(ObservableCollection<string>))));
+			picker.BindingContext = new { Choice = "A", Caption = "First" };
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+
+			int SourceIndex() => sourceKind == "AncestorContextItems" ? picker.Index : owner.Index;
+			(int Index, object Item, int SourceIndex)? atTitle = null;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					atTitle = (picker.SelectedIndex, picker.SelectedItem, SourceIndex());
+			};
+			picker.BindingContext = new { Choice = "B", Caption = "Second" };
+
+			Assert.Equal((1, (object)"B", 1), atTitle);
+			Assert.Equal((1, (object)"B", 1), (picker.SelectedIndex, picker.SelectedItem, SourceIndex()));
+			GC.KeepAlive(owner);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void ReplacingBoundItemsKeepsOrdinalSelectionWithIndependentItemSource(bool useAncestor)
