@@ -364,8 +364,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var groupIndex = args.NewStartingIndex;
 			var groupCount = args.NewItems.Count;
 			var previousGroupCount = _groups.Count;
-			if (groupIndex < 0 || groupIndex > previousGroupCount
-				|| groupCount != count || _groupSource.Count != previousGroupCount + groupCount)
+			if (groupCount != count || _groupSource.Count != previousGroupCount + groupCount)
+			{
+				Reload();
+				return;
+			}
+
+			if (groupIndex < 0)
+				groupIndex = FindAddedGroupRange(args.NewItems);
+
+			if (groupIndex < 0 || groupIndex > previousGroupCount)
 			{
 				Reload();
 				return;
@@ -403,6 +411,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			NotifyRefreshedRows(refreshStart, refreshEnd);
+		}
+
+		int FindAddedGroupRange(IList addedGroups)
+		{
+			var start = -1;
+			var lastStart = _groupSource.Count - addedGroups.Count;
+			for (int n = 0; n < _groupSource.Count; n++)
+			{
+				if (_groupSource[n] is not IEnumerable or string)
+					return -1;
+
+				if (n > lastStart)
+					continue;
+
+				int offset = 0;
+				for (; offset < addedGroups.Count; offset++)
+				{
+					var group = addedGroups[offset];
+					var current = _groupSource[n + offset];
+					if (!ReferenceEquals(group, current) && !(group is ValueType && group.Equals(current)))
+						break;
+				}
+
+				if (offset == addedGroups.Count)
+				{
+					if (start >= 0)
+						return -1;
+
+					start = n;
+				}
+			}
+
+			return start;
 		}
 
 		void Remove(NotifyCollectionChangedEventArgs args)

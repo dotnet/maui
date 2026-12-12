@@ -1952,6 +1952,53 @@ namespace Microsoft.Maui.DeviceTests
 		sealed record SnapshotRow(int Id);
 
 		[Theory]
+		[InlineData("single", "Insert", 1, 1)]
+		[InlineData("range", "Insert", 1, 2)]
+		[InlineData("ambiguous", "Reset", -1, 0)]
+		[InlineData("ambiguous range", "Reset", -1, 0)]
+		[InlineData("inconsistent", "Reset", -1, 0)]
+		public async Task AddingIndexlessGroupsUsesInsertionOnlyForUniqueRange(string scenario, string action, int index, int count)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var added = scenario is "ambiguous" or "ambiguous range" ? first : new List<string> { "Added" };
+				var groups = new IndexlessGroupCollection { first, new List<string> { "Last" } };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				IEnumerable<string>[] inserted = scenario switch
+				{
+					"range" => [added, new List<string> { "Another" }],
+					"ambiguous range" => [added, added],
+					_ => [added]
+				};
+				groups.InsertWithoutIndex(1, inserted, scenario == "inconsistent" ? [new List<string> { "Unexpected" }] : null);
+
+				Assert.Equal((action, index, count), Assert.Single(notifier.Changes));
+				Assert.Equal(added[0], source.GetItem(1));
+				Assert.Equal("Last", source.GetItem(source.Count - 1));
+			});
+		}
+
+		sealed class IndexlessGroupCollection : ObservableCollection<IEnumerable<string>>
+		{
+			public void InsertWithoutIndex(int index, IEnumerable<string>[] groups, IEnumerable<string>[] reportedGroups)
+			{
+				foreach (var group in groups)
+					Items.Insert(index++, group);
+
+				reportedGroups ??= groups;
+				OnCollectionChanged(reportedGroups.Length == 1
+					? new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, (object)reportedGroups[0])
+					: new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, (IList)reportedGroups));
+			}
+		}
+
+		[Theory]
 		[InlineData(1, 3, 6)]
 		[InlineData(3, 1, 3)]
 		public async Task MovingObservableGroupKeepsIncrementalNotifications(int oldIndex, int newIndex, int insertionIndex)
