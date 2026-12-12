@@ -567,6 +567,34 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(FontAttributes.Italic, label.FontAttributes);
 		}
 
+		[Theory]
+		[InlineData("font-style: Bold", FontAttributes.Bold)]
+		[InlineData("font-style: Bold, Italic", FontAttributes.Bold | FontAttributes.Italic)]
+		[InlineData("font-style: oblique", FontAttributes.Italic)]
+		[InlineData("font-style: Bold, Italic; font-weight: normal", FontAttributes.Italic)]
+		[InlineData("font-weight: normal; font-style: Bold, Italic", FontAttributes.Italic)]
+		[InlineData("font-style: Bold, Italic; font-style: normal", FontAttributes.None)]
+		public void LegacyFontStyleFlagsCombineWithCssFontWeight(string declarations, FontAttributes expected)
+		{
+			var label = new Label();
+			CreatePage($"label {{ {declarations}; }}", label);
+			Assert.Equal(expected, label.FontAttributes);
+		}
+
+		[Theory]
+		[InlineData("invalid", FontAttributes.Italic)]
+		[InlineData("Bold, Italic", FontAttributes.Bold | FontAttributes.Italic)]
+		public void FontStyleInheritsBoldOnlyFromAValidCssFontStyleDeclaration(string parentStyle, FontAttributes expected)
+		{
+			var parent = new Label { StyleId = "parent", FontAttributes = FontAttributes.Bold | FontAttributes.Italic };
+			var child = new Label { StyleId = "child" };
+			parent.AddLogicalChild(child);
+
+			CreatePage($"#parent {{ font-style: {parentStyle}; }} #child {{ font-style: inherit; }}", parent);
+
+			Assert.Equal(expected, child.FontAttributes);
+		}
+
 		[Fact]
 		public void ShorthandsUseVariables()
 		{

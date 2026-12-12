@@ -57,7 +57,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						return nameof(FontAttributes.Italic);
 					if (CssCascade.IsKeyword(value, "normal"))
 						return nameof(FontAttributes.None);
-					return null;
+					return value;
 				case "font-family":
 					return FirstFontFamily(value);
 				case "overflow-wrap":

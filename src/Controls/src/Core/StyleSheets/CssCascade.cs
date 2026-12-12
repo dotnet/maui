@@ -420,7 +420,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static bool TryGetValue(VisualElement element, BindableProperty property, List<Candidate> candidates, ElementState parentState,
 			SetterSpecificity oldSpecificity, out AppliedValue applied)
 		{
-			// font-style and font-weight both set FontAttributes: each contributes its flag.
+			// font-style and font-weight both set FontAttributes.
 			if (property == FontElement.FontAttributesProperty)
 				return TryGetFontAttributes(element, property, candidates, parentState, out applied);
 			if (property == View.MarginProperty || property == PaddingElement.PaddingProperty)
@@ -523,6 +523,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			Candidate? styleWinner = null, weightWinner = null;
 			var attributes = FontAttributes.None;
+			var legacyWeight = FontAttributes.None;
 			foreach (var candidate in candidates)
 			{
 				var isWeight = candidate.Name == "font-weight";
@@ -530,13 +531,21 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					continue;
 				if (!TryConvert(element, property, candidate, parentState, out var value) || value is not FontAttributes flags)
 					continue;
-				var flag = isWeight ? FontAttributes.Bold : FontAttributes.Italic;
-				attributes |= flags & flag;
 				if (isWeight)
+				{
 					weightWinner = candidate;
+					attributes |= flags & FontAttributes.Bold;
+				}
 				else
+				{
 					styleWinner = candidate;
+					attributes |= flags & FontAttributes.Italic;
+					legacyWeight = flags & FontAttributes.Bold;
+				}
 			}
+			// Legacy font-style accepts both flags; a font-weight declaration controls Bold when present.
+			if (weightWinner == null)
+				attributes |= legacyWeight;
 			var winner = styleWinner == null ? weightWinner : weightWinner == null || styleWinner.Value.CompareTo(weightWinner.Value) > 0 ? styleWinner : weightWinner;
 			applied = winner is { } w ? new AppliedValue(w.GetSpecificity(), attributes) : default;
 			return winner != null;
@@ -562,6 +571,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 							return true;
 				}
 				value = GetParentValue(element, candidate.Name, property);
+				// A parent's combined FontAttributes doesn't identify which declaration supplied Bold.
+				if (candidate.Name == "font-style" && value is FontAttributes flags)
+					value = flags & FontAttributes.Italic;
 				return true;
 			}
 
