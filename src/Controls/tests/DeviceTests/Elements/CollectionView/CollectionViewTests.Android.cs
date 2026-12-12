@@ -852,10 +852,18 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(typeof(FooterContentView))]
 		[InlineData(typeof(HorizontalFooterStack))]
 		[InlineData(typeof(VerticalStackLayout))]
-		public async Task VerticalEmptyViewWaitsForFooterHeightFromInheritedIsEnabledTrigger(Type footerType)
+		public Task VerticalEmptyViewWaitsForFooterHeightFromInheritedIsEnabledTrigger(Type footerType) =>
+			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(footerType);
+
+		[Fact]
+		public Task VerticalEmptyViewWaitsForFooterHeightFromBoundIsEnabledOnDisabledParent() =>
+			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(FooterContentViewWithDisabledHeight));
+
+		async Task AssertVerticalEmptyViewWaitsForInheritedFooterHeight(Type footerType)
 		{
 			SetupBuilder();
 			bool useBoundZeroHeight = footerType == typeof(FooterContentView) || footerType == typeof(HorizontalFooterStack);
+			bool useBoundIsEnabled = footerType == typeof(FooterContentViewWithDisabledHeight);
 			var triggerSetter = useBoundZeroHeight ? VisualElement.MinimumHeightRequestProperty : VisualElement.HeightRequestProperty;
 			var empty = new Grid();
 			double? firstHeight = null;
@@ -873,16 +881,22 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					View footer = footerType == typeof(HorizontalFooterStack) ? new HorizontalFooterStack()
 						: footerType == typeof(FooterContentView) ? new FooterContentView()
+						: useBoundIsEnabled ? new FooterContentViewWithDisabledHeight()
 						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
 						: footerType == typeof(Grid) ? new Grid()
 						: new ContentView();
-					footer.Triggers.Add(new Trigger(footerType)
+					if (!useBoundIsEnabled)
 					{
-						Property = VisualElement.IsEnabledProperty,
-						Value = false,
-						Setters = { new Setter { Property = triggerSetter, Value = 48d } }
-					});
-					if (footerType == typeof(VerticalStackLayout))
+						footer.Triggers.Add(new Trigger(footerType)
+						{
+							Property = VisualElement.IsEnabledProperty,
+							Value = false,
+							Setters = { new Setter { Property = triggerSetter, Value = 48d } }
+						});
+					}
+					if (useBoundIsEnabled)
+						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
+					else if (footerType == typeof(VerticalStackLayout))
 						footer.SetBinding(VisualElement.ScaleProperty, new Binding(".", source: 1d));
 					else if (useBoundZeroHeight)
 						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
@@ -918,7 +932,7 @@ namespace Microsoft.Maui.DeviceTests
 				var footerHolder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(1));
 				var realizedFooter = Assert.IsAssignableFrom<View>(footerHolder.View);
 				Assert.False(realizedFooter.IsEnabled);
-				Assert.False(realizedFooter.GetIsBound(VisualElement.IsEnabledProperty));
+				Assert.Equal(useBoundIsEnabled, realizedFooter.GetIsBound(VisualElement.IsEnabledProperty));
 				if (useBoundZeroHeight)
 				{
 					Assert.Equal(0d, realizedFooter.HeightRequest);
@@ -941,6 +955,16 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class FooterContentView : ContentView
 		{
+		}
+
+		sealed class FooterContentViewWithDisabledHeight : ContentView
+		{
+			protected override void OnPropertyChanged(string propertyName = null)
+			{
+				base.OnPropertyChanged(propertyName);
+				if (propertyName == nameof(IsEnabled) && !IsEnabled)
+					HeightRequest = 48;
+			}
 		}
 
 		sealed class FooterStack : VerticalStackLayout
