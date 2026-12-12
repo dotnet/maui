@@ -5047,9 +5047,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, true)]
 		[InlineData(true, false, false, false, false, true)]
 		[InlineData(true, true, false, false, false, true)]
+		[InlineData(false, false, false, true, false, false, true)]
 		public void TypedAncestorTwoWayItemRetainsBindingContextChangedOrderWithUnboundItems(bool mutateItems,
 			bool assignItemsSource = false, bool startWithItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false,
-			bool bindAncestorItems = false)
+			bool bindAncestorItems = false, bool useItemsMultiBinding = false)
 		{
 			var picker = bindSelfItems
 				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
@@ -5058,8 +5059,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay,
 					source: RelativeBindingSource.Self));
 			else if (bindExplicitItems)
-				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
-					source: new PickerSelectionContext(new[] { "A", "B" })));
+			{
+				var itemsBinding = new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: new PickerSelectionContext(new[] { "A", "B" }));
+				picker.SetBinding(Picker.ItemsSourceProperty, useItemsMultiBinding
+					? new MultiBinding
+					{
+						Bindings = [itemsBinding],
+						Mode = BindingMode.OneWay,
+						Converter = new PickerItemConverter()
+					}
+					: itemsBinding);
+			}
 			else if (startWithItemsSource)
 				picker.ItemsSource = new[] { "A", "B" };
 			else if (!bindAncestorItems)
