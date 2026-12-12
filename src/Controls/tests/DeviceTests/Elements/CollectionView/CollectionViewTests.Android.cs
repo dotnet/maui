@@ -2293,8 +2293,8 @@ namespace Microsoft.Maui.DeviceTests
 
 					holder.ItemView.SetOnClickListener(null);
 					platform.GetAdapter().OnBindViewHolder(holder, 0);
-					Assert.True(holder.ItemView.PerformClick());
-					Assert.Equal("Unavailable", Assert.Single(collectionView.SelectedItems));
+					Assert.False(holder.ItemView.PerformClick());
+					Assert.Empty(collectionView.SelectedItems);
 				}
 			});
 		}
@@ -2338,7 +2338,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task SelectionOnlyRefreshRestoresRemovedClickListener(bool rebind)
+		public async Task OnlySelectionModeChangeRestoresRemovedClickListener(bool rebind)
 		{
 			SetupBuilder();
 
@@ -2360,18 +2360,22 @@ namespace Microsoft.Maui.DeviceTests
 				holder.Clicked += (_, _) => clicks++;
 				row.SetOnClickListener(null);
 				Assert.False(row.HasOnClickListeners);
+				Assert.True(row.Clickable);
 
 				if (rebind)
+				{
 					platform.GetAdapter().OnBindViewHolder(holder, 0);
-				else
-					collectionView.SelectionMode = SelectionMode.Multiple;
+					Assert.True(row.Clickable);
+					Assert.False(row.PerformClick());
+					Assert.Equal(0, clicks);
+					Assert.Null(collectionView.SelectedItem);
+					return;
+				}
 
+				collectionView.SelectionMode = SelectionMode.Multiple;
 				Assert.True(row.PerformClick());
 				Assert.Equal(1, clicks);
-				if (rebind)
-					Assert.Equal("Item", collectionView.SelectedItem);
-				else
-					Assert.Equal("Item", Assert.Single(collectionView.SelectedItems));
+				Assert.Equal("Item", Assert.Single(collectionView.SelectedItems));
 			});
 		}
 

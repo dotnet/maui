@@ -35,9 +35,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			// Restore missing listeners on clickable rows without resetting an adapter's native click opt-out.
-			UpdateClickListener(selectable, refreshSelectionListener: selectable.UsesAdapterClickPolicy &&
-				selectable.ShouldRefreshSelectionListenerOnBind(selectionOnly: !ItemsView.IsItemTapEnabled));
+			// Apply changes in click policy without reclaiming a listener removed by the app.
+			UpdateClickListener(selectable);
 			base.OnBindViewHolder(holder, position);
 
 			// RecyclerView can rebind a holder without recycling it first.
@@ -95,9 +94,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var clearSelectionListener = !selectionEnabled && selectionOnly;
 			foreach (var holder in _currentViewHolders)
 			{
-				if (selectionOnly)
-					holder.ClearCreationClickOptOut();
-
 				if (holder.UsesAdapterClickPolicy)
 					UpdateClickListener(holder, clearSelectionListener, refreshSelectionListener: selectionOnly);
 				else

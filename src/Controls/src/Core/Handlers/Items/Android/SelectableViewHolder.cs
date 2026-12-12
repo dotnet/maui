@@ -25,8 +25,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _enabledClickability;
 		bool _tapFeedbackEnabled;
 		bool _ownsForeground;
-		bool _hasBeenBound;
-		bool _creationClickOptOut;
 
 		protected SelectableViewHolder(global::Android.Views.View itemView, bool isSelectionEnabled = true) : base(itemView)
 		{
@@ -45,20 +43,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 		// Only MAUI row views can identify a replacement listener without invoking it.
 		internal bool CanTrackClickListener => ItemView is ItemContentView or ItemTextView;
-
-		internal bool ShouldRefreshSelectionListenerOnBind(bool selectionOnly)
-		{
-			if (!_hasBeenBound)
-			{
-				_hasBeenBound = true;
-				// A custom adapter can remove the construction listener without clearing Clickable.
-				_creationClickOptOut = _installedClickListener && !ItemView.HasOnClickListeners;
-			}
-
-			return selectionOnly && !_creationClickOptOut && ItemView.Clickable;
-		}
-
-		internal void ClearCreationClickOptOut() => _creationClickOptOut = false;
 
 		internal void UpdateClickListener(bool enableSelection, bool enableTapFeedback = false, bool clearSelectionListener = false,
 			bool refreshSelectionListener = false)
