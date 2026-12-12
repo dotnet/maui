@@ -85,7 +85,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					}
 				}
 
-				using var goToIndexPath = carouselViewController2.GetScrollToIndexPath(target);
+				// A reentrant scroll can share this wrapper with the enclosing selection scroll.
+				var goToIndexPath = carouselViewController2.GetScrollToIndexPath(target);
 
 				if (!IsIndexPathValid(goToIndexPath))
 				{

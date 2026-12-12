@@ -380,7 +380,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					if (redirectCurrentItem)
 						carousel.PositionChanged += (_, e) => completedFirstTarget |= e.CurrentPosition == target;
-					controller.SelectionScrollStarted = () =>
+					controller.SelectionScrollStarted = _ =>
 					{
 						controller.SelectionScrollStarted = null;
 						if (redirectCurrentItem && !supersedingPositionAtClampedEdge)
@@ -1170,6 +1170,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if MACCATALYST
+		[Fact]
+		public async Task ReentrantLoopScrollToPreservesOuterSelectionIndexPath()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, ReplayTrackingCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+			var items = new[] { "First", "Second", "Third", "Fourth" };
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				IsScrollAnimated = false,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					ReferenceEquals(carousel.CurrentItem, items[0]) && !controller.IsScrollInteractionActive());
+				bool reentered = false;
+				int? nativeItemAfterReentry = null;
+				controller.SelectionScrollStarted = indexPath =>
+				{
+					controller.SelectionScrollStarted = null;
+					carousel.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+					nativeItemAfterReentry = indexPath.Handle == IntPtr.Zero ? null : (int)indexPath.Item;
+					reentered = true;
+				};
+
+				carousel.Position = 2;
+
+				await AssertEventually(() => reentered);
+				Assert.Equal<int?>(3, nativeItemAfterReentry);
+				await AssertEventually(() => carousel.Position == 2 && ReferenceEquals(carousel.CurrentItem, items[2]));
+			});
+		}
+#endif
+
 		public class ReplayTrackingCarouselViewHandler : CarouselViewHandler2
 		{
 			protected override CarouselViewController2 CreateController(CarouselView newElement, UICollectionViewLayout layout) =>
@@ -1181,7 +1228,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public List<UICollectionViewScrollPosition> ReplayedAlignments { get; } = new();
 			public List<(int Item, UICollectionViewScrollPosition Alignment, bool Animated)> SelectionScrolls { get; } = new();
-			public Action SelectionScrollStarted { get; set; }
+			public Action<NSIndexPath> SelectionScrollStarted { get; set; }
 
 			internal override void ReplayAnimatedScrollToItem(NSIndexPath indexPath, UICollectionViewScrollPosition alignment)
 			{
@@ -1194,7 +1241,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(indexPath.Handle != IntPtr.Zero, "The selection index path was disposed before the native scroll.");
 				SelectionScrolls.Add(((int)indexPath.Item, alignment, animated));
 				base.ScrollToSelection(indexPath, alignment, animated);
-				SelectionScrollStarted?.Invoke();
+				SelectionScrollStarted?.Invoke(indexPath);
 			}
 		}
 
