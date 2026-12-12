@@ -163,7 +163,7 @@ namespace Microsoft.Maui.Platform
 			var webViewHandler = platformView == webView ? handler as WebViewHandler : null;
 			var navigationVersion = mauiWebView?.NavigationVersion ?? webViewHandler?.SourceNavigationVersion;
 			var issuingScope = navigationAction.TargetFrame?.MainFrame == true && webViewHandler is not null
-				? mauiWebView?.GetHeaderPolicyScope(lastUrl, navigationAction.NavigationType == WKNavigationType.Other)
+				? mauiWebView?.GetHeaderPolicyScope(request, navigationAction.NavigationType == WKNavigationType.Other)
 				: null;
 
 			// The request loaded again without leaked request headers, in place of the one cancelled below:
@@ -221,7 +221,7 @@ namespace Microsoft.Maui.Platform
 			{
 				// If navigation was not cancelled, load the request in the same WebView
 				if (!cancel)
-					webView?.LoadRequest(navigationAction.Request);
+					LoadPolicyRequest(webView, request);
 
 				// Always cancel the original navigation since we're handling it ourselves
 				decisionHandler(WKNavigationActionPolicy.Cancel);
@@ -251,7 +251,15 @@ namespace Microsoft.Maui.Platform
 			if (check.Retry is { } clean && handler.IsConnected() && handler.PlatformView == webView &&
 				handler.VirtualView == virtualView &&
 				navigationVersion == ((webView as MauiWKWebView)?.NavigationVersion ?? handler.SourceNavigationVersion))
-				webView.LoadRequest(clean);
+				LoadPolicyRequest(webView, clean);
+		}
+
+		static void LoadPolicyRequest(WKWebView webView, NSUrlRequest request)
+		{
+			if (webView is MauiWKWebView mauiWebView)
+				mauiWebView.LoadPolicyRequest(request);
+			else
+				webView.LoadRequest(request);
 		}
 
 		/// <summary>Set by WebViewHandler.MapReload when it loads the current URL again with its request headers.</summary>

@@ -750,6 +750,64 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReplacementSourceKeepsHeadersBeforeFirstPolicy()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var url = $"{server.Origin}/protected";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				webView.Source = new UrlWebViewSource
+				{
+					Url = $"{server.Origin}/obsolete",
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = "obsolete" },
+				};
+				webView.Source = new UrlWebViewSource
+				{
+					Url = url,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+
+				await loaded;
+				await AssertPageTextAsync(webView, "authorized");
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 1);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task IndependentNativeRequestKeepsHeadersUsedByPreviousSource(bool sameOrigin)
+		{
+			SetupBuilder();
+
+			using var source = new LoopbackHttpServer(HeaderGatedRoutes);
+			using var second = new LoopbackHttpServer(HeaderGatedRoutes);
+			var destination = sameOrigin ? source : second;
+			var webView = CreateWebViewWithHeaders($"{source.Origin}/protected");
+			var sourceLoaded = WaitForNavigatedAsync(webView, $"{source.Origin}/protected");
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await sourceLoaded;
+				var uri = $"{destination.Origin}/protected?native=1";
+				var loaded = WaitForNavigatedAsync(webView, uri);
+				using var nativeUrl = new NSUrl(uri);
+				using var request = MauiWKWebView.CreateRequest(nativeUrl,
+					new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue });
+				handler.PlatformView.LoadRequest(request);
+
+				await loaded;
+				await AssertPageTextAsync(webView, "authorized");
+				AssertAllCarryHeader(destination.RequestsFor("/protected"), expectedCount: sameOrigin ? 2 : 1);
+			});
+		}
+
+		[Fact]
 		public async Task DirectRequestDelegateKeepsOriginalHeadersForReload()
 		{
 			SetupBuilder();
