@@ -1496,10 +1496,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			UpdateVisualStates();
 		}
 
+		// The rotation hook is restoring this request, not replacing its source-reset ownership.
+		bool IsRestoringAnimatedSourceReset(ScrollToRequestEventArgs args) =>
+			IsBoundsRestorationRequest(args) && _scrollToIsSourceReset && args.Index == _scrollToTarget;
+
 		internal void PrepareScrollTo(ScrollToRequestEventArgs args)
 		{
-			// The rotation hook is restoring this request, not replacing its source-reset ownership.
-			if (IsBoundsRestorationRequest(args) && _scrollToIsSourceReset && args.Index == _scrollToTarget)
+			if (IsRestoringAnimatedSourceReset(args))
 			{
 				return;
 			}
@@ -1546,8 +1549,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection()));
 		}
 
-		internal void PrepareLoopScrollTo(int target, bool animate, UICollectionViewScrollPosition alignment)
+		internal void PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target, UICollectionViewScrollPosition alignment)
 		{
+			if (IsRestoringAnimatedSourceReset(args))
+			{
+				return;
+			}
+
 			ClearScrollToRange();
 
 			// Only real items can be replayed after resize; leave loop sentinels to UIKit.
@@ -1559,7 +1567,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					CancelPositionDebounce();
 				}
 
-				if (animate)
+				if (args.IsAnimated)
 				{
 					ClearSourceResetScrollTarget();
 					TrackAnimatedScrollTo(target, carousel.Position, alignment);

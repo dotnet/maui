@@ -2467,9 +2467,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task PositionChangedCanRedirectResizedSourceReplacementScroll(bool rotate)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task PositionChangedCanRedirectResizedSourceReplacementScroll(bool rotate, bool loop)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -2481,7 +2482,7 @@ namespace Microsoft.Maui.DeviceTests
 			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
 			var carousel = new CarouselView
 			{
-				Loop = false,
+				Loop = loop,
 				WidthRequest = 300,
 				HeightRequest = 200,
 				VerticalOptions = LayoutOptions.Center,
