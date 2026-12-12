@@ -400,11 +400,35 @@ namespace Microsoft.Maui.Platform
 				platformView.IsAccessibilityElement = isElement;
 			if (platformView.ShouldGroupAccessibilityChildren != groupChildren)
 				platformView.ShouldGroupAccessibilityChildren = groupChildren;
+
+			// A matching custom mapping may have assigned the fallback or done nothing.
+			// Replay it only when the framework role actually diverges.
+			if (explicitRole is null && view.Handler is IViewHandler handler
+				&& !ReferenceEquals(s_automationMappingView, platformView)
+				&& !handler.IsMappingProperties()
+				&& s_contentRoleDefaults.TryGetValue(platformView, out var saved)
+				&& saved.IsOwnedBy(view) && saved.MatchingFallback is { } previous && previous != isElement)
+			{
+				var previousReplay = s_recheckingAutomationRole;
+				s_recheckingAutomationRole = platformView;
+				try
+				{
+					handler.UpdateValue(nameof(IContentViewAccessibility.IsInAccessibleTree));
+				}
+				finally
+				{
+					s_recheckingAutomationRole = previousReplay;
+				}
+				if (ReferenceEquals(handler.VirtualView, view) && ReferenceEquals(handler.PlatformView, platformView)
+					&& platformView.IsAccessibilityElement && platformView.ShouldGroupAccessibilityChildren)
+					platformView.ShouldGroupAccessibilityChildren = false;
+			}
 		}
 
 		internal static void RefreshAncestorContentRoles(UIView platformView, bool stopAtInaccessibleAncestor = false)
 		{
 			if (!RuntimeFeature.IsAccessibilityContentHierarchyEnabled || ReferenceEquals(s_mappingExplicitRole, platformView)
+				|| ReferenceEquals(s_recheckingAutomationRole, platformView)
 				|| (s_contentSemanticsDefaults.TryGetValue(platformView, out var current) && current.IsRefreshingMapper))
 				return;
 
@@ -541,6 +565,11 @@ namespace Microsoft.Maui.Platform
 			return role;
 		}
 
+		[ThreadStatic]
+		static UIView? s_recheckingAutomationRole;
+
+		internal static Action<IElementHandler, IElement>? DefaultAutomationRoleMapping { get; set; }
+
 		internal static void ApplyAutomationRoleMapping(Action<IElementHandler, IElement> mapping, IElementHandler handler, IElement view)
 		{
 			if (!RuntimeFeature.IsAccessibilityContentHierarchyEnabled || view is not IView content
@@ -572,6 +601,14 @@ namespace Microsoft.Maui.Platform
 					&& previousUnsetRole != effectiveRole)
 				{
 					s_contentRoleDefaults.Remove(platformView);
+					if (!ReferenceEquals(mapping, DefaultAutomationRoleMapping))
+					{
+						bool defaultRole = s_contentSemanticsDefaults.TryGetValue(platformView, out var semantics)
+							? semantics.IsAccessibilityElement : nativeRole;
+						var matching = new ContentRoleDefault(defaultRole);
+						matching.SaveMatchingFallback(view, effectiveRole);
+						s_contentRoleDefaults.Add(platformView, matching);
+					}
 					return;
 				}
 
@@ -610,6 +647,13 @@ namespace Microsoft.Maui.Platform
 			if (handler.VirtualView is not { } view || handler.PlatformView is not UIView platformView
 				|| !UsesContentSemantics(platformView, view))
 				return false;
+
+			// A semantics refresh has already applied the fallback for this replay.
+			if (!role.HasValue && ReferenceEquals(s_recheckingAutomationRole, platformView))
+			{
+				s_roleBeforeAutomationCustomization = platformView.IsAccessibilityElement;
+				return true;
+			}
 
 			if (role.HasValue && !s_contentRoleDefaults.TryGetValue(platformView, out _))
 			{
@@ -933,18 +977,31 @@ namespace Microsoft.Maui.Platform
 			public bool Value { get; } = value;
 			public bool? RequestedRole { get; private set; }
 			public bool? EffectiveRole { get; private set; }
+			public bool? MatchingFallback { get; private set; }
 
 			public bool IsOwnedBy(IElement owner) =>
 				_owner?.TryGetTarget(out var target) == true && ReferenceEquals(target, owner);
 
 			public void SaveOverride(IElement owner, bool? requestedRole, bool effectiveRole)
 			{
+				SaveOwner(owner);
+				RequestedRole = requestedRole;
+				EffectiveRole = effectiveRole;
+				MatchingFallback = null;
+			}
+
+			public void SaveMatchingFallback(IElement owner, bool fallback)
+			{
+				SaveOwner(owner);
+				MatchingFallback = fallback;
+			}
+
+			void SaveOwner(IElement owner)
+			{
 				if (_owner is null)
 					_owner = new(owner);
 				else
 					_owner.SetTarget(owner);
-				RequestedRole = requestedRole;
-				EffectiveRole = effectiveRole;
 			}
 		}
 

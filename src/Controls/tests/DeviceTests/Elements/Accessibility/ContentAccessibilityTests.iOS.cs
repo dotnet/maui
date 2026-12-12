@@ -2848,6 +2848,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Theory]
+	[InlineData("Included", true)]
+	[InlineData("Observed", false)]
+	public Task ContentRoleRechecksAutomationAppendWhenFallbackChanges(string automationId, bool included) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var view = new ContentView { AutomationId = automationId, Content = new BoxView() };
+			SemanticProperties.SetDescription(view, "Actions");
+			var handler = CreateHandler<AutomationAppendingContentViewHandler>(view);
+
+			Assert.Null(AutomationProperties.GetIsInAccessibleTree(view));
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int semanticsUpdates = handler.SemanticsUpdates;
+			view.Content = new Button { Text = "Action" };
+			Assert.Equal(included, handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(!included, handler.PlatformView.ShouldGroupAccessibilityChildren);
+			Assert.Equal(semanticsUpdates + 1, handler.SemanticsUpdates);
+		});
+
 	[Fact]
 	public Task ContentRoleDoesNotReuseAnotherViewsAutomationOverride() =>
 		InvokeOnMainThreadAsync(() =>
@@ -2891,6 +2910,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 	sealed class AutomationAppendingContentViewHandler : ContentViewHandler
 	{
+		public int SemanticsUpdates { get; private set; }
+
 		public AutomationAppendingContentViewHandler() : base(CreateMapper())
 		{
 		}
@@ -2903,7 +2924,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				{
 					if (view.AutomationId == "Excluded")
 						handler.PlatformView.IsAccessibilityElement = false;
+					else if (view.AutomationId == "Included")
+						handler.PlatformView.IsAccessibilityElement = true;
 				});
+			mapper.AppendToMapping(nameof(IView.Semantics), static (handler, _) =>
+				((AutomationAppendingContentViewHandler)handler).SemanticsUpdates++);
 			return mapper;
 		}
 	}
