@@ -91,6 +91,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 			Assert.Equal(1, counter.Changing);
 		}
 
+		[Theory]
+		[InlineData(3, 2, 3, 4)]
+		[InlineData(2, 3, 4, 3)]
+		public void ReleaseProjectsTheRevealedSliderStyleOnTheCurrentGrid(double initialStep, double newStep, double initial, double expected)
+		{
+			var slider = new Slider { StepSize = initialStep, Maximum = 10, Style = SliderValueStyle(4) };
+			Assert.Equal(initial, slider.Value);
+			var owner = new TestOwner();
+			Assert.Equal(AnimationWriteResult.Written, slider.SetAnimationValue(Slider.ValueProperty, 6d, owner));
+
+			slider.StepSize = newStep;
+			Assert.Equal(6d, slider.Value);
+			var counter = new ChangeCounter(slider, nameof(Slider.Value));
+			slider.PropertyChanging += CheckHeldValue;
+			slider.ValueChanged += CheckReleasedValue;
+
+			slider.ClearAnimationValue(Slider.ValueProperty, owner);
+			slider.PropertyChanging -= CheckHeldValue;
+			slider.ValueChanged -= CheckReleasedValue;
+
+			Assert.Equal(expected, slider.Value);
+			Assert.Equal(1, counter.Changed);
+			Assert.Equal(1, counter.Changing);
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+
+			void CheckHeldValue(object sender, PropertyChangingEventArgs e)
+			{
+				if (e.PropertyName == nameof(Slider.Value))
+					Assert.Equal(6d, slider.Value);
+			}
+
+			void CheckReleasedValue(object sender, ValueChangedEventArgs e)
+			{
+				Assert.Equal(6d, e.OldValue);
+				Assert.Equal(expected, e.NewValue);
+				Assert.Equal(expected, slider.Value);
+			}
+		}
+
 		[Fact]
 		public void ReleaseOnEqualValueRaisesNothing()
 		{

@@ -93,8 +93,19 @@ namespace Microsoft.Maui.Controls
 			var shown = context.Values.GetClearedValue();
 			try
 			{
+				var revealedSpecificity = context.Values.GetClearedSpecificity();
+				var request = context.GetStyleRequest(revealedSpecificity) ?? shown;
 				//there's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here
-				property.CoerceValue?.Invoke(this, context.GetStyleRequest(context.Values.GetClearedSpecificity()) ?? shown);
+				if (property.CoerceValue is { } coerce)
+				{
+					var projected = coerce(this, request);
+					if (property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true && !IsSameValue(property, projected, shown))
+					{
+						context.Values.SetValue(revealedSpecificity, projected);
+						context.RecordStyleRequest(revealedSpecificity, projected, request);
+						shown = projected;
+					}
+				}
 
 				if (IsSameValue(property, shown, animated))
 					context.Values.Remove(SetterSpecificity.Animation);
