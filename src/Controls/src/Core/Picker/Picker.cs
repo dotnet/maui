@@ -1239,7 +1239,7 @@ namespace Microsoft.Maui.Controls
 			{
 				// With no writable selection, Material's Items mapper can run in order even when an app wraps it.
 				return inputOnlySelection || materialHandler.HasDefaultSelectionMappings(nameof(ItemsSource),
-					skipIndexMappingCheck, allowStableItemsMappingCustomization);
+					skipIndexMappingCheck, allowStableItemsMappingCustomization, allowStableItemsSourceMappingCustomization);
 			}
 #endif
 			// Stock mappers retain the index: Android only refreshes text, Apple echoes

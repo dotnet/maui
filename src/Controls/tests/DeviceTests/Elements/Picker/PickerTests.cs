@@ -77,6 +77,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, false, false, false, false, true)]
 #endif
 #if ANDROID
+		[InlineData(false, false, false, true, true, false, false, false, false, null, true)]
 		[InlineData(false, false, true, true, true)]
 		[InlineData(false, true, false, true)]
 		[InlineData(true, false, false, false, true, false, false, true)]
