@@ -517,10 +517,7 @@ namespace Microsoft.Maui.Controls
 				_visualElement.TryGetTarget(out var ve);
 				return ve;
 			}
-			set
-			{
-				_visualElement = new WeakReference<VisualElement>(value);
-			}
+			set => WeakReferenceExtensions.SetWeakTarget(ref _visualElement, value);
 		}
 
 		internal SetterSpecificity Specificity { get; set; }
@@ -608,10 +605,7 @@ namespace Microsoft.Maui.Controls
 				_visualElement.TryGetTarget(out var ve);
 				return ve;
 			}
-			set
-			{
-				_visualElement = new WeakReference<VisualElement>(value);
-			}
+			set => WeakReferenceExtensions.SetWeakTarget(ref _visualElement, value);
 		}
 
 		internal VisualState GetState(string name)
@@ -715,7 +709,7 @@ namespace Microsoft.Maui.Controls
 
 		internal VisualStateGroup Clone()
 		{
-			var clone = new VisualStateGroup { TargetType = TargetType, Name = Name, CurrentState = CurrentState, VisualElement = VisualElement };
+			var clone = new VisualStateGroup { TargetType = TargetType, Name = Name, CurrentState = CurrentState };
 
 			foreach (VisualState state in _states)
 			{
@@ -1010,9 +1004,7 @@ namespace Microsoft.Maui.Controls
 
 			for (var i = 0; i < groups.Count; i++)
 			{
-				var group = groups[i];
-				group.VisualElement = clone.VisualElement;
-				clone.Add(group.Clone());
+				clone.Add(groups[i].Clone());
 			}
 
 			// Preserve specificity when cloning (issue #27202)

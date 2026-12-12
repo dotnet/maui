@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using Android.Text;
+using Android.Widget;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
@@ -12,6 +13,7 @@ namespace Microsoft.Maui.Controls
 	{
 		MauiTextView _mauiTextView;
 		MauiMaterialTextView _mauiMaterialTextView;
+		MauiFrameworkTextView _mauiFrameworkTextView;
 
 		private protected override void OnHandlerChangedCore()
 		{
@@ -36,6 +38,11 @@ namespace Microsoft.Maui.Controls
 					_mauiMaterialTextView = materialTextView;
 					_mauiMaterialTextView.LayoutChanged += OnLayoutChanged;
 					break;
+				case MauiFrameworkTextView frameworkTextView:
+					_mauiFrameworkTextView = frameworkTextView;
+					_mauiFrameworkTextView.LayoutChanged += OnLayoutChanged;
+					UpdatePlatformWidthFixed();
+					break;
 			}
 		}
 
@@ -47,7 +54,8 @@ namespace Microsoft.Maui.Controls
 		{
 			get
 			{
-				if (_mauiTextView is null || !IsHorizontallyFixed)
+				var textView = (TextView)_mauiFrameworkTextView ?? _mauiTextView;
+				if (textView is null || !IsHorizontallyFixed)
 				{
 					return false;
 				}
@@ -60,7 +68,7 @@ namespace Microsoft.Maui.Controls
 				if (Parent is StructuredItemsView
 					&& GetValue((BindableProperty<bool>)StructuredItemsView.IsItemTemplateRootProperty))
 				{
-					var platformView = (Handler as IPlatformViewHandler)?.ContainerView ?? _mauiTextView;
+					var platformView = (Handler as IPlatformViewHandler)?.ContainerView ?? textView;
 					return platformView.Parent is ItemContentView itemContentView
 						&& itemContentView.CanSkipMeasureInvalidation(this);
 				}
@@ -77,7 +85,11 @@ namespace Microsoft.Maui.Controls
 			UpdatePlatformWidthFixed();
 		}
 
-		void UpdatePlatformWidthFixed() => _mauiTextView?.SetWidthFixedByParent(IsHorizontallyFixed);
+		void UpdatePlatformWidthFixed()
+		{
+			_mauiTextView?.SetWidthFixedByParent(IsHorizontallyFixed);
+			_mauiFrameworkTextView?.SetWidthFixedByParent(IsHorizontallyFixed);
+		}
 
 		void DetachLayoutChanged()
 		{
@@ -92,6 +104,13 @@ namespace Microsoft.Maui.Controls
 			{
 				_mauiMaterialTextView.LayoutChanged -= OnLayoutChanged;
 				_mauiMaterialTextView = null;
+			}
+
+			if (_mauiFrameworkTextView is not null)
+			{
+				_mauiFrameworkTextView.SetWidthFixedByParent(false);
+				_mauiFrameworkTextView.LayoutChanged -= OnLayoutChanged;
+				_mauiFrameworkTextView = null;
 			}
 		}
 

@@ -41,34 +41,34 @@ namespace Microsoft.Maui
 
 			_services = applicationContext.Services;
 
-			_services.InvokeLifecycleEvents<AndroidLifecycle.OnApplicationCreating>(del => del(this));
+			_services.InvokeLifecycleEvents<AndroidLifecycle.OnApplicationCreating>(nameof(AndroidLifecycle.OnApplicationCreating), del => del(this));
 
 			_application = _services.GetRequiredService<IApplication>();
 
 			this.SetApplicationHandler(_application, applicationContext);
 
-			_services?.InvokeLifecycleEvents<AndroidLifecycle.OnApplicationCreate>(del => del(this));
+			_services?.InvokeLifecycleEvents<AndroidLifecycle.OnApplicationCreate>(nameof(AndroidLifecycle.OnApplicationCreate), del => del(this));
 
 			base.OnCreate();
 		}
 
 		public override void OnLowMemory()
 		{
-			_services?.InvokeLifecycleEvents<AndroidLifecycle.OnApplicationLowMemory>(del => del(this));
+			_services?.InvokeLifecycleEvents<AndroidLifecycle.OnApplicationLowMemory>(nameof(AndroidLifecycle.OnApplicationLowMemory), del => del(this));
 
 			base.OnLowMemory();
 		}
 
 		public override void OnTrimMemory(TrimMemory level)
 		{
-			_services?.InvokeLifecycleEvents<AndroidLifecycle.OnApplicationTrimMemory>(del => del(this, level));
+			_services?.InvokeLifecycleEvents<AndroidLifecycle.OnApplicationTrimMemory>(nameof(AndroidLifecycle.OnApplicationTrimMemory), del => del(this, level));
 
 			base.OnTrimMemory(level);
 		}
 
 		public override void OnConfigurationChanged(Configuration newConfig)
 		{
-			_services?.InvokeLifecycleEvents<AndroidLifecycle.OnApplicationConfigurationChanged>(del => del(this, newConfig));
+			_services?.InvokeLifecycleEvents<AndroidLifecycle.OnApplicationConfigurationChanged>(nameof(AndroidLifecycle.OnApplicationConfigurationChanged), del => del(this, newConfig));
 
 			base.OnConfigurationChanged(newConfig);
 		}
@@ -101,25 +101,25 @@ namespace Microsoft.Maui
 		public class ActivityLifecycleCallbacks : Java.Lang.Object, IActivityLifecycleCallbacks
 		{
 			public void OnActivityCreated(Activity activity, Bundle? savedInstanceState) =>
-				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnCreate>(del => del(activity, savedInstanceState));
+				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnCreate>(nameof(AndroidLifecycle.OnCreate), del => del(activity, savedInstanceState));
 
 			public void OnActivityStarted(Activity activity) =>
-				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnStart>(del => del(activity));
+				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnStart>(nameof(AndroidLifecycle.OnStart), del => del(activity));
 
 			public void OnActivityResumed(Activity activity) =>
-				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnResume>(del => del(activity));
+				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnResume>(nameof(AndroidLifecycle.OnResume), del => del(activity));
 
 			public void OnActivityPaused(Activity activity) =>
-				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnPause>(del => del(activity));
+				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnPause>(nameof(AndroidLifecycle.OnPause), del => del(activity));
 
 			public void OnActivityStopped(Activity activity) =>
-				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnStop>(del => del(activity));
+				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnStop>(nameof(AndroidLifecycle.OnStop), del => del(activity));
 
 			public void OnActivitySaveInstanceState(Activity activity, Bundle outState) =>
-				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnSaveInstanceState>(del => del(activity, outState));
+				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnSaveInstanceState>(nameof(AndroidLifecycle.OnSaveInstanceState), del => del(activity, outState));
 
 			public void OnActivityDestroyed(Activity activity) =>
-				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnDestroy>(del => del(activity));
+				IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnDestroy>(nameof(AndroidLifecycle.OnDestroy), del => del(activity));
 		}
 	}
 }
