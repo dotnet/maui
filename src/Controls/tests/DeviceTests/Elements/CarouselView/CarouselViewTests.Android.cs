@@ -220,9 +220,10 @@ namespace Microsoft.Maui.DeviceTests
 			=> VerifyIndexlessCollectionChange(2, "C", 2, "X", items => items.ReplaceRange(2, 1, "X", "Y"));
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task LoopingIndexlessReplaceNotifiesOnlyKnownPositions(bool ambiguous)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task LoopingIndexlessReplaceRefreshesVisibleItem(bool ambiguous, bool live)
 		{
 			SetupBuilder();
 			var items = new IndexlessCarouselItems(ambiguous ? new[] { "A", "A", "C", "D" } : new[] { "A", "B", "C", "D" });
@@ -245,8 +246,21 @@ namespace Microsoft.Maui.DeviceTests
 				})
 			};
 
-			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			const string switchName = ItemsSourceFactory.LiveEnumerableSwitch;
+			AppContext.TryGetSwitch(switchName, out var originalValue);
+			AppContext.SetSwitch(switchName, live);
+			try
 			{
+				await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, CheckReplacement);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, originalValue);
+			}
+
+			async Task CheckReplacement(CarouselViewHandler handler)
+			{
+				AppContext.SetSwitch(switchName, originalValue);
 				var recyclerView = handler.PlatformView;
 				await recyclerView.WaitForLayoutOrNonZeroSize();
 
@@ -269,7 +283,7 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					items.Replace(position, after);
-					Assert.Equal(ambiguous ? new[] { "reset" } :
+					Assert.Equal(ambiguous || live ? new[] { "reset" } :
 						new[] { $"change:{position}:1", $"change:{virtualPosition}:1" }, observer.Events);
 					await AssertEventually(() => Shows(after), message: "Expected the replacement at the same logical position.");
 				}
@@ -277,7 +291,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					adapter.UnregisterAdapterDataObserver(observer);
 				}
-			});
+			}
 		}
 
 		[Theory]

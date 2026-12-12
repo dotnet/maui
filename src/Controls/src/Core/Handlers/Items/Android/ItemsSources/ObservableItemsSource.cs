@@ -227,6 +227,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Replace(NotifyCollectionChangedEventArgs args)
 		{
+			// A live looping carousel cannot infer which virtual cells changed from an indexless notification.
+			if (args.NewStartingIndex < 0 && HasLiveCount && _container is CarouselView { Loop: true })
+			{
+				_notifier.NotifyDataSetChanged();
+				return;
+			}
+
 			var startIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _itemsSource.IndexOf(args.NewItems[0]);
 			startIndex = AdjustPositionForHeader(startIndex);
 			var newCount = args.NewItems.Count;
