@@ -3,8 +3,10 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Hosting;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -2246,6 +2248,40 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			base.OnHandlerChanged();
 			if (!changing && Handler is not null)
 				exposeSibling();
+		}
+	}
+
+	[Fact]
+	public Task DecorativeAppendRefreshesRoleAfterGestureFactoryCallback() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var decoration = new BoxView();
+			var sibling = new BoxView();
+			var factory = new CallbackGestureFactory(element =>
+			{
+				if (ReferenceEquals(element, decoration))
+					Assert.IsAssignableFrom<UIView>(sibling.Handler?.PlatformView).IsAccessibilityElement = true;
+			});
+			EnsureHandlerCreated(builder => builder.Services.AddSingleton<IGesturePlatformManagerFactory>(factory));
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var native = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(native.IsAccessibilityElement);
+
+			layout.Add(decoration);
+
+			Assert.True(Assert.IsAssignableFrom<UIView>(sibling.Handler?.PlatformView).IsAccessibilityElement);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class CallbackGestureFactory(Action<IView?> onCreate) : IGesturePlatformManagerFactory
+	{
+		public IGesturePlatformManager CreateGesturePlatformManager(IViewHandler handler)
+		{
+			onCreate(handler.VirtualView);
+			return new Microsoft.Maui.Controls.Platform.GesturePlatformManager(handler);
 		}
 	}
 
