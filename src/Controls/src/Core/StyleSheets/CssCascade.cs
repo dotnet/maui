@@ -659,9 +659,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 			if (IsKeyword(text, "inherit"))
 			{
-				// Explicit inheritance reads the parent's effective value. FontAttributes is shared
-				// by two CSS properties, so keep its per-declaration fallback.
-				if (candidate.Order >= 0 && property != FontElement.FontAttributesProperty
+				// For legacy font-style, the combined FontAttributes doesn't identify the source of Bold.
+				if (candidate.Order >= 0 && candidate.Name != "font-style"
 					&& TryGetParentValue(element, candidate.Name, property, state, out value))
 					return true;
 

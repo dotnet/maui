@@ -119,6 +119,23 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void FontWeightInheritsEffectiveParentValueAndTracksChanges()
+		{
+			var parent = new Label { StyleId = "parent", FontAttributes = FontAttributes.Bold | FontAttributes.Italic };
+			var child = new Label { StyleId = "child" };
+			var legacy = new Label { StyleId = "legacy" };
+			parent.AddLogicalChild(child);
+			parent.AddLogicalChild(legacy);
+			CreatePage("#parent { font-weight: normal; } #child { font-weight: inherit; font-style: italic; } #legacy { font-style: inherit; }", parent);
+			Assert.Equal(FontAttributes.Bold | FontAttributes.Italic, child.FontAttributes);
+			Assert.Equal(FontAttributes.Italic, legacy.FontAttributes);
+
+			parent.FontAttributes = FontAttributes.None;
+			Assert.Equal(FontAttributes.Italic, child.FontAttributes);
+			Assert.Equal(FontAttributes.None, legacy.FontAttributes);
+		}
+
+		[Fact]
 		public void MarginLonghandRefreshesUnspecifiedSidesWhenImplicitStyleChanges()
 		{
 			static Controls.Style MarginStyle(double margin) => new Controls.Style(typeof(Label))
