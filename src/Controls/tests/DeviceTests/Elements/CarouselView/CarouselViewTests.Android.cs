@@ -1006,6 +1006,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, true, false)]
 		[InlineData(true, false, true, false)]
 		[InlineData(false, false, true, true)]
+		[InlineData(false, false, false, true)]
 		public async Task QueuedScrollRunsBeforeYoungerObserverMutation(
 			bool removeEarlierItem, bool repeatedTarget, bool scrollToItem, bool removeAfterTarget)
 		{
@@ -1048,12 +1049,13 @@ namespace Microsoft.Maui.DeviceTests
 
 				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
-				if (scrollToItem)
+				if (scrollToItem || removeAfterTarget)
 				{
-					// Keep the observer's edit queued until after the deferred element scroll.
+					// Keep the observer's edit queued until after the deferred scroll.
 					items.Add("E");
-					carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
 				}
+				if (scrollToItem)
+					carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
 				else
 					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
 
@@ -1061,7 +1063,7 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => mutated && adapter.ItemCount == items.Count &&
 					carousel.Position == expectedPosition && Equals(carousel.CurrentItem, "D") &&
 					GetPlatformPosition(handler) == expectedPosition);
-				Assert.Contains((3, scrollToItem ? 5 : 4), scrolls);
+				Assert.Contains((3, scrollToItem || removeAfterTarget ? 5 : 4), scrolls);
 				if (removeAfterTarget)
 					Assert.DoesNotContain(scrolls, jump => jump.Count == items.Count && jump.Position != expectedPosition);
 				else

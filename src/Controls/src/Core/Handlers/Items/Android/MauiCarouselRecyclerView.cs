@@ -1510,7 +1510,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					else
 						ApplyScrollTo(adjusted, position);
 				}
-				else if (scroll?.Mode == ScrollToMode.Element)
+				else if (scroll != null)
 				{
 					_scrollToCounter++;
 				}
