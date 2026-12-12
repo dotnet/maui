@@ -3485,13 +3485,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, true)]
 		[InlineData(false, false, true)]
 		[InlineData(false, false, false, true)]
+		[InlineData(false, false, false, false, false, true)]
 		[InlineData(false, true, false, false, true)]
 		[InlineData(false, false, false, false, true)]
 		public void FixedItemsReconcileBeforeObserversAfterOutputIndexReattaches(bool inlineItems, bool explicitSource = false,
-			bool bindItems = false, bool selfBoundItems = false, bool multiBinding = false)
+			bool bindItems = false, bool selfBoundItems = false, bool multiBinding = false, bool ancestorBoundItems = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = new SelfSelectionPicker { Options = items };
+			var host = new ItemsTemplateHost { Options = items, Content = picker };
 			if (inlineItems)
 			{
 				picker.Items.Add("A");
@@ -3503,6 +3505,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else if (selfBoundItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay,
 					source: RelativeBindingSource.Self));
+			else if (ancestorBoundItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(ItemsTemplateHost.Options), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(ItemsTemplateHost))));
 			else
 				picker.ItemsSource = items;
 
@@ -3534,6 +3539,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (!explicitSource)
 				Assert.Equal(1, previous.SelectedIndex);
 			Assert.Equal(0, (source ?? next).SelectedIndex);
+			GC.KeepAlive(host);
 		}
 
 		[Theory]
