@@ -3148,6 +3148,61 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task AnimatedScrollToStartMovesCenteredPageWithVerticalPeek()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
+			SetupCarouselViewHandler2();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			const int target = 2;
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = target,
+				WidthRequest = 200,
+				HeightRequest = 300,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsSource = items,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				PeekAreaInsets = new Thickness(0, 20, 0, 20),
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				var collectionView = controller.CollectionView;
+				using var targetPath = controller.GetScrollToIndexPath(target);
+				Assert.Same(items[target], carousel.CurrentItem);
+				var cell = Assert.IsAssignableFrom<UICollectionViewCell>(collectionView.CellForItem(targetPath));
+				var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+				Assert.InRange(Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())), 0, 1);
+				var centeredOffset = collectionView.ContentOffset.Y;
+				Assert.True(TopDelta(frame) > 1, "The centered page must not already be aligned to Start.");
+
+				carousel.Position = 4;
+				Assert.Same(items[target], carousel.CurrentItem);
+				Assert.Equal(centeredOffset, collectionView.ContentOffset.Y);
+				carousel.ScrollTo(target, position: ScrollToPosition.Start, animate: true);
+
+				Assert.True(controller.HasPendingAnimatedScrollTo);
+				Assert.Equal(4, carousel.Position);
+				await AssertEventually(() => Math.Abs((double)(collectionView.ContentOffset.Y - centeredOffset)) > 1 &&
+					collectionView.CellForItem(targetPath) is { Hidden: false } targetCell &&
+					Math.Abs(TopDelta(targetCell.ConvertRectToView(targetCell.Bounds, collectionView))) <= 1,
+					message: "The animated scroll did not move the centered item to Start.");
+
+				double TopDelta(CGRect cellFrame) =>
+					(double)(cellFrame.GetMinY() - collectionView.Bounds.GetMinY() - collectionView.AdjustedContentInset.Top);
+			});
+		}
+
 #if MACCATALYST
 		[Fact]
 		public async Task VerticalBoundsRestorationRearmsNativeScrollRestoreForSelectedItem()
