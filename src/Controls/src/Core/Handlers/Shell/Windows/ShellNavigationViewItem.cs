@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Controls.Platform
 	{
 		NavigationViewItemViewModel _viewModel;
 		ShellFlyoutItemView _flyoutItemView;
-		TemplateValueSource _templateBackground, _templateContent, _templateAccessibilityView;
+		TemplateValueSource _templateBackground, _templateContent, _templateAccessibilityView, _templateIsEnabled;
 		long _flyoutSelectionToken;
 		bool _trackingItem;
 		bool _updatingItem;
@@ -143,7 +143,7 @@ namespace Microsoft.Maui.Controls.Platform
 					if (GetBindingExpression(IconProperty) is null)
 						ClearValue(IconProperty);
 					TemplateValueSource.Clear(ref _templateBackground, this, BackgroundProperty);
-					ClearValue(IsEnabledProperty);
+					TemplateValueSource.Clear(ref _templateIsEnabled, this, IsEnabledProperty);
 					ClearValue(IsSelectedProperty);
 					ClearValue(WAutomationProperties.AutomationIdProperty);
 					TemplateValueSource.Clear(ref _templateAccessibilityView, this, WAutomationProperties.AccessibilityViewProperty);
@@ -162,7 +162,7 @@ namespace Microsoft.Maui.Controls.Platform
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Background))
 						TemplateValueSource.Update(ref _templateBackground, this, BackgroundProperty, _viewModel.Background);
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsEnabled))
-						IsEnabled = _viewModel.IsEnabled;
+						TemplateValueSource.Update(ref _templateIsEnabled, this, IsEnabledProperty, _viewModel.IsEnabled);
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsSelected))
 						IsSelected = _viewModel.IsSelected;
 				}
