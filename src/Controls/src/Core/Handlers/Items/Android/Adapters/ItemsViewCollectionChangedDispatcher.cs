@@ -1017,7 +1017,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(IsAnchoredCollectionWithKeepScrollOffset() && _indexScroll is null && HasOnlyBackgroundReplacements(snapshot)) ||
 			(_collectionView is
 			{
-				IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView
 			} && HasOnlyBackgroundReplacements(snapshot));
 
