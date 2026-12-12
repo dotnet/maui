@@ -1556,6 +1556,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ClippedProgressBar")]
 	[InlineData("ActivityIndicator")]
 	[InlineData("ClippedImage")]
+	[InlineData("ScrollView")]
 	public Task HiddenStockControlWithCustomMappingStillRefreshesAncestorAccessibilityRole(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1569,7 +1570,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			VisualElement item;
 			IViewHandler itemHandler;
-			if (control == "ClippedImage")
+			if (control == "ScrollView")
+			{
+				var mapper = new PropertyMapper<IScrollView, IScrollViewHandler>(ScrollViewHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+				item = new ScrollView { IsVisible = false, Content = new Button { Text = "Action" } };
+				itemHandler = new ScrollViewHandler(mapper);
+			}
+			else if (control == "ClippedImage")
 			{
 				var mapper = new PropertyMapper<IImage, IImageHandler>(ImageHandler.Mapper).TrackFrameworkMappings();
 				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
@@ -2682,14 +2690,28 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 #pragma warning disable CS0618 // Frame and its renderer are obsolete but supported for compatibility.
-	[Fact]
-	public Task BindableLayoutHiddenFramesDoNotRescanAncestorAndRecoverTheirRole() =>
+	[Theory]
+	[InlineData("Frame", false)]
+	[InlineData("ScrollView", false)]
+	[InlineData("ScrollView", true)]
+	[InlineData("ClippedScrollView", false)]
+	public Task BindableLayoutExcludedContentHostsDoNotRescanAncestorAndRecoverTheirRole(string control, bool transparent) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<int>();
 			var layout = new VerticalStackLayout();
 			BindableLayout.SetItemTemplate(layout,
-				new DataTemplate(() => new Frame { IsVisible = false, Content = new Button { Text = "Action" } }));
+				new DataTemplate(() => control == "Frame"
+					? (View)new Frame { IsVisible = false, Content = new Button { Text = "Action" } }
+					: new ScrollView
+					{
+						IsVisible = transparent,
+						Opacity = transparent ? 0 : 1,
+						Content = new Button { Text = "Action" },
+						Clip = control == "ClippedScrollView"
+							? new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) }
+							: null,
+					}));
 			BindableLayout.SetItemsSource(layout, items);
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Items");
@@ -2702,13 +2724,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(16, layout.Count);
 			Assert.Equal(updates, handler.SemanticsUpdates);
 
-			var frame = Assert.IsType<Frame>(layout[0]);
-			Assert.IsType<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame.Handler);
-			frame.IsVisible = true;
+			var item = Assert.IsAssignableFrom<VisualElement>(layout[0]);
+			UIView? scrollAction = null;
+			if (item is ScrollView scroll)
+			{
+				var scrollHandler = Assert.IsType<ScrollViewHandler>(item.Handler);
+				var nativeScroll = Assert.IsType<MauiScrollView>(scrollHandler.PlatformView);
+				if (control == "ClippedScrollView")
+					Assert.Same(Assert.IsType<WrapperView>(scrollHandler.ContainerView), nativeScroll.Superview);
+				var actionHandler = Assert.IsType<ButtonHandler>(Assert.IsType<Button>(scroll.Content).Handler);
+				Assert.Same(nativeScroll, Assert.IsAssignableFrom<UIView>(actionHandler.ContainerView).Superview);
+				scrollAction = actionHandler.PlatformView;
+			}
+			else
+				Assert.IsType<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(item.Handler);
+			item.IsVisible = true;
+			if (transparent)
+				item.Opacity = 1;
+			if (scrollAction is not null)
+			{
+				Assert.False(scrollAction.Hidden);
+				Assert.True(scrollAction.IsAccessibilityElement);
+			}
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
-			frame.IsVisible = false;
+			if (transparent)
+				item.Opacity = 0;
+			else
+				item.IsVisible = false;
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 
 			updates = handler.SemanticsUpdates;
 			while (items.Count > 0)

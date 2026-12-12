@@ -141,6 +141,17 @@ namespace Microsoft.Maui.Handlers
 			if (child.Handler is ViewHandler { UsedPlatformViewFactory: true })
 				return false;
 
+			if (child is IScrollView scrollContent && child.Handler is ScrollViewHandler scrollHandler
+				&& scrollHandler.GetType() == typeof(ScrollViewHandler)
+				&& ScrollViewHandler.PlatformViewFactory is null && scrollHandler.UsesOnlyFrameworkMappings
+				&& scrollHandler.PlatformView is { } scrollView && scrollView.GetType() == typeof(Platform.MauiScrollView)
+				&& (ReferenceEquals(scrollView, childPlatformView)
+					|| (childPlatformView.GetType() == typeof(WrapperView)
+						&& ReferenceEquals(scrollHandler.ContainerView, childPlatformView)
+						&& ReferenceEquals(scrollView.Superview, childPlatformView)))
+				&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+				return IsStockDecorativeContent(scrollContent, scrollView, depth, ref pending);
+
 			if (child is ILayout layout
 				&& child.Handler is LayoutHandler layoutHandler && layoutHandler.GetType() == typeof(LayoutHandler)
 				&& LayoutHandler.PlatformViewFactory is null
@@ -309,6 +320,16 @@ namespace Microsoft.Maui.Handlers
 					&& (excludedByParent || (child.Visibility != Visibility.Visible || child.Opacity <= 0
 						? !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
 						: childPlatformView.AccessibilityElementsHidden)));
+		}
+
+		static bool IsStockDecorativeContent(IContentView view, PlatformView nativeHost, int depth,
+			ref Stack<(IView View, PlatformView Native, bool ExcludedByParent)>? pending)
+		{
+			var content = view.PresentedContent;
+			return content is null
+				|| (GetNativeRoot(content) is { } nativeContent
+					&& ReferenceEquals(nativeContent.Superview, nativeHost)
+					&& IsStockDecorativeCandidate(content, nativeContent, true, depth + 1, ref pending));
 		}
 
 		static PlatformView? GetNativeRoot(IView view) =>
