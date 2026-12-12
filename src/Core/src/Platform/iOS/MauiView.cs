@@ -876,6 +876,8 @@ namespace Microsoft.Maui.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = IUIViewLifeCycleEvents.UnconditionalSuppressMessage)]
 		EventHandler? _movedToWindow;
 
+		internal bool HasMovedToWindowListeners => _movedToWindow is not null;
+
 		/// <summary>
 		/// Event fired when this view is moved to a window (added to or removed from the view hierarchy).
 		/// This is part of the IUIViewLifeCycleEvents interface and allows subscribers to react to

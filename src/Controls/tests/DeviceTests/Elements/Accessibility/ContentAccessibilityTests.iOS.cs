@@ -3500,15 +3500,19 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
-	[Fact]
-	public Task LayoutReplacementOfDecorativeViewsDoesNotProbeExistingChildren() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutReplacementOfDecorativeViewsDoesNotProbeExistingChildren(bool wrapInBorder) =>
 		InvokeOnMainThreadAsync(() =>
 		{
+			View NewDecoration() => wrapInBorder ? new Border { Content = new BoxView() } : new BoxView();
+
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var layout = new VerticalStackLayout { sentinel };
 			for (int i = 0; i < 32; i++)
-				layout.Add(new BoxView());
+				layout.Add(NewDecoration());
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Items");
 			var handler = CreateHandler<CountingContentViewHandler>(host);
@@ -3516,14 +3520,39 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			nativeSentinel.HiddenReads = 0;
 			for (int i = 1; i < layout.Count; i++)
-				layout[i] = new BoxView();
+				layout[i] = NewDecoration();
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			layout[1] = new Button { Text = "Action" };
+			var button = new Button { Text = "Action" };
+			layout[1] = wrapInBorder ? new Border { Content = button } : button;
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
-			layout[1] = new BoxView();
+			layout[1] = NewDecoration();
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutReplacementWithBorderWindowListenerRefreshesAncestorRole(bool listenOnIncoming) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var existing = new Border { Content = new BoxView() };
+			var incoming = new Border { Content = new BoxView() };
+			var layout = new VerticalStackLayout { sentinel, existing };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			CreateHandler<CountingContentViewHandler>(host);
+			var borderHandler = listenOnIncoming
+				? CreateHandler<BorderHandler>(incoming)
+				: Assert.IsType<BorderHandler>(existing.Handler);
+			((IUIViewLifeCycleEvents)borderHandler.PlatformView).MovedToWindow += static (_, _) => { };
+
+			nativeSentinel.HiddenReads = 0;
+			layout[1] = incoming;
+			Assert.True(nativeSentinel.HiddenReads > 0);
 		});
 
 	[Fact]

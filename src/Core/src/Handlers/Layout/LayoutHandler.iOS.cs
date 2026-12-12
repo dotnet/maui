@@ -363,14 +363,14 @@ namespace Microsoft.Maui.Handlers
 			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
 			bool removedDecoration = useContentHierarchy && GetType() == typeof(LayoutHandler)
 				&& PlatformView.GetType() == typeof(LayoutView)
-				&& IsShapeWithoutWindowCallbacks(existing)
+				&& IsShapeOrContentWithoutWindowCallbacks(existing)
 				&& !Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, existing);
 			existing.RemoveFromSuperview();
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			var nativeChild = child.ToPlatform(MauiContext);
 			bool addsDecoration = removedDecoration && targetIndex == index
 				&& (uint)index < (uint)VirtualView.Count && ReferenceEquals(VirtualView[index], child)
-				&& nativeChild.Superview is null && IsShapeWithoutWindowCallbacks(nativeChild)
+				&& nativeChild.Superview is null && IsShapeOrContentWithoutWindowCallbacks(nativeChild)
 				&& IsStockDecorativeCandidate(child, nativeChild);
 			PlatformView.InsertSubview(nativeChild, targetIndex);
 			PlatformView.SetNeedsLayout();
@@ -380,9 +380,23 @@ namespace Microsoft.Maui.Handlers
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
-		static bool IsShapeWithoutWindowCallbacks(PlatformView view) =>
-			view is Platform.MauiShapeView { HasMovedToWindowListeners: false }
-			&& view.GetType() == typeof(Platform.MauiShapeView);
+		static bool IsShapeOrContentWithoutWindowCallbacks(PlatformView view)
+		{
+			while (view is Platform.ContentView { HasMovedToWindowListeners: false }
+				&& view.GetType() == typeof(Platform.ContentView))
+			{
+				var children = view.Subviews;
+				if (children.Length == 0)
+					return true;
+				if (children.Length != 1)
+					return false;
+
+				view = children[0];
+			}
+
+			return view is Platform.MauiShapeView { HasMovedToWindowListeners: false }
+				&& view.GetType() == typeof(Platform.MauiShapeView) && view.Subviews.Length == 0;
+		}
 
 		public void UpdateZIndex(IView child)
 		{
