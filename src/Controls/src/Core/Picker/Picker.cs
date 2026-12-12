@@ -926,7 +926,9 @@ namespace Microsoft.Maui.Controls
 		{
 			var binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 			return binding is null || HasExplicitSource(binding) ||
-				binding.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime ||
+				(binding.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime &&
+				 (SelectedIndex < Items.Count || !IsImplicitBinding(binding) ||
+				  GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null)) ||
 				CanMapStableTwoWayIndexInBindingOrder(binding);
 		}
 

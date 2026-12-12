@@ -1589,6 +1589,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			protected override object CreatePlatformView() => new object();
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ShrinkingItemsDoesNotEchoStaleInputOnlyIndexBeforeLaterBindings(bool echoIndex)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, "Items", BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, "Caption", BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, "Index", BindingMode.OneWay);
+			picker.BindingContext = new { Items = new[] { "A", "B", "C" }, Caption = "First", Index = 2 };
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: true, echoIndexOnReload: echoIndex);
+			var mappedIndexes = new List<int>();
+			handler.When(h => h.UpdateValue(nameof(Picker.ItemsSource))).Do(_ => mappedIndexes.Add(picker.SelectedIndex));
+			var observed = new List<(string Notification, int Index, object Item)>();
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					observed.Add(("Title", picker.SelectedIndex, picker.SelectedItem));
+			};
+
+			picker.BindingContext = new { Items = new[] { "X" }, Caption = "Second", Index = -1 };
+
+			Assert.Equal(new[] { ("Title", 2, (object)"C"), ("Index", -1, null) }, observed);
+			Assert.Equal(-1, Assert.Single(mappedIndexes));
+		}
+
 		[Fact]
 		public void StableTwoWaySelectionMapsReplacementItemsBeforeTitle()
 		{
