@@ -499,7 +499,8 @@ namespace Microsoft.Maui.DeviceTests
 		async Task AssertSourceOffsetRepairRedirectCentersReplacementItem(
 			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true, int target = 3)
 		{
-			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			// A direct Position write during offset repair is only captured on iOS 26.
+			if ((!loop || (scrollToMode is null && !useCurrentItem)) && !OperatingSystem.IsIOSVersionAtLeast(26))
 			{
 				return;
 			}
