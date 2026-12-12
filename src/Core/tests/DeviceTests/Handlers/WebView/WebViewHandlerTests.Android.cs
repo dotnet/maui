@@ -246,8 +246,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SecondNativeManagedMauiWebViewLoadHtmlKeepsAttachedRequestPending()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task SecondNativeManagedMauiWebViewLoadKeepsAttachedRequestPending(bool loadHtml)
 		{
 			await InvokeOnMainThreadAsync(() =>
 			{
@@ -270,14 +272,20 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.NotNull(pending);
 					handler.CurrentNavigationEvent = WebNavigationEvent.Refresh;
 
-					using var view = new MauiWebView(handler, handler.MauiContext!.Context!);
+					using var view = new DelegateLoadTrackingMauiWebView(handler, handler.MauiContext!.Context!);
 					using var client = new MauiWebViewClient(handler);
 
-					((IWebViewDelegate)view).LoadHtml("<html><body>second view</body></html>", url);
+					if (loadHtml)
+						((IWebViewDelegate)view).LoadHtml("<html><body>second view</body></html>", url);
+					else
+					{
+						((IWebViewDelegate)view).LoadUrl(url);
+						Assert.Equal(url, view.RequestedUrl);
+					}
 					client.OnPageStarted(view, url, null);
 					client.OnPageFinished(view, url);
 
-					Assert.Equal(new[] { WebNavigationEvent.NewPage, WebNavigationEvent.NewPage }, events);
+					Assert.Equal(new[] { loadHtml ? WebNavigationEvent.NewPage : WebNavigationEvent.Refresh, WebNavigationEvent.NewPage }, events);
 					Assert.Same(pending, state.PendingScope);
 					Assert.Equal(WebNavigationEvent.Refresh, handler.CurrentNavigationEvent);
 				}

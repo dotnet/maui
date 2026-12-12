@@ -210,6 +210,7 @@ namespace Microsoft.Maui.Platform
 						attachedView.IsAlive() && this.IsAlive())
 					{
 						var requestUrl = ResolveUrl(url);
+						_independentNavigationEvent = WebNavigationEvent.NewPage;
 						ApproveIndependentNavigation(requestUrl);
 						LoadUrl(requestUrl);
 					}
