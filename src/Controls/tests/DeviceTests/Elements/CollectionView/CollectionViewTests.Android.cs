@@ -1874,8 +1874,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SpanningNativeInsertionDoesNotReconcileAcrossDecorations()
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task SpanningNativeInsertionDoesNotReconcileAcrossDecorations(bool header, bool footer)
 		{
 			SetupBuilder();
 
@@ -1888,8 +1891,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					IsGrouped = true,
 					ItemsSource = groups,
-					GroupHeaderTemplate = new DataTemplate(() => new Label()),
-					GroupFooterTemplate = new DataTemplate(() => new Label())
+					GroupHeaderTemplate = header ? new DataTemplate(() => new Label()) : null,
+					GroupFooterTemplate = footer ? new DataTemplate(() => new Label()) : null
 				};
 				var notifier = new MockCollectionChangedNotifier();
 				using var source = new ObservableGroupedSource(collectionView, notifier);
@@ -1899,7 +1902,7 @@ namespace Microsoft.Maui.DeviceTests
 				source.ReconcileNativeGroupCount(2, 2);
 
 				groups.Remove(first);
-				Assert.Equal(("Remove", 0, 3), Assert.Single(notifier.Changes));
+				Assert.Equal(("Remove", 0, header && footer ? 3 : 2), Assert.Single(notifier.Changes));
 			});
 		}
 
