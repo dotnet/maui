@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
 		(int Position, int Count, int FirstGroup, int LastGroup)? _pendingNativeInsertion;
+		bool _nativeGroupCountsUncertain;
 		bool _pendingSnapshotRefresh;
 		bool _disposed;
 
@@ -172,55 +173,67 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void NotifyItemChanged(IItemsViewSource group, int localIndex)
 		{
-			localIndex = GetAbsolutePosition(group, localIndex);
+			if (!TryGetPublishedPosition(group, ref localIndex))
+				return;
 			_notifier.NotifyItemChanged(this, localIndex);
 		}
 
 		public void NotifyItemInserted(IItemsViewSource group, int localIndex)
 		{
-			localIndex = GetAbsolutePosition(group, localIndex);
+			if (!TryGetPublishedPosition(group, ref localIndex))
+				return;
 			AdjustGroupCount(group, 1);
 			_notifier.NotifyItemInserted(this, localIndex);
 		}
 
 		public void NotifyItemMoved(IItemsViewSource group, int localFromIndex, int localToIndex)
 		{
-			localFromIndex = GetAbsolutePosition(group, localFromIndex);
+			if (!TryGetPublishedPosition(group, ref localFromIndex))
+				return;
 			localToIndex = GetAbsolutePosition(group, localToIndex);
 			_notifier.NotifyItemMoved(this, localFromIndex, localToIndex);
 		}
 
 		public void NotifyItemRangeChanged(IItemsViewSource group, int localStartIndex, int localEndIndex)
 		{
-			localStartIndex = GetAbsolutePosition(group, localStartIndex);
+			if (!TryGetPublishedPosition(group, ref localStartIndex))
+				return;
 			localEndIndex = GetAbsolutePosition(group, localEndIndex);
 			_notifier.NotifyItemRangeChanged(this, localStartIndex, localEndIndex);
 		}
 
 		public void NotifyItemRangeInserted(IItemsViewSource group, int localIndex, int count)
 		{
-			localIndex = GetAbsolutePosition(group, localIndex);
+			if (!TryGetPublishedPosition(group, ref localIndex))
+				return;
 			AdjustGroupCount(group, count);
 			_notifier.NotifyItemRangeInserted(this, localIndex, count);
 		}
 
 		public void NotifyItemRangeRemoved(IItemsViewSource group, int localIndex, int count)
 		{
-			localIndex = GetAbsolutePosition(group, localIndex);
+			if (!TryGetPublishedPosition(group, ref localIndex))
+				return;
 			AdjustGroupCount(group, -count);
 			_notifier.NotifyItemRangeRemoved(this, localIndex, count);
 		}
 
 		public void NotifyItemRemoved(IItemsViewSource group, int localIndex)
 		{
-			localIndex = GetAbsolutePosition(group, localIndex);
+			if (!TryGetPublishedPosition(group, ref localIndex))
+				return;
 			AdjustGroupCount(group, -1);
 			_notifier.NotifyItemRemoved(this, localIndex);
 		}
 
 		internal void NotifyItemReordered(int fromPosition, int toPosition, IItemsViewSource fromGroup, IItemsViewSource toGroup)
 		{
-			_pendingNativeInsertion = null;
+			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null)
+			{
+				Reload();
+				return;
+			}
+
 			if (fromGroup != null && toGroup != null)
 			{
 				AdjustGroupCount(fromGroup, -1);
@@ -232,11 +245,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
 		{
-			if (count != 1
+			if (_nativeGroupCountsUncertain || count != 1
 				|| _notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
 				return;
 
-			_pendingNativeInsertion = null;
+			if (_pendingNativeInsertion != null)
+			{
+				_pendingNativeInsertion = null;
+				_nativeGroupCountsUncertain = true;
+				return;
+			}
+
 			var offset = HasHeader ? 1 : 0;
 			var fromGroup = -1;
 			for (int n = 0; n < _groups.Count; n++)
@@ -288,6 +307,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void UpdateGroupCounts()
 		{
 			_pendingNativeInsertion = null;
+			_nativeGroupCountsUncertain = false;
 			// A full adapter refresh publishes live data, including unobserved group changes.
 			for (int n = 0; n < _groups.Count; n++)
 			{
@@ -302,7 +322,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupCount(int position, int change)
 		{
-			if (change == 0
+			if (_nativeGroupCountsUncertain || change == 0
 				|| _notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
 				return;
 
@@ -310,7 +330,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingNativeInsertion = null;
 			if (change < 0)
 			{
-				ReconcileNativeGroupRemoval(position, -change);
+				if (pendingInsertion != null)
+					_nativeGroupCountsUncertain = true;
+				else
+					ReconcileNativeGroupRemoval(position, -change);
 				return;
 			}
 
@@ -320,7 +343,67 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& TryReconcileNativeGroupInsertion(pending.Position, pending.Count + change))
 				return;
 
+			if (pendingInsertion is { } outstanding
+				&& (position < outstanding.Position || position - outstanding.Position > outstanding.Count))
+			{
+				var before = position < outstanding.Position;
+				if (before
+					? TryReconcileCompleteNativeGrowth(position, change, outstanding.Position + change, outstanding.Count)
+					: TryReconcileCompleteNativeGrowth(outstanding.Position, outstanding.Count, position, change))
+					return;
+
+				var (first, last) = FindNativeInsertionGroups(before ? position : position - outstanding.Count, change);
+				if (first >= 0 && first == last && (before ? first < outstanding.FirstGroup : first > outstanding.LastGroup))
+				{
+					_groupCounts[first] += change;
+					if (before)
+						outstanding.Position += change;
+					_pendingNativeInsertion = outstanding;
+					return;
+				}
+			}
+
+			if (pendingInsertion != null)
+			{
+				// Don't guess where the published rows went or send a reset from inside an adapter observer.
+				_nativeGroupCountsUncertain = true;
+				return;
+			}
+
 			TryReconcileNativeGroupInsertion(position, change);
+		}
+
+		bool TryReconcileCompleteNativeGrowth(int first, int firstCount, int second, int secondCount)
+		{
+			// In the final coordinates, the two ranges must cover exactly the live growth in
+			// each group without covering decorations or unpublished observable rows.
+			var offset = HasHeader ? 1 : 0;
+			var remaining = firstCount + secondCount;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var liveCount = CanReconcileNativeCount(group) ? group.Count : _groupCounts[n];
+				var start = offset + (group.HasHeader ? 1 : 0);
+				var end = offset + liveCount - (group.HasFooter ? 1 : 0);
+				var covered = Math.Max(0, Math.Min(end, first + firstCount) - Math.Max(start, first))
+					+ Math.Max(0, Math.Min(end, second + secondCount) - Math.Max(start, second));
+				if (liveCount - _groupCounts[n] != covered)
+					return false;
+
+				remaining -= covered;
+				offset += liveCount;
+			}
+
+			if (remaining != 0)
+				return false;
+
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (CanReconcileNativeCount(_groups[n]))
+					_groupCounts[n] = _groups[n].Count;
+			}
+
+			return true;
 		}
 
 		bool TryReconcileNativeGroupInsertion(int position, int change)
@@ -329,6 +412,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (change > 1 && TryReconcileSpanningNativeInsertion(position, change))
 				return true;
 
+			var (matchingGroup, lastMatchingGroup) = FindNativeInsertionGroups(position, change);
+			if (matchingGroup < 0)
+				return false;
+
+			if (lastMatchingGroup == matchingGroup)
+				_groupCounts[matchingGroup] += change;
+			else
+				_pendingNativeInsertion = (position, change, matchingGroup, lastMatchingGroup);
+
+			return true;
+		}
+
+		(int FirstGroup, int LastGroup) FindNativeInsertionGroups(int position, int change)
+		{
 			var offset = HasHeader ? 1 : 0;
 			var matchingGroup = -1;
 			var lastMatchingGroup = -1;
@@ -354,15 +451,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 			}
 
-			if (matchingGroup < 0)
-				return false;
-
-			if (lastMatchingGroup == matchingGroup)
-				_groupCounts[matchingGroup] += change;
-			else
-				_pendingNativeInsertion = (position, change, matchingGroup, lastMatchingGroup);
-
-			return true;
+			return (matchingGroup, lastMatchingGroup);
 		}
 
 		bool TryReconcileSpanningNativeInsertion(int position, int count)
@@ -563,6 +652,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void ClearGroupTracking()
 		{
 			_pendingNativeInsertion = null;
+			_nativeGroupCountsUncertain = false;
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
 				_groups[n].Dispose();
@@ -588,11 +678,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_disposed)
 				return;
 
-			_pendingNativeInsertion = null;
-
-			if (_pendingSnapshotRefresh)
+			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _pendingNativeInsertion != null)
 			{
-				// The nested outer change invalidates the deferred range. Publish both changes together.
+				// An outer change can invalidate a deferred range or need still-unassigned native rows.
 				Reload();
 				return;
 			}
@@ -1149,6 +1237,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_pendingSnapshotRefresh = false;
 			}
+		}
+
+		bool TryGetPublishedPosition(IItemsViewSource group, ref int index)
+		{
+			if (_nativeGroupCountsUncertain
+				|| _pendingNativeInsertion is { } pending
+					&& (uint)(_groups.IndexOf(group) - pending.FirstGroup) <= pending.LastGroup - pending.FirstGroup)
+			{
+				Reload();
+				return false;
+			}
+
+			index = GetAbsolutePosition(group, index);
+			return true;
 		}
 
 		int GetAbsolutePosition(IItemsViewSource group, int indexInGroup)

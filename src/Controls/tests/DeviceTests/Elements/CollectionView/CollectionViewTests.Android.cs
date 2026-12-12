@@ -1629,6 +1629,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(2, null)]
 		[InlineData(1, null)]
+		[InlineData(3, null)]
+		[InlineData(0, null)]
 		[InlineData(2, true)]
 		[InlineData(2, false)]
 		public async Task RemovingGroupsAfterSplitSingleNativeInsertionsUsesPublishedCounts(int secondPosition, bool? managedBefore)
@@ -1655,8 +1657,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				try
 				{
-					first.Add("Added to first");
-					second.Insert(0, "Added to second");
+					first.Insert(secondPosition == 0 ? 0 : 1, "Added to first");
+					second.Insert(secondPosition == 3 ? 1 : 0, "Added to second");
 					adapter.NotifyItemInserted(managedBefore == true ? 2 : 1);
 					if (managedBefore.HasValue)
 						managed.Add("Managed insertion");
@@ -1676,6 +1678,54 @@ namespace Microsoft.Maui.DeviceTests
 					adapter.UnregisterAdapterDataObserver(insertions);
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData("disjoint")]
+		[InlineData("unresolved")]
+		[InlineData("overlap")]
+		public async Task NativeInsertionPreservesPendingBoundaryRowsOrRefreshesWhenUnresolved(string scenario)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var second = new List<string> { "Second" };
+				var third = new List<string> { "Third" };
+				var groups = new ObservableCollection<IEnumerable<string>> { first, second, third };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+
+				first.Add("Added to first");
+				second.Insert(0, "Added to second");
+				source.ReconcileNativeGroupCount(1, 1);
+				if (scenario == "overlap")
+				{
+					second.Add("Another addition to second");
+					source.ReconcileNativeGroupCount(3, 1);
+				}
+				else
+				{
+					third.Add("Added to third");
+					source.ReconcileNativeGroupCount(4, 1);
+				}
+				if (scenario == "disjoint")
+					source.ReconcileNativeGroupCount(2, 1);
+
+				groups.Remove(first);
+
+				if (scenario == "disjoint")
+				{
+					groups.Remove(second);
+					groups.Remove(third);
+					Assert.Equal(new[] { ("Remove", 0, 2), ("Remove", 0, 2), ("Remove", 0, 2) }, notifier.Changes);
+				}
+				else
+				{
+					Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
 				}
 			});
 		}
