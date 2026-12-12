@@ -1735,9 +1735,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, 3)]
-		[InlineData(false, 1)]
-		public async Task RemovingGroupAfterNativeAdapterNotificationUsesPublishedCount(bool insert, int publishedCount)
+		[InlineData(1, 3, false)]
+		[InlineData(2, 4, false)]
+		[InlineData(0, 1, false)]
+		[InlineData(0, 1, true)]
+		public async Task RemovingGroupAfterNativeAdapterNotificationsUsesPublishedCount(int inserted, int publishedCount, bool decorated)
 		{
 			SetupBuilder();
 
@@ -1745,6 +1747,60 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var first = new List<string> { "First", "Second" };
 				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = decorated ? new DataTemplate(() => new Label()) : null,
+					GroupFooterTemplate = decorated ? new DataTemplate(() => new Label()) : null
+				};
+				var decorationCount = decorated ? 2 : 0;
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new RemovalObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					recyclerView.SetAdapter(adapter);
+					if (inserted > 0)
+					{
+						var position = first.Count;
+						for (int n = 0; n < inserted; n++)
+							first.Add("Added");
+						for (int n = 0; n < inserted; n++)
+							adapter.NotifyItemInserted(position + n);
+					}
+					else
+					{
+						first.RemoveAt(1);
+						adapter.NotifyItemRemoved(decorated ? 2 : 1);
+						observer.Removals.Clear();
+					}
+
+					Assert.Equal(publishedCount + 1 + 2 * decorationCount, adapter.ItemCount);
+					groups.RemoveAt(0);
+					Assert.Equal((0, publishedCount + decorationCount), Assert.Single(observer.Removals));
+					Assert.Equal(1 + decorationCount, adapter.ItemCount);
+				}
+				finally
+				{
+					recyclerView.SetAdapter(null);
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task RemovingGroupsAfterNativeRemovalAcrossGroupsUsesPublishedCounts()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First", "Removed" };
+				var second = new List<string> { "Removed", "Second" };
+				var groups = new ObservableCollection<List<string>> { first, second, new() { "Survivor" } };
 				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(collectionView);
@@ -1754,21 +1810,15 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					recyclerView.SetAdapter(adapter);
-					if (insert)
-					{
-						first.Add("Added");
-						adapter.NotifyItemInserted(2);
-					}
-					else
-					{
-						first.RemoveAt(1);
-						adapter.NotifyItemRemoved(1);
-						observer.Removals.Clear();
-					}
+					first.RemoveAt(1);
+					second.RemoveAt(0);
+					adapter.NotifyItemRangeRemoved(1, 2);
+					Assert.Equal((1, 2), Assert.Single(observer.Removals));
+					observer.Removals.Clear();
 
-					Assert.Equal(publishedCount + 1, adapter.ItemCount);
+					groups.RemoveAt(1);
 					groups.RemoveAt(0);
-					Assert.Equal((0, publishedCount), Assert.Single(observer.Removals));
+					Assert.Equal(new[] { (1, 1), (0, 1) }, observer.Removals);
 					Assert.Equal(1, adapter.ItemCount);
 				}
 				finally

@@ -241,6 +241,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
 				return;
 
+			if (change < 0)
+			{
+				ReconcileNativeGroupRemoval(position, -change);
+				return;
+			}
+
 			var offset = HasHeader ? 1 : 0;
 			var matchingGroup = -1;
 			for (int n = 0; n < _groups.Count; n++)
@@ -249,11 +255,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var oldCount = _groupCounts[n];
 				var firstRow = offset + (group.HasHeader ? 1 : 0);
 				var endRow = offset + oldCount - (group.HasFooter ? 1 : 0);
-				// Only attribute a direct notification to an unambiguous group. An observable
-				// group can have its own managed notification waiting in the dispatcher.
-				if (position >= firstRow && position <= endRow + Math.Min(change, 0)
-					&& group is not ObservableItemsSource { ObserveChanges: true }
-					&& group.Count == oldCount + change)
+				// A bulk list edit can be followed by several smaller notifications.
+				// Advance only by the published count, and only if the group is unambiguous.
+				if (position >= firstRow && position <= endRow
+					&& CanReconcileNativeCount(group)
+					&& group.Count - oldCount >= change)
 				{
 					if (matchingGroup >= 0)
 						return;
@@ -269,6 +275,60 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (matchingGroup >= 0)
 				_groupCounts[matchingGroup] += change;
 		}
+
+		void ReconcileNativeGroupRemoval(int position, int count)
+		{
+			var offset = HasHeader ? 1 : 0;
+			var firstGroup = -1;
+			var firstRemoved = 0;
+			var remaining = count;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var oldCount = _groupCounts[n];
+				var end = offset + oldCount;
+				if (position < end)
+				{
+					var group = _groups[n];
+					var removed = Math.Min(remaining, end - position);
+					if (position < offset + (group.HasHeader ? 1 : 0)
+						|| position + removed > end - (group.HasFooter ? 1 : 0)
+						|| !CanReconcileNativeCount(group)
+						|| oldCount - group.Count < removed)
+					{
+						return;
+					}
+
+					remaining -= removed;
+					if (remaining == 0)
+					{
+						// No cached count changes until the whole range is accounted for.
+						_groupCounts[n] -= removed;
+						if (firstGroup >= 0)
+						{
+							_groupCounts[firstGroup] -= firstRemoved;
+							for (int skipped = firstGroup + 1; skipped < n; skipped++)
+								_groupCounts[skipped] = 0;
+						}
+
+						return;
+					}
+
+					if (firstGroup < 0)
+					{
+						firstGroup = n;
+						firstRemoved = removed;
+					}
+
+					position += removed;
+				}
+
+				offset = end;
+			}
+		}
+
+		// An observable group can have its own managed notification waiting in the dispatcher.
+		static bool CanReconcileNativeCount(IItemsViewSource group) =>
+			group is not ObservableItemsSource { ObserveChanges: true };
 
 		void AdjustGroupCount(IItemsViewSource group, int change)
 		{
