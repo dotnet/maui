@@ -145,7 +145,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_disposed)
 				return;
 
-			_deferredGroupItems = null;
+			if (_deferredGroupItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredGroupItems, _itemsSource, args))
+				_deferredGroupItems = null;
 			switch (args.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
