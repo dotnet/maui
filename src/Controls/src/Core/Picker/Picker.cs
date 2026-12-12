@@ -2082,7 +2082,9 @@ namespace Microsoft.Maui.Controls
 					requestVersion == _indexRequestVersion && ReferenceEquals(bindingContext, BindingContext) &&
 					_indexRequest is { AppliedImmediately: true } request &&
 					request.Binding == GetContext(SelectedIndexProperty)?.Bindings.GetValue() &&
-					GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)
+					(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
+					 (_itemBindingApplied && IsInputOnlySelectionBinding(SelectedItemProperty) &&
+					  GetIndexOfItem(SelectedItem) == SelectedIndex)))
 				{
 					// The handler has already updated the incoming selection; don't replay the earlier bound index.
 					_indexRequest = null;

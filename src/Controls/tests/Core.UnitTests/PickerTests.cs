@@ -4617,7 +4617,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void HandlerIndexWriteDuringSelectionMappingUpdatesIncomingIndexSource(bool replaceItems)
+		[InlineData(true, true)]
+		public void HandlerIndexWriteDuringSelectionMappingUpdatesIncomingIndexSource(bool replaceItems, bool bindItem = false)
 		{
 			var picker = new Picker();
 			if (replaceItems)
@@ -4628,10 +4629,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.Items.Add("B");
 				picker.Items.Add("C");
 			}
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex),
+				bindItem ? BindingMode.OneWay : BindingMode.TwoWay);
 			if (replaceItems)
 				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			var previous = new PickerSelectionContext(new[] { "A", "B", "C" }, selectedIndex: 2) { Caption = "First" };
+			var previous = new PickerSelectionContext(new[] { "A", "B", "C" }, bindItem ? "C" : null, selectedIndex: 2) { Caption = "First" };
 			picker.BindingContext = previous;
 			var writes = previous.IndexWrites;
 			var handler = AttachPickerReloadHandler(picker, mapItemsSource: false, echoIndexOnReload: false);
@@ -4640,12 +4644,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				if (picker.SelectedIndex == 1)
 					((IPicker)picker).SelectedIndex = 0;
 			});
-			var next = new PickerSelectionContext(new[] { "D", "E" }, selectedIndex: 1) { Caption = "Second" };
+			var next = new PickerSelectionContext(new[] { "D", "E" }, bindItem ? "D" : null, selectedIndex: 1) { Caption = "Second" };
 
 			picker.BindingContext = next;
 
 			Assert.Equal(writes, previous.IndexWrites);
-			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(bindItem ? 1 : 0, next.SelectedIndex);
 			Assert.Equal((0, (object)(replaceItems ? "D" : "A")), (picker.SelectedIndex, picker.SelectedItem));
 		}
 
