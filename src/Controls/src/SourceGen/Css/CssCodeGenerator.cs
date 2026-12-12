@@ -41,8 +41,7 @@ static class CssCodeGenerator
 		var func = compilation.GetTypeByMetadataName("System.Func`1");
 		var assembly = compilation.GetTypeByMetadataName("System.Reflection.Assembly");
 		var method = enhanced ? "RegisterCompiledEnhancedCss" : "RegisterCompiled";
-		return sheet.GetMembers("IsCompiledCssEnabled").OfType<IPropertySymbol>().Any(p => p.IsStatic
-			&& p.GetMethod?.DeclaredAccessibility == Accessibility.Public && p.Type.SpecialType == SpecialType.System_Boolean)
+		return HasGuard("IsCompiledCssEnabled") && (!enhanced || HasGuard("IsCompiledEnhancedCssEnabled"))
 			&& sheet.GetMembers(method).OfType<IMethodSymbol>().Any(m => m.IsStatic
 			&& m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == (enhanced ? 4 : 3) && m.ReturnsVoid
 			&& SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, assembly)
@@ -51,6 +50,9 @@ static class CssCodeGenerator
 			&& SymbolEqualityComparer.Default.Equals(factory.OriginalDefinition, func)
 			&& IsArrayOf(factory.TypeArguments[0], rule)
 			&& (!enhanced || m.Parameters[3].Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String }));
+
+		bool HasGuard(string name) => sheet.GetMembers(name).OfType<IPropertySymbol>().Any(p => p.IsStatic
+			&& p.GetMethod?.DeclaredAccessibility == Accessibility.Public && p.Type.SpecialType == SpecialType.System_Boolean);
 	}
 
 	/// <summary>Whether the referenced Controls.Core can create a stylesheet from rules compiled with the enhanced CSS grammar.</summary>
@@ -67,10 +69,6 @@ static class CssCodeGenerator
 				&& m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 2
 				&& IsArrayOf(m.Parameters[0].Type, rule) && m.Parameters[1].Type.SpecialType == SpecialType.System_String);
 	}
-
-	/// <summary>Whether rules compiled with the enhanced CSS grammar can be registered from a module initializer.</summary>
-	internal static bool CanRegisterCompiledEnhancedCss(Compilation compilation)
-		=> CanEmitCompiledEnhancedCss(compilation) && CanRegisterCompiledCss(compilation, enhanced: true);
 
 	static bool IsArrayOf(ITypeSymbol type, ITypeSymbol elementType)
 		=> type is IArrayTypeSymbol array && SymbolEqualityComparer.Default.Equals(array.ElementType, elementType);
@@ -124,7 +122,7 @@ static class CssCodeGenerator
 		sb.AppendLine("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
 		sb.AppendLine($"    internal static class {className}");
 		sb.AppendLine("    {");
-		EmitRegistrationGuard(sb);
+		EmitRegistrationGuard(sb, enhanced: true);
 		sb.Append($"                global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiledEnhancedCss(typeof({className}).Assembly, {Literal(resourcePath)}, GetRules, ");
 		if (sheet.Imports.Count == 0)
 			sb.Append("global::System.Array.Empty<string>()");
@@ -142,12 +140,15 @@ static class CssCodeGenerator
 		return sb.ToString();
 	}
 
-	static void EmitRegistrationGuard(StringBuilder sb)
+	static void EmitRegistrationGuard(StringBuilder sb, bool enhanced = false)
 	{
 		sb.AppendLine("        [global::System.Runtime.CompilerServices.ModuleInitializer]");
 		sb.AppendLine("        internal static void Register()");
 		sb.AppendLine("        {");
-		sb.AppendLine("            if (global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledCssEnabled)");
+		sb.Append("            if (global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledCssEnabled");
+		if (enhanced)
+			sb.Append(" && global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledEnhancedCssEnabled");
+		sb.AppendLine(")");
 	}
 
 	/// <summary>Emits a <c>StyleSheet.CreateCompiledEnhancedCss(...)</c> expression, used for CSS inlined in XAML.</summary>

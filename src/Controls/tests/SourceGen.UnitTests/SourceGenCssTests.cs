@@ -450,7 +450,10 @@ label { color: white; }
 		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalCssFile("Styles/Enhanced.css", css, TargetPath: "Styles/Enhanced.css", Enhanced: true));
 		Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
 		Assert.Contains("RegisterCompiledEnhancedCss(", CompiledSource(result), StringComparison.Ordinal);
-		Assert.Contains("if (global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledCssEnabled)", CompiledSource(result), StringComparison.Ordinal);
+		Assert.Contains("""
+			if (global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledCssEnabled && global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledEnhancedCssEnabled)
+			                global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiledEnhancedCss(
+			""", CompiledSource(result), StringComparison.Ordinal);
 
 		using var stream = new MemoryStream();
 		var emit = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
@@ -508,6 +511,35 @@ namespace Test
 		Assert.Contains("StyleSheet.CreateCompiled(", inline, StringComparison.Ordinal);
 		Assert.DoesNotContain("RegisterCompiledEnhancedCss(", compiled, StringComparison.Ordinal);
 		Assert.DoesNotContain("CreateCompiledEnhancedCss(", inline, StringComparison.Ordinal);
+	}
+
+	[Theory]
+	[InlineData("label { color: red; }")]
+	[InlineData("@media (min-width: 20px) { label { color: red; } }")]
+	public void EnhancedCssUsesEmbeddedResourceWhenRegistrationGuardIsMissing(string css)
+	{
+		var unguardedApi = CSharpSyntaxTree.ParseText("""
+namespace Microsoft.Maui.Controls.StyleSheets
+{
+	public sealed class CompiledCssRule(string selector, System.Collections.Generic.KeyValuePair<string, string>[] declarations, string media);
+
+	public sealed class StyleSheet
+	{
+		public static StyleSheet CreateCompiled(CompiledCssRule[] rules) => throw new System.NotImplementedException();
+		public static StyleSheet CreateCompiledEnhancedCss(CompiledCssRule[] rules, string css) => throw new System.NotImplementedException();
+		public static bool IsCompiledCssEnabled => true;
+		public static void RegisterCompiled(System.Reflection.Assembly assembly, string path, System.Func<CompiledCssRule[]> factory) { }
+		public static void RegisterCompiledEnhancedCss(System.Reflection.Assembly assembly, string path, System.Func<CompiledCssRule[]> factory, string[] imports) { }
+	}
+}
+""", cancellationToken: TestContext.Current.CancellationToken);
+		var compilation = CreateMauiCompilation().AddSyntaxTrees(unguardedApi);
+		var result = RunGenerator<XamlGenerator>(compilation,
+			new AdditionalCssFile("Styles.css", css, TargetPath: "Styles.css", Enhanced: true));
+
+		Assert.Empty(result.Diagnostics);
+		Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".css.compiled.sg.cs", StringComparison.Ordinal));
+		Assert.Contains(result.GeneratedTrees, t => t.ToString().Contains("XamlResourceId", StringComparison.Ordinal));
 	}
 
 	[Theory]
@@ -666,9 +698,10 @@ namespace Test
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void ModuleInitializerDoesNotRegisterRulesWhenCssIsDisabled(bool enhanced)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void ModuleInitializerDoesNotRegisterRulesWhenRequiredCssSwitchIsDisabled(bool enhanced, bool cssEnabled)
 		{
 			const string path = "Disabled.css";
 			const string cssSwitch = "Microsoft.Maui.RuntimeFeature.IsCssEnabled";
@@ -684,13 +717,14 @@ namespace Test
 			AppContext.TryGetSwitch(enhancedSwitch, out var previousEnhanced);
 			try
 			{
-				AppContext.SetSwitch(cssSwitch, false);
-				AppContext.SetSwitch(enhancedSwitch, enhanced);
+				AppContext.SetSwitch(cssSwitch, cssEnabled);
+				AppContext.SetSwitch(enhancedSwitch, enhanced && !cssEnabled);
 				var assembly = Assembly.Load(stream.ToArray());
 				RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
 
 				// Neither an embedded resource nor a registration is available after the initializer.
 				AppContext.SetSwitch(cssSwitch, true);
+				AppContext.SetSwitch(enhancedSwitch, enhanced);
 				var parseException = typeof(ContentPage).Assembly.GetType("Microsoft.Maui.Controls.Xaml.XamlParseException", throwOnError: true)!;
 				Assert.Throws(parseException, () => Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(path, assembly));
 			}

@@ -679,7 +679,11 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		static StyleSheet GetGeneratedCascadeSheet()
-			=> StyleSheet.FromResource("ResourceFixtures/cascade.css", typeof(EnhancedCssTests).Assembly);
+		{
+			// This fixture enables enhanced CSS after its assembly's module initializer ran.
+			__CompiledCss_ResourceFixtures_cascade_d1a3a5e7.Register();
+			return StyleSheet.FromResource("ResourceFixtures/cascade.css", typeof(EnhancedCssTests).Assembly);
+		}
 
 		[Fact]
 		public void MediaQueriesAcceptNewlinesAndCommaLists()

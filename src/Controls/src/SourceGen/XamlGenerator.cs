@@ -394,12 +394,20 @@ public class XamlGenerator : IIncrementalGenerator
 		});
 
 		// Register the compiled CSS pipeline
-		var canRegisterCompiledCss = initContext.CompilationProvider.Select(static (compilation, _)
-			=> (Css.CssCodeGenerator.CanRegisterCompiledCss(compilation), Css.CssCodeGenerator.CanRegisterCompiledEnhancedCss(compilation)));
+		var canRegisterCompiledCss = initContext.CompilationProvider.Select(static (compilation, _) =>
+		{
+			var supportsEnhanced = Css.CssCodeGenerator.CanEmitCompiledEnhancedCss(compilation);
+			return (Css.CssCodeGenerator.CanRegisterCompiledCss(compilation),
+				supportsEnhanced && Css.CssCodeGenerator.CanRegisterCompiledCss(compilation, enhanced: true), supportsEnhanced);
+		});
 		initContext.RegisterSourceOutput(cssProjectItemProvider.Combine(canRegisterCompiledCss), static (sourceProductionContext, input) =>
 		{
-			var (cssItem, (canRegister, canRegisterEnhanced)) = input;
+			var (cssItem, (canRegister, canRegisterEnhanced, supportsEnhanced)) = input;
 			if (cssItem == null || !canRegister)
+				return;
+
+			// A runtime with enhanced grammar but no registration guard can still read the embedded CSS.
+			if (cssItem.EnhancedCss && supportsEnhanced && !canRegisterEnhanced)
 				return;
 
 			GenerateCompiledCss(cssItem, canRegisterEnhanced, sourceProductionContext);

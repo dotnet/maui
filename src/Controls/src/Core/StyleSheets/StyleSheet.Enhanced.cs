@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Xaml;
@@ -14,6 +15,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		internal CssRules? Rules { get; private set; }
 
 		void SetEnhancedRules(CssRules rules) => Rules = rules;
+
+		/// <summary>Whether enhanced CSS is enabled. Used by source-generated code to guard enhanced rule factories.</summary>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		[FeatureSwitchDefinition("Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled")]
+		public static bool IsCompiledEnhancedCssEnabled => RuntimeFeature.IsEnhancedCssEnabled;
 
 		/// <summary>
 		/// Registers the pre-parsed rules of a CSS resource, read with the enhanced CSS grammar. Used by source-generated code; not intended to be called directly.
