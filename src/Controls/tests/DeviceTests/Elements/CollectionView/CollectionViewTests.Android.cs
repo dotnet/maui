@@ -2216,6 +2216,50 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task ReentrantOuterChangeDuringInsertionPublishesSnapshotRefresh(bool clear)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var snapshot = new Queue<string>(new[] { "Old" });
+				var groups = new ObservableCollection<IEnumerable<string>> { snapshot };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new InsertionObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					observer.AfterInsertion = () =>
+					{
+						observer.AfterInsertion = null;
+						if (clear)
+							groups.Clear();
+						else
+							groups.Add(new List<string> { "Nested" });
+					};
+					snapshot.Dequeue();
+					snapshot.Enqueue("New");
+					groups.Add(new List<string> { "Inserted" });
+
+					Assert.Equal((1, 1), Assert.Single(observer.Insertions));
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(clear ? 0 : 3, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(1, 3, 6)]
 		[InlineData(3, 1, 3)]
 		public async Task MovingObservableGroupKeepsIncrementalNotifications(int oldIndex, int newIndex, int insertionIndex)

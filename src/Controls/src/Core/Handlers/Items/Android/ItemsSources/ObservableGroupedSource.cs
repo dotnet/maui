@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly List<int> _groupCounts = new List<int>();
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
+		bool _pendingSnapshotRefresh;
 		bool _disposed;
 
 		public int Count
@@ -414,6 +415,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
+			if (_disposed)
+				return;
+
+			if (_pendingSnapshotRefresh)
+			{
+				// The nested outer change invalidates the deferred range. Publish both changes together.
+				Reload();
+				return;
+			}
+
 			switch (args.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
@@ -438,6 +449,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Reload()
 		{
+			_pendingSnapshotRefresh = false;
 			UpdateGroupTracking();
 			_notifier.NotifyDataSetChanged();
 		}
@@ -505,13 +517,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 			}
-			else if (itemCount == 1)
-			{
-				_notifier.NotifyItemInserted(this, absolutePosition);
-			}
 			else
 			{
-				_notifier.NotifyItemRangeInserted(this, absolutePosition, itemCount);
+				NotifyCountChangeAndRefreshedRows(absolutePosition, itemCount, refreshStart, refreshEnd);
+				return;
 			}
 
 			NotifyRefreshedRows(refreshStart, refreshEnd);
@@ -648,13 +657,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 			}
-			else if (itemCount == 1)
-			{
-				_notifier.NotifyItemRemoved(this, absolutePosition);
-			}
 			else
 			{
-				_notifier.NotifyItemRangeRemoved(this, absolutePosition, itemCount);
+				NotifyCountChangeAndRefreshedRows(absolutePosition, -itemCount, refreshStart, refreshEnd);
+				return;
 			}
 
 			NotifyRefreshedRows(refreshStart, refreshEnd);
@@ -894,6 +900,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (count > 0)
 			{
 				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), count);
+			}
+		}
+
+		void NotifyCountChangeAndRefreshedRows(int position, int change, int refreshStart, int refreshEnd)
+		{
+			_pendingSnapshotRefresh = refreshStart < refreshEnd;
+			try
+			{
+				switch (change)
+				{
+					case 1:
+						_notifier.NotifyItemInserted(this, position);
+						break;
+					case -1:
+						_notifier.NotifyItemRemoved(this, position);
+						break;
+					case > 1:
+						_notifier.NotifyItemRangeInserted(this, position, change);
+						break;
+					default:
+						_notifier.NotifyItemRangeRemoved(this, position, -change);
+						break;
+				}
+
+				if (_pendingSnapshotRefresh && !_disposed)
+				{
+					_pendingSnapshotRefresh = false;
+					NotifyRefreshedRows(refreshStart, refreshEnd);
+				}
+			}
+			finally
+			{
+				_pendingSnapshotRefresh = false;
 			}
 		}
 
