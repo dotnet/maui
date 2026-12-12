@@ -669,6 +669,19 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Blue, dependent.TextColor);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void CalcAcceptsACalculationFromACustomProperty(bool compiled)
+		{
+			var label = new Label { StyleClass = ["nested"] };
+			var sheet = compiled ? GetGeneratedCascadeSheet() : StyleSheet.FromString(
+				":root { --space: calc(1rem + 4px); } .nested { padding: calc(var(--space) / 2); }");
+			var page = new ContentPage { Content = label };
+			page.Resources.Add(sheet);
+			Assert.Equal(new Thickness(10), label.Padding);
+		}
+
 		[Fact]
 		public void AcyclicVariableExpansionRespectsWorkBudget()
 		{

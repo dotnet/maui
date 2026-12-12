@@ -85,11 +85,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (text.IsEmpty)
 				return false;
 
-			if (text[0] == '(')
+			var groupStartLength = text[0] == '(' ? 1
+				: text.StartsWith("calc(".AsSpan(), StringComparison.OrdinalIgnoreCase) ? 5 : 0;
+			if (groupStartLength != 0)
 			{
 				if (depth >= MaxCalcNesting)
 					return false;
-				text = text.Slice(1);
+				text = text.Slice(groupStartLength);
 				if (!TryEvaluateSum(ref text, depth + 1, out result) || text.IsEmpty || text[0] != ')')
 					return false;
 				text = text.Slice(1).TrimStart();
