@@ -16,13 +16,11 @@ namespace Microsoft.Maui.Controls
 
 		int _id;
 		string _idString;
-		Dictionary<BindableProperty, BindingBase> _bindings;
-		Dictionary<BindableProperty, object> _values;
-
 		/// <summary>Initializes a new instance of the <see cref="DataTemplate"/> class.</summary>
 		public DataTemplate()
 		{
 			_id = Interlocked.Increment(ref idCounter);
+			_idString = GetType().FullName + _id;
 		}
 
 		/// <summary>Initializes a new instance of the <see cref="DataTemplate"/> class with the specified type.</summary>
@@ -32,6 +30,7 @@ namespace Microsoft.Maui.Controls
 			: base(type)
 		{
 			_id = Interlocked.Increment(ref idCounter);
+			_idString = type.FullName;
 		}
 
 		/// <summary>Initializes a new instance with a factory function that creates template content.</summary>
@@ -39,15 +38,16 @@ namespace Microsoft.Maui.Controls
 		public DataTemplate(Func<object> loadTemplate) : base(loadTemplate)
 		{
 			_id = Interlocked.Increment(ref idCounter);
+			_idString = GetType().FullName + _id;
 		}
 
 		/// <summary>Gets the dictionary of bindings to apply to templated items.</summary>
-		public IDictionary<BindableProperty, BindingBase> Bindings => _bindings ??= new Dictionary<BindableProperty, BindingBase>();
+		public IDictionary<BindableProperty, BindingBase> Bindings { get; } = new Dictionary<BindableProperty, BindingBase>();
 
 		/// <summary>Gets the dictionary of property values to apply to templated items.</summary>
-		public IDictionary<BindableProperty, object> Values => _values ??= new Dictionary<BindableProperty, object>();
+		public IDictionary<BindableProperty, object> Values { get; } = new Dictionary<BindableProperty, object>();
 
-		string IDataTemplateController.IdString => _idString ??= Type?.FullName ?? GetType().FullName + _id;
+		string IDataTemplateController.IdString => _idString;
 
 		internal int Id => _id;
 
@@ -58,7 +58,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="binding">The binding to apply.</param>
 		public void SetBinding(BindableProperty property, BindingBase binding)
 		{
-			_values?.Remove(property ?? throw new ArgumentNullException(nameof(property)));
+			Values.Remove(property ?? throw new ArgumentNullException(nameof(property)));
 			Bindings[property] = binding ?? throw new ArgumentNullException(nameof(binding));
 		}
 
@@ -67,42 +67,43 @@ namespace Microsoft.Maui.Controls
 		/// <param name="value">The value to apply.</param>
 		public void SetValue(BindableProperty property, object value)
 		{
-			_bindings?.Remove(property ?? throw new ArgumentNullException(nameof(property)));
+			Bindings.Remove(property ?? throw new ArgumentNullException(nameof(property)));
 			Values[property] = value;
 		}
 
 		internal override void SetupContent(object item)
 		{
-			if (_bindings is not { Count: > 0 } && _values is not { Count: > 0 })
-				return;
-
-			if (item is not BindableObject bindable)
-				return;
-
-			ApplyBindings(bindable);
-			ApplyValues(bindable);
+			ApplyBindings(item);
+			ApplyValues(item);
 		}
 
-		void ApplyBindings(BindableObject bindable)
+		void ApplyBindings(object item)
 		{
-			if (_bindings is not { Count: > 0 } bindings)
+			if (Bindings == null)
 				return;
 
-			foreach (KeyValuePair<BindableProperty, BindingBase> kvp in bindings)
+			var bindable = item as BindableObject;
+			if (bindable == null)
+				return;
+
+			foreach (KeyValuePair<BindableProperty, BindingBase> kvp in Bindings)
 			{
-				if (_values is not null && _values.ContainsKey(kvp.Key))
+				if (Values.ContainsKey(kvp.Key))
 					throw new InvalidOperationException("Binding and Value found for " + kvp.Key.PropertyName);
 
 				bindable.SetBinding(kvp.Key, kvp.Value.Clone());
 			}
 		}
 
-		void ApplyValues(BindableObject bindable)
+		void ApplyValues(object item)
 		{
-			if (_values is not { Count: > 0 } values)
+			if (Values == null)
 				return;
 
-			foreach (KeyValuePair<BindableProperty, object> kvp in values)
+			var bindable = item as BindableObject;
+			if (bindable == null)
+				return;
+			foreach (KeyValuePair<BindableProperty, object> kvp in Values)
 				bindable.SetValue(kvp.Key, kvp.Value);
 		}
 	}

@@ -37,8 +37,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public bool ObserveChanges { get; set; } = true;
 
-		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
-
 		public void Dispose()
 		{
 			Dispose(true);
@@ -56,19 +54,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int GetPosition(object item)
 		{
-			if (_itemsSource is not IList)
-			{
-				int position = 0;
-				foreach (object candidate in _itemsSource)
-				{
-					if (candidate == item || (candidate != null && item != null && candidate.Equals(item)))
-						return AdjustPositionForHeader(position);
-					position++;
-				}
-
-				return -1;
-			}
-
 			for (int n = 0; n < ItemsCount(); n++)
 			{
 				var elementByIndex = ElementAt(n);
@@ -242,21 +227,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int ItemsCount()
 		{
-			if (_itemsSource is ICollection collection)
-				return collection.Count;
+			if (_itemsSource is IList list)
+				return list.Count;
 
-			// An earlier CollectionChanged subscriber can read the adapter's count before this proxy runs.
 			int count = 0;
-			var enumerator = _itemsSource.GetEnumerator();
-			try
-			{
-				while (enumerator.MoveNext())
-					count++;
-			}
-			finally
-			{
-				(enumerator as IDisposable)?.Dispose();
-			}
+			foreach (var item in _itemsSource)
+				count++;
 			return count;
 		}
 

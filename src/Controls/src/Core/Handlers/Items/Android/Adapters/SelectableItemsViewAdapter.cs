@@ -14,9 +14,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		List<SelectableViewHolder> _currentViewHolders = new List<SelectableViewHolder>();
 		HashSet<object> _selectedSet = new HashSet<object>();
-		EventHandler<int> _selectableClicked;
-
-		EventHandler<int> SelectableClickedHandler => _selectableClicked ??= SelectableClicked;
 
 		protected internal SelectableItemsViewAdapter(TItemsView selectableItemsView,
 			Func<View, Context, ItemContentView> createView = null) : base(selectableItemsView, createView)
@@ -40,15 +37,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			// RecyclerView can rebind a holder without recycling it first.
 			if (!_currentViewHolders.Contains(selectable))
 			{
-				selectable.Clicked += SelectableClickedHandler;
+				// Watch for clicks so the user can select the item held by this ViewHolder
+				selectable.Clicked += SelectableClicked;
+
+				// Keep track of the view holders here so we can clear the native selection
 				_currentViewHolders.Add(selectable);
 			}
 
 			// Make sure that if this item is one of the selected items, it's marked as selected
-			selectable.UpdateIsSelected(PositionIsSelected(position));
+			selectable.IsSelected = PositionIsSelected(position);
 		}
 
 		public override void OnViewRecycled(Object holder)
@@ -56,8 +55,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (holder is SelectableViewHolder selectable)
 			{
 				_currentViewHolders.Remove(selectable);
-				selectable.Clicked -= SelectableClickedHandler;
-				selectable.UpdateIsSelected(false);
+				selectable.Clicked -= SelectableClicked;
+				selectable.IsSelected = false;
 			}
 
 			base.OnViewRecycled(holder);
@@ -138,38 +137,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		int[] GetSelectedPositions()
-		{
-			switch (ItemsView.SelectionMode)
-			{
-				case SelectionMode.None:
-					return Array.Empty<int>();
-
-				case SelectionMode.Single:
-					var selectedItem = ItemsView.SelectedItem;
-					if (selectedItem == null)
-					{
-						return Array.Empty<int>();
-					}
-
-					return new int[1] { GetPositionForItem(selectedItem) };
-
-				case SelectionMode.Multiple:
-					var selectedItems = ItemsView.SelectedItems;
-					var result = new int[selectedItems.Count];
-
-					for (int n = 0; n < result.Length; n++)
-					{
-						result[n] = GetPositionForItem(selectedItems[n]);
-					}
-
-					return result;
-			}
-
-			return Array.Empty<int>();
-		}
-
-		protected override bool IsSelectionEnabled(ViewGroup parent, int viewType)
+		protected override bool IsSelectionEnabled(ViewGroup parent, int viewType) 
 		{
 			if (ItemsView == null)
 			{
@@ -179,15 +147,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return ItemsView.SelectionMode != SelectionMode.None;
 		}
 
-		bool PositionIsSelected(int position)
+		internal bool PositionIsSelected(int position)
 		{
-			var selectedPositions = GetSelectedPositions();
-			foreach (var selectedPosition in selectedPositions)
+			switch (ItemsView.SelectionMode)
 			{
-				if (selectedPosition == position)
-				{
-					return true;
-				}
+				case SelectionMode.Single:
+					var selectedItem = ItemsView.SelectedItem;
+					return selectedItem is not null && GetPositionForItem(selectedItem) == position;
+
+				case SelectionMode.Multiple:
+					var selectedItems = ItemsView.SelectedItems;
+					for (int n = 0; n < selectedItems.Count; n++)
+					{
+						if (GetPositionForItem(selectedItems[n]) == position)
+						{
+							return true;
+						}
+					}
+
+					return false;
 			}
 
 			return false;
@@ -196,16 +174,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void SelectableClicked(object sender, int adapterPosition)
 		{
 			if (adapterPosition >= 0 && adapterPosition < ItemsSource?.Count)
-			{
-				UpdateMauiSelection(adapterPosition);
-				// Unconditionally sync visual state for Single mode.
-				// Handles value-equal items where PropertyChanged is suppressed.
-				if (ItemsView.SelectedItem is not null && ItemsView.SelectionMode == SelectionMode.Single && sender is SelectableViewHolder clickedHolder)
-				{
-					ClearPlatformSelection();
-					clickedHolder.IsSelected = true;
-				}
-			}
+    		{
+        		UpdateMauiSelection(adapterPosition);
+        		// Unconditionally sync visual state for Single mode.
+        		// Handles value-equal items where PropertyChanged is suppressed.
+        		if (ItemsView.SelectedItem is not null && ItemsView.SelectionMode == SelectionMode.Single && sender is SelectableViewHolder clickedHolder)
+        		{
+            		ClearPlatformSelection();
+            		clickedHolder.IsSelected = true;
+        		}
+    		}
 		}
 
 		void UpdateMauiSelection(int adapterPosition)
