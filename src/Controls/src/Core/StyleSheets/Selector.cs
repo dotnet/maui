@@ -305,6 +305,23 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>Whether the selector uses <c>:hover</c>, <c>:focus</c>, <c>:enabled</c> or <c>:disabled</c>.</summary>
 		internal bool UsesStatePseudoClasses => Any(s => s is State);
 
+		internal bool UsesHover => Any(s => s is State { PseudoClass: CssPseudoClass.Hover });
+
+		// Either side of a combinator can supply hover state. Use type constraints to avoid
+		// installing a gesture manager on unrelated views without depending on current state.
+		internal bool CanTrackHover(IStyleSelectable element) => this switch
+		{
+			Operator op when this is not And => op.Left.CanTrackHover(element) || op.Right.CanTrackHover(element),
+			_ => UsesHover && MatchesType(element),
+		};
+
+		bool MatchesType(IStyleSelectable element) => this switch
+		{
+			And and => and.Left.MatchesType(element) && and.Right.MatchesType(element),
+			Element or Base => Matches(element),
+			_ => true,
+		};
+
 		/// <summary>Whether the selector uses <c>:first-child</c>, <c>:last-child</c>, <c>+</c> or <c>~</c>, which depend on siblings.</summary>
 		internal bool UsesSiblings => Any(s => s is FirstChild or LastChild or Adjacent or Sibling);
 

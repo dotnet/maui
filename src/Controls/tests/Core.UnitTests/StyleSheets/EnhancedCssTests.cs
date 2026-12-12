@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Core.UnitTests;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Xunit;
 
@@ -52,6 +53,30 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			var page = new ContentPage { Content = content };
 			page.Resources.Add(StyleSheet.FromString(css));
 			return page;
+		}
+
+		[Fact]
+		public void CssOnlyHoverTracksPointerEntryAndExit()
+		{
+			var userGesture = new TapGestureRecognizer();
+			var label = new Label { GestureRecognizers = { userGesture } };
+			var unrelated = new Button();
+			var layout = new StackLayout { Children = { label, unrelated } };
+			CreatePage("label:hover { opacity: 0.5; }", layout);
+			var gestures = ((IGestureController)label).CompositeGestureRecognizers;
+			var pointer = Assert.IsType<PointerGestureRecognizer>(Assert.Single(gestures, gesture => gesture != userGesture));
+			Assert.Empty(((IGestureController)unrelated).CompositeGestureRecognizers);
+
+			pointer.SendPointerEntered(label, null);
+			Assert.Equal(0.5, label.Opacity);
+			pointer.SendPointerExited(label, null);
+			Assert.Equal(1, label.Opacity);
+
+			pointer.SendPointerEntered(label, null);
+			layout.Children.Remove(label);
+			Assert.False(label.IsPointerOver);
+			Assert.Equal(1, label.Opacity);
+			Assert.Same(userGesture, Assert.Single(gestures));
 		}
 
 		[Theory]

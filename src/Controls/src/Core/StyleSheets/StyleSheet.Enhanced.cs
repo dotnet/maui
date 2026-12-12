@@ -256,12 +256,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		public CssRule(Selector selector, CssDeclaration[] declarations, CssMediaQuery? media)
 		{
 			Selector = selector;
+			UsesHover = selector.UsesHover;
 			Specificity = Selector.SelectorSpecificity.FromSelector(selector);
 			Declarations = declarations;
 			Media = media;
 		}
 
 		public Selector Selector { get; }
+		public bool UsesHover { get; }
 		public Selector.SelectorSpecificity Specificity { get; }
 		public CssDeclaration[] Declarations { get; }
 		public CssMediaQuery? Media { get; }

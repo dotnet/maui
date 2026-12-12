@@ -50,7 +50,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		public static void OnStateChanged(Element element)
 		{
 			// A state change caused by restyling (e.g. a :focus rule that changes IsEnabled) doesn't restyle again.
-			if (s_restyling)
+			if (s_restyling || element == s_applyingValues)
 				return;
 			var usesState = s_states.TryGetValue(element, out var state) && state.UsesStatePseudoClasses;
 			if (!usesState && !s_parentsWithScopedStateRules.TryGetValue(element, out _))
@@ -71,6 +71,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		[ThreadStatic]
 		static bool s_restyling;
+
+		[ThreadStatic]
+		static Element? s_applyingValues;
 
 		static bool RestyleStateDependentDescendants(Element element)
 		{
@@ -170,8 +173,19 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			s_states.TryGetValue(element, out var previous);
 			var state = Compute(element, sheets, parentState, context, out var candidates);
-			if (element is VisualElement visualElement)
-				state.Applied = ApplyValues(visualElement, candidates, parentState, previous?.Applied);
+			var applying = s_applyingValues;
+			s_applyingValues = element;
+			try
+			{
+				if (element is View view)
+					view.SetCssHoverTracking(state.UsesHover);
+				if (element is VisualElement visualElement)
+					state.Applied = ApplyValues(visualElement, candidates, parentState, previous?.Applied);
+			}
+			finally
+			{
+				s_applyingValues = applying;
+			}
 			s_states.AddOrUpdate(element, state);
 			// A descendant-local sheet can depend on the position of any ancestor.
 			if (state.UsesSiblings && !parentState.UsesSiblings)
@@ -210,6 +224,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			candidates = new List<Candidate>();
 			var usesState = false;
+			var usesHover = false;
 			var usesSiblings = false;
 			var order = 0;
 
@@ -221,6 +236,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				usesSiblings |= rules.UsesSiblings;
 				foreach (var rule in rules.Items)
 				{
+					if (!usesHover && element is View && rule.UsesHover)
+						usesHover = rule.Selector.CanTrackHover(element);
 					if (rule.Media != null && !context.Matches(rule.Media))
 					{
 						order += rule.Declarations.Length;
@@ -240,7 +257,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			ResolveValues(candidates, variables);
 			candidates.Sort(static (a, b) => b.CompareTo(a));
 
-			return new ElementState(variables, ComputeInherited(candidates, parentState.Inherited), usesState, usesSiblings);
+			return new ElementState(variables, ComputeInherited(candidates, parentState.Inherited), usesState, usesSiblings) { UsesHover = usesHover };
 		}
 
 		static Dictionary<string, string>? ComputeVariables(List<Candidate> candidates, Dictionary<string, string>? inherited)
@@ -717,6 +734,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			public Dictionary<string, List<Candidate>>? Inherited { get; }
 
 			public bool UsesStatePseudoClasses { get; }
+			public bool UsesHover { get; init; }
 			public bool UsesSiblings { get; }
 
 			/// <summary>The values set on the element by the last pass, to replace them on the next one.</summary>
