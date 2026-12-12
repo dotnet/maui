@@ -2,12 +2,370 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class ShellParameterPassingTests : ShellTestBase
 	{
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(true, false)]
+		public async Task RetainedMoreTabQueryPreviewStopsAfterStackMutation(bool previewUsesCopy, bool replaceStack)
+		{
+			const string firstRoute = "query-preview-first";
+			const string secondRoute = "query-preview-second";
+			Routing.RegisterRoute(firstRoute, typeof(QueryPreviewPage));
+			Routing.RegisterRoute(secondRoute, typeof(QueryPreviewPage));
+			var shell = new Shell();
+			var tabs = new TabBar { Route = "tabs" };
+			var destination = MakeSimpleShellSection("destination", "root");
+			tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+			tabs.Items.Add(destination);
+			shell.Items.Add(tabs);
+			Assert.NotSame(destination, tabs.CurrentItem);
+
+			if (previewUsesCopy)
+				await destination.Navigation.PushAsync(new ContentPage(), false);
+
+			var first = new QueryPreviewPage();
+			var second = new QueryPreviewPage();
+			Routing.SetRoute(first, firstRoute);
+			Routing.SetRoute(second, secondRoute);
+			await destination.Navigation.PushAsync(first, false);
+			await destination.Navigation.PushAsync(second, false);
+
+			var replacement = new QueryPreviewPage();
+			Routing.SetRoute(replacement, secondRoute);
+			Task mutation = null;
+			first.OnQuery = () =>
+			{
+				if (replaceStack)
+				{
+					mutation = destination.Navigation.PopToRootAsync(false);
+				}
+				else
+				{
+					destination.Navigation.RemovePage(second);
+					mutation = destination.Navigation.PushAsync(replacement, false);
+				}
+			};
+			bool secondQueried = false;
+			second.OnQuery = () => secondQueried = true;
+			var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri($"//tabs/destination/root/{firstRoute}/{secondRoute}"));
+			var query = new ShellRouteParameters { [$"{firstRoute}.id"] = "first", ["id"] = "second" };
+
+			destination.PrepareRetainedMoreTabRouteQueries(request, query, null);
+
+			Assert.NotNull(mutation);
+			await mutation;
+			if (replaceStack)
+				Assert.Single(destination.Stack);
+			else
+				Assert.Same(replacement, destination.Stack[^1]);
+			Assert.False(secondQueried);
+		}
+
+		public class QueryPreviewPage : ContentPage, IQueryAttributable
+		{
+			public Action OnQuery { get; set; }
+
+			public void ApplyQueryAttributes(IDictionary<string, object> query) => OnQuery?.Invoke();
+		}
+
+		[Fact]
+		public async Task ReplacingModalUsesPreparedRoutePage()
+		{
+			const string replacementRoute = "prepared-replacement-modal";
+			Routing.RegisterRoute(replacementRoute, typeof(ShellModalTests.ModalTestPage));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+				var modalNavigation = new NavigationProxy();
+				destination.NavigationProxy.Inner = modalNavigation;
+				await modalNavigation.PushModalAsync(new ContentPage(), false);
+
+				var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri($"//tabs/destination/root/{replacementRoute}"));
+				Assert.Equal(replacementRoute, Assert.Single(request.Request.GlobalRoutes));
+				var query = new ShellRouteParameters();
+				var replacement = destination.CreateGlobalRoutePage(request, 0, query, null);
+
+				await destination.GoToAsync(request, query, null, false, false, preparedPages: [(replacement, true)]);
+
+				Assert.Same(replacement, Assert.Single(modalNavigation.ModalStack));
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(replacementRoute);
+			}
+		}
+
+		[Fact]
+		public async Task PreparingMoreTabModalReplacementDismissesOldModalAndQueriesRetainedPageOnce()
+		{
+			const string prefixRoute = "prepared-modal-prefix";
+			const string replacementRoute = "prepared-modal-query";
+			var replacement = new QueryPreviewPage();
+			Routing.RegisterRoute(prefixRoute, typeof(QueryPreviewPage));
+			Routing.RegisterRoute(replacementRoute, new TestShell.ConcretePageFactory(replacement));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+
+				var prefix = new QueryPreviewPage();
+				Routing.SetRoute(prefix, prefixRoute);
+				await destination.Navigation.PushAsync(prefix, false);
+				var modalNavigation = new NavigationProxy();
+				destination.NavigationProxy.Inner = modalNavigation;
+				await modalNavigation.PushModalAsync(new ContentPage(), false);
+				int prefixQueries = 0;
+				prefix.OnQuery = () => prefixQueries++;
+				int? firstQueryModalCount = null;
+				replacement.OnQuery = () =>
+				{
+					firstQueryModalCount ??= modalNavigation.ModalStack.Count;
+					Shell.SetPresentationMode(replacement, PresentationMode.ModalNotAnimated);
+				};
+				var request = ShellUriHandler.GetNavigationRequest(
+					shell, CreateUri($"//tabs/destination/root/{prefixRoute}/{replacementRoute}"));
+				var query = new ShellRouteParameters { [$"{prefixRoute}.id"] = "prefix", ["id"] = "replacement" };
+				var prepared = new (Page Page, bool Created)[2];
+
+				await destination.PrepareMoreTabModalReplacement(request, query, null, prepared);
+				prepared[1] = (destination.CreateGlobalRoutePage(request, 1, query, null), true);
+				await destination.GoToAsync(request, query, null, false, false, preparedPages: prepared);
+
+				Assert.Equal(0, firstQueryModalCount);
+				Assert.Equal(1, prefixQueries);
+				Assert.Same(prefix, destination.Stack[1]);
+				Assert.Same(replacement, Assert.Single(modalNavigation.ModalStack));
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(replacementRoute);
+				Routing.UnRegisterRoute(prefixRoute);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingMoreTabModalsQueriesIntermediatePageOnceBeforePresentation(bool callbackPushesModal)
+		{
+			const string confirmRoute = "prepared-modal-confirm";
+			const string doneRoute = "prepared-modal-done";
+			var confirm = new QueryPreviewPage();
+			var done = new ShellModalTests.ModalTestPage();
+			Routing.RegisterRoute(confirmRoute, new TestShell.ConcretePageFactory(confirm));
+			Routing.RegisterRoute(doneRoute, new TestShell.ConcretePageFactory(done));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+
+				var modalNavigation = new NavigationProxy();
+				destination.NavigationProxy.Inner = modalNavigation;
+				await modalNavigation.PushModalAsync(new ContentPage(), false);
+				var modalCountsAtQuery = new List<int>();
+				Task callbackPush = null;
+				confirm.OnQuery = () =>
+				{
+					modalCountsAtQuery.Add(modalNavigation.ModalStack.Count);
+					if (callbackPushesModal)
+						callbackPush ??= modalNavigation.PushModalAsync(confirm, false);
+					else
+						Shell.SetPresentationMode(confirm, PresentationMode.ModalNotAnimated);
+				};
+				var request = ShellUriHandler.GetNavigationRequest(
+					shell, CreateUri($"//tabs/destination/root/{confirmRoute}/{doneRoute}"));
+				var query = new ShellRouteParameters { [$"{confirmRoute}.id"] = "record" };
+				var prepared = new (Page Page, bool Created)[2];
+
+				await destination.PrepareMoreTabModalReplacement(request, query, null, prepared);
+				prepared[0] = (destination.CreateGlobalRoutePage(request, 0, query, null), true);
+				if (callbackPush != null)
+					await callbackPush;
+				await destination.GoToAsync(request, query, null, false, false, preparedPages: prepared);
+
+				Assert.Equal(new[] { 0 }, modalCountsAtQuery);
+				Assert.Equal(new Page[] { confirm, done }, modalNavigation.ModalStack);
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(confirmRoute);
+				Routing.UnRegisterRoute(doneRoute);
+			}
+		}
+
+		[Fact]
+		public async Task RetainedMoreTabNewPageQuerySeesPrunedMiddlePages()
+		{
+			const string retainedRoute = "more-query-pruned-retained";
+			const string replacementRoute = "more-query-pruned-replacement";
+			var replacement = new QueryPreviewPage();
+			Routing.RegisterRoute(retainedRoute, typeof(ContentPage));
+			Routing.RegisterRoute(replacementRoute, new TestShell.ConcretePageFactory(replacement));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+
+				var first = new ContentPage();
+				var middle = new ContentPage();
+				var retained = new ContentPage();
+				Routing.SetRoute(retained, retainedRoute);
+				await destination.Navigation.PushAsync(first, false);
+				await destination.Navigation.PushAsync(middle, false);
+				await destination.Navigation.PushAsync(retained, false);
+				var observed = new List<Page[]>();
+				replacement.OnQuery = () => observed.Add(destination.Stack.Skip(1).ToArray());
+				var request = ShellUriHandler.GetNavigationRequest(
+					shell, CreateUri($"//tabs/destination/root/{replacementRoute}/{retainedRoute}"));
+				var query = new ShellRouteParameters { [$"{replacementRoute}.id"] = "new" };
+
+				destination.PrepareRetainedMoreTabRouteQueries(request, query, null);
+
+				Assert.Equal(new Page[] { first, retained }, Assert.Single(observed));
+				Assert.Equal(new Page[] { replacement, retained }, destination.Stack.Skip(1));
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(replacementRoute);
+				Routing.UnRegisterRoute(retainedRoute);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RetainedMoreTabPrefixQuerySeesReconciledStack(bool extendStack)
+		{
+			const string prefixRoute = "more-query-prefix";
+			const string topRoute = "more-query-top";
+			Routing.RegisterRoute(prefixRoute, typeof(QueryPreviewPage));
+			Routing.RegisterRoute(topRoute, typeof(ContentPage));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+				var prefix = new QueryPreviewPage();
+				Routing.SetRoute(prefix, prefixRoute);
+				await destination.Navigation.PushAsync(prefix, false);
+				if (!extendStack)
+				{
+					await destination.Navigation.PushAsync(new ContentPage(), false);
+					var top = new ContentPage();
+					Routing.SetRoute(top, topRoute);
+					await destination.Navigation.PushAsync(top, false);
+				}
+
+				var observedStacks = new List<Page[]>();
+				prefix.OnQuery = () => observedStacks.Add(destination.Navigation.NavigationStack.ToArray());
+				var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri($"//tabs/destination/root/{prefixRoute}/{topRoute}"));
+				var query = new ShellRouteParameters { [$"{prefixRoute}.id"] = "new" };
+
+				var prepared = destination.PrepareRetainedMoreTabRouteQueries(request, query, null);
+				Assert.Equal(extendStack ? 0 : 1, observedStacks.Count);
+				await destination.GoToAsync(request, query, null, false, false, reconcileMoreStack: true, preparedPages: prepared);
+
+				var observed = Assert.Single(observedStacks);
+				Assert.Equal(3, observed.Length);
+				Assert.Same(prefix, observed[1]);
+				Assert.Equal(topRoute, Routing.GetRoute(observed[2]));
+				Assert.Equal(destination.Navigation.NavigationStack.ToArray(), observed);
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(topRoute);
+				Routing.UnRegisterRoute(prefixRoute);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RetainedMoreTabQueryPreviewReconcilesMiddlePagesBeforeQuery(bool removeAnchor)
+		{
+			const string firstRoute = "query-preview-middle-first";
+			const string secondRoute = "query-preview-middle-second";
+			const string retainedRoute = "query-preview-middle-retained";
+			Routing.RegisterRoute(firstRoute, typeof(ContentPage));
+			Routing.RegisterRoute(secondRoute, typeof(ContentPage));
+			Routing.RegisterRoute(retainedRoute, typeof(QueryPreviewPage));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+				Assert.NotSame(destination, tabs.CurrentItem);
+
+				var retained = new QueryPreviewPage();
+				Routing.SetRoute(retained, retainedRoute);
+				await destination.Navigation.PushAsync(new ContentPage(), false);
+				await destination.Navigation.PushAsync(new ContentPage(), false);
+				await destination.Navigation.PushAsync(retained, false);
+
+				var insertedRoutes = new List<string>();
+				((IShellSectionController)destination).NavigationRequested += (_, args) =>
+				{
+					if (args.RequestType != NavigationRequestType.Insert)
+						return;
+
+					insertedRoutes.Add(Routing.GetRoute(args.Page));
+					if (removeAnchor && insertedRoutes.Count == 1)
+						destination.Navigation.RemovePage(args.Page);
+				};
+
+				int queries = 0;
+				retained.OnQuery = () =>
+				{
+					queries++;
+					Assert.Equal(firstRoute, Routing.GetRoute(destination.Navigation.NavigationStack[1]));
+					Assert.Equal(secondRoute, Routing.GetRoute(destination.Navigation.NavigationStack[2]));
+				};
+
+				var request = ShellUriHandler.GetNavigationRequest(shell, CreateUri($"//tabs/destination/root/{firstRoute}/{secondRoute}/{retainedRoute}"));
+				destination.PrepareRetainedMoreTabRouteQueries(request, new ShellRouteParameters { ["id"] = "new" }, null);
+
+				Assert.Equal(removeAnchor ? new[] { secondRoute } : new[] { secondRoute, firstRoute }, insertedRoutes);
+				Assert.Equal(removeAnchor ? 0 : 1, queries);
+				Assert.Same(retained, destination.Stack[^1]);
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(retainedRoute);
+				Routing.UnRegisterRoute(secondRoute);
+				Routing.UnRegisterRoute(firstRoute);
+			}
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
@@ -453,84 +811,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public async Task SingleUseParametersStaySingleUseWithAPageTransition()
-		{
-			var shell = new Shell();
-			var item = CreateShellItem(shellSectionRoute: "section2");
-			Routing.RegisterRoute("details", typeof(ShellTestPage));
-			shell.Items.Add(item);
-			var obj = new object();
-			var parameter = new ShellNavigationQueryParameters
-			{
-				{"DoubleQueryParameter", 2d },
-				{"ComplexObject", obj}
-			};
-
-			await Microsoft.Maui.Controls.Animations.PageTransitions.GoToAsync(shell, new ShellNavigationState("details"), new Microsoft.Maui.Controls.Animations.FadeTransition(), parameter);
-			var testPage = shell.CurrentPage as ShellTestPage;
-
-			await shell.Navigation.PushAsync(new ContentPage());
-			testPage.DoubleQueryParameter = -1d;
-			testPage.ComplexObject = null;
-
-			await shell.GoToAsync("..");
-
-			// Going back doesn't deliver the single-use parameters again.
-			Assert.Equal(-1d, testPage.DoubleQueryParameter);
-			Assert.Null(testPage.ComplexObject);
-			Assert.Single(testPage.AppliedQueryAttributes);
-			Assert.True(testPage.AppliedQueryAttributes[0].IsReadOnly);
-		}
-
-		// Records the GoToAsync transition in force when it joins a Shell section, which happens while its navigation runs.
-		public class TransitionCapturePage : ContentPage
-		{
-			public static Microsoft.Maui.Controls.Animations.PageTransition Seen;
-
-			protected override void OnParentSet()
-			{
-				base.OnParentSet();
-				if (Parent is not null)
-				{
-					Seen ??= Microsoft.Maui.Controls.Animations.PageTransitionResolver.GetShellOverride(this);
-				}
-			}
-		}
-
-		[Fact]
-		public async Task AGoToAsyncTransitionAppliesOnlyWhileItsOwnNavigationRuns()
-		{
-			TransitionCapturePage.Seen = null;
-			var shell = new Shell();
-			shell.Items.Add(CreateShellItem(shellSectionRoute: "section2"));
-			Routing.RegisterRoute("transitionfirst", typeof(TransitionCapturePage));
-			Routing.RegisterRoute("transitionsecond", typeof(ContentPage));
-
-			var deferrals = new System.Collections.Generic.List<ShellNavigatingDeferral>();
-			shell.Navigating += (_, args) => deferrals.Add(args.GetDeferral());
-
-			// The first navigation is suspended in Navigating, and a second one is started meanwhile.
-			var first = Microsoft.Maui.Controls.Animations.PageTransitions.GoToAsync(shell, "transitionfirst", new Microsoft.Maui.Controls.Animations.FadeTransition());
-			var second = Microsoft.Maui.Controls.Animations.PageTransitions.GoToAsync(shell, "transitionsecond", new Microsoft.Maui.Controls.Animations.ScaleTransition());
-
-			// Neither transition is installed while its navigation is suspended.
-			Assert.Null(Microsoft.Maui.Controls.Animations.PageTransitionResolver.GetShellOverride(shell.CurrentPage));
-
-			deferrals[0].Complete();
-			await first.WaitAsync(TimeSpan.FromSeconds(5));
-
-			Assert.IsType<Microsoft.Maui.Controls.Animations.FadeTransition>(TransitionCapturePage.Seen);
-
-			foreach (var deferral in deferrals)
-			{
-				deferral.Complete();
-			}
-
-			await second.WaitAsync(TimeSpan.FromSeconds(5));
-			Assert.Null(Microsoft.Maui.Controls.Animations.PageTransitionResolver.GetShellOverride(shell.CurrentPage));
-		}
-
-		[Fact]
 		public async Task ExtraParametersArentReAppliedWhenNavigatingBackToShellContent()
 		{
 			var shell = new Shell();
@@ -559,14 +839,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Navigate away and back to page with params
 			await shell.GoToAsync(new ShellNavigationState($"//start"));
-			Assert.Same(item, shell.CurrentItem);
 			shell.CurrentItem = withParams;
-			Assert.Same(withParams, shell.CurrentItem);
+			await Task.Yield();
 
-			var testPage2 = Assert.IsType<ShellTestPage>(shell.CurrentPage);
-			Assert.Same(testPage, testPage2);
+			var testPage2 = shell.CurrentPage as ShellTestPage;
 			Assert.Null(testPage2.SomeQueryParameter);
 			Assert.Null(testPage2.ComplexObject);
+			Assert.Equal(testPage2, testPage);
 		}
 
 		[Fact]
@@ -662,7 +941,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		// which triggers ApplyQueryAttributes on the page/viewmodel implementing IQueryAttributable.
 
 		[Fact]
-		public void TabBarNavigationSetsQueryAttributesProperty()
+		public async Task TabBarNavigationSetsQueryAttributesProperty()
 		{
 			// Arrange: Create a TabBar with two tabs
 			var testPage1 = new ShellTestPage();
@@ -690,6 +969,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Switch to the second tab
 			tabBar.CurrentItem = tab2;
+			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should now be set on tab2's content
 			// This is what triggers ApplyQueryAttributes on the page
@@ -758,7 +1038,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void NavigatingBackToTabSetsQueryAttributesProperty()
+		public async Task NavigatingBackToTabSetsQueryAttributesProperty()
 		{
 			// Arrange: Create a TabBar with two tabs
 			var testPage1 = new ShellTestPage();
@@ -782,11 +1062,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Navigate tab1 -> tab2 -> tab1
 			tabBar.CurrentItem = tab2;
+			await Task.Yield();
 
 			Assert.True(content2.IsSet(ShellContent.QueryAttributesProperty),
 				"QueryAttributesProperty should be set when switching to tab2");
 
 			tabBar.CurrentItem = tab1;
+			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should be set on tab1 when navigating back
 			Assert.True(content1.IsSet(ShellContent.QueryAttributesProperty),
@@ -820,7 +1102,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ShellSectionChangedSetsQueryAttributesProperty()
+		public async Task ShellSectionChangedSetsQueryAttributesProperty()
 		{
 			// Arrange: Create Shell with multiple sections in a single ShellItem
 			var testPage1 = new ShellTestPage();
@@ -848,6 +1130,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Change the current section
 			shellItem.CurrentItem = section2;
+			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should be set
 			Assert.True(content2.IsSet(ShellContent.QueryAttributesProperty),

@@ -5,7 +5,7 @@ using PlatformView = UIKit.UIButton;
 using PlatformView = Google.Android.Material.Button.MaterialButton;
 #elif WINDOWS
 using PlatformView = Microsoft.UI.Xaml.Controls.Button;
-#elif !PLATFORM || (!IOS && !ANDROID)
+#elif (NETSTANDARD || !PLATFORM) || (NET6_0_OR_GREATER && !IOS && !ANDROID)
 using PlatformView = System.Object;
 #endif
 
@@ -14,7 +14,6 @@ namespace Microsoft.Maui.Handlers
 	public partial class ButtonHandler : IButtonHandler
 	{
 		ImageSourcePartLoader? _imageSourcePartLoader;
-		ButtonMenu? _menu;
 
 		public virtual ImageSourcePartLoader ImageSourceLoader =>
 			_imageSourcePartLoader ??= new ImageSourcePartLoader(new ButtonImageSourcePartSetter(this));
@@ -34,13 +33,12 @@ namespace Microsoft.Maui.Handlers
 
 		public static IPropertyMapper<IButton, IButtonHandler> Mapper = new PropertyMapper<IButton, IButtonHandler>(TextButtonMapper, ImageButtonMapper, ViewHandler.ViewMapper)
 		{
-			[nameof(IButton.Menu)] = MapMenu,
 			[nameof(IButton.Background)] = MapBackground,
 			[nameof(IButton.Padding)] = MapPadding,
 			[nameof(IButtonStroke.StrokeThickness)] = MapStrokeThickness,
 			[nameof(IButtonStroke.StrokeColor)] = MapStrokeColor,
 			[nameof(IButtonStroke.CornerRadius)] = MapCornerRadius
-		}.WithFrameworkMappingsSealed();
+		};
 
 		public static CommandMapper<IButton, IButtonHandler> CommandMapper = new(ViewCommandMapper);
 
@@ -63,15 +61,6 @@ namespace Microsoft.Maui.Handlers
 		IButton IButtonHandler.VirtualView => VirtualView;
 
 		PlatformView IButtonHandler.PlatformView => PlatformView;
-
-		/// <summary>Maps the button's primary-action menu.</summary>
-		/// <param name="handler">The button handler.</param>
-		/// <param name="button">The button.</param>
-		public static void MapMenu(IButtonHandler handler, IButton button)
-		{
-			if (handler is ButtonHandler buttonHandler)
-				ButtonMenu.Map(handler, button, ref buttonHandler._menu);
-		}
 
 		partial class ButtonImageSourcePartSetter : ImageSourcePartSetter<IButtonHandler>
 		{

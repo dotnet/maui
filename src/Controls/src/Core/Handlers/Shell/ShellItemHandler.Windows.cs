@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
@@ -34,6 +35,8 @@ namespace Microsoft.Maui.Controls.Handlers
 		IShellAppearanceElement? _shellAppearanceElement;
 		readonly HashSet<ShellSection> _trackedShellSections = new();
 		ItemsRepeater? _overflowMenuItemsHost;
+		ItemsSourceView? _overflowItemsSourceView;
+		long _overflowItemsSourceCallbackToken;
 		readonly HashSet<ShellSection> _badgeTrackedSections = new();
 
 		public ShellItemHandler() : base(Mapper, CommandMapper)
@@ -93,7 +96,6 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (mauiNavView is not null)
 			{
 				mauiNavView.SelectionChanged += OnNavigationTabChanged;
-				mauiNavView.ItemInvoked += OnNavigationItemInvoked;
 				mauiNavView.OnApplyTemplateFinished += OnNavigationViewApplyTemplateFinished;
 				TrackOverflowMenuItems(mauiNavView.TopNavMenuItemsOverflowHost);
 			}
@@ -111,7 +113,6 @@ namespace Microsoft.Maui.Controls.Handlers
 			if (platformView is MauiNavigationView mnv)
 			{
 				mnv.SelectionChanged -= OnNavigationTabChanged;
-				mnv.ItemInvoked -= OnNavigationItemInvoked;
 				mnv.OnApplyTemplateFinished -= OnNavigationViewApplyTemplateFinished;
 				if (mnv.AutoSuggestBox is { } autoSuggestBox)
 				{
@@ -195,7 +196,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			UpdateSearchHandler();
 		}
 
-		private void OnItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+		private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
 		{
 			MapMenuItems();
 		}
@@ -258,30 +259,6 @@ namespace Microsoft.Maui.Controls.Handlers
 			}
 		}
 
-		void OnNavigationItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
-		{
-			if (((IElementHandler)this).VirtualView is not ShellItem { CurrentItem: { } currentSection } shellItem ||
-				args.InvokedItemContainer is not NavigationViewItem { SelectsOnInvoked: true, DataContext: NavigationViewItemViewModel invokedItem })
-			{
-				return;
-			}
-
-			var selectedItem = sender.SelectedItem;
-			// WinUI invokes the header before moving selection away from its active child.
-			var reselectedHeader = ReferenceEquals(invokedItem.Data, currentSection) &&
-				selectedItem is NavigationViewItemViewModel { Data: ShellContent selectedContent } selectedChild &&
-				ReferenceEquals(selectedContent, currentSection.CurrentItem) &&
-				invokedItem.MenuItemsSource?.Contains(selectedChild) == true;
-
-			if (reselectedHeader ||
-				(ReferenceEquals(invokedItem, selectedItem) &&
-					(ReferenceEquals(invokedItem.Data, currentSection) ||
-						ReferenceEquals(invokedItem.Data, currentSection.CurrentItem))))
-			{
-				shellItem.SendTabReselectedAsync(currentSection).FireAndForget(this);
-			}
-		}
-
 		void OnNavigationViewApplyTemplateFinished(object? sender, EventArgs e)
 		{
 			if (sender is MauiNavigationView mauiNavView)
@@ -297,6 +274,7 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				_overflowMenuItemsHost.ElementPrepared -= OnOverflowMenuItemPrepared;
 				_overflowMenuItemsHost.ElementClearing -= OnOverflowMenuItemClearing;
+				_overflowMenuItemsHost.UnregisterPropertyChangedCallback(ItemsRepeater.ItemsSourceProperty, _overflowItemsSourceCallbackToken);
 			}
 
 			_overflowMenuItemsHost = overflowMenuItemsHost;
@@ -305,6 +283,47 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				_overflowMenuItemsHost.ElementPrepared += OnOverflowMenuItemPrepared;
 				_overflowMenuItemsHost.ElementClearing += OnOverflowMenuItemClearing;
+				_overflowItemsSourceCallbackToken = _overflowMenuItemsHost.RegisterPropertyChangedCallback(
+					ItemsRepeater.ItemsSourceProperty, OnOverflowItemsSourceChanged);
+			}
+
+			TrackOverflowItemsSource(_overflowMenuItemsHost?.ItemsSourceView);
+		}
+
+		void OnOverflowItemsSourceChanged(DependencyObject sender, DependencyProperty property)
+		{
+			if (sender is ItemsRepeater host && host == _overflowMenuItemsHost)
+				TrackOverflowItemsSource(host.ItemsSourceView);
+		}
+
+		void TrackOverflowItemsSource(ItemsSourceView? sourceView)
+		{
+			if (_overflowItemsSourceView == sourceView)
+				return;
+
+			if (_overflowItemsSourceView is not null)
+				_overflowItemsSourceView.CollectionChanged -= OnOverflowItemsCollectionChanged;
+
+			_overflowItemsSourceView = sourceView;
+			if (sourceView is not null)
+			{
+				sourceView.CollectionChanged += OnOverflowItemsCollectionChanged;
+				RestoreOverflowButtonVisibility();
+			}
+		}
+
+		void OnOverflowItemsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs args) =>
+			RestoreOverflowButtonVisibility();
+
+		void RestoreOverflowButtonVisibility()
+		{
+			// Older WinUI versions hide More when overflow empties, but don't restore it when items return.
+			// Remove once the WinUI dependency includes https://github.com/microsoft/microsoft-ui-xaml/pull/12243.
+			if (_overflowItemsSourceView is { Count: > 0 } &&
+				PlatformView is NavigationView { PaneDisplayMode: NavigationViewPaneDisplayMode.Top } navigationView &&
+				navigationView.TemplateSettings is { OverflowButtonVisibility: UI.Xaml.Visibility.Collapsed } settings)
+			{
+				settings.SetValue(NavigationViewTemplateSettings.OverflowButtonVisibilityProperty, UI.Xaml.Visibility.Visible);
 			}
 		}
 
