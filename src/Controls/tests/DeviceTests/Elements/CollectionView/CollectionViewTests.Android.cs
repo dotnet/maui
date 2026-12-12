@@ -2161,19 +2161,24 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData("single", "Insert", 1, 1)]
 		[InlineData("range", "Insert", 1, 2)]
-		[InlineData("ambiguous", "Reset", -1, 0)]
-		[InlineData("ambiguous range", "Reset", -1, 0)]
+		[InlineData("repeated", "Insert", 0, 1)]
+		[InlineData("repeated range", "Insert", 0, 2)]
+		[InlineData("repeated after distinct group", "Insert", 2, 1)]
 		[InlineData("inconsistent", "Reset", -1, 0)]
 		[InlineData("interleaved scalar", "Reset", -1, 0)]
-		public async Task AddingIndexlessGroupsUsesInsertionOnlyForUniqueRange(string scenario, string action, int index, int count)
+		public async Task AddingIndexlessGroupsUsesInsertionOnlyForConsistentRange(string scenario, string action, int index, int count)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var first = new List<string> { "First" };
-				var added = scenario is "ambiguous" or "ambiguous range" ? first : new List<string> { "Added" };
+				var repeatedAfterDistinctGroup = scenario == "repeated after distinct group";
+				var added = repeatedAfterDistinctGroup || scenario is "repeated" or "repeated range"
+					? first : new List<string> { "Added" };
 				var groups = new IndexlessGroupCollection { first };
+				if (repeatedAfterDistinctGroup)
+					groups.Add(new List<string> { "Middle" });
 				if (scenario == "interleaved scalar")
 					groups.Add("ignored");
 				groups.Add(new List<string> { "Last" });
@@ -2184,13 +2189,14 @@ namespace Microsoft.Maui.DeviceTests
 				IEnumerable<string>[] inserted = scenario switch
 				{
 					"range" => [added, new List<string> { "Another" }],
-					"ambiguous range" => [added, added],
+					"repeated range" => [added, added],
 					_ => [added]
 				};
-				groups.InsertWithoutIndex(1, inserted, scenario == "inconsistent" ? [new List<string> { "Unexpected" }] : null);
+				var insertionIndex = repeatedAfterDistinctGroup ? 2 : 1;
+				groups.InsertWithoutIndex(insertionIndex, inserted, scenario == "inconsistent" ? [new List<string> { "Unexpected" }] : null);
 
 				Assert.Equal((action, index, count), Assert.Single(notifier.Changes));
-				Assert.Equal(added[0], source.GetItem(1));
+				Assert.Equal(added[0], source.GetItem(insertionIndex));
 				Assert.Equal("Last", source.GetItem(source.Count - 1));
 			});
 		}
@@ -2287,16 +2293,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 1)]
-		[InlineData(true, 1)]
-		[InlineData(true, 2)]
-		public async Task InsertingBeforeIgnoredTrailingScalarKeepsItemsInView(bool indexless, int count)
+		[InlineData(false, 1, false)]
+		[InlineData(true, 1, false)]
+		[InlineData(true, 2, false)]
+		[InlineData(true, 1, true)]
+		public async Task GroupInsertionKeepsItemsInView(bool indexless, int count, bool repeatGroup)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var groups = new IndexlessGroupCollection { new List<string> { "First" }, "ignored" };
+				var first = new List<string> { "First" };
+				var groups = new IndexlessGroupCollection { first, repeatGroup ? new List<string> { "Other" } : "ignored" };
 				var collectionView = new CollectionView
 				{
 					IsGrouped = true,
@@ -2316,7 +2324,7 @@ namespace Microsoft.Maui.DeviceTests
 					observer.Insertions.Clear();
 					observer.ResetCount = 0;
 
-					var added = new List<string> { "Added" };
+					var added = repeatGroup ? first : new List<string> { "Added" };
 					if (indexless)
 						groups.InsertWithoutIndex(0, count == 1 ? [added] : [added, new List<string> { "Another" }]);
 					else

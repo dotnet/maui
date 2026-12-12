@@ -474,8 +474,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (groupIndex < 0)
 				groupIndex = FindAddedGroupRange(args.NewItems);
+			else if (groupIndex > previousGroupCount || !GroupAdditionMatchesSource(groupIndex, args.NewItems))
+				groupIndex = -1;
 
-			if (groupIndex < 0 || groupIndex > previousGroupCount || !GroupAdditionMatchesSource(groupIndex, args.NewItems))
+			if (groupIndex < 0)
 			{
 				Reload();
 				return;
@@ -550,10 +552,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		int FindAddedGroupRange(IList addedGroups)
 		{
-			var start = -1;
-			// Only starts in the expected group prefix are valid; the caller checks the rest of the source.
-			var lastStart = Math.Min(_groupItems.Count, _groupSource.Count - addedGroups.Count);
-			for (int n = 0; n <= lastStart; n++)
+			// Keep the historical first match if removing that range restores the previous group order.
+			var preferred = _groupSource.IndexOf(addedGroups[0]);
+			if (preferred >= 0 && preferred <= _groupItems.Count && GroupAdditionMatchesSource(preferred, addedGroups))
+				return preferred;
+
+			var expectedCount = _groupItems.Count + addedGroups.Count;
+			if (_groupSource.Count < expectedCount || !OnlyScalarsFollow(expectedCount))
+				return -1;
+
+			// A candidate must preserve the tracked groups before and after the inserted range.
+			var prefix = 0;
+			while (prefix < _groupItems.Count && SameGroup(_groupItems[prefix], _groupSource[prefix]))
+				prefix++;
+
+			var suffix = 0;
+			while (suffix < _groupItems.Count
+				&& SameGroup(_groupItems[_groupItems.Count - 1 - suffix], _groupSource[expectedCount - 1 - suffix]))
+				suffix++;
+
+			for (int n = _groupItems.Count - suffix; n <= prefix; n++)
 			{
 				int offset = 0;
 				for (; offset < addedGroups.Count; offset++)
@@ -565,15 +583,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 
 				if (offset == addedGroups.Count)
-				{
-					if (start >= 0)
-						return -1;
-
-					start = n;
-				}
+					return n;
 			}
 
-			return start;
+			return -1;
 		}
 
 		void Remove(NotifyCollectionChangedEventArgs args)
