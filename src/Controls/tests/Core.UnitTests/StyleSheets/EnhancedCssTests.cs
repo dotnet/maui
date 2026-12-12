@@ -898,6 +898,38 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 	[Collection("EnhancedCss")]
 	public class EnhancedCssDisabledTests : BaseTestFixture
 	{
+		[Fact]
+		public void CompiledEnhancedCssFallsBackToLegacyCssWhenEnhancedCssIsDisabled()
+		{
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			page.Resources.Add(StyleSheet.CreateCompiledEnhancedCss(
+				[new CompiledCssRule("label", [new("opacity", "0.25")])], "label { opacity: 0.5; }"));
+
+			Assert.Equal(0.5, label.Opacity);
+		}
+
+		[Fact]
+		public void CompiledEnhancedCssThrowsWhenAllCssIsDisabled()
+		{
+			const string cssSwitch = "Microsoft.Maui.RuntimeFeature.IsCssEnabled";
+			const string enhancedSwitch = "Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled";
+			var originalCss = RuntimeFeature.IsCssEnabled;
+			var originalEnhancedCss = RuntimeFeature.IsEnhancedCssEnabled;
+			AppContext.SetSwitch(enhancedSwitch, true);
+			AppContext.SetSwitch(cssSwitch, false);
+			try
+			{
+				Assert.Throws<NotSupportedException>(() => StyleSheet.CreateCompiledEnhancedCss(
+					[new CompiledCssRule("label", [new("opacity", "0.5")])], "label { opacity: 0.5; }"));
+			}
+			finally
+			{
+				AppContext.SetSwitch(cssSwitch, originalCss);
+				AppContext.SetSwitch(enhancedSwitch, originalEnhancedCss);
+			}
+		}
+
 		[Theory]
 		[InlineData("stacklayout { -maui-spacing: 15; } entry { background-color: red; -maui-placeholder: \"CSS Placeholder\"; -maui-placeholder-color: blue; }")]
 		[InlineData(".a { color: red; font-size: 20; margin: 1, 2, 3, 4; } .a { text-transform: uppercase; } #b { font-family: Arial; }")]
