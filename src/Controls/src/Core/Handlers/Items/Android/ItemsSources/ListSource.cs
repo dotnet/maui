@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public ListSource(IList list)
 		{
 			_itemsSource = list;
+			HasLiveCount = true;
 		}
 
 		public ListSource(IEnumerable<object> enumerable)
@@ -41,6 +42,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal bool WrapsList(object list) => ReferenceEquals(_itemsSource, list);
 
 		internal IList WrappedList => _itemsSource;
+
+		internal bool HasLiveCount { get; }
 
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }

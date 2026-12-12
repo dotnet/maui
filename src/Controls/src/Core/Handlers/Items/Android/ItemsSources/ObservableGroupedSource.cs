@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
 		readonly GroupOffsetTable _groupOffsets = new GroupOffsetTable();
-		bool _hasLiveCountGroups;
+		int _liveCountGroups;
 		bool _buildingGroupOffsets;
 		bool _disposed;
 		bool _hasNonGroupItems;
@@ -337,10 +337,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groupOffsets.Invalidate();
 		}
 
-		bool TryGetGroupOffsets(out GroupOffsetTable offsets)
+		internal bool TryGetGroupOffsets(out GroupOffsetTable offsets)
 		{
 			offsets = _groupOffsets;
-			if (_hasLiveCountGroups || _buildingGroupOffsets)
+			if (_liveCountGroups != 0 || _buildingGroupOffsets)
 				return false;
 
 			if (!offsets.IsValid)
@@ -388,16 +388,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (prepared?.TryGetValue(group, out var matches) == true &&
 				matches.TryDequeue(out var source))
 			{
+				if (source.HasLiveCount)
+					_liveCountGroups++;
 				source.ObserveChanges = true;
 				return source;
 			}
 
 			var newSource = CreateGroupSourceCore(group);
 			// Directly wrapped lists and observables can change before this source sees a notification.
-			_hasLiveCountGroups |= (group is IList && newSource is ListSource)
-				|| newSource is ObservableItemsSource { HasLiveCount: true };
+			if (HasLiveCount(newSource))
+				_liveCountGroups++;
 			return newSource;
 		}
+
+		static bool HasLiveCount(IItemsViewSource source) =>
+			source is ListSource { HasLiveCount: true } or ObservableItemsSource { HasLiveCount: true };
 
 		IItemsViewSource CreateGroupSourceCore(IEnumerable group)
 		{
@@ -558,7 +563,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_uniqueSnapshots = null;
 			_groupOffsets.Invalidate();
-			_hasLiveCountGroups = false;
+			_liveCountGroups = 0;
 			var groups = _groups;
 			if (_buildingGroupOffsets)
 				_groups = new List<IItemsViewSource>();
@@ -655,7 +660,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count);
 			_groups.Clear();
 			_groupOffsets.Invalidate();
-			_hasLiveCountGroups = false;
+			_liveCountGroups = 0;
 			for (int n = 0; n < _groupSource.Count; n++)
 			{
 				if (_groupSource[n] is IEnumerable group && group is not string)
@@ -695,8 +700,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		IItemsViewSource ReuseOrCreateGroupSource(Dictionary<IEnumerable, Queue<IItemsViewSource>> snapshots, IEnumerable group,
 			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
-			=> snapshots.TryGetValue(group, out var matches) && matches.TryDequeue(out var source)
-				? source : CreateGroupSource(group, prepared);
+		{
+			if (!snapshots.TryGetValue(group, out var matches) || !matches.TryDequeue(out var source))
+				return CreateGroupSource(group, prepared);
+
+			if (HasLiveCount(source))
+				_liveCountGroups++;
+			return source;
+		}
 
 		static void DisposeUnusedGroupSnapshots<TSource>(Dictionary<IEnumerable, Queue<TSource>> snapshots) where TSource : IItemsViewSource
 		{
@@ -779,7 +790,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void RemoveGroups(int index, int count)
 		{
 			for (int n = 0; n < count; n++)
-				_groups[index + n].Dispose();
+			{
+				var source = _groups[index + n];
+				if (HasLiveCount(source))
+					_liveCountGroups--;
+				source.Dispose();
+			}
 			_groups.RemoveRange(index, count);
 			_groupOffsets.Invalidate();
 		}
@@ -879,6 +895,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var snapshots = CaptureGroupSnapshots(oldIndex, oldCount, includePlainLists: true);
+			for (int n = oldIndex; n < oldIndex + oldCount; n++)
+				if (HasLiveCount(_groups[n]))
+					_liveCountGroups--;
 			_groups.RemoveRange(oldIndex, oldCount);
 			_groupOffsets.Invalidate();
 			var sources = new IItemsViewSource[newGroups.Count];

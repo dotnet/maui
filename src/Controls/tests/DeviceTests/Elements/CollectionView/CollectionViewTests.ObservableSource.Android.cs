@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
@@ -12,6 +13,30 @@ namespace Microsoft.Maui.DeviceTests;
 
 public partial class CollectionViewTests
 {
+	[Theory]
+	[InlineData(false, 2)]
+	[InlineData(true, 3)]
+	public async Task RemovingOrReplacingLastLiveGroupReenablesGroupOffsets(bool replace, int expectedCount)
+	{
+		SetupBuilder();
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var snapshotGroup = new ObservableCollection<string> { "a", "b" };
+			var groups = new ObservableCollection<IEnumerable> { snapshotGroup, new List<string> { "c" } };
+			var view = new CollectionView { IsGrouped = true, ItemsSource = groups };
+			using var source = new ObservableGroupedSource(view, new MockCollectionChangedNotifier(), view.Dispatcher);
+			Assert.False(source.TryGetGroupOffsets(out _));
+
+			if (replace)
+				groups[1] = new ObservableCollection<string> { "d" };
+			else
+				groups.RemoveAt(1);
+
+			Assert.True(source.TryGetGroupOffsets(out var offsets));
+			Assert.Equal(expectedCount, offsets.TotalCount);
+		});
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
