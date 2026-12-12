@@ -523,7 +523,7 @@ namespace Microsoft.Maui.Controls
 			bool applyImmediately = itemCount > 0 &&
 				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
 				 CanApplyInputOnlySelectionInOrder || CanUseRebuiltItemsForSelectionInOrder ||
-				 CanApplyIndexWithFixedIndependentItemSource) &&
+				 CanApplyIndexWithFixedIndependentItemSource(index, itemCount, indexMode)) &&
 				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
 			_indexRequestVersion = unchecked(_indexRequestVersion + 1);
@@ -727,8 +727,12 @@ namespace Microsoft.Maui.Controls
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } binding &&
 			(HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding));
 
-		bool CanApplyIndexWithFixedIndependentItemSource =>
-			!_itemsChangedWhileApplyingBindingContext && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+		bool CanApplyIndexWithFixedIndependentItemSource(int index, int itemCount, BindingMode indexMode) =>
+			!_itemsChangedWhileApplyingBindingContext &&
+			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null ||
+			 (indexMode is BindingMode.OneWay or BindingMode.OneTime &&
+			  HasExplicitItemsSourceBinding && !_itemsSourceChangedSinceBindingsCompleted &&
+			  !_itemsChangedBeforeAbortedBindingContext && index >= -1 && index < itemCount)) &&
 			HasOnlyIndependentSources(GetContext(SelectedItemProperty)?.Bindings.GetValue());
 
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>

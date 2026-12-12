@@ -2193,7 +2193,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, BindingMode.OneWay)]
 		[InlineData(false, BindingMode.TwoWay)]
 		[InlineData(true, BindingMode.TwoWay)]
-		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding(bool useAncestor, BindingMode indexMode)
+		[InlineData(false, BindingMode.OneWay, true)]
+		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding(bool useAncestor, BindingMode indexMode, bool bindItems = false)
 		{
 			var picker = new Picker();
 			var host = new PickerOptionsHost { Content = picker, Choice = "A" };
@@ -2202,8 +2203,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.TitleProperty, "Caption");
 			picker.SetBinding(Picker.SelectedItemProperty,
 				new Binding(nameof(PickerOptionsHost.Choice), BindingMode.TwoWay, source: source));
-			picker.Items.Add("A");
-			picker.Items.Add("B");
+			if (bindItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: new PickerSelectionContext(new[] { "A", "B" })));
+			else
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
 			picker.BindingContext = new IndexCaptionContext(null, 0, "First");
 
 			var observed = new List<(string Notification, int Index, object Item, string SourceItem)>();
