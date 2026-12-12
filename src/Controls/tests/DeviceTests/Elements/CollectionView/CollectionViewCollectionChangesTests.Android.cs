@@ -1952,6 +1952,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(false, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundEdits(bool overlap, bool insert, ItemsUpdatingScrollMode scrollMode)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
@@ -1975,7 +1976,7 @@ namespace Microsoft.Maui.DeviceTests
 							items[0] = "x";
 					}).GetAwaiter().GetResult();
 					items[index] = "y";
-					var inline = !overlap && !(insert && scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView);
+					var inline = !overlap;
 					Assert.Equal(inline ? index : -1, adapter.GetPositionForItem("y"));
 					Assert.Equal(inline ? new[] { "change:1:1|a,y,c" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
@@ -1984,7 +1985,6 @@ namespace Microsoft.Maui.DeviceTests
 						(true, false) => new[] { "change:0:1|x,b,c", "change:0:1|y,b,c" },
 						(false, false) => new[] { "change:1:1|a,y,c", "change:0:1|x,y,c" },
 						(true, true) => new[] { "insert:0:1|x,a,b,c", "change:0:1|y,a,b,c" },
-						(false, true) when !inline => new[] { "insert:3:1|a,b,c,x", "change:1:1|a,y,c,x" },
 						_ => new[] { "change:1:1|a,y,c", "insert:3:1|a,y,c,x" }
 					}, observer.Events);
 					Layout(recycler);

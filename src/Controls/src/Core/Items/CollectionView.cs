@@ -39,7 +39,7 @@ namespace Microsoft.Maui.Controls
 	/// wait behind pending changes, delaying adapter lookup updates and removal notifications until delivery.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and <see cref="ScrollAnchorMode.None"/>,
 	/// an indexed ungrouped replacement outside native layout can precede disjoint indexed background replacements
-	/// when no other changes are pending.
+	/// and trailing insertions.
 	/// A scroll called directly on the Android platform view may be deferred. Custom platform views should move
 	/// effects that must run after the native scroll from their <c>ScrollTo</c> override to <c>OnScrollToApplied</c>;
 	/// the original <c>ScrollTo</c> override is not called again when a direct request is replayed.
