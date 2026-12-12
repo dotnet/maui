@@ -1375,6 +1375,19 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		class InsertionObserver : RecyclerView.AdapterDataObserver
+		{
+			public int ResetCount;
+			public readonly List<(int Index, int Count)> Insertions = new();
+
+			public override void OnChanged() => ResetCount++;
+
+			public override void OnItemRangeInserted(int positionStart, int itemCount)
+			{
+				Insertions.Add((positionStart, itemCount));
+			}
+		}
+
 		// Forces the RecyclerView to measure and lay itself out at 500×500 dp, then
 		// returns the ViewHolder at position 0. Centralises boilerplate shared by all
 		// click-listener tests so each test stays focused on its assertion.
@@ -2073,6 +2086,49 @@ namespace Microsoft.Maui.DeviceTests
 					if (addedGroups == 0)
 						Assert.Equal(("Change", 0, 2), Assert.Single(notifier.Changes));
 				}).WaitAsync(System.TimeSpan.FromSeconds(5));
+			});
+		}
+
+		[Fact]
+		public async Task InsertingBeforeIgnoredTrailingScalarKeepsItemsInView()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<object> { new List<string> { "First" }, "ignored" };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView
+				};
+				var handler = CreateHandler<ScrollRecordingCollectionViewHandler>(collectionView);
+				var recyclerView = Assert.IsType<ScrollRecordingRecyclerView>(handler.PlatformView);
+				var adapter = recyclerView.GetAdapter();
+				using var observer = new InsertionObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					LayoutAndGetViewHolder(recyclerView);
+					recyclerView.Requests.Clear();
+					observer.Insertions.Clear();
+					observer.ResetCount = 0;
+
+					groups.Insert(0, new List<string> { "Added" });
+
+					Assert.Equal((0, 1), Assert.Single(observer.Insertions));
+					Assert.Equal(0, observer.ResetCount);
+					var request = Assert.Single(recyclerView.Requests);
+					Assert.Equal(0, request.Index);
+					Assert.Equal(-1, request.GroupIndex);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					collectionView.Handler = null;
+				}
 			});
 		}
 

@@ -367,7 +367,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var groupIndex = args.NewStartingIndex;
 			var groupCount = args.NewItems.Count;
 			var previousGroupCount = _groups.Count;
-			if (groupCount != count || _groupSource.Count != previousGroupCount + groupCount)
+			if (groupCount != count)
 			{
 				Reload();
 				return;
@@ -376,7 +376,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (groupIndex < 0)
 				groupIndex = FindAddedGroupRange(args.NewItems);
 
-			if (groupIndex < 0 || groupIndex > previousGroupCount)
+			if (groupIndex < 0 || groupIndex > previousGroupCount || !GroupAdditionMatchesSource(groupIndex, args.NewItems))
 			{
 				Reload();
 				return;
@@ -416,6 +416,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			NotifyRefreshedRows(refreshStart, refreshEnd);
 		}
 
+		bool GroupAdditionMatchesSource(int start, IList addedGroups)
+		{
+			var end = start + addedGroups.Count;
+			var expectedCount = _groupItems.Count + addedGroups.Count;
+			if (_groupSource.Count < expectedCount)
+				return false;
+
+			// Raw and tracked indices agree as long as all ignored items trail the groups.
+			for (int n = 0; n < expectedCount; n++)
+			{
+				var expected = n < start ? _groupItems[n]
+					: n < end ? addedGroups[n - start] : _groupItems[n - addedGroups.Count];
+				if (!SameGroup(expected, _groupSource[n]))
+					return false;
+			}
+
+			for (int n = expectedCount; n < _groupSource.Count; n++)
+			{
+				if (_groupSource[n] is IEnumerable and not string)
+					return false;
+			}
+
+			return true;
+		}
+
+		static bool SameGroup(object group, object current) =>
+			ReferenceEquals(group, current) || (group is ValueType && group.Equals(current));
+
 		int FindAddedGroupRange(IList addedGroups)
 		{
 			var start = -1;
@@ -433,7 +461,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					var group = addedGroups[offset];
 					var current = _groupSource[n + offset];
-					if (!ReferenceEquals(group, current) && !(group is ValueType && group.Equals(current)))
+					if (!SameGroup(group, current))
 						break;
 				}
 
@@ -642,7 +670,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				var trackedGroup = _groupItems[trackedIndex];
 				var liveGroup = _groupSource[n];
-				if (!ReferenceEquals(trackedGroup, liveGroup) && !(trackedGroup is ValueType && trackedGroup.Equals(liveGroup)))
+				if (!SameGroup(trackedGroup, liveGroup))
 					return false;
 			}
 
