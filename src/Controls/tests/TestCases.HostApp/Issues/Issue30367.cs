@@ -15,6 +15,7 @@ public class Issue30367 : ContentPage
 			Placeholder = "Search here...",
 			Text = "Left to Right",
 			BackgroundColor = Colors.LightBlue,
+			ClearButtonVisibility = ClearButtonVisibility.PlatformDefault,
 			FlowDirection = FlowDirection.LeftToRight
 		};
 
@@ -23,6 +24,7 @@ public class Issue30367 : ContentPage
 			Placeholder = "Search here...",
 			Text = "Right to Left",
 			BackgroundColor = Colors.LightBlue,
+			ClearButtonVisibility = ClearButtonVisibility.PlatformDefault,
 			FlowDirection = FlowDirection.RightToLeft
 		};
 

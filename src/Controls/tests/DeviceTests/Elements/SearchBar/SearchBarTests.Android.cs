@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
+using Android.Text;
 using Android.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -12,6 +13,129 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class SearchBarTests
 	{
+		[Theory]
+		[InlineData(int.MaxValue, "updated")]
+		[InlineData(4, "upda")]
+		public Task Material3TextWriteMovesUnfocusedCaretToEnd(int maxLength, string expectedText) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var searchBar = new SearchBar { Text = "old", MaxLength = maxLength };
+				var previousMapper = SearchBarHandler2.Mapper;
+				var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>(previousMapper)
+				{
+					[nameof(ISearchBar.Text)] = (handler, view) => SearchBar.MapText(handler, Assert.IsType<SearchBar>(view)),
+				};
+				SearchBarHandler2 handler;
+				try
+				{
+					SearchBarHandler2.Mapper = mapper;
+					handler = new SearchBarHandler2();
+				}
+				finally
+				{
+					SearchBarHandler2.Mapper = previousMapper;
+				}
+
+				InitializeViewHandler(searchBar, handler, MauiContext);
+				bool seededSelection = false;
+				handler.QueryEditor.TextChanged += OnTextChanged;
+				try
+				{
+					Assert.False(searchBar.IsFocused);
+					searchBar.Text = "updated";
+
+					Assert.True(seededSelection);
+					Assert.Same(searchBar, handler.VirtualView);
+					Assert.Equal(expectedText, handler.QueryEditor.Text);
+					Assert.Equal(expectedText.Length, handler.QueryEditor.SelectionStart);
+					Assert.Equal(handler.QueryEditor.SelectionStart, handler.QueryEditor.SelectionEnd);
+				}
+				finally
+				{
+					handler.QueryEditor.TextChanged -= OnTextChanged;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				void OnTextChanged(object sender, global::Android.Text.TextChangedEventArgs args)
+				{
+					if (seededSelection || args.Text?.ToString() != expectedText)
+						return;
+
+					seededSelection = true;
+					handler.QueryEditor.SetSelection(1, 3);
+				}
+			});
+
+		[Theory]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public Task Material3TextWritePreservesSupersedingSelection(bool replaceAttachment, bool restoreOutgoingText) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var original = new SearchBar { Text = "original" };
+				var replacement = new SearchBar { Text = replaceAttachment ? "outgoing" : "replacement" };
+				bool superseded = false;
+				var previousMapper = SearchBarHandler2.Mapper;
+				var mapper = new PropertyMapper<ISearchBar, SearchBarHandler2>(previousMapper)
+				{
+					[nameof(ISearchBar.Text)] = (handler, view) => SearchBar.MapText(handler, Assert.IsType<SearchBar>(view)),
+				};
+				SearchBarHandler2 handler;
+				try
+				{
+					SearchBarHandler2.Mapper = mapper;
+					handler = new SearchBarHandler2();
+				}
+				finally
+				{
+					SearchBarHandler2.Mapper = previousMapper;
+				}
+
+				InitializeViewHandler(original, handler, MauiContext);
+				var editor = handler.QueryEditor;
+				editor.AfterTextChanged += OnAfterTextChanged;
+				try
+				{
+					Assert.False(original.IsFocused);
+					original.Text = "outgoing";
+
+					Assert.True(superseded);
+					Assert.Same(original, handler.VirtualView);
+					Assert.Same(editor, handler.QueryEditor);
+					Assert.Equal(restoreOutgoingText ? "outgoing" : "replacement", editor.Text);
+					Assert.Equal(1, editor.SelectionStart);
+					Assert.Equal(3, editor.SelectionEnd);
+				}
+				finally
+				{
+					editor.AfterTextChanged -= OnAfterTextChanged;
+					((IElementHandler)handler).DisconnectHandler();
+				}
+
+				void OnAfterTextChanged(object sender, AfterTextChangedEventArgs args)
+				{
+					var editable = args.Editable;
+					if (superseded || editable?.ToString() != "outgoing")
+						return;
+
+					superseded = true;
+					if (replaceAttachment)
+					{
+						// Keep the native text unchanged so only the attachment generation can detect the swap.
+						handler.SetVirtualView(replacement);
+						handler.SetVirtualView(original);
+					}
+					else
+					{
+						editable.Replace(0, editable.Length(), replacement.Text);
+						if (restoreOutgoingText)
+							editable.Replace(0, editable.Length(), "outgoing");
+					}
+					editor.SetSelection(1, 3);
+				}
+			});
+
 		static SearchView GetPlatformControl(SearchBarHandler handler) =>
 			handler.PlatformView;
 
