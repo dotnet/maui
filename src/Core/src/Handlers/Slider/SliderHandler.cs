@@ -56,18 +56,19 @@ namespace Microsoft.Maui.Handlers
 
 		internal static void MapStepSize(IElementHandler handler, ISlider slider)
 		{
-			// A continuous slider's bulk mapping already applied its bounds and value.
-			// A standalone update (including clearing a step) still has to refresh them.
-			const string stepSize = nameof(ISteppedSlider.StepSize);
-			if (slider is not ISteppedSlider { StepSize: not null } &&
-				PropertyMapperPassScope.IsRedundantBulkPassRedirect(handler, stepSize, nameof(ISlider.Minimum)) &&
-				PropertyMapperPassScope.IsRedundantBulkPassRedirect(handler, stepSize, nameof(ISlider.Maximum)) &&
-				PropertyMapperPassScope.IsRedundantBulkPassRedirect(handler, stepSize, nameof(ISlider.Value)))
+			if (IsContinuousStepSizeBulkMapping(handler, slider))
 				return;
 
 			handler.UpdateValue(nameof(ISlider.Minimum));
 			handler.UpdateValue(nameof(ISlider.Maximum));
 			handler.UpdateValue(nameof(ISlider.Value));
+		}
+
+		static bool IsContinuousStepSizeBulkMapping(IElementHandler handler, ISlider slider)
+		{
+			// During the StepSize turn, the bulk pass owns continuous range and value mapping regardless of key order.
+			return slider is not ISteppedSlider { StepSize: not null } &&
+				PropertyMapperPassScope.Current?.IsMappingKey(handler, nameof(ISteppedSlider.StepSize)) == true;
 		}
 	}
 }

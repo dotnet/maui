@@ -57,7 +57,8 @@ namespace Microsoft.Maui.Handlers
 		static void MapSeekBarStepSize(ISliderHandler handler, ISlider slider)
 		{
 			// SeekBar always uses the same native range; only its position needs updating.
-			if (!PropertyMapperPassScope.IsRedundantBulkPassRedirect(handler, nameof(ISteppedSlider.StepSize), nameof(ISlider.Value)))
+			if (!IsContinuousStepSizeBulkMapping(handler, slider) &&
+				!PropertyMapperPassScope.IsRedundantBulkPassRedirect(handler, nameof(ISteppedSlider.StepSize), nameof(ISlider.Value)))
 				handler.UpdateValue(nameof(ISlider.Value));
 		}
 

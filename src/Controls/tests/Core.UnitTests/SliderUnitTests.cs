@@ -11,13 +11,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class SliderUnitTests : BaseTestFixture
 	{
-		[Fact]
-		public void ContinuousSliderMapsRangeAndValueOnceOnAttach()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ContinuousSliderMapsRangeAndValueOnceOnAttach(bool sortKeys)
 		{
 			var slider = new Slider(2, 12, 5);
 			string[] keys = [nameof(ISlider.Minimum), nameof(ISlider.Maximum), nameof(ISlider.Value)];
 			var calls = new List<string>();
-			var mapper = new PropertyMapper<ISlider, ISliderHandler>(SliderHandler.Mapper);
+			PropertyMapper<ISlider, ISliderHandler> mapper = sortKeys
+				? new AlphabeticalSliderMapper()
+				: new PropertyMapper<ISlider, ISliderHandler>(SliderHandler.Mapper);
 			foreach (var key in keys)
 				mapper.AppendToMapping(key, (_, _) => calls.Add(key));
 
@@ -38,6 +42,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			calls.Clear();
 			handler.SetVirtualView(new Slider(2, 12, 5));
 			Assert.Equal(keys.Order(), calls.Order());
+		}
+
+		[Fact]
+		public void ClearingStepSizeFromItsAttachMappingRefreshesRangeAndValue()
+		{
+			var slider = new Slider(2, 12, 5) { StepSize = 3 };
+			string[] keys = [nameof(ISlider.Minimum), nameof(ISlider.Maximum), nameof(ISlider.Value)];
+			var calls = new List<string>();
+			var mapper = new AlphabeticalSliderMapper();
+			foreach (var key in keys)
+				mapper.AppendToMapping(key, (_, _) => calls.Add(key));
+
+			mapper.AppendToMapping(nameof(ISteppedSlider.StepSize), (_, _) =>
+			{
+				if (slider.StepSize is null)
+					return;
+
+				calls.Clear();
+				slider.StepSize = null;
+				Assert.Equal(keys, calls);
+			});
+
+			new PlatformlessSliderHandler(mapper).SetVirtualView(slider);
+
+			Assert.Null(slider.StepSize);
+		}
+
+		sealed class AlphabeticalSliderMapper() : PropertyMapper<ISlider, ISliderHandler>(SliderHandler.Mapper)
+		{
+			public override IEnumerable<string> GetKeys() => base.GetKeys().Order(StringComparer.Ordinal);
 		}
 
 		sealed class PlatformlessSliderHandler(IPropertyMapper mapper) : SliderHandler(mapper)

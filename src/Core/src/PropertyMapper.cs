@@ -456,7 +456,25 @@ namespace Microsoft.Maui
 				return;
 			}
 
-			TryUpdatePropertyCore(property, viewHandler, virtualView);
+			if (PropertyMapperPassScope.Current is { } pass && pass.IsMappingKey(viewHandler, property))
+				UpdatePropertyWithinOwnBulkStep(pass, viewHandler, virtualView, property);
+			else
+				TryUpdatePropertyCore(property, viewHandler, virtualView);
+		}
+
+		void UpdatePropertyWithinOwnBulkStep(PropertyMapperPass pass, IElementHandler viewHandler, IElement virtualView, string property)
+		{
+			// A single-key update reentered from its own bulk callback is explicit, not another bulk step.
+			var previousIndex = pass.CurrentKeyIndex;
+			pass.CurrentKeyIndex = -1;
+			try
+			{
+				TryUpdatePropertyCore(property, viewHandler, virtualView);
+			}
+			finally
+			{
+				pass.CurrentKeyIndex = previousIndex;
+			}
 		}
 
 		public void UpdateProperties(IElementHandler viewHandler, IElement? virtualView)
@@ -1105,6 +1123,10 @@ namespace Microsoft.Maui
 
 		/// <summary>The index in <see cref="Keys"/> of the key currently being mapped, or -1 if none.</summary>
 		public int CurrentKeyIndex;
+
+		public bool IsMappingKey(IElementHandler handler, string key) =>
+			ReferenceEquals(Handler, handler) && Keys is { } keys &&
+			(uint)CurrentKeyIndex < (uint)keys.Count && keys[CurrentKeyIndex] == key;
 	}
 
 	public interface IPropertyMapper
