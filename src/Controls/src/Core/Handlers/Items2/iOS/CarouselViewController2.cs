@@ -434,7 +434,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool isSettledFullPageVerticalStart = supportsDeferredSingletonSelection &&
 				InitialPositionSet &&
 				CollectionView.Window is not null &&
-				!current.IsScrollAnimated &&
 				current.PeekAreaInsets.HorizontalThickness == 0 &&
 				!hadPendingScroll &&
 				!IsScrollInteractionActive() &&
