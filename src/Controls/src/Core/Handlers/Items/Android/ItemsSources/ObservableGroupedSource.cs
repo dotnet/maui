@@ -1324,9 +1324,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (newItems.Count == 1)
 			{
-				// Unchanged, undecorated single-group refreshes historically notified
-				// the first occurrence. The strict switch opts in to a full reset.
-				var firstMatch = !changesReferences && !strict && (legacy || compatibleSingleGroup);
+				// Outer decorations only offset group rows. Preserve the historical
+				// first-match notification unless strict mode requests an ambiguous refresh reset.
+				var firstMatch = !changesReferences && !strict && (legacy || !_hasGroupHeaders && !_hasGroupFooters);
 				var start = -1;
 				for (int n = 0; n < _groupItems.Count; n++)
 				{

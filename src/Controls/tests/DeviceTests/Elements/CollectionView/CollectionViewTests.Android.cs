@@ -2724,12 +2724,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(true, false, false)]
-		[InlineData(false, true, false)]
-		[InlineData(true, true, false)]
-		[InlineData(true, true, true)]
-		public async Task IndexlessRepeatedGroupRefreshPreservesFirstRangeObserverCallbackUnlessOptedOut(bool enabled, bool replaceReference, bool legacy)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(true, true, true, false)]
+		[InlineData(false, false, false, true)]
+		[InlineData(true, false, false, true)]
+		public async Task IndexlessRepeatedGroupRefreshPreservesFirstRangeObserverCallbackUnlessOptedOut(bool enabled, bool replaceReference, bool legacy, bool hasHeader)
 		{
 			SetupBuilder();
 
@@ -2744,7 +2746,7 @@ namespace Microsoft.Maui.DeviceTests
 				var groups = replaceReference
 					? new IndexlessGroupCollection { group, replacement, group }
 					: new IndexlessGroupCollection { group, group };
-				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups, Header = hasHeader ? "Header" : null };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(collectionView);
 				using var observer = new ChangeObserver();
@@ -2762,11 +2764,11 @@ namespace Microsoft.Maui.DeviceTests
 
 					var rangeChanged = !enabled;
 					if (rangeChanged)
-						Assert.Equal((0, 1), Assert.Single(observer.Changes));
+						Assert.Equal((hasHeader ? 1 : 0, 1), Assert.Single(observer.Changes));
 					else
 						Assert.Empty(observer.Changes);
 					Assert.Equal(rangeChanged ? 0 : 1, observer.ResetCount);
-					Assert.Equal(replaceReference ? 3 : 2, adapter.ItemCount);
+					Assert.Equal(groups.Count + (hasHeader ? 1 : 0), adapter.ItemCount);
 				}
 				finally
 				{
