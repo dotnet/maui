@@ -1530,8 +1530,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task TapReportsDisplayedDeferredGroupItemAfterSiblingAppend()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DeferredGroupItemRetainsIdentityAfterSiblingAppend(bool observeTap)
 		{
 			SetupBuilder();
 			var group = Enumerable.Range(0, 1).Select(_ => new object());
@@ -1543,27 +1545,45 @@ namespace Microsoft.Maui.DeviceTests
 				IsGrouped = true,
 				ItemsSource = groups,
 				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
-				ItemTappedCommand = new Command(item => commandItem = item)
+				SelectionMode = SelectionMode.Multiple
 			};
-			collectionView.ItemTapped += (_, args) => tap = args;
+			if (observeTap)
+			{
+				collectionView.ItemTappedCommand = new Command(item => commandItem = item);
+				collectionView.ItemTapped += (_, args) => tap = args;
+			}
 
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				var displayed = holder.View.BindingContext;
+				if (!observeTap)
+					Assert.True(holder.ItemView.PerformClick());
 
 				groups.Add(new[] { new object() });
 
 				Assert.Equal(2, platform.GetAdapter().ItemCount);
 				Assert.Same(holder, platform.FindViewHolderForAdapterPosition(0));
 				Assert.Same(displayed, holder.View.BindingContext);
-				Assert.True(holder.ItemView.PerformClick());
-				Assert.NotNull(tap);
-				Assert.Same(displayed, tap.Item);
-				Assert.Same(displayed, commandItem);
-				Assert.Same(group, tap.Group);
-				Assert.Equal(1, tap.ItemIndex);
+				if (observeTap)
+				{
+					Assert.True(holder.ItemView.PerformClick());
+					Assert.NotNull(tap);
+					Assert.Same(displayed, tap.Item);
+					Assert.Same(displayed, commandItem);
+					Assert.Same(group, tap.Group);
+					Assert.Equal(1, tap.ItemIndex);
+				}
+				Assert.Same(displayed, Assert.Single(collectionView.SelectedItems));
+
+				var adapter = platform.GetAdapter();
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(
+					adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(0)));
+				adapter.OnBindViewHolder(rebound, 0);
+				Assert.Same(displayed, rebound.View.BindingContext);
+				Assert.True(rebound.IsSelected);
+				adapter.OnViewRecycled(rebound);
 			});
 		}
 
