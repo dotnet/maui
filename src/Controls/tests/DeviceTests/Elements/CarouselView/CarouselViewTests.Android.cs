@@ -1033,9 +1033,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task DirectPlatformScrollDefersQueuedTargetWithoutReenteringScrollHooks(bool useConcretePlatformView)
+		[InlineData(false, "D", 3)]
+		[InlineData(true, "D", 3)]
+		[InlineData(true, "B", 1)]
+		public async Task DirectPlatformScrollDefersQueuedTargetWithoutReenteringScrollHooks(bool useConcretePlatformView, string target, int position)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1057,7 +1058,7 @@ namespace Microsoft.Maui.DeviceTests
 				var recycler = (AdapterTrackingCarouselRecyclerView)handler.PlatformView;
 				await recycler.WaitForLayoutOrNonZeroSize();
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
-				var args = new ScrollToRequestEventArgs("D", null, ScrollToPosition.Center, false);
+				var args = new ScrollToRequestEventArgs(target, null, ScrollToPosition.Center, false);
 				recycler.TrackedScrollRequest = args;
 
 				Task.Run(() => items[2] = "X").GetAwaiter().GetResult();
@@ -1068,8 +1069,8 @@ namespace Microsoft.Maui.DeviceTests
 				else
 					((IMauiRecyclerView<CarouselView>)recycler).ScrollTo(args);
 
-				await AssertEventually(() => carousel.Position == 3 && Equals(carousel.CurrentItem, "D") &&
-					GetPlatformPosition(handler) == 3);
+				await AssertEventually(() => carousel.Position == position && Equals(carousel.CurrentItem, target) &&
+					GetPlatformPosition(handler) == position);
 				Assert.Equal(1, recycler.TrackedPlatformScrolls);
 				Assert.Equal(0, recycler.TrackedRequestHooks);
 			});

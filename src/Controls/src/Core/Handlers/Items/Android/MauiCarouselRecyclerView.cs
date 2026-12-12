@@ -354,7 +354,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var position = DetermineTargetPosition(args);
 			var resolved = position >= 0 && position < adapter.ItemCount;
-			if (resolved && (entry == ScrollEntry.ConcretePlatform || !dispatcher.HasPendingMainThreadChanges))
+			if (resolved && !dispatcher.HasPendingMainThreadChanges)
 				return false;
 
 			var item = args.Item;
