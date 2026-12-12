@@ -108,6 +108,27 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Empty(border.StrokeDashArray);
 		}
 
+		[Theory]
+		[InlineData("initial")]
+		[InlineData("unset")]
+		[InlineData("revert")]
+		[InlineData("inherit")]
+		public void UnchangedDashArrayKeywordDoesNotReplayClassChangeFeedback(string keyword)
+		{
+			var border = new Border { StyleClass = ["dash"] };
+			var changes = 0;
+			border.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Border.StrokeDashArray) && ++changes == 1)
+					border.StyleClass = ["dash"];
+			};
+
+			CreatePage($".dash {{ stroke-dasharray: {keyword}; }}", border);
+
+			Assert.Equal(1, changes);
+			Assert.Empty(border.StrokeDashArray);
+		}
+
 		[Fact]
 		public void SiblingStateChangedDuringHoverRestyleIsApplied()
 		{

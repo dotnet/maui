@@ -645,9 +645,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 			foreach (var candidate in candidates)
 			{
-				if (TryConvert(element, property, candidate, parentState, state, previous, out var value, out var convertedText))
+				if (TryConvert(element, property, candidate, parentState, state, previous, out var value, out var convertedText, out var usesDefault))
 				{
-					applied = new AppliedValue(candidate.GetSpecificity(), value, convertedText);
+					applied = new AppliedValue(candidate.GetSpecificity(), value, convertedText, usesDefault);
 					return true;
 				}
 			}
@@ -763,12 +763,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		static bool TryConvert(VisualElement element, BindableProperty property, Candidate candidate, ElementState parentState, ElementState state, out object? value)
-			=> TryConvert(element, property, candidate, parentState, state, default, out value, out _);
+			=> TryConvert(element, property, candidate, parentState, state, default, out value, out _, out _);
 
 		static bool TryConvert(VisualElement element, BindableProperty property, Candidate candidate, ElementState parentState, ElementState state,
-			AppliedValue previous, out object? value, out string? convertedText)
+			AppliedValue previous, out object? value, out string? convertedText, out bool usesDefault)
 		{
 			convertedText = null;
+			usesDefault = false;
 			if (candidate.ComputedType is { } computedType)
 			{
 				value = candidate.ComputedValue;
@@ -785,7 +786,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 			if (IsKeyword(text, "initial"))
 			{
-				value = property.GetDefaultValue(element);
+				usesDefault = property.DefaultValueCreator != null;
+				value = usesDefault && previous.UsesDefault ? previous.Value : property.GetDefaultValue(element);
 				return true;
 			}
 			if (IsKeyword(text, "inherit"))
@@ -802,7 +804,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 							return true;
 				}
 				if (!TryGetParentValue(element, candidate.Name, property, state, out value))
-					value = property.GetDefaultValue(element);
+				{
+					usesDefault = property.DefaultValueCreator != null;
+					value = usesDefault && previous.UsesDefault ? previous.Value : property.GetDefaultValue(element);
+				}
 				// A parent's combined FontAttributes doesn't identify which declaration supplied Bold.
 				if (candidate.Name == "font-style" && value is FontAttributes flags)
 					value = flags & FontAttributes.Italic;
@@ -899,16 +904,18 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		readonly struct AppliedValue
 		{
-			public AppliedValue(SetterSpecificity specificity, object? value, string? convertedText = null)
+			public AppliedValue(SetterSpecificity specificity, object? value, string? convertedText = null, bool usesDefault = false)
 			{
 				Specificity = specificity;
 				Value = value;
 				ConvertedText = convertedText;
+				UsesDefault = usesDefault;
 			}
 
 			public SetterSpecificity Specificity { get; }
 			public object? Value { get; }
 			public string? ConvertedText { get; }
+			public bool UsesDefault { get; }
 		}
 
 		readonly struct Candidate
