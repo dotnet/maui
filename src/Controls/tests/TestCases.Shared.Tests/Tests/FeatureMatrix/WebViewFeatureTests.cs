@@ -413,7 +413,6 @@ public class WebViewFeatureTests : _GalleryUITest
 	}
 
 	[Test]
-	[Category(UITestCategories.WebView)]
 	public void WebView_VerifyReloadFunctionalityForHtmlWebViewSource()
 	{
 		App.WaitForElement(Options);

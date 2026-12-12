@@ -171,7 +171,7 @@ static class UpdateComponentCodeWriter
 						continue;
 					EmitRootPropertyChange(codeWriter, propDiff,
 						propDiff.PropertyName.LocalName == "Resources" ? rootType : rootNodeType ?? rootType,
-						compilation, xmlnsCache, typeCache, sourceProductionContext, projectItem, newIds, generatedFields, previousResources);
+						compilation, xmlnsCache, typeCache, sourceProductionContext, projectItem, newIds, generatedFields, previousResources, nodeDiff.NewNode);
 				}
 				codeWriter.WriteLine();
 				continue;
@@ -211,7 +211,7 @@ static class UpdateComponentCodeWriter
 					{
 						if (propDiff.PropertyName == XmlName.xName)
 							continue;
-						EmitPropertyChange(codeWriter, castPrefix, propDiff, nodeType, varName, generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem);
+						EmitPropertyChange(codeWriter, castPrefix, propDiff, nodeType, varName, generatedFields, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem, nodeDiff.NewNode);
 					}
 				}
 				else
@@ -1033,6 +1033,10 @@ static class UpdateComponentCodeWriter
 			{
 				var propName = kvp.Key.LocalName;
 				var rawValue = valueNode.Value?.ToString() ?? string.Empty;
+
+				if (TryEmitExtensionPropertyChange(codeWriter, new PropertyDiff(kvp.Key, PropertyDiffKind.Set, rawValue),
+					typeSymbol, varName, element, compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+					continue;
 
 				if (propName.Contains('.'))
 				{
@@ -2059,9 +2063,14 @@ static class UpdateComponentCodeWriter
 		ProjectItem? projectItem,
 		IReadOnlyDictionary<ElementNode, string>? nodeIds,
 		Dictionary<string, XmlType>? existingNamedFields,
-		INode? previousResources)
+		INode? previousResources,
+		ElementNode? element)
 	{
 		var propName = propDiff.PropertyName.LocalName;
+
+		if (TryEmitExtensionPropertyChange(codeWriter, propDiff, rootType, "this", element,
+			compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+			return;
 
 		// "__MAUI_Content__" is synthetic — resolve via the root type's [ContentProperty]. See note in EmitPropertyChange.
 		if (propName == "__MAUI_Content__")
@@ -2140,9 +2149,14 @@ static class UpdateComponentCodeWriter
 		IDictionary<XmlType, INamedTypeSymbol> typeCache,
 		INamedTypeSymbol rootType,
 		SourceProductionContext sourceProductionContext,
-		ProjectItem? projectItem)
+		ProjectItem? projectItem,
+		ElementNode? element)
 	{
 		var propName = propDiff.PropertyName.LocalName;
+
+		if (nodeType != null && TryEmitExtensionPropertyChange(codeWriter, propDiff, nodeType, varName, element,
+			compilation, xmlnsCache, typeCache, rootType, sourceProductionContext, projectItem))
+			return;
 
 		// "__MAUI_Content__" is a synthetic property name produced by the diff when the parent's
 		// direct text content (e.g. <Label>Hello</Label>) changes. Resolve it to the type's
@@ -2214,6 +2228,38 @@ static class UpdateComponentCodeWriter
 		// Remove any existing binding before setting a static value
 		EmitRemoveBindingIfNeeded(codeWriter, varName, nodeType, propName);
 		codeWriter.WriteLine($"{castPrefix}{propName} = {valueExpr};");
+	}
+
+	static bool TryEmitExtensionPropertyChange(
+		IndentedTextWriter codeWriter,
+		PropertyDiff propDiff,
+		INamedTypeSymbol nodeType,
+		string targetAccessor,
+		ElementNode? element,
+		Compilation compilation,
+		AssemblyAttributes xmlnsCache,
+		IDictionary<XmlType, INamedTypeSymbol> typeCache,
+		INamedTypeSymbol rootType,
+		SourceProductionContext sourceProductionContext,
+		ProjectItem? projectItem)
+	{
+		if (element == null || (propDiff.Kind == PropertyDiffKind.Set && propDiff.NewNode != null))
+			return false;
+
+		var context = CreateConversionContext(compilation, sourceProductionContext, xmlnsCache, typeCache, rootType, projectItem, codeWriter);
+		var valueNode = new ValueNode(propDiff.NewValue ?? string.Empty, element.NamespaceResolver, -1, -1) { Parent = element };
+		var accessors = SetPropertyHelpers.FindExtensionPropertyAccessors(nodeType, propDiff.PropertyName, valueNode, context);
+		if (accessors == null)
+			return false;
+
+		var propertyType = accessors.PropertyType.TypeKind == TypeKind.Dynamic ? "global::System.Object" : accessors.PropertyType.ToFQDisplayString();
+		var receiver = $"(({accessors.ReceiverType.ToFQDisplayString()}){targetAccessor}!)";
+		var value = propDiff.Kind == PropertyDiffKind.Clear
+			? $"default({propertyType})"
+			: valueNode.ConvertTo(accessors.Property, codeWriter, context, new DirectValue(nodeType, receiver));
+		var setter = accessors.Setter;
+		codeWriter.WriteLine($"{setter.ContainingType.ToFQDisplayString()}.{setter.Name}({receiver}, ({propertyType})({value}));");
+		return true;
 	}
 
 	/// <summary>
