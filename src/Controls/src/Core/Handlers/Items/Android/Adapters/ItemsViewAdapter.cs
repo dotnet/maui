@@ -1,7 +1,6 @@
 ﻿#nullable disable
 using System;
 using Android.Content;
-using Android.Widget;
 using AndroidX.RecyclerView.Widget;
 using Object = Java.Lang.Object;
 using ViewGroup = Android.Views.ViewGroup;
@@ -73,12 +72,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			switch (holder)
 			{
 				case TextViewHolder textViewHolder:
-					textViewHolder.TextView.Text = ItemsSource.GetItem(position).ToString();
+					var textItem = ItemsSource.GetItem(position);
+					textViewHolder.TextView.Text = textItem.ToString();
+					OnItemBound(holder, position, textItem);
 					break;
 				case TemplatedItemViewHolder templatedItemViewHolder:
-					BindTemplatedItemViewHolder(templatedItemViewHolder, ItemsSource.GetItem(position));
+					var item = ItemsSource.GetItem(position);
+					BindTemplatedItemViewHolder(templatedItemViewHolder, item);
+					OnItemBound(holder, position, item);
 					break;
 			}
+		}
+
+		private protected virtual void OnItemBound(RecyclerView.ViewHolder holder, int position, object item)
+		{
 		}
 
 		protected virtual bool IsSelectionEnabled(ViewGroup parent, int viewType) => true;
@@ -89,8 +96,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (viewType == ItemViewType.TextItem)
 			{
-				var view = new TextView(context);
-				return new TextViewHolder(view, IsSelectionEnabled(parent, viewType));
+				return new TextViewHolder(context, IsSelectionEnabled(parent, viewType)) { UsesAdapterClickPolicy = true };
 			}
 
 			var itemContentView = _createItemContentView.Invoke(ItemsView, context);
@@ -98,10 +104,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// See if our cached templates have a match
 			if (_viewTypeDataTemplates.TryGetValue(viewType, out var dataTemplate))
 			{
-				return new TemplatedItemViewHolder(itemContentView, dataTemplate, IsSelectionEnabled(parent, viewType));
+				return new TemplatedItemViewHolder(itemContentView, dataTemplate, IsSelectionEnabled(parent, viewType)) { UsesAdapterClickPolicy = true };
 			}
 
-			return new TemplatedItemViewHolder(itemContentView, ItemsView.ItemTemplate, IsSelectionEnabled(parent, viewType));
+			return new TemplatedItemViewHolder(itemContentView, ItemsView.ItemTemplate, IsSelectionEnabled(parent, viewType)) { UsesAdapterClickPolicy = true };
 		}
 
 		public override int ItemCount => ItemsSource.Count;

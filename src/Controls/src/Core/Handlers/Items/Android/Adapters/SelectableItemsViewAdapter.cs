@@ -14,6 +14,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		List<SelectableViewHolder> _currentViewHolders = new List<SelectableViewHolder>();
 		HashSet<object> _selectedSet = new HashSet<object>();
+		WeakReference<RecyclerView> _recyclerView;
 		EventHandler<int> _selectableClicked;
 
 		EventHandler<int> SelectableClickedHandler => _selectableClicked ??= SelectableClicked;
@@ -40,6 +41,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			// Recycled ViewHolders may have been created before SelectionMode or item tapping changed
+			UpdateClickListener(selectable);
+
 			// RecyclerView can rebind a holder without recycling it first.
 			if (!_currentViewHolders.Contains(selectable))
 			{
@@ -48,15 +52,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// Make sure that if this item is one of the selected items, it's marked as selected
-			selectable.UpdateIsSelected(PositionIsSelected(position));
+			selectable.UpdateIsSelected(PositionIsSelected(position, selectable));
+		}
+
+		private protected override void OnItemBound(RecyclerView.ViewHolder holder, int position, object item)
+		{
+			if (holder is not SelectableViewHolder selectable)
+				return;
+
+			selectable.ClearBoundItem();
+			// A tap observer may be attached after this row is already on screen.
+			if (HasDeferredItems(position))
+			{
+				selectable.BoundItem = item;
+				selectable.HasBoundItem = true;
+			}
 		}
 
 		public override void OnViewRecycled(Object holder)
 		{
 			if (holder is SelectableViewHolder selectable)
 			{
-				_currentViewHolders.Remove(selectable);
-				selectable.Clicked -= SelectableClickedHandler;
+				if (_currentViewHolders.Remove(selectable))
+					selectable.Clicked -= SelectableClickedHandler;
+				selectable.ClearBoundItem();
 				selectable.UpdateIsSelected(false);
 			}
 
@@ -73,12 +92,63 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void UpdateSelectionMode()
 		{
-			// Update click listeners for all currently visible ViewHolders when SelectionMode changes
-			bool selectionEnabled = ItemsView.SelectionMode is not SelectionMode.None;
-			for (int i = 0; i < _currentViewHolders.Count; i++)
+			var selectionEnabled = ItemsView.SelectionMode != SelectionMode.None;
+			// Selection-only mode changes used to clear even an app-installed row listener.
+			var clearSelectionListener = !selectionEnabled && !ItemsView.IsItemTapEnabled;
+			foreach (var holder in _currentViewHolders)
 			{
-				_currentViewHolders[i].UpdateClickListener(selectionEnabled);
+				if (holder.UsesAdapterClickPolicy)
+					UpdateClickListener(holder, clearSelectionListener);
+				else
+					holder.UpdateClickListener(selectionEnabled, clearSelectionListener: clearSelectionListener);
 			}
+		}
+
+		internal void UpdateItemTapEnabled()
+		{
+			if (ItemsView.IsItemTapEnabled && ItemsSource is ObservableGroupedSource { HasDeferredItems: true } grouped &&
+				_recyclerView is { } attachment && attachment.TryGetTarget(out var recyclerView))
+			{
+				for (int i = 0; i < _currentViewHolders.Count; i++)
+				{
+					var holder = _currentViewHolders[i];
+					if (!holder.HasBoundItem)
+						continue;
+
+					var position = holder.BindingAdapterPosition;
+					if (position < 0 || position >= grouped.Count || grouped.IsHeader(position) || grouped.IsFooter(position))
+						continue;
+
+					var (groupIndex, index) = grouped.GetGroupAndIndex(position);
+					if (grouped.GetGroupItemsViewSource(groupIndex) is not ListSource { HasDeferredItems: true } source ||
+						source.IsHeader(index) || source.IsFooter(index) || ReferenceEquals(holder.BoundItem, source.GetItem(index)))
+						continue;
+
+					// Sibling edits while tapping was disabled can replace snapshots without rebinding these rows.
+					if (recyclerView.IsComputingLayout)
+						recyclerView.Post(() =>
+						{
+							if (ReferenceEquals(attachment, _recyclerView))
+								UpdateItemTapEnabled();
+						});
+					else
+						NotifyDataSetChanged();
+					break;
+				}
+			}
+
+			for (int i = 0; i < _currentViewHolders.Count; i++)
+				UpdateClickListener(_currentViewHolders[i]);
+		}
+
+		void UpdateClickListener(SelectableViewHolder holder, bool clearSelectionListener = false)
+		{
+			if (!holder.UsesAdapterClickPolicy)
+				return;
+
+			var enabled = IsClickEnabled(holder);
+			var tapFeedback = ItemsView.IsItemTapEnabled && holder.CanTrackClickListener;
+			holder.UpdateClickListener(enabled, tapFeedback, clearSelectionListener: clearSelectionListener && !enabled);
 		}
 
 		internal void MarkPlatformSelection(SelectableItemsView selectableItemsView)
@@ -127,7 +197,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var holder = _currentViewHolders[i];
 				if (holder.BindingAdapterPosition >= 0)
 				{
-					var item = ItemsSource.GetItem(holder.BindingAdapterPosition);
+					var item = GetItem(holder, holder.BindingAdapterPosition);
 					bool shouldBeSelected = _selectedSet.Contains(item);
 
 					if (holder.IsSelected != shouldBeSelected)
@@ -175,12 +245,47 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				return false;
 			}
-			// Disable click listeners when SelectionMode is None to prevent TalkBack from announcing items as clickable
-			return ItemsView.SelectionMode != SelectionMode.None;
+			// Disable click listeners when items can be neither selected nor tapped to prevent TalkBack from announcing items as clickable
+			return IsItemClickEnabled;
 		}
 
-		bool PositionIsSelected(int position)
+		bool IsItemClickEnabled => ItemsView.SelectionMode != SelectionMode.None ||
+			(ItemsView.IsItemTapEnabled && ItemsView.IsEnabled);
+
+		// Goes through IsSelectionEnabled so that adapters overriding it keep control over which items are clickable
+		bool IsClickEnabled(SelectableViewHolder holder)
 		{
+			RecyclerView recyclerView = null;
+			_recyclerView?.TryGetTarget(out recyclerView);
+			var parent = holder.ItemView.Parent as ViewGroup ?? recyclerView;
+
+			return IsSelectionEnabled(parent, holder.ItemViewType);
+		}
+
+		public override void OnAttachedToRecyclerView(RecyclerView recyclerView)
+		{
+			base.OnAttachedToRecyclerView(recyclerView);
+			_recyclerView = new WeakReference<RecyclerView>(recyclerView);
+		}
+
+		public override void OnDetachedFromRecyclerView(RecyclerView recyclerView)
+		{
+			_recyclerView = null;
+			base.OnDetachedFromRecyclerView(recyclerView);
+		}
+
+		bool PositionIsSelected(int position, SelectableViewHolder holder)
+		{
+			if (TryGetBoundItem(holder, position, out var boundItem))
+			{
+				return ItemsView.SelectionMode switch
+				{
+					SelectionMode.Single => ItemsView.SelectedItem is { } selectedItem && ItemsEqual(boundItem, selectedItem),
+					SelectionMode.Multiple => ItemsView.SelectedItems?.Contains(boundItem) == true,
+					_ => false
+				};
+			}
+
 			var selectedPositions = GetSelectedPositions();
 			foreach (var selectedPosition in selectedPositions)
 			{
@@ -193,22 +298,104 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
+		static bool ItemsEqual(object item, object selectedItem) =>
+			item == selectedItem || (item is not null && item.Equals(selectedItem));
+
 		void SelectableClicked(object sender, int adapterPosition)
 		{
+			if (!ItemsView.IsItemTapEnabled && ItemsView.SelectionMode == SelectionMode.None)
+				return;
+
 			if (adapterPosition >= 0 && adapterPosition < ItemsSource?.Count)
 			{
-				UpdateMauiSelection(adapterPosition);
+				var item = GetItem(sender as SelectableViewHolder, adapterPosition);
+				var tap = CreateItemTappedEventArgs(adapterPosition, item);
+				var handler = ItemsView.Handler;
+				var platformView = handler?.PlatformView;
+				var attachment = _recyclerView;
+
+				UpdateMauiSelection(item);
+				if (handler is not null && (!ReferenceEquals(handler, ItemsView.Handler) ||
+					!ReferenceEquals(platformView, handler.PlatformView)))
+				{
+					return;
+				}
+
 				// Unconditionally sync visual state for Single mode.
 				// Handles value-equal items where PropertyChanged is suppressed.
-				if (ItemsView.SelectedItem is not null && ItemsView.SelectionMode == SelectionMode.Single && sender is SelectableViewHolder clickedHolder)
+				if (ReferenceEquals(attachment, _recyclerView) && ItemsView.SelectedItem is not null &&
+					ItemsView.SelectionMode == SelectionMode.Single && sender is SelectableViewHolder clickedHolder)
 				{
 					ClearPlatformSelection();
 					clickedHolder.IsSelected = true;
 				}
+
+				ItemsView.SendItemTapped(tap);
 			}
 		}
 
-		void UpdateMauiSelection(int adapterPosition)
+		object GetItem(SelectableViewHolder holder, int position) =>
+			TryGetBoundItem(holder, position, out var item) ? item : ItemsSource.GetItem(position);
+
+		bool TryGetBoundItem(SelectableViewHolder holder, int position, out object item)
+		{
+			if (holder is { HasBoundItem: true } && ItemsView.IsItemTapEnabled && HasDeferredItems(position))
+			{
+				item = holder.BoundItem;
+				return true;
+			}
+
+			item = null;
+			return false;
+		}
+
+		bool HasDeferredItems(int position)
+		{
+			if (ItemsSource is ObservableGroupedSource { HasDeferredItems: true } grouped)
+			{
+				var (groupIndex, _) = grouped.GetGroupAndIndex(position);
+				return groupIndex >= 0 &&
+					grouped.GetGroupItemsViewSource(groupIndex) is
+						ObservableItemsSource { HasDeferredItems: true } or ListSource { HasDeferredItems: true };
+			}
+
+			return ItemsSource is ObservableItemsSource { HasDeferredItems: true } or
+				UngroupedItemsSource { HasDeferredItems: true };
+		}
+
+		ItemTappedEventArgs CreateItemTappedEventArgs(int adapterPosition, object item)
+		{
+			if (!ItemsView.IsItemTapEnabled)
+			{
+				return null;
+			}
+
+			if (ItemsView is GroupableItemsView { IsGrouped: true } && ItemsSource is IGroupableItemsViewSource groupableSource)
+			{
+				var (groupIndex, indexInGroup) = groupableSource.GetGroupAndIndex(adapterPosition);
+
+				if (groupIndex >= 0)
+				{
+					if (groupableSource is ObservableGroupedSource groupedSource)
+					{
+						return groupedSource.CreateItemTappedEventArgs(item, adapterPosition, groupIndex);
+					}
+
+					// Positions within a group include the group header, when there is one
+					if (groupableSource.GetGroupItemsViewSource(groupIndex)?.HasHeader == true)
+					{
+						indexInGroup--;
+					}
+
+					// The shared resolver uses filtered group indices, like GetGroupAndIndex.
+					return ItemsView.CreateItemTappedEventArgs(item, groupableSource.GetGroup(groupIndex), groupIndex, indexInGroup);
+				}
+			}
+
+			return ItemsView.CreateItemTappedEventArgs(item, null, -1, adapterPosition - (ItemsSource.HasHeader ? 1 : 0));
+		}
+
+		void UpdateMauiSelection(object item)
 		{
 			var mode = ItemsView.SelectionMode;
 
@@ -218,10 +405,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// Selection's not even on, so there's nothing to do here
 					return;
 				case SelectionMode.Single:
-					ItemsView.SelectedItem = ItemsSource.GetItem(adapterPosition);
+					ItemsView.SelectedItem = item;
 					return;
 				case SelectionMode.Multiple:
-					var item = ItemsSource.GetItem(adapterPosition);
 					var selectedItems = ItemsView.SelectedItems;
 
 					if (selectedItems.Contains(item))

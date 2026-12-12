@@ -1,6 +1,7 @@
 #nullable disable
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using Foundation;
 using ObjCRuntime;
@@ -14,12 +15,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _grouped;
 		readonly int _section;
 		readonly IEnumerable _itemsSource;
+		readonly WeakReference<ObservableGroupedSource> _groupedSource;
 		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
 		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
+		List<object> _deferredItems;
 
-		public ObservableItemsSource(IEnumerable itemSource, UICollectionViewController collectionViewController, int group = -1)
+		public ObservableItemsSource(IEnumerable itemSource, UICollectionViewController collectionViewController, int group = -1,
+			WeakReference<ObservableGroupedSource> groupedSource = null, bool materializeDeferredItems = false)
 		{
 			_collectionViewController = new(collectionViewController);
 
@@ -27,6 +31,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_grouped = group >= 0;
 
 			_itemsSource = itemSource;
+			_groupedSource = groupedSource;
+			if (materializeDeferredItems && itemSource is not IList)
+				_deferredItems = MaterializeItems();
 			_collectionChangedHandler = CollectionChanged;
 
 			Count = ItemsCount();
@@ -82,7 +89,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public NSIndexPath GetIndexForItem(object item)
 		{
-			int index = ItemsSourceHelper.IndexOf(_itemsSource, item, Count);
+			int index = _deferredItems?.IndexOf(item) ?? ItemsSourceHelper.IndexOf(_itemsSource, item, Count);
 			return index < 0 ? NSIndexPath.Create(-1, -1) : NSIndexPath.Create(_section, index);
 		}
 
@@ -124,13 +131,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
-			if (!_collectionViewController.TryGetTarget(out var controller))
+			if (_disposed || !_collectionViewController.TryGetTarget(out var controller))
 				return;
 
 			// Force UICollectionView to get the internal accounting straight
 			var collectionView = controller.CollectionView;
 			if (!collectionView.Hidden)
 				collectionView.NumberOfItemsInSection(_section);
+
+			if (_deferredItems is not null)
+			{
+				// A new enumeration can recreate unchanged rows too.
+				_deferredItems = MaterializeItems();
+				Reload();
+				return;
+			}
+
+			if (_itemsSource is not IList && _groupedSource?.TryGetTarget(out var groupedSource) == true &&
+				groupedSource.InvalidateDeferredGroup(_section))
+			{
+				// The new snapshot can recreate every row, not just those in the notification.
+				Reload();
+				return;
+			}
 
 			switch (args.Action)
 			{
@@ -164,6 +187,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Count = ItemsCount();
 
 			OnCollectionViewUpdating(args);
+
+			if (_groupedSource?.TryGetTarget(out var groupedSource) == true)
+				groupedSource.ReconcileDeferredGroups();
 
 			var collectionView = controller.CollectionView;
 			collectionView.ReloadData();
@@ -266,6 +292,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int ItemsCount()
 		{
+			if (_deferredItems is not null)
+				return _deferredItems.Count;
+
 			if (_itemsSource is IList list)
 				return list.Count;
 
@@ -277,6 +306,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal object ElementAt(int index)
 		{
+			if (_deferredItems is not null)
+				return (index >= 0 && index < _deferredItems.Count) ? _deferredItems[index] : null;
+
 			if (_itemsSource is IList list)
 				return (index >= 0 && index < list.Count) ? list[index] : null;
 
@@ -293,6 +325,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int IndexOf(object item)
 		{
+			if (_deferredItems is not null)
+				return _deferredItems.IndexOf(item);
+
 			if (_itemsSource is IList list)
 				return list.IndexOf(item);
 
@@ -305,6 +340,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return -1;
+		}
+
+		internal bool UpdateItemTapEnabled(bool enabled)
+		{
+			if (_itemsSource is IList || _grouped || (_deferredItems is not null) == enabled)
+				return false;
+
+			_deferredItems = enabled ? MaterializeItems() : null;
+			Count = ItemsCount();
+			return true;
+		}
+
+		List<object> MaterializeItems()
+		{
+			var items = new List<object>();
+			foreach (var item in _itemsSource)
+				items.Add(item);
+			return items;
 		}
 
 		void Update(Action<UICollectionView> update, NotifyCollectionChangedEventArgs args)
