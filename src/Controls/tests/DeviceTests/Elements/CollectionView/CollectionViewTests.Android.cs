@@ -1531,9 +1531,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task DeferredGroupItemRetainsIdentityAfterSiblingAppend(bool observeTap)
+		[InlineData(SelectionMode.None, false)]
+		[InlineData(SelectionMode.None, true)]
+		[InlineData(SelectionMode.Multiple, true)]
+		public async Task DeferredGroupSnapshotReuseAfterSiblingAppendRequiresTapOptIn(SelectionMode selectionMode, bool observeTap)
 		{
 			SetupBuilder();
 			var group = Enumerable.Range(0, 1).Select(_ => new object());
@@ -1545,7 +1546,7 @@ namespace Microsoft.Maui.DeviceTests
 				IsGrouped = true,
 				ItemsSource = groups,
 				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
-				SelectionMode = SelectionMode.Multiple
+				SelectionMode = selectionMode
 			};
 			if (observeTap)
 			{
@@ -1558,9 +1559,6 @@ namespace Microsoft.Maui.DeviceTests
 				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				var displayed = holder.View.BindingContext;
-				if (!observeTap)
-					Assert.True(holder.ItemView.PerformClick());
-
 				groups.Add(new[] { new object() });
 
 				Assert.Equal(2, platform.GetAdapter().ItemCount);
@@ -1575,14 +1573,57 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(group, tap.Group);
 					Assert.Equal(1, tap.ItemIndex);
 				}
-				Assert.Same(displayed, Assert.Single(collectionView.SelectedItems));
+				if (selectionMode == SelectionMode.Multiple)
+					Assert.Same(displayed, Assert.Single(collectionView.SelectedItems));
 
 				var adapter = platform.GetAdapter();
 				var rebound = Assert.IsType<TemplatedItemViewHolder>(
 					adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(0)));
 				adapter.OnBindViewHolder(rebound, 0);
-				Assert.Same(displayed, rebound.View.BindingContext);
-				Assert.True(rebound.IsSelected);
+				if (observeTap)
+					Assert.Same(displayed, rebound.View.BindingContext);
+				else
+					Assert.NotSame(displayed, rebound.View.BindingContext);
+				Assert.Equal(selectionMode == SelectionMode.Multiple, rebound.IsSelected);
+				adapter.OnViewRecycled(rebound);
+			});
+		}
+
+		[Fact]
+		public async Task MovingDeferredGroupWithoutTapOptInRefreshesItsItems()
+		{
+			SetupBuilder();
+			var original = new object();
+			var replacement = new object();
+			var backing = new[] { original };
+			var groups = new ObservableCollection<System.Collections.IEnumerable>
+			{
+				backing.Where(_ => true),
+				new[] { new object() }
+			};
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Same(original, holder.View.BindingContext);
+				Assert.Null(collectionView.SelectedItem);
+
+				backing[0] = replacement;
+				groups.Move(0, 1);
+
+				var adapter = platform.GetAdapter();
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(
+					adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(1)));
+				adapter.OnBindViewHolder(rebound, 1);
+				Assert.Same(replacement, rebound.View.BindingContext);
 				adapter.OnViewRecycled(rebound);
 			});
 		}

@@ -290,8 +290,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void UpdateGroupTracking(NotifyCollectionChangedEventArgs change = null)
 		{
 			Dictionary<int, (object Group, ListSource Source)> snapshots = null;
-			if (change is not null && HasDeferredItems && _groupableItemsView is SelectableItemsView selectableItemsView &&
-				(selectableItemsView.IsItemTapEnabled || selectableItemsView.SelectionMode != SelectionMode.None))
+			if (change is not null && HasDeferredItems && _groupableItemsView is SelectableItemsView { IsItemTapEnabled: true })
 			{
 				for (int i = 0; i < _groups.Count; i++)
 				{
