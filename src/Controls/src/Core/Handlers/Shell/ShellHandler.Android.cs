@@ -3,6 +3,8 @@ using System;
 using Android.Content;
 using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.DrawerLayout.Widget;
+using AndroidX.Fragment.App;
+using AndroidX.Lifecycle;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Platform.Compatibility;
 using Microsoft.Maui.Hosting.Internal;
@@ -54,7 +56,7 @@ namespace Microsoft.Maui.Controls.Handlers
         // Matches ShellFlyoutRenderer's DrawChild + Paint approach using Paint with gradient shader.
         ScrimBrushDrawable? _scrimDrawable;
 
-        // Pending fragment transaction (from RunOrWaitForResume, same as FlyoutViewHandler)
+        // Pending initial fragment transaction.
         IDisposable? _pendingFragment;
 
         bool _releasingDrawerCallback;
@@ -220,6 +222,10 @@ namespace Microsoft.Maui.Controls.Handlers
             }
 
             var fragmentManager = MauiContext!.GetFragmentManager();
+            if (fragmentManager.IsDestroyed(context))
+            {
+                return;
+            }
 
             _currentShellItemRenderer = CreateShellItemRenderer(newItem);
             _currentShellItemRenderer.ShellItem = newItem;
@@ -235,11 +241,22 @@ namespace Microsoft.Maui.Controls.Handlers
                 _shellItemHandler = adapter.GetHandler();
             }
 
-            // Preserve synchronous initialization unless we must wait for resume.
-            // OnFragmentResumed runs while FragmentManager is executing transactions,
-            // so the deferred path must enqueue the transaction instead.
             bool waitForResume = fragmentManager.IsStateSaved;
-            _pendingFragment = fragmentManager.RunOrWaitForResume(context, (fm) =>
+            if (waitForResume && context.GetActivity() is FragmentActivity activity &&
+                fragmentManager == activity.SupportFragmentManager)
+            {
+                // Shell may be the first fragment, so there is no fragment resume to wait for.
+                var lifecycle = activity.Lifecycle;
+                var observer = new InitialFragmentResumeObserver(lifecycle, fragmentManager, CommitFragment);
+                _pendingFragment = observer;
+                lifecycle.AddObserver(observer);
+            }
+            else
+            {
+                _pendingFragment = fragmentManager.RunOrWaitForResume(context, CommitFragment);
+            }
+
+            void CommitFragment(FragmentManager fm)
             {
                 var transaction = fm.BeginTransaction();
 
@@ -254,13 +271,14 @@ namespace Microsoft.Maui.Controls.Handlers
 
                 if (waitForResume)
                 {
+                    // A resume callback can run during FragmentManager dispatch.
                     transaction.Commit();
                 }
                 else
                 {
                     transaction.CommitNow();
                 }
-            });
+            }
         }
 
         void OnPlatformViewAttachedToWindow(object? sender, AView.ViewAttachedToWindowEventArgs e)
@@ -734,6 +752,37 @@ namespace Microsoft.Maui.Controls.Handlers
         }
 
         #endregion
+
+        sealed class InitialFragmentResumeObserver(
+            Lifecycle lifecycle, FragmentManager fragmentManager, Action<FragmentManager> onResume)
+            : Java.Lang.Object, ILifecycleEventObserver
+        {
+            Lifecycle? _lifecycle = lifecycle;
+
+            public void OnStateChanged(ILifecycleOwner source, Lifecycle.Event @event)
+            {
+                if (@event == Lifecycle.Event.OnDestroy || fragmentManager.IsDestroyed)
+                {
+                    Dispose();
+                }
+                else if (@event == Lifecycle.Event.OnResume && !fragmentManager.IsStateSaved)
+                {
+                    Dispose();
+                    onResume(fragmentManager);
+                }
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing && _lifecycle is { } registeredLifecycle)
+                {
+                    _lifecycle = null;
+                    registeredLifecycle.RemoveObserver(this);
+                }
+
+                base.Dispose(disposing);
+            }
+        }
 
         /// <summary>
         /// Lightweight drawable that renders a Brush as a gradient scrim via Paint + shader.

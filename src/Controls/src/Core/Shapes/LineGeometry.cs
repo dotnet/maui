@@ -30,19 +30,19 @@ namespace Microsoft.Maui.Controls.Shapes
 
 		/// <summary>Bindable property for <see cref="StartPoint"/>.</summary>
 		public static readonly BindableProperty StartPointProperty =
-			BindableProperty<Point>.CreateCompatible(nameof(StartPoint), typeof(LineGeometry), new Point());
+			BindableProperty.Create(nameof(StartPoint), typeof(Point), typeof(LineGeometry), new Point());
 
 		/// <summary>Bindable property for <see cref="EndPoint"/>.</summary>
 		public static readonly BindableProperty EndPointProperty =
-			BindableProperty<Point>.CreateCompatible(nameof(EndPoint), typeof(LineGeometry), new Point());
+			BindableProperty.Create(nameof(EndPoint), typeof(Point), typeof(LineGeometry), new Point());
 
 		/// <summary>
 		/// Gets or sets the starting point of the line. This is a bindable property.
 		/// </summary>
 		public Point StartPoint
 		{
-			set { SetValue((BindableProperty<Point>)StartPointProperty, value); }
-			get { return GetValue((BindableProperty<Point>)StartPointProperty); }
+			set { SetValue(StartPointProperty, value); }
+			get { return (Point)GetValue(StartPointProperty); }
 		}
 
 		/// <summary>
@@ -50,8 +50,8 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// </summary>
 		public Point EndPoint
 		{
-			set { SetValue((BindableProperty<Point>)EndPointProperty, value); }
-			get { return GetValue((BindableProperty<Point>)EndPointProperty); }
+			set { SetValue(EndPointProperty, value); }
+			get { return (Point)GetValue(EndPointProperty); }
 		}
 
 		public override void AppendPath(PathF path)

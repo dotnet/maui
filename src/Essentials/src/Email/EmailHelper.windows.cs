@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using Microsoft.Win32.SafeHandles;
 
 namespace Microsoft.Maui.ApplicationModel.Communication
 {
@@ -19,93 +18,71 @@ namespace Microsoft.Maui.ApplicationModel.Communication
 
 			var recipients = GetRecipients(message);
 			var attachments = GetAttachments(message);
-			using var nativeRecipients = new UnmanagedArray<MapiRecipDesc>(recipients);
-			using var nativeAttachments = new UnmanagedArray<MapiFileDesc>(attachments);
 
 			var msg = new MapiMessage
 			{
 				subject = message.Subject,
 				noteText = message.Body,
 				recipCount = recipients?.Length ?? 0,
-				recips = nativeRecipients.DangerousGetHandle(),
+				recips = GetUnmanagedArray(recipients),
 				fileCount = attachments?.Length ?? 0,
-				files = nativeAttachments.DangerousGetHandle(),
+				files = GetUnmanagedArray(attachments),
 			};
 
-			// SAFETY: Both owned buffers contain the declared number of fully marshalled MAPI
-			// descriptors and remain alive until the synchronous native call returns.
-			unsafe
+			try
 			{
 				return MAPISendMail(IntPtr.Zero, IntPtr.Zero, ref msg, flags, 0);
 			}
+			finally
+			{
+				DestroyUnmanagedArray(msg.recips, recipients);
+				DestroyUnmanagedArray(msg.files, attachments);
+			}
 		}
 
-		// For fixed-layout MAPI descriptors with scalar and runtime-marshalled string fields.
-		// Native callers may borrow, but must not replace or free, the descriptors or their fields.
-		internal sealed class UnmanagedArray<TStruct> : SafeHandleZeroOrMinusOneIsInvalid
+		static IntPtr GetUnmanagedArray<TStruct>(TStruct[]? array)
 			where TStruct : struct
 		{
-			readonly int size = Marshal.SizeOf<TStruct>();
-			int initializedCount;
-
-			internal UnmanagedArray(TStruct[]? array) : base(ownsHandle: true)
+			if (array?.Length > 0)
 			{
-				if (array is null || array.Length == 0)
-					return;
+				var size = Marshal.SizeOf<TStruct>();
 
-				var byteCount = GetByteCount(array.Length);
-				// SAFETY: The checked size covers every slot. Zeroed fields make destruction safe
-				// even if marshalling throws after initializing only part of a descriptor.
-				unsafe
+				var intptr = Marshal.AllocHGlobal(array.Length * size);
+
+				var ptr = intptr;
+				foreach (var item in array)
 				{
-					var buffer = NativeMemory.AllocZeroed((nuint)byteCount);
-					// AllocZeroed throws on failure; keep the non-null invariant explicit before writing.
-					if (buffer is null)
-						throw new OutOfMemoryException();
-					SetHandle((IntPtr)buffer);
+					Marshal.StructureToPtr(item!, ptr, false);
+					ptr += size;
 				}
-				try
-				{
-					foreach (var item in array)
-					{
-						var index = initializedCount++;
-						// SAFETY: Checked allocation reserves a full native slot for each element.
-						// Include this zeroed slot in cleanup before marshalling any of its fields.
-						unsafe
-						{
-							Marshal.StructureToPtr(item, IntPtr.Add(handle, index * size), false);
-						}
-					}
-				}
-				catch
-				{
-					Dispose();
-					throw;
-				}
+
+				return intptr;
 			}
 
-			internal static int GetByteCount(int count) => checked(count * Marshal.SizeOf<TStruct>());
+			return IntPtr.Zero;
+		}
 
-			protected override bool ReleaseHandle()
+		static void DestroyUnmanagedArray<TStruct>(IntPtr intptr, TStruct[]? array)
+		{
+			var count = array?.Length;
+			if (count > 0)
 			{
-				// SAFETY: These slots were zeroed and fully or partially initialized with TStruct.
-				// Callers must not change their layout or release their marshalled fields.
-				// The allocation belongs exclusively to this SafeHandle and is released once.
-				unsafe
+				var size = Marshal.SizeOf<TStruct>();
+
+				var ptr = intptr;
+				for (var i = 0; i < count; i++)
 				{
-					for (var i = 0; i < initializedCount; i++)
-					{
-						Marshal.DestroyStructure<TStruct>(IntPtr.Add(handle, i * size));
-					}
-					NativeMemory.Free((void*)handle);
+					Marshal.DestroyStructure<TStruct>(ptr);
+					ptr += size;
 				}
-				return true;
+
+				Marshal.FreeHGlobal(intptr);
 			}
 		}
 
 		static MapiRecipDesc[]? GetRecipients(PlatformEmailMessage message)
 		{
-			var recipCount = checked(message.To.Count + message.CC.Count + message.Bcc.Count);
+			var recipCount = message.To.Count + message.CC.Count + message.Bcc.Count;
 
 			if (recipCount == 0)
 				return null;
@@ -159,7 +136,7 @@ namespace Microsoft.Maui.ApplicationModel.Communication
 		}
 
 		[DllImport("MAPI32.DLL")]
-		static extern unsafe int MAPISendMail(IntPtr sess, IntPtr hwnd, ref MapiMessage message, SendMailFlags flg, int rsv);
+		static extern int MAPISendMail(IntPtr sess, IntPtr hwnd, ref MapiMessage message, SendMailFlags flg, int rsv);
 
 		[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
 		struct MapiMessage

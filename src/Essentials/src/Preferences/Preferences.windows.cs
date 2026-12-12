@@ -72,12 +72,6 @@ namespace Microsoft.Maui.Storage
 
 		public void Set<T>(string key, T value, string sharedName)
 		{
-			if (typeof(T).IsEnum)
-			{
-				Set(key, Preferences.EnumToInt64(value), sharedName);
-				return;
-			}
-
 			Preferences.CheckIsSupportedType<T>();
 
 			lock (locker)
@@ -116,10 +110,6 @@ namespace Microsoft.Maui.Storage
 					var tempValue = appDataContainer.Values[key];
 					if (tempValue != null)
 					{
-						// New enum writes use Int64. The existing cast below still reads legacy underlying values.
-						if (tempValue is long enumValue && typeof(T).IsEnum)
-							return (T)Enum.ToObject(typeof(T), enumValue);
-
 						if (defaultValue is DateTime dt)
 						{
 							return (T)(object)DateTime.FromBinary((long)tempValue);
@@ -159,10 +149,21 @@ namespace Microsoft.Maui.Storage
 	{
 		static readonly string AppPreferencesPath = Path.Combine(FileSystem.AppDataDirectory, "..", "Settings", "preferences.dat");
 
+		// Serializes file access within the process; concurrent saves to the same file would otherwise fail.
+		static readonly object FileLock = new();
+
 		readonly PreferencesDictionary _preferences = new();
+		readonly string _preferencesPath;
 
 		public UnpackagedPreferencesImplementation()
+			: this(AppPreferencesPath)
 		{
+		}
+
+		internal UnpackagedPreferencesImplementation(string preferencesPath)
+		{
+			_preferencesPath = preferencesPath ?? throw new ArgumentNullException(nameof(preferencesPath));
+
 			Load();
 
 			_preferences.GetOrAdd(string.Empty, _ => new ShareNameDictionary());
@@ -198,12 +199,6 @@ namespace Microsoft.Maui.Storage
 
 		public void Set<T>(string key, T value, string sharedName = null)
 		{
-			if (typeof(T).IsEnum)
-			{
-				Set(key, Preferences.EnumToInt64(value), sharedName);
-				return;
-			}
-
 			Preferences.CheckIsSupportedType<T>();
 
 			var prefs = _preferences.GetOrAdd(CleanSharedName(sharedName), _ => new ShareNameDictionary());
@@ -222,9 +217,6 @@ namespace Microsoft.Maui.Storage
 
 		public T Get<T>(string key, T defaultValue, string sharedName = null)
 		{
-			if (typeof(T).IsEnum)
-				return (T)Enum.ToObject(typeof(T), Get(key, Preferences.EnumToInt64(defaultValue), sharedName));
-
 			if (_preferences.TryGetValue(CleanSharedName(sharedName), out var inner))
 			{
 				if (inner.TryGetValue(key, out var value) && value is not null)
@@ -262,35 +254,57 @@ namespace Microsoft.Maui.Storage
 
 		void Load()
 		{
-			if (!File.Exists(AppPreferencesPath))
-				return;
-
-			try
+			lock (FileLock)
 			{
-				using var stream = File.OpenRead(AppPreferencesPath);
+				if (!File.Exists(_preferencesPath))
+					return;
 
-				PreferencesDictionary readPreferences = JsonSerializer.Deserialize(stream, PreferencesJsonSerializerContext.Default.PreferencesDictionary);
-
-				if (readPreferences != null)
+				try
 				{
-					_preferences.Clear();
-					foreach (var pair in readPreferences)
-						_preferences.TryAdd(pair.Key, pair.Value);
+					using var stream = File.OpenRead(_preferencesPath);
+
+					PreferencesDictionary readPreferences = JsonSerializer.Deserialize(stream, PreferencesJsonSerializerContext.Default.PreferencesDictionary);
+
+					if (readPreferences != null)
+					{
+						_preferences.Clear();
+						foreach (var pair in readPreferences)
+							_preferences.TryAdd(pair.Key, pair.Value);
+					}
 				}
-			}
-			catch (JsonException)
-			{
-				// if deserialization fails proceed with empty settings
+				catch (JsonException)
+				{
+					// if deserialization fails proceed with empty settings
+				}
 			}
 		}
 
 		void Save()
 		{
-			var dir = Path.GetDirectoryName(AppPreferencesPath);
-			Directory.CreateDirectory(dir);
+			lock (FileLock)
+			{
+				var dir = Path.GetDirectoryName(_preferencesPath);
+				Directory.CreateDirectory(dir);
 
-			using var stream = File.Create(AppPreferencesPath);
-			JsonSerializer.Serialize(stream, _preferences, PreferencesJsonSerializerContext.Default.PreferencesDictionary);
+				// Write to a temporary file and move it over the existing one, so a process that
+				// ends during a save leaves either the old or the new file, never an empty or
+				// truncated one (which Load would silently replace with empty preferences).
+				// The temporary name is fixed so a file left behind by a killed process is
+				// overwritten by the next save instead of accumulating.
+				var temporaryPath = _preferencesPath + ".tmp";
+				try
+				{
+					using (var stream = File.Create(temporaryPath))
+						JsonSerializer.Serialize(stream, _preferences, PreferencesJsonSerializerContext.Default.PreferencesDictionary);
+
+					File.Move(temporaryPath, _preferencesPath, overwrite: true);
+				}
+				finally
+				{
+					if (File.Exists(temporaryPath))
+						File.Delete(temporaryPath);
+				}
+			}
 		}
 
 		static string CleanSharedName(string sharedName) =>
