@@ -2695,6 +2695,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RepeatedGroupReplacementOvertakesOnlyDisjointBackgroundReplacement(bool overlap)
+		{
+			var items = new ObservableCollection<object> { "a", "b", "c" };
+			var view = CreateCollectionView(new[] { items, items });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => items[0] = "x").GetAwaiter().GetResult();
+					items[overlap ? 0 : 1] = "y";
+					Assert.Equal(overlap ? -1 : 1, adapter.GetPositionForItem("y"));
+					Assert.Equal(overlap ? Array.Empty<string>() : new[]
+					{
+						"change:1:1|a,y,c,a,b,c", "change:4:1|a,y,c,a,y,c"
+					}, observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(overlap ? new[]
+					{
+						"change:0:1|x,b,c,a,b,c", "change:3:1|x,b,c,x,b,c",
+						"change:0:1|y,b,c,x,b,c", "change:3:1|y,b,c,y,b,c"
+					} : new[]
+					{
+						"change:1:1|a,y,c,a,b,c", "change:4:1|a,y,c,a,y,c",
+						"change:0:1|x,y,c,a,y,c", "change:3:1|x,y,c,x,y,c"
+					}, observer.Events);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
