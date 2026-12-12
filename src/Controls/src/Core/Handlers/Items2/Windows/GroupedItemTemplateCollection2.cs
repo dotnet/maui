@@ -3,7 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
-using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// <summary>
@@ -12,25 +12,87 @@ namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// Holds its owner and source event subscriptions weakly so a long-lived group
 /// or WinUI projection cannot retain a removed CollectionView.
 /// </summary>
-internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplateContext2>
+internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 {
 	readonly IEnumerable _itemsSource;
-	readonly DataTemplate _itemTemplate;
+	readonly DataTemplate? _itemTemplate;
 	readonly DataTemplate? _groupHeaderTemplate;
 	readonly DataTemplate? _groupFooterTemplate;
 	readonly WeakReference<BindableObject> _container;
 	readonly IMauiContext? _mauiContext;
 	// The adapter, not the source, must keep the delegates behind the weak proxies alive.
-	readonly Dictionary<object, (WeakNotifyCollectionChangedProxy Proxy, NotifyCollectionChangedEventHandler Handler)> _groupSubscriptions = new();
+	readonly Dictionary<object, (WeakNotifyCollectionChangedProxy Proxy, NotifyCollectionChangedEventHandler Handler, int Occurrences)> _groupSubscriptions = new(ReferenceEqualityComparer.Instance);
 	readonly WeakNotifyCollectionChangedProxy _groupsProxy = new();
 	readonly NotifyCollectionChangedEventHandler _groupsChanged;
+	List<GroupEntry> _groupEntries = new();
+	Dictionary<object, GroupEntry>? _materializedReferenceGroups;
+	Dictionary<object, GroupEntry>? _materializedValueGroups;
+	HashSet<object>? _changedDeferredGroups;
 	bool _suppressNotifications;
+	bool _isCleanedUp;
+	bool _updatingGroupItems;
+	bool _resetAfterGroupUpdate;
+	List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? _pendingGroupChanges;
+
+	internal bool ObservesChanges { get; }
+
+	internal sealed class GroupEntry(object group, int occurrence, int itemIndexAdjustment, int sourceIndex)
+	{
+		static readonly object NullItem = new();
+		(int Occurrence, int CountOrFirstIndex)[]? _itemOccurrences;
+
+		public object Group { get; } = group;
+		public int Occurrence { get; } = occurrence;
+		public int ItemIndexAdjustment { get; } = itemIndexAdjustment;
+		public int SourceIndex { get; } = sourceIndex;
+		public int ItemCount { get; set; }
+
+		internal (int Occurrence, int Count) GetItemOccurrence(IList<object?> rows, int firstRow, int index)
+		{
+			// Only non-observable groups use this index. Rebuilding the projection replaces their entries.
+			if (_itemOccurrences is null)
+			{
+				var firstIndexes = new Dictionary<object, int>(ItemIdentityComparer.Instance);
+				var occurrences = new (int Occurrence, int CountOrFirstIndex)[ItemCount];
+				for (int i = 0; i < occurrences.Length; i++)
+				{
+					var row = rows[firstRow + i];
+					var key = (row is ItemTemplateContext2 context ? context.Item : row) ?? NullItem;
+					if (firstIndexes.TryGetValue(key, out var firstIndex))
+						occurrences[i] = (occurrences[firstIndex].CountOrFirstIndex++, firstIndex);
+					else
+					{
+						firstIndexes.Add(key, i);
+						occurrences[i] = (0, 1);
+					}
+				}
+
+				_itemOccurrences = occurrences;
+			}
+
+			// The first row of each identity holds the count; duplicates point to that row.
+			var (occurrence, countOrFirstIndex) = _itemOccurrences[index];
+			return (occurrence, occurrence == 0 ? countOrFirstIndex : _itemOccurrences[countOrFirstIndex].CountOrFirstIndex);
+		}
+
+		sealed class ItemIdentityComparer : IEqualityComparer<object>
+		{
+			public static readonly ItemIdentityComparer Instance = new();
+
+			bool IEqualityComparer<object>.Equals(object? x, object? y) =>
+				ReferenceEquals(x, y) || (x is ValueType && object.Equals(x, y));
+
+			public int GetHashCode(object item) =>
+				item is ValueType ? item.GetHashCode() : RuntimeHelpers.GetHashCode(item);
+		}
+	}
 
 	~GroupedItemTemplateCollection2() => CleanUp();
 
 	public GroupedItemTemplateCollection2(IEnumerable itemsSource,
-		DataTemplate itemTemplate, DataTemplate groupHeaderTemplate, DataTemplate groupFooterTemplate,
-		BindableObject container, IMauiContext? mauiContext = null)
+		DataTemplate? itemTemplate, DataTemplate? groupHeaderTemplate, DataTemplate? groupFooterTemplate,
+		BindableObject container, IMauiContext? mauiContext = null, bool observeChanges = true,
+		GroupedItemTemplateCollection2? previousUntemplatedRows = null)
 	{
 		_itemsSource = itemsSource;
 		_itemTemplate = itemTemplate;
@@ -39,9 +101,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		_container = new(container);
 		_mauiContext = mauiContext;
 		_groupsChanged = OnGroupsChanged;
+		ObservesChanges = observeChanges;
 
-		RebuildFlatList();
-		SubscribeToGroups(_itemsSource);
+		var groups = RebuildFlatList(previousUntemplatedRows);
+		UpdateGroupSubscriptions(groups);
+		if (!observeChanges)
+			return;
 
 		if (_itemsSource is INotifyCollectionChanged incc)
 		{
@@ -57,8 +122,47 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		}
 	}
 
-	ItemTemplateContext2 CreateItemContext(object item) =>
-		new(_itemTemplate, item, _container, mauiContext: _mauiContext);
+	object? CreateItemRow(object? item, GroupEntry group) =>
+		_itemTemplate is null ? item :
+			new ItemTemplateContext2(_itemTemplate, item, _container, mauiContext: _mauiContext) { GroupEntry = group };
+
+	internal (int Occurrence, int Count) GetItemOccurrence(GroupEntry group, int firstRow, int index) =>
+		group.GetItemOccurrence(Items, firstRow, index);
+
+	internal bool TryGetUntemplatedGroupRow(int row, out GroupEntry? group, out int indexInGroup)
+	{
+		if (_itemTemplate is null)
+		{
+			foreach (var entry in _groupEntries)
+			{
+				if (row < entry.ItemCount)
+				{
+					group = entry;
+					indexInGroup = row;
+					return true;
+				}
+
+				row -= entry.ItemCount;
+			}
+		}
+
+		group = null;
+		indexInGroup = -1;
+		return false;
+	}
+
+	internal int GetMaterializedGroupCount(object group, int groupIndex)
+	{
+		if ((uint)groupIndex < (uint)_groupEntries.Count && IsSameGroup(_groupEntries[groupIndex].Group, group))
+			return _groupEntries[groupIndex].ItemCount;
+
+		var groups = group.GetType().IsValueType ? _materializedValueGroups : _materializedReferenceGroups;
+		return groups is not null && groups.TryGetValue(group, out var entry) ? entry.ItemCount : -1;
+	}
+
+	internal static bool IsSameGroup(object? displayed, object candidate) =>
+		ReferenceEquals(displayed, candidate) ||
+		(candidate.GetType().IsValueType && displayed?.GetType() == candidate.GetType() && Equals(displayed, candidate));
 
 	ItemTemplateContext2? CreateHeaderContext(object group) =>
 		_groupHeaderTemplate is not null
@@ -70,25 +174,59 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			? new(_groupFooterTemplate, group, _container, null, null, null, isHeader: false, isFooter: true, mauiContext: _mauiContext)
 			: null;
 
-	void SubscribeToGroups(IEnumerable? groups)
+	void UpdateGroupSubscriptions(Dictionary<object, int> currentGroups)
 	{
-		if (groups is null)
-			return;
-
-		foreach (var group in groups)
+		foreach (var (group, subscription) in _groupSubscriptions)
 		{
-			SubscribeToGroup(group);
+			if (!currentGroups.ContainsKey(group))
+			{
+				subscription.Proxy.Unsubscribe();
+				_groupSubscriptions.Remove(group);
+			}
+		}
+
+		foreach (var (group, occurrences) in currentGroups)
+		{
+			SubscribeToGroup(group, occurrences);
 		}
 	}
 
-	void SubscribeToGroup(object group)
+	void SubscribeToGroup(object group, int occurrences)
 	{
-		if (group is INotifyCollectionChanged incc && !_groupSubscriptions.ContainsKey(group))
+		if (group is not INotifyCollectionChanged incc || (!ObservesChanges && group is ICollection))
+			return;
+
+		if (_groupSubscriptions.TryGetValue(group, out var subscription))
 		{
-			var handler = CreateGroupItemsChangedHandler(group);
-			var proxy = new WeakNotifyCollectionChangedProxy(incc, handler);
-			_groupSubscriptions[group] = (proxy, handler);
+			if (subscription.Occurrences != occurrences)
+				_groupSubscriptions[group] = (subscription.Proxy, subscription.Handler, occurrences);
 		}
+		else
+		{
+			var handler = ObservesChanges ? CreateGroupItemsChangedHandler(group) : TrackDeferredGroupChanges(group);
+			var proxy = new WeakNotifyCollectionChangedProxy(incc, handler);
+			_groupSubscriptions[group] = (proxy, handler, occurrences);
+		}
+	}
+
+	NotifyCollectionChangedEventHandler TrackDeferredGroupChanges(object group)
+	{
+		// The no-observer projection stays static. Remember which deferred groups need to be read again on opt-in.
+		var changedGroups = _changedDeferredGroups ??= new(ReferenceEqualityComparer.Instance);
+		return (_, _) =>
+		{
+			lock (changedGroups)
+				changedGroups.Add(group);
+		};
+	}
+
+	bool HasDeferredGroupChanged(object group)
+	{
+		if (_changedDeferredGroups is not { } changedGroups)
+			return false;
+
+		lock (changedGroups)
+			return changedGroups.Contains(group);
 	}
 
 	NotifyCollectionChangedEventHandler CreateGroupItemsChangedHandler(object group) =>
@@ -100,26 +238,6 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			}
 		};
 
-	void UnsubscribeFromGroups(IEnumerable? groups)
-	{
-		if (groups is null)
-			return;
-
-		foreach (var group in groups)
-		{
-			UnsubscribeFromGroup(group);
-		}
-	}
-
-	void UnsubscribeFromGroup(object group)
-	{
-		if (_groupSubscriptions.TryGetValue(group, out var subscription))
-		{
-			subscription.Proxy.Unsubscribe();
-			_groupSubscriptions.Remove(group);
-		}
-	}
-
 	void UnsubscribeFromAllGroups()
 	{
 		foreach (var kvp in _groupSubscriptions)
@@ -129,14 +247,153 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		_groupSubscriptions.Clear();
 	}
 
-	void RebuildFlatList()
-	{
-		Items.Clear();
+	internal bool CanReuseOuterSnapshot(IEnumerable source) =>
+		ReferenceEquals(source, _itemsSource) && source is not ICollection and not INotifyCollectionChanged;
 
-		foreach (var group in _itemsSource)
+	static IEnumerable GetDisplayedGroups(List<GroupEntry> entries)
+	{
+		foreach (var entry in entries)
+			yield return entry.Group;
+	}
+
+	Dictionary<int, (object Group, object?[] Items)>? CaptureDeferredRows(
+		NotifyCollectionChangedEventArgs? change, object? changedGroup,
+		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges)
+	{
+		if (!ShouldPreserveDeferredRows())
+			return null;
+
+		Dictionary<int, (object Group, object?[] Items)>? snapshots = null;
+		var rowIndex = 0;
+		foreach (var entry in _groupEntries)
 		{
+			if (_groupHeaderTemplate is not null)
+				rowIndex++;
+
+			if (entry.Group is not ICollection && !ReferenceEquals(entry.Group, changedGroup))
+			{
+				var newPosition = MapSourceIndex(entry.SourceIndex, change);
+				if (pendingChanges is not null)
+				{
+					foreach (var (outerChange, group) in pendingChanges)
+					{
+						if (newPosition < 0 || ReferenceEquals(entry.Group, group))
+						{
+							newPosition = -1;
+							break;
+						}
+
+						newPosition = MapSourceIndex(newPosition, outerChange);
+					}
+				}
+
+				if (newPosition >= 0)
+				{
+					var snapshot = new object?[entry.ItemCount];
+					for (var i = 0; i < snapshot.Length; i++)
+						snapshot[i] = Items[rowIndex + i];
+
+					(snapshots ??= new()).Add(newPosition, (entry.Group, snapshot));
+				}
+			}
+
+			rowIndex += entry.ItemCount;
+			if (_groupFooterTemplate is not null)
+				rowIndex++;
+		}
+
+		return snapshots;
+
+		static int MapSourceIndex(int index, NotifyCollectionChangedEventArgs? change)
+		{
+			if (change is null)
+				return index;
+
+			var oldCount = change.OldItems?.Count ?? 0;
+			var newCount = change.NewItems?.Count ?? 0;
+			var oldIndex = change.OldStartingIndex;
+			var newIndex = change.NewStartingIndex;
+			if (change.Action == NotifyCollectionChangedAction.Reset ||
+				(oldCount > 0 && oldIndex < 0) || (newCount > 0 && newIndex < 0))
+				return -1;
+
+			// Shift actual source positions, not group ordinals: duplicate group references
+			// can materialize distinct rows, and non-group entries can be skipped.
+			if (oldCount > 0 && index >= oldIndex)
+			{
+				if (index - oldIndex < oldCount)
+					return change.Action == NotifyCollectionChangedAction.Move ? newIndex + index - oldIndex : -1;
+
+				index -= oldCount;
+			}
+
+			return newCount > 0 && index >= newIndex ? index + newCount : index;
+		}
+	}
+
+	bool ShouldPreserveDeferredRows() =>
+		_container.TryGetTarget(out var container) &&
+		container is SelectableItemsView { IsItemTapEnabled: true };
+
+	Dictionary<object, int> RebuildFlatList(GroupedItemTemplateCollection2? previousUntemplatedRows = null,
+		Dictionary<int, (object Group, object?[] Items)>? previousDeferredRows = null,
+		bool reuseOuterSnapshot = false)
+	{
+		var displayedGroups = reuseOuterSnapshot ? _groupEntries :
+			previousUntemplatedRows?.CanReuseOuterSnapshot(_itemsSource) == true
+				? previousUntemplatedRows._groupEntries : null;
+		Items.Clear();
+		_groupEntries = new();
+		_materializedReferenceGroups = null;
+		_materializedValueGroups = null;
+		var referenceOccurrences = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+		Dictionary<object, int>? valueOccurrences = null;
+		var previousRow = 0;
+		var sourceIndex = -1;
+
+		// A child-only change or observer switch must not regenerate displayed deferred outer groups.
+		var groups = displayedGroups is not null ? GetDisplayedGroups(displayedGroups) : _itemsSource;
+		foreach (var group in groups)
+		{
+			sourceIndex++;
 			if (group is string || group is not IEnumerable itemsList)
 				continue;
+
+			int occurrence;
+			if (group.GetType().IsValueType)
+			{
+				valueOccurrences ??= new();
+				valueOccurrences.TryGetValue(group, out occurrence);
+				valueOccurrences[group] = occurrence + 1;
+				// A boxed observable group still needs a subscription keyed by its reference.
+				if (group is INotifyCollectionChanged)
+				{
+					referenceOccurrences.TryGetValue(group, out var referenceCount);
+					referenceOccurrences[group] = referenceCount + 1;
+				}
+			}
+			else
+			{
+				referenceOccurrences.TryGetValue(group, out occurrence);
+				referenceOccurrences[group] = occurrence + 1;
+			}
+
+			// Logical tap indices include every group header and exclude group footers.
+			var groupIndex = _groupEntries.Count;
+			if (displayedGroups is not null)
+				sourceIndex = displayedGroups[groupIndex].SourceIndex;
+			var adjustment = (_groupHeaderTemplate is null ? groupIndex + 1 : 0) -
+				(_groupFooterTemplate is null ? 0 : groupIndex);
+			var groupEntry = new GroupEntry(group, occurrence, adjustment, sourceIndex);
+			_groupEntries.Add(groupEntry);
+
+			if (itemsList is not ICollection)
+			{
+				var materializedGroups = group.GetType().IsValueType
+					? _materializedValueGroups ??= new()
+					: _materializedReferenceGroups ??= new(ReferenceEqualityComparer.Instance);
+				materializedGroups.TryAdd(group, groupEntry);
+			}
 
 			var header = CreateHeaderContext(group);
 			if (header is not null)
@@ -144,10 +401,40 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 				Items.Add(header);
 			}
 
-			foreach (var item in itemsList)
+			var previousGroup = previousUntemplatedRows is not null && groupIndex < previousUntemplatedRows._groupEntries.Count
+				? previousUntemplatedRows._groupEntries[groupIndex] : null;
+			// A deferred group may generate new instances each time. The observer switch must not
+			// replace displayed rows; refresh notifying groups on opt-in only if their snapshot is no longer current.
+			if (previousDeferredRows is not null && previousDeferredRows.TryGetValue(sourceIndex, out var snapshot) &&
+				IsSameGroup(snapshot.Group, group))
 			{
-				Items.Add(CreateItemContext(item));
+				groupEntry.ItemCount = snapshot.Items.Length;
+				foreach (var row in snapshot.Items)
+				{
+					if (_itemTemplate is not null && row is ItemTemplateContext2 context)
+						context.GroupEntry = groupEntry;
+					Items.Add(row);
+				}
 			}
+			else if (previousGroup is not null && itemsList is not ICollection &&
+				IsSameGroup(previousGroup.Group, group) &&
+				(!ObservesChanges || itemsList is not INotifyCollectionChanged ||
+					(ReferenceEquals(previousGroup.Group, group) && !previousUntemplatedRows!.HasDeferredGroupChanged(group))))
+			{
+				groupEntry.ItemCount = previousGroup.ItemCount;
+				for (int i = 0; i < previousGroup.ItemCount; i++)
+					Items.Add(previousUntemplatedRows![previousRow + i]);
+			}
+			else
+			{
+				foreach (var item in itemsList)
+				{
+					Items.Add(CreateItemRow(item, groupEntry));
+					groupEntry.ItemCount++;
+				}
+			}
+
+			previousRow += previousGroup?.ItemCount ?? 0;
 
 			var footer = CreateFooterContext(group);
 			if (footer is not null)
@@ -155,133 +442,117 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 				Items.Add(footer);
 			}
 		}
+
+		return referenceOccurrences;
 	}
 
 	void OnGroupsChanged(object? sender, NotifyCollectionChangedEventArgs args)
 	{
 		if (_container.TryGetTarget(out var container))
 		{
-			container.Dispatcher.DispatchIfRequired(() => OnGroupsCollectionChanged(args));
+			container.Dispatcher.DispatchIfRequired(() => Reset(args));
 		}
-	}
-
-	void OnGroupsCollectionChanged(NotifyCollectionChangedEventArgs args)
-	{
-		switch (args.Action)
-		{
-			case NotifyCollectionChangedAction.Add:
-				SubscribeToGroups(args.NewItems);
-				ResetWithoutResubscribe();
-				break;
-			case NotifyCollectionChangedAction.Move:
-				ResetWithoutResubscribe();
-				break;
-			case NotifyCollectionChangedAction.Remove:
-				if (args.OldItems is not null)
-				{
-					UnsubscribeFromGroups(args.OldItems);
-					ResetWithoutResubscribe();
-				}
-				break;
-
-			case NotifyCollectionChangedAction.Replace:
-			case NotifyCollectionChangedAction.Reset:
-				Reset();
-				break;
-		}
-	}
-
-	/// <summary>
-	/// Gets the flat index for the first item in a group by iterating through the source collection.
-	/// Returns the index after the group header (if present), pointing to where group items start.
-	/// </summary>
-	int GetFlatIndexForGroupItems(object targetGroup)
-	{
-		int flatIndex = 0;
-
-		foreach (var group in _itemsSource)
-		{
-			if (ReferenceEquals(group, targetGroup))
-			{
-				// Found the group - return index after header (if present)
-				return _groupHeaderTemplate is not null ? flatIndex + 1 : flatIndex;
-			}
-
-			if (group is IEnumerable items && group is not string)
-			{
-				// Count header + items + footer for this group
-				if (_groupHeaderTemplate is not null)
-					flatIndex++;
-
-				if (group is ICollection collection)
-					flatIndex += collection.Count;
-				else
-					flatIndex += items.Cast<object>().Count();
-
-				if (_groupFooterTemplate is not null)
-					flatIndex++;
-			}
-		}
-
-		return -1;
 	}
 
 	void OnGroupItemsChanged(object group, NotifyCollectionChangedEventArgs e)
 	{
-		int flatIndex = GetFlatIndexForGroupItems(group);
-		if (flatIndex == -1)
+		if (!_groupSubscriptions.TryGetValue(group, out var subscription))
 			return;
 
-		// For incremental updates (Add/Remove/Replace/Move), we need IList for indexed access.
-		// For IEnumerable-only groups, fall back to a full Reset.
-		if (group is not IList groupList)
+		if (_updatingGroupItems || group is not IList || !CanApplyGroupItemsChange(e))
 		{
-			ResetWithoutResubscribe();
+			Reset(changedGroup: group);
 			return;
 		}
 
-		switch (e.Action)
+		_updatingGroupItems = true;
+		bool resetAfterUpdate;
+		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges;
+		try
 		{
-			case NotifyCollectionChangedAction.Add:
-				HandleGroupItemsAdd(e, flatIndex, groupList);
-				break;
+			ApplyGroupItemsChange(group, subscription.Occurrences, e);
+		}
+		finally
+		{
+			_updatingGroupItems = false;
+			resetAfterUpdate = _resetAfterGroupUpdate;
+			_resetAfterGroupUpdate = false;
+			pendingChanges = _pendingGroupChanges;
+			_pendingGroupChanges = null;
+		}
 
-			case NotifyCollectionChangedAction.Remove:
-				HandleGroupItemsRemove(e, flatIndex);
-				break;
+		if (resetAfterUpdate)
+			Reset(pendingChanges: pendingChanges);
+	}
 
-			case NotifyCollectionChangedAction.Replace:
-				HandleGroupItemsReplace(e, flatIndex);
-				break;
+	static bool CanApplyGroupItemsChange(NotifyCollectionChangedEventArgs e) => e.Action switch
+	{
+		NotifyCollectionChangedAction.Add => e.NewStartingIndex >= 0,
+		NotifyCollectionChangedAction.Remove => e.OldStartingIndex >= 0,
+		NotifyCollectionChangedAction.Replace => e.NewStartingIndex >= 0 && e.NewStartingIndex == e.OldStartingIndex &&
+			e.NewItems?.Count == e.OldItems?.Count,
+		NotifyCollectionChangedAction.Move => e.NewStartingIndex >= 0 && e.OldStartingIndex >= 0 && e.OldItems?.Count == 1,
+		_ => false
+	};
 
-			case NotifyCollectionChangedAction.Move:
-				HandleGroupItemsMove(e, flatIndex);
-				break;
+	void ApplyGroupItemsChange(object group, int remainingOccurrences, NotifyCollectionChangedEventArgs e)
+	{
+		int flatIndex = 0;
 
-			case NotifyCollectionChangedAction.Reset:
-				ResetWithoutResubscribe();
-				break;
+		foreach (var entry in _groupEntries)
+		{
+			if (_groupHeaderTemplate is not null)
+				flatIndex++;
+
+			if (ReferenceEquals(entry.Group, group))
+			{
+				switch (e.Action)
+				{
+					case NotifyCollectionChangedAction.Add:
+						entry.ItemCount += e.NewItems?.Count ?? 0;
+						HandleGroupItemsAdd(e, flatIndex, entry);
+						break;
+					case NotifyCollectionChangedAction.Remove:
+						entry.ItemCount -= e.OldItems?.Count ?? 0;
+						HandleGroupItemsRemove(e, flatIndex);
+						break;
+					case NotifyCollectionChangedAction.Replace:
+						HandleGroupItemsReplace(e, flatIndex, entry);
+						break;
+					case NotifyCollectionChangedAction.Move:
+						HandleGroupItemsMove(e, flatIndex);
+						break;
+				}
+
+				// A subscriber may change the source before all occurrences have been updated.
+				if (--remainingOccurrences == 0 || _resetAfterGroupUpdate || _isCleanedUp)
+					return;
+			}
+
+			flatIndex += entry.ItemCount;
+			if (_groupFooterTemplate is not null)
+				flatIndex++;
 		}
 	}
 
-	void HandleGroupItemsAdd(NotifyCollectionChangedEventArgs e, int flatIndex, IList groupList)
+	void HandleGroupItemsAdd(NotifyCollectionChangedEventArgs e, int flatIndex, GroupEntry group)
 	{
 		if (e.NewItems is null)
 			return;
 
-		int insertIndex = flatIndex + (e.NewStartingIndex >= 0 ? e.NewStartingIndex : groupList.Count - e.NewItems.Count);
+		int insertIndex = flatIndex + e.NewStartingIndex;
 
 		if (insertIndex < 0 || insertIndex > Items.Count)
 		{
-			ResetWithoutResubscribe();
+			Reset();
 			return;
 		}
-		var newItems = new List<ItemTemplateContext2>(e.NewItems.Count);
+		var newItems = new List<object?>(e.NewItems.Count);
 
 		_suppressNotifications = true;
 		foreach (var item in e.NewItems)
 		{
-			var newItem = CreateItemContext(item);
+			var newItem = CreateItemRow(item, group);
 			newItems.Add(newItem);
 			Items.Insert(insertIndex++, newItem);
 		}
@@ -296,13 +567,13 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		if (e.OldItems is null)
 			return;
 
-		int removeIndex = flatIndex + (e.OldStartingIndex >= 0 ? e.OldStartingIndex : 0);
+		int removeIndex = flatIndex + e.OldStartingIndex;
 		if (removeIndex < 0 || removeIndex + e.OldItems.Count > Items.Count)
 		{
-			ResetWithoutResubscribe();
+			Reset();
 			return;
 		}
-		var removedItems = new List<ItemTemplateContext2>(e.OldItems.Count);
+		var removedItems = new List<object?>(e.OldItems.Count);
 
 		_suppressNotifications = true;
 		for (int i = 0; i < e.OldItems.Count; i++)
@@ -316,29 +587,26 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 			NotifyCollectionChangedAction.Remove, removedItems, removeIndex));
 	}
 
-	void HandleGroupItemsReplace(NotifyCollectionChangedEventArgs e, int flatIndex)
+	void HandleGroupItemsReplace(NotifyCollectionChangedEventArgs e, int flatIndex, GroupEntry group)
 	{
 		if (e.NewItems is null || e.OldItems is null)
 			return;
 
-		int replaceIndex = flatIndex + (e.NewStartingIndex >= 0 ? e.NewStartingIndex : 0);
+		int replaceIndex = flatIndex + e.NewStartingIndex;
 		if (replaceIndex < 0 || replaceIndex + e.NewItems.Count - 1 >= Items.Count)
 		{
-			ResetWithoutResubscribe();
+			Reset();
 			return;
 		}
-		var oldItems = new List<ItemTemplateContext2>(e.NewItems.Count);
-		var newItems = new List<ItemTemplateContext2>(e.NewItems.Count);
+		var oldItems = new List<object?>(e.NewItems.Count);
+		var newItems = new List<object?>(e.NewItems.Count);
 
 		_suppressNotifications = true;
 		for (int i = 0; i < e.NewItems.Count; i++)
 		{
 			oldItems.Add(Items[replaceIndex + i]);
 			var item = e.NewItems[i];
-			if (item is null)
-				continue;
-
-			var newItem = CreateItemContext(e.NewItems[i]!);
+			var newItem = CreateItemRow(item, group);
 			newItems.Add(newItem);
 			Items[replaceIndex + i] = newItem;
 		}
@@ -353,14 +621,14 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		if (e.OldItems is null)
 			return;
 
-		int oldIndex = flatIndex + (e.OldStartingIndex >= 0 ? e.OldStartingIndex : 0);
-		int newIndex = flatIndex + (e.NewStartingIndex >= 0 ? e.NewStartingIndex : 0);
+		int oldIndex = flatIndex + e.OldStartingIndex;
+		int newIndex = flatIndex + e.NewStartingIndex;
 		if (oldIndex < 0 || oldIndex >= Items.Count || newIndex < 0 || newIndex > Items.Count)
 		{
-			ResetWithoutResubscribe();
+			Reset();
 			return;
 		}
-		var movedItems = new List<ItemTemplateContext2>(e.OldItems.Count);
+		var movedItems = new List<object?>(e.OldItems.Count);
 
 		_suppressNotifications = true;
 		for (int i = 0; i < e.OldItems.Count; i++)
@@ -381,33 +649,54 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 		// ObservableItemTemplateCollection2.MoveItem.
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 			NotifyCollectionChangedAction.Remove, movedItems, oldIndex));
+		if (_resetAfterGroupUpdate || _isCleanedUp)
+			return;
+
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 			NotifyCollectionChangedAction.Add, movedItems, newIndex));
 	}
 
-	void ResetWithoutResubscribe()
+	void Reset(NotifyCollectionChangedEventArgs? outerChange = null, object? changedGroup = null,
+		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges = null)
 	{
+		if (_isCleanedUp)
+			return;
+
+		if (_updatingGroupItems)
+		{
+			// A recovery reset with no change information cannot reuse row positions.
+			if (outerChange is null && changedGroup is null)
+				_pendingGroupChanges = null;
+			else if (!_resetAfterGroupUpdate || _pendingGroupChanges is not null)
+				(_pendingGroupChanges ??= new()).Add((outerChange, changedGroup));
+
+			_resetAfterGroupUpdate = true;
+			return;
+		}
+
 		_suppressNotifications = true;
-		RebuildFlatList();
+		var deferredRows = outerChange is not null || changedGroup is not null || pendingChanges is not null
+			? CaptureDeferredRows(outerChange, changedGroup, pendingChanges)
+			: null;
+		var childOnly = outerChange is null &&
+			(changedGroup is not null || pendingChanges is { Count: > 0 }) &&
+			(pendingChanges is null || pendingChanges.TrueForAll(change => change.OuterChange is null && change.ChangedGroup is not null));
+		var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows,
+			reuseOuterSnapshot: childOnly && ShouldPreserveDeferredRows() && CanReuseOuterSnapshot(_itemsSource));
 		_suppressNotifications = false;
 
-		OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
-	}
+		UpdateGroupSubscriptions(currentGroups);
+		if (_itemTemplate is null && _container.TryGetTarget(out var container) &&
+			container is CollectionView { Handler: CollectionViewHandler2 handler })
+		{
+			handler.ResetUntemplatedGroupedRows(this, NotifyReset);
+		}
+		else
+		{
+			NotifyReset();
+		}
 
-	/// <summary>
-	/// Full reset that also resubscribes to all groups.
-	/// Used for Replace and Reset actions where group references may have changed.
-	/// </summary>
-	void Reset()
-	{
-		UnsubscribeFromAllGroups();
-
-		_suppressNotifications = true;
-		RebuildFlatList();
-		_suppressNotifications = false;
-
-		SubscribeToGroups(_itemsSource);
-		OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+		void NotifyReset() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 	}
 
 	/// <summary>
@@ -416,6 +705,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<ItemTemplat
 	/// </summary>
 	internal void CleanUp()
 	{
+		_isCleanedUp = true;
 		UnsubscribeFromAllGroups();
 
 		_groupsProxy.Unsubscribe();

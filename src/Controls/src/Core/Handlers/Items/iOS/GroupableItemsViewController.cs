@@ -46,7 +46,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Use the BindableProperty here (instead of _isGroupingEnabled) because the cached value might not be set yet
 			if (ItemsView.IsGrouped)
 			{
-				return ItemsSourceFactory.CreateGrouped(ItemsView.ItemsSource, this);
+				return ItemsSourceFactory.CreateGrouped(ItemsView.ItemsSource, this, ItemsView.IsItemTapEnabled);
 			}
 
 			return base.CreateItemsViewSource();

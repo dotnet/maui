@@ -8,6 +8,7 @@ using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using PassKit;
 using UIKit;
@@ -163,6 +164,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			else if (cell is DefaultCell2 DefaultCell2)
 			{
 				DefaultCell2.Label.Text = ItemsSource[indexpathAdjusted].ToString();
+				if (ItemsView is CollectionView)
+					DefaultCell2.UpdateAccessibilityTraits(ItemsView, updateSelectionTraitForDefaultCell: false);
 			}
 
 			return cell;
@@ -838,6 +841,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void ReloadData()
 		{
+			(ItemsSource as Items.ObservableGroupedSource)?.ReconcileDeferredGroups();
 			// Reset cached first item size when reloading data
 			if (ItemsView.Handler is CollectionViewHandler2 handler)
 			{
@@ -910,7 +914,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected virtual Items.IItemsViewSource CreateItemsViewSource()
 		{
-			return Items.ItemsSourceFactory.Create(ItemsView.ItemsSource, this);
+			return Items.ItemsSourceFactory.Create(ItemsView.ItemsSource, this, ItemsView is SelectableItemsView { IsItemTapEnabled: true });
 		}
 
 		public virtual void UpdateItemsSource()
@@ -1353,6 +1357,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				if (CollectionView.Hidden)
 				{
+					(ItemsSource as Items.ObservableGroupedSource)?.ReconcileDeferredGroups();
 					CollectionView.ReloadData();
 					CollectionView.Hidden = false;
 					Layout.InvalidateLayout();

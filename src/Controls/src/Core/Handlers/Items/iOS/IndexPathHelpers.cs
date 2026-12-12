@@ -34,6 +34,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return result;
 		}
 
+		internal static int GetGroupedTapIndex(this IItemsViewSource source, NSIndexPath indexPath)
+		{
+			var group = (int)indexPath.Section;
+			var index = group + 1 + (int)indexPath.Item;
+			for (int section = 0; section < group; section++)
+				index += source.ItemCountInGroup(section);
+
+			return index;
+		}
+
 		public static bool IsIndexPathValid(this IItemsViewSource source, NSIndexPath indexPath)
 		{
 			if (indexPath.Section >= source.GroupCount)

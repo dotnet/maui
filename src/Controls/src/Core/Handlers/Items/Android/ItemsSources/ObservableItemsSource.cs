@@ -38,6 +38,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public bool ObserveChanges { get; set; } = true;
 
 		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
+		internal bool HasDeferredItems => _itemsSource is not IList;
 
 		public void Dispose()
 		{

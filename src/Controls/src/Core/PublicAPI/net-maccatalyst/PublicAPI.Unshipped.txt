@@ -547,3 +547,12 @@ static readonly Microsoft.Maui.Controls.BottomSheet.SelectedDetentProperty -> Mi
 Microsoft.Maui.Controls.Picker.IsClearButtonVisible.get -> bool
 Microsoft.Maui.Controls.Picker.IsClearButtonVisible.set -> void
 ~static readonly Microsoft.Maui.Controls.Picker.IsClearButtonVisibleProperty -> Microsoft.Maui.Controls.BindableProperty
+Microsoft.Maui.Controls.SelectableItemsView.ItemTapped -> System.EventHandler<Microsoft.Maui.Controls.ItemTappedEventArgs>
+~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommand.get -> System.Windows.Input.ICommand
+~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommand.set -> void
+~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommandParameter.get -> object
+~Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommandParameter.set -> void
+~static readonly Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommandParameterProperty -> Microsoft.Maui.Controls.BindableProperty
+~static readonly Microsoft.Maui.Controls.SelectableItemsView.ItemTappedCommandProperty -> Microsoft.Maui.Controls.BindableProperty
+~override Microsoft.Maui.Controls.Handlers.Items.SelectableItemsViewDelegator<TItemsView, TViewController>.ShouldSelectItem(UIKit.UICollectionView collectionView, Foundation.NSIndexPath indexPath) -> bool
+~override Microsoft.Maui.Controls.Handlers.Items2.SelectableItemsViewDelegator2<TItemsView, TViewController>.ShouldSelectItem(UIKit.UICollectionView collectionView, Foundation.NSIndexPath indexPath) -> bool

@@ -1,5 +1,9 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.Linq;
+using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
@@ -28,6 +32,7 @@ public partial class CollectionViewHandler2
 		[SelectableItemsView.SelectedItemProperty.PropertyName] = MapSelectedItem,
 		[SelectableItemsView.SelectedItemsProperty.PropertyName] = MapSelectedItems,
 		[SelectableItemsView.SelectionModeProperty.PropertyName] = MapSelectionMode,
+		[SelectableItemsView.IsItemTapEnabledMapperKey] = MapIsItemTapEnabled,
 		[StructuredItemsView.ItemSizingStrategyProperty.PropertyName] = MapItemSizingStrategy,
 
 	};
@@ -42,7 +47,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	bool _selectionDirty;
 	bool _selectionUpdateQueued;
 	bool _platformSelectionUpdateQueued;
+	int _itemTapConnection;
+	ItemActivationOverride _itemInvokedOverride;
 	Action<int>? _containerPreparedHandler;
+	UI.Xaml.Input.KeyEventHandler? _keyDownHandler;
 
 
 	internal override bool PreventGestureBubbling => VirtualView.SelectionMode is not SelectionMode.None;
@@ -100,6 +108,19 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	internal static readonly WThickness MultiSelectContentMargin = new WThickness(32, 0, 0, 0);
 	static readonly WThickness ZeroMargin = new WThickness(0);
 
+	internal static void MapIsItemTapEnabled(CollectionViewHandler2 handler, SelectableItemsView itemsView)
+	{
+		if (((IElementHandler)handler).PlatformView is null)
+			return;
+
+		if (handler.HasUntemplatedGroupedRows && handler.GroupedRows is { } rows && rows.ObservesChanges != itemsView.IsItemTapEnabled)
+		{
+			handler.UpdateItemsSourcePreservingViewport();
+		}
+
+		handler.UpdateItemInvokedEnabled();
+	}
+
 	public static void MapSelectionMode(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 	{
 		handler.UpdatePlatformSelection();
@@ -107,6 +128,361 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		// The margin change affects item sizes, so invalidate the MeasureFirstItem cache
 		// to avoid stale sizes being applied to items realized after the mode switch.
 		handler.InvalidateFirstItemSize();
+	}
+
+	/// <summary>
+	/// WinUI raises ItemInvoked for the Enter key and UI Automation invoke in every mode; for taps and the Space key
+	/// only in <see cref="SelectionMode.None"/>; and for double taps only when selection is enabled. The remaining
+	/// cases are reported by <see cref="PlatformTapped"/>, <see cref="PlatformDoubleTapped"/> and
+	/// <see cref="PlatformKeyDown"/>. Taps that a control inside the item handled are not reported.
+	/// </summary>
+	void UpdateItemInvokedEnabled()
+	{
+		if (((IElementHandler)this).PlatformView is not WItemsView platformView || ItemsView is null)
+			return;
+
+		_itemInvokedOverride.Update(platformView, WItemsView.IsItemInvokedEnabledProperty, ItemsView.IsItemTapEnabled);
+	}
+
+	// The rows shown by the platform view, indexed like its item containers (see UpdatePlatformSelection)
+	ICollectionView? PlatformRows => PlatformView?.ItemsSource as ICollectionView;
+
+	void PlatformItemInvoked(WItemsView sender, ItemsViewItemInvokedEventArgs args)
+	{
+		if (ItemsView is null || !ItemsView.IsItemTapEnabled || PlatformRows is not ICollectionView rows)
+			return;
+
+		var index = -1;
+
+		// Without an item template the items themselves are shown, so prefer the invoked row, which WinUI makes current;
+		// item contexts are unique per row, so matching them is exact even when the items repeat
+		var current = sender.CurrentItemIndex;
+		if (current >= 0 && current < rows.Count && IsSameRow(rows[current], args.InvokedItem))
+		{
+			index = current;
+		}
+		else
+		{
+			for (var row = 0; row < rows.Count; row++)
+			{
+				if (IsSameRow(rows[row], args.InvokedItem))
+				{
+					index = row;
+					break;
+				}
+			}
+		}
+
+		ReportItemTapped(index);
+
+		static bool IsSameRow(object row, object invokedItem) =>
+			row is ItemTemplateContext2 ? ReferenceEquals(row, invokedItem) : Equals(row, invokedItem);
+	}
+
+	void PlatformTapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
+	{
+		// In None mode ItemInvoked reports single taps
+		if (ItemsView?.SelectionMode != SelectionMode.None)
+		{
+			ReportItemTapped(e.OriginalSource);
+		}
+	}
+
+	void PlatformDoubleTapped(object sender, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs e)
+	{
+		// The second tap of a double tap raises DoubleTapped instead of Tapped. ItemInvoked reports it when
+		// selection is enabled, but not in None mode.
+		if (ItemsView?.SelectionMode == SelectionMode.None)
+		{
+			ReportItemTapped(e.OriginalSource);
+		}
+	}
+
+	void PlatformKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+	{
+		// With selection enabled, Space selects the focused item without raising ItemInvoked; the item container
+		// has already handled the key, so this handler also runs for handled events
+		if (e.Key == global::Windows.System.VirtualKey.Space && !e.KeyStatus.WasKeyDown && e.OriginalSource is ItemContainer &&
+			ItemsView is not null && ItemsView.SelectionMode != SelectionMode.None)
+		{
+			ReportItemTapped(e.OriginalSource);
+		}
+	}
+
+	void ReportItemTapped(object? originalSource)
+	{
+		if (ItemsView is null || !ItemsView.IsItemTapEnabled ||
+			PlatformView is not MauiItemsView platformView || platformView.ItemsRepeaterControl is not ItemsRepeater repeater)
+		{
+			return;
+		}
+
+		// Only items count, not the header, footer or empty view
+		for (var current = originalSource as Microsoft.UI.Xaml.DependencyObject;
+			current is not null && !ReferenceEquals(current, platformView);
+			current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current))
+		{
+			if (current is ItemContainer container)
+			{
+				ReportItemTapped(repeater.GetElementIndex(container));
+				return;
+			}
+		}
+	}
+
+	internal void ReportItemTapped(int index)
+	{
+		if (ItemsView is not SelectableItemsView { IsItemTapEnabled: true } itemsView || PlatformView is not { } platformView ||
+			PlatformRows is not ICollectionView rows ||
+			index < 0 || index >= rows.Count)
+		{
+			return;
+		}
+
+		var connection = _itemTapConnection;
+		var entry = rows[index];
+
+		if (entry is ItemTemplateContext2 { IsHeader: true } or ItemTemplateContext2 { IsFooter: true })
+		{
+			return;
+		}
+
+		var item = entry is ItemTemplateContext2 context ? context.Item : entry;
+		ItemTappedEventArgs tap;
+		if (entry is ItemTemplateContext2 { GroupEntry: { } groupEntry })
+		{
+			var indexInProjection = GetIndexInProjectedGroup(rows, index, groupEntry);
+			tap = CreateGroupedTap(groupEntry, indexInProjection);
+		}
+		else if (GroupedRows is { } groupedRows &&
+			groupedRows.TryGetUntemplatedGroupRow(index, out var group, out var indexInProjection) && group is not null)
+		{
+			tap = CreateGroupedTap(group, indexInProjection);
+		}
+		else
+		{
+			tap = TryGetItemPosition(itemsView, index, out var groupIndex, out var indexInGroup)
+				? itemsView.CreateItemTappedEventArgs(item, null, groupIndex, indexInGroup)
+				: itemsView.CreateItemTappedEventArgs(item, null, -1, -1);
+		}
+
+		// The platform selection is synced to the MAUI selection on the dispatcher; report the tap after that
+		var dispatcherQueue = platformView.DispatcherQueue;
+		if (dispatcherQueue is null || !dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, SendIfConnected))
+		{
+			SendIfConnected();
+		}
+
+		void SendIfConnected()
+		{
+			if (_itemTapConnection == connection && ReferenceEquals(itemsView.Handler, this) && ReferenceEquals(PlatformView, platformView))
+				itemsView.SendItemTapped(tap);
+		}
+
+		ItemTappedEventArgs CreateGroupedTap(GroupedItemTemplateCollection2.GroupEntry group, int projectedIndex)
+		{
+			var source = itemsView.ItemsSource;
+			var itemIndex = GetGroupedItemIndex(source, GroupedRows, group, item, projectedIndex, index,
+				out var matchedGroup, out var hasGroupAtSourceIndex);
+			// Even a notifying deferred enumerable can materialize new group objects every time it is read.
+			if (!matchedGroup && source is not null and not ICollection &&
+				(source is not INotifyCollectionChanged || hasGroupAtSourceIndex) &&
+				group.Group is not INotifyCollectionChanged)
+			{
+				itemIndex = index + group.ItemIndexAdjustment;
+			}
+
+			return new(group.Group, item, itemIndex);
+		}
+	}
+
+	static int GetIndexInProjectedGroup(ICollectionView rows, int index, GroupedItemTemplateCollection2.GroupEntry group)
+	{
+		// The rows with this occurrence token are contiguous; find their first item without walking the whole group.
+		var start = 0;
+		var end = index;
+		while (start < end)
+		{
+			var middle = start + (end - start) / 2;
+			if (rows[middle] is ItemTemplateContext2 row && ReferenceEquals(row.GroupEntry, group))
+				end = middle;
+			else
+				start = middle + 1;
+		}
+
+		return index - start;
+	}
+
+	static int GetGroupedItemIndex(IEnumerable? groups, GroupedItemTemplateCollection2? projection,
+		GroupedItemTemplateCollection2.GroupEntry group, object? item, int snapshotIndex, int rowIndex,
+		out bool matchedGroup, out bool hasGroupAtSourceIndex)
+	{
+		matchedGroup = false;
+		hasGroupAtSourceIndex = false;
+		if (groups is null)
+			return -1;
+
+		var offset = 0;
+		var hasKnownOffset = true;
+		var groupIndex = -1;
+		var sourceIndex = -1;
+		var occurrence = group.Occurrence;
+		foreach (var candidate in groups)
+		{
+			sourceIndex++;
+			if (candidate is not IEnumerable items || candidate is string)
+				continue;
+
+			if (sourceIndex == group.SourceIndex)
+				hasGroupAtSourceIndex = true;
+
+			// Match ListView's flattened index, including one header row per group.
+			offset++;
+			groupIndex++;
+			// Value-type groups are boxed again when the source is enumerated.
+			if (!GroupedItemTemplateCollection2.IsSameGroup(group.Group, candidate) || occurrence-- > 0)
+			{
+				var count = items is ICollection collection ? collection.Count : projection?.GetMaterializedGroupCount(candidate, groupIndex) ?? -1;
+				if (count < 0)
+					hasKnownOffset = false;
+				else
+					offset += count;
+				continue;
+			}
+
+			matchedGroup = true;
+			if (!hasKnownOffset)
+				return -1;
+
+			// Non-countable groups have already been materialized for display.
+			if (items is not ICollection)
+				return offset + snapshotIndex;
+
+			var isValueType = item?.GetType().IsValueType == true;
+			if (items is not INotifyCollectionChanged)
+			{
+				if (projection is null)
+					return -1;
+
+				var (projectedOccurrence, projectedMatches) =
+					projection.GetItemOccurrence(group, rowIndex - snapshotIndex, snapshotIndex);
+
+				var liveMatches = 0;
+				var resolvedIndex = -1;
+				if (items is IList list)
+				{
+					for (var i = 0; i < list.Count; i++)
+						MatchOccurrence(list[i], i);
+				}
+				else
+				{
+					var i = 0;
+					foreach (var current in items)
+						MatchOccurrence(current, i++);
+				}
+
+				// A silent insertion or removal of indistinguishable rows makes their identity unknown.
+				return liveMatches == projectedMatches && resolvedIndex >= 0 ? offset + resolvedIndex : -1;
+
+				void MatchOccurrence(object? current, int index)
+				{
+					if (IsSameItem(current, item, isValueType) && liveMatches++ == projectedOccurrence)
+						resolvedIndex = index;
+				}
+			}
+
+			if (items is IList notifyingList && (uint)snapshotIndex < (uint)notifyingList.Count &&
+				IsSameItem(notifyingList[snapshotIndex], item, isValueType))
+				return offset + snapshotIndex;
+
+			var index = 0;
+			var firstMatch = -1;
+			foreach (var current in items)
+			{
+				if (IsSameItem(current, item, isValueType))
+				{
+					if (index == snapshotIndex)
+						return offset + index;
+
+					if (firstMatch < 0)
+						firstMatch = offset + index;
+				}
+
+				index++;
+			}
+
+			return firstMatch;
+		}
+
+		return -1;
+
+		// Don't mistake an equal replacement object for the row that was tapped.
+		static bool IsSameItem(object? current, object? item, bool isValueType) =>
+			ReferenceEquals(current, item) || (isValueType && Equals(current, item));
+	}
+
+	/// <summary>
+	/// Maps a row of the flattened platform list to the item's position in the items source. When grouped,
+	/// the list holds each group's header (if there is a header template), its items and its footer (if there is a
+	/// footer template). Rows carrying grouped projection metadata are resolved separately.
+	/// </summary>
+	static bool TryGetItemPosition(SelectableItemsView itemsView, int flatIndex, out int groupIndex, out int indexInGroup)
+	{
+		groupIndex = -1;
+		indexInGroup = flatIndex;
+
+		if (itemsView is not GroupableItemsView { IsGrouped: true } groupable)
+		{
+			return true;
+		}
+
+		indexInGroup = -1;
+
+		if (groupable.ItemsSource is not IEnumerable groups)
+		{
+			return false;
+		}
+
+		var templated = groupable.ItemTemplate is not null;
+		var hasHeader = templated && groupable.GroupHeaderTemplate is not null;
+		var hasFooter = templated && groupable.GroupFooterTemplate is not null;
+		var position = 0;
+		var currentGroup = 0;
+
+		foreach (var group in groups)
+		{
+			if (group is string || group is not IEnumerable groupItems)
+			{
+				continue;
+			}
+
+			if (hasHeader)
+			{
+				position++;
+			}
+
+			var count = groupItems is ICollection collection ? collection.Count : CountItems(groupItems);
+
+			if (flatIndex >= position && flatIndex < position + count)
+			{
+				groupIndex = currentGroup;
+				indexInGroup = flatIndex - position;
+				return true;
+			}
+
+			position += count + (hasFooter ? 1 : 0);
+			currentGroup++;
+		}
+
+		return false;
+	}
+
+	static int CountItems(IEnumerable items)
+	{
+		var count = 0;
+		foreach (var _ in items)
+			count++;
+		return count;
 	}
 
 	/// <summary>
@@ -183,6 +559,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 					});
 
 			PlatformView.SelectionChanged += PlatformSelectionChanged;
+			PlatformView.ItemInvoked += PlatformItemInvoked;
+			PlatformView.Tapped += PlatformTapped;
+			PlatformView.DoubleTapped += PlatformDoubleTapped;
+			PlatformView.AddHandler(UI.Xaml.UIElement.KeyDownEvent, _keyDownHandler ??= new UI.Xaml.Input.KeyEventHandler(PlatformKeyDown), true);
 			PlatformView.Loaded += OnPlatformViewLoaded;
 
 			if (PlatformView is MauiItemsView mauiItemsViewConnect)
@@ -232,12 +612,21 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	protected override void DisconnectHandler(WItemsView platformView)
 	{
+		_itemTapConnection++;
 		if (platformView is null)
 		{
 			return;
 		}
 
 		platformView.SelectionChanged -= PlatformSelectionChanged;
+		platformView.ItemInvoked -= PlatformItemInvoked;
+		_itemInvokedOverride.Update(platformView, WItemsView.IsItemInvokedEnabledProperty, false);
+		platformView.Tapped -= PlatformTapped;
+		platformView.DoubleTapped -= PlatformDoubleTapped;
+		if (_keyDownHandler is not null)
+		{
+			platformView.RemoveHandler(UI.Xaml.UIElement.KeyDownEvent, _keyDownHandler);
+		}
 		platformView.Loaded -= OnPlatformViewLoaded;
 		platformView.ClearValue(WItemsView.SelectionModeProperty);
 		if (platformView is MauiItemsView mauiItemsView)
@@ -296,8 +685,15 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	void PlatformSelectionChanged(WItemsView sender, ItemsViewSelectionChangedEventArgs args)
 	{
 		if (_ignorePlatformSelectionChange ||
-			!ReferenceEquals(((IElementHandler)this).PlatformView, sender) ||
-			_platformSelectionUpdateQueued)
+			!ReferenceEquals(((IElementHandler)this).PlatformView, sender))
+			return;
+
+		QueuePlatformSelectionUpdate(sender);
+	}
+
+	void QueuePlatformSelectionUpdate(WItemsView sender)
+	{
+		if (_platformSelectionUpdateQueued)
 			return;
 
 		_platformSelectionUpdateQueued = true;
@@ -311,6 +707,66 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}))
 		{
 			_platformSelectionUpdateQueued = false;
+		}
+	}
+
+	internal void ResetUntemplatedGroupedRows(GroupedItemTemplateCollection2 rows, Action notifyReset)
+	{
+		if (!HasUntemplatedGroupedRows || !ReferenceEquals(GroupedRows, rows) || _ignorePlatformSelectionChange ||
+			((IElementHandler)this).PlatformView is not WItemsView platformView ||
+			((IElementHandler)this).VirtualView is not SelectableItemsView
+			{ SelectionMode: SelectionMode.Single or SelectionMode.Multiple } itemsView)
+		{
+			notifyReset();
+			return;
+		}
+
+		_ignorePlatformSelectionChange = true;
+		try
+		{
+			notifyReset();
+		}
+		finally
+		{
+			_ignorePlatformSelectionChange = false;
+		}
+
+		if (ReferenceEquals(GroupedRows, rows) && ReferenceEquals(((IElementHandler)this).PlatformView, platformView) &&
+			ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+		{
+			// Publish only the restored selection, which excludes rows removed by the reset.
+			if (platformView.IsLoaded)
+			{
+				UpdatePlatformSelection(useSelectionSet: true);
+				QueuePlatformSelectionUpdate(platformView);
+			}
+			else
+			{
+				_selectionDirty = true;
+				PruneUnloadedGroupedSelection(itemsView, rows);
+			}
+		}
+	}
+
+	static void PruneUnloadedGroupedSelection(SelectableItemsView itemsView, GroupedItemTemplateCollection2 rows)
+	{
+		// Native selection cannot be applied until Loaded; remove stale managed items now.
+		switch (itemsView.SelectionMode)
+		{
+			case SelectionMode.Single when itemsView.SelectedItem is { } selected && !rows.Contains(selected):
+				itemsView.SelectedItem = null;
+				break;
+			case SelectionMode.Multiple:
+				var selectedItems = itemsView.SelectedItems;
+				if (selectedItems.Count == 0)
+					break;
+
+				var survivingItems = selectedItems.Count == 1
+					? selectedItems.Where(rows.Contains).ToList()
+					: selectedItems.Where(rows.ToHashSet().Contains).ToList();
+				if (survivingItems.Count != selectedItems.Count)
+					itemsView.UpdateSelectedItems(survivingItems);
+				break;
 		}
 	}
 
@@ -496,7 +952,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// <summary>
 	/// Reads the current virtual (MAUI) selection state and updates the platform (WinUI) selection accordingly.
 	/// </summary>
-	void UpdatePlatformSelection()
+	void UpdatePlatformSelection(bool useSelectionSet = false)
 	{
 		if (((IElementHandler)this).PlatformView is null || ((IElementHandler)this).VirtualView is null)
 		{
@@ -541,15 +997,25 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			case ItemsViewSelectionMode.Multiple:
 				PlatformView.DeselectAll();
 
+				var selectedItems = ItemsView.SelectedItems;
+				HashSet<object?>? selection = null;
+				if (useSelectionSet && selectedItems.Count > 1)
+				{
+					selection = new HashSet<object?>(selectedItems.Count);
+					for (var index = 0; index < selectedItems.Count; index++)
+						selection.Add(selectedItems[index]);
+				}
+
 				// Use index-based access to avoid issues while the collection is updating.
 				for (int index = 0; index < itemList.Count; index++)
 				{
 					var nativeItem = itemList[index];
-					if (nativeItem is ItemTemplateContext2 itemPair && ItemsView.SelectedItems.Contains(itemPair.Item))
+					if (nativeItem is ItemTemplateContext2 itemPair &&
+						(selection?.Contains(itemPair.Item) ?? selectedItems.Contains(itemPair.Item!)))
 					{
 						PlatformView.Select(index);
 					}
-					else if (ItemsView.SelectedItems.Contains(nativeItem))
+					else if (selection?.Contains(nativeItem) ?? selectedItems.Contains(nativeItem))
 					{
 						PlatformView.Select(index);
 					}
