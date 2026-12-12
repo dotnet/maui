@@ -1559,7 +1559,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_sourceResetDebounceOrigin < 0 && _gotoPosition < 0 && _scrollToTarget < 0;
 			ClearScrollToRange();
 
-			if ((!args.IsAnimated && !IsNotifyingSourceReset && _sourceResetDebounceOrigin < 0) ||
+			if ((!args.IsAnimated && !IsCapturingSourceResetScroll && _sourceResetDebounceOrigin < 0) ||
 				!InitialPositionSet || ItemsView is not CarouselView carousel || carousel.Loop)
 			{
 				return -1;
@@ -1584,7 +1584,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (!args.IsAnimated || (target == carousel.Position && IsNotifyingSourceReset))
 			{
-				using var indexPath = GetScrollToIndexPath(target);
+				// The first item's path can share a wrapper with the enclosing offset repair scroll.
+				var indexPath = GetScrollToIndexPath(target);
 				if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
 				{
 					return -1;

@@ -392,13 +392,17 @@ namespace Microsoft.Maui.DeviceTests
 			AssertSourceOffsetRepairRedirectCentersReplacementItem(scrollToMode: null, useCurrentItem: true, loop: loop);
 
 		[Theory]
-		[InlineData(ScrollToMode.Position)]
-		[InlineData(ScrollToMode.Element)]
-		public Task SourceOffsetRepairScrollToRedirectCentersReplacementItem(ScrollToMode scrollToMode) =>
-			AssertSourceOffsetRepairRedirectCentersReplacementItem(scrollToMode);
+		[InlineData(ScrollToMode.Position, true, 3)]
+		[InlineData(ScrollToMode.Element, true, 3)]
+		[InlineData(ScrollToMode.Position, false, 3)]
+		[InlineData(ScrollToMode.Element, false, 3)]
+		[InlineData(ScrollToMode.Position, false, 0)]
+		[InlineData(ScrollToMode.Element, false, 0)]
+		public Task SourceOffsetRepairScrollToRedirectCentersReplacementItem(ScrollToMode scrollToMode, bool loop, int target) =>
+			AssertSourceOffsetRepairRedirectCentersReplacementItem(scrollToMode, loop: loop, target: target);
 
 		async Task AssertSourceOffsetRepairRedirectCentersReplacementItem(
-			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true)
+			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true, int target = 3)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -409,7 +413,6 @@ namespace Microsoft.Maui.DeviceTests
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
 			var indicator = new IndicatorView();
-			const int target = 3;
 			var carousel = new CarouselView
 			{
 				Loop = loop,
