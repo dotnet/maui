@@ -364,8 +364,7 @@ namespace Microsoft.Maui.Controls
 					!_itemsChangedBeforeAbortedBindingContext && itemsBinding == _reattachedItemsSourceBinding &&
 					IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext) &&
 					CanReconcileWithReattachedIndex(indexBinding) &&
-					indexBinding is TypedBindingBase { Source: not (null or RelativeBindingSource) } typedIndex &&
-					typedIndex.HasAppliedSource(typedIndex.Source))
+					HasAppliedExplicitSource(indexBinding))
 					return true;
 
 				if (itemBinding is null && HasExplicitSource(itemsBinding) && HasExplicitSource(indexBinding) &&
@@ -678,6 +677,13 @@ namespace Microsoft.Maui.Controls
 
 		static bool HasExplicitSource(BindingBase binding) => binding is
 			Binding { Source: not (null or RelativeBindingSource) } or TypedBindingBase { Source: not (null or RelativeBindingSource) };
+
+		static bool HasAppliedExplicitSource(BindingBase binding) => binding switch
+		{
+			Binding { Source: not (null or RelativeBindingSource) } ordinary => ordinary.HasAppliedSource(ordinary.Source),
+			TypedBindingBase { Source: not (null or RelativeBindingSource) } typed => typed.HasAppliedSource(typed.Source),
+			_ => false
+		};
 
 		static bool IsImplicitBinding(BindingBase binding) => binding is
 			Binding { Source: null } or TypedBindingBase { Source: null };

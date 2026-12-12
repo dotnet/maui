@@ -3547,14 +3547,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void ExplicitTwoWayIndexReconcilesRemovalBeforeCollectionObservers(bool sharedContextItems)
+		[InlineData(true, true)]
+		public void ExplicitTwoWayIndexReconcilesRemovalBeforeCollectionObservers(bool sharedContextItems, bool useTypedIndex = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var indexSource = new PickerSelectionContext(null, selectedIndex: 1);
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
 				source: sharedContextItems ? null : new PickerSelectionContext(items)));
-			picker.SetBinding(Picker.SelectedIndexProperty, sharedContextItems
+			picker.SetBinding(Picker.SelectedIndexProperty, useTypedIndex
 				? new TypedBinding<PickerSelectionContext, int>(model => (model.SelectedIndex, true),
 					(model, index) => model.SelectedIndex = index, null) { Source = indexSource, Mode = BindingMode.TwoWay }
 				: new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay, source: indexSource));
