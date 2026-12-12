@@ -398,6 +398,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false)]
 		[InlineData(false, nameof(Picker.ItemsSource))]
 		[InlineData(false, nameof(Picker.ItemsSource), true)]
+		[InlineData(false, nameof(Picker.ItemsSource), false, true)]
+		[InlineData(false, nameof(Picker.ItemsSource), true, true)]
 #if ANDROID
 		[InlineData(true)]
 		[InlineData(true, nameof(IPicker.Items))]

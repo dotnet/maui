@@ -1176,7 +1176,7 @@ namespace Microsoft.Maui.Controls
 
 			var itemsSourceMapping = pickerHandler._mapper.GetProperty(nameof(ItemsSource));
 			if (itemsSourceMapping is null || (!ReferenceEquals(itemsSourceMapping, s_defaultItemsSourceMapping) &&
-				(!inputOnlySelection || GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null ||
+				(!inputOnlySelection ||
 				 !ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))))
 				return false;
 
@@ -1821,7 +1821,8 @@ namespace Microsoft.Maui.Controls
 				if (IsApplyingBindingContext && _itemsSourceChangedSinceBindingsCompleted &&
 					!_itemsSourceReplacedSelection && Handler is PickerHandler legacyHandler &&
 					!ReferenceEquals(legacyHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
-					GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+					(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
+					 IsInputOnlySelectionBinding(SelectedItemProperty)) &&
 					IsInputOnlySelectionBinding(SelectedIndexProperty))
 				{
 					var bindingContext = BindingContext;
