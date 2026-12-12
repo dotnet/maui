@@ -869,7 +869,11 @@ namespace Microsoft.Maui.Controls
 		}
 
 		private protected override void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
-			=> UpdateHandlerValue(property.PropertyName, didChange);
+		{
+			UpdateHandlerValue(property.PropertyName, didChange);
+			if (didChange && RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				StyleSheets.CssCascade.OnParentValueChanged(this, property);
+		}
 
 		/// <summary>Method that is called when a bound property is changed.</summary>
 		/// <param name="propertyName">The name of the bound property that changed.</param>

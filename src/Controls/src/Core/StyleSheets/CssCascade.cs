@@ -27,6 +27,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static readonly ConditionalWeakTable<Element, object> s_parentsWithScopedStateRules = new();
 		static readonly object s_scopedStateRulesMarker = new();
 		static readonly ConditionalWeakTable<Window, MediaState> s_mediaResults = new();
+		static readonly ConditionalWeakTable<Element, object> s_parentsWithInheritedValues = new();
+		static readonly object s_inheritedValuesMarker = new();
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
@@ -74,6 +76,26 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		[ThreadStatic]
 		static Element? s_applyingValues;
+
+		public static void OnParentValueChanged(Element parent, BindableProperty property)
+		{
+			if (parent == s_applyingValues || !s_parentsWithInheritedValues.TryGetValue(parent, out _))
+				return;
+
+			var children = ((IVisualTreeElement)parent).GetVisualChildren();
+			var hasDependencies = false;
+			for (var i = 0; i < children.Count; i++)
+			{
+				if (children[i] is not Element child || child.Parent != parent
+					|| !s_states.TryGetValue(child, out var state) || state.ParentProperties is not { } properties)
+					continue;
+				hasDependencies = true;
+				if (properties.Contains(property))
+					Apply(child, state.AppliedSheets);
+			}
+			if (!hasDependencies)
+				s_parentsWithInheritedValues.Remove(parent);
+		}
 
 		public static void OnImplicitStyleChanged(Element element)
 		{
@@ -193,8 +215,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				s_applyingValues = applying;
 			}
 			s_states.AddOrUpdate(element, state);
-			if (state.UsesThicknessFallback)
+			if (state.UsesThicknessFallback || state.ParentProperties != null)
 				state.AppliedSheets = sheets;
+			if (state.ParentProperties != null && element.Parent is { } parent)
+				s_parentsWithInheritedValues.GetValue(parent, static _ => s_inheritedValuesMarker);
 			// A descendant-local sheet can depend on the position of any ancestor.
 			if (state.UsesSiblings && !parentState.UsesSiblings)
 				for (var ancestor = element.Parent; ancestor != null; ancestor = ancestor.Parent)
@@ -447,13 +471,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			// font-style and font-weight both set FontAttributes.
 			if (property == FontElement.FontAttributesProperty)
-				return TryGetFontAttributes(element, property, candidates, parentState, out applied);
+				return TryGetFontAttributes(element, property, candidates, parentState, state, out applied);
 			if (property == View.MarginProperty || property == PaddingElement.PaddingProperty)
 				return TryGetThickness(element, property, candidates, parentState, state, oldSpecificity, out applied);
 
 			foreach (var candidate in candidates)
 			{
-				if (TryConvert(element, property, candidate, parentState, out var value))
+				if (TryConvert(element, property, candidate, parentState, state, out var value))
 				{
 					applied = new AppliedValue(candidate.GetSpecificity(), value);
 					return true;
@@ -474,7 +498,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			{
 				if (candidate.Name == aggregate)
 				{
-					if (!TryConvert(element, property, candidate, parentState, out var converted) || converted is not Thickness thickness)
+					if (!TryConvert(element, property, candidate, parentState, state, out var converted) || converted is not Thickness thickness)
 						continue;
 					left ??= thickness.Left;
 					top ??= thickness.Top;
@@ -499,11 +523,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						&& parent.GetProperty(aggregate, inheriting: false) is { } parentProperty
 						&& ((BindableObject)parent).GetValue(parentProperty) is Thickness parentThickness)
 					{
+						state.TrackParentProperty(parentProperty);
 						side = candidate.Name.EndsWith("-left", StringComparison.Ordinal) ? parentThickness.Left
 							: candidate.Name.EndsWith("-top", StringComparison.Ordinal) ? parentThickness.Top
 							: candidate.Name.EndsWith("-right", StringComparison.Ordinal) ? parentThickness.Right : parentThickness.Bottom;
 					}
-					else if (TryConvert(element, sideProperty, candidate, parentState, out var converted) && converted is double length)
+					else if (TryConvert(element, sideProperty, candidate, parentState, state, out var converted) && converted is double length)
 						side = length;
 					else
 						continue;
@@ -545,7 +570,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return true;
 		}
 
-		static bool TryGetFontAttributes(VisualElement element, BindableProperty property, List<Candidate> candidates, ElementState parentState, out AppliedValue applied)
+		static bool TryGetFontAttributes(VisualElement element, BindableProperty property, List<Candidate> candidates, ElementState parentState, ElementState state, out AppliedValue applied)
 		{
 			Candidate? styleWinner = null, weightWinner = null;
 			var attributes = FontAttributes.None;
@@ -555,7 +580,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				var isWeight = candidate.Name == "font-weight";
 				if ((isWeight ? weightWinner : styleWinner) != null)
 					continue;
-				if (!TryConvert(element, property, candidate, parentState, out var value) || value is not FontAttributes flags)
+				if (!TryConvert(element, property, candidate, parentState, state, out var value) || value is not FontAttributes flags)
 					continue;
 				if (isWeight)
 				{
@@ -577,7 +602,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return winner != null;
 		}
 
-		static bool TryConvert(VisualElement element, BindableProperty property, Candidate candidate, ElementState parentState, out object? value)
+		static bool TryConvert(VisualElement element, BindableProperty property, Candidate candidate, ElementState parentState, ElementState state, out object? value)
 		{
 			var text = candidate.Value;
 			if (IsKeyword(text, "unset") || IsKeyword(text, "revert"))
@@ -590,13 +615,20 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 			if (IsKeyword(text, "inherit"))
 			{
+				// Explicit inheritance reads the parent's effective value. FontAttributes is shared
+				// by two CSS properties, so keep its per-declaration fallback.
+				if (candidate.Order >= 0 && property != FontElement.FontAttributesProperty
+					&& TryGetParentValue(element, candidate.Name, property, state, out value))
+					return true;
+
 				if (parentState.Inherited != null && parentState.Inherited.TryGetValue(candidate.Name, out var inherited))
 				{
 					foreach (var fallback in inherited)
-						if (TryConvert(element, property, fallback, ElementState.Empty, out value))
+						if (TryConvert(element, property, fallback, ElementState.Empty, state, out value))
 							return true;
 				}
-				value = GetParentValue(element, candidate.Name, property);
+				if (!TryGetParentValue(element, candidate.Name, property, state, out value))
+					value = property.GetDefaultValue(element);
 				// A parent's combined FontAttributes doesn't identify which declaration supplied Bold.
 				if (candidate.Name == "font-style" && value is FontAttributes flags)
 					value = flags & FontAttributes.Italic;
@@ -623,12 +655,17 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 		}
 
-		static object GetParentValue(VisualElement element, string name, BindableProperty property)
+		static bool TryGetParentValue(VisualElement element, string name, BindableProperty property, ElementState state, out object? value)
 		{
 			if (element.Parent is IStylable parent && parent.GetProperty(name, inheriting: false) is { } parentProperty
 				&& parentProperty.ReturnType == property.ReturnType)
-				return ((BindableObject)parent).GetValue(parentProperty);
-			return property.GetDefaultValue(element);
+			{
+				state.TrackParentProperty(parentProperty);
+				value = ((BindableObject)parent).GetValue(parentProperty);
+				return true;
+			}
+			value = null;
+			return false;
 		}
 
 		internal static bool IsKeyword(string value, string keyword) => string.Equals(value, keyword, StringComparison.OrdinalIgnoreCase);
@@ -746,7 +783,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			public bool UsesHover { get; init; }
 			public bool UsesSiblings { get; }
 			public bool UsesThicknessFallback { get; set; }
+			public HashSet<BindableProperty>? ParentProperties { get; private set; }
 			public List<StyleSheet>? AppliedSheets { get; set; }
+
+			public void TrackParentProperty(BindableProperty property)
+				=> (ParentProperties ??= new()).Add(property);
 
 			/// <summary>The values set on the element by the last pass, to replace them on the next one.</summary>
 			public Dictionary<BindableProperty, AppliedValue>? Applied { get; set; }

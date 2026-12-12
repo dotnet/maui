@@ -109,6 +109,40 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(new Thickness(1, 30, 30, 30), label.Margin);
 		}
 
+		[Fact]
+		public void ExplicitInheritRefreshesWhenTheParentValueChanges()
+		{
+			var label = new Label();
+			var layout = new StackLayout { BackgroundColor = Colors.Red, Children = { label } };
+			var replacement = new StackLayout { BackgroundColor = Colors.Green };
+			CreatePage("label { background-color: inherit; }", new Grid { Children = { layout, replacement } });
+			Assert.Equal(Colors.Red, label.BackgroundColor);
+
+			layout.BackgroundColor = Colors.Blue;
+			Assert.Equal(Colors.Blue, label.BackgroundColor);
+
+			layout.Children.Remove(label);
+			replacement.Children.Add(label);
+			Assert.Equal(Colors.Green, label.BackgroundColor);
+			layout.BackgroundColor = Colors.Pink;
+			Assert.Equal(Colors.Green, label.BackgroundColor);
+			replacement.BackgroundColor = Colors.Orange;
+			Assert.Equal(Colors.Orange, label.BackgroundColor);
+		}
+
+		[Fact]
+		public void ExplicitInheritUsesParentsEffectiveValueOverCssDeclaration()
+		{
+			var child = new Label { StyleId = "child" };
+			var parent = new Label { StyleId = "parent", FontSize = 20 };
+			parent.AddLogicalChild(child);
+			CreatePage("#parent { font-size: 12; } #child { font-size: unset; }", parent);
+			Assert.Equal(20, child.FontSize);
+
+			parent.FontSize = 24;
+			Assert.Equal(24, child.FontSize);
+		}
+
 		[Theory]
 		[InlineData("label/**/.primary", true)]
 		[InlineData("label /**/.primary", false)]
