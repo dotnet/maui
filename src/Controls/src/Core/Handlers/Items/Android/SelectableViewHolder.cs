@@ -43,9 +43,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// Only MAUI row views can identify a replacement listener without invoking it.
 		internal bool CanTrackClickListener => ItemView is ItemContentView or ItemTextView;
 
-		internal void UpdateClickListener(bool enableSelection, bool enableTapFeedback = false, bool clearSelectionListener = false)
+		internal void UpdateClickListener(bool enableSelection, bool enableTapFeedback = false, bool clearSelectionListener = false,
+			bool refreshSelectionListener = false)
 		{
-			if (clearSelectionListener || !_clickListenerInitialized || _isSelectionEnabled != enableSelection)
+			if (clearSelectionListener || !_clickListenerInitialized || _isSelectionEnabled != enableSelection ||
+				(enableSelection && refreshSelectionListener))
 			{
 				_clickListenerInitialized = true;
 				_isSelectionEnabled = enableSelection;
@@ -53,7 +55,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					if (!ItemView.HasOnClickListeners)
 					{
-						_enabledClickability = !ItemView.Clickable;
+						// A refresh can restore a listener within the same enablement period.
+						if (!_installedClickListener)
+							_enabledClickability = !ItemView.Clickable;
 						ItemView.SetOnClickListener(this);
 						_installedClickListener = true;
 					}

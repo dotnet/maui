@@ -42,7 +42,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			// Recycled ViewHolders may have been created before SelectionMode or item tapping changed
-			UpdateClickListener(selectable);
+			UpdateClickListener(selectable, refreshSelectionListener: !ItemsView.IsItemTapEnabled);
 
 			// RecyclerView can rebind a holder without recycling it first.
 			if (!_currentViewHolders.Contains(selectable))
@@ -93,14 +93,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void UpdateSelectionMode()
 		{
 			var selectionEnabled = ItemsView.SelectionMode != SelectionMode.None;
+			// A selection-only refresh can reclaim a native listener slot the app has cleared.
+			var selectionOnly = !ItemsView.IsItemTapEnabled;
 			// Selection-only mode changes used to clear even an app-installed row listener.
-			var clearSelectionListener = !selectionEnabled && !ItemsView.IsItemTapEnabled;
+			var clearSelectionListener = !selectionEnabled && selectionOnly;
 			foreach (var holder in _currentViewHolders)
 			{
 				if (holder.UsesAdapterClickPolicy)
-					UpdateClickListener(holder, clearSelectionListener);
+					UpdateClickListener(holder, clearSelectionListener, refreshSelectionListener: selectionOnly);
 				else
-					holder.UpdateClickListener(selectionEnabled, clearSelectionListener: clearSelectionListener);
+					holder.UpdateClickListener(selectionEnabled, clearSelectionListener: clearSelectionListener, refreshSelectionListener: selectionOnly);
 			}
 		}
 
@@ -141,14 +143,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UpdateClickListener(_currentViewHolders[i]);
 		}
 
-		void UpdateClickListener(SelectableViewHolder holder, bool clearSelectionListener = false)
+		void UpdateClickListener(SelectableViewHolder holder, bool clearSelectionListener = false, bool refreshSelectionListener = false)
 		{
 			if (!holder.UsesAdapterClickPolicy)
 				return;
 
 			var enabled = IsClickEnabled(holder);
 			var tapFeedback = ItemsView.IsItemTapEnabled && holder.CanTrackClickListener;
-			holder.UpdateClickListener(enabled, tapFeedback, clearSelectionListener: clearSelectionListener && !enabled);
+			holder.UpdateClickListener(enabled, tapFeedback, clearSelectionListener: clearSelectionListener && !enabled,
+				refreshSelectionListener: refreshSelectionListener);
 		}
 
 		internal void MarkPlatformSelection(SelectableItemsView selectableItemsView)

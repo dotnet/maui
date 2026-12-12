@@ -2182,17 +2182,25 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("Item", itemsView.SelectedItem);
 				Assert.Equal(1, clicks);
 
+				holder.ItemView.SetOnClickListener(null);
+				itemsView.SelectionMode = SelectionMode.Multiple;
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Equal("Item", Assert.Single(itemsView.SelectedItems));
+				Assert.Equal(2, clicks);
+
 				using var listener = new TestRowClickListener();
 				holder.ItemView.SetOnClickListener(listener);
+				itemsView.SelectionMode = SelectionMode.Single;
 				Assert.True(holder.ItemView.PerformClick());
 				Assert.Equal(1, listener.ClickCount);
+				Assert.Equal(2, clicks);
 
 				itemsView.SelectionMode = SelectionMode.None;
 				Assert.False(holder.ItemView.HasOnClickListeners);
 				Assert.False(holder.ItemView.Clickable);
 				Assert.False(holder.ItemView.PerformClick());
 				Assert.Equal(1, listener.ClickCount);
-				Assert.Equal(1, clicks);
+				Assert.Equal(2, clicks);
 			});
 		}
 
@@ -2219,6 +2227,46 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(viewHolder.ItemView.HasOnClickListeners,
 					"Items should still have click listeners after changing SelectionMode from Single to Multiple");
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SelectionOnlyRefreshRestoresRemovedClickListener(bool rebind)
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var platform = handler.PlatformView;
+				var holder = Assert.IsAssignableFrom<SelectableViewHolder>(LayoutAndGetViewHolder(platform));
+				var row = holder.ItemView;
+				Assert.True(row.HasOnClickListeners);
+
+				var clicks = 0;
+				holder.Clicked += (_, _) => clicks++;
+				row.SetOnClickListener(null);
+				Assert.False(row.HasOnClickListeners);
+
+				if (rebind)
+					platform.GetAdapter().OnBindViewHolder(holder, 0);
+				else
+					collectionView.SelectionMode = SelectionMode.Multiple;
+
+				Assert.True(row.PerformClick());
+				Assert.Equal(1, clicks);
+				if (rebind)
+					Assert.Equal("Item", collectionView.SelectedItem);
+				else
+					Assert.Equal("Item", Assert.Single(collectionView.SelectedItems));
 			});
 		}
 
