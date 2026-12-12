@@ -191,6 +191,15 @@ public static class AsyncBindingExpression
 		static NameSyntax Qualify(INamedTypeSymbol type, SyntaxNode node)
 			=> SyntaxFactory.ParseName(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).WithTriviaFrom(node);
 
+		static bool ContainsAnonymousType(ITypeSymbol type) => type switch
+		{
+			INamedTypeSymbol { IsAnonymousType: true } => true,
+			INamedTypeSymbol named => named.TypeArguments.Any(ContainsAnonymousType)
+				|| named.ContainingType is { } containingType && ContainsAnonymousType(containingType),
+			IArrayTypeSymbol array => ContainsAnonymousType(array.ElementType),
+			_ => false,
+		};
+
 		static string FormatConstant(object? value)
 		{
 			var culture = System.Globalization.CultureInfo.InvariantCulture;
@@ -250,10 +259,25 @@ public static class AsyncBindingExpression
 			var format = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 			var receiverName = $"{contextName}IndexReceiver{node.SpanStart}";
 			var keyName = $"{contextName}IndexKey{node.SpanStart}";
-			var receiverTypeName = receiverType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(format);
+			var key = rewritten.ArgumentList.Arguments[0].Expression.ToString();
+			string typeArguments;
+			if (ContainsAnonymousType(receiverType) || ContainsAnonymousType(resultType) || ContainsAnonymousType(keyType))
+			{
+				typeArguments = "";
+				if (!ContainsAnonymousType(keyType))
+					// Keep the indexer's implicit key conversion without naming the receiver or result types.
+					key = $"global::System.ValueTuple.Create<{keyType.ToDisplayString(format)}>({key}).Item1";
+				else if (!SymbolEqualityComparer.Default.Equals(model.GetTypeInfo(arguments.Arguments[0].Expression).Type, keyType))
+					return rewritten;
+			}
+			else
+			{
+				var receiverTypeName = receiverType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(format);
+				typeArguments = $"<{receiverTypeName}, {keyType.ToDisplayString(format)}, {resultType.ToDisplayString(format)}>";
+			}
 			return SyntaxFactory.ParseExpression($"""
-				{contextName}.ReadIndex<{receiverTypeName}, {keyType.ToDisplayString(format)}, {resultType.ToDisplayString(format)}>(
-					{rewritten.Expression}!, {rewritten.ArgumentList.Arguments[0].Expression}, static ({receiverName}, {keyName}) => {receiverName}[{keyName}])
+				{contextName}.ReadIndex{typeArguments}(
+					{rewritten.Expression}!, {key}, static ({receiverName}, {keyName}) => {receiverName}[{keyName}])
 				""").WithTriviaFrom(node);
 		}
 

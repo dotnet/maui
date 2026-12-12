@@ -389,6 +389,45 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
+	[InlineData("new[] { Task.FromResult(new { vm.Name }) }[0]")]
+	[InlineData("vm.CreateStore(new { vm.Name })[0]")]
+	[InlineData("vm.CreateKeyedStore(new { Id = 0 }, new { vm.Name })[new { Id = 0 }]")]
+	public void ExplicitAsyncGetterSupportsAnonymousTypesInIndexedPaths(string access)
+	{
+		var source = $$"""
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class Store<T>(T value)
+			{
+				public Task<T> this[byte key] => Task.FromResult(value);
+				public Task<T> this[long key] => throw new System.InvalidOperationException("wrong indexer");
+			}
+			public sealed class KeyedStore<TKey, T>(T value)
+			{
+				public Task<T> this[TKey key] => Task.FromResult(value);
+				public Task<T> this[object key] => throw new System.InvalidOperationException("wrong indexer");
+			}
+			public sealed class VM
+			{
+				public string Name => "ready";
+				public Store<T> CreateStore<T>(T value) => new(value);
+				public KeyedStore<TKey, T> CreateKeyedStore<TKey, T>(TKey key, T value) => new(value);
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty,
+						Binding.Create(static async (VM vm) => (await {{access}}).Name));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("ready", RunScenario(source));
+	}
+
+	[Theory]
 	[InlineData("vm.Values[0]", "Values[0]")]
 	[InlineData("vm.Values?[0]", "Values[]")]
 	public void ExplicitAsyncGetterObservesNamedIndexer(string access, string notification)
