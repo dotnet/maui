@@ -980,7 +980,7 @@ namespace Microsoft.Maui.Controls
 				{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } };
 		}
 
-		static bool CanRetainAncestorItemSlot(BindingBase binding)
+		static bool CanRetainAncestorSelectionSlot(BindingBase binding)
 		{
 			if (binding is TypedBindingBase)
 				return true;
@@ -1244,8 +1244,9 @@ namespace Microsoft.Maui.Controls
 				{
 					var index = SelectedIndex;
 					reconcileEquivalentItemsInOrder = HaveEquivalentItems(oldValue, newValue) ||
-						(CanReconcileEquivalentItemsInOrderForRetainedSlot() && indexBinding is TypedBindingBase &&
-						 (itemBinding is null || CanRetainAncestorItemSlot(itemBinding)) &&
+						(CanReconcileEquivalentItemsInOrderForRetainedSlot() &&
+						 CanRetainAncestorSelectionSlot(indexBinding) &&
+						 (itemBinding is null || CanRetainAncestorSelectionSlot(itemBinding)) &&
 						 index >= 0 && oldValue is not null && index < oldValue.Count &&
 						 newValue is not null && index < newValue.Count && Equals(oldValue[index], newValue[index]) &&
 						 newValue.IndexOf(SelectedItem) == index);

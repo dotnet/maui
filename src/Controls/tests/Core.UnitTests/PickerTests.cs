@@ -6049,8 +6049,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, true, true)]
 		[InlineData(true, false, false, "A")]
 		[InlineData(true, true, false, "A")]
+		[InlineData(true, false, false, "A", true)]
+		[InlineData(true, true, false, "A", true)]
+		[InlineData(true, false, false, "C", true)]
 		public void TypedAncestorInputIndexRetainsNotificationOrderWhenReplacementKeepsSelection(
-			bool replaceItems, bool bindIndexFirst = false, bool equivalentReplacement = false, string firstReplacementItem = "C")
+			bool replaceItems, bool bindIndexFirst = false, bool equivalentReplacement = false, string firstReplacementItem = "C",
+			bool composite = false)
 		{
 			var picker = new Picker();
 			var items = new[] { "A", "B" };
@@ -6063,12 +6067,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			var observed = new List<(int Index, object Item)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
-			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
+			var indexBinding = new TypedBinding<PickerSelectionContext, int>(
 				model => (model.SelectedIndex, true), null, null)
 			{
 				Mode = BindingMode.OneWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
-			});
+			};
+			picker.SetBinding(Picker.SelectedIndexProperty, composite
+				? new MultiBinding { Bindings = [indexBinding], Converter = new PickerItemConverter(), Mode = BindingMode.OneWay }
+				: indexBinding);
 			if (bindIndexFirst)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			Assert.Equal("A", picker.SelectedItem);
