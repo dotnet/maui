@@ -826,7 +826,7 @@ namespace Microsoft.Maui.Controls
 				if (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedWhileApplyingBindingContext &&
 					!_itemsChangedBeforeAbortedBindingContext &&
 					GetStandaloneTwoWayTypedAncestorIndexBinding() is not null &&
-					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: ItemsSource is null && itemsSourceBinding is null))
+					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: itemsSourceBinding is null))
 					return false;
 
 				return true;

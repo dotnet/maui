@@ -63,9 +63,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(true, true)]
-		public async Task PickerPreservesWritableAncestorSelectionOrderWithInlineItems(bool bindIndex, bool wrapIndexMapper = false)
+		[InlineData(true, true, true)]
+		public async Task PickerPreservesWritableAncestorSelectionOrderWithStableItems(bool bindIndex, bool wrapIndexMapper = false,
+			bool assignItemsSource = false)
 		{
-			var picker = new Picker { Items = { "A", "B" } };
+			var picker = assignItemsSource ? new Picker { ItemsSource = new[] { "A", "B" } } : new Picker { Items = { "A", "B" } };
 			var previous = new AncestorItemContext { Choice = "A", Index = 0 };
 			var next = new AncestorItemContext { Choice = "B", Index = 1 };
 			var parent = new ContentView { BindingContext = previous, Content = picker };
