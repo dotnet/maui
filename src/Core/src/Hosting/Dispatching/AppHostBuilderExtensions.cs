@@ -41,66 +41,84 @@ namespace Microsoft.Maui.Hosting
 				return builder;
 			}
 
-			IDictionary environmentVariables = Environment.GetEnvironmentVariables();
+			var settings = GetAspireConfigurationSettings(Environment.GetEnvironmentVariables());
 
-			string devTunnelId = environmentVariables["DEVTUNNEL_ID"]?.ToString() ?? string.Empty;
-
-			var variablesToInclude = new HashSet<string>
+			// Apps that are not launched by Aspire have none of these variables, so don't add
+			// an empty configuration source (and rebuild the configuration) for them.
+			if (settings is not null)
 			{
-				"ASPNETCORE_ENVIRONMENT",
-				"ASPNETCORE_URLS",
-				"DOTNET_ENVIRONMENT",
-				"DOTNET_LAUNCH_PROFILE",
-				"DOTNET_SYSTEM_CONSOLE_ALLOW_ANSI_COLOR_REDIRECTION"
-			};
-
-			var prefixesToRemove = new List<string>
-			{
-				"ASPNETCORE_",
-				"DOTNET_",
-			};
-
-			List<KeyValuePair<string, string?>> settings = [];
-			foreach (object variableNameObject in environmentVariables.Keys)
-			{
-				string variableName = (string)variableNameObject;
-				if (variablesToInclude.Contains(variableName)
-					|| variableName.StartsWith("OTEL_", StringComparison.OrdinalIgnoreCase)
-					|| variableName.StartsWith("LOGGING__CONSOLE", StringComparison.OrdinalIgnoreCase)
-					|| variableName.StartsWith("services__", StringComparison.OrdinalIgnoreCase))
-				{
-					string value = (string)environmentVariables[variableName]!;
-
-					// Normalize the key, matching the logic here:
-					// https://github.dev/dotnet/runtime/blob/main/src/libraries/Microsoft.Extensions.Configuration.EnvironmentVariables/src/EnvironmentVariablesConfigurationProvider.cs
-					variableName = variableName.Replace("__", ":", StringComparison.OrdinalIgnoreCase);
-
-					// For defined prefixes, add the variable with the prefix removed, matching the logic
-					// in EnvironmentVariablesConfigurationProvider.cs. Also add the variable with the
-					// prefix intact, which matches the normal HostApplicationBuilder behavior, where
-					// there's an EnvironmentVariablesConfigurationProvider added with and another one
-					// without the prefix set.
-					foreach (var prefix in prefixesToRemove)
-					{
-						if (variableName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-						{
-							settings.Add(new KeyValuePair<string, string?>(variableName, value));
-							variableName = variableName.Substring(prefix.Length);
-							break;
-						}
-					}
-
-					if (!string.IsNullOrEmpty(devTunnelId))
-					{
-						value = ReplaceLocalhost(value, devTunnelId);
-					}
-					settings.Add(new KeyValuePair<string, string?>(variableName, value));
-				}
+				builder.Configuration.AddInMemoryCollection(settings);
 			}
 
-			builder.Configuration.AddInMemoryCollection(settings);
-
 			return builder;
+		}
+
+		internal static List<KeyValuePair<string, string?>>? GetAspireConfigurationSettings(IDictionary environmentVariables)
+		{
+			string? devTunnelId = null;
+			List<KeyValuePair<string, string?>>? settings = null;
+
+			foreach (DictionaryEntry entry in environmentVariables)
+			{
+				if (entry.Key is not string variableName || !IsAspireVariable(variableName))
+				{
+					continue;
+				}
+
+				devTunnelId ??= environmentVariables["DEVTUNNEL_ID"] as string ?? string.Empty;
+				settings ??= [];
+
+				string value = entry.Value as string ?? string.Empty;
+
+				// Normalize the key, matching the logic here:
+				// https://github.dev/dotnet/runtime/blob/main/src/libraries/Microsoft.Extensions.Configuration.EnvironmentVariables/src/EnvironmentVariablesConfigurationProvider.cs
+				variableName = variableName.Replace("__", ":", StringComparison.OrdinalIgnoreCase);
+
+				// For defined prefixes, add the variable with the prefix removed, matching the logic
+				// in EnvironmentVariablesConfigurationProvider.cs. Also add the variable with the
+				// prefix intact, which matches the normal HostApplicationBuilder behavior, where
+				// there's an EnvironmentVariablesConfigurationProvider added with and another one
+				// without the prefix set.
+				int prefixLength = GetRemovablePrefixLength(variableName);
+				if (prefixLength > 0)
+				{
+					settings.Add(new KeyValuePair<string, string?>(variableName, value));
+					variableName = variableName.Substring(prefixLength);
+				}
+
+				if (devTunnelId.Length > 0)
+				{
+					value = ReplaceLocalhost(value, devTunnelId);
+				}
+				settings.Add(new KeyValuePair<string, string?>(variableName, value));
+			}
+
+			return settings;
+		}
+
+		static bool IsAspireVariable(string variableName) =>
+			variableName is "ASPNETCORE_ENVIRONMENT"
+				or "ASPNETCORE_URLS"
+				or "DOTNET_ENVIRONMENT"
+				or "DOTNET_LAUNCH_PROFILE"
+				or "DOTNET_SYSTEM_CONSOLE_ALLOW_ANSI_COLOR_REDIRECTION"
+			|| variableName.StartsWith("OTEL_", StringComparison.OrdinalIgnoreCase)
+			|| variableName.StartsWith("LOGGING__CONSOLE", StringComparison.OrdinalIgnoreCase)
+			|| variableName.StartsWith("services__", StringComparison.OrdinalIgnoreCase);
+
+		static int GetRemovablePrefixLength(string variableName)
+		{
+			if (variableName.StartsWith("ASPNETCORE_", StringComparison.OrdinalIgnoreCase))
+			{
+				return "ASPNETCORE_".Length;
+			}
+
+			if (variableName.StartsWith("DOTNET_", StringComparison.OrdinalIgnoreCase))
+			{
+				return "DOTNET_".Length;
+			}
+
+			return 0;
 		}
 
 		internal static string ReplaceLocalhost(string uri, string devTunnelId)

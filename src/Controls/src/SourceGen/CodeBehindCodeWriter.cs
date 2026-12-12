@@ -47,7 +47,7 @@ static class CodeBehindCodeWriter
 
 		var eventHandlerAccessor = GetEventHandlerAccessor(projItem, compilation);
 
-		// Preserve prior fields for EnC, but do not assign fields without a compatible live element.
+		// Preserve prior fields for EnC, but do not assign fields without a live element.
 		var fieldState = ReconcileNamedFieldsForHotReload(projItem!, compilation, ref namedFields);
 
 		var sb = new StringBuilder();
@@ -145,7 +145,7 @@ static class CodeBehindCodeWriter
 			{
 				sb.AppendLine($"\t\t[global::System.CodeDom.Compiler.GeneratedCode(\"Microsoft.Maui.Controls.SourceGen\", \"1.0.0.0\")]");
 
-				if (fieldState.GhostFieldNames.Contains(fname) || fieldState.ConditionallyAssignedFieldNames.Contains(fname))
+				if (fieldState.GhostFieldNames.Contains(fname))
 					sb.AppendLine($"\t\t{faccess} {ftype} {EscapeIdentifier(fname)} = default!;");
 				else
 					sb.AppendLine($"\t\t{faccess} {ftype} {EscapeIdentifier(fname)};");
@@ -181,12 +181,12 @@ static class CodeBehindCodeWriter
 		{
 			sb.AppendLine($"\t\t[global::System.CodeDom.Compiler.GeneratedCode(\"Microsoft.Maui.Controls.SourceGen\", \"1.0.0.0\")]");
 			// add MemberNotNull attributes
-			if (namedFields != null && namedFields.Any(f => !fieldState.GhostFieldNames.Contains(f.Item1) && !fieldState.ConditionallyAssignedFieldNames.Contains(f.Item1)))
+			if (namedFields != null && namedFields.Any(f => !fieldState.GhostFieldNames.Contains(f.Item1)))
 			{
 				sb.AppendLine($"#if NET5_0_OR_GREATER");
 				foreach ((var fname, _, _, _, _) in namedFields)
 				{
-					if (!fieldState.GhostFieldNames.Contains(fname) && !fieldState.ConditionallyAssignedFieldNames.Contains(fname))
+					if (!fieldState.GhostFieldNames.Contains(fname))
 						sb.AppendLine($"\t\t[global::System.Diagnostics.CodeAnalysis.MemberNotNullAttribute(nameof({EscapeIdentifier(fname)}))]");
 				}
 
@@ -208,21 +208,11 @@ static class CodeBehindCodeWriter
 
 			if (namedFields != null)
 			{
-				var conditionalFieldIndex = 0;
 				foreach ((var fname, var ftype, _, _, var xamlName) in namedFields)
 				{
 					if (fieldState.GhostFieldNames.Contains(fname))
 						continue;
-					if (fieldState.ConditionallyAssignedFieldNames.Contains(fname))
-					{
-						var valueName = $"__xamlField{conditionalFieldIndex++}";
-						sb.AppendLine($"\t\t\tif (global::Microsoft.Maui.Controls.NameScopeExtensions.FindByName<object>(this, {SymbolDisplay.FormatLiteral(xamlName, true)}) is {ftype} {valueName})");
-						sb.AppendLine($"\t\t\t\t{EscapeIdentifier(fname)} = {valueName};");
-					}
-					else
-					{
-						sb.AppendLine($"\t\t\t{EscapeIdentifier(fname)} = global::Microsoft.Maui.Controls.NameScopeExtensions.FindByName<{ftype}>(this, {SymbolDisplay.FormatLiteral(xamlName, true)});");
-					}
+					sb.AppendLine($"\t\t\t{EscapeIdentifier(fname)} = global::Microsoft.Maui.Controls.NameScopeExtensions.FindByName<{ftype}>(this, {SymbolDisplay.FormatLiteral(xamlName, true)});");
 				}
 			}
 			sb.AppendLine("#pragma warning restore IL2026, IL3050");
@@ -236,12 +226,12 @@ static class CodeBehindCodeWriter
 			sb.AppendLine();
 
 			// add MemberNotNull attributes
-			if (namedFields != null && namedFields.Any(f => !fieldState.GhostFieldNames.Contains(f.Item1) && !fieldState.ConditionallyAssignedFieldNames.Contains(f.Item1)))
+			if (namedFields != null && namedFields.Any(f => !fieldState.GhostFieldNames.Contains(f.Item1)))
 			{
 				sb.AppendLine($"#if NET5_0_OR_GREATER");
 				foreach ((var fname, _, _, _, _) in namedFields)
 				{
-					if (!fieldState.GhostFieldNames.Contains(fname) && !fieldState.ConditionallyAssignedFieldNames.Contains(fname))
+					if (!fieldState.GhostFieldNames.Contains(fname))
 						sb.AppendLine($"\t\t[global::System.Diagnostics.CodeAnalysis.MemberNotNullAttribute(nameof({EscapeIdentifier(fname)}))]");
 				}
 
@@ -512,16 +502,21 @@ static class CodeBehindCodeWriter
 		return string.Join(", ", warnings);
 	}
 
-	readonly record struct FieldReconciliation(HashSet<string> GhostFieldNames, HashSet<string> ConditionallyAssignedFieldNames);
+	readonly record struct FieldReconciliation(HashSet<string> GhostFieldNames);
 
 	/// <summary>Keeps generated fields additive across Hot Reload edits to avoid EnC field rude edits.</summary>
+	/// <remarks>
+	/// Fields of removed or renamed elements are kept (unassigned). When an x:Name now names an element of
+	/// another type, the current type wins: the generator can't tell whether the run that recorded the previous
+	/// type reached the running app, as it may have been discarded or failed to build
+	/// (https://github.com/dotnet/maui/issues/41442). If it did, the type change is a regular rude edit.
+	/// </remarks>
 	static FieldReconciliation ReconcileNamedFieldsForHotReload(ProjectItem projItem, Compilation compilation, ref IEnumerable<(string name, string type, string accessModifier, XmlType xmlType, string xamlName)>? namedFields)
 	{
 		var ghostFieldNames = new HashSet<string>(System.StringComparer.Ordinal);
-		var conditionallyAssignedFieldNames = new HashSet<string>(System.StringComparer.Ordinal);
 
 		if (!projItem.EnableIncrementalHotReload || namedFields == null)
-			return new(ghostFieldNames, conditionallyAssignedFieldNames);
+			return new(ghostFieldNames);
 
 		var assemblyName = compilation.AssemblyName ?? string.Empty;
 		var targetFramework = projItem.TargetFramework ?? string.Empty;
@@ -540,17 +535,21 @@ static class CodeBehindCodeWriter
 		var merged = new List<(string name, string type, string accessModifier, XmlType xmlType, string xamlName)>();
 		var mergedNames = new HashSet<string>(System.StringComparer.Ordinal);
 
-		// Preserve prior declarations and order.
+		// Preserve prior declarations and order; the current XAML decides the type of fields it still declares.
 		foreach (var kvp in accumulated)
 		{
-			var hasCurrentField = currentByName.TryGetValue(kvp.Key, out var current);
-			merged.Add((kvp.Key, kvp.Value.Type, kvp.Value.AccessModifier, kvp.Value.XmlType, hasCurrentField ? current.xamlName : kvp.Key));
 			mergedNames.Add(kvp.Key);
-
-			if (!hasCurrentField)
+			if (currentByName.TryGetValue(kvp.Key, out var current))
+			{
+				merged.Add(string.Equals(current.type, kvp.Value.Type, StringComparison.Ordinal)
+					? (kvp.Key, kvp.Value.Type, kvp.Value.AccessModifier, kvp.Value.XmlType, current.xamlName)
+					: current);
+			}
+			else
+			{
+				merged.Add((kvp.Key, kvp.Value.Type, kvp.Value.AccessModifier, kvp.Value.XmlType, kvp.Key));
 				ghostFieldNames.Add(kvp.Key);
-			else if (!string.Equals(current.type, kvp.Value.Type, StringComparison.Ordinal))
-				conditionallyAssignedFieldNames.Add(kvp.Key);
+			}
 		}
 
 		// Append new fields without changing prior declarations.
@@ -567,7 +566,7 @@ static class CodeBehindCodeWriter
 			toPersist[fname] = new(ftype, faccess, xmlType);
 		XamlHotReloadState.SetAccumulatedCodeBehindFields(assemblyName, targetFramework, stateKey, toPersist, projItem.HotReloadSessionToken);
 
-		return new(ghostFieldNames, conditionallyAssignedFieldNames);
+		return new(ghostFieldNames);
 	}
 
 	static bool IsValidFieldName(string name) =>

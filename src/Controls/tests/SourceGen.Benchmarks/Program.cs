@@ -18,6 +18,12 @@ static class Program
 {
 	static void Main(string[] args)
 	{
+		if (args.Length > 0 && args[0] == "--sibling-assignment")
+		{
+			SiblingAssignmentHarness.Run();
+			return;
+		}
+
 		var job = Job.Default
 			.WithId("SourceGen")
 			.WithLaunchCount(3)

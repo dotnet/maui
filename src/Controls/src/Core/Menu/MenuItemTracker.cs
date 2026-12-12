@@ -13,6 +13,8 @@ namespace Microsoft.Maui.Controls
 	{
 		int _flyoutDetails;
 		WeakReference<Page> _target;
+		// The Shell page whose menu items are tracked; unregistered when the Shell navigates away or stops being the target.
+		Page _shellChildPage;
 		List<WeakReference<Page>> _additionalTargets = new();
 		public MenuItemTracker()
 		{
@@ -211,9 +213,7 @@ namespace Microsoft.Maui.Controls
 				shell.Navigated += OnShellNavigated;
 				shell.Navigating += OnShellNavigating;
 
-				if (shell.GetCurrentShellPage() is Page currentShellPage)
-					RegisterChildPage(currentShellPage);
-
+				RegisterShellChildPage(shell.GetCurrentShellPage());
 				return;
 			}
 
@@ -227,19 +227,33 @@ namespace Microsoft.Maui.Controls
 
 		void OnShellNavigating(object sender, ShellNavigatingEventArgs e)
 		{
-			if (((Shell)sender).GetCurrentShellPage() is Page page)
-				UnregisterChildPage(page);
+			UnregisterShellChildPage();
 		}
 
 		void OnShellNavigated(object sender, ShellNavigatedEventArgs e)
 		{
-			if (((Shell)sender).GetCurrentShellPage() is Page page)
-			{
-				UnregisterChildPage(page);
-				RegisterChildPage(page);
-			}
-
+			RegisterShellChildPage(((Shell)sender).GetCurrentShellPage());
 			EmitCollectionChanged();
+		}
+
+		void RegisterShellChildPage(Page page)
+		{
+			UnregisterShellChildPage();
+
+			if (page is not null)
+			{
+				RegisterChildPage(page);
+				_shellChildPage = page;
+			}
+		}
+
+		void UnregisterShellChildPage()
+		{
+			if (_shellChildPage is Page page)
+			{
+				_shellChildPage = null;
+				UnregisterChildPage(page);
+			}
 		}
 
 		void UnregisterChildPage(Page page)
@@ -260,14 +274,16 @@ namespace Microsoft.Maui.Controls
 			if (page is FlyoutPage)
 				_flyoutDetails--;
 
+			((ObservableCollection<TMenuItem>)GetMenuItems(page)).CollectionChanged -= OnCollectionChanged;
+
 			if (page is Shell shell)
 			{
 				shell.Navigated -= OnShellNavigated;
 				shell.Navigating -= OnShellNavigating;
+				UnregisterShellChildPage();
 				return;
 			}
 
-			((ObservableCollection<TMenuItem>)GetMenuItems(page)).CollectionChanged -= OnCollectionChanged;
 			page.Descendants().OfType<Page>().ForEach(UnregisterChildPage);
 
 			page.DescendantAdded -= OnChildAdded;

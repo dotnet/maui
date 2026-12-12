@@ -74,6 +74,18 @@ jobs:
               const number = Number(value);
               if (!Number.isSafeInteger(number) || number < 1) continue;
               const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
+              // A loop that finished as ready is reopened when tests on the current head fail: Autopilot fixes them.
+              if (labels.some(l => l.name === 's/autopilot-waiting-for-maintainer-review') && !labels.some(l => l.name === 's/autopilot-running')) {
+                const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+                const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
+                const tests = comments.filter(c => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(`<!-- review-run-tests-head: ${pr.head.sha} -->`)).pop();
+                if (pr.state === 'open' && (tests?.body || '').includes('<!-- run-tests-result: FAILED -->')) {
+                  await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: 's/autopilot-waiting-for-maintainer-review' }).catch(() => {});
+                  await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-running'] });
+                  labels.push({ name: 's/autopilot-running' });
+                  core.info(`#${number}: tests failed after the loop finished; reopening it to fix them.`);
+                }
+              }
               if (!labels.some(l => l.name === 's/autopilot-running')) {
                 // Removing s/autopilot-running stops the loop: clear the step labels it left behind.
                 for (const l of labels.filter(l => l.name.startsWith('s/autopilot-') && !['s/autopilot-waiting-for-maintainer-review', 's/autopilot-needs-maintainer-decision'].includes(l.name))) await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: l.name }).catch(() => {});

@@ -96,7 +96,13 @@ gateway's GitHub guard (through at least gh-aw-mcpg v0.5.18) rejects with
 `invalid guard policy transport shape`, failing every `issue_read`. From
 October to December 2026 that made every run end in `report_incomplete` without
 posting. These limits do not include public repository checks or the trusted
-collector/publisher's API reads. The trusted collector/publisher
+collector/publisher's API reads.
+
+The agent has no shell or file-reading tool, so Copilot CLI tool responses too
+large to show inline (about 20 KB) are unreadable. The prompt therefore limits
+`get_comments` pages to 20 comments. The publisher ignores auxiliary
+`missing_tool`/`missing_data` reports (logging them as warnings) and still requires
+exactly one `add_comment`, `noop` or `report_incomplete` result. The trusted collector/publisher
 enforces five published matches, 300 comments per issue, and 1 MiB regular JSON
 files. The agent job also has a 15-minute timeout. A trusted post-agent step
 collects the service's run/source/hash-bound status, retains its diagnostics,

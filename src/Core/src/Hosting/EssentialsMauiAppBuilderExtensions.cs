@@ -266,6 +266,7 @@ namespace Microsoft.Maui.Hosting
 
 			void InitializeCore(IServiceProvider services)
 			{
+				var essentialsServices = new EssentialsServiceProvider(services);
 				var preProviderCleanups = new List<Action>();
 				var facadeCleanups = new List<Action>();
 				var cleanup = services.GetRequiredService<EssentialsCleanup>();
@@ -287,7 +288,7 @@ namespace Microsoft.Maui.Hosting
 #if WINDOWS
 					var hasExplicitMapServiceToken = _essentialsBuilder.HasMapServiceToken;
 					var explicitMapServiceToken = _essentialsBuilder.MapServiceToken;
-					var preResolvedGeocoding = services.GetService<IGeocoding>();
+					var preResolvedGeocoding = essentialsServices.GetService<IGeocoding>();
 					IGeocoding? fallbackGeocodingForMapToken = null;
 					if (hasExplicitMapServiceToken ? preResolvedGeocoding is null : preResolvedGeocoding is not null)
 					{
@@ -305,7 +306,7 @@ namespace Microsoft.Maui.Hosting
 #endif
 
 					var versionTrackingDependencies = BridgeEssentialsFromDI(
-						services,
+						essentialsServices,
 						facadeCleanups
 #if WINDOWS
 						, preResolvedGeocoding
@@ -480,7 +481,7 @@ namespace Microsoft.Maui.Hosting
 				FacadeAssignment? AppInfoOwner,
 				FacadeAssignment? FileSystemOwner,
 				AppInfoSecureStoragePredecessor AppInfoSecureStoragePredecessor) BridgeEssentialsFromDI(
-				IServiceProvider services,
+				EssentialsServiceProvider services,
 				List<Action> facadeCleanups,
 				IGeocoding? preResolvedGeocoding = null)
 			{
@@ -494,43 +495,44 @@ namespace Microsoft.Maui.Hosting
 				FacadeAssignment? fileSystemOwner = null;
 				AppInfoSecureStoragePredecessor appInfoSecureStoragePredecessor = default;
 
+				// Defer facade-specific delegates and setters until DI supplies an implementation.
 				// SetDefault pattern types
-				BridgeIfRegistered(services, typeof(IAccelerometer), EssentialsImplementation.GetSyncRoot<IAccelerometer>(), static () => GetFacadeBackingField(typeof(Accelerometer), "defaultImplementation"), static value => Accelerometer.SetDefault((IAccelerometer?)value), facadeCleanups);
+				BridgeIfRegistered<IAccelerometer>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Accelerometer), "defaultImplementation"), static value => Accelerometer.SetDefault((IAccelerometer?)value), cleanups), facadeCleanups);
 				// IActivityStateManager is intentionally not bridged. Init(Application) registers
 				// Android lifecycle callbacks, and the interface has no way to unregister them.
-				BridgeIfRegistered(services, typeof(IBarometer), EssentialsImplementation.GetSyncRoot<IBarometer>(), static () => GetFacadeBackingField(typeof(Barometer), "defaultImplementation"), static value => Barometer.SetDefault((IBarometer?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IBattery), EssentialsImplementation.GetSyncRoot<IBattery>(), static () => GetFacadeBackingField(typeof(Battery), "defaultImplementation"), static value => Battery.SetDefault((IBattery?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IBrowser), EssentialsImplementation.GetSyncRoot<IBrowser>(), static () => GetFacadeBackingField(typeof(Browser), "defaultImplementation"), static value => Browser.SetDefault((IBrowser?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IClipboard), EssentialsImplementation.GetSyncRoot<IClipboard>(), static () => GetFacadeBackingField(typeof(Clipboard), "defaultImplementation"), static value => Clipboard.SetDefault((IClipboard?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(ICompass), EssentialsImplementation.GetSyncRoot<ICompass>(), static () => GetFacadeBackingField(typeof(Compass), "defaultImplementation"), static value => Compass.SetDefault((ICompass?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IContacts), EssentialsImplementation.GetSyncRoot<IContacts>(), static () => GetFacadeBackingField(typeof(MauiContacts), "defaultImplementation"), static value => MauiContacts.SetDefault((IContacts?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IEmail), EssentialsImplementation.GetSyncRoot<IEmail>(), static () => GetFacadeBackingField(typeof(Email), "defaultImplementation"), static value => Email.SetDefault((IEmail?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IFilePicker), EssentialsImplementation.GetSyncRoot<IFilePicker>(), static () => GetFacadeBackingField(typeof(FilePicker), "defaultImplementation"), static value => FilePicker.SetDefault((IFilePicker?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IFlashlight), EssentialsImplementation.GetSyncRoot<IFlashlight>(), static () => GetFacadeBackingField(typeof(Flashlight), "defaultImplementation"), static value => Flashlight.SetDefault((IFlashlight?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IGeolocation), EssentialsImplementation.GetSyncRoot<IGeolocation>(), static () => GetFacadeBackingField(typeof(Geolocation), "defaultImplementation"), static value => Geolocation.SetDefault((IGeolocation?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IGyroscope), EssentialsImplementation.GetSyncRoot<IGyroscope>(), static () => GetFacadeBackingField(typeof(Gyroscope), "defaultImplementation"), static value => Gyroscope.SetDefault((IGyroscope?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IHapticFeedback), EssentialsImplementation.GetSyncRoot<IHapticFeedback>(), static () => GetFacadeBackingField(typeof(HapticFeedback), "defaultImplementation"), static value => HapticFeedback.SetDefault((IHapticFeedback?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(ILauncher), EssentialsImplementation.GetSyncRoot<ILauncher>(), static () => GetFacadeBackingField(typeof(Launcher), "defaultImplementation"), static value => Launcher.SetDefault((ILauncher?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IMagnetometer), EssentialsImplementation.GetSyncRoot<IMagnetometer>(), static () => GetFacadeBackingField(typeof(Magnetometer), "defaultImplementation"), static value => Magnetometer.SetDefault((IMagnetometer?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IMap), EssentialsImplementation.GetSyncRoot<IMap>(), static () => GetFacadeBackingField(typeof(Map), "defaultImplementation"), static value => Map.SetDefault((IMap?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IMediaPicker), EssentialsImplementation.GetSyncRoot<IMediaPicker>(), static () => GetFacadeBackingField(typeof(MediaPicker), "defaultImplementation"), static value => MediaPicker.SetDefault((IMediaPicker?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IOrientationSensor), EssentialsImplementation.GetSyncRoot<IOrientationSensor>(), static () => GetFacadeBackingField(typeof(OrientationSensor), "defaultImplementation"), static value => OrientationSensor.SetDefault((IOrientationSensor?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IPhoneDialer), EssentialsImplementation.GetSyncRoot<IPhoneDialer>(), static () => GetFacadeBackingField(typeof(PhoneDialer), "defaultImplementation"), static value => PhoneDialer.SetDefault((IPhoneDialer?)value), facadeCleanups);
+				BridgeIfRegistered<IBarometer>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Barometer), "defaultImplementation"), static value => Barometer.SetDefault((IBarometer?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IBattery>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Battery), "defaultImplementation"), static value => Battery.SetDefault((IBattery?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IBrowser>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Browser), "defaultImplementation"), static value => Browser.SetDefault((IBrowser?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IClipboard>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Clipboard), "defaultImplementation"), static value => Clipboard.SetDefault((IClipboard?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<ICompass>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Compass), "defaultImplementation"), static value => Compass.SetDefault((ICompass?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IContacts>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(MauiContacts), "defaultImplementation"), static value => MauiContacts.SetDefault((IContacts?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IEmail>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Email), "defaultImplementation"), static value => Email.SetDefault((IEmail?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IFilePicker>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(FilePicker), "defaultImplementation"), static value => FilePicker.SetDefault((IFilePicker?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IFlashlight>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Flashlight), "defaultImplementation"), static value => Flashlight.SetDefault((IFlashlight?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IGeolocation>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Geolocation), "defaultImplementation"), static value => Geolocation.SetDefault((IGeolocation?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IGyroscope>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Gyroscope), "defaultImplementation"), static value => Gyroscope.SetDefault((IGyroscope?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IHapticFeedback>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(HapticFeedback), "defaultImplementation"), static value => HapticFeedback.SetDefault((IHapticFeedback?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<ILauncher>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Launcher), "defaultImplementation"), static value => Launcher.SetDefault((ILauncher?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IMagnetometer>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Magnetometer), "defaultImplementation"), static value => Magnetometer.SetDefault((IMagnetometer?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IMap>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Map), "defaultImplementation"), static value => Map.SetDefault((IMap?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IMediaPicker>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(MediaPicker), "defaultImplementation"), static value => MediaPicker.SetDefault((IMediaPicker?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IOrientationSensor>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(OrientationSensor), "defaultImplementation"), static value => OrientationSensor.SetDefault((IOrientationSensor?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IPhoneDialer>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(PhoneDialer), "defaultImplementation"), static value => PhoneDialer.SetDefault((IPhoneDialer?)value), cleanups), facadeCleanups);
 				preferences = services.GetService<IPreferences>();
 				if (preferences is not null)
 					TrackAndSet(preferences, () => GetFacadeBackingField<IPreferences>(typeof(Preferences), "defaultImplementation"), Preferences.SetDefault, facadeCleanups);
-				BridgeIfRegistered(services, typeof(IScreenshot), EssentialsImplementation.GetSyncRoot<IScreenshot>(), static () => GetFacadeBackingField(typeof(Screenshot), "defaultImplementation"), static value => Screenshot.SetDefault((IScreenshot?)value), facadeCleanups);
+				BridgeIfRegistered<IScreenshot>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Screenshot), "defaultImplementation"), static value => Screenshot.SetDefault((IScreenshot?)value), cleanups), facadeCleanups);
 				secureStorage = services.GetService<ISecureStorage>();
 				if (secureStorage is not null)
 					TrackAndSet(secureStorage, () => GetFacadeBackingField<ISecureStorage>(typeof(SecureStorage), "defaultImplementation"), SecureStorage.SetDefault, facadeCleanups);
-				BridgeIfRegistered(services, typeof(ISemanticScreenReader), EssentialsImplementation.GetSyncRoot<ISemanticScreenReader>(), static () => GetFacadeBackingField(typeof(SemanticScreenReader), "defaultImplementation"), static value => SemanticScreenReader.SetDefault((ISemanticScreenReader?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IShare), EssentialsImplementation.GetSyncRoot<IShare>(), static () => GetFacadeBackingField(typeof(Share), "defaultImplementation"), static value => Share.SetDefault((IShare?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(ISms), EssentialsImplementation.GetSyncRoot<ISms>(), static () => GetFacadeBackingField(typeof(Sms), "defaultImplementation"), static value => Sms.SetDefault((ISms?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(ITextToSpeech), EssentialsImplementation.GetSyncRoot<ITextToSpeech>(), static () => GetFacadeBackingField(typeof(TextToSpeech), "defaultImplementation"), static value => TextToSpeech.SetDefault((ITextToSpeech?)value), facadeCleanups);
+				BridgeIfRegistered<ISemanticScreenReader>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(SemanticScreenReader), "defaultImplementation"), static value => SemanticScreenReader.SetDefault((ISemanticScreenReader?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IShare>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Share), "defaultImplementation"), static value => Share.SetDefault((IShare?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<ISms>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Sms), "defaultImplementation"), static value => Sms.SetDefault((ISms?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<ITextToSpeech>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(TextToSpeech), "defaultImplementation"), static value => TextToSpeech.SetDefault((ITextToSpeech?)value), cleanups), facadeCleanups);
 				versionTracking = services.GetService<IVersionTracking>();
 				if (versionTracking is not null)
 					TrackAndSet(versionTracking, VersionTracking.GetDefault, VersionTracking.SetDefault, facadeCleanups);
-				BridgeIfRegistered(services, typeof(IVibration), EssentialsImplementation.GetSyncRoot<IVibration>(), static () => GetFacadeBackingField(typeof(Vibration), "defaultImplementation"), static value => Vibration.SetDefault((IVibration?)value), facadeCleanups);
+				BridgeIfRegistered<IVibration>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Vibration), "defaultImplementation"), static value => Vibration.SetDefault((IVibration?)value), cleanups), facadeCleanups);
 				// IWebAuthenticator: native callback activities and lifecycle hooks
 				// (WebAuthenticatorCallbackActivity.OnResume, Platform.OpenUrl,
 				// ContinueUserActivity, Platform.OnAppInstanceActivated) cast
@@ -545,16 +547,16 @@ namespace Microsoft.Maui.Hosting
 					if (webAuthenticator is IPlatformWebAuthenticatorCallback)
 						TrackAndSet(webAuthenticator, () => GetFacadeBackingField<IWebAuthenticator>(typeof(WebAuthenticator), "defaultImplementation"), WebAuthenticator.SetDefault, facadeCleanups);
 					else
-						LogMissingNativeLifecycleInterface<IWebAuthenticator>(services, nameof(IPlatformWebAuthenticatorCallback));
+						LogMissingNativeLifecycleInterface<IWebAuthenticator>(services.Services, nameof(IPlatformWebAuthenticatorCallback));
 #else
 					TrackAndSet(webAuthenticator, () => GetFacadeBackingField<IWebAuthenticator>(typeof(WebAuthenticator), "defaultImplementation"), WebAuthenticator.SetDefault, facadeCleanups);
 #endif
 				}
-				BridgeIfRegistered(services, typeof(IPasskeys), EssentialsImplementation.GetSyncRoot<IPasskeys>(), static () => GetFacadeBackingField(typeof(Passkeys), "defaultImplementation"), static value => Passkeys.SetDefault((IPasskeys?)value), facadeCleanups);
+				BridgeIfRegistered<IPasskeys>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Passkeys), "defaultImplementation"), static value => Passkeys.SetDefault((IPasskeys?)value), cleanups), facadeCleanups);
 #if WINDOWS || __IOS__ || __MACCATALYST__
-				BridgeIfRegistered(services, typeof(IWindowStateManager), EssentialsImplementation.GetSyncRoot<IWindowStateManager>(), static () => GetFacadeBackingField(typeof(WindowStateManager), "defaultImplementation"), static value => WindowStateManager.SetDefault((IWindowStateManager?)value), facadeCleanups);
+				BridgeIfRegistered<IWindowStateManager>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(WindowStateManager), "defaultImplementation"), static value => WindowStateManager.SetDefault((IWindowStateManager?)value), cleanups), facadeCleanups);
 #endif
-				BridgeIfRegistered(services, typeof(IAppleSignInAuthenticator), EssentialsImplementation.GetSyncRoot<IAppleSignInAuthenticator>(), static () => GetFacadeBackingField(typeof(AppleSignInAuthenticator), "defaultImplementation"), static value => AppleSignInAuthenticator.SetDefault((IAppleSignInAuthenticator?)value), facadeCleanups);
+				BridgeIfRegistered<IAppleSignInAuthenticator>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(AppleSignInAuthenticator), "defaultImplementation"), static value => AppleSignInAuthenticator.SetDefault((IAppleSignInAuthenticator?)value), cleanups), facadeCleanups);
 
 				// SetCurrent pattern types
 				// IAppActions: On native platforms, lifecycle hooks cast AppActions.Current to
@@ -567,7 +569,7 @@ namespace Microsoft.Maui.Hosting
 					if (appActions is IPlatformAppActions)
 						TrackAndSet(appActions, () => GetFacadeBackingField<IAppActions>(typeof(AppActions), "currentImplementation"), AppActions.SetCurrent, facadeCleanups);
 					else
-						LogMissingNativeLifecycleInterface<IAppActions>(services, nameof(IPlatformAppActions));
+						LogMissingNativeLifecycleInterface<IAppActions>(services.Services, nameof(IPlatformAppActions));
 #else
 					TrackAndSet(appActions, () => GetFacadeBackingField<IAppActions>(typeof(AppActions), "currentImplementation"), AppActions.SetCurrent, facadeCleanups);
 #endif
@@ -614,13 +616,13 @@ namespace Microsoft.Maui.Hosting
 							fileSystemOwner = trackedFileSystemOwner;
 					}
 				}
-				BridgeIfRegistered(services, typeof(IConnectivity), EssentialsImplementation.GetSyncRoot<IConnectivity>(), static () => GetFacadeBackingField(typeof(Connectivity), "currentImplementation"), static value => Connectivity.SetCurrent((IConnectivity?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IDeviceDisplay), EssentialsImplementation.GetSyncRoot<IDeviceDisplay>(), static () => GetFacadeBackingField(typeof(DeviceDisplay), "currentImplementation"), static value => DeviceDisplay.SetCurrent((IDeviceDisplay?)value), facadeCleanups);
-				BridgeIfRegistered(services, typeof(IDeviceInfo), EssentialsImplementation.GetSyncRoot<IDeviceInfo>(), static () => GetFacadeBackingField(typeof(DeviceInfo), "currentImplementation"), static value => DeviceInfo.SetCurrent((IDeviceInfo?)value), facadeCleanups);
+				BridgeIfRegistered<IConnectivity>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Connectivity), "currentImplementation"), static value => Connectivity.SetCurrent((IConnectivity?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IDeviceDisplay>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(DeviceDisplay), "currentImplementation"), static value => DeviceDisplay.SetCurrent((IDeviceDisplay?)value), cleanups), facadeCleanups);
+				BridgeIfRegistered<IDeviceInfo>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(DeviceInfo), "currentImplementation"), static value => DeviceInfo.SetCurrent((IDeviceInfo?)value), cleanups), facadeCleanups);
 				geocoding = preResolvedGeocoding ?? services.GetService<IGeocoding>();
 				if (geocoding is not null)
 					TrackAndSet(geocoding, () => GetFacadeBackingField<IGeocoding>(typeof(Geocoding), "defaultImplementation"), Geocoding.SetCurrent, facadeCleanups);
-				BridgeIfRegistered(services, typeof(IPermissions), EssentialsImplementation.GetSyncRoot<IPermissions>(), static () => GetFacadeBackingField(typeof(Permissions), "currentImplementation"), static value => Permissions.SetCurrent((IPermissions?)value), facadeCleanups);
+				BridgeIfRegistered<IPermissions>(services, static (impl, cleanups) => BridgeResolved(impl, static () => GetFacadeBackingField(typeof(Permissions), "currentImplementation"), static value => Permissions.SetCurrent((IPermissions?)value), cleanups), facadeCleanups);
 
 				return (
 					preferences,
@@ -1177,17 +1179,46 @@ namespace Microsoft.Maui.Hosting
 			/// The prior facade value is restored when the owning app is disposed, unless another app or
 			/// internal caller replaced the facade in the meantime.
 			/// </summary>
-			static void BridgeIfRegistered(
-				IServiceProvider services,
-				Type facadeType,
-				object facadeSyncRoot,
+			static void BridgeIfRegistered<T>(
+				EssentialsServiceProvider services,
+				Action<T, List<Action>> bridge,
+				List<Action> facadeCleanups)
+				where T : class
+			{
+				if (services.GetService<T>() is { } impl)
+					bridge(impl, facadeCleanups);
+			}
+
+			static void BridgeResolved<T>(
+				T impl,
 				Func<object?> currentGetter,
 				Action<object?> setter,
 				List<Action> facadeCleanups)
+				where T : class
 			{
-				var impl = services.GetService(facadeType);
-				if (impl is not null)
-					TrackAndSet(facadeType, facadeSyncRoot, _ => impl, currentGetter, setter, facadeCleanups, allowsSharedOwnership: false);
+				TrackAndSet(typeof(T), EssentialsImplementation.GetSyncRoot<T>(), _ => impl, currentGetter, setter, facadeCleanups, allowsSharedOwnership: false);
+			}
+
+			readonly struct EssentialsServiceProvider
+			{
+				readonly IServiceProviderIsService? _serviceChecker;
+
+				internal EssentialsServiceProvider(IServiceProvider services)
+				{
+					Services = services;
+					// A wrapper may add services unknown to its inner container's checker.
+					// Keep resolving normally for custom providers, even if they forward it.
+					_serviceChecker = services is ServiceProvider
+						? services.GetRequiredService<IServiceProviderIsService>()
+						: null;
+				}
+
+				internal IServiceProvider Services { get; }
+
+				internal T? GetService<T>() where T : class =>
+					_serviceChecker is not null && !_serviceChecker.IsService(typeof(T))
+						? null
+						: Services.GetService<T>();
 			}
 
 			static FacadeAssignment TrackAndSet(

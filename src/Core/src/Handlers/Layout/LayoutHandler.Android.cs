@@ -80,7 +80,7 @@ namespace Microsoft.Maui.Handlers
 			_ = VirtualView ?? throw new InvalidOperationException($"{nameof(VirtualView)} should have been set by base class.");
 			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
+			var targetIndex = VirtualView.GetLayoutHandlerIndex(child, index);
 			PlatformView.AddView(child.ToPlatformForHandler(MauiContext), targetIndex);
 		}
 
@@ -91,7 +91,7 @@ namespace Microsoft.Maui.Handlers
 			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
 			PlatformView.RemoveViewAt(index);
-			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
+			var targetIndex = VirtualView.GetLayoutHandlerIndex(child, index);
 			PlatformView.AddView(child.ToPlatformForHandler(MauiContext), targetIndex);
 		}
 

@@ -20,6 +20,33 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PageTransitionsTests
 	{
+		[Fact]
+		public async Task BottomSheetKeepsNativePresentationWithCustomModalTransition()
+		{
+			SetupBuilder();
+			var root = CreatePage("Root");
+			var sheet = CreatePage("Bottom sheet");
+			BottomSheet.SetIsEnabled(sheet, true);
+			PageTransitions.SetModalTransition(sheet, new FadeTransition());
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new Window(root), async _ =>
+			{
+				await root.Navigation.PushModalAsync(sheet);
+				await OnLoadedAsync(sheet.Content);
+
+				var wrapper = Assert.IsType<Controls.Platform.ControlsModalWrapper>(
+					(sheet.Handler as IPlatformViewHandler)?.ViewController?.ParentViewController);
+				Assert.Equal(UIModalPresentationStyle.PageSheet, wrapper.ModalPresentationStyle);
+				Assert.NotNull(wrapper.SheetPresentationController);
+				Assert.NotNull(wrapper.PresentingViewController);
+
+				await root.Navigation.PopModalAsync();
+			});
+
+			var push = Assert.Single(_requests, request => request.Kind == NavigationTransitionKind.PushModal);
+			Assert.IsType<FadeTransition>(push.Transition);
+		}
+
 		// ---- Root replacement (UIKit) ----
 
 		static UIWindow PlatformWindow(Window window) => (UIWindow)window.Handler.PlatformView;

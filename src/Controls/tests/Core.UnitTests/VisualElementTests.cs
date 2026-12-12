@@ -326,6 +326,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(Visibility.Collapsed, ((IView)child).Visibility);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void LocalVisibilityChangeUnderHiddenParentInvalidatesMeasure(bool initialVisibility)
+		{
+			var parent = new Grid { IsVisible = false };
+			var child = new Button { IsVisible = initialVisibility };
+			var measureInvalidated = 0;
+			parent.Add(child);
+			child.MeasureInvalidated += (_, _) => measureInvalidated++;
+
+			child.IsVisible = !initialVisibility;
+
+			Assert.Equal(Visibility.Collapsed, ((IView)child).Visibility);
+			Assert.Equal(1, measureInvalidated);
+		}
+
 		[Fact]
 		public void AncestorVisibilityInvalidatesChildMeasureOnce()
 		{
