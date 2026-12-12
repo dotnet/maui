@@ -1629,6 +1629,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RemovingFirstDeferredGroupOccurrenceKeepsTheSurvivingItemSelectedAndTappable()
+		{
+			SetupBuilder();
+			var group = Enumerable.Range(0, 1).Select(_ => new object());
+			var groups = new ObservableCollection<System.Collections.IEnumerable> { group, group };
+			var taps = new List<ItemTappedEventArgs>();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+				SelectionMode = SelectionMode.Single
+			};
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				platform.SetItemAnimator(null);
+				var first = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var second = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(1));
+				var survivingItem = second.View.BindingContext;
+				Assert.NotSame(first.View.BindingContext, survivingItem);
+				Assert.True(second.ItemView.PerformClick());
+				Assert.Same(survivingItem, collectionView.SelectedItem);
+				taps.Clear();
+
+				groups.RemoveAt(0);
+				var adapter = platform.GetAdapter();
+				Assert.Equal(1, adapter.ItemCount);
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(
+					adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(0)));
+				adapter.OnBindViewHolder(rebound, 0);
+				Assert.Same(survivingItem, rebound.View.BindingContext);
+				Assert.True(rebound.IsSelected);
+				adapter.OnViewRecycled(rebound);
+
+				var visible = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Same(survivingItem, visible.View.BindingContext);
+				Assert.True(visible.IsSelected);
+				Assert.True(visible.ItemView.PerformClick());
+				Assert.Same(survivingItem, collectionView.SelectedItem);
+				var tap = Assert.Single(taps);
+				Assert.Same(survivingItem, tap.Item);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(1, tap.ItemIndex);
+			});
+		}
+
+		[Fact]
 		public async Task SelectionWithoutTapObserverKeepsLegacySourceLookup()
 		{
 			SetupBuilder();
