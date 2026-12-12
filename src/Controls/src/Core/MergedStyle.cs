@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Internals;
 
@@ -19,12 +18,9 @@ namespace Microsoft.Maui.Controls
 #pragma warning restore CS0618 // Type or member is obsolete
 		typeof(VisualElement), typeof(NavigableElement), typeof(Element) };
 
-		// The implicit style properties only depend on the target type, so every instance of a type shares them.
-		static readonly ConditionalWeakTable<Type, ImplicitStyleLevel[]> s_implicitStyleLevels = new();
-
-		readonly record struct ImplicitStyleLevel(BindableProperty Property, string Key);
-
 		IList<BindableProperty> _classStyleProperties;
+
+		readonly List<BindableProperty> _implicitStyles = new List<BindableProperty>();
 
 		IList<Style> _classStyles;
 
@@ -34,50 +30,15 @@ namespace Microsoft.Maui.Controls
 
 		IList<string> _styleClass;
 
-		readonly Type _targetType;
-
-		internal MergedStyle(BindableObject target)
+		public MergedStyle(Type targetType, BindableObject target)
 		{
 			Target = target;
-			_targetType = target.GetType();
+			TargetType = targetType;
+			// RegisterImplicitStyles handles the initial apply via OnImplicitStyleChanged -> SetStyle.
+			// An explicit Apply(Target) call here would double-attach event handlers when
+			// Application.Current.Resources already contains the implicit style (#24152).
+			RegisterImplicitStyles();
 		}
-
-		/// <summary>
-		/// Subscribes <paramref name="target"/> to the implicit styles of its type hierarchy. Call this once from the
-		/// constructor of every type that owns a merged style; the merged style itself is only created once a style applies.
-		/// </summary>
-		/// <remarks>
-		/// The implicit style is applied when it resolves (OnImplicitStylePropertyChanged -> SetStyle). An explicit apply
-		/// after registering would double-attach event handlers when Application.Current.Resources already contains the
-		/// implicit style (#24152).
-		/// </remarks>
-		internal static void RegisterImplicitStyles(BindableObject target)
-		{
-			var levels = GetImplicitStyleLevels(target.GetType());
-			if (target is Element element)
-				element.EnsureDynamicResourceCapacity(levels.Length);
-			foreach (var level in levels)
-				target.SetDynamicResource(level.Property, level.Key);
-		}
-
-		/// <summary>Gets the merged style of <paramref name="target"/> if one was created.</summary>
-		internal static MergedStyle Get(BindableObject target) => target switch
-		{
-			StyleableElement element => element._mergedStyle,
-			Span span => span._mergedStyle,
-			ImageSource imageSource => imageSource._mergedStyle,
-			Shadow shadow => shadow._mergedStyle,
-			_ => null
-		};
-
-		static MergedStyle GetOrCreate(BindableObject target) => target switch
-		{
-			StyleableElement element => element.MergedStyle,
-			Span span => span.MergedStyle,
-			ImageSource imageSource => imageSource.MergedStyle,
-			Shadow shadow => shadow.MergedStyle,
-			_ => throw new InvalidOperationException($"{target.GetType()} does not support styles"),
-		};
 
 		public IStyle Style
 		{
@@ -86,11 +47,8 @@ namespace Microsoft.Maui.Controls
 			{
 				if (_style == value)
 					return;
-				// Styles that check their target type log the mismatch themselves when they are applied.
-				if (value is not Style { ChecksTargetType: true } && value?.TargetType is Type styleTargetType && !styleTargetType.IsAssignableFrom(_targetType))
-				{
-					MauiLogger<Style>.Log(LogLevel.Warning, $"Style TargetType {styleTargetType.FullName} is not compatible with element target type {_targetType}");
-				}
+				if (value != null && !value.TargetType.IsAssignableFrom(TargetType))
+					MauiLogger<Style>.Log(LogLevel.Warning, $"Style TargetType {value.TargetType.FullName} is not compatible with element target type {TargetType}");
 				SetStyle(ImplicitStyle, ClassStyles, value);
 			}
 		}
@@ -101,24 +59,17 @@ namespace Microsoft.Maui.Controls
 			set
 			{
 				if (_styleClass == value)
-				{
 					return;
-				}
 
 				if (_styleClass != null && _classStyleProperties != null)
-				{
 					foreach (var classStyleProperty in _classStyleProperties)
-					{
 						Target.RemoveDynamicResource(classStyleProperty);
-					}
-				}
 
 				_styleClass = value;
-				_classStyleProperties = new List<BindableProperty>();
-				var previousClassStyles = ClassStyles;
 
 				if (_styleClass != null)
 				{
+					_classStyleProperties = new List<BindableProperty>();
 					foreach (var styleClass in _styleClass)
 					{
 						var classStyleProperty = BindableProperty.Create("ClassStyle", typeof(IList<Style>), typeof(Element), default(IList<Style>),
@@ -126,18 +77,10 @@ namespace Microsoft.Maui.Controls
 						_classStyleProperties.Add(classStyleProperty);
 						Target.OnSetDynamicResource(classStyleProperty, Maui.Controls.Style.StyleClassPrefix + styleClass, SetterSpecificity.DefaultValue);
 					}
-				}
 
-				// Only recalculate if resource registration did not already notify.
-				if (ClassStyles == previousClassStyles)
-				{
-					OnClassStyleChanged();
-				}
-
-				//reapply the css stylesheets
-				if (_styleClass != null && Target is Element targetelement)
-				{
-					targetelement.ApplyStyleSheets();
+					//reapply the css stylesheets
+					if (Target is Element targetelement)
+						targetelement.ApplyStyleSheets();
 				}
 			}
 		}
@@ -173,7 +116,7 @@ namespace Microsoft.Maui.Controls
 			Style?.Apply(bindable, new SetterSpecificity(SetterSpecificity.StyleLocal, 0, 0, 0));
 		}
 
-		public Type TargetType => _targetType;
+		public Type TargetType { get; }
 
 		public void UnApply(BindableObject bindable)
 		{
@@ -196,128 +139,62 @@ namespace Microsoft.Maui.Controls
 				|| (ClassStyles?.Any(s => s?.ContainsStyle(style, Target) == true) ?? false)
 				|| (_style as Style)?.ContainsStyle(style, Target) == true;
 
-		internal bool TryRefreshImplicitSettersAbove(Style owner, Action refreshOwner)
-			=> _implicitStyle is Style implicitStyle &&
-				implicitStyle.ContainsStyle(owner, Target) &&
-				implicitStyle.RefreshSettersAbove(Target, owner, refreshOwner);
-
-		internal bool TryRefreshComposedClassStyles(Style owner, Style oldBase, Style newBase)
-		{
-			var classStyles = ClassStyles;
-			if (classStyles is null || !classStyles.Any(style => style.ContainsStyle(owner, Target)))
-				return false;
-
-			bool UsesClassStyle(Style baseStyle) => classStyles.Any(style => style.ContainsStyle(baseStyle, Target));
-
-			if (newBase?.MayAttachTriggers() != true)
-			{
-				bool IsRetained(Style baseStyle) => UsesClassStyle(baseStyle) || IsSharedWithOtherLayers(baseStyle);
-
-				// Rebuild the shared setter slots without giving unchanged triggers new attachment ranks.
-				foreach (var classStyle in classStyles)
-					classStyle.UnApplyClassSetters(Target, owner, oldBase, IsRetained);
-				RestoreImplicitSetters();
-				foreach (var classStyle in classStyles)
-					classStyle.ApplyClassSetters(Target, owner, newBase);
-				return true;
-			}
-
-			// Class chains are fully reapplied below; only ancestors used solely by the explicit or
-			// implicit layer must stay applied.
-			bool IsRetainedOutsideClasses(Style baseStyle) => IsSharedWithOtherLayers(baseStyle)
-				&& !UsesClassStyle(baseStyle);
-
-			foreach (var classStyle in classStyles)
-				classStyle.UnApply(Target, owner, oldBase, IsRetainedOutsideClasses);
-			RestoreImplicitSetters();
-			foreach (var classStyle in classStyles)
-				((IStyle)classStyle).Apply(Target, new SetterSpecificity(SetterSpecificity.StyleLocal, 0, 1, 0));
-			return true;
-
-			void RestoreImplicitSetters()
-			{
-				if (_implicitStyle is not Style implicitStyle)
-					return;
-
-				bool UsesHigherLayer(Style style) => UsesClassStyle(style)
-					|| (_style as Style)?.ContainsStyle(style, Target) == true;
-
-				for (var ancestor = oldBase; ancestor is not null; ancestor = ancestor.GetEffectiveBase(Target))
-				{
-					if (!UsesHigherLayer(ancestor) && implicitStyle.ContainsStyle(ancestor, Target))
-					{
-						implicitStyle.RestoreImplicitSetterChain(Target, UsesHigherLayer);
-						break;
-					}
-				}
-			}
-		}
-
-		// The explicit and implicit layers can share a replaced class ancestor and are not reapplied
-		// by a class-only refresh.
-		bool IsSharedWithOtherLayers(Style baseStyle)
-			=> (_style as Style)?.ContainsStyle(baseStyle, Target) == true
-				|| (_implicitStyle as Style)?.ContainsStyle(baseStyle, Target) == true;
-
 		void OnClassStyleChanged()
 		{
-			var classStyles = _classStyleProperties
-				.Select(p => (Target.GetValue(p) as IList<Style>)?.FirstOrDefault(s => s.CanBeAppliedTo(_targetType)))
-				.Where(style => style != null)
-				.ToList();
-			if (!classStyles.SequenceEqual(ClassStyles ?? Array.Empty<Style>()))
-			{
-				ClassStyles = classStyles;
-			}
+			ClassStyles = _classStyleProperties.Select(p => (Target.GetValue(p) as IList<Style>)?.FirstOrDefault(s => s.CanBeAppliedTo(TargetType))).ToList();
 		}
 
-		static void OnImplicitStylePropertyChanged(BindableObject bindable, object oldValue, object newValue)
-		{
-			var implicitStyle = FindImplicitStyle(bindable);
-
-			// Without a merged style no implicit style was applied, so there is nothing to remove either.
-			var mergedStyle = Get(bindable);
-			if (mergedStyle is null && implicitStyle is null)
-				return;
-
-			(mergedStyle ?? GetOrCreate(bindable)).ImplicitStyle = implicitStyle;
-		}
-
-		static Style FindImplicitStyle(BindableObject target)
+		void OnImplicitStyleChanged()
 		{
 			var first = true;
 
-			foreach (var level in GetImplicitStyleLevels(target.GetType()))
+			foreach (BindableProperty implicitStyleProperty in _implicitStyles)
 			{
-				var implicitStyle = (Style)target.GetValue(level.Property);
+				var implicitStyle = (Style)Target.GetValue(implicitStyleProperty);
 				if (implicitStyle != null)
 				{
 					if (first || implicitStyle.ApplyToDerivedTypes)
-						return implicitStyle;
+					{
+						ImplicitStyle = implicitStyle;
+						return;
+					}
 				}
 				first = false;
 			}
 
-			return null;
+			ImplicitStyle = null;
 		}
 
-		static ImplicitStyleLevel[] GetImplicitStyleLevels(Type targetType)
-			=> s_implicitStyleLevels.GetValue(targetType, static type => CreateImplicitStyleLevels(type));
-
-		static ImplicitStyleLevel[] CreateImplicitStyleLevels(Type targetType)
+		void RegisterImplicitStyles()
 		{
-			var levels = new List<ImplicitStyleLevel>();
-			Type type = targetType;
+			Type type = TargetType;
 			while (true)
 			{
-				var property = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
-					propertyChanged: OnImplicitStylePropertyChanged);
-				property.ImplicitStyleRemovalOrder = levels.Count + 1;
-				levels.Add(new ImplicitStyleLevel(property, type.FullName));
+				BindableProperty implicitStyleProperty = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
+						propertyChanged: (bindable, oldvalue, newvalue) => OnImplicitStyleChanged());
+				_implicitStyles.Add(implicitStyleProperty);
+				Target.SetDynamicResource(implicitStyleProperty, type.FullName);
 				type = type.BaseType;
 				if (s_stopAtTypes.Contains(type))
-					return levels.ToArray();
+					return;
 			}
+		}
+
+		internal void ReRegisterImplicitStyles(string fallbackTypeName)
+		{
+			//Clear old implicit Styles
+			for (var i = 0; i < _implicitStyles.Count; i++)
+				Target.RemoveDynamicResource(_implicitStyles[i]);
+			_implicitStyles.Clear();
+
+			//Register the fallback
+			BindableProperty implicitStyleProperty = BindableProperty.Create(nameof(ImplicitStyle), typeof(Style), typeof(NavigableElement), default(Style),
+						propertyChanged: (bindable, oldvalue, newvalue) => OnImplicitStyleChanged());
+			_implicitStyles.Add(implicitStyleProperty);
+			Target.SetDynamicResource(implicitStyleProperty, fallbackTypeName);
+
+			//and proceed as usual - RegisterImplicitStyles handles apply via OnImplicitStyleChanged
+			RegisterImplicitStyles();
 		}
 
 		void SetStyle(IStyle implicitStyle, IList<Style> classStyles, IStyle style)
