@@ -1593,8 +1593,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return -1;
 			}
 
-			bool supersedesSettledPositionDebounce = _scrollDebounce is not null &&
-				_sourceResetDebounceOrigin < 0 && _gotoPosition < 0 && _scrollToTarget < 0;
+			bool supersedesPositionDebounce = _scrollDebounce is not null && _gotoPosition < 0 && _scrollToTarget < 0;
+			bool supersedesSourceResetDebounce = supersedesPositionDebounce && _sourceResetDebounceOrigin >= 0;
 			ClearScrollToRange();
 
 			if ((!args.IsAnimated && !IsCapturingSourceResetScroll && _sourceResetDebounceOrigin < 0) ||
@@ -1637,9 +1637,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var alignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection());
 			// A pending Position write can disagree with the settled page. UIKit may skip callbacks
 			// when the explicit request scrolls back to that same native destination.
-			bool alreadyAtDestination = supersedesSettledPositionDebounce && !IsNotifyingSourceReset &&
+			bool alreadyAtDestination = supersedesPositionDebounce && !IsNotifyingSourceReset &&
 				!IsHorizontal &&
-				target == _positionDebounceCurrentItem && target != carousel.Position &&
+				(supersedesSourceResetDebounce || target == _positionDebounceCurrentItem) && target != carousel.Position &&
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment);
 			TrackAnimatedScrollTo(target, carousel.Position,
 				alignment);

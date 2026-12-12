@@ -3325,11 +3325,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(ScrollToPosition.MakeVisible)]
-		[InlineData(ScrollToPosition.Center)]
-		[InlineData(ScrollToPosition.Start)]
-		[InlineData(ScrollToPosition.End)]
-		public async Task AnimatedScrollToSettledPageSupersedesPendingPosition(ScrollToPosition alignment)
+		[InlineData(ScrollToPosition.MakeVisible, false)]
+		[InlineData(ScrollToPosition.Center, false)]
+		[InlineData(ScrollToPosition.Start, false)]
+		[InlineData(ScrollToPosition.End, false)]
+		[InlineData(ScrollToPosition.Center, true)]
+		public async Task AnimatedScrollToSettledPageSupersedesPendingPosition(ScrollToPosition alignment, bool replaceSource)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -3338,6 +3339,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			SetupCarouselViewHandler2();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
 			var indicator = new IndicatorView();
 			var carousel = new CarouselView
 			{
@@ -3358,15 +3360,34 @@ namespace Microsoft.Maui.DeviceTests
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
 				await WaitForInitialPosition(controller);
 				var collectionView = controller.CollectionView;
-				using var firstIndexPath = controller.GetScrollToIndexPath(0);
-				Assert.NotNull(collectionView.CellForItem(firstIndexPath));
+				Assert.NotNull(collectionView.CellForItem(controller.GetScrollToIndexPath(0)));
 				var settledOffset = collectionView.ContentOffset;
 				Assert.Same(items[0], carousel.CurrentItem);
 
-				carousel.Position = 3;
+				if (replaceSource)
+				{
+					carousel.CurrentItemChanged += (_, e) =>
+					{
+						if (e.CurrentItem is null)
+						{
+							carousel.Position = 3;
+						}
+					};
+					carousel.ItemsSource = replacement;
+					collectionView.LayoutIfNeeded();
+					var cell = Assert.IsAssignableFrom<TemplatedCell2>(collectionView.CellForItem(controller.GetScrollToIndexPath(0)));
+					Assert.Same(replacement[0], Assert.IsAssignableFrom<View>(cell.PlatformHandler?.VirtualView).BindingContext);
+					Assert.Null(carousel.CurrentItem);
+				}
+				else
+				{
+					carousel.Position = 3;
+					Assert.Same(items[0], carousel.CurrentItem);
+				}
+
 				Assert.Equal(3, indicator.Position);
-				Assert.Same(items[0], carousel.CurrentItem);
 				Assert.Equal(settledOffset, collectionView.ContentOffset);
+				var expectedItems = replaceSource ? replacement : items;
 
 				if (alignment == ScrollToPosition.MakeVisible)
 				{
@@ -3380,15 +3401,15 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(controller.HasPendingAnimatedScrollTo);
 				Assert.Equal(0, carousel.Position);
 				Assert.Equal(0, indicator.Position);
-				Assert.Same(items[0], carousel.CurrentItem);
+				Assert.Same(expectedItems[0], carousel.CurrentItem);
 				Assert.Equal(settledOffset, collectionView.ContentOffset);
 
 				carousel.ScrollTo(2, position: alignment, animate: true);
 
 				Assert.True(controller.HasPendingAnimatedScrollTo);
-				Assert.Same(items[0], carousel.CurrentItem);
+				Assert.Same(expectedItems[0], carousel.CurrentItem);
 				await AssertEventually(() => !controller.HasPendingAnimatedScrollTo &&
-					carousel.Position == 2 && indicator.Position == 2 && ReferenceEquals(carousel.CurrentItem, items[2]));
+					carousel.Position == 2 && indicator.Position == 2 && ReferenceEquals(carousel.CurrentItem, expectedItems[2]));
 			});
 		}
 
