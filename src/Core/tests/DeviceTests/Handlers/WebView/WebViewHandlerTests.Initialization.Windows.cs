@@ -61,7 +61,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task StandaloneMauiWebViewLoadsHtmlWithoutVirtualView()
+		public async Task StandaloneMauiWebViewLoadsAndClearsHtmlWithoutVirtualView()
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
@@ -79,6 +79,14 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
 						Assert.Equal("\"standalone\"", await platformView.ExecuteScriptAsync("document.body.innerText"));
 						Assert.Null(((IElementHandler)handler).VirtualView);
+
+						navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						var blank = new Uri("about:blank");
+						platformView.LoadUrl(blank.AbsoluteUri);
+
+						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+						Assert.Equal(blank, platformView.Source);
+						Assert.Equal("\"\"", await platformView.ExecuteScriptAsync("document.body.innerText"));
 					});
 				}
 				finally

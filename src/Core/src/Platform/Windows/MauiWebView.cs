@@ -145,7 +145,8 @@ namespace Microsoft.Maui.Platform
 					uri = new Uri(LocalScheme + url, UriKind.RelativeOrAbsolute);
 			}
 
-			bool allowStandaloneFile = view is null && headerSnapshot is null && isHostlessFile;
+			bool allowStandaloneNavigation = view is null && headerSnapshot is null &&
+				(isHostlessFile || string.Equals(uri.AbsoluteUri, "about:blank", StringComparison.OrdinalIgnoreCase));
 
 			try
 			{
@@ -178,10 +179,10 @@ namespace Microsoft.Maui.Platform
 						return;
 					}
 
-					if (handler is not null && !allowStandaloneFile)
+					if (handler is not null && !allowStandaloneNavigation)
 						await handler.SyncPlatformCookies(uri.AbsoluteUri, () => IsCurrentLoad(version, view));
 
-					if (!IsCurrentLoad(version, view, allowDuringCreation, allowStandalone: allowStandaloneFile))
+					if (!IsCurrentLoad(version, view, allowDuringCreation, allowStandalone: allowStandaloneNavigation))
 						return;
 
 					handler?.RequestHeaders?.BeginOtherNavigation();
