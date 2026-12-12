@@ -4781,6 +4781,37 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task CompatibilityContentMapperCanExcludeFallbackFocusStop() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
+			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
+			mapper.AppendToMapping(nameof(Frame.Content), (renderer, frame) =>
+			{
+				if (frame.Content is BoxView && ((IElementHandler)renderer).PlatformView is UIView native)
+					native.IsAccessibilityElement = false;
+			});
+			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+			try
+			{
+				var frame = new Frame { Content = new Button { Text = "Action" } };
+				SemanticProperties.SetDescription(frame, "Actions");
+				var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+				var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
+				Assert.True(native.ShouldGroupAccessibilityChildren);
+
+				frame.Content = new BoxView();
+
+				Assert.False(native.IsAccessibilityElement);
+				Assert.False(native.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = original;
+			}
+		});
+
+	[Fact]
 	public async Task ReplacingCompatibilityContentRestoresParentFocus()
 	{
 		var frame = new Frame { Content = new Button { Text = "Action" } };

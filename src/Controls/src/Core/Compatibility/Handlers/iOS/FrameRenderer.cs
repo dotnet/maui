@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
 using Microsoft.Maui.Controls.Platform;
 using UIKit;
+using ContentSemantics = Microsoft.Maui.Platform.SemanticExtensions;
 
 namespace Microsoft.Maui.Controls.Handlers.Compatibility
 {
@@ -91,11 +92,12 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			var content = Element?.Content;
 
-			if (content == null || MauiContext == null)
-				return;
+			if (content != null && MauiContext != null)
+				_actualView.AddSubview(content.ToPlatform(MauiContext));
 
-			var platformView = content.ToPlatform(MauiContext);
-			_actualView.AddSubview(platformView);
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& ContentSemantics.IsMappingContentRole(this, nameof(IContentView.Content)))
+				ContentSemantics.RefreshContentSemantics(this);
 		}
 
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)

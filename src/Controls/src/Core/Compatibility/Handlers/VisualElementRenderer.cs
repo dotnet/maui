@@ -157,10 +157,12 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (Element is TElement element && e.PropertyName != null)
 			{
 #if IOS || MACCATALYST
+				bool contentChange = e.PropertyName == nameof(IContentView.Content) && element is IContentView
+					&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 				if (e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
 					|| (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
 						&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
-					|| e.PropertyName == nameof(IView.Visibility))
+					|| e.PropertyName == nameof(IView.Visibility) || contentChange)
 					ContentSemantics.UpdateContentRoleMapping(_mapper, this, element, e.PropertyName);
 				else
 #endif
@@ -174,10 +176,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& ((IElementHandler)this).PlatformView is PlatformView nativeView)
 					s_mappedAutomationRole = nativeView.IsAccessibilityElement;
 
-				// Let the Content notification observe the mapped role and override it.
-				if (e.PropertyName == nameof(IContentView.Content) && element is IContentView
-					&& ReferenceEquals(Element, element) && RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+				// Frame refreshes inside its default mapping so appended mappings can override the role.
+#pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
+				if (contentChange && (IElementHandler)this is not FrameRenderer && ReferenceEquals(Element, element))
 					ContentSemantics.RefreshContentSemantics(this);
+#pragma warning restore CS0618
 #endif
 			}
 
