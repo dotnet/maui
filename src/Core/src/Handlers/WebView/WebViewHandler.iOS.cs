@@ -605,7 +605,7 @@ namespace Microsoft.Maui.Handlers
 
 		internal static bool CookieMatchesHost(string domain, string host)
 		{
-			if (domain.StartsWith('.'))
+			if (domain.StartsWith('.', StringComparison.Ordinal))
 				return domain.Length > 1 && (host.AsSpan().Equals(domain.AsSpan(1), StringComparison.OrdinalIgnoreCase) ||
 					host.EndsWith(domain, StringComparison.OrdinalIgnoreCase));
 
