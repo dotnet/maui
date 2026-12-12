@@ -159,6 +159,60 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingMoreTabModalsQueriesIntermediatePageOnceBeforePresentation(bool callbackPushesModal)
+		{
+			const string confirmRoute = "prepared-modal-confirm";
+			const string doneRoute = "prepared-modal-done";
+			var confirm = new QueryPreviewPage();
+			var done = new ShellModalTests.ModalTestPage();
+			Routing.RegisterRoute(confirmRoute, new TestShell.ConcretePageFactory(confirm));
+			Routing.RegisterRoute(doneRoute, new TestShell.ConcretePageFactory(done));
+			try
+			{
+				var shell = new Shell();
+				var tabs = new TabBar { Route = "tabs" };
+				var destination = MakeSimpleShellSection("destination", "root");
+				tabs.Items.Add(MakeSimpleShellSection("source", "home"));
+				tabs.Items.Add(destination);
+				shell.Items.Add(tabs);
+
+				var modalNavigation = new NavigationProxy();
+				destination.NavigationProxy.Inner = modalNavigation;
+				await modalNavigation.PushModalAsync(new ContentPage(), false);
+				var modalCountsAtQuery = new List<int>();
+				Task callbackPush = null;
+				confirm.OnQuery = () =>
+				{
+					modalCountsAtQuery.Add(modalNavigation.ModalStack.Count);
+					if (callbackPushesModal)
+						callbackPush ??= modalNavigation.PushModalAsync(confirm, false);
+					else
+						Shell.SetPresentationMode(confirm, PresentationMode.ModalNotAnimated);
+				};
+				var request = ShellUriHandler.GetNavigationRequest(
+					shell, CreateUri($"//tabs/destination/root/{confirmRoute}/{doneRoute}"));
+				var query = new ShellRouteParameters { [$"{confirmRoute}.id"] = "record" };
+				var prepared = new (Page Page, bool Created)[2];
+
+				await destination.PrepareMoreTabModalReplacement(request, query, null, prepared);
+				prepared[0] = (destination.CreateGlobalRoutePage(request, 0, query, null), true);
+				if (callbackPush != null)
+					await callbackPush;
+				await destination.GoToAsync(request, query, null, false, false, preparedPages: prepared);
+
+				Assert.Equal(new[] { 0 }, modalCountsAtQuery);
+				Assert.Equal(new Page[] { confirm, done }, modalNavigation.ModalStack);
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(confirmRoute);
+				Routing.UnRegisterRoute(doneRoute);
+			}
+		}
+
 		[Fact]
 		public async Task RetainedMoreTabNewPageQuerySeesPrunedMiddlePages()
 		{

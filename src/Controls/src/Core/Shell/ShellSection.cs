@@ -444,7 +444,10 @@ namespace Microsoft.Maui.Controls
 							// if the routes do match and this is the last in the loop
 							// pop everything after this route
 							popCount = i + 2;
-							if (preparedPages == null || preparedPages[i].Created || !ReferenceEquals(preparedPages[i].Page, navPage))
+							// The flattened stack appends modal pages after the section stack.
+							// A prepared modal was already queried before insertion.
+							if (preparedPages == null || !ReferenceEquals(preparedPages[i].Page, navPage) ||
+								(preparedPages[i].Created && i + 1 < _navStack.Count))
 							{
 								ShellNavigationManager.ApplyQueryAttributes(navPage, queryData, isLast, isRelativePopping);
 								// Don't re-query a retained page when the deferred route is resumed.
