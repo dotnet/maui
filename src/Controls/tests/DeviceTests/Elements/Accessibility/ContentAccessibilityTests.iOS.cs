@@ -2762,20 +2762,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(updates, handler.SemanticsUpdates);
 		});
 
-	[Fact]
-	public Task HiddenFrameWithCustomMapperStillRefreshesAncestorAccessibilityRole() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task HiddenFrameWithCustomMapperStillRefreshesAncestorAccessibilityRole(bool customizeChild) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
-			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
-			mapper.AppendToMapping(nameof(IView.Visibility), (_, frame) =>
+			if (!customizeChild)
 			{
-				if (!frame.IsVisible)
-					nativeSentinel.IsAccessibilityElement = true;
-			});
-			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+				var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, frame) =>
+				{
+					if (!frame.IsVisible)
+						nativeSentinel.IsAccessibilityElement = true;
+				});
+				Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+			}
 			try
 			{
 				var layout = new VerticalStackLayout { sentinel };
@@ -2784,7 +2789,16 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				var handler = CreateHandler<ContentViewHandler>(host);
 				Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-				var frame = new Frame { Content = new BoxView(), IsVisible = false };
+				var shape = new BoxView();
+				if (customizeChild)
+				{
+					var shapeMapper = new PropertyMapper<IShapeView, IShapeViewHandler>(ShapeViewHandler.Mapper);
+					shapeMapper.AppendToMapping(nameof(IShapeView.Shape), (_, _) => nativeSentinel.IsAccessibilityElement = true);
+					var shapeHandler = new ShapeViewHandler(shapeMapper);
+					shapeHandler.SetMauiContext(handler.MauiContext!);
+					shape.Handler = shapeHandler;
+				}
+				var frame = new Frame { Content = shape, IsVisible = false };
 				CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
 				Assert.True(nativeSentinel.IsAccessibilityElement);
 				Assert.True(handler.PlatformView.IsAccessibilityElement);

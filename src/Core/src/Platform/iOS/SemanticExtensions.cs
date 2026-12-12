@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Platform
 
 	internal interface IStockDecorativeAccessibilityHandler
 	{
-		bool IsStockDecorativeAccessibilityBranch(UIView platformView, bool excludedByParent);
+		UIView? GetStockAccessibilityContentHost(UIView platformView);
 	}
 
 	public static partial class SemanticExtensions

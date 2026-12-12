@@ -35,14 +35,13 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 		internal UIView NativeFrameView => _actualView;
 
-		bool Microsoft.Maui.Platform.IStockDecorativeAccessibilityHandler.IsStockDecorativeAccessibilityBranch(
-			UIView platformView, bool excludedByParent) =>
+		UIView Microsoft.Maui.Platform.IStockDecorativeAccessibilityHandler.GetStockAccessibilityContentHost(UIView platformView) =>
 			GetType() == typeof(FrameRenderer)
 			&& Element?.GetType() == typeof(Frame)
 			&& ReferenceEquals(platformView, this)
 			&& !HasLegacyRendererCallbacks
 			&& _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
-			&& (excludedByParent || !Microsoft.Maui.Platform.SemanticExtensions.IsAccessibleBranch(this));
+			? _actualView : null;
 
 		public FrameRenderer() : base(Mapper, CommandMapper)
 		{
