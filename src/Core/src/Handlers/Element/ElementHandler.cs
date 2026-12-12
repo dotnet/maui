@@ -151,12 +151,14 @@ namespace Microsoft.Maui.Handlers
 			if (property == nameof(IView.Semantics) && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& this is IViewHandler handler && PlatformView is UIKit.UIView platformView)
 			{
-				bool wasAccessibleLeaf = UsesOnlyFrameworkMappings
-					&& Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
+				bool canSkipRefresh = UsesOnlyFrameworkMappings;
+				bool wasAccessibleLeaf = canSkipRefresh && Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
+				bool wasExcludedLabel = canSkipRefresh && !wasAccessibleLeaf && IsExcludedStockLabel(platformView);
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 				// App mappings and custom providers can change other branches without changing this leaf's role.
-				if (!wasAccessibleLeaf || !ReferenceEquals(platformView, PlatformView)
-					|| !Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView)
+				if (!ReferenceEquals(platformView, PlatformView)
+					|| !((wasAccessibleLeaf && Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView))
+						|| (wasExcludedLabel && IsExcludedStockLabel(platformView)))
 					|| Platform.SemanticExtensions.HasCustomContentRoleProvider(platformView.Superview))
 					RefreshAncestorContentRoles();
 				return;
@@ -261,6 +263,13 @@ namespace Microsoft.Maui.Handlers
 
 #if __IOS__ || MACCATALYST
 		internal bool UsesOnlyFrameworkMappings => _mapper is PropertyMapper { HasOnlyFrameworkMappings: true };
+
+		bool IsExcludedStockLabel(UIKit.UIView view) =>
+			IsStockLabel(view) && view.AccessibilityElementsHidden;
+
+		bool IsStockLabel(UIKit.UIView view) =>
+			this is LabelHandler { UsedPlatformViewFactory: false } && GetType() == typeof(LabelHandler)
+				&& view.GetType() == typeof(Platform.MauiLabel);
 
 		void RefreshAncestorContentRoles()
 		{

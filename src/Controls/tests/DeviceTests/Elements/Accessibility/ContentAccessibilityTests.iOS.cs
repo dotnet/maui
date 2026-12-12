@@ -3539,6 +3539,33 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task ExcludedLabelSemanticsChangesDoNotRefreshAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var label = new Label { Text = "Decoration" };
+			AutomationProperties.SetExcludedWithChildren(label, true);
+			var layout = new Grid { label };
+			for (int i = 0; i < 32; i++)
+				layout.Add(new BoxView());
+
+			var view = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(view, "Fallback");
+			var handler = CreateHandler<CountingContentViewHandler>(view);
+			var nativeLabel = Assert.IsType<Microsoft.Maui.Platform.MauiLabel>(label.Handler?.PlatformView);
+			Assert.True(nativeLabel.AccessibilityElementsHidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			var count = handler.SemanticsUpdates;
+
+			SemanticProperties.SetDescription(label, "Updated decoration");
+
+			Assert.Equal("Updated decoration", nativeLabel.AccessibilityLabel);
+			Assert.True(nativeLabel.AccessibilityElementsHidden);
+			Assert.Equal(count, handler.SemanticsUpdates);
+			AutomationProperties.SetExcludedWithChildren(label, false);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
+
+	[Fact]
 	public Task CustomOpacityMappingCanChangeSiblingParticipation() =>
 		InvokeOnMainThreadAsync(() =>
 		{
