@@ -34,14 +34,14 @@ namespace Microsoft.Maui.Controls
 	/// restores immediate insertion outside native layout when only indexed background replacements in the same
 	/// collection are queued and the insertion is at the end or after every queued replacement range.
 	/// The insertion notification then precedes those replacement notifications.
-	/// An indexed UI-thread replacement outside native layout can also precede disjoint indexed background
-	/// replacements with these settings, without enabling the switch.
+	/// In a nonlooping carousel using <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
+	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, an indexed UI-thread replacement outside native layout
+	/// can precede disjoint indexed background replacements without enabling the switch.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, this switch also
 	/// restores tail appends under the same queue conditions. This lets a subsequent direct platform scroll to an
 	/// existing item run synchronously, preserving an existing <c>ScrollTo</c> override's post-scroll effects.
-	/// Other edits can still wait behind queued changes, including disjoint replacements in
-	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>. Until delivery, adapter lookups reflect the
-	/// previous snapshot, and adapter notifications can arrive in a different order than before.
+	/// Other edits can still wait behind queued changes. Until delivery, adapter lookups reflect the previous
+	/// snapshot, and adapter notifications can arrive in a different order than before.
 	/// A scroll called directly on the Android platform view may be deferred. Custom platform views should move
 	/// effects that must run after the native scroll from their <c>ScrollTo</c> override to <c>OnScrollToApplied</c>;
 	/// the original <c>ScrollTo</c> override is not called again when a direct request is replayed.

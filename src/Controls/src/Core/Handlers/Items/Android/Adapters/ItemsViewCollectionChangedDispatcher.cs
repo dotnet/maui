@@ -794,7 +794,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool UsesSynchronousReplacementCompatibilityMode(MarshalingObservableCollection snapshot) =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } or
 				{ IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } ||
-			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
 			 HasOnlyBackgroundReplacements(snapshot)) ||
 			(_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } &&
 			 _pendingMainThreadChangeCount == 0 && _indexedSuffixCount == _pending.Count &&
