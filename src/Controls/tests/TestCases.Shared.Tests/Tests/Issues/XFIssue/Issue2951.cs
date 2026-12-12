@@ -28,8 +28,8 @@ public class Issue2951 : _IssuesUITest
 		Assert.That(updatedButton.GetText(), Is.EqualTo("B"));
 
 		updatedButton.Click();
-		var updatedButtonCount = App.FindElements("btnChangeStatus").Count();
-		Assert.That(updatedButtonCount, Is.EqualTo(2));
+		Assert.That(() => App.FindElements("btnChangeStatus").Count(),
+			Is.EqualTo(2).After(5000, 100));
 
 		var newSecondButton = App.FindElements("btnChangeStatus").ElementAt(1);
 		newSecondButton.Click();
