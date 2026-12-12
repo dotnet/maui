@@ -792,7 +792,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		internal void ScrollAnimationEnded(UIScrollView scrollView)
+		internal void HandleScrollAnimationEnded(UIScrollView scrollView)
 		{
 			UpdateIsScrolling(false);
 

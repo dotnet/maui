@@ -41,7 +41,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void ScrollAnimationEnded(UIScrollView scrollView)
 		{
-			ViewController?.ScrollAnimationEnded(scrollView);
+			ViewController?.HandleScrollAnimationEnded(scrollView);
 		}
 
 		public override void DecelerationEnded(UIScrollView scrollView)
