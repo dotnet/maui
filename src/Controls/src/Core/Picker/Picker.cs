@@ -1736,7 +1736,9 @@ namespace Microsoft.Maui.Controls
 #if ANDROID || IOS || MACCATALYST
 					if (_handlerItemsPending && Handler is PickerHandler pickerHandler &&
 						!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
-						GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+						(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
+						 (IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count &&
+						  ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))) &&
 						IsInputOnlySelectionBinding(SelectedIndexProperty))
 					{
 						_deferredItemsSourceHandler = null;

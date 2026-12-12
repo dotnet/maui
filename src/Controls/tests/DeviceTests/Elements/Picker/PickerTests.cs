@@ -211,11 +211,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if ANDROID || IOS || MACCATALYST
-		[Fact]
-		public async Task PrependedItemsSourceMappingSeesRefreshedItems()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PrependedItemsSourceMappingSeesRefreshedItems(bool bindItem)
 		{
 			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(AncestorIndexContext.Item), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
 
 			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
