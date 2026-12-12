@@ -63,6 +63,37 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task IndicatorHidesNativeSubviewsAddedAfterAttachment()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: true);
+				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+				{
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+					var control = ((MauiRefreshView)refreshView.Handler.PlatformView).RefreshControl;
+					using var visible = new UIView();
+					using var hidden = new UIView { Hidden = true };
+					control.AddSubview(visible);
+					control.AddSubview(hidden);
+					Assert.True(visible.Hidden);
+					Assert.True(hidden.Hidden);
+
+					visible.RemoveFromSuperview();
+					Assert.False(visible.Hidden);
+					control.AddSubview(visible);
+					Assert.True(visible.Hidden);
+
+					refreshView.IndicatorTemplate = null;
+					Assert.False(visible.Hidden);
+					Assert.True(hidden.Hidden);
+				});
+			});
+		}
+
 		[Fact(DisplayName = "Ending a refresh settles to Idle without reporting a pull")]
 		public async Task EndingRefreshDoesNotReportPulling()
 		{

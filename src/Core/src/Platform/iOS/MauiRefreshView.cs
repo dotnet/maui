@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		UIView? _contentView;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
-		UIRefreshControl _refreshControl;
+		IndicatorRefreshControl _refreshControl;
 		public UIRefreshControl RefreshControl => _refreshControl;
 		WeakReference<UIScrollView>? _attachedScrollView;
 		bool _attachViaRefreshControlProperty;
@@ -77,7 +77,7 @@ namespace Microsoft.Maui.Platform
 
 		public MauiRefreshView()
 		{
-			_refreshControl = new UIRefreshControl();
+			_refreshControl = new IndicatorRefreshControl();
 			_refreshControlParent = this;
 		}
 
@@ -318,7 +318,7 @@ namespace Microsoft.Maui.Platform
 				previousScrollView.RefreshControl = null;
 			}
 
-			_refreshControl = new UIRefreshControl
+			_refreshControl = new IndicatorRefreshControl
 			{
 				AttributedTitle = previous.AttributedTitle,
 				TintColor = previous.TintColor,
@@ -365,5 +365,31 @@ namespace Microsoft.Maui.Platform
 
 		bool CanUseRefreshControlProperty() =>
 			this.GetNavigationController()?.NavigationBar?.PrefersLargeTitles ?? true;
+
+		internal sealed class IndicatorRefreshControl : UIRefreshControl
+		{
+			internal WeakReference<MauiRefreshIndicatorHost>? IndicatorHost { get; set; }
+
+			public override void LayoutSubviews()
+			{
+				base.LayoutSubviews();
+				if (IndicatorHost?.TryGetTarget(out var host) == true)
+					host.HideNativeContent();
+			}
+
+			public override void SubviewAdded(UIView view)
+			{
+				base.SubviewAdded(view);
+				if (IndicatorHost?.TryGetTarget(out var host) == true)
+					host.TrackNativeSubview(view);
+			}
+
+			public override void WillRemoveSubview(UIView view)
+			{
+				base.WillRemoveSubview(view);
+				if (IndicatorHost?.TryGetTarget(out var host) == true)
+					host.UntrackNativeSubview(view);
+			}
+		}
 	}
 }

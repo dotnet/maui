@@ -5,6 +5,7 @@ using CoreGraphics;
 using Foundation;
 using Microsoft.Maui.Graphics;
 using UIKit;
+using IndicatorRefreshControl = Microsoft.Maui.Platform.MauiRefreshView.IndicatorRefreshControl;
 
 namespace Microsoft.Maui.Platform
 {
@@ -17,8 +18,9 @@ namespace Microsoft.Maui.Platform
 	/// </remarks>
 	internal sealed class MauiRefreshIndicatorHost : UIView, IPlatformMeasureInvalidationController
 	{
-		WeakReference<UIRefreshControl> _refreshControl;
-		readonly List<UIView> _hiddenViews = new();
+		readonly WeakReference<IndicatorRefreshControl> _refreshControl;
+		readonly WeakReference<MauiRefreshIndicatorHost> _weakSelf;
+		readonly List<(UIView View, bool RestoreVisibility)> _nativeSubviews = new();
 		WeakReference<IView>? _indicator;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Callers pass a callback that only holds a weak reference to the virtual view.")]
 		Action<double, bool, bool>? _onChanged;
@@ -37,9 +39,10 @@ namespace Microsoft.Maui.Platform
 		DateTime _settleStart;
 		bool _isAttached;
 
-		public MauiRefreshIndicatorHost(UIRefreshControl refreshControl)
+		public MauiRefreshIndicatorHost(IndicatorRefreshControl refreshControl)
 		{
-			_refreshControl = new WeakReference<UIRefreshControl>(refreshControl);
+			_refreshControl = new WeakReference<IndicatorRefreshControl>(refreshControl);
+			_weakSelf = new WeakReference<MauiRefreshIndicatorHost>(this);
 			UserInteractionEnabled = false;
 			AccessibilityElementsHidden = true;
 			IsAccessibilityElement = false;
@@ -51,7 +54,7 @@ namespace Microsoft.Maui.Platform
 
 		internal UIView? IndicatorPlatformView => Indicator?.Handler?.PlatformView as UIView;
 
-		UIRefreshControl? RefreshControl => _refreshControl.TryGetTarget(out var control) ? control : null;
+		IndicatorRefreshControl? RefreshControl => _refreshControl.TryGetTarget(out var control) ? control : null;
 
 		internal void Attach(IView indicator, IMauiContext mauiContext, Action<double, bool, bool> onChanged)
 		{
@@ -73,8 +76,7 @@ namespace Microsoft.Maui.Platform
 				AddSubview(platformView);
 			}
 
-			if (RefreshControl is UIRefreshControl control && !ReferenceEquals(Superview, control))
-				control.AddSubview(this);
+			AttachToRefreshControl();
 
 			ScrollViewChanged();
 			Sync();
@@ -85,6 +87,8 @@ namespace Microsoft.Maui.Platform
 			// Cleared first: removing this view triggers MovedToWindow, which must not observe again.
 			_isAttached = false;
 			StopObserving();
+			if (RefreshControl is { } control)
+				control.IndicatorHost = null;
 			RestoreNativeContent();
 			IndicatorPlatformView?.RemoveFromSuperview();
 			RemoveFromSuperview();
@@ -94,17 +98,34 @@ namespace Microsoft.Maui.Platform
 		}
 
 		/// <summary>Moves this host to a control that replaced the one it was created for.</summary>
-		internal void SetRefreshControl(UIRefreshControl refreshControl)
+		internal void SetRefreshControl(IndicatorRefreshControl refreshControl)
 		{
 			StopObserving();
+			if (RefreshControl is { } previous)
+				previous.IndicatorHost = null;
 			RestoreNativeContent();
 			RemoveFromSuperview();
-			_refreshControl = new WeakReference<UIRefreshControl>(refreshControl);
+			_refreshControl.SetTarget(refreshControl);
 			_lastProgress = double.NaN;
 			ResetSettling();
 
 			if (_isAttached)
-				refreshControl.AddSubview(this);
+				AttachToRefreshControl();
+		}
+
+		void AttachToRefreshControl()
+		{
+			if (RefreshControl is not { } control || ReferenceEquals(Superview, control))
+				return;
+
+			control.IndicatorHost = _weakSelf;
+			control.AddSubview(this);
+			// Moving to a window reports state; a binding can detach or move this host in response.
+			if (!_isAttached || !ReferenceEquals(Superview, control))
+				return;
+
+			foreach (var subview in control.Subviews)
+				TrackNativeSubview(subview);
 		}
 
 		internal void InvalidateIndicatorMeasure()
@@ -142,7 +163,7 @@ namespace Microsoft.Maui.Platform
 			if (scrollView is not null)
 			{
 				_observedScrollView = new WeakReference<UIScrollView>(scrollView);
-				var weakHost = new WeakReference<MauiRefreshIndicatorHost>(this);
+				var weakHost = _weakSelf;
 				_offsetObserver = scrollView.AddObserver("contentOffset", NSKeyValueObservingOptions.New, _ =>
 				{
 					if (weakHost.TryGetTarget(out var host))
@@ -174,34 +195,72 @@ namespace Microsoft.Maui.Platform
 			Sync();
 		}
 
-		void HideNativeContent()
+		internal void HideNativeContent()
 		{
-			if (RefreshControl is not UIRefreshControl control)
+			// UIKit can reveal an existing child during layout without changing the hierarchy.
+			for (var i = 0; i < _nativeSubviews.Count; i++)
+				HideNativeSubview(i);
+		}
+
+		internal void TrackNativeSubview(UIView subview)
+		{
+			if (ReferenceEquals(subview, this) || IndexOfNativeSubview(subview) >= 0)
 				return;
 
-			foreach (var subview in control.Subviews)
-			{
-				if (ReferenceEquals(subview, this) || subview.Hidden)
-					continue;
+			_nativeSubviews.Add((subview, false));
+			HideNativeSubview(_nativeSubviews.Count - 1);
+		}
 
-				subview.Hidden = true;
-				_hiddenViews.Add(subview);
+		void HideNativeSubview(int index)
+		{
+			var (view, restoreVisibility) = _nativeSubviews[index];
+			if (view.Hidden)
+				return;
+
+			if (!restoreVisibility)
+				_nativeSubviews[index] = (view, true);
+			view.Hidden = true;
+		}
+
+		internal void UntrackNativeSubview(UIView subview)
+		{
+			var index = IndexOfNativeSubview(subview);
+			if (index < 0)
+				return;
+
+			var (_, restoreVisibility) = _nativeSubviews[index];
+			_nativeSubviews.RemoveAt(index);
+			if (restoreVisibility)
+				subview.Hidden = false;
+		}
+
+		int IndexOfNativeSubview(UIView subview)
+		{
+			for (var i = 0; i < _nativeSubviews.Count; i++)
+			{
+				if (ReferenceEquals(_nativeSubviews[i].View, subview))
+					return i;
 			}
+
+			return -1;
 		}
 
 		void RestoreNativeContent()
 		{
-			foreach (var view in _hiddenViews)
-				view.Hidden = false;
-			_hiddenViews.Clear();
+			for (var i = 0; i < _nativeSubviews.Count; i++)
+			{
+				var (view, restoreVisibility) = _nativeSubviews[i];
+				if (restoreVisibility)
+					view.Hidden = false;
+			}
+
+			_nativeSubviews.Clear();
 		}
 
 		internal void Sync()
 		{
 			if (Indicator is not IView indicator || RefreshControl is not UIRefreshControl control || !ReferenceEquals(Superview, control))
 				return;
-
-			HideNativeContent();
 
 			var bounds = control.Bounds;
 			if (Frame != bounds)
