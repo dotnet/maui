@@ -1118,6 +1118,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("CheckBox", false)]
 	[InlineData("CheckBox", true)]
 	[InlineData("ClippedCheckBox", false)]
+	[InlineData("RadioButton", false)]
+	[InlineData("RadioButton", true)]
+	[InlineData("ClippedRadioButton", false)]
+	[InlineData("ClippedRadioButton", true)]
 	[InlineData("Slider", false)]
 	[InlineData("Slider", true)]
 	[InlineData("ClippedSlider", false)]
@@ -1171,6 +1175,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					},
 					"Editor" => new Editor { Text = "Action" },
 					"Switch" => new Switch(),
+					"RadioButton" => new RadioButton { Content = "Action" },
+					"ClippedRadioButton" => new RadioButton
+					{
+						Content = "Action",
+						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
+					},
 					"CheckBox" => new CheckBox(),
 					"ClippedCheckBox" => new CheckBox
 					{
@@ -1254,6 +1264,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 #endif
 				"Editor" => Assert.IsType<MauiTextView>(Assert.IsType<EditorHandler>(itemHandler).PlatformView),
 				"Switch" => Assert.IsType<UISwitch>(Assert.IsType<SwitchHandler>(itemHandler).PlatformView),
+				"RadioButton" or "ClippedRadioButton" => Assert.IsType<SemanticSwitchContentView>(Assert.IsType<RadioButtonHandler>(itemHandler).PlatformView),
 				"CheckBox" or "ClippedCheckBox" => Assert.IsType<MauiCheckBox>(Assert.IsType<CheckBoxHandler>(itemHandler).PlatformView),
 				"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(Assert.IsType<SliderHandler>(itemHandler).PlatformView),
 				"ProgressBar" or "ClippedProgressBar" => Assert.IsType<UIProgressView>(Assert.IsType<ProgressBarHandler>(itemHandler).PlatformView),
@@ -1264,7 +1275,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			};
 			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ImageButton"
 				or "ClippedImage" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox" or "ClippedProgressBar" or "ClippedDatePicker"
-				or "ClippedTimePicker" or "ClippedPicker"
+				or "ClippedTimePicker" or "ClippedPicker" or "ClippedRadioButton"
 				|| ((control is "Editor" or "DatePicker" or "TimePicker" or "Picker") && itemHandler.HasContainer)
 				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Same(templateRoot == item ? boundLayout.Handler?.PlatformView : templateRoot.Handler?.PlatformView, nativeRoot.Superview);
@@ -1621,6 +1632,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
 			layout.Insert(1, item);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
+	public Task HiddenRadioButtonWithCustomizedPresentedChildStillRefreshesAncestorAccessibilityRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var mapper = new PropertyMapper<IButton, IButtonHandler>(ButtonHandler.Mapper).TrackFrameworkMappings();
+			mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+			var content = new Button { IsVisible = false };
+			var buttonHandler = new ButtonHandler(mapper);
+			buttonHandler.SetMauiContext(handler.MauiContext!);
+			content.Handler = buttonHandler;
+
+			var radioButton = new RadioButton { Content = content, IsVisible = false };
+			var radioHandler = CreateHandler<RadioButtonHandler>(radioButton);
+			Assert.True(radioHandler.PlatformView.Hidden);
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			layout.Insert(1, radioButton);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});

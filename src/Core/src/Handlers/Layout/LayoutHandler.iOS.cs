@@ -163,9 +163,14 @@ namespace Microsoft.Maui.Handlers
 			if (child is IContentView contentView
 				&& child.Handler is ViewHandler contentHandler
 				&& ((contentHandler.GetType() == typeof(ContentViewHandler) && ContentViewHandler.PlatformViewFactory is null)
-					|| (contentHandler.GetType() == typeof(BorderHandler) && BorderHandler.PlatformViewFactory is null))
+					|| (contentHandler.GetType() == typeof(BorderHandler) && BorderHandler.PlatformViewFactory is null)
+					|| (contentHandler.GetType() == typeof(RadioButtonHandler) && RadioButtonHandler.PlatformViewFactory is null))
 				&& contentHandler.UsesOnlyFrameworkMappings
-				&& contentHandler.PlatformView is Platform.ContentView nativeHost && nativeHost.GetType() == typeof(Platform.ContentView)
+				&& contentHandler.PlatformView is Platform.ContentView nativeHost
+				&& (contentHandler is RadioButtonHandler
+					? nativeHost.GetType() == typeof(Platform.SemanticSwitchContentView)
+						&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+					: nativeHost.GetType() == typeof(Platform.ContentView))
 				&& (ReferenceEquals(nativeHost, childPlatformView)
 					|| (childPlatformView.GetType() == typeof(WrapperView)
 						&& ReferenceEquals(contentHandler.ContainerView, childPlatformView)
