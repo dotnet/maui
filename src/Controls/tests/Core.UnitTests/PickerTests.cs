@@ -3582,7 +3582,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(false, true)]
-		public void FixedItemsReconcileBeforeObserversWithRelativeOutputIndex(bool useAncestor, bool useTemplatedParent = false)
+		[InlineData(false, false, true)]
+		public void FixedItemsReconcileBeforeObserversWithRelativeOutputIndex(bool useAncestor, bool useTemplatedParent = false, bool useAncestorContext = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var picker = new SelfSelectionPicker { ItemsSource = items };
@@ -3591,19 +3592,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				host.ControlTemplate = new ControlTemplate(() => picker);
 			else
 				host.Content = picker;
-			picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerOptionsHost.Index),
-				BindingMode.OneWayToSource, source: useTemplatedParent ? RelativeBindingSource.TemplatedParent : useAncestor
+			var owner = new PickerSelectionContext(null);
+			host.BindingContext = owner;
+			picker.SetBinding(Picker.SelectedIndexProperty, new Binding(useAncestorContext
+				? nameof(PickerSelectionContext.SelectedIndex) : nameof(PickerOptionsHost.Index),
+				BindingMode.OneWayToSource, source: useAncestorContext
+					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+					: useTemplatedParent ? RelativeBindingSource.TemplatedParent : useAncestor
 					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))
 					: RelativeBindingSource.Self));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.BindingContext = new PickerSelectionContext(null) { Caption = "First" };
 			picker.SelectedIndex = 1;
+			if (useAncestorContext)
+				Assert.Equal(1, owner.SelectedIndex);
 			var observed = ObserveRemovalDuringContextChange(picker, items);
 
 			picker.BindingContext = new PickerSelectionContext(null) { Caption = "Second" };
 
 			Assert.Equal((0, "B"), Assert.Single(observed));
-			Assert.Equal(0, useAncestor || useTemplatedParent ? host.Index : picker.Index);
+			Assert.Equal(0, useAncestorContext ? owner.SelectedIndex : useAncestor || useTemplatedParent ? host.Index : picker.Index);
 			GC.KeepAlive(host);
 		}
 

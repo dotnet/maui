@@ -407,7 +407,7 @@ namespace Microsoft.Maui.Controls
 			!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext &&
 			!_hasPendingSelectedIndex && indexBinding == _reattachedIndexBinding &&
 			indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWayToSource &&
-			(HasOnlyIndependentSources(indexBinding) ||
+			(HasOnlyIndependentSources(indexBinding, this) ||
 			 ((indexBinding is MultiBinding || IsImplicitBinding(indexBinding)) &&
 			  HasReattachedSelectionSources(indexBinding, BindingContext)));
 
