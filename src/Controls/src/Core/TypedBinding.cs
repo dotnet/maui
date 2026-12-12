@@ -368,7 +368,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		// The part of an apply before the path is read. Returns the mode of the binding, or BindingMode.Default when the apply
 		// stops. pathException is the exception that an event accessor threw while the path of a previous source was released.
-		private protected BindingMode BeginApply(object sourceObject, bool isTSource, BindableProperty property, bool fromTarget, int version, out Exception pathException, bool oneWayDefault = false)
+		private protected BindingMode BeginApply(object sourceObject, bool isTSource, BindableProperty property, bool fromTarget, int version, out Exception pathException)
 		{
 			pathException = null;
 			if (isTSource || sourceObject is null)
@@ -386,7 +386,7 @@ namespace Microsoft.Maui.Controls.Internals
 			var mode = _cachedMode;
 			if (mode == BindingMode.Default)
 			{
-				mode = oneWayDefault && Mode == BindingMode.Default ? BindingMode.OneWay : this.GetRealizedMode(property);
+				mode = this.GetRealizedMode(property);
 				_cachedMode = mode;
 			}
 
@@ -810,6 +810,9 @@ namespace Microsoft.Maui.Controls.Internals
 
 		internal override bool IsAsync => _asyncGetter != null || _contextGetter != null;
 
+		internal override BindingMode GetDefaultBindingMode(BindableProperty property)
+			=> IsAsync && _asyncSetter == null ? BindingMode.OneWay : base.GetDefaultBindingMode(property);
+
 		internal override void CancelPendingValue()
 		{
 			_write++;
@@ -877,7 +880,7 @@ namespace Microsoft.Maui.Controls.Internals
 			}
 
 			var asyncValue = IsAsync;
-			var mode = BeginApply(sourceObject, isTSource, property, fromTarget, version, out var pathException, oneWayDefault: asyncValue && _asyncSetter == null);
+			var mode = BeginApply(sourceObject, isTSource, property, fromTarget, version, out var pathException);
 			if (mode == BindingMode.Default)
 				return;
 

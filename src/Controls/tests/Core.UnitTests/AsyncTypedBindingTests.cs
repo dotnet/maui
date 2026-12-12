@@ -20,6 +20,19 @@ public class AsyncTypedBindingTests : IDisposable
 	static readonly BindableProperty ValueProperty = BindableProperty.Create("Value", typeof(string), typeof(BindableObject), "default", BindingMode.TwoWay);
 	static readonly BindableProperty<string> TypedValueProperty = BindableProperty<string>.Create("Value", typeof(BindableObject), "default", BindingMode.TwoWay);
 
+	[Fact]
+	public void GetterOnlyAsyncBindingRealizesOneWayDefaultBeforeRegistration()
+	{
+		var target = new MockBindable { BindingContext = new Model { Value = Task.FromResult("ready") } };
+		var binding = new TypedBinding<Model, string>(
+			(source, context, token) => source.Value, 0, null);
+
+		target.SetBinding(ValueProperty, binding);
+
+		Assert.Equal(BindingMode.OneWay, binding.GetRealizedMode(ValueProperty));
+		Assert.False(target.IsExcludedFromAnimation(ValueProperty));
+	}
+
 	public AsyncTypedBindingTests() => DispatcherProvider.SetCurrent(_dispatcher);
 	public void Dispose() => DispatcherProvider.SetCurrent(_previousDispatcher);
 
