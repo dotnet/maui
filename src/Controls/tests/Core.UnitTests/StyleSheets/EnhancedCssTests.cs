@@ -8,6 +8,7 @@ using Xunit;
 
 [assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ImportFixtures.App.app.css", "ImportFixtures/App/app.css", null)]
 [assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ImportFixtures.Shared.theme.css", "ImportFixtures/Shared/theme.css", null)]
+[assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ResourceFixtures.grammar.css", "ResourceFixtures/grammar.css", null)]
 
 namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 {
@@ -1235,6 +1236,36 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 	[Collection("EnhancedCss")]
 	public class EnhancedCssDisabledTests : BaseTestFixture
 	{
+		[Theory]
+		[InlineData(true, 0.5)]
+		[InlineData(false, 1)]
+		public void FromResourceReparsesWhenTheRegistrationUsesTheOtherGrammar(bool enhanced, double expectedOpacity)
+		{
+			const string path = "ResourceFixtures/grammar.css";
+			const string enhancedSwitch = "Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled";
+			var assembly = typeof(EnhancedCssDisabledTests).Assembly;
+			var key = StyleSheet.GetCompiledKey(assembly, path);
+			if (enhanced)
+				StyleSheet.RegisterCompiled(key, () => []);
+			else
+				StyleSheet.RegisterCompiledEnhancedCss(key, () => [new CompiledCssRule("label", [new("opacity", "0.5")])], []);
+
+			var previous = RuntimeFeature.IsEnhancedCssEnabled;
+			AppContext.SetSwitch(enhancedSwitch, enhanced);
+			try
+			{
+				var label = new Label();
+				var page = new ContentPage { Content = label };
+				page.Resources.Add(StyleSheet.FromResource(path, assembly));
+
+				Assert.Equal(expectedOpacity, label.Opacity);
+			}
+			finally
+			{
+				AppContext.SetSwitch(enhancedSwitch, previous);
+			}
+		}
+
 		[Fact]
 		public void CompiledEnhancedCssFallsBackToLegacyCssWhenEnhancedCssIsDisabled()
 		{
