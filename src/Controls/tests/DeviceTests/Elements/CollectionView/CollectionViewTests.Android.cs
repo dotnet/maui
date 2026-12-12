@@ -1644,8 +1644,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task GroupedSingleSelectionWithoutTapObserverUsesFirstMatchingPosition()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GroupedSingleSelectionUsesFirstMatchingPosition(bool observeTaps)
 		{
 			SetupBuilder();
 			var collectionView = new CollectionView
@@ -1656,6 +1658,8 @@ namespace Microsoft.Maui.DeviceTests
 				SelectionMode = SelectionMode.Single,
 				SelectedItem = "A"
 			};
+			if (observeTaps)
+				collectionView.ItemTapped += (_, _) => { };
 
 			await InvokeOnMainThreadAsync(() =>
 			{

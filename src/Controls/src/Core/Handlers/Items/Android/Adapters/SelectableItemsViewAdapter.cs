@@ -159,6 +159,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_selectedSet.Clear();
+			int? selectedDeferredGroupPosition = null;
 
 			switch (selectableItemsView.SelectionMode)
 			{
@@ -175,6 +176,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 
 					_selectedSet.Add(selectedItem);
+					if (UsesDeferredGroupSelectionPosition)
+						selectedDeferredGroupPosition = GetPositionForItem(selectedItem);
 					break;
 
 				case SelectionMode.Multiple:
@@ -197,8 +200,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var holder = _currentViewHolders[i];
 				if (holder.BindingAdapterPosition >= 0)
 				{
-					var item = GetItem(holder, holder.BindingAdapterPosition);
-					bool shouldBeSelected = _selectedSet.Contains(item);
+					var position = holder.BindingAdapterPosition;
+					bool shouldBeSelected = selectedDeferredGroupPosition is int selectedPosition
+						? position == selectedPosition
+						: _selectedSet.Contains(GetItem(holder, position));
 
 					if (holder.IsSelected != shouldBeSelected)
 					{
@@ -278,6 +283,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (TryGetBoundItem(holder, position, out var boundItem))
 			{
+				if (ItemsView.SelectionMode == SelectionMode.Single && UsesDeferredGroupSelectionPosition)
+					return ItemsView.SelectedItem is { } selectedItem && ItemsEqual(boundItem, selectedItem) &&
+						GetPositionForItem(selectedItem) == position;
+
 				return IsBoundItemSelected(boundItem);
 			}
 
@@ -295,6 +304,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool ItemsEqual(object item, object selectedItem) =>
 			item == selectedItem || (item is not null && item.Equals(selectedItem));
+
+		bool UsesDeferredGroupSelectionPosition => (ItemsView.IsItemTapEnabled || _hasUsedDeferredTapIdentity) &&
+			ItemsSource is ObservableGroupedSource { HasDeferredItems: true };
 
 		bool IsBoundItemSelected(object item) => ItemsView.SelectionMode switch
 		{
