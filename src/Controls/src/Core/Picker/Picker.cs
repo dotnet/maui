@@ -1076,8 +1076,7 @@ namespace Microsoft.Maui.Controls
 				{
 					var index = SelectedIndex;
 					_itemsSourceReplacedSelection = index < 0 || newValue is null ||
-						index >= newValue.Count || !Equals(newValue[index], SelectedItem) ||
-						(itemBinding is MultiBinding && !HaveEquivalentItems(oldValue, newValue));
+						index >= newValue.Count || newValue.IndexOf(SelectedItem) != index;
 				}
 				else if (_indexRequest is null && !_hasPendingSelectedIndex &&
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&

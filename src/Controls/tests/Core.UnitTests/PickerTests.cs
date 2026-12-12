@@ -5037,7 +5037,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var nextItem = replaceItems ? "D" : "B";
 			parent.BindingContext = new PickerSelectionContext(nextItems, nextItem);
 
-			Assert.Equal(replaceItems ? (1, (object)nextItem) : (0, "A"), Assert.Single(observed));
+			Assert.Equal(replaceItems && firstReplacementItem != "A" ? (1, (object)nextItem) : (0, "A"), Assert.Single(observed));
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal(nextItem, picker.SelectedItem);
 		}
