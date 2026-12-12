@@ -581,6 +581,10 @@ namespace Microsoft.Maui.Controls
 			Destroying?.Invoke(this, EventArgs.Empty);
 			OnDestroying();
 
+			// The overlay's platform views reference this window, so leaving them keeps a closed window alive.
+			if (VisualDiagnosticsOverlay.IsPlatformViewInitialized)
+				VisualDiagnosticsOverlay.Deinitialize();
+
 			AlertManager.Unsubscribe();
 			Application?.RemoveWindow(this);
 
@@ -672,6 +676,7 @@ namespace Microsoft.Maui.Controls
 
 		static void OnPageChanging(BindableObject bindable, object oldValue, object newValue)
 		{
+			((Window)bindable).OnPageChangingPlatform(newValue as Page);
 			if (oldValue is Page oldPage)
 			{
 #if ANDROID
@@ -685,6 +690,8 @@ namespace Microsoft.Maui.Controls
 				oldPage.SendDisappearing();
 			}
 		}
+
+		partial void OnPageChangingPlatform(Page? newPage);
 
 #if ANDROID
 		// Walks the outgoing page tree and releases the DrawerLayout system-back callback
