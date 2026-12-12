@@ -69,6 +69,7 @@ namespace Microsoft.Maui.Handlers
 		string? _pendingUrl;
 		ulong? _pendingNavigationId;
 		string? _navigationUrl;
+		string? _windowsRequestMarker;
 		WebViewRequestHeaderScope? _current;
 		bool _otherNavigation;
 
@@ -92,9 +93,16 @@ namespace Microsoft.Maui.Handlers
 			}
 
 			_pending = RememberScope(url, headers);
+			_windowsRequestMarker = null;
 			_pendingUrl = NormalizeUrl(url);
 			_pendingNavigationId = null;
 			_navigationUrl = null;
+		}
+
+		internal string BeginWindowsRequest(string url, IReadOnlyDictionary<string, string> headers)
+		{
+			BeginRequest(url, headers);
+			return _windowsRequestMarker = Guid.NewGuid().ToString("N");
 		}
 
 		void ClearPending()
@@ -103,6 +111,7 @@ namespace Microsoft.Maui.Handlers
 			_pendingUrl = null;
 			_pendingNavigationId = null;
 			_navigationUrl = null;
+			_windowsRequestMarker = null;
 		}
 
 		public void Clear()
@@ -227,10 +236,8 @@ namespace Microsoft.Maui.Handlers
 		/// added to each request by the app (Windows).
 		/// </summary>
 		/// <remarks>
-		/// WebView2 does not say which frame a Document request comes from, so the headers go only to the request of the
-		/// navigation they are bound to (see <see cref="OnNavigationStarting"/>): its URL, or that of its latest redirect,
-		/// as reported by NavigationStarting. Another Document request, such as an iframe of the page still displayed, does
-		/// not get them, unless it asks for that same URL while the navigation is in progress.
+		/// The caller must establish that the request is for a top-level document. Its URL must also match
+		/// the navigation they are bound to (see <see cref="OnNavigationStarting"/>) or its latest redirect.
 		/// </remarks>
 		public IReadOnlyDictionary<string, string>? GetPendingHeaders(string? url) =>
 			_pending is { } scope &&
@@ -238,6 +245,11 @@ namespace Microsoft.Maui.Handlers
 			string.Equals(NormalizeUrl(url), _navigationUrl, StringComparison.Ordinal) &&
 			scope.IsAllowed(url)
 				? scope.Headers
+				: null;
+
+		internal IReadOnlyDictionary<string, string>? GetWindowsRequestHeaders(string? url, string? requestMarker) =>
+			_windowsRequestMarker is not null && string.Equals(_windowsRequestMarker, requestMarker, StringComparison.Ordinal)
+				? GetPendingHeaders(url)
 				: null;
 
 		/// <summary>

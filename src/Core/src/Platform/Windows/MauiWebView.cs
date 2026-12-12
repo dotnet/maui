@@ -163,12 +163,7 @@ namespace Microsoft.Maui.Platform
 					if (!IsCurrentLoad(version, view))
 						return;
 
-					// The headers are added by OnDocumentRequested, only to the requests of this navigation that go to
-					// the origin of uri. Given to NavigateWithWebResourceRequest instead, WebView2 sends them again on
-					// redirects to any origin, and removing them in NavigationStarting does not stop that.
-					handler.EnsureRequestHeaderEvents(coreWebView);
-					handler.GetOrCreateRequestHeaders().BeginRequest(uri.AbsoluteUri, headerSnapshot);
-					coreWebView.Navigate(uri.AbsoluteUri);
+					NavigateWithRequestHeaders(handler, coreWebView, uri.AbsoluteUri, headerSnapshot);
 				}
 				else
 				{
@@ -259,10 +254,20 @@ namespace Microsoft.Maui.Platform
 			if (handler.RequestHeaders is not { } state || state.GetReloadHeaders(url) is not { } headers)
 				return false;
 
-			handler.EnsureRequestHeaderEvents(coreWebView);
-			state.BeginRequest(url, headers);
-			coreWebView.Navigate(url);
+			NavigateWithRequestHeaders(handler, coreWebView, url, headers);
 			return true;
+		}
+
+		internal const string NavigationRequestMarkerHeader = "X-Maui-WebView-Navigation";
+
+		static void NavigateWithRequestHeaders(WebViewHandler handler, CoreWebView2 webView, string url, IReadOnlyDictionary<string, string> headers)
+		{
+			handler.EnsureRequestHeaderEvents(webView);
+			var marker = handler.GetOrCreateRequestHeaders().BeginWindowsRequest(url, headers);
+			// WebView2 forwards the headers of this native request across redirects. Supply only an opaque
+			// marker here; the resource callback removes it and applies the caller's headers only on their origin.
+			var request = webView.Environment.CreateWebResourceRequest(url, "GET", null, $"{NavigationRequestMarkerHeader}: {marker}\r\n");
+			webView.NavigateWithWebResourceRequest(request);
 		}
 
 		CoreWebView2? GetCoreWebView2ForNavigation()

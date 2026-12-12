@@ -424,14 +424,21 @@ namespace Microsoft.Maui.Handlers
 			void OnDocumentRequested(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs args)
 			{
 				if (!ReferenceEquals(sender, RequestHeaderEventsSource) ||
-					args.ResourceContext != CoreWebView2WebResourceContext.Document ||
-					Handler?.RequestHeaders?.GetPendingHeaders(args.Request.Uri) is not { } headers)
-				{
+					args.ResourceContext != CoreWebView2WebResourceContext.Document)
 					return;
-				}
+
+				var request = args.Request;
+				var requestHeaders = request.Headers;
+				if (!requestHeaders.Contains(MauiWebView.NavigationRequestMarkerHeader))
+					return;
+
+				var marker = requestHeaders.GetHeader(MauiWebView.NavigationRequestMarkerHeader);
+				requestHeaders.RemoveHeader(MauiWebView.NavigationRequestMarkerHeader);
+				if (Handler?.RequestHeaders?.GetWindowsRequestHeaders(request.Uri, marker) is not { } headers)
+					return;
 
 				foreach (var header in headers)
-					args.Request.Headers.SetHeader(header.Key, header.Value);
+					requestHeaders.SetHeader(header.Key, header.Value);
 			}
 
 			void OnContentLoading(CoreWebView2 sender, CoreWebView2ContentLoadingEventArgs args)

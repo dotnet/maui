@@ -99,7 +99,9 @@ namespace Microsoft.Maui.DeviceTests
 				var reloaded = WaitForNavigatedAsync(webView, url);
 				webView.Reload();
 				await reloaded;
-				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 2);
+				var requests = server.RequestsFor("/protected");
+				AssertAllCarryHeader(requests, expectedCount: 2);
+				Assert.All(requests, request => Assert.Null(request.GetHeader(Platform.MauiWebView.NavigationRequestMarkerHeader)));
 			});
 		}
 
