@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
+using Microsoft.Maui.Controls.Handlers.Items;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2;
 /// <summary>
@@ -520,7 +521,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if (!_groupSubscriptions.TryGetValue(group, out var subscription))
 			return;
 
-		if (_updatingGroupItems || group is not IList || !CanApplyGroupItemsChange(e))
+		if (_updatingGroupItems || !CanApplyGroupItemsChange(e) ||
+			(group is not IList && (_itemTemplate is not null || group is ICollection)))
 		{
 			Reset(changedGroup: group);
 			return;
@@ -531,7 +533,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges;
 		try
 		{
-			if (e.Action == NotifyCollectionChangedAction.Move)
+			if (group is not IList && !TryProjectGroupChange((IEnumerable)group, ref e))
+				Reset(changedGroup: group);
+			else if (e.Action == NotifyCollectionChangedAction.Move)
 				UpdateUntemplatedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e));
 			else
 				ApplyGroupItemsChange(group, subscription.Occurrences, e);
@@ -547,6 +551,33 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		if (resetAfterUpdate)
 			Reset(pendingChanges: pendingChanges);
+	}
+
+	bool TryProjectGroupChange(IEnumerable group, ref NotifyCollectionChangedEventArgs change)
+	{
+		var oldCount = change.OldItems?.Count ?? 0;
+		foreach (var entry in _groupEntries)
+		{
+			if (!ReferenceEquals(entry.Group, group))
+				continue;
+
+			var survivorCount = entry.ItemCount - oldCount;
+			if (survivorCount < 0 || (oldCount > 0 && change.OldStartingIndex > survivorCount) ||
+				change.NewStartingIndex > survivorCount)
+				return false;
+		}
+
+		if (change.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace))
+			return true;
+
+		var projectedItems = new object[change.NewItems!.Count];
+		if (!DeferredItemsSnapshot.TryReadRange(group, change.NewStartingIndex, projectedItems))
+			return false;
+
+		change = change.Action == NotifyCollectionChangedAction.Add
+			? new NotifyCollectionChangedEventArgs(change.Action, projectedItems, change.NewStartingIndex)
+			: new NotifyCollectionChangedEventArgs(change.Action, projectedItems, change.OldItems, change.NewStartingIndex);
+		return true;
 	}
 
 	static bool CanApplyGroupItemsChange(NotifyCollectionChangedEventArgs e) => e.Action switch

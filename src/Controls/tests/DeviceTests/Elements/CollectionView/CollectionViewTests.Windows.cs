@@ -844,17 +844,86 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
-		sealed class ProjectingNotifyingGroup(int seed) : IEnumerable, INotifyCollectionChanged
+		sealed class ProjectingNotifyingGroup(int seed, int count = 1) : IEnumerable, INotifyCollectionChanged
 		{
+			readonly List<int> _values = Enumerable.Range(seed, count).ToList();
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
 
-			public IEnumerator GetEnumerator()
+			public IEnumerator GetEnumerator() => _values.Select(value => new GeneratedRow(value)).GetEnumerator();
+
+			public void ReplaceLastItem()
 			{
-				yield return new GeneratedRow(seed);
+				var oldValue = _values[^1]++;
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Replace, _values[^1], oldValue, _values.Count - 1));
+			}
+
+			public void AddRange(int index, int[] values)
+			{
+				_values.InsertRange(index, values);
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Add, values, index));
+			}
+
+			public void RemoveRange(int index, int count)
+			{
+				var removed = _values.GetRange(index, count);
+				_values.RemoveRange(index, count);
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Remove, removed, index));
+			}
+
+			public void Move(int oldIndex, int newIndex)
+			{
+				var value = _values[oldIndex];
+				_values.RemoveAt(oldIndex);
+				_values.Insert(newIndex, value);
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Move, value, newIndex, oldIndex));
 			}
 
 			public void Refresh() =>
 				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+		}
+
+		[Fact]
+		public async Task UntemplatedIndexedGroupEditsKeepUnchangedSelection()
+		{
+			SetupBuilderCollectionView2();
+			var group = new ProjectingNotifyingGroup(1, count: 2);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new[] { group }
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var selected = rows[0];
+				var replaced = rows[1];
+				collectionView.SelectedItems.Add(selected);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(selected, item)));
+
+				group.ReplaceLastItem();
+
+				Assert.Same(selected, rows[0]);
+				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
+				Assert.IsType<GeneratedRow>(rows[1]);
+				Assert.NotSame(replaced, rows[1]);
+
+				var replacement = rows[1];
+				group.AddRange(1, [7, 8]);
+				Assert.Same(replacement, rows[3]);
+				Assert.IsType<GeneratedRow>(rows[1]);
+				Assert.IsType<GeneratedRow>(rows[2]);
+
+				group.RemoveRange(1, 2);
+				Assert.Same(replacement, rows[1]);
+
+				group.Move(1, 0);
+				Assert.Same(replacement, rows[0]);
+				Assert.Same(selected, rows[1]);
+				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
+			});
 		}
 
 		[Fact]
