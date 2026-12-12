@@ -1733,6 +1733,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ManagedInsertionBetweenPendingNativeGroupsReloadsBeforePublishing()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var managed = new ObservableCollection<string>();
+				var last = new List<string> { "Last" };
+				var groups = new ObservableCollection<IEnumerable<string>> { first, managed, last };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new InsertionObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					first.Add("Added to first");
+					last.Insert(0, "Added to last");
+					adapter.NotifyItemInserted(1);
+					Assert.Equal((1, 1), Assert.Single(observer.Insertions));
+					observer.Insertions.Clear();
+
+					managed.Add("Managed");
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Empty(observer.Insertions);
+
+					managed.Add("Another managed item");
+					Assert.Equal((3, 1), Assert.Single(observer.Insertions));
+					Assert.Equal(1, observer.ResetCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
