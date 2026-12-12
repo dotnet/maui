@@ -485,8 +485,12 @@ namespace Microsoft.Maui.Controls
 			readonly WeakReference<object>? _data;
 			readonly WBrush? _selected;
 			readonly WBrush? _unselected;
+			readonly WBrush? _selectedTitle;
+			readonly WBrush? _unselectedTitle;
 			WBrush? _appliedSelected;
 			WBrush? _appliedUnselected;
+			WBrush? _appliedSelectedTitle;
+			WBrush? _appliedUnselectedTitle;
 			bool _hasAppliedValues;
 
 			internal IconForegroundSnapshot(NavigationViewItemViewModel item, IconForegroundSnapshot? prior)
@@ -498,12 +502,18 @@ namespace Microsoft.Maui.Controls
 					ReferenceEquals(prior._appliedSelected, item.SelectedForeground) ? prior._selected : item.SelectedForeground;
 				_unselected = prior is not null &&
 					ReferenceEquals(prior._appliedUnselected, item.UnselectedForeground) ? prior._unselected : item.UnselectedForeground;
+				_selectedTitle = prior is not null &&
+					ReferenceEquals(prior._appliedSelectedTitle, item.SelectedTitleColor) ? prior._selectedTitle : item.SelectedTitleColor;
+				_unselectedTitle = prior is not null &&
+					ReferenceEquals(prior._appliedUnselectedTitle, item.UnselectedTitleColor) ? prior._unselectedTitle : item.UnselectedTitleColor;
 			}
 
 			internal void RecordAppliedValues(NavigationViewItemViewModel item)
 			{
 				_appliedSelected = item.SelectedForeground;
 				_appliedUnselected = item.UnselectedForeground;
+				_appliedSelectedTitle = item.SelectedTitleColor;
+				_appliedUnselectedTitle = item.UnselectedTitleColor;
 				_hasAppliedValues = true;
 			}
 
@@ -515,6 +525,10 @@ namespace Microsoft.Maui.Controls
 					item.SelectedForeground = _selected;
 				if (ReferenceEquals(item.UnselectedForeground, _appliedUnselected))
 					item.UnselectedForeground = _unselected;
+				if (ReferenceEquals(item.SelectedTitleColor, _appliedSelectedTitle))
+					item.SelectedTitleColor = _selectedTitle;
+				if (ReferenceEquals(item.UnselectedTitleColor, _appliedUnselectedTitle))
+					item.UnselectedTitleColor = _unselectedTitle;
 			}
 
 			bool IsFor(WeakReference<object>? data) => _data is null ? data is null :

@@ -474,6 +474,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReturningToDefaultRestoresNativeItemTitleColors()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarTextColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.SelectedItem is NavigationViewItemViewModel);
+				var item = Assert.IsType<NavigationViewItemViewModel>(nav.SelectedItem);
+				nav.UpdateTopNavigationViewItemTextSelectedColor(new SolidPaint(Colors.Purple));
+				nav.UpdateTopNavigationViewItemTextColor(new SolidPaint(Colors.Green));
+				var selected = item.SelectedTitleColor;
+				var unselected = item.UnselectedTitleColor;
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.SelectedTitleColor).Color);
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(item.UnselectedTitleColor).Color);
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				Assert.Same(selected, item.SelectedTitleColor);
+				Assert.Same(unselected, item.UnselectedTitleColor);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
