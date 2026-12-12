@@ -2151,6 +2151,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End, true)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End, true)]
 		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End, true)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, false)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, true)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start, true)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start | ScrollAnchorMode.End, false)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start | ScrollAnchorMode.End, true)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start | ScrollAnchorMode.End, true)]
 		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundEdits(bool overlap, bool insert, ItemsUpdatingScrollMode scrollMode,
 			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool synchronous = false)
 		{
@@ -2658,11 +2665,15 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView)]
-		public Task SynchronousAppendSwitchDoesNotAllowNotificationsDuringNativeLayout(ItemsUpdatingScrollMode scrollMode)
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start | ScrollAnchorMode.End)]
+		public Task SynchronousAppendSwitchDoesNotAllowNotificationsDuringNativeLayout(ItemsUpdatingScrollMode scrollMode,
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
 			var view = CreateCollectionView(items);
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
@@ -2671,7 +2682,10 @@ namespace Microsoft.Maui.DeviceTests
 				using var manager = new ReentrantLayoutManager(recycler.Context, () =>
 				{
 					Assert.True(recycler.IsComputingLayout);
-					items.Add("d");
+					if (anchorMode == ScrollAnchorMode.None)
+						items.Add("d");
+					else
+						items[1] = "y";
 					AssertItems(adapter.ItemsSource, "a", "b", "c");
 					Assert.Empty(observer.Events);
 				});
@@ -2694,7 +2708,11 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					Assert.True(manager.Invoked);
 					await DispatchBarrier(view);
-					Assert.Equal(new[] { "change:0:1|x,b,c", "insert:3:1|x,b,c,d" }, observer.Events);
+					Assert.Equal(new[]
+					{
+						"change:0:1|x,b,c",
+						anchorMode == ScrollAnchorMode.None ? "insert:3:1|x,b,c,d" : "change:1:1|x,y,c"
+					}, observer.Events);
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
 				}
