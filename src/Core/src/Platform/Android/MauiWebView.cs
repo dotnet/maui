@@ -20,6 +20,8 @@ namespace Microsoft.Maui.Platform
 
 		internal bool DefersLayoutPage => _deferredLayoutNavigationVersion == _handler.NavigationVersion;
 
+		internal void EndLayoutPageDeferral() => _deferredLayoutNavigationVersion = null;
+
 		internal bool IsIndependentView(WebViewHandler handler) =>
 			ReferenceEquals(_handler, handler) && ((IElementHandler)handler).PlatformView is WebView attachedView &&
 			!ReferenceEquals(attachedView, this) && attachedView.IsAlive() && this.IsAlive();
@@ -212,7 +214,8 @@ namespace Microsoft.Maui.Platform
 			}
 			finally
 			{
-				_deferredLayoutNavigationVersion = previousDeferredLayoutVersion;
+				if (_handler.NavigationVersion == navigationVersion)
+					_deferredLayoutNavigationVersion = previousDeferredLayoutVersion;
 			}
 
 			if (!ReferenceEquals(handler.PlatformView, this) || !ReferenceEquals(handler.VirtualView, view) ||
@@ -237,6 +240,8 @@ namespace Microsoft.Maui.Platform
 				else
 				{
 					_handler.RequestHeaders?.BeginOtherNavigation();
+					// BindableObject can apply a reentrant Source setter after LoadUrlCore returns.
+					_deferredLayoutNavigationVersion = navigationVersion;
 					LoadUrl(requestUrl);
 				}
 			}

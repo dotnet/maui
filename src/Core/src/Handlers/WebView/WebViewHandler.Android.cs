@@ -75,6 +75,9 @@ namespace Microsoft.Maui.Handlers
 
 		public override void SetVirtualView(IView view)
 		{
+			if (!ReferenceEquals(((IElementHandler)this).VirtualView, view) && ((IElementHandler)this).PlatformView is MauiWebView platformView)
+				platformView.EndLayoutPageDeferral();
+
 			_firstRun = true;
 			base.SetVirtualView(view);
 			// At this time all the mappers were already called
@@ -102,6 +105,7 @@ namespace Microsoft.Maui.Handlers
 			if (platformView is MauiWebView mauiWebView)
 			{
 				mauiWebView.IsLoadingForLayout = false;
+				mauiWebView.EndLayoutPageDeferral();
 			}
 
 			platformView.SetWebViewClient(null!);

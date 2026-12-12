@@ -141,6 +141,9 @@ namespace Microsoft.Maui.Platform
 				!ReferenceEquals(elementHandler.VirtualView, virtualView) || handler.NavigationVersion != navigationVersion)
 				return;
 
+			if (ReferenceEquals(attachedView, view) && view is MauiWebView mauiWebView && !IsBlankNavigation(url))
+				mauiWebView.EndLayoutPageDeferral();
+
 			handler.UrlCanceled = null;
 
 			if (cancel)
