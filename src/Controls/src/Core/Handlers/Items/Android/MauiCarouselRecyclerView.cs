@@ -39,6 +39,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected CarouselView Carousel => ItemsView as CarouselView;
 
+		internal bool IsInitialized => _initialized;
+
 		public MauiCarouselRecyclerView(Context context, Func<IItemsLayout> getItemsLayout, Func<ItemsViewAdapter<CarouselView, IItemsViewSource>> getAdapter) : base(context, getItemsLayout, getAdapter)
 		{
 			_oldViews = new List<View>();

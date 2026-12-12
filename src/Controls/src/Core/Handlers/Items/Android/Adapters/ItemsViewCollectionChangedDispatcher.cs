@@ -961,9 +961,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			  (_collectionView.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView ||
 			   _collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView }) &&
 			  (!_collectionView.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true))) ||
-			 // The deferred replacement callback must still be able to read the current position.
-			 (_carouselView?.Position < snapshot.Count - change.OldItems.Count && UsesSynchronousCarouselStructuralCompatibility(snapshot))) &&
+			 IsStartAnchoredCollectionWithKeepScrollOffset() ||
+			 (_carouselView?.Position < snapshot.Count - change.OldItems.Count && UsesSynchronousCarouselStructuralCompatibility(snapshot)) ||
+			 CanRemoveAfterFirstCarouselItem(change.OldStartingIndex)) &&
 			HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex;
+
+		bool IsStartAnchoredCollectionWithKeepScrollOffset() =>
+			_collectionView is
+			{
+				IsGrouped: false,
+				AnchorMode: ScrollAnchorMode.Start,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset
+			};
+
+		bool CanRemoveAfterFirstCarouselItem(int index) =>
+			index > 0 && _pendingSelectionCount == 0 &&
+			_recyclerView is MauiCarouselRecyclerView { IsInitialized: true } &&
+			_carouselView is { Loop: false, Position: 0, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView };
 
 		bool UsesSynchronousCarouselStructuralCompatibility(MarshalingObservableCollection snapshot) =>
 			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&

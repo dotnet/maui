@@ -428,7 +428,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, 2, 0, false)]
 		[InlineData(true, 0, 1, true)]
 		[InlineData(true, 0, 2, false)]
-		public async Task DisjointMoveOrRemovalKeepsImmediateCarouselLookup(bool remove, int replacementIndex, int position, bool inline)
+		[InlineData(true, 0, 0, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, 2, 0, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public async Task DisjointMoveOrRemovalKeepsImmediateCarouselLookup(bool remove, int replacementIndex, int position, bool inline,
+			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<object> { "A", "B", "C" };
@@ -436,7 +439,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = false,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = mode,
 				IsScrollAnimated = false,
 				Position = position,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -461,6 +464,8 @@ namespace Microsoft.Maui.DeviceTests
 					var structuralEvent = remove ? "remove:2:1" : "move:1:2:1";
 					var replacementEvent = $"change:{replacementIndex}:1";
 					Assert.Equal(remove && inline ? 2 : 3, adapter.ItemCount);
+					if (remove && replacementIndex != 2)
+						Assert.Equal(inline ? -1 : 2, adapter.GetPositionForItem("C"));
 					Assert.Equal(!remove && inline ? 2 : 1, adapter.GetPositionForItem("B"));
 					Assert.Equal(inline ? new[] { structuralEvent } : Array.Empty<string>(), observer.Events);
 					var expectedPosition = Math.Min(position, items.Count - 1);
