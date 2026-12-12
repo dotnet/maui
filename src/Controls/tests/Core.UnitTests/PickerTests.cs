@@ -2108,8 +2108,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, true)]
 		[InlineData(false, false, false, true)]
 		[InlineData(false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, true)]
 		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false,
-			bool useSelf = false, bool bindSelfItems = false, bool useTemplatedParent = false)
+			bool useSelf = false, bool bindSelfItems = false, bool useTemplatedParent = false, bool bindAncestorItems = false)
 		{
 			var picker = new SelfSelectionPicker();
 			var source = new PickerOptionsHost { Index = 0 };
@@ -2132,6 +2133,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (bindItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
 					source: new PickerSelectionContext(new[] { "A", "B" })));
+			else if (bindAncestorItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
 			else if (!bindSelfItems)
 			{
 				picker.Items.Add("A");
