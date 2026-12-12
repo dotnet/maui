@@ -188,7 +188,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_itemTapOptOutPending = !ItemsView.IsItemTapEnabled && HasSelection();
 			if (!_itemTapOptOutPending)
 				UpdateItemTapSource();
-			CollectionView.UpdateAccessibilityTraits(ItemsView);
+			CollectionView.UpdateAccessibilityTraits(ItemsView, updateSelectionTraitForDefaultCell: false);
 		}
 
 		void UpdateItemTapSource()

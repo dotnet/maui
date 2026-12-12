@@ -165,7 +165,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				DefaultCell2.Label.Text = ItemsSource[indexpathAdjusted].ToString();
 				if (ItemsView is CollectionView)
-					DefaultCell2.UpdateAccessibilityTraits(ItemsView);
+					DefaultCell2.UpdateAccessibilityTraits(ItemsView, updateSelectionTraitForDefaultCell: false);
 			}
 
 			return cell;

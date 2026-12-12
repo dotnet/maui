@@ -1379,45 +1379,75 @@ namespace Microsoft.Maui.DeviceTests
 				cell.UpdateAccessibilityTraits(collectionView);
 				Assert.True(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
 
+				cell.UpdateAccessibilityTraits(collectionView, updateSelectionTraitForDefaultCell: false);
+				Assert.True(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+
 				collectionView.SelectionMode = SelectionMode.None;
 				cell.UpdateAccessibilityTraits(collectionView);
 				Assert.False(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
 			});
 
-		[Fact]
-		public async Task DefaultItemCellsExposeButtonTraitWhenTapsAreEnabledBeforeRealization()
+		[Theory]
+		[InlineData(false, SelectionMode.None, true)]
+		[InlineData(true, SelectionMode.None, true)]
+		[InlineData(false, SelectionMode.Single, false)]
+		[InlineData(true, SelectionMode.Single, false)]
+		[InlineData(false, SelectionMode.Multiple, false)]
+		[InlineData(true, SelectionMode.Multiple, false)]
+		public async Task NewlyRealizedDefaultItemCellsExposeButtonTraitOnlyWithTapOptIn(bool useItems2, SelectionMode selectionMode, bool observeTaps)
 		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
-				handlers.AddHandler<CollectionView, CollectionViewHandler2>()));
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
 
 			var collectionView = new CollectionView
 			{
 				ItemsSource = new[] { "A", "B" },
-				SelectionMode = SelectionMode.None,
-				ItemTappedCommand = new Command(() => { })
+				SelectionMode = selectionMode,
+				ItemTappedCommand = observeTaps ? new Command(() => { }) : null
 			};
 
-			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
-				var platform = handler.Controller.CollectionView;
-				await AssertHelpers.AssertEventually(() => platform.VisibleCells.OfType<DefaultCell2>().Count() == 2);
-				var cells = platform.VisibleCells.OfType<DefaultCell2>().ToArray();
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				UILabel[] GetLabels() => useItems2
+					? platform.VisibleCells.OfType<DefaultCell2>().Select(cell => cell.Label).ToArray()
+					: platform.VisibleCells.OfType<DefaultCell>().Select(cell => cell.Label).ToArray();
+#pragma warning restore CS0618
+				await AssertHelpers.AssertEventually(() => GetLabels().Length == 2);
+				var labels = GetLabels();
 
-				foreach (var cell in cells)
-					Assert.True(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+				foreach (var label in labels)
+					Assert.Equal(observeTaps, label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+
+				if (!observeTaps)
+				{
+					collectionView.ItemTappedCommand = new Command(() => { });
+					Assert.All(labels, label => Assert.True(label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button)));
+					collectionView.ItemTappedCommand = null;
+					Assert.All(labels, label => Assert.False(label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button)));
+					return;
+				}
 
 				collectionView.IsEnabled = false;
-				foreach (var cell in cells)
-					Assert.False(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+				foreach (var label in labels)
+					Assert.False(label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
 
-				cells[0].Label.AccessibilityTraits |= UIAccessibilityTrait.Button;
+				labels[0].AccessibilityTraits |= UIAccessibilityTrait.Button;
 				collectionView.IsEnabled = true;
-				foreach (var cell in cells)
-					Assert.True(cell.Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+				foreach (var label in labels)
+					Assert.True(label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
 
 				collectionView.ItemTappedCommand = null;
-				Assert.True(cells[0].Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
-				Assert.False(cells[1].Label.AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+				Assert.True(labels[0].AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
+				Assert.False(labels[1].AccessibilityTraits.HasFlag(UIAccessibilityTrait.Button));
 			});
 		}
 

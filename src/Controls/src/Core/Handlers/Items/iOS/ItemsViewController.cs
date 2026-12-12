@@ -551,7 +551,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			cell.Label.Text = ItemsSource[indexPath].ToString();
 			if (ItemsView is CollectionView)
-				cell.UpdateAccessibilityTraits(ItemsView);
+				cell.UpdateAccessibilityTraits(ItemsView, updateSelectionTraitForDefaultCell: false);
 
 			if (cell is ItemsViewCell constrainedCell)
 			{
