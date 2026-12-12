@@ -79,6 +79,36 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Same(userGesture, Assert.Single(gestures));
 		}
 
+		[Fact]
+		public void MarginLonghandRefreshesUnspecifiedSidesWhenImplicitStyleChanges()
+		{
+			static Controls.Style MarginStyle(double margin) => new Controls.Style(typeof(Label))
+			{
+				Setters =
+				{
+					new Setter { Property = View.MarginProperty, Value = new Thickness(margin) },
+					new Setter { Property = PaddingElement.PaddingProperty, Value = new Thickness(margin) },
+				}
+			};
+
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			page.Resources.Add(MarginStyle(10));
+			page.Resources.Add(StyleSheet.FromString("label { margin-left: 1; padding-top: 2; }"));
+			Assert.Equal(new Thickness(1, 10, 10, 10), label.Margin);
+			Assert.Equal(new Thickness(10, 2, 10, 10), label.Padding);
+
+			page.Resources[typeof(Label).FullName] = MarginStyle(20);
+			Assert.Equal(new Thickness(1, 20, 20, 20), label.Margin);
+			Assert.Equal(new Thickness(20, 2, 20, 20), label.Padding);
+
+			label.Margin = new Thickness(99);
+			page.Resources[typeof(Label).FullName] = MarginStyle(30);
+			Assert.Equal(new Thickness(99), label.Margin);
+			label.ClearValue(View.MarginProperty);
+			Assert.Equal(new Thickness(1, 30, 30, 30), label.Margin);
+		}
+
 		[Theory]
 		[InlineData("label/**/.primary", true)]
 		[InlineData("label /**/.primary", false)]

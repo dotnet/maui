@@ -75,6 +75,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Element? s_applyingValues;
 
+		public static void OnImplicitStyleChanged(Element element)
+		{
+			if (element != s_applyingValues && s_states.TryGetValue(element, out var state) && state.UsesThicknessFallback)
+				Apply(element, state.AppliedSheets);
+		}
+
 		static bool RestyleStateDependentDescendants(Element element)
 		{
 			var found = false;
@@ -180,13 +186,15 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				if (element is View view)
 					view.SetCssHoverTracking(state.UsesHover);
 				if (element is VisualElement visualElement)
-					state.Applied = ApplyValues(visualElement, candidates, parentState, previous?.Applied);
+					state.Applied = ApplyValues(visualElement, candidates, parentState, state, previous?.Applied);
 			}
 			finally
 			{
 				s_applyingValues = applying;
 			}
 			s_states.AddOrUpdate(element, state);
+			if (state.UsesThicknessFallback)
+				state.AppliedSheets = sheets;
 			// A descendant-local sheet can depend on the position of any ancestor.
 			if (state.UsesSiblings && !parentState.UsesSiblings)
 				for (var ancestor = element.Parent; ancestor != null; ancestor = ancestor.Parent)
@@ -367,7 +375,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		static Dictionary<BindableProperty, AppliedValue>? ApplyValues(VisualElement element, List<Candidate> sortedCandidates,
-			ElementState parentState, Dictionary<BindableProperty, AppliedValue>? previous)
+			ElementState parentState, ElementState state, Dictionary<BindableProperty, AppliedValue>? previous)
 		{
 			var stylable = (IStylable)element;
 			Dictionary<BindableProperty, List<Candidate>>? byProperty = null;
@@ -409,7 +417,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				foreach (var pair in byProperty)
 				{
 					var oldSpecificity = previous != null && previous.TryGetValue(pair.Key, out var old) ? old.Specificity : default;
-					if (TryGetValue(element, pair.Key, pair.Value, parentState, oldSpecificity, out var value))
+					if (TryGetValue(element, pair.Key, pair.Value, parentState, state, oldSpecificity, out var value))
 						(applied ??= new Dictionary<BindableProperty, AppliedValue>())[pair.Key] = value;
 				}
 			}
@@ -435,13 +443,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		static bool TryGetValue(VisualElement element, BindableProperty property, List<Candidate> candidates, ElementState parentState,
-			SetterSpecificity oldSpecificity, out AppliedValue applied)
+			ElementState state, SetterSpecificity oldSpecificity, out AppliedValue applied)
 		{
 			// font-style and font-weight both set FontAttributes.
 			if (property == FontElement.FontAttributesProperty)
 				return TryGetFontAttributes(element, property, candidates, parentState, out applied);
 			if (property == View.MarginProperty || property == PaddingElement.PaddingProperty)
-				return TryGetThickness(element, property, candidates, parentState, oldSpecificity, out applied);
+				return TryGetThickness(element, property, candidates, parentState, state, oldSpecificity, out applied);
 
 			foreach (var candidate in candidates)
 			{
@@ -456,7 +464,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		static bool TryGetThickness(VisualElement element, BindableProperty property, List<Candidate> candidates,
-			ElementState parentState, SetterSpecificity oldSpecificity, out AppliedValue applied)
+			ElementState parentState, ElementState state, SetterSpecificity oldSpecificity, out AppliedValue applied)
 		{
 			double? left = null, top = null, right = null, bottom = null;
 			SetterSpecificity? specificity = null;
@@ -515,6 +523,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			Thickness fallback = default;
 			if (!left.HasValue || !top.HasValue || !right.HasValue || !bottom.HasValue)
 			{
+				state.UsesThicknessFallback = true;
 				fallback = (Thickness)property.GetDefaultValue(element);
 				if (element.GetContext(property) is { } context)
 				{
@@ -736,6 +745,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			public bool UsesStatePseudoClasses { get; }
 			public bool UsesHover { get; init; }
 			public bool UsesSiblings { get; }
+			public bool UsesThicknessFallback { get; set; }
+			public List<StyleSheet>? AppliedSheets { get; set; }
 
 			/// <summary>The values set on the element by the last pass, to replace them on the next one.</summary>
 			public Dictionary<BindableProperty, AppliedValue>? Applied { get; set; }
