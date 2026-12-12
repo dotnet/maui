@@ -8,21 +8,7 @@ namespace Microsoft.Maui.TestCases.Tests
 	{
 		public _GalleryUITest(TestDevice device) : base(device) { }
 
-		public override IConfig GetTestConfig()
-		{
-			var config = base.GetTestConfig();
-
-#if MACCATALYST
-            // For Catalyst, pass the test name as a startup argument
-            // If the UITestContext is not null we can directly pass the Issue via LaunchAppWithTest
-            if (UITestContext is null)
-            {
-                config.SetTestConfigurationArg("test", GalleryPageName);
-            }
-#endif
-
-			return config;
-		}
+		protected override string StartupTest => GalleryPageName;
 
 		public override void LaunchAppWithTest()
 		{
@@ -50,11 +36,13 @@ namespace Microsoft.Maui.TestCases.Tests
 			}
 		}
 
-		protected override void FixtureSetup()
+		protected override void TryToResetTestState()
 		{
-			base.FixtureSetup();
-			if (Device is not TestDevice.Mac)
+			base.TryToResetTestState();
+			if (!UseDirectLaunch)
 				App.NavigateToGallery(GalleryPageName, GalleryPageReadyElement);
+			else if (GalleryPageReadyElement is string readyElement)
+				App.WaitForElementTillPageNavigationSettled(readyElement);
 
 			if (GallerySubPageButton is string subPageButton)
 			{

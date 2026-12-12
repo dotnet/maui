@@ -105,6 +105,122 @@ skips only the Android Handler configuration, leaving Renderer coverage enabled.
 Both helpers leave other platforms unaffected. Use only the relevant helper for
 each affected test and remove the call when its issue is fixed.
 
+## Direct fixture startup (experimental)
+
+Direct launch opens a fixture's issue or gallery page when the HostApp starts.
+It avoids typing into the gallery search and tapping **Go to Test**.
+Gallery fixtures still select their requested subpage.
+
+### Defaults and flags
+
+| Platform | Default behavior | Environment variable |
+| --- | --- | --- |
+| Android | Direct launch | `MAUI_UITEST_DIRECT_LAUNCH_ANDROID` |
+| iOS | Direct launch | `MAUI_UITEST_DIRECT_LAUNCH_IOS` |
+| MacCatalyst | Direct launch | `MAUI_UITEST_DIRECT_LAUNCH_MAC` |
+| Windows | Gallery navigation | `MAUI_UITEST_DIRECT_LAUNCH_WINDOWS` |
+
+Set a flag to `true` for direct launch or `false` for gallery navigation.
+No flag is needed to use a platform's default.
+Windows remains opt-in until its session-recreation cost has been measured.
+
+The global flag `MAUI_UITEST_DIRECT_LAUNCH` applies to all four platforms.
+A platform-specific flag takes priority over the global flag.
+The policy is defined in `UseDirectLaunch` in
+`src/Controls/tests/TestCases.Shared.Tests/UITest.cs`; individual tests do not
+need to set it.
+
+For example, in Bash or Zsh, switch MacCatalyst to gallery navigation:
+
+```bash
+export MAUI_UITEST_DIRECT_LAUNCH_MAC=false
+```
+
+To restore its default, remove the override. If the global flag is also set,
+remove it too to restore all platform defaults:
+
+```bash
+unset MAUI_UITEST_DIRECT_LAUNCH_MAC
+unset MAUI_UITEST_DIRECT_LAUNCH
+```
+
+In PowerShell, use `$env:MAUI_UITEST_DIRECT_LAUNCH_MAC = 'false'`.
+Set flags in the shell that starts the test runner.
+
+### How startup and fixture switching work
+
+The runner passes the issue description or gallery title as the `test` target:
+
+| Platform | Startup mechanism |
+| --- | --- |
+| Android | Intent string extra |
+| iOS and MacCatalyst | Process environment variable |
+| Windows | URI-encoded JSON in `appArguments` |
+
+The HostApp opens the target during initial-window creation. Missing, empty, or
+unknown targets fall back to the gallery. Fixtures without a startup target do
+not use direct launch, regardless of the flag.
+
+- Android, iOS, and MacCatalyst reuse driver sessions and relaunch with the current fixture's configuration.
+- Switching fixtures replaces startup configuration, so the previous target is not reused.
+- Resets and recovery keep the current target. Gallery subpage selection and readiness checks run inside fixture retries.
+- Android resets use Appium's `am start -S` path to stop and relaunch with current extras, including when clearing a target.
+- Direct Apple launches stop if termination fails, rather than foregrounding a stale page.
+- Windows recreates its session for each direct fixture and reset because launch arguments cannot change within an existing session.
+
+### Compare direct launch with gallery navigation
+
+The Android and iOS defaults are experimental. Enabling direct launch does not
+mean that the full native CI matrix has been validated.
+
+1. Run both modes with the **same build, tests, device, runtime, configuration arguments, shard, and test order**.
+2. Archive results and logs after every run, before the runner replaces them.
+3. Repeat and interleave both modes. Compare total execution time and reliability, including failed attempts.
+
+Use `.github/scripts/BuildAndRunHostApp.ps1`. For example, in PowerShell:
+
+```powershell
+$env:MAUI_UITEST_DIRECT_LAUNCH_IOS = 'false'
+pwsh .github/scripts/BuildAndRunHostApp.ps1 -Platform ios -DeviceUdid <udid> `
+  -TestFilter 'FullyQualifiedName~AbsoluteLayoutFeatureTests|FullyQualifiedName~StepperFeatureTests|FullyQualifiedName~ShellSearchHandlerFeatureTests'
+# Archive the results/logs before the runner replaces them.
+$env:MAUI_UITEST_DIRECT_LAUNCH_IOS = 'true'
+pwsh .github/scripts/BuildAndRunHostApp.ps1 -Platform ios -DeviceUdid <udid> `
+  -TestFilter 'FullyQualifiedName~AbsoluteLayoutFeatureTests|FullyQualifiedName~StepperFeatureTests|FullyQualifiedName~ShellSearchHandlerFeatureTests'
+```
+
+Include issue fixtures, gallery fixtures, fixture switching, subpage resets,
+`Issue34211` on Android (density recreation), and instrumentation retries.
+Run complete stateful fixtures: one passing method does not validate the fixture.
+Utility tests in `UITest.NUnit.Tests` cover startup and lifecycle logic but do not
+replace native runs.
+
+Record failures, hangs, timeouts, retries, test names/counts, skips, and total
+wall-clock time. The logs also provide:
+
+| Log prefix | Measures |
+| --- | --- |
+| `UITest session` | Session creation, including failed creation |
+| `UITest fixture` | Fixture preparation, including retries and subpage selection |
+
+For Windows, include session disposal and recreation in the total time, not just
+the time saved by skipping gallery navigation.
+
+### Required before rollout
+
+Repeat the comparison in each platform's actual `maui-pr-uitests` configuration.
+Investigate the Android **CoreCLR ShellSearch setup timeout** and iOS **Stepper
+assertion failures** reported in
+[dotnet/maui#39621](https://github.com/dotnet/maui/pull/39621), with direct launch
+disabled as the control in the same CI lane. Keep the Android runtime set to
+CoreCLR in both modes. Multiple failed tests caused by one fixture-setup timeout
+are not independent defects.
+
+Require **no increase in failures, hangs, or timeouts**. Do not weaken assertions,
+change goldens or tolerances, or add skips to obtain passing results.
+Roll out platforms separately after demonstrating reliability and an end-to-end
+performance benefit. Keep Windows opt-in until its session cost is measured.
+
 ## Creating a UI Test
 
 ### Step 1: Create the HostApp Page
