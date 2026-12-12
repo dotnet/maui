@@ -47,9 +47,8 @@ namespace Microsoft.Maui.DeviceTests
 				RightItems = new SwipeItems { new SwipeItem { Text = "Favorite" }, new SwipeItem { Text = "Delete" } }
 			};
 
-			await InvokeOnMainThreadAsync(() =>
+			await AttachAndRun<SwipeViewHandler>(swipeView, handler =>
 			{
-				var handler = CreateHandler<SwipeViewHandler>(swipeView);
 				Assert.Equal(new[] { "Left first", "Left second" }, handler.PlatformView.LeftItems.Select(item => item.Text));
 				Assert.Equal(new[] { "Delete", "Favorite" }, handler.PlatformView.RightItems.Select(item => item.Text));
 			});
