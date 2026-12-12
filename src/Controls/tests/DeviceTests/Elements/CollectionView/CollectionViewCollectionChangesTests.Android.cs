@@ -2297,6 +2297,14 @@ namespace Microsoft.Maui.DeviceTests
 			=> VerifySynchronousInsertion(synchronous, grouped, scrollMode, 3);
 
 		[Theory]
+		[InlineData(false, ScrollAnchorMode.Start)]
+		[InlineData(true, ScrollAnchorMode.Start)]
+		[InlineData(false, ScrollAnchorMode.End)]
+		[InlineData(true, ScrollAnchorMode.End)]
+		public Task AnchoredAppendCompatibilitySwitchOvertakesPendingBackgroundReplacement(bool synchronous, ScrollAnchorMode anchorMode)
+			=> VerifySynchronousInsertion(synchronous, false, ItemsUpdatingScrollMode.KeepScrollOffset, 3, anchorMode);
+
+		[Theory]
 		[InlineData(true, false, false)]
 		[InlineData(false, false, false)]
 		[InlineData(true, true, false)]
@@ -2423,12 +2431,13 @@ namespace Microsoft.Maui.DeviceTests
 		public Task KeepLastItemInViewInsertionCompatibilitySwitchOnlyOvertakesEarlierReplacement(bool synchronous, int index)
 			=> VerifySynchronousInsertion(synchronous, false, ItemsUpdatingScrollMode.KeepLastItemInView, index);
 
-		Task VerifySynchronousInsertion(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode, int index)
+		Task VerifySynchronousInsertion(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode, int index,
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
 			view.IsGrouped = grouped;
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
