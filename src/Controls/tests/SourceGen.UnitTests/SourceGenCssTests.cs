@@ -443,6 +443,16 @@ namespace Test
 	}
 
 	[Fact]
+	public void EnhancedCssRegistersImportUrlsWithQuotedParentheses()
+	{
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
+			new AdditionalCssFile("Imports.css", """@import url("theme(1).css");""", TargetPath: "Imports.css", Enhanced: true));
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Contains("\"theme(1).css\"", CompiledSource(result), StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void EnhancedCssCompilesCommentSeparatedSelectorTokens()
 	{
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),

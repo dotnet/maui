@@ -442,7 +442,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				string rest;
 				if (text.StartsWith("url(", StringComparison.OrdinalIgnoreCase))
 				{
-					var close = text.IndexOf(")", StringComparison.Ordinal);
+					var close = FindImportDelimiter(text, 4, ')');
 					if (close < 0)
 						return false;
 					url = Unquote(text.Substring(4, close - 4).Trim());
@@ -450,7 +450,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				}
 				else if (text.Length > 1 && (text[0] == '"' || text[0] == '\''))
 				{
-					var close = text.IndexOf(text[0].ToString(), 1, StringComparison.Ordinal);
+					var close = FindImportDelimiter(text, 1, text[0]);
 					if (close < 0)
 						return false;
 					url = text.Substring(1, close - 1);
@@ -460,6 +460,27 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					return false;
 				hasMedia = rest.Trim().Length > 0;
 				return url.Length > 0;
+			}
+
+			static int FindImportDelimiter(string text, int start, char delimiter)
+			{
+				char quote = '\0';
+				for (var i = start; i < text.Length; i++)
+				{
+					var c = text[i];
+					if (c == '\\')
+						i++;
+					else if (quote != '\0')
+					{
+						if (c == quote)
+							quote = '\0';
+					}
+					else if (c == delimiter)
+						return i;
+					else if (delimiter == ')' && c is '"' or '\'')
+						quote = c;
+				}
+				return -1;
 			}
 
 			static string Unquote(string value)

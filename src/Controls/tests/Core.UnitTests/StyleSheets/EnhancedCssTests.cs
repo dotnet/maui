@@ -1400,6 +1400,20 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Red, label.TextColor);
 		}
 
+		[Theory]
+		[InlineData("""@import url("theme(1).css");""", "theme(1).css")]
+		[InlineData("""@import url('theme)name.css');""", "theme)name.css")]
+		[InlineData("""@import url("theme(1).css") (min-width: 500px);""", null)]
+		public void ImportUrlFindsClosingParenthesisOutsideQuotes(string css, string expected)
+		{
+			var result = CssSheetParser.Parse(css);
+
+			if (expected == null)
+				Assert.Empty(result.Imports);
+			else
+				Assert.Equal(expected, Assert.Single(result.Imports));
+		}
+
 		[Fact]
 		public void HotReloadContentTakesPrecedenceOverRegisteredEnhancedRules()
 		{
