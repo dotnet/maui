@@ -523,6 +523,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, nameof(Picker.ItemsSource), true)]
 		[InlineData(false, nameof(Picker.ItemsSource), false, true)]
 		[InlineData(false, nameof(Picker.ItemsSource), true, true)]
+		[InlineData(false, nameof(Picker.ItemsSource), false, false, true)]
+		[InlineData(false, nameof(Picker.ItemsSource), true, false, true)]
 #if ANDROID
 		[InlineData(true)]
 		[InlineData(true, nameof(IPicker.Items))]
@@ -534,7 +536,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, nameof(IPicker.Items), true, true)]
 #endif
 		public async Task PickerHandlersPreserveAncestorIndexOrderWithEquivalentItems(bool material, string customMapping = null,
-			bool changesSelection = false, bool bindItem = false)
+			bool changesSelection = false, bool bindItem = false, bool alsoAppendItems = false)
 		{
 			var picker = new Picker();
 			var parent = new ContentView
@@ -609,6 +611,7 @@ namespace Microsoft.Maui.DeviceTests
 					var originalMapper = handler._mapper;
 					var sharedMapper = PickerHandler.Mapper;
 					int calls = 0;
+					int itemsCalls = 0;
 					if (customMapping is not null)
 					{
 						var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
@@ -618,6 +621,8 @@ namespace Microsoft.Maui.DeviceTests
 							if (changesSelection)
 								view.SelectedIndex = -1;
 						});
+						if (alsoAppendItems)
+							mapper.AppendToMapping(nameof(IPicker.Items), (_, _) => itemsCalls++);
 						PickerHandler.Mapper = mapper;
 						handler._mapper = mapper;
 					}
@@ -627,6 +632,8 @@ namespace Microsoft.Maui.DeviceTests
 						ChangeContext();
 						if (customMapping is not null)
 							Assert.Equal(1, calls);
+						if (alsoAppendItems)
+							Assert.Equal(1, itemsCalls);
 					}
 					finally
 					{

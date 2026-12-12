@@ -1192,17 +1192,16 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 			var itemsSourceMapping = pickerHandler._mapper.GetProperty(nameof(ItemsSource));
-			if (itemsSourceMapping is null || (!ReferenceEquals(itemsSourceMapping, s_defaultItemsSourceMapping) &&
-				(!inputOnlySelection ||
-				 !ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))))
+			if (itemsSourceMapping is null)
 				return false;
 
 			// For input-only selection, let ItemsSource run the app's Items callback in order
 			// and detect whether it actually changes selection.
 			if (inputOnlySelection)
 				return true;
-			if (!allowStableItemsMappingCustomization &&
-				!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))
+			if (!ReferenceEquals(itemsSourceMapping, s_defaultItemsSourceMapping) ||
+				(!allowStableItemsMappingCustomization &&
+				 !ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping)))
 				return false;
 
 #if WINDOWS
