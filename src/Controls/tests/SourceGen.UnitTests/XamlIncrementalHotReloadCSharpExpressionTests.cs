@@ -39,6 +39,7 @@ public class TestViewModel : INotifyPropertyChanged
 	public string FirstName { get; set; } = "John";
 	public string LastName { get; set; } = "Doe";
 	public int Count { get; set; } = 42;
+	public System.Collections.Generic.List<string>? Items { get; set; }
 	public bool IsActive { get; set; } = true;
 	public string? NullableValue { get; set; }
 	public decimal Price { get; set; } = 9.99m;
@@ -55,6 +56,30 @@ public partial class TestPage : ContentPage
 	public TestPage() => InitializeComponent();
 }
 """;
+
+	[Fact]
+	public void CSharpExpression_ConditionalAccessValueType_GeneratesNullableUCBinding()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.TestPage"
+             x:DataType="local:TestViewModel">
+    <Label Text="{Count}" />
+</ContentPage>
+""";
+		RunGenerator(xaml, ViewModelCode, enableIncrementalHotReload: true);
+		var (result, _) = RunGenerator(xaml.Replace("{Count}", "{Items?.Count}", StringComparison.Ordinal),
+			ViewModelCode, enableIncrementalHotReload: true);
+
+		var ucSource = GetUCSource(result);
+		Assert.NotNull(ucSource);
+		Assert.Contains("TypedBinding<global::TestApp.TestViewModel, int?>", ucSource, StringComparison.Ordinal);
+		Assert.Contains("__source.Items?.Count", ucSource, StringComparison.Ordinal);
+	}
 
 	[Fact]
 	public void CSharpExpression_IC_EmitsRegistration()
@@ -137,6 +162,40 @@ public partial class TestPage : ContentPage
 		Assert.Contains("__source.LastName", ucSource, StringComparison.Ordinal);
 		Assert.Contains("\"LastName\"", ucSource, StringComparison.Ordinal);
 		Assert.DoesNotContain("not supported", ucSource, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void CSharpExpression_SameNameAndPositionalMarkupEdit_GeneratesUC()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/maui/global"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestApp"
+			             x:Class="TestApp.TestPage"
+			             x:DataType="local:TestViewModel">
+			    <VerticalStackLayout>
+			        <Label IsVisible="True" />
+			        <Image Source="{FontImageSource A}" />
+			    </VerticalStackLayout>
+			</ContentPage>
+			""";
+		var code = ViewModelCode.Replace("namespace TestApp;",
+				"[assembly: XmlnsDefinition(\"http://schemas.microsoft.com/dotnet/maui/global\", \"TestApp\")]\n\nnamespace TestApp;",
+				StringComparison.Ordinal)
+			.Replace("public int Count", "public Size Size { get; set; }\n\tpublic int Count", StringComparison.Ordinal)
+			+ "\npublic enum Size { Small, Large }";
+		RunGenerator(xaml, code, enableIncrementalHotReload: true);
+		var editedXaml = xaml.Replace("IsVisible=\"True\"", "IsVisible=\"{Size == Size.Large}\"", StringComparison.Ordinal)
+			.Replace("{FontImageSource A}", "{FontImageSource ?}", StringComparison.Ordinal);
+		var (result, _) = RunGenerator(editedXaml, code, enableIncrementalHotReload: true);
+
+		var ucSource = GetUCSource(result);
+		Assert.NotNull(ucSource);
+		Assert.Contains("SetBinding", ucSource, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::TestApp.TestViewModel,", ucSource, StringComparison.Ordinal);
+		Assert.Contains("__source.Size == global::TestApp.Size.Large", ucSource, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.FontImageSource", ucSource, StringComparison.Ordinal);
+		Assert.Contains("\"?\"", ucSource, StringComparison.Ordinal);
 	}
 
 	[Fact]
