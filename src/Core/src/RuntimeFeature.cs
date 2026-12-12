@@ -16,24 +16,6 @@ namespace Microsoft.Maui
 	{
 		const string FeatureSwitchPrefix = "Microsoft.Maui.RuntimeFeature";
 
-		/// <summary>
-		/// In .NET 12, tapping the active Shell tab on Android or Windows raises Navigating and
-		/// pops to the root unless canceled. To keep the previous behavior, set the runtime
-		/// configuration option Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled to false.
-		/// This switch does not change native iOS or Mac Catalyst tab reselection.
-		/// </summary>
-		internal static bool IsShellTabReselectionEnabled =>
-			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsShellTabReselectionEnabled)}", out bool isEnabled) || isEnabled;
-
-		/// <summary>
-		/// The Apple Shell handler reports <c>Navigated(PopToRoot)</c> when reselecting a tab with
-		/// one detail page. Set Microsoft.Maui.RuntimeFeature.IsAppleShellTabReselectionPopToRootEnabled
-		/// to false in runtime configuration to retain the <c>Navigated(Pop)</c> notification when UIKit
-		/// can perform the pop on the current tab.
-		/// </summary>
-		internal static bool IsAppleShellTabReselectionPopToRootEnabled =>
-			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsAppleShellTabReselectionPopToRootEnabled)}", out bool isEnabled) || isEnabled;
-
 		const bool IsIVisualAssemblyScanningEnabledByDefault = false;
 		const bool IsShellSearchResultsRendererDisplayMemberNameSupportedByDefault = true;
 		const bool IsImplicitCastOperatorsUsageViaReflectionSupportedByDefault = true;
@@ -45,8 +27,8 @@ namespace Microsoft.Maui
 		// applies to hosts that don't import those targets.
 		const bool EnableAspireByDefault = false;
 		const bool IsMaterial3EnabledByDefault = false;
-		const bool IsAppCompatLabelEnabledByDefault = false;
 		const bool IsCssEnabledByDefault = true;
+		const bool IsEnhancedCssEnabledByDefault = false;
 		const bool IsWindowsCollectionView2HandlerEnabledByDefault = true;
 		const bool IsiOSShellHandlerEnabledByDefault = false;
 		const bool IsIncrementalHotReloadEnabledByDefault = false;
@@ -127,13 +109,6 @@ namespace Microsoft.Maui
 				? isEnabled
 				: IsMaterial3EnabledByDefault;
 
-		// When true, LabelHandler on Android creates the AppCompat MauiTextView instead of a plain TextView
-		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsAppCompatLabelEnabled)}")]
-		internal static bool IsAppCompatLabelEnabled =>
-			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsAppCompatLabelEnabled)}", out bool isEnabled)
-				? isEnabled
-				: IsAppCompatLabelEnabledByDefault;
-
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionView2HandlerEnabled)}")]
 		public static bool IsWindowsCollectionView2HandlerEnabled =>
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionView2HandlerEnabled)}", out bool isEnabled)
@@ -193,6 +168,17 @@ namespace Microsoft.Maui
 				: IsCssEnabledByDefault;
 
 		/// <summary>
+		/// Whether stylesheets use enhanced CSS: <c>@media</c>, <c>@import</c>, custom properties, pseudo-classes, attribute
+		/// selectors, units, <c>calc()</c>, <c>!important</c>, shorthands, more properties and a cascade that follows
+		/// source order. Off by default, because it changes how existing stylesheets apply.
+		/// </summary>
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsEnhancedCssEnabled)}")]
+		internal static bool IsEnhancedCssEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsEnhancedCssEnabled)}", out bool isEnabled)
+				? isEnabled
+				: IsEnhancedCssEnabledByDefault;
+
+		/// <summary>
 		/// Whether large images shown by an <see cref="IImage"/> are decoded at the size they are displayed at (iOS and Mac Catalyst).
 		/// </summary>
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsImageDownsamplingEnabled)}")]
@@ -200,16 +186,5 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsImageDownsamplingEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsImageDownsamplingEnabledByDefault;
-
-		/// <summary>
-		/// On iPhone, wraps overflow NavigationPage controllers to preserve their stacks when opened from More.
-		/// Apps that enumerate the native tab controllers can call
-		/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.WrapiOSMoreNavigationPageControllers", false)</c>
-		/// at startup to keep the NavigationPage controllers directly in the tab list. With that topology,
-		/// UIKit can move content into More, which can disrupt the detail stack and MAUI navigation events.
-		/// </summary>
-		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(WrapiOSMoreNavigationPageControllers)}")]
-		internal static bool WrapiOSMoreNavigationPageControllers =>
-			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(WrapiOSMoreNavigationPageControllers)}", out bool isEnabled) || isEnabled;
 	}
 }

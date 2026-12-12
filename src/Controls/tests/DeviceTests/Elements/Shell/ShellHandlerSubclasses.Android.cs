@@ -436,7 +436,6 @@ namespace Microsoft.Maui.DeviceTests
 					// Override Shell with the new NativeShellHandler
 					handlers.AddHandler(typeof(Controls.Shell), typeof(StartupTrackingShellHandler));
 					handlers.AddHandler(typeof(ShellItem), typeof(ShellItemHandler));
-					handlers.AddHandler(typeof(MoreRowsTestTabBar), typeof(MoreRowsProbeItemHandler));
 					handlers.AddHandler(typeof(ShellSection), typeof(ShellSectionHandler));
 					handlers.AddHandler(typeof(NavigationPage), typeof(NavigationViewHandler));
 					handlers.AddHandler(typeof(Button), typeof(ButtonHandler));

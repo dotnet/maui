@@ -46,6 +46,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="StyleSheets\ImportFixtures\App\app.css" LogicalName="EnhancedCss.ImportFixtures.App.app.css" />
+    <EmbeddedResource Include="StyleSheets\ImportFixtures\Shared\theme.css" LogicalName="EnhancedCss.ImportFixtures.Shared.theme.css" />
+    <EmbeddedResource Include="StyleSheets\ResourceFixtures\grammar.css" LogicalName="EnhancedCss.ResourceFixtures.grammar.css" />
     <Compile Include="..\..\..\Core\tests\UnitTests\TestClasses\DispatcherStub.cs" Link="TestClasses\DispatcherStub.cs" />
   </ItemGroup>
 

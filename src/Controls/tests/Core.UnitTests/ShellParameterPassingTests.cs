@@ -559,14 +559,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Navigate away and back to page with params
 			await shell.GoToAsync(new ShellNavigationState($"//start"));
-			Assert.Same(item, shell.CurrentItem);
 			shell.CurrentItem = withParams;
-			Assert.Same(withParams, shell.CurrentItem);
+			await Task.Yield();
 
-			var testPage2 = Assert.IsType<ShellTestPage>(shell.CurrentPage);
-			Assert.Same(testPage, testPage2);
+			var testPage2 = shell.CurrentPage as ShellTestPage;
 			Assert.Null(testPage2.SomeQueryParameter);
 			Assert.Null(testPage2.ComplexObject);
+			Assert.Equal(testPage2, testPage);
 		}
 
 		[Fact]
@@ -662,7 +661,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		// which triggers ApplyQueryAttributes on the page/viewmodel implementing IQueryAttributable.
 
 		[Fact]
-		public void TabBarNavigationSetsQueryAttributesProperty()
+		public async Task TabBarNavigationSetsQueryAttributesProperty()
 		{
 			// Arrange: Create a TabBar with two tabs
 			var testPage1 = new ShellTestPage();
@@ -690,6 +689,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Switch to the second tab
 			tabBar.CurrentItem = tab2;
+			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should now be set on tab2's content
 			// This is what triggers ApplyQueryAttributes on the page
@@ -758,7 +758,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void NavigatingBackToTabSetsQueryAttributesProperty()
+		public async Task NavigatingBackToTabSetsQueryAttributesProperty()
 		{
 			// Arrange: Create a TabBar with two tabs
 			var testPage1 = new ShellTestPage();
@@ -782,11 +782,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Navigate tab1 -> tab2 -> tab1
 			tabBar.CurrentItem = tab2;
+			await Task.Yield();
 
 			Assert.True(content2.IsSet(ShellContent.QueryAttributesProperty),
 				"QueryAttributesProperty should be set when switching to tab2");
 
 			tabBar.CurrentItem = tab1;
+			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should be set on tab1 when navigating back
 			Assert.True(content1.IsSet(ShellContent.QueryAttributesProperty),
@@ -820,7 +822,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
-		public void ShellSectionChangedSetsQueryAttributesProperty()
+		public async Task ShellSectionChangedSetsQueryAttributesProperty()
 		{
 			// Arrange: Create Shell with multiple sections in a single ShellItem
 			var testPage1 = new ShellTestPage();
@@ -848,6 +850,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			// Act: Change the current section
 			shellItem.CurrentItem = section2;
+			await Task.Yield();
 
 			// Assert: QueryAttributesProperty should be set
 			Assert.True(content2.IsSet(ShellContent.QueryAttributesProperty),

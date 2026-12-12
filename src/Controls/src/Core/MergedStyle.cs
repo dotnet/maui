@@ -189,6 +189,13 @@ namespace Microsoft.Maui.Controls
 		{
 			UnApply(Target);
 			Apply(Target);
+			RefreshCssThickness();
+		}
+
+		void RefreshCssThickness()
+		{
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled && Target is Element element)
+				StyleSheets.CssCascade.OnImplicitStyleChanged(element);
 		}
 
 		internal bool ContainsStyle(Style style)
@@ -197,9 +204,14 @@ namespace Microsoft.Maui.Controls
 				|| (_style as Style)?.ContainsStyle(style, Target) == true;
 
 		internal bool TryRefreshImplicitSettersAbove(Style owner, Action refreshOwner)
-			=> _implicitStyle is Style implicitStyle &&
-				implicitStyle.ContainsStyle(owner, Target) &&
-				implicitStyle.RefreshSettersAbove(Target, owner, refreshOwner);
+		{
+			if (_implicitStyle is not Style implicitStyle || !implicitStyle.ContainsStyle(owner, Target)
+				|| !implicitStyle.RefreshSettersAbove(Target, owner, refreshOwner))
+				return false;
+
+			RefreshCssThickness();
+			return true;
+		}
 
 		internal bool TryRefreshComposedClassStyles(Style owner, Style oldBase, Style newBase)
 		{
@@ -349,6 +361,8 @@ namespace Microsoft.Maui.Controls
 			if (shouldReApplyStyle)
 				//FIXME compute specificity
 				Style?.Apply(Target, new SetterSpecificity(SetterSpecificity.StyleLocal, 0, 0, 0));
+			if (shouldReApplyImplicitStyle)
+				RefreshCssThickness();
 		}
 	}
 }

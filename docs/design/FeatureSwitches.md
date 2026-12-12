@@ -8,6 +8,7 @@ The following switches are toggled for applications running on Mono for `TrimMod
 |-|-|-|
 | MauiXamlInflator | N/A | Controls how XAML files are processed. See [XAML Inflator](#mauixamlinflator) section below. |
 | MauiCssEnabled | Microsoft.Maui.RuntimeFeature.IsCssEnabled | When disabled, CSS stylesheets cannot be used. Defaults to `false` when no `MauiCss` items are present in the project, and `true` otherwise. |
+| MauiEnhancedCssEnabled | Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled | When enabled, stylesheets support custom properties, `@media`, `@import`, pseudo-classes, `calc()`, `!important`, shorthands and a cascade that follows source order. Defaults to `false`, because it changes how some existing stylesheets apply. See [MauiEnhancedCssEnabled](#mauienhancedcssenabled). |
 | MauiEnableIVisualAssemblyScanning | Microsoft.Maui.RuntimeFeature.IsIVisualAssemblyScanningEnabled | When enabled, MAUI will scan assemblies for types implementing `IVisual` and for `[assembly: Visual(...)]` attributes and register these types. |
 | MauiDependencyServiceAssemblyScanningEnabled | Microsoft.Maui.RuntimeFeature.IsDependencyServiceAssemblyScanningEnabled | When disabled, `DependencyService` does not lazily scan loaded assemblies for `[assembly: Dependency(...)]` attributes. Defaults to `false` for NativeAOT and `TrimMode=full`, and `true` otherwise. See [MauiDependencyServiceAssemblyScanningEnabled](#mauidependencyserviceassemblyscanningenabled). |
 | MauiShellSearchResultsRendererDisplayMemberNameSupported | Microsoft.Maui.RuntimeFeature.IsShellSearchResultsRendererDisplayMemberNameSupported | When disabled, it is necessary to always set `ItemTemplate` of any `SearchHandler`. Displaying search results through `DisplayMemberName` will not work. |
@@ -172,6 +173,20 @@ When this feature is disabled, CSS stylesheets cannot be parsed or applied to UI
 ```
 
 **Trimming benefits**: When disabled, the .NET trimmer can eliminate CSS-related code paths, reducing the final application size.
+## MauiEnhancedCssEnabled
+
+Opts in to enhanced CSS, described in [Enhanced CSS](EnhancedCss.md). The XAML source generator
+also uses this property to compile stylesheets with the enhanced grammar, so set it in the project
+rather than only as a runtime switch:
+
+```xml
+<PropertyGroup>
+  <MauiEnhancedCssEnabled>true</MauiEnhancedCssEnabled>
+</PropertyGroup>
+```
+
+In NativeAOT (`PublishAot=true`) and full trimming (`TrimMode=full`) builds that don't set it, it defaults to `false` at build time, so the enhanced CSS code is trimmed away.
+
 ## MauiEnableIVisualAssemblyScanning
 
 When this feature is not enabled, custom and third party `IVisual` types will not be automatically discovered and registered.
