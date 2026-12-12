@@ -1984,9 +1984,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task HiddenSwitchAppendRefreshesRoleAfterCustomPlatformViewFactory(bool restoreBeforeInsertion) =>
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public Task HiddenSwitchAppendRefreshesRoleAfterCustomPlatformViewFactory(bool restoreBeforeInsertion, bool oneShot) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sibling = new BoxView();
@@ -2002,20 +2003,29 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				SwitchHandler.PlatformViewFactory = _ =>
 				{
+					if (oneShot)
+						SwitchHandler.PlatformViewFactory = null;
 					nativeSibling.IsAccessibilityElement = true;
 					return restoreBeforeInsertion ? new CustomNativeSwitch() : new UISwitch(CoreGraphics.CGRect.Empty);
 				};
 
 				var item = new Switch { IsVisible = false };
-				var handler = CreateHandler<SwitchHandler>(item);
-				Assert.True(Assert.IsType<WrapperView>(handler.ContainerView).Hidden);
-				Assert.True(nativeSibling.IsAccessibilityElement);
-				Assert.True(nativeHost.IsAccessibilityElement);
+				var existingHandler = oneShot ? null : CreateHandler<SwitchHandler>(item);
 				if (restoreBeforeInsertion)
 					SwitchHandler.PlatformViewFactory = original;
 
+				Assert.True(nativeHost.IsAccessibilityElement);
 				layout.Add(item);
-				Assert.Same(handler, item.Handler);
+				var handler = Assert.IsType<SwitchHandler>(item.Handler);
+				if (existingHandler is not null)
+					Assert.Same(existingHandler, handler);
+				if (oneShot)
+				{
+					Assert.Null(SwitchHandler.PlatformViewFactory);
+					Assert.IsType<UISwitch>(handler.PlatformView);
+				}
+				Assert.True(Assert.IsType<WrapperView>(handler.ContainerView).Hidden);
+				Assert.True(nativeSibling.IsAccessibilityElement);
 				Assert.False(nativeHost.IsAccessibilityElement);
 				Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
 			}

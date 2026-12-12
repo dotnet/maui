@@ -20,6 +20,10 @@ namespace Microsoft.Maui.Handlers
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	public abstract partial class ViewHandler : ElementHandler, IViewHandler
 	{
+#if IOS || MACCATALYST
+		internal bool UsedPlatformViewFactory { get; private protected set; }
+#endif
+
 		/// <summary>
 		/// A dictionary that maps the virtual view properties to their platform view counterparts.
 		/// </summary>

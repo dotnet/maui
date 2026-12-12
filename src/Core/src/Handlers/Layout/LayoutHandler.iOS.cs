@@ -134,6 +134,9 @@ namespace Microsoft.Maui.Handlers
 				return true;
 			}
 
+			if (child.Handler is ViewHandler { UsedPlatformViewFactory: true })
+				return false;
+
 			if (child is ILayout layout
 				&& child.Handler is LayoutHandler layoutHandler && layoutHandler.GetType() == typeof(LayoutHandler)
 				&& LayoutHandler.PlatformViewFactory is null

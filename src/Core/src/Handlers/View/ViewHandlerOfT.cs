@@ -67,7 +67,11 @@ namespace Microsoft.Maui.Handlers
 
 		private protected override PlatformView OnCreatePlatformView()
 		{
-			return PlatformViewFactory?.Invoke(this) ?? CreatePlatformView();
+			var factory = PlatformViewFactory;
+#if IOS || MACCATALYST
+			UsedPlatformViewFactory = factory is not null;
+#endif
+			return factory?.Invoke(this) ?? CreatePlatformView();
 		}
 
 		private protected override void OnConnectHandler(PlatformView platformView) =>
