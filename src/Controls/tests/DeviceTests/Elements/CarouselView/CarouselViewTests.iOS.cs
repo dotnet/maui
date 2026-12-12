@@ -92,6 +92,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, 1, true, 20)]
 		[InlineData(false, 2, false, 20)]
 		[InlineData(false, 2, true, 20)]
+		[InlineData(false, 2, false, 0, false, 1)]
+		[InlineData(false, 2, true, 0, false, 1)]
 		[InlineData(false, 2, false, 0, true, 1)]
 		[InlineData(false, 2, true, 0, true, 1)]
 		[InlineData(false, 2, false, 0, true, 1, SnapPointsType.MandatorySingle)]
@@ -251,6 +253,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false, SnapPointsType.None)]
 		[InlineData(true, SnapPointsType.None)]
+		[InlineData(false, SnapPointsType.None, SnapPointsAlignment.Center, false, 0, 0, 20)]
+		[InlineData(true, SnapPointsType.None, SnapPointsAlignment.Center, false, 0, 0, 20)]
 		[InlineData(false, SnapPointsType.MandatorySingle)]
 		[InlineData(true, SnapPointsType.MandatorySingle)]
 		[InlineData(false, SnapPointsType.Mandatory)]
@@ -281,7 +285,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, SnapPointsType.Mandatory, SnapPointsAlignment.End, true, 10)]
 		public async Task ReplacingVerticalSourceFromNonzeroPositionDefersFirstItemSelection(bool assignCurrentItem,
 			SnapPointsType snapPointsType, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center,
-			bool isScrollAnimated = false, int itemSpacing = 0, int horizontalPeek = 0)
+			bool isScrollAnimated = false, int itemSpacing = 0, int horizontalPeek = 0, int verticalPeek = 0)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second" };
@@ -293,7 +297,7 @@ namespace Microsoft.Maui.DeviceTests
 				WidthRequest = 300,
 				HeightRequest = 200,
 				ItemsSource = items,
-				PeekAreaInsets = new Thickness(horizontalPeek, 0),
+				PeekAreaInsets = new Thickness(horizontalPeek, verticalPeek),
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
 				{
 					SnapPointsType = snapPointsType,
@@ -310,7 +314,7 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => controller.InitialPositionSet &&
 					carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, items[1]) &&
 					!controller.IsScrollInteractionActive());
-				if (isScrollAnimated || horizontalPeek != 0)
+				if (isScrollAnimated || horizontalPeek != 0 || verticalPeek != 0)
 				{
 					await WaitForQueuedInitialPositionPasses();
 				}
@@ -325,7 +329,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(new object[] { null }, changes);
 				Assert.Equal(new object[] { null }, commandItems);
 
-				var targetPosition = assignCurrentItem ? 2 : 0;
+				var targetPosition = assignCurrentItem ? (verticalPeek == 0 ? 2 : 1) : 0;
 				var targetItem = replacement[targetPosition];
 				if (assignCurrentItem)
 				{
@@ -348,7 +352,17 @@ namespace Microsoft.Maui.DeviceTests
 					}
 
 					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
-					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
+					var centerDelta = (double)(frame.GetMidY() - collectionView.Bounds.GetMidY());
+					if (verticalPeek == 0)
+					{
+						return Math.Abs(centerDelta) <= 1;
+					}
+
+					double offset = collectionView.ContentOffset.Y;
+					var inset = collectionView.AdjustedContentInset;
+					double minimum = -inset.Top;
+					double maximum = Math.Max(minimum, (double)(collectionView.ContentSize.Height - collectionView.Bounds.Height + inset.Bottom));
+					return Math.Abs(offset - Math.Clamp(offset + centerDelta, minimum, maximum)) <= 1;
 				});
 				Assert.Equal(new object[] { null, targetItem }, changes);
 				Assert.Equal(new object[] { null, targetItem }, commandItems);
@@ -3019,6 +3033,7 @@ namespace Microsoft.Maui.DeviceTests
 				var replacement = new ObservableCollection<string> { "New First", "New Second", "New Third" };
 				carousel.ItemsSource = replacement;
 
+				Assert.Null(carousel.CurrentItem);
 				Assert.Equal(-1, controller.PositionBeforeBoundsChange);
 				Assert.False(controller.IsRotatingOrResizing());
 				Assert.False(controller.ShouldIgnorePositionUpdateAfterBoundsChange(0, true));

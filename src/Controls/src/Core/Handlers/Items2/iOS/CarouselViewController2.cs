@@ -30,8 +30,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isUpdating = false;
 		bool _isInternalCollectionUpdate = false;
 		bool _isResettingSourceOffset;
-		bool _isReloadingDeferredSelection;
-		bool _deferSingletonReloadSelection;
+		bool _isReloadingSource;
 		(Items.IItemsViewSource Source, int Position)? _sourceResetPositionSync;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "NotifyReset holds the source only during synchronous notification and restores the previous value in finally, including on reentry or exception.")]
 		Items.IItemsViewSource _sourceResetNotificationSource;
@@ -412,15 +411,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public override void UpdateItemsSource()
 		{
 			var current = ItemsView;
-			bool needsResetForSelection = current is not null &&
+			// Only peek along the paging axis changes the first page's native offset.
+			bool resetNativeOffset = current is not null &&
 				(current.Position != 0 ||
 					_gotoPosition >= 0 || _scrollToTarget >= 0 || _positionBeforeBoundsChange >= 0 ||
-					(InitialPositionSet && IsScrollInteractionActive()));
-			// Only peek along the paging axis changes the first page's native offset.
-			bool resetNativeOffset = needsResetForSelection || (current is not null &&
-				(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : current.PeekAreaInsets.VerticalThickness) != 0);
-			bool hadPendingScroll = _gotoPosition >= 0 || _scrollToTarget >= 0 ||
-				_positionBeforeBoundsChange >= 0 || _sourceResetDebounceOrigin >= 0;
+					(InitialPositionSet && IsScrollInteractionActive()) ||
+					(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : current.PeekAreaInsets.VerticalThickness) != 0);
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			_isUpdating = true;
 			// Pending scroll and restoration targets belong to the old source.
@@ -428,57 +424,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			CancelBoundsChangeRestoration();
 			_gotoPosition = -1;
 			ClearScrollToRange();
-			bool settledLoopReset = current?.Loop == true && !needsResetForSelection;
-			bool deferSettledSelection = settledLoopReset || (!needsResetForSelection && resetNativeOffset);
-			var layout = current?.ItemsLayout;
-			// With no vertical peek, a singleton fills the page regardless of snap alignment or spacing.
-			bool supportsDeferredSingletonSelection = current is { Loop: false } &&
-				current.PeekAreaInsets.VerticalThickness == 0 &&
-				layout is { Orientation: ItemsLayoutOrientation.Vertical };
-			bool isSettledVertical = supportsDeferredSingletonSelection &&
-				InitialPositionSet &&
-				CollectionView.Window is not null &&
-				!hadPendingScroll &&
-				!IsScrollInteractionActive();
-			// Multi-item layouts must also account for how snapping affects the first page.
-			bool deferVerticalSelection = supportsDeferredSingletonSelection &&
-				(layout.SnapPointsType == SnapPointsType.None ||
-					layout is
-					{
-						SnapPointsType: SnapPointsType.Mandatory or SnapPointsType.MandatorySingle,
-						SnapPointsAlignment: SnapPointsAlignment.Center,
-						ItemSpacing: 0
-					}) ||
-				(isSettledVertical && layout is
-				{
-					SnapPointsType: SnapPointsType.Mandatory or SnapPointsType.MandatorySingle,
-					SnapPointsAlignment: SnapPointsAlignment.Start or SnapPointsAlignment.End,
-					ItemSpacing: 0
-				}) ||
-				(isSettledVertical && layout is
-				{
-					SnapPointsType: SnapPointsType.Mandatory or SnapPointsType.MandatorySingle,
-					SnapPointsAlignment: SnapPointsAlignment.Center,
-					ItemSpacing: > 0
-				}) ||
-				(isSettledVertical && layout is
-				{
-					SnapPointsType: SnapPointsType.Mandatory or SnapPointsType.MandatorySingle,
-					SnapPointsAlignment: SnapPointsAlignment.Start or SnapPointsAlignment.End,
-					ItemSpacing: > 0
-				});
-			bool wasReloadingDeferredSelection = _isReloadingDeferredSelection;
-			bool wasDeferringSingletonReloadSelection = _deferSingletonReloadSelection;
-			_isReloadingDeferredSelection |= deferSettledSelection || deferVerticalSelection;
-			_deferSingletonReloadSelection |= supportsDeferredSingletonSelection;
+			bool wasReloadingSource = _isReloadingSource;
+			_isReloadingSource = true;
 			try
 			{
 				base.UpdateItemsSource();
 			}
 			finally
 			{
-				_isReloadingDeferredSelection = wasReloadingDeferredSelection;
-				_deferSingletonReloadSelection = wasDeferringSingletonReloadSelection;
+				_isReloadingSource = wasReloadingSource;
 			}
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);
@@ -541,20 +495,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 
 				// Native offset repair must not publish the default selection before the app can redirect it.
-				bool deferSingletonSelection = resetSource.ItemCount == 1 && supportsDeferredSingletonSelection;
-				bool deferSelection = !needsResetForSelection || deferVerticalSelection || deferSingletonSelection;
-				if (resetNativeOffset || carousel.Loop)
+				if (resetSource.ItemCount > 0)
 				{
-					ScrollToFirstItemAfterSourceReset(publishSelection: !deferSelection);
-				}
+					if (resetNativeOffset || carousel.Loop)
+					{
+						RepairNativeOffsetAfterSourceReset(carousel, resetSource);
+					}
 
-				if (deferSelection && ItemsSource is { ItemCount: > 0 } source)
-				{
+					if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource))
+					{
+						_isUpdating = false;
+						return;
+					}
+
 					// A settled first page may not produce a native scroll callback after reload.
 					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
 					{
 						if (InitialPositionSet && ReferenceEquals(ItemsView, carousel) &&
-							ReferenceEquals(ItemsSource, source) && carousel.CurrentItem is null &&
+							ReferenceEquals(ItemsSource, resetSource) && carousel.CurrentItem is null &&
 							carousel.Position == 0 && _gotoPosition < 0 && _scrollToTarget < 0 &&
 							_positionBeforeBoundsChange < 0 && !IsScrollInteractionActive())
 						{
@@ -628,20 +586,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		void ScrollToFirstItemAfterSourceReset(bool publishSelection)
+		void RepairNativeOffsetAfterSourceReset(CarouselView carousel, Items.IItemsViewSource source)
 		{
-			if (ItemsSource is null || ItemsSource.ItemCount == 0)
-			{
-				return;
-			}
-
 			// Native layout can report either the old orthogonal offset or page zero.
-			// Publish the selection only after the native reset, so a redirect can take over.
 			bool wasResettingSourceOffset = _isResettingSourceOffset;
 			_isResettingSourceOffset = true;
 			try
 			{
 				CollectionView.LayoutIfNeeded();
+
+				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, source))
+				{
+					return;
+				}
 
 				var indexPath = GetScrollToIndexPath(0);
 				if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
@@ -655,23 +612,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 #if MACCATALYST
 				var mauiCollectionView = CollectionView as Items.MauiCollectionView;
+				bool loop = carousel.Loop;
 				mauiCollectionView?.ClearPendingScrollRestore();
 #endif
 
 				CollectionView.ScrollToItem(indexPath, scrollPosition, false);
 
 #if MACCATALYST
-				mauiCollectionView?.SetPendingScrollRestore((int)indexPath.Section, (int)indexPath.Item, scrollPosition);
+				if (ReferenceEquals(ItemsView, carousel) && ReferenceEquals(ItemsSource, source) && carousel.Loop == loop)
+				{
+					mauiCollectionView?.SetPendingScrollRestore((int)indexPath.Section, (int)indexPath.Item, scrollPosition);
+				}
 #endif
 			}
 			finally
 			{
 				_isResettingSourceOffset = wasResettingSourceOffset;
-			}
-
-			if (publishSelection)
-			{
-				SetPosition(0);
 			}
 		}
 
@@ -691,11 +647,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		protected override Items.IItemsViewSource CreateItemsViewSource()
 		{
 			var itemsSource = ItemsSourceFactory2.CreateForCarouselView(ItemsView.ItemsSource, this, ItemsView.Loop);
-			if (_deferSingletonReloadSelection && itemsSource.ItemCount == 1)
-			{
-				_isReloadingDeferredSelection = true;
-			}
-
 			_carouselViewLoopManager?.SetItemsSource(itemsSource);
 			SubscribeCollectionItemsSourceChanged(itemsSource);
 			return itemsSource;
@@ -1401,8 +1352,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			// Ignore selection callbacks while a reload with deferred selection is being prepared.
-			if (_isReloadingDeferredSelection)
+			if (_isReloadingSource)
 			{
 				return;
 			}
