@@ -2556,6 +2556,84 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task IndexlessRangeRefreshFindsRepeatedPrefixAndDetectsOverlappingMatches(bool ambiguous)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var repeated = new List<string> { "Repeated" };
+				var last = new List<string> { "Last" };
+				var groups = new IndexlessGroupCollection();
+				const int groupCount = 512;
+				const int rangeLength = 256;
+				for (int n = 0; n < groupCount; n++)
+					groups.Add(repeated);
+				groups.Add(last);
+				var refreshed = new IndexReadCountingRange(Enumerable.Repeat<object>(repeated, rangeLength).ToList());
+				if (!ambiguous)
+					refreshed[^1] = last;
+
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				groups.RefreshRangeWithoutIndex(refreshed);
+
+				Assert.Equal(ambiguous ? ("Reset", -1, 0) : ("Change", groupCount + 1 - rangeLength, rangeLength),
+					Assert.Single(notifier.Changes));
+				if (!ambiguous)
+					Assert.InRange(refreshed.IndexReads, 1, groupCount * 8);
+			});
+		}
+
+		sealed class IndexReadCountingRange(IList<object> groups) : Collection<object>(groups), IList
+		{
+			public int IndexReads { get; private set; }
+
+			object IList.this[int index]
+			{
+				get
+				{
+					IndexReads++;
+					return this[index];
+				}
+				set => this[index] = value;
+			}
+		}
+
+		[Fact]
+		public async Task LegacyIndexlessReplacementFindsDifferentReferencesInRepeatedRange()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string switchName = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				var repeated = new List<string> { "Same" };
+				var marker = new List<string> { "Marker" };
+				var replacement = new List<string> { "New" };
+				var groups = new IndexlessGroupCollection { repeated, repeated, repeated, marker, repeated };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				try
+				{
+					System.AppContext.SetSwitch(switchName, true);
+					groups.ReplaceRangeWithoutIndex(1, new object[] { repeated, repeated, marker },
+						new object[] { replacement, repeated, marker });
+
+					Assert.Equal(("Change", 1, 3), Assert.Single(notifier.Changes));
+					Assert.Equal("New", source.GetItem(1));
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemovingGroupRangeUsesPublishedCountsAndKeepsSurvivorTracked()
 		{
