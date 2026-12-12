@@ -982,6 +982,17 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(new Label().LineHeight, label.LineHeight);
 		}
 
+		[Theory]
+		[InlineData("18px/normal Arial")]
+		[InlineData("18px / NORMAL Arial")]
+		public void FontWithNormalLineHeightResetsEarlierShorthand(string font)
+		{
+			var label = new Label();
+			CreatePage($"label {{ font: 16px/2 Arial; font: {font}; }}", label);
+			Assert.Equal(18, label.FontSize);
+			Assert.Equal(new Label().LineHeight, label.LineHeight);
+		}
+
 		[Fact]
 		public void FontWeightAndFontStyleCombine()
 		{

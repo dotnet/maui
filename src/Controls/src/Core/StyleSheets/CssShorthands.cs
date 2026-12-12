@@ -79,7 +79,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			declarations.Add(new CssDeclaration("font-style", style ?? "normal", important));
 			declarations.Add(new CssDeclaration("font-weight", weight ?? "normal", important));
 			declarations.Add(new CssDeclaration("font-size", size, important));
-			declarations.Add(new CssDeclaration("line-height", lineHeight ?? "initial", important));
+			declarations.Add(new CssDeclaration("line-height", lineHeight == null || Is(lineHeight, "normal") ? "initial" : lineHeight, important));
 			declarations.Add(new CssDeclaration("font-family", string.Join(" ", tokens.GetRange(i, tokens.Count - i)), important));
 			return true;
 		}
