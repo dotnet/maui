@@ -36,6 +36,8 @@ namespace Microsoft.Maui.Platform
 		long? _titleBarVisibilityToken;
 		FrameworkElement? _appTitleBar;
 		TemplateValueSource? _templateTitleText, _templateTitleForeground;
+		TemplateValueSource? _templateTitleBarMinHeight, _templateTitleBarVisibility;
+		TemplateValueSource? _templateTitleMargin, _templateTitleIconVisibility;
 		long _appTitleBarContentTemplateChangedToken;
 		EventHandler<object>? _defaultAppTitleBarLayoutUpdated;
 		bool _waitingForStockAppTitleBar;
@@ -166,6 +168,8 @@ namespace Microsoft.Maui.Platform
 					oldControl.Content = null;
 			}
 
+			_templateTitleBarMinHeight = null;
+			_templateTitleBarVisibility = null;
 			ResetAppTitleBarControls();
 			base.OnApplyTemplate();
 
@@ -339,24 +343,20 @@ namespace Microsoft.Maui.Platform
 		{
 			if (AppTitleBarContentControl is { Tag: "MauiAppTitleBarContainerTemplateDefault" } control)
 			{
-				if ((property is null || property == WindowTitleBarContentControlMinHeightProperty) &&
-					control.GetBindingExpression(MinHeightProperty) is null)
-					control.MinHeight = WindowTitleBarContentControlMinHeight;
-				if ((property is null || property == WindowTitleBarContentControlVisibilityProperty) &&
-					control.GetBindingExpression(VisibilityProperty) is null)
-					control.Visibility = WindowTitleBarContentControlVisibility;
+				if (property is null || property == WindowTitleBarContentControlMinHeightProperty)
+					TemplateValueSource.Update(ref _templateTitleBarMinHeight, control, MinHeightProperty, WindowTitleBarContentControlMinHeight);
+				if (property is null || property == WindowTitleBarContentControlVisibilityProperty)
+					TemplateValueSource.Update(ref _templateTitleBarVisibility, control, VisibilityProperty, WindowTitleBarContentControlVisibility);
 			}
 
 			if (_appTitleBar is not Grid { Name: "DefaultAppTitleBar" } titleBar)
 				return;
 
-			if ((property is null || property == WindowTitleMarginProperty) &&
-				titleBar.GetBindingExpression(MarginProperty) is null)
-				titleBar.Margin = WindowTitleMargin;
+			if (property is null || property == WindowTitleMarginProperty)
+				TemplateValueSource.Update(ref _templateTitleMargin, titleBar, MarginProperty, WindowTitleMargin);
 			if (AppFontIcon is not null &&
-				(property is null || property == WindowTitleIconVisibilityProperty) &&
-				AppFontIcon.GetBindingExpression(VisibilityProperty) is null)
-				AppFontIcon.Visibility = WindowTitleIconVisibility;
+				(property is null || property == WindowTitleIconVisibilityProperty))
+				TemplateValueSource.Update(ref _templateTitleIconVisibility, AppFontIcon, VisibilityProperty, WindowTitleIconVisibility);
 			if (AppTitle is not null)
 			{
 				if (property is null || property == WindowTitleProperty)
@@ -378,6 +378,8 @@ namespace Microsoft.Maui.Platform
 			AppTitle = null;
 			_templateTitleText = null;
 			_templateTitleForeground = null;
+			_templateTitleMargin = null;
+			_templateTitleIconVisibility = null;
 			_appTitleBar = null;
 			_hasTitleBarImage = false;
 		}

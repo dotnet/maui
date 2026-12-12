@@ -551,6 +551,54 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UpdatingWindowTitleBarLayoutPreservesNativeLiterals()
+		{
+			SetupBuilder();
+			var window = new Window(new ContentPage());
+			await CreateHandlerAndAddToWindow<IWindowHandler>(window, async handler =>
+			{
+				var root = GetWindowRootView(handler);
+				await AssertEventually(() => root.AppTitle is { IsLoaded: true } &&
+					root.AppTitleBar is Microsoft.UI.Xaml.Controls.Grid { IsLoaded: true });
+				var control = Assert.IsType<Microsoft.UI.Xaml.Controls.ContentControl>(root.AppTitleBarContentControl);
+				var grid = Assert.IsType<Microsoft.UI.Xaml.Controls.Grid>(root.AppTitleBar);
+				var icon = Assert.IsType<Microsoft.UI.Xaml.Controls.Image>(grid.FindName("AppFontIcon"));
+				var visibilityProperty = Microsoft.UI.Xaml.UIElement.VisibilityProperty;
+				var visible = Microsoft.UI.Xaml.Visibility.Visible;
+				var collapsed = Microsoft.UI.Xaml.Visibility.Collapsed;
+				var margin = new Microsoft.UI.Xaml.Thickness(3);
+
+				root.UpdateAppTitleBar(32, true, default);
+				root.WindowTitleIconVisibility = visible;
+				await AssertEventually(() => control.MinHeight == 32 && control.Visibility == visible &&
+					grid.Margin.Equals(default(Microsoft.UI.Xaml.Thickness)) && icon.Visibility == visible);
+
+				control.ClearValue(Microsoft.UI.Xaml.FrameworkElement.MinHeightProperty);
+				control.MinHeight = 60;
+				control.ClearValue(visibilityProperty);
+				control.Visibility = visible;
+				grid.ClearValue(Microsoft.UI.Xaml.FrameworkElement.MarginProperty);
+				grid.Margin = margin;
+				icon.ClearValue(visibilityProperty);
+				icon.Visibility = visible;
+
+				root.UpdateAppTitleBar(0, false, new Microsoft.UI.Xaml.Thickness(7));
+				root.WindowTitleIconVisibility = collapsed;
+				AssertOverrides();
+				root.UpdateAppTitleBar(32, true, default);
+				AssertOverrides();
+
+				void AssertOverrides()
+				{
+					Assert.Equal(60d, control.MinHeight);
+					Assert.Equal(visible, control.Visibility);
+					Assert.Equal(margin, grid.Margin);
+					Assert.Equal(visible, icon.Visibility);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task UpdatingWindowTitlePreservesNativeTextBinding()
 		{
 			SetupBuilder();
