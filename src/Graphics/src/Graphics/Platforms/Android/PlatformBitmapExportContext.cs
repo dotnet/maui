@@ -21,12 +21,9 @@ namespace Microsoft.Maui.Graphics.Platform
 					: Bitmap.Config.Rgb565);
 
 			_androidCanvas = new Canvas(_bitmap);
-			var platformCanvas = new PlatformCanvas(null)
-			{
-				Canvas = _androidCanvas,
-			};
+			var platformCanvas = new PlatformCanvas(null);
 			_platformCanvas = platformCanvas;
-			platformCanvas.SetBitmap(_bitmap);
+			platformCanvas.SetBitmap(_androidCanvas, _bitmap);
 			_canvas = new ScalingCanvas(platformCanvas)
 			{
 				DisplayScale = displayScale

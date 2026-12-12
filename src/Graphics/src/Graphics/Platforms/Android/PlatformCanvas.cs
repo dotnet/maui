@@ -92,37 +92,26 @@ namespace Microsoft.Maui.Graphics.Platform
 				_blendRenderer?.UseNativeCanvas();
 				return _canvas;
 			}
-			set
-			{
-				_blendRenderer?.Dispose();
-				_blendRenderer = null;
-				_canvas = null;
-				ResetState();
-				_canvas = value;
-				if (value != null)
-					_blendRenderer = new PlatformBlendRenderer(value);
-			}
+			set => AttachCanvas(value);
 		}
 
-		internal void SetBitmap(Bitmap bitmap)
-		{
-			if (!PlatformBlendModes.IsEnabled)
-			{
-				return;
-			}
+		internal void SetBitmap(Canvas canvas, Bitmap bitmap) =>
+			AttachCanvas(canvas, PlatformBlendModes.IsEnabled ? bitmap : null);
 
+		internal void BeginDraw(Canvas canvas, int width, int height) =>
+			AttachCanvas(canvas, deferred: true, width: width, height: height);
+
+		void AttachCanvas(Canvas canvas, Bitmap bitmap = null, bool deferred = false, int width = 0, int height = 0)
+		{
 			_blendRenderer?.Dispose();
-			_blendRenderer = new PlatformBlendRenderer(_canvas, bitmap);
-		}
-
-		internal void BeginDraw(Canvas canvas, int width, int height)
-		{
-			Canvas = canvas;
-			if (!PlatformBlendModes.IsEnabled)
-				return;
-
-			_blendRenderer.Dispose();
-			_blendRenderer = new PlatformBlendRenderer(canvas, deferred: true, width: width, height: height);
+			_blendRenderer = null;
+			_canvas = null;
+			ResetState();
+			_canvas = canvas;
+			if (canvas is not null)
+				_blendRenderer = deferred && PlatformBlendModes.IsEnabled
+					? new PlatformBlendRenderer(canvas, deferred: true, width: width, height: height)
+					: new PlatformBlendRenderer(canvas, bitmap);
 		}
 
 		public override bool Antialias
