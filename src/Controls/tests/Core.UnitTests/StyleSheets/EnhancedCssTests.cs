@@ -1129,6 +1129,22 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, "chain", "calc(1rem + 2px + 3px)", 21)]
+		[InlineData(true, "chain", "calc(1rem + 2px + 3px)", 21)]
+		[InlineData(false, "precedence", "calc(1rem + 2px * 3)", 22)]
+		[InlineData(true, "precedence", "calc(1rem + 2px * 3)", 22)]
+		[InlineData(false, "grouping", "calc((1rem + 2px) * 3)", 54)]
+		[InlineData(true, "grouping", "calc((1rem + 2px) * 3)", 54)]
+		public void CalcAppliesComposedExpressions(bool compiled, string styleClass, string expression, double size)
+		{
+			var label = new Label { StyleClass = [styleClass] };
+			var sheet = compiled ? GetGeneratedCascadeSheet() : StyleSheet.FromString($".{styleClass} {{ font-size: {expression}; }}");
+			var page = new ContentPage { Content = label };
+			page.Resources.Add(sheet);
+			Assert.Equal(size, label.FontSize);
+		}
+
+		[Theory]
 		[InlineData("1rem", 16)]
 		[InlineData("calc(2px * 3)", 6)]
 		public void BorderRadiusSupportsLengthUnitsAndCalculations(string radius, double expected)

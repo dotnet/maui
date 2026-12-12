@@ -3,3 +3,7 @@
 }
 
 .media { color: var(--c); }
+
+.chain { font-size: calc(1rem + 2px + 3px); }
+.precedence { font-size: calc(1rem + 2px * 3); }
+.grouping { font-size: calc((1rem + 2px) * 3); }
