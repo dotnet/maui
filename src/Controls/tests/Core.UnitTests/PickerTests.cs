@@ -1533,6 +1533,53 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal((0, (object)"B", 0), selectionAtTitle);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void IndependentPickerHandlerRefreshesItemsBeforeItemsSourceMapping(bool echoIndex)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex),
+				echoIndex ? BindingMode.TwoWay : BindingMode.OneWay);
+			var previous = new PickerSelectionContext(["A", "old"], selectedIndex: 0);
+			picker.BindingContext = previous;
+
+			var snapshot = "";
+			bool reloading = false;
+			var calls = new List<(string Mapping, string Snapshot)>();
+			var mapper = new PropertyMapper<IPicker>
+			{
+				[nameof(IPicker.Items)] = (_, view) =>
+				{
+					snapshot = view.Items[1];
+					calls.Add((nameof(IPicker.Items), snapshot));
+					if (reloading && echoIndex)
+						view.SelectedIndex = 1;
+				},
+				[nameof(Picker.ItemsSource)] = (_, _) => calls.Add((nameof(Picker.ItemsSource), snapshot))
+			};
+			new IndependentPickerHandler(mapper).SetVirtualView(picker);
+			Assert.Equal("old", snapshot);
+			calls.Clear();
+			reloading = true;
+			var previousWrites = previous.IndexWrites;
+
+			var selectedItem = echoIndex ? "A" : "B";
+			var next = new PickerSelectionContext([selectedItem, "new"], selectedIndex: 0);
+			picker.BindingContext = next;
+
+			Assert.Equal(new[] { (nameof(IPicker.Items), "new"), (nameof(Picker.ItemsSource), "new") }, calls);
+			Assert.Equal(previousWrites, previous.IndexWrites);
+			Assert.Equal((0, (object)selectedItem), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(0, next.SelectedIndex);
+		}
+
+		sealed class IndependentPickerHandler(IPropertyMapper mapper) : ViewHandler<IPicker, object>(mapper)
+		{
+			protected override object CreatePlatformView() => new object();
+		}
+
 		[Fact]
 		public void StableTwoWaySelectionMapsReplacementItemsBeforeTitle()
 		{

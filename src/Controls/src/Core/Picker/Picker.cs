@@ -1760,27 +1760,24 @@ namespace Microsoft.Maui.Controls
 
 		void RefreshPendingItemsBeforeCustomItemsSourceMapping(bool stableTwoWayIndex)
 		{
-#if ANDROID || IOS || MACCATALYST || WINDOWS
-			if (!_handlerItemsPending ||
+			if (!_handlerItemsPending || Handler is not ElementHandler handler ||
 				!stableTwoWayIndex &&
 				(!HasUnboundInputOnlyOrExplicitIndex ||
 				 (GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null &&
 				  !(IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count))))
 				return;
 
-			if ((Handler is PickerHandler pickerHandler &&
-				 !ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping))
-#if ANDROID
-				// Material has no stock ItemsSource mapping to perform the pending Items refresh.
-				|| (Handler is ElementHandler materialHandler && materialHandler is IMaterialPickerHandler &&
-					materialHandler._mapper.GetProperty(nameof(ItemsSource)) is not null)
+			var itemsSourceMapping = handler._mapper.GetProperty(nameof(ItemsSource));
+			bool refreshItems = handler is not PickerHandler && itemsSourceMapping is not null;
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+			if (handler is PickerHandler)
+				refreshItems = !ReferenceEquals(itemsSourceMapping, s_defaultItemsSourceMapping);
 #endif
-				)
+			if (refreshItems)
 			{
 				_deferredItemsSourceHandler = null;
 				UpdateHandlerItems();
 			}
-#endif
 		}
 
 		private protected override void UpdateHandlerValue(string property, bool valueChanged)
