@@ -15,7 +15,7 @@ The project includes scripts to automatically generate and update the `cgmanifes
 Run the `GenerateCgManifest` task:
 
 ```bash
-dotnet tool resotre
+dotnet tool restore
 dotnet cake --target=GenerateCgManifest --workloads=global
 ```
 
@@ -105,7 +105,7 @@ To add similar handling for other packages, modify the script to add special cas
 
 ## Manual Updates
 
-If you need to manually add packages that aren't in `Versions.props`, you can edit the `cgmanifest.json` file directly. The update scripts preserve manually added entries and only update versions for packages it knows about.
+Do not edit `cgmanifest.json` by hand. The update script rebuilds the entire `registrations` list from `$packageVersionMappings` on every run, so manually added entries are removed. To track a package that isn't in `Versions.props`, add it to the script instead (see [Customizing Package Mappings](#customizing-package-mappings)).
 
 ## Verifying the Package
 

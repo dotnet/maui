@@ -122,7 +122,8 @@ public class MauiCollectionView : UICollectionView, IUIViewLifeCycleEvents, IPla
 				return;
 			}
 
-			using var indexPath = NSIndexPath.Create(section, item);
+			// Not disposed: an equal NSIndexPath can share its managed wrapper with index paths cached elsewhere.
+			var indexPath = NSIndexPath.Create(section, item);
 
 			if (!IsIndexPathValidForRestore(indexPath))
 			{
