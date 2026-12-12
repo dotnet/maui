@@ -35,6 +35,7 @@ namespace Microsoft.Maui.Platform
 		ITitleBar? _titleBar;
 		long? _titleBarVisibilityToken;
 		FrameworkElement? _appTitleBar;
+		TemplateValueSource? _templateTitleText, _templateTitleForeground;
 		long _appTitleBarContentTemplateChangedToken;
 		EventHandler<object>? _defaultAppTitleBarLayoutUpdated;
 		bool _waitingForStockAppTitleBar;
@@ -358,12 +359,10 @@ namespace Microsoft.Maui.Platform
 				AppFontIcon.Visibility = WindowTitleIconVisibility;
 			if (AppTitle is not null)
 			{
-				if ((property is null || property == WindowTitleProperty) &&
-					AppTitle.GetBindingExpression(TextBlock.TextProperty) is null)
-					AppTitle.Text = WindowTitle ?? string.Empty;
-				if ((property is null || property == WindowTitleForegroundProperty) &&
-					AppTitle.GetBindingExpression(TextBlock.ForegroundProperty) is null)
-					AppTitle.Foreground = WindowTitleForeground;
+				if (property is null || property == WindowTitleProperty)
+					TemplateValueSource.Update(ref _templateTitleText, AppTitle, TextBlock.TextProperty, WindowTitle ?? string.Empty);
+				if (property is null || property == WindowTitleForegroundProperty)
+					TemplateValueSource.Update(ref _templateTitleForeground, AppTitle, TextBlock.ForegroundProperty, WindowTitleForeground);
 			}
 		}
 
@@ -377,6 +376,8 @@ namespace Microsoft.Maui.Platform
 
 			AppFontIcon = null;
 			AppTitle = null;
+			_templateTitleText = null;
+			_templateTitleForeground = null;
 			_appTitleBar = null;
 			_hasTitleBarImage = false;
 		}

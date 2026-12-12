@@ -514,7 +514,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Fact]
-		public async Task UpdatingWindowTitlePreservesNativeTitleForeground()
+		public async Task UpdatingWindowTitleBarPreservesNativeLiterals()
 		{
 			SetupBuilder();
 			var window = new Window(new ContentPage());
@@ -524,6 +524,7 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => root.AppTitle is { IsLoaded: true });
 				var text = root.AppTitle;
 				var foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+				text.ClearValue(Microsoft.UI.Xaml.Controls.TextBlock.ForegroundProperty);
 				text.Foreground = foreground;
 
 				window.Title = "Updated title";
@@ -531,15 +532,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("Updated title", text.Text);
 				Assert.Same(foreground, text.Foreground);
 
-				text.Text = "Native title";
+				text.ClearValue(Microsoft.UI.Xaml.Controls.TextBlock.TextProperty);
+				text.Text = "Updated title";
 				var mappedForeground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Blue);
 				root.WindowTitleForeground = mappedForeground;
-				Assert.Equal("Native title", text.Text);
-				Assert.Same(mappedForeground, text.Foreground);
-
-				text.Foreground = foreground;
+				window.Title = "Updated again";
 				root.WindowTitleBarContentControlMinHeight = 51;
-				Assert.Equal("Native title", text.Text);
+				Assert.Equal("Updated title", text.Text);
 				Assert.Same(foreground, text.Foreground);
 			});
 		}
