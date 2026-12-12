@@ -76,6 +76,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, false, false, false, false, true, false, false, null, true)]
 		[InlineData(false, false, false, false, false, true, true, false, false, null, true)]
 		[InlineData(true, false, false, false, false, true, true, false, false, null, true)]
+		[InlineData(false, false, false, false, false, false, false, false, true, null, true)]
+		[InlineData(false, false, false, false, false, false, false, true, true, null, true)]
 #if WINDOWS
 		[InlineData(true, true, false, false, true, true)]
 		[InlineData(true, true, false, false, false, false, true)]
@@ -99,7 +101,6 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, false, false, false, false, false, true, false, "TemplatedParent")]
 		[InlineData(false, false, false, false, false, false, false, true, false, "MultiBinding")]
 		[InlineData(false, false, false, false, false, false, false, true, true)]
-		[InlineData(false, false, false, false, false, false, false, false, true, null, true)]
 #endif
 		public async Task PickerPreservesWritableAncestorSelectionOrderWithStableItems(bool bindIndex, bool wrapIndexMapper = false,
 			bool assignItemsSource = false, bool material = false, bool bindItemsSource = false, bool replaceBoundItems = false,
@@ -202,6 +203,8 @@ namespace Microsoft.Maui.DeviceTests
 						var mappingKey = wrapIndexMapper ? nameof(IPicker.SelectedIndex) :
 							wrapItemsSourceMapper ? nameof(Picker.ItemsSource) : nameof(IPicker.Items);
 						mapper.AppendToMapping(mappingKey, (_, _) => calls++);
+						if (wrapItemsMapper && wrapItemsSourceMapper)
+							mapper.AppendToMapping(nameof(IPicker.Items), (_, _) => calls++);
 						handler._mapper = mapper;
 						try
 						{
@@ -218,7 +221,9 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else
 						parent.BindingContext = next;
-					Assert.Equal(replaceBoundItems ? (1, (object)"D") : (0, (object)"A"), Assert.Single(observed));
+					var expected = replaceBoundItems ? (1, (object)"D") :
+						wrapItemsMapper && wrapItemsSourceMapper ? (1, (object)"B") : (0, (object)"A");
+					Assert.Equal(expected, Assert.Single(observed));
 					Assert.Equal((1, (object)(replaceBoundItems ? "D" : "B")), (picker.SelectedIndex, picker.SelectedItem));
 					Assert.Equal(("A", 0), (previous.Choice, previous.Index));
 					Assert.Equal(("B", 1), (next.Choice, next.Index));
