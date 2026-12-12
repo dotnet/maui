@@ -2251,10 +2251,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task SelectionOnlyBindingPreservesCustomRowClickOptOut(bool optOutAtCreation, bool keepListener)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, false, true)]
+		public async Task SelectionOnlyBindingPreservesCustomRowClickOptOut(bool optOutAtCreation, bool keepListener, bool keepClickable)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -2273,14 +2274,28 @@ namespace Microsoft.Maui.DeviceTests
 				var handler = CreateHandler<BindingClickOptOutCollectionViewHandler>(collectionView);
 				handler.OptOutAtCreation = optOutAtCreation;
 				handler.KeepListener = keepListener;
+				handler.KeepClickable = keepClickable;
 				var platform = handler.PlatformView;
 				var holder = LayoutAndGetViewHolder(platform);
-				Assert.False(holder.ItemView.Clickable);
+				Assert.Equal(keepClickable, holder.ItemView.Clickable);
 				Assert.Equal(keepListener, holder.ItemView.HasOnClickListeners);
 				platform.GetAdapter().OnBindViewHolder(holder, 0);
-				Assert.False(holder.ItemView.Clickable);
+				Assert.Equal(keepClickable, holder.ItemView.Clickable);
 				Assert.Equal(keepListener, holder.ItemView.HasOnClickListeners);
+				if (!keepListener)
+					Assert.False(holder.ItemView.PerformClick());
 				Assert.Null(collectionView.SelectedItem);
+
+				if (keepClickable)
+				{
+					collectionView.SelectionMode = SelectionMode.Multiple;
+					Assert.True(holder.ItemView.HasOnClickListeners);
+
+					holder.ItemView.SetOnClickListener(null);
+					platform.GetAdapter().OnBindViewHolder(holder, 0);
+					Assert.True(holder.ItemView.PerformClick());
+					Assert.Equal("Unavailable", Assert.Single(collectionView.SelectedItems));
+				}
 			});
 		}
 
@@ -2288,6 +2303,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			internal bool OptOutAtCreation { get; set; }
 			internal bool KeepListener { get; set; }
+			internal bool KeepClickable { get; set; }
 
 			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
 				new BindingClickOptOutAdapter(this);
@@ -2313,7 +2329,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					if (!handler.KeepListener)
 						holder.ItemView.SetOnClickListener(null);
-					holder.ItemView.Clickable = false;
+					if (!handler.KeepClickable)
+						holder.ItemView.Clickable = false;
 				}
 			}
 		}
