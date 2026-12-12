@@ -160,6 +160,23 @@ namespace Microsoft.Maui
 				? isEnabled
 				: IsWindowsCollectionView2HandlerEnabledByDefault;
 
+#if NET9_0_OR_GREATER
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionViewReflectiveMoveEnabled)}")]
+		[FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
+#endif
+		internal static bool IsWindowsCollectionViewReflectiveMoveEnabled =>
+			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsCollectionViewReflectiveMoveEnabled)}", out bool isEnabled)
+				|| isEnabled;
+
+		// Adapters allow groups without WinRT projection metadata to render, but
+		// change the native group objects exposed to application templates.
+#if NET11_0_OR_GREATER
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsWindowsListViewGroupWrappingEnabled)}")]
+#endif
+		internal static bool IsWindowsListViewGroupWrappingEnabled =>
+			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsWindowsListViewGroupWrappingEnabled)}", out bool isEnabled)
+				&& isEnabled;
+
 #if NET11_0_OR_GREATER
 		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(IsiOSShellHandlerEnabled)}")]
 #endif

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -43,6 +44,7 @@ internal partial class MauiItemsView
 	/// falling back to plain <c>RemoveAt</c> + <c>Insert</c> on the raw source.
 	/// </summary>
 	internal ObservableItemTemplateCollection2? FlatTemplateCollection { get; set; }
+	internal GroupedItemTemplateCollection2? GroupedTemplateCollection { get; set; }
 
 	/// <summary>
 	/// True while a drag/drop reorder mutation is in progress. Used by
@@ -75,11 +77,6 @@ internal partial class MauiItemsView
 	Microsoft.UI.Xaml.Media.Animation.Storyboard? _insertionFadeStoryboard;
 	Microsoft.UI.Xaml.Media.Animation.DoubleAnimation? _insertionHeadFadeIn;
 	Microsoft.UI.Xaml.Media.Animation.DoubleAnimation? _insertionLineFadeIn;
-
-	// Per-type cache for ObservableCollection<T>.Move(int,int) MethodInfo lookups.
-	// Keyed by concrete collection type so each closed generic variant is cached once.
-	static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, System.Reflection.MethodInfo?>
-		s_moveMethodCache = new();
 
 	/// <summary>
 	/// Event fired when a reorder operation completes successfully.
@@ -503,18 +500,41 @@ internal partial class MauiItemsView
 
 		HandleAutoScroll(e);
 
+		var targetContainer = UpdateDropTarget(e);
+		if (targetContainer is ItemContainer ic)
+		{
+			UpdateInsertionIndicator(ic, _insertAfter);
+		}
+		else if (targetContainer is null)
+		{
+			if (_mauiVirtualView is GroupableItemsView { IsGrouped: true })
+			{
+				_insertionIndex = -1;
+				HideInsertionIndicator();
+			}
+			return;
+		}
+
+		e.AcceptedOperation = WDataTransfer.DataPackageOperation.Move;
+		e.Handled = true;
+	}
+
+	FrameworkElement? UpdateDropTarget(UI.Xaml.DragEventArgs e)
+	{
 		var targetContainer = FindContainerUnderPointer(e);
 		if (targetContainer is null)
 		{
-			return;
+			return null;
 		}
 
 		var pt = e.GetPosition(targetContainer);
 
-		int targetIndex = GetContainerIndex(targetContainer);
+		int targetIndex = _mauiVirtualView is GroupableItemsView { IsGrouped: true }
+			? ItemsRepeaterControl?.GetElementIndex(targetContainer) ?? -1
+			: GetContainerIndex(targetContainer);
 		if (targetIndex < 0)
 		{
-			return;
+			return null;
 		}
 
 		if (_isHorizontalLayout)
@@ -528,13 +548,7 @@ internal partial class MauiItemsView
 
 		_insertionIndex = _insertAfter ? targetIndex + 1 : targetIndex;
 
-		if (targetContainer is ItemContainer ic)
-		{
-			UpdateInsertionIndicator(ic, _insertAfter);
-		}
-
-		e.AcceptedOperation = WDataTransfer.DataPackageOperation.Move;
-		e.Handled = true;
+		return targetContainer;
 	}
 
 	bool IsContainerBoundToDraggedItem(ItemContainer container)
@@ -559,48 +573,46 @@ internal partial class MauiItemsView
 	}
 
 	/// <summary>
-	/// Attempts to call <see cref="System.Collections.ObjectModel.ObservableCollection{T}.Move(int, int)"/>
-	/// on a grouped source collection. Used only for same-group drag-drop reorder in grouped lists.
-	///
-	/// <b>Not used for flat lists.</b> For flat lists, <see cref="PerformReorder"/> uses
-	/// <see cref="ObservableItemTemplateCollection2.MoveItemAndSyncSource"/> (when a template
-	/// collection is active) or plain <c>RemoveAt</c> + <c>Insert</c> (no-template case).
-	/// Calling <c>Move</c> on a source that is directly bound to <see cref="ItemsRepeater"/>
-	/// (no <see cref="ObservableItemTemplateCollection2"/> wrapping) fires
-	/// <c>CollectionChanged(Move)</c> which CsWinRT maps to <c>VectorChanged(Reset)</c>,
-	/// causing ItemsRepeater to clear all containers and scroll to the top.
-	///
-	/// Only <c>ObservableCollection&lt;object&gt;</c> is handled directly; all other types
-	/// return <c>false</c> and the caller falls back to <c>RemoveAt</c> + <c>Insert</c>.
+	/// Reorders within a group, preferring a single source Move notification.
 	/// </summary>
-	static bool TryMoveObservableCollection(IList list, int oldIndex, int newIndex)
+	void ReorderWithinGroup(IList list, int oldIndex, int newIndex)
 	{
 		// Fast path: no reflection needed for the common MAUI binding source type.
 		if (list is System.Collections.ObjectModel.ObservableCollection<object> oc)
 		{
 			oc.Move(oldIndex, newIndex);
-			return true;
+			return;
 		}
 
-		// General path: ObservableCollection<T> for any T.
-		// Reflection is used intentionally here — ObservableCollection<T>.Move is a
-		// public, stable API and this code runs only during interactive drag/drop on Windows.
-#pragma warning disable IL2070 // 't' parameter doesn't need trimmer annotation — Move is always preserved on ObservableCollection<T>
-		var moveMethod = s_moveMethodCache.GetOrAdd(list.GetType(), t => t.GetMethod(
-			"Move",
-			System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
-			null,
-			new[] { typeof(int), typeof(int) },
-			null));
-#pragma warning restore IL2070
-
-		if (moveMethod is not null)
+		// NativeAOT can invoke Move when the collection's reflection metadata was preserved.
+		if (RuntimeFeature.IsWindowsCollectionViewReflectiveMoveEnabled
+			&& TryInvokeMove(list, oldIndex, newIndex))
 		{
-			moveMethod.Invoke(list, new object[] { oldIndex, newIndex });
-			return true;
+			return;
 		}
 
-		return false;
+		if (GroupedTemplateCollection is { } groupedCollection && list is System.Collections.Specialized.INotifyCollectionChanged)
+		{
+			groupedCollection.ReorderGroupWithRemoveAndInsert(list, oldIndex, newIndex);
+			return;
+		}
+
+		var item = list[oldIndex];
+		list.RemoveAt(oldIndex);
+		list.Insert(Math.Clamp(newIndex, 0, list.Count), item);
+	}
+
+	[RequiresUnreferencedCode("The public Move method on the runtime collection type may be trimmed.")]
+	static bool TryInvokeMove(IList list, int oldIndex, int newIndex)
+	{
+		var move = list.GetType().GetMethod("Move",
+			System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
+			null, [typeof(int), typeof(int)], null);
+		if (move is null)
+			return false;
+
+		move.Invoke(list, [oldIndex, newIndex]);
+		return true;
 	}
 
 	void ScrollViewer_DragLeave(object sender, UI.Xaml.DragEventArgs e)
@@ -619,13 +631,18 @@ internal partial class MauiItemsView
 
 	void ScrollViewer_Drop(object sender, UI.Xaml.DragEventArgs e)
 	{
-		if (!_canReorderItems || _draggedItem is null || _insertionIndex < 0 || _mauiVirtualView is null)
+		if (!_canReorderItems || _draggedItem is null || _mauiVirtualView is null)
 		{
 			CleanupDragState();
 			return;
 		}
 
 		bool isGrouped = _mauiVirtualView is GroupableItemsView giv && giv.IsGrouped;
+		if (isGrouped ? UpdateDropTarget(e) is null : _insertionIndex < 0)
+		{
+			CleanupDragState();
+			return;
+		}
 
 		if (isGrouped)
 		{
@@ -637,7 +654,7 @@ internal partial class MauiItemsView
 
 			try
 			{
-				bool reordered = PerformGroupedReorder(groupsList);
+				bool reordered = PerformGroupedReorder(groupsList, _draggedItem, _insertionIndex, _insertAfter);
 				if (reordered)
 				{
 					ReorderCompleted?.Invoke(this, EventArgs.Empty);
@@ -797,9 +814,9 @@ internal partial class MauiItemsView
 	/// Groups that implement only IEnumerable (not IList) are traversed for item lookup
 	/// but cannot be mutated — a reorder into or out of such a group returns false.
 	/// </summary>
-	bool PerformGroupedReorder(IList groupsList)
+	internal bool PerformGroupedReorder(IList groupsList, object draggedItem, int insertionIndex, bool insertAfter)
 	{
-		if (_draggedItem is null || _mauiVirtualView is not GroupableItemsView groupableView)
+		if (_mauiVirtualView is not GroupableItemsView groupableView)
 		{
 			return false;
 		}
@@ -824,7 +841,7 @@ internal partial class MauiItemsView
 			int i = 0;
 			foreach (var groupItem in groupItems)
 			{
-				if (ReferenceEquals(groupItem, _draggedItem) || Equals(groupItem, _draggedItem))
+				if (ReferenceEquals(groupItem, draggedItem) || Equals(groupItem, draggedItem))
 				{
 					sourceGroupIndex = g;
 					sourceItemIndex = i;
@@ -847,7 +864,8 @@ internal partial class MauiItemsView
 			return false;
 		}
 
-		// Map the flat _insertionIndex to a target group and position within that group.
+		// Use the hovered element to resolve a slot shared by adjacent groups.
+		int targetAnchorIndex = insertionIndex - (insertAfter ? 1 : 0);
 		int targetGroupIndex = -1;
 		int targetItemIndex = -1;
 		IList? targetGroup = null;
@@ -880,18 +898,10 @@ internal partial class MauiItemsView
 				flatPos++; // skip footer
 			}
 
-			if (_insertionIndex >= itemsStart && _insertionIndex <= itemsStart + groupItemCount)
+			if (targetAnchorIndex >= groupStart && targetAnchorIndex < flatPos)
 			{
 				targetGroupIndex = g;
-				targetItemIndex = _insertionIndex - itemsStart;
-				targetGroup = groupsList[g] as IList;
-				break;
-			}
-
-			if (hasHeaders && _insertionIndex == groupStart)
-			{
-				targetGroupIndex = g;
-				targetItemIndex = 0;
+				targetItemIndex = Math.Clamp(insertionIndex - itemsStart, 0, groupItemCount);
 				targetGroup = groupsList[g] as IList;
 				break;
 			}
@@ -946,20 +956,15 @@ internal partial class MauiItemsView
 			IsReordering = true;
 			try
 			{
-				// Use Move when possible to fire a single CollectionChanged(Move) event,
-				// preventing ItemsRepeater from recycling containers and resetting scroll.
-				if (!TryMoveObservableCollection(sourceGroup, sourceItemIndex, adjustedTargetIndex))
-				{
-					var item = sourceGroup[sourceItemIndex];
-					sourceGroup.RemoveAt(sourceItemIndex);
-					adjustedTargetIndex = Math.Clamp(adjustedTargetIndex, 0, sourceGroup.Count);
-					sourceGroup.Insert(adjustedTargetIndex, item);
-				}
+				ReorderWithinGroup(sourceGroup, sourceItemIndex, adjustedTargetIndex);
 			}
 			finally
 			{
 				IsReordering = false;
 			}
+
+			if (_mauiVirtualView?.Handler is CollectionViewHandler2 handler)
+				handler.RestoreSelectionAfterGroupedReorder();
 		}
 		else
 		{
@@ -1071,6 +1076,13 @@ internal partial class MauiItemsView
 				}
 
 				if (isInBounds)
+				{
+					return container;
+				}
+
+				if (_mauiVirtualView is GroupableItemsView { IsGrouped: true } &&
+					(_isHorizontalLayout ? position.X < containerPosition.X : position.Y < containerPosition.Y) &&
+					repeater.GetElementIndex(container) == 0)
 				{
 					return container;
 				}

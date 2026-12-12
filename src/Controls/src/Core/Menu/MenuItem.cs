@@ -9,6 +9,9 @@ using Microsoft.Maui.Graphics;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>Class that presents a menu item and associates it with a command.</summary>
+#if WINDOWS
+	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(Text), nameof(IconImageSource) }, new Type[] { })]
+#endif
 	public partial class MenuItem : BaseMenuItem, IMenuItemController, ICommandElement, IMenuElement, IPropertyPropagationController
 	{
 		/// <summary>Bindable property for <see cref="Command"/>.</summary>
