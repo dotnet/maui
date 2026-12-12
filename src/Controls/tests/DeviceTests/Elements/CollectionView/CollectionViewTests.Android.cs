@@ -2272,15 +2272,33 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class IndexlessGroupCollection : ObservableCollection<object>
 		{
-			public void InsertWithoutIndex(int index, IEnumerable<string>[] groups, IEnumerable<string>[] reportedGroups = null)
+			public void InsertWithoutIndex(int index, IEnumerable<string>[] groups, IEnumerable<string>[] reportedGroups = null) =>
+				InsertGroups(index, groups, reportedGroups, indexed: false);
+
+			public void InsertGroups(int index, IEnumerable<string>[] groups, IEnumerable<string>[] reportedGroups = null, bool indexed = true)
 			{
+				var start = indexed ? index : -1;
 				foreach (var group in groups)
 					Items.Insert(index++, group);
 
 				reportedGroups ??= groups;
 				OnCollectionChanged(reportedGroups.Length == 1
-					? new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, (object)reportedGroups[0])
-					: new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, (IList)reportedGroups));
+					? new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, (object)reportedGroups[0], start)
+					: new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, (IList)reportedGroups, start));
+			}
+
+			public void RefreshWithoutIndex(object group, object oldGroup = null) =>
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, group, oldGroup ?? group));
+
+			public void RemoveGroups(int index, int count)
+			{
+				var removed = new object[count];
+				for (int n = 0; n < count; n++)
+				{
+					removed[n] = Items[index];
+					Items.RemoveAt(index);
+				}
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, (IList)removed, index));
 			}
 		}
 

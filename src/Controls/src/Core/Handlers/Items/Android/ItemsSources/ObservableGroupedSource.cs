@@ -477,6 +477,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void InsertGroups(int groupIndex, IList groups)
 		{
+			// Shift the surviving suffix once for range inserts; append without buffering on reload.
+			var insertRange = groups.Count > 1 && groupIndex < _groups.Count;
+			var sources = insertRange ? new List<IItemsViewSource>(groups.Count) : _groups;
+			var items = insertRange ? new List<IEnumerable>(groups.Count) : _groupItems;
+			var counts = insertRange ? new List<int>(groups.Count) : _groupCounts;
+			var insertionIndex = insertRange ? 0 : groupIndex;
+
 			for (int n = 0; n < groups.Count; n++)
 			{
 				var group = groups[n];
@@ -484,11 +491,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (group is IEnumerable list && group is not string) // Exclude string: it implements IEnumerable<char> but is a scalar value, not a group
 				{
 					var source = CreateGroupSource(list);
-					_groups.Insert(groupIndex, source);
-					_groupItems.Insert(groupIndex, list);
-					_groupCounts.Insert(groupIndex, source.Count);
-					groupIndex++;
+					sources.Insert(insertionIndex, source);
+					items.Insert(insertionIndex, list);
+					counts.Insert(insertionIndex, source.Count);
+					insertionIndex++;
 				}
+			}
+
+			if (insertRange)
+			{
+				_groups.InsertRange(groupIndex, sources);
+				_groupItems.InsertRange(groupIndex, items);
+				_groupCounts.InsertRange(groupIndex, counts);
 			}
 		}
 
