@@ -834,11 +834,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task VerticalEmptyViewWaitsForFooterHeightFromInheritedIsEnabledTrigger(bool useGrid)
+		[InlineData(typeof(Grid))]
+		[InlineData(typeof(ContentView))]
+		[InlineData(typeof(FooterContentView))]
+		public async Task VerticalEmptyViewWaitsForFooterHeightFromInheritedIsEnabledTrigger(Type footerType)
 		{
 			SetupBuilder();
+			bool useBoundZeroHeight = footerType == typeof(FooterContentView);
+			var triggerSetter = useBoundZeroHeight ? VisualElement.MinimumHeightRequestProperty : VisualElement.HeightRequestProperty;
 			var empty = new Grid();
 			double? firstHeight = null;
 			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
@@ -853,19 +856,25 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = Array.Empty<string>(),
 				FooterTemplate = new DataTemplate(() =>
 				{
-					View footer = useGrid ? new Grid() : new ContentView();
-					footer.Triggers.Add(new Trigger(footer.GetType())
+					View footer = useBoundZeroHeight ? new FooterContentView()
+						: footerType == typeof(Grid) ? new Grid()
+						: new ContentView();
+					footer.Triggers.Add(new Trigger(footerType)
 					{
 						Property = VisualElement.IsEnabledProperty,
 						Value = false,
-						Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
+						Setters = { new Setter { Property = triggerSetter, Value = 48d } }
 					});
-					if (useGrid)
+					if (useBoundZeroHeight)
+						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
+					else if (footerType == typeof(Grid))
 						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".", source: 0d));
 					else
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 					Assert.True(footer.IsEnabled);
-					Assert.Equal(-1d, footer.HeightRequest);
+					Assert.Equal(useBoundZeroHeight ? 0d : -1d, footer.HeightRequest);
+					if (useBoundZeroHeight)
+						Assert.Equal(-1d, footer.MinimumHeightRequest);
 					return footer;
 				}),
 				EmptyView = empty
@@ -891,7 +900,15 @@ namespace Microsoft.Maui.DeviceTests
 				var realizedFooter = Assert.IsAssignableFrom<View>(footerHolder.View);
 				Assert.False(realizedFooter.IsEnabled);
 				Assert.False(realizedFooter.GetIsBound(VisualElement.IsEnabledProperty));
-				Assert.Equal(48d, realizedFooter.HeightRequest);
+				if (useBoundZeroHeight)
+				{
+					Assert.Equal(0d, realizedFooter.HeightRequest);
+					Assert.Equal(48d, realizedFooter.MinimumHeightRequest);
+				}
+				else
+				{
+					Assert.Equal(48d, realizedFooter.HeightRequest);
+				}
 			});
 		}
 
