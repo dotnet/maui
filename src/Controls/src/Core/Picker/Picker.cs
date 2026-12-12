@@ -815,7 +815,7 @@ namespace Microsoft.Maui.Controls
 			var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
 				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
-				!_itemsSourceChangedSinceBindingsCompleted && !_handlerItemsPending && HasMixedTypedAncestorSelectionWithInlineItems)
+				!_itemsSourceChangedSinceBindingsCompleted && !_handlerItemsPending && HasMixedTypedAncestorSelectionWithUnboundItems)
 				return false;
 
 			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
@@ -921,8 +921,8 @@ namespace Microsoft.Maui.Controls
 			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
 		}
 
-		bool HasMixedTypedAncestorSelectionWithInlineItems =>
-			Handler is null && ItemsSource is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+		bool HasMixedTypedAncestorSelectionWithUnboundItems =>
+			Handler is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 				{ Mode: BindingMode.OneWay, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
 			AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null;
@@ -930,7 +930,7 @@ namespace Microsoft.Maui.Controls
 		TypedBindingBase GetStandaloneOutputAncestorIndexBinding() =>
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 				{ Mode: BindingMode.OneWayToSource, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } binding &&
-			Handler is null && ItemsSource is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+			Handler is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null
 				? binding : null;
 
@@ -2236,7 +2236,7 @@ namespace Microsoft.Maui.Controls
 
 		void SetSelectedIndexFromHandler(int selectedIndex, SetValuePrivateFlags flags = SetValuePrivateFlags.Default)
 		{
-			// A context observer can edit the inline items before the output binding's ancestry callback.
+			// A context observer can edit the items before the output binding's ancestry callback.
 			if (!IsApplyingBindingContext && GetStandaloneOutputAncestorIndexBinding()?.HasOutgoingBindingContextSource(this) == true)
 				flags |= SetValuePrivateFlags.SkipSourceUpdate;
 
@@ -2258,7 +2258,7 @@ namespace Microsoft.Maui.Controls
 			//FIXME use the specificity of the caller
 
 			// The ancestor index callback can run before the writable item's callback.
-			var flags = HasMixedTypedAncestorSelectionWithInlineItems && HasOutgoingTwoWayTypedAncestorItemBinding()
+			var flags = HasMixedTypedAncestorSelectionWithUnboundItems && HasOutgoingTwoWayTypedAncestorItemBinding()
 				? SetValuePrivateFlags.SkipSourceUpdate : SetValuePrivateFlags.Default;
 			var item = index == -1 ? null : ItemsSource is { } source
 				? (index < source.Count ? source[index] : null) : Items[index];

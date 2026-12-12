@@ -5672,13 +5672,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void MixedTypedAncestorSelectionPreservesObserverOrderWithFixedItems(bool indexFirst)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public void MixedTypedAncestorSelectionPreservesObserverOrderWithFixedItems(bool indexFirst, bool assignItemsSource)
 		{
 			var previous = new PickerSelectionContext(null, "A", selectedIndex: 0);
 			var next = new PickerSelectionContext(null, "B", selectedIndex: 1);
-			var picker = new Picker { Items = { "A", "B" } };
+			var picker = assignItemsSource ? new Picker { ItemsSource = new[] { "A", "B" } } : new Picker { Items = { "A", "B" } };
 			var parent = new ContentView { Content = picker, BindingContext = previous };
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
@@ -5710,20 +5712,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public void TypedOutputAncestorIndexWritesAfterContextObserversWithFixedItems(bool editInObserver)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public void TypedOutputAncestorIndexWritesAfterContextObserversWithFixedItems(bool editInObserver, bool assignItemsSource)
 		{
 			var previous = new PickerSelectionContext(null, selectedIndex: -1);
 			var next = new PickerSelectionContext(null, selectedIndex: -1);
-			var picker = new Picker { Items = { "A", "B" }, SelectedIndex = 1 };
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = assignItemsSource ? new Picker { ItemsSource = items } : new Picker { Items = { "A", "B" } };
+			picker.SelectedIndex = 1;
 			var parent = new ContentView { Content = picker, BindingContext = previous };
 			var observed = new List<int>();
 			picker.BindingContextChanged += (_, _) =>
 			{
 				observed.Add(next.SelectedIndex);
 				if (editInObserver)
-					picker.Items.RemoveAt(0);
+					(assignItemsSource ? items : picker.Items).RemoveAt(0);
 			};
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
 				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
