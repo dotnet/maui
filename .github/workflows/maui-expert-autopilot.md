@@ -498,6 +498,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: copilot-pat-pool
     permissions:
+      # Reads the detection job's log to report why it blocked the commits.
+      actions: read
       contents: read
       pull-requests: read
     timeout-minutes: 15
@@ -517,6 +519,7 @@ jobs:
           PUSH_TOKEN: ${{ secrets.AUTOPILOT_PUSH_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           DETECTION: ${{ needs.detection.outputs.detection_conclusion }}
+          DETECTION_REASON: ${{ needs.detection.outputs.detection_reason }}
           PR_NUMBER: ${{ needs.pre_activation.outputs.autopilot_pr }}
           PR_HEAD: ${{ needs.pre_activation.outputs.autopilot_head_sha }}
           BASE_REF: ${{ needs.pre_activation.outputs.autopilot_base_ref }}
@@ -527,6 +530,14 @@ jobs:
           set -euo pipefail
           DIR=/tmp/autopilot-publish
           if [ "$(jq -r '.commits' "${DIR}/publish.json")" != "true" ]; then echo "The round committed nothing to publish."; exit 0; fi
+          if [ "${DETECTION_REASON}" = "threat_detected" ]; then
+            # Detection reviewed the patch and judged it unsafe: say why, so the PR's comment shows it.
+            JOB="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" --jq '.jobs[] | select(.name == "detection") | .id' || true)"
+            WHY="$( { [ -n "${JOB}" ] && curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" \
+              "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/jobs/${JOB}/logs"; } 2>/dev/null | tr -d '\033' |
+              sed -n 's/^[^ ]* *\(##\[error\]\)\{0,1\} *Reasons: //p' | head -n 1 | cut -c1-600 || true)"
+            echo "::error::Threat detection blocked this fix as unsafe, so it is not pushed. ${WHY:-See the detection job.}"; exit 1
+          fi
           if [ "${DETECTION}" != "success" ]; then
             echo "::error::Threat detection did not review the commits (conclusion: '${DETECTION}'), so they are not pushed."; exit 1
           fi
@@ -1424,6 +1435,12 @@ safe-outputs:
     max: 100
   noop:
     report-as-issue: false
+  # Every failure is already reported on the PR (Retrying / Stopped comments), so gh-aw's
+  # "[aw] Failed jobs" / "[aw] ... failed" / "reported incomplete result" issues would only duplicate it.
+  report-incomplete:
+    create-issue: false
+  report-failure-as-issue: false
+  report-failed-jobs: false
   # Thread-first: the conversation lives in the review threads. No footers (they carried firewall
   # notices and a "run again" hint) and no separate "Commit pushed" comment.
   footer: false

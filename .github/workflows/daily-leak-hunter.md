@@ -187,8 +187,12 @@ Never push, never open a PR, never comment, never edit product or test code in t
    `src/Controls/src/Core`, and `src/Essentials/src`. Do NOT chase platform handler /
    renderer / native-peer leaks (`*.Android.cs`, `*.iOS.cs`, `Platform/**`) — those need
    device tests and are out of scope.
-4. **Skip weak-proxied code.** If the suspect uses `WeakEventManager`,
-   `ConditionalWeakTable`, `WeakReference`, or any `Weak*Proxy`, it does not leak — move on.
+4. **Weak code keeps the target collectable, but its bookkeeping can still accumulate.** If the
+   suspect holds its subscriber through `WeakEventManager`, `ConditionalWeakTable`,
+   `WeakReference`, or a `Weak*Proxy`, do not report the *subscriber* as retained. Only pursue
+   it when the dead weak entries themselves pile up on a long-lived source (nothing removes
+   them while the collection grows) and a test shows the entry count growing linearly across
+   repeated subscribe-and-collect cycles. See `.github/instructions/memory-leaks.instructions.md`.
 5. **De-dup against the pre-built inventory (Step 2), open AND closed.** Skip any candidate
    whose rooting `Type.Member` / retention path is already covered by ANY item in the inventory:
    an earlier `[leak-scan]` issue in any state, a `[leak-fix]` PR, or any other issue/PR labeled
