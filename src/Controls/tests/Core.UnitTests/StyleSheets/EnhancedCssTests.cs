@@ -41,9 +41,12 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		static (Window Window, ContentPage Page) CreateWindow(string css, View content, double width = 1024, double height = 768)
+			=> CreateWindow(StyleSheet.FromString(css), content, width, height);
+
+		static (Window Window, ContentPage Page) CreateWindow(StyleSheet sheet, View content, double width = 1024, double height = 768)
 		{
 			var page = new ContentPage { Content = content };
-			page.Resources.Add(StyleSheet.FromString(css));
+			page.Resources.Add(sheet);
 			var window = new Window(page);
 			((MockApplication)Application.Current).AddWindow(window);
 			((IWindow)window).FrameChanged(new Rect(0, 0, width, height));
@@ -544,6 +547,28 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			CreateWindow(":root { --c: red; } @media (min-width: 768px) { :root { --c: blue; } } :root { --c: green; } label { color: var(--c); }", label);
 			Assert.Equal(Colors.Green, label.TextColor);
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MediaOnlyCustomPropertyActivatesAndClears(bool compiled)
+		{
+			var label = new Label { StyleClass = ["media"] };
+			var defaultColor = label.TextColor;
+			var sheet = compiled ? GetGeneratedCascadeSheet() : StyleSheet.FromString(
+				"@media (min-width: 768px) { :root { --c: blue; } } .media { color: var(--c); }");
+			var (window, _) = CreateWindow(sheet, label, width: 500);
+			Assert.Equal(defaultColor, label.TextColor);
+
+			((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
+			Assert.Equal(Colors.Blue, label.TextColor);
+
+			((IWindow)window).FrameChanged(new Rect(0, 0, 500, 768));
+			Assert.Equal(defaultColor, label.TextColor);
+		}
+
+		static StyleSheet GetGeneratedCascadeSheet()
+			=> StyleSheet.FromResource("ResourceFixtures/cascade.css", typeof(EnhancedCssTests).Assembly);
 
 		[Fact]
 		public void MediaQueriesAcceptNewlinesAndCommaLists()

@@ -1,0 +1,5 @@
+@media (min-width: 768px) {
+    :root { --c: blue; }
+}
+
+.media { color: var(--c); }
