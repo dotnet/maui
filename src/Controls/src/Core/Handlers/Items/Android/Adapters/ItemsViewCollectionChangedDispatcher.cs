@@ -136,10 +136,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			internal bool CanOvertake(ObservableGroupedSource? grouped, MarshalingObservableCollection snapshot, int start, int end,
-				bool allowOtherGroupShifts, int reorderGroupIndex, bool replacementsOnly, bool ungroupedReorder)
+				bool allowOtherGroupShifts, int reorderGroupIndex, bool replacementsOnly, bool reorder)
 			{
 				// Wait for all queued root edits before revalidating group membership.
-				if (_unsupported != 0 || (HasMoves && reorderGroupIndex < 0 && !ungroupedReorder) || (replacementsOnly && _shiftCount != 0))
+				if (_unsupported != 0 || (HasMoves && !reorder) || (replacementsOnly && _shiftCount != 0))
 					return false;
 				if (grouped is null)
 					return _children.Count == 0 || (_children.Count == 1 &&
@@ -160,7 +160,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return _nonUnique == 0 && grouped.IsUniqueGroupSnapshot(snapshot);
 				if (_children.Count > 1 && _nonUnique != 0)
 					return false;
-				return child.MoveCount == 0 && child.CanOvertake(start, end);
+				return child.CanOvertake(start, end);
 			}
 
 			void VerifyGroups(ObservableGroupedSource grouped)
@@ -200,7 +200,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				internal int Count { get; private set; }
 				internal bool IsNonUnique { get; set; }
 				internal long ShiftCount => _enqueuedShifts - _deliveredShifts;
-				internal int MoveCount { get; private set; }
+				internal int ShiftRecordCount => _shifts?.Count ?? 0;
 
 				internal void Update(NotifyCollectionChangedEventArgs change, bool add)
 				{
@@ -213,7 +213,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 					if (change.Action == NotifyCollectionChangedAction.Move)
 					{
-						MoveCount += delta;
 						return;
 					}
 					var index = change.Action == NotifyCollectionChangedAction.Add ? change.NewStartingIndex : change.OldStartingIndex;
@@ -279,7 +278,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var groupIndex = GroupedSource?.GetUniqueGroupIndex(snapshot) ?? -1;
 				if ((GroupedSource is not null && groupIndex < 0) ||
 					!CanOvertake(snapshot, start, end, allowOtherGroups: true, allowOtherGroupShifts: false,
-						reorderGroupIndex: groupIndex, ungroupedReorder: GroupedSource is null))
+						reorderGroupIndex: groupIndex, reorder: true))
 					return false;
 
 				_reorderAhead = (snapshot, snapshot, snapshot[from], from, to, 0);
@@ -949,7 +948,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false,
-			bool allowOtherGroupShifts = true, int reorderGroupIndex = -1, bool replacementsOnly = false, bool ungroupedReorder = false)
+			bool allowOtherGroupShifts = true, int reorderGroupIndex = -1, bool replacementsOnly = false, bool reorder = false)
 		{
 			if (_pending.Count != _pendingChangeCount)
 				return false;
@@ -985,14 +984,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var backlog = GetIndexedBacklog();
 			if (!backlog.CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end,
-				allowOtherGroupShifts, reorderGroupIndex, replacementsOnly, ungroupedReorder))
+				allowOtherGroupShifts, reorderGroupIndex, replacementsOnly, reorder))
 				return false;
 
-			if (ungroupedReorder && backlog.HasMoves)
+			if (reorder && backlog.HasMoves)
 			{
 				// Each move must leave the entire drag interval untouched in its own queue position.
 				foreach (var pending in _pending)
 					if (pending.Change is { Action: NotifyCollectionChangedAction.Move } move &&
+						ReferenceEquals(pending.Snapshot, snapshot) &&
 						(pending.Kind != PendingKind.BackgroundChange ||
 						 (Math.Min(move.OldStartingIndex, move.NewStartingIndex) < end &&
 						  Math.Max(move.OldStartingIndex, move.NewStartingIndex) + move.NewItems!.Count > start)))

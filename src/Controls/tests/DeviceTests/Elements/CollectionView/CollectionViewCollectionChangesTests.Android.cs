@@ -909,12 +909,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(3, 4, true)]
-		[InlineData(2, 0, false)]
-		public Task NativeUngroupedReorderOvertakesOnlyDisjointBackgroundMove(int from, int to, bool inline)
+		[InlineData(3, 4, true, false)]
+		[InlineData(2, 0, false, false)]
+		[InlineData(3, 4, true, true)]
+		[InlineData(2, 0, false, true)]
+		public Task NativeReorderOvertakesOnlyDisjointBackgroundMove(int from, int to, bool inline, bool grouped)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c", "d", "e" };
-			var view = CreateCollectionView(items);
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
 			view.CanReorderItems = true;
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
