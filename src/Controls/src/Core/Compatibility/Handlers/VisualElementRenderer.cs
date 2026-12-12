@@ -166,6 +166,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& ReferenceEquals(rendererMappingAutomationRole, this)
 					&& ((IElementHandler)this).PlatformView is PlatformView nativeView)
 					s_mappedAutomationRole = nativeView.IsAccessibilityElement;
+
+				// Let the Content notification observe the mapped role and override it.
+				if (e.PropertyName == nameof(IContentView.Content) && element is IContentView
+					&& ReferenceEquals(Element, element) && RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+					ContentSemantics.RefreshContentSemantics(this);
 #endif
 			}
 
@@ -398,9 +403,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& ReferenceEquals(_mapper.GetProperty(property), ViewHandler.ViewMapper.GetProperty(property))
 					&& ContentSemantics.IsAccessibleLeaf(this, previousView)
 					&& UsesFrameworkPropertyChangedCallback();
-				bool contentChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
-					|| (property == nameof(IContentView.Content) && element is IContentView);
-				bool affectsRole = enabled && (contentChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
+				bool exclusionChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName;
+				bool contentChanged = property == nameof(IContentView.Content) && element is IContentView;
+				bool affectsRole = enabled && (contentChanged || exclusionChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
 				// Avoid a refresh batch on the opacity hot path.
 				using var refresh = affectsRole && !isOpacity ? ContentSemantics.BeginContentRoleRefresh() : default;
 				if (enabled && isAutomationRole && ((IElementHandler)this).PlatformView is PlatformView automationView)
@@ -429,12 +434,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					return;
 
 				// Derived renderers and event subscribers can change the native role after the mapper.
-				if (contentChanged)
-				{
+				if (exclusionChanged)
 					ContentSemantics.RefreshContentSemantics(this);
-					ContentSemantics.RefreshAncestorContentRoles(platformView);
-				}
-				else if (isVisibility || isAutomationRole || isOpacity
+
+				if (contentChanged || exclusionChanged || isVisibility || isAutomationRole || isOpacity
 					|| (isSemantics && (!wasAccessibleLeaf || !ReferenceEquals(previousView, platformView)
 						|| !ContentSemantics.IsAccessibleLeaf(this, platformView)
 						|| ContentSemantics.HasCustomContentRoleProvider(platformView.Superview))))

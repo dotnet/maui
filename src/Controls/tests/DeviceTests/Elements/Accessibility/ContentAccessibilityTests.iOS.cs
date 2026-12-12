@@ -4499,6 +4499,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task CompatibilityContentCallbackCanExcludeFallbackFocusStop() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var frame = new Frame { Content = new Button { Text = "Action" } };
+			SemanticProperties.SetDescription(frame, "Actions");
+			var renderer = CreateHandler<ExcludeOnContentChangedFrameRenderer>(frame);
+			var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+
+			frame.Content = new BoxView();
+
+			Assert.False(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+			Assert.True(renderer.WasFocusStopAfterBase);
+		});
+
+	sealed class ExcludeOnContentChangedFrameRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer
+	{
+		public bool WasFocusStopAfterBase { get; private set; }
+
+		protected override void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
+		{
+			base.OnElementPropertyChanged(sender, e);
+			if (e.PropertyName == nameof(Frame.Content) && ((IElementHandler)this).PlatformView is UIView native)
+			{
+				WasFocusStopAfterBase = native.IsAccessibilityElement;
+				native.IsAccessibilityElement = false;
+			}
+		}
+	}
+
+	[Fact]
 	public async Task ReplacingCompatibilityContentRestoresParentFocus()
 	{
 		var frame = new Frame { Content = new Button { Text = "Action" } };
