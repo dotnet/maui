@@ -457,11 +457,10 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			&& diagnostic.GetMessage().Contains($"cannot observe members read by a {patternKind} pattern", StringComparison.Ordinal));
 	}
 
-	[Fact]
-	public void SynchronousGetterKeepsPageCallInsideCallbackWithCancellationAwareBindBack()
-	{
-		const string expression = "{= ReadWithFormatterSync(s => this.FormatForBinding(s)), BindBack=SaveAsyncWithToken}";
-		var code = ModelCode.Replace("public string Name => User.Name;", """
+	const string PageCallbackBinding = "{= ReadWithFormatterSync(s => this.FormatForBinding(s)), BindBack=SaveAsyncWithToken}";
+
+	static string PageCallbackModelCode() =>
+		ModelCode.Replace("public string Name => User.Name;", """
 			public string Name => User.Name;
 			public string ReadWithFormatterSync(Func<string, string> formatter) => formatter(Name);
 			""", StringComparison.Ordinal)
@@ -469,15 +468,23 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			string FormatForBinding(string value) => "[" + value + "]";
 			public TestPage() => InitializeComponent();
 			""", StringComparison.Ordinal);
-		var (page, output, model) = Compile(expression, modelCode: code);
+
+	[Fact]
+	public void SynchronousGetterKeepsPageCallInsideCallbackWithCancellationAwareBindBack()
+	{
+		var (page, output, model) = Compile(PageCallbackBinding, modelCode: PageCallbackModelCode());
 		Assert.Contains("asyncSetter:", output, StringComparison.Ordinal);
 		var entry = Assert.IsType<Entry>(page.Content);
 		Assert.Equal("[ready]", entry.Text);
 		entry.Text = "edited";
 		Assert.Equal("edited", model.GetType().GetProperty("Written")!.GetValue(model));
+	}
 
-		using var harness = new XamlHotReloadTestHarness(nameof(SynchronousGetterKeepsPageCallInsideCallbackWithCancellationAwareBindBack), "Test.TestPage", code);
-		var generation = harness.Generate(PageXaml("literal"), PageXaml(expression));
+	[MetadataUpdateFact]
+	public void HotReloadKeepsPageCallInsideCallbackWithCancellationAwareBindBack()
+	{
+		using var harness = new XamlHotReloadTestHarness(nameof(HotReloadKeepsPageCallInsideCallbackWithCancellationAwareBindBack), "Test.TestPage", PageCallbackModelCode());
+		var generation = harness.Generate(PageXaml("literal"), PageXaml(PageCallbackBinding));
 		harness.RunLive(generation, live =>
 		{
 			var updated = live.GetInstance<ContentPage>();
