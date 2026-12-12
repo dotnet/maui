@@ -877,7 +877,7 @@ $"""
 			}
 		}
 
-		var hintName = $"{(string.IsNullOrEmpty(Path.GetDirectoryName(projItem.TargetPath)) ? "" : Path.GetDirectoryName(projItem.TargetPath) + Path.DirectorySeparatorChar)}{Path.GetFileNameWithoutExtension(projItem.TargetPath)}.compiled.css.sg.cs".Replace(Path.DirectorySeparatorChar, '_');
+		var hintName = $"{(string.IsNullOrEmpty(Path.GetDirectoryName(projItem.TargetPath)) ? "" : Path.GetDirectoryName(projItem.TargetPath) + Path.DirectorySeparatorChar)}{Path.GetFileNameWithoutExtension(projItem.TargetPath)}.css.compiled.sg.cs".Replace(Path.DirectorySeparatorChar, '_');
 		if (projItem.EnhancedCss && canRegisterEnhanced)
 		{
 			var enhanced = Css.CssParser.ParseEnhanced(cssText, sourceProductionContext.CancellationToken);

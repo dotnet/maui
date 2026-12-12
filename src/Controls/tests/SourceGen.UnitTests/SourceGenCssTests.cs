@@ -99,7 +99,7 @@ h1 {color: purple;
 
 		Assert.False(result.Diagnostics.Any());
 
-		var generated = result.Results.Single().GeneratedSources.Single(gs => gs.HintName.EndsWith(".sg.cs", StringComparison.OrdinalIgnoreCase) && !gs.HintName.EndsWith(".compiled.css.sg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
+		var generated = result.Results.Single().GeneratedSources.Single(gs => gs.HintName.EndsWith(".css.sg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
 
 		Assert.Contains($"XamlResourceId(\"{cssFile.ManifestResourceName}\", \"{cssFile.Path}\"", generated, StringComparison.Ordinal);
 	}
@@ -127,8 +127,8 @@ h1 {color: red;
 
 		var result1 = result.result1.Results.Single();
 		var result2 = result.result2.Results.Single();
-		var output1 = result1.GeneratedSources.Single(gs => gs.HintName.EndsWith(".sg.cs", StringComparison.OrdinalIgnoreCase) && !gs.HintName.EndsWith(".compiled.css.sg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
-		var output2 = result2.GeneratedSources.Single(gs => gs.HintName.EndsWith(".sg.cs", StringComparison.OrdinalIgnoreCase) && !gs.HintName.EndsWith(".compiled.css.sg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
+		var output1 = result1.GeneratedSources.Single(gs => gs.HintName.EndsWith(".css.sg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
+		var output2 = result2.GeneratedSources.Single(gs => gs.HintName.EndsWith(".css.sg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
 
 		// Assert.True(result1.TrackedSteps.All(s => s.Value.Single().Outputs.Single().Reason == IncrementalStepRunReason.New));
 		Assert.Equal(output1, output2);
@@ -152,7 +152,7 @@ h1 {color: red;
 	}
 
 	static string CompiledSource(GeneratorDriverRunResult result)
-		=> result.Results.Single().GeneratedSources.Single(gs => gs.HintName.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal)).SourceText.ToString();
+		=> result.Results.Single().GeneratedSources.Single(gs => gs.HintName.EndsWith(".css.compiled.sg.cs", StringComparison.Ordinal)).SourceText.ToString();
 
 	[Fact]
 	public void CompiledCssRegistersRulesForTheResourcePath()
@@ -195,11 +195,30 @@ label { color: white; }
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), [cssA, cssB]);
 
 		var classNames = result.Results.Single().GeneratedSources
-			.Where(gs => gs.HintName.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal))
+			.Where(gs => gs.HintName.EndsWith(".css.compiled.sg.cs", StringComparison.Ordinal))
 			.Select(gs => System.Text.RegularExpressions.Regex.Match(gs.SourceText.ToString(), @"internal static class (\w+)").Groups[1].Value)
 			.ToArray();
 		Assert.Equal(2, classNames.Length);
 		Assert.NotEqual(classNames[0], classNames[1]);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void CompiledCssHintNamesDoNotCollideWithCssMetadata(bool enhanced)
+	{
+		var app = new AdditionalCssFile("Styles/app.css", "label { color: red; }", ManifestResourceName: "App", TargetPath: "Styles/app.css", Enhanced: enhanced);
+		var compiled = new AdditionalCssFile("Styles/app.compiled.css", "label { color: blue; }", ManifestResourceName: "Compiled", TargetPath: "Styles/app.compiled.css", Enhanced: enhanced);
+		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), [app, compiled]);
+
+		Assert.Empty(result.Diagnostics);
+		var sources = result.Results.Single().GeneratedSources;
+		foreach (var path in new[] { "Styles/app.css", "Styles/app.compiled.css" })
+		{
+			Assert.Single(sources, s => s.SourceText.ToString().Contains("XamlResourceId", StringComparison.Ordinal)
+				&& s.SourceText.ToString().Contains($"\"{path}\"", StringComparison.Ordinal));
+			Assert.Single(sources, s => s.SourceText.ToString().Contains($".Assembly, \"{path}\", GetRules", StringComparison.Ordinal));
+		}
 	}
 
 	[Theory]
@@ -220,7 +239,7 @@ label { color: white; }
 		compilation = compilation.RemoveReferences(controls);
 		var result = RunGenerator<XamlGenerator>(compilation, new AdditionalCssFile("Legacy.css", "label { color: red; }", TargetPath: "Legacy.css"),
 			assertNoCompilationErrors: false);
-		Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal));
+		Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".css.compiled.sg.cs", StringComparison.Ordinal));
 		Assert.Contains(result.GeneratedTrees, t => t.ToString().Contains("XamlResourceId", StringComparison.Ordinal));
 	}
 
@@ -264,7 +283,7 @@ label { color: white; }
 
 		var metadata = Assert.Single(result.GeneratedTrees, t => t.FilePath.EndsWith("Legacy.css.sg.cs", StringComparison.Ordinal));
 		Assert.Contains("XamlResourceId(\"LegacyCss.Legacy.css\", \"Legacy.css\", null)", metadata.ToString(), StringComparison.Ordinal);
-		Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal));
+		Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".css.compiled.sg.cs", StringComparison.Ordinal));
 		Assert.Empty(compilation.AddSyntaxTrees(result.GeneratedTrees).GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error));
 	}
 
@@ -275,9 +294,9 @@ label { color: white; }
 		var edited = new AdditionalCssFile("Mutable.css", "label { color: blue; }", TargetPath: "Mutable.css");
 		var (_, updated, output, _) = RunGeneratorWithChangesAndUpdateCompilation<XamlGenerator>(CreateMauiCompilation(),
 			(driver, input) => (driver.ReplaceAdditionalText(css.Text, edited.Text), input), css);
-		Assert.Contains("\"blue\"", updated.GeneratedTrees.Single(t => t.FilePath.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal)).ToString(), StringComparison.Ordinal);
+		Assert.Contains("\"blue\"", updated.GeneratedTrees.Single(t => t.FilePath.EndsWith(".css.compiled.sg.cs", StringComparison.Ordinal)).ToString(), StringComparison.Ordinal);
 		Assert.DoesNotContain(output.GetDiagnostics(TestContext.Current.CancellationToken), d => d.Severity == DiagnosticSeverity.Error
-			&& d.Location.SourceTree?.FilePath.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal) == true);
+			&& d.Location.SourceTree?.FilePath.EndsWith(".css.compiled.sg.cs", StringComparison.Ordinal) == true);
 	}
 
 	[Theory]
@@ -293,7 +312,7 @@ label { color: white; }
 
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), new AdditionalCssFile("Bad.css", css, TargetPath: "Bad.css"));
 
-		Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal));
+		Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".css.compiled.sg.cs", StringComparison.Ordinal));
 		var diagnostic = Assert.Single(result.Diagnostics);
 		Assert.Equal("MAUIG1050", diagnostic.Id);
 		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);

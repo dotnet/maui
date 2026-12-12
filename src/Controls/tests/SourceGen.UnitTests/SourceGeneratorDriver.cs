@@ -47,7 +47,7 @@ public static class SourceGeneratorDriver
 			var compilationErrors = updatedCompilation.GetDiagnostics()
 				.Where(d => d.Severity == DiagnosticSeverity.Error && d.Location.SourceTree?.FilePath is string path
 					&& (path.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)
-						|| path.EndsWith(".compiled.css.sg.cs", StringComparison.OrdinalIgnoreCase)))
+						|| path.EndsWith(".css.compiled.sg.cs", StringComparison.OrdinalIgnoreCase)))
 				.ToArray();
 
 			if (compilationErrors.Length > 0)
