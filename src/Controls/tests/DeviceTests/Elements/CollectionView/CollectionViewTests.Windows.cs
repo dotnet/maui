@@ -969,20 +969,25 @@ namespace Microsoft.Maui.DeviceTests
 			public void Refresh() => OnCollectionChanged(new(NotifyCollectionChangedAction.Reset));
 		}
 
-		[Fact]
-		public async Task UntemplatedGroupingKeepsSelectionWhenDeferredOuterSourceChangesTapObservation()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedGroupingKeepsSelectionWhenDeferredOuterSourceChangesTapObservation(bool notifying)
 		{
 			SetupBuilderCollectionView2();
 			var sourceReads = 0;
+			IEnumerable CreateGroup()
+			{
+				sourceReads++;
+				return new[] { new GeneratedRow(sourceReads) };
+			}
+
+			var source = new NotifyingDeferredOuterSource([CreateGroup]);
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
 				SelectionMode = SelectionMode.Multiple,
-				ItemsSource = Enumerable.Range(0, 1).Select(i =>
-				{
-					sourceReads++;
-					return new[] { new GeneratedRow(i) };
-				})
+				ItemsSource = notifying ? source : Enumerable.Range(0, 1).Select(_ => CreateGroup())
 			};
 			void OnTap(object sender, ItemTappedEventArgs args) { }
 
@@ -997,6 +1002,14 @@ namespace Microsoft.Maui.DeviceTests
 				AssertSelection();
 				collectionView.ItemTapped -= OnTap;
 				AssertSelection();
+
+				if (notifying)
+				{
+					source.Reset();
+					AssertSelection();
+					collectionView.ItemTapped += OnTap;
+					Assert.NotSame(displayedRow, ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[0]);
+				}
 
 				void AssertSelection()
 				{

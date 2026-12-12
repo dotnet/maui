@@ -28,6 +28,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	Dictionary<object, GroupEntry>? _materializedReferenceGroups;
 	Dictionary<object, GroupEntry>? _materializedValueGroups;
 	HashSet<object>? _changedDeferredGroups;
+	volatile bool _outerSnapshotChanged;
 	bool _suppressNotifications;
 	bool _isCleanedUp;
 	bool _updatingGroupItems;
@@ -105,10 +106,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		var groups = RebuildFlatList(previousUntemplatedRows);
 		UpdateGroupSubscriptions(groups);
-		if (!observeChanges)
-			return;
-
-		if (_itemsSource is INotifyCollectionChanged incc)
+		// Track invalidation of a deferred outer snapshot even when the displayed rows stay static.
+		if (_itemsSource is INotifyCollectionChanged incc && (observeChanges || _itemsSource is not ICollection))
 		{
 			_groupsProxy.Subscribe(incc, _groupsChanged);
 		}
@@ -248,7 +247,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	}
 
 	internal bool CanReuseOuterSnapshot(IEnumerable source) =>
-		ReferenceEquals(source, _itemsSource) && source is not ICollection and not INotifyCollectionChanged;
+		ReferenceEquals(source, _itemsSource) && source is not ICollection && !_outerSnapshotChanged;
 
 	static IEnumerable GetDisplayedGroups(List<GroupEntry> entries)
 	{
@@ -342,6 +341,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var displayedGroups = reuseOuterSnapshot ? _groupEntries :
 			previousUntemplatedRows?.CanReuseOuterSnapshot(_itemsSource) == true
 				? previousUntemplatedRows._groupEntries : null;
+		if (displayedGroups is null)
+			_outerSnapshotChanged = false;
 		Items.Clear();
 		_groupEntries = new();
 		_materializedReferenceGroups = null;
@@ -448,7 +449,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	void OnGroupsChanged(object? sender, NotifyCollectionChangedEventArgs args)
 	{
-		if (_container.TryGetTarget(out var container))
+		_outerSnapshotChanged = true;
+		if (ObservesChanges && _container.TryGetTarget(out var container))
 		{
 			container.Dispatcher.DispatchIfRequired(() => Reset(args));
 		}
