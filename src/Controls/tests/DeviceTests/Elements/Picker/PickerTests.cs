@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Internals;
@@ -84,15 +85,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, false, false, true, false, false, true)]
 		[InlineData(true, true, false, true, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, false, true, true)]
+		[InlineData(true, true, false, true, false, false, false, false, false, "TemplatedParent")]
+		[InlineData(true, true, false, true, false, false, false, false, false, "MultiBinding")]
 #endif
 		public async Task PickerPreservesWritableAncestorSelectionOrderWithStableItems(bool bindIndex, bool wrapIndexMapper = false,
 			bool assignItemsSource = false, bool material = false, bool bindItemsSource = false, bool replaceBoundItems = false,
-			bool bindSelfItems = false, bool wrapItemsMapper = false, bool bindAncestorItems = false)
+			bool bindSelfItems = false, bool wrapItemsMapper = false, bool bindAncestorItems = false, string otherItemsSource = null)
 		{
 			var items = new[] { "A", "B" };
 			var picker = bindSelfItems ? new SelfItemsPicker { Options = items } :
 				assignItemsSource ? new Picker { ItemsSource = items } :
-				bindItemsSource || bindAncestorItems ? new Picker() : new Picker { Items = { "A", "B" } };
+				bindItemsSource || bindAncestorItems || otherItemsSource is not null ? new Picker() : new Picker { Items = { "A", "B" } };
 			if (bindSelfItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfItemsPicker.Options),
 					BindingMode.OneWay, source: RelativeBindingSource.Self));
@@ -104,7 +107,24 @@ namespace Microsoft.Maui.DeviceTests
 					BindingMode.OneWay, source: itemsOwner));
 			var previous = new AncestorItemContext { Choice = "A", Index = 0 };
 			var next = new AncestorItemContext { Choice = "B", Index = 1 };
-			var parent = new PickerOptionsHost { BindingContext = previous, Content = picker, Options = items };
+			var parent = new PickerOptionsHost { BindingContext = previous, Options = items };
+			if (otherItemsSource == "TemplatedParent")
+			{
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay,
+					source: RelativeBindingSource.TemplatedParent));
+				parent.ControlTemplate = new ControlTemplate(() => picker);
+			}
+			else
+			{
+				parent.Content = picker;
+				if (otherItemsSource == "MultiBinding")
+					picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
+					{
+						Mode = BindingMode.OneWay,
+						Bindings = [new Binding(nameof(PickerOptionsHost.Options), source: parent)],
+						Converter = new FirstValueConverter()
+					});
+			}
 			if (bindAncestorItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
@@ -198,6 +218,14 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class PickerOptionsHost : ContentView
 		{
 			public string[] Options { get; init; }
+		}
+
+		sealed class FirstValueConverter : IMultiValueConverter
+		{
+			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) => values[0];
+
+			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
+				throw new NotSupportedException();
 		}
 
 		[Theory]
