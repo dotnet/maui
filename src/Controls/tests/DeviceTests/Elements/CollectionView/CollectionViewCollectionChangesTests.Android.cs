@@ -1041,6 +1041,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task PlainListReorderOvertakesInsertionsOnlyInLaterGroups(bool earlierGroup)
+		{
+			var plain = new List<string> { "a", "b", "c" };
+			var other = new ObservableCollection<string> { "d", "e" };
+			var view = CreateCollectionView(earlierGroup ? new IList[] { other, plain } : new IList[] { plain, other });
+			view.IsGrouped = view.CanReorderItems = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completed = 0;
+			view.ReorderCompleted += (_, _) => completed++;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => other.Add("f")).GetAwaiter().GetResult();
+					Assert.Equal(!earlierGroup, adapter.OnItemMove(earlierGroup ? 2 : 0, earlierGroup ? 3 : 1));
+					Assert.Equal(earlierGroup ? 0 : 1, completed);
+					Assert.Equal(earlierGroup ? Array.Empty<string>() : new[] { "move:0:1:1|b,a,c,d,e" }, observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(earlierGroup ? new[] { "insert:2:1|d,e,f,a,b,c" } :
+						new[] { "move:0:1:1|b,a,c,d,e", "insert:5:1|b,a,c,d,e,f" }, observer.Events);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(true, false, -1)]
 		[InlineData(false, false, -1)]
 		[InlineData(true, true, -1)]

@@ -308,9 +308,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			lock (_pending)
 			{
 				if (_indexedSuffixSnapshot is not { IsGroupedRoot: false } other ||
-					!HasOnlyBackgroundReplacements(other) || !grouped.IsUniqueGroupSnapshot(other) ||
+					_pendingMainThreadChangeCount != 0 || _indexedSuffixCount != _pending.Count ||
 					!grouped.IsUniquePlainGroup(list, groupIndex) ||
 					(destination is not null && !grouped.IsUniquePlainGroup(destination, destinationIndex)))
+					return false;
+
+				var otherGroupIndex = grouped.GetUniqueGroupIndex(other);
+				if (otherGroupIndex < 0 ||
+					((_orderedAddIndices is { Count: > 0 } || _orderedRemovalCount > 0) &&
+					 otherGroupIndex <= Math.Max(groupIndex, destinationIndex)))
 					return false;
 
 				_reorderingPlainGroup = true;
