@@ -3225,13 +3225,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, 61)]
-		[InlineData(true, false, false, 0)]
-		[InlineData(false, true, false, 60)]
-		[InlineData(false, false, true, 61)]
-		[InlineData(true, false, true, 0)]
+		[InlineData(false, false, false, false, 61)]
+		[InlineData(true, false, false, false, 0)]
+		[InlineData(false, true, false, false, 60)]
+		[InlineData(false, false, true, false, 61)]
+		[InlineData(true, false, true, false, 0)]
+		[InlineData(false, true, true, true, 0)]
 		public Task QueuedGroupedIndexScrollRetainsOnlyUniqueNonObservableGroupAcrossAmbiguousRootChange(
-			bool repeated, bool insert, bool materialized, int expectedPosition)
+			bool repeated, bool insert, bool materialized, bool duplicateTarget, int expectedPosition)
 		{
 			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
 			IEnumerable<string> first = materialized ? rows.Where(_ => true) : rows;
@@ -3239,7 +3240,7 @@ namespace Microsoft.Maui.DeviceTests
 			var groups = new RangeObservableCollection<IEnumerable<string>> { first, second };
 			if (repeated)
 				groups.Add(first);
-			if (insert)
+			if (insert && !duplicateTarget)
 				groups.Add(second);
 
 			var view = CreateCollectionView(groups);
@@ -3259,7 +3260,9 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						if (++insertions != 2)
 							return;
-						if (insert)
+						if (duplicateTarget)
+							groups.InsertWithoutIndex(0, first);
+						else if (insert)
 							groups.InsertWithoutIndex(1, second);
 						else
 						{
@@ -3281,13 +3284,13 @@ namespace Microsoft.Maui.DeviceTests
 					await DispatchBarrier(view);
 					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}",
-						$"reset|count={initialCount + (insert ? 3 : 2)}" }, observer.Events);
+						$"reset|count={initialCount + 2 + (duplicateTarget ? rows.Count : insert ? 1 : 0)}" }, observer.Events);
 					var currentGroup = source.GetGroupItemsViewSource(insert ? 0 : 1);
-					if (repeated)
-						Assert.NotSame(originalGroup, currentGroup);
+					if (repeated || duplicateTarget)
+						Assert.Equal(-1, source.IndexOfGroupSource(originalGroup));
 					else
 						Assert.Same(originalGroup, currentGroup);
-					if (materialized)
+					if (materialized && !insert)
 						Assert.Equal("refreshed", currentGroup.GetItem(0));
 					Layout(recycler);
 					Assert.Equal(expectedPosition, Assert.IsAssignableFrom<LinearLayoutManager>(
