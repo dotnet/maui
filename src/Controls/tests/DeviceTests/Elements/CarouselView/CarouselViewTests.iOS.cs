@@ -381,6 +381,101 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ReplacementNullCurrentItemPositionRedirectCentersRequestedItem() =>
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3, fromNullCurrentItem: true);
 
+		[Theory]
+		[InlineData(ScrollToMode.Position)]
+		[InlineData(ScrollToMode.Element)]
+		public async Task ReplacementResetPositionScrollToSupersedesCurrentItem(ScrollToMode mode)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, ReplayTrackingCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var indicator = new IndicatorView();
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 4,
+				WidthRequest = 200,
+				HeightRequest = 300,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				IsScrollAnimated = false,
+				ItemsSource = items,
+				IndicatorView = indicator,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				Assert.Same(items[4], carousel.CurrentItem);
+				controller.SelectionScrolls.Clear();
+				controller.SelectionScrollStarted = indexPath =>
+				{
+					if (indexPath.Item == 1)
+					{
+						controller.SelectionScrollStarted = null;
+						// Deliver arrival inside the active Position setter even if UIKit omits it.
+						controller.SetPosition(1);
+					}
+				};
+				var positions = new List<int>();
+				var currentItems = new List<object>();
+				carousel.CurrentItemChanged += (_, args) => currentItems.Add(args.CurrentItem);
+				carousel.PositionChanged += (_, args) =>
+				{
+					positions.Add(args.CurrentPosition);
+					if (positions.Count == 1 && args.CurrentPosition == 0)
+					{
+						carousel.CurrentItem = replacement[1];
+						if (mode == ScrollToMode.Position)
+						{
+							carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+						}
+						else
+						{
+							carousel.ScrollTo(replacement[3], position: ScrollToPosition.Center, animate: false);
+						}
+					}
+				};
+
+				carousel.ItemsSource = replacement;
+				Assert.Contains((1, UICollectionViewScrollPosition.CenteredVertically, false), controller.SelectionScrolls);
+				// Give any wrongly scheduled Position debounce time to move the viewport back.
+				await WaitForQueuedInitialPositionPasses();
+				var collectionView = controller.CollectionView;
+				using var targetPath = controller.GetScrollToIndexPath(3);
+				await AssertEventually(() =>
+				{
+					if (carousel.Position != 3 || indicator.Position != 3 ||
+						!ReferenceEquals(carousel.CurrentItem, replacement[3]) ||
+						collectionView.CellForItem(targetPath) is not TemplatedCell2 { Hidden: false } cell ||
+						cell.PlatformHandler?.VirtualView is not View view || !ReferenceEquals(view.BindingContext, replacement[3]))
+					{
+						return false;
+					}
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
+				});
+				Assert.Equal(new[] { 0, 3 }, positions);
+				Assert.Equal(new object[] { null, replacement[1], replacement[3] }, currentItems);
+			});
+		}
+
 		[Fact]
 		public Task SourceOffsetRepairPositionRedirectCentersReplacementItem() =>
 			AssertSourceOffsetRepairRedirectCentersReplacementItem(scrollToMode: null);

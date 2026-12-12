@@ -522,16 +522,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				// PositionChanged runs before the mapper and can redirect the replacement.
 				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
-					_gotoPosition >= 0 || _scrollToTarget >= 0 || _sourceResetDebounceOrigin >= 0 ||
-					(resetSource.ItemCount > 0 && carousel.CurrentItem is { } selectedItem &&
-						GetIndexForItem(selectedItem).Row > 0))
+					_gotoPosition >= 0 || _scrollToTarget >= 0 || _sourceResetDebounceOrigin >= 0)
 				{
 					_isUpdating = false;
 					return;
 				}
 
-				if (CompleteScrollRedirect(scrollTarget))
+				if (CompleteScrollRedirect(scrollTarget, fromPositionNotification: true))
 				{
+					return;
+				}
+
+				if (resetSource.ItemCount > 0 && carousel.CurrentItem is { } selectedItem &&
+					GetIndexForItem(selectedItem).Row > 0)
+				{
+					_isUpdating = false;
 					return;
 				}
 
@@ -591,7 +596,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					}
 				}
 
-				bool CompleteScrollRedirect(int target)
+				bool CompleteScrollRedirect(int target, bool fromPositionNotification = false)
 				{
 					if (target < 0 || target >= resetSource.ItemCount)
 					{
@@ -602,10 +607,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					var previousSync = _boundsSelectionSync;
 					// The logical path may share a wrapper with an enclosing native scroll.
 					var indexPath = NSIndexPath.FromItemSection(target, _section);
-					_boundsSelectionSync = (resetSource, target, resetSource[indexPath]);
+					var item = resetSource[indexPath];
+					_boundsSelectionSync = (resetSource, target, item);
 					try
 					{
-						SetPosition(target, resetSource);
+						// A later public ScrollTo can replace a CurrentItem request recorded during the reset.
+						bool supersedesCurrentItem = fromPositionNotification &&
+							carousel.CurrentItem is { } previousItem && !Equals(item, previousItem);
+						SetPosition(target, resetSource, sourceResetFromPosition: supersedesCurrentItem);
 					}
 					finally
 					{
@@ -1484,6 +1493,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					_gotoPositionIsSourceReset = false;
 					_gotoPositionIsHorizontalSourceReset = false;
 					_sourceResetTargetFromPosition = false;
+					if (IsNotifyingSourceReset && _sourceResetPositionSync is { } reset &&
+						ReferenceEquals(reset.Source, source))
+					{
+						// A reentrant Position write would queue behind the reset and could outlive this request.
+						RecordSourceResetScrollTarget(position);
+						return;
+					}
 				}
 				else
 				{
