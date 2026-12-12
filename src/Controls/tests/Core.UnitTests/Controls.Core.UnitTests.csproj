@@ -53,7 +53,7 @@
     <!-- Deliberately not embedded: these tests must use the generated factory. -->
     <AdditionalFiles Include="StyleSheets/ResourceFixtures/cascade.css" GenKind="Css" TargetPath="ResourceFixtures/cascade.css" />
     <EmbeddedResource Include="StyleSheets\ImportFixtures\App\app.css" LogicalName="EnhancedCss.ImportFixtures.App.app.css" />
-    <EmbeddedResource Include="StyleSheets\ImportFixtures\Shared\theme.css" LogicalName="EnhancedCss.ImportFixtures.Shared.theme.css" />
+    <EmbeddedResource Include="StyleSheets\ImportFixtures\Shared\theme(1).css" LogicalName="EnhancedCss.ImportFixtures.Shared.theme.css" />
     <EmbeddedResource Include="StyleSheets\ResourceFixtures\grammar.css" LogicalName="EnhancedCss.ResourceFixtures.grammar.css" />
     <Compile Include="..\..\..\Core\tests\UnitTests\TestClasses\DispatcherStub.cs" Link="TestClasses\DispatcherStub.cs" />
   </ItemGroup>

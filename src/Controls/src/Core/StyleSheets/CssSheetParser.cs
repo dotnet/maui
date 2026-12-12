@@ -407,7 +407,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					var c = Current;
 					_pos++;
 					if (c == '\\' && !AtEnd)
+					{
+						if (Current == '\r' && Peek(1) == '\n')
+							_pos++;
 						_pos++;
+					}
 					else if (c == quote || c == '\n')
 						return;
 				}
@@ -440,12 +444,22 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				hasMedia = false;
 				var text = prelude;
 				string rest;
+				bool quoted;
 				if (text.StartsWith("url(", StringComparison.OrdinalIgnoreCase))
 				{
 					var close = FindImportDelimiter(text, 4, ')');
 					if (close < 0)
 						return false;
-					url = Unquote(text.Substring(4, close - 4).Trim());
+					var argument = text.Substring(4, close - 4).TrimStart();
+					quoted = argument.Length > 0 && argument[0] is '"' or '\'';
+					if (quoted)
+					{
+						var quoteEnd = FindImportDelimiter(argument, 1, argument[0]);
+						if (quoteEnd < 0 || argument.Substring(quoteEnd + 1).Trim().Length != 0)
+							return false;
+						argument = argument.Substring(1, quoteEnd - 1);
+					}
+					url = argument;
 					rest = text.Substring(close + 1);
 				}
 				else if (text.Length > 1 && (text[0] == '"' || text[0] == '\''))
@@ -453,12 +467,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					var close = FindImportDelimiter(text, 1, text[0]);
 					if (close < 0)
 						return false;
+					quoted = true;
 					url = text.Substring(1, close - 1);
 					rest = text.Substring(close + 1);
 				}
 				else
 					return false;
 				hasMedia = rest.Trim().Length > 0;
+				url = DecodeImportUrl(url, quoted);
 				return url.Length > 0;
 			}
 
@@ -483,10 +499,69 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				return -1;
 			}
 
-			static string Unquote(string value)
-				=> value.Length >= 2 && (value[0] == '"' || value[0] == '\'') && value[value.Length - 1] == value[0]
-					? value.Substring(1, value.Length - 2)
-					: value;
+			static string DecodeImportUrl(string value, bool quoted)
+			{
+				if (value.IndexOf("\\", StringComparison.Ordinal) < 0)
+					return quoted ? value : value.TrimEnd();
+
+				var decoded = new StringBuilder(value.Length);
+				var lengthWithoutTrailingWhitespace = 0;
+				for (var i = 0; i < value.Length; i++)
+				{
+					var c = value[i];
+					if (c != '\\')
+					{
+						decoded.Append(c);
+						if (quoted || !IsCssWhitespace(c))
+							lengthWithoutTrailingWhitespace = decoded.Length;
+						continue;
+					}
+					if (++i == value.Length)
+						return string.Empty;
+
+					c = value[i];
+					if (c is '\r' or '\n' or '\f')
+					{
+						if (!quoted)
+							return string.Empty;
+						if (c == '\r' && i + 1 < value.Length && value[i + 1] == '\n')
+							i++;
+						continue;
+					}
+
+					var digit = HexDigit(c);
+					if (digit < 0)
+						decoded.Append(c);
+					else
+					{
+						var scalar = digit;
+						for (var count = 1; count < 6 && i + 1 < value.Length && (digit = HexDigit(value[i + 1])) >= 0; count++)
+						{
+							scalar = scalar * 16 + digit;
+							i++;
+						}
+						if (i + 1 < value.Length && IsCssWhitespace(value[i + 1]))
+						{
+							i++;
+							if (value[i] == '\r' && i + 1 < value.Length && value[i + 1] == '\n')
+								i++;
+						}
+						decoded.Append(char.ConvertFromUtf32(scalar is 0 or > 0x10FFFF or (>= 0xD800 and <= 0xDFFF) ? 0xFFFD : scalar));
+					}
+					lengthWithoutTrailingWhitespace = decoded.Length;
+				}
+				return decoded.ToString(0, lengthWithoutTrailingWhitespace);
+			}
+
+			static bool IsCssWhitespace(char c) => c is ' ' or '\t' or '\r' or '\n' or '\f';
+
+			static int HexDigit(char c) => c switch
+			{
+				>= '0' and <= '9' => c - '0',
+				>= 'a' and <= 'f' => c - 'a' + 10,
+				>= 'A' and <= 'F' => c - 'A' + 10,
+				_ => -1,
+			};
 		}
 	}
 }

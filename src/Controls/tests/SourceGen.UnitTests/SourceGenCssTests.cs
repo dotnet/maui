@@ -485,11 +485,13 @@ namespace Test
 		Assert.DoesNotContain("CreateCompiledEnhancedCss(", inline, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void EnhancedCssRegistersImportUrlsWithQuotedParentheses()
+	[Theory]
+	[InlineData("""@import url("theme(1).css");""")]
+	[InlineData("""@import url(theme\(1\).css);""")]
+	public void EnhancedCssRegistersImportUrlsWithParentheses(string css)
 	{
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
-			new AdditionalCssFile("Imports.css", """@import url("theme(1).css");""", TargetPath: "Imports.css", Enhanced: true));
+			new AdditionalCssFile("Imports.css", css, TargetPath: "Imports.css", Enhanced: true));
 
 		Assert.Empty(result.Diagnostics);
 		Assert.Contains("\"theme(1).css\"", CompiledSource(result), StringComparison.Ordinal);

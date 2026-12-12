@@ -8,7 +8,7 @@ using Microsoft.Maui.Graphics;
 using Xunit;
 
 [assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ImportFixtures.App.app.css", "ImportFixtures/App/app.css", null)]
-[assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ImportFixtures.Shared.theme.css", "ImportFixtures/Shared/theme.css", null)]
+[assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ImportFixtures.Shared.theme.css", "ImportFixtures/Shared/theme(1).css", null)]
 [assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ResourceFixtures.grammar.css", "ResourceFixtures/grammar.css", null)]
 
 namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
@@ -1511,8 +1511,12 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		[Theory]
 		[InlineData("""@import url("theme(1).css");""", "theme(1).css")]
 		[InlineData("""@import url('theme)name.css');""", "theme)name.css")]
+		[InlineData("""@import url(theme\(1\).css);""", "theme(1).css")]
+		[InlineData("""@import "theme\28 1\29.css";""", "theme(1).css")]
+		[InlineData("""@import url(theme.css\ );""", "theme.css ")]
+		[InlineData("@import 'the\\\r\nme.css';", "theme.css")]
 		[InlineData("""@import url("theme(1).css") (min-width: 500px);""", null)]
-		public void ImportUrlFindsClosingParenthesisOutsideQuotes(string css, string expected)
+		public void ImportUrlHandlesQuotingAndEscapes(string css, string expected)
 		{
 			var result = CssSheetParser.Parse(css);
 
