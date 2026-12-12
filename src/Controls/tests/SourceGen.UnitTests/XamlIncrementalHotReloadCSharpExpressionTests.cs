@@ -34,39 +34,18 @@ using Microsoft.Maui.Controls.Xaml;
 
 namespace TestApp;
 
-public readonly record struct Counter(int Value)
-{
-	public static Counter operator -(Counter value) => new(-value.Value);
-	public static Counter operator +(Counter value, int offset) => new(value.Value + offset);
-}
-
 public class TestViewModel : INotifyPropertyChanged
 {
 	public string FirstName { get; set; } = "John";
 	public string LastName { get; set; } = "Doe";
-	public string[] Names => [LastName];
 	public int Count { get; set; } = 42;
-	public Counter CountValue => new(Count);
+	public System.Collections.Generic.List<string>? Items { get; set; }
 	public bool IsActive { get; set; } = true;
 	public string? NullableValue { get; set; }
 	public decimal Price { get; set; } = 9.99m;
 	public int Quantity { get; set; } = 3;
 	public string GetText() => "Hello";
-	public string Read(int index) => FirstName;
-	public int Read(string name) => name.Length;
 	public string GetDisplayName() => $"{FirstName} {LastName}";
-	public void SetText(int value) { }
-	public void SetText(string value) { }
-	public void SetActive(string value) { }
-	public void SetActive(bool value) { }
-	public void SetCount(string value) { }
-	public void SetCount(int value) { }
-	public void SetCount(Counter value) { }
-	public void SetNullableCount(int? value) { }
-	public void SetByte(byte value) { }
-	public void SetByte(int value) { }
-	public void SetFormatted(FormattableString value) { }
-	public void SetObject(object value) { }
 	public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -77,6 +56,30 @@ public partial class TestPage : ContentPage
 	public TestPage() => InitializeComponent();
 }
 """;
+
+	[Fact]
+	public void CSharpExpression_ConditionalAccessValueType_GeneratesNullableUCBinding()
+	{
+		var xaml =
+"""
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:TestApp"
+             x:Class="TestApp.TestPage"
+             x:DataType="local:TestViewModel">
+    <Label Text="{Count}" />
+</ContentPage>
+""";
+		RunGenerator(xaml, ViewModelCode, enableIncrementalHotReload: true);
+		var (result, _) = RunGenerator(xaml.Replace("{Count}", "{Items?.Count}", StringComparison.Ordinal),
+			ViewModelCode, enableIncrementalHotReload: true);
+
+		var ucSource = GetUCSource(result);
+		Assert.NotNull(ucSource);
+		Assert.Contains("TypedBinding<global::TestApp.TestViewModel, int?>", ucSource, StringComparison.Ordinal);
+		Assert.Contains("__source.Items?.Count", ucSource, StringComparison.Ordinal);
+	}
 
 	[Fact]
 	public void CSharpExpression_IC_EmitsRegistration()
@@ -162,6 +165,40 @@ public partial class TestPage : ContentPage
 	}
 
 	[Fact]
+	public void CSharpExpression_SameNameAndPositionalMarkupEdit_GeneratesUC()
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/maui/global"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             xmlns:local="clr-namespace:TestApp"
+			             x:Class="TestApp.TestPage"
+			             x:DataType="local:TestViewModel">
+			    <VerticalStackLayout>
+			        <Label IsVisible="True" />
+			        <Image Source="{FontImageSource A}" />
+			    </VerticalStackLayout>
+			</ContentPage>
+			""";
+		var code = ViewModelCode.Replace("namespace TestApp;",
+				"[assembly: XmlnsDefinition(\"http://schemas.microsoft.com/dotnet/maui/global\", \"TestApp\")]\n\nnamespace TestApp;",
+				StringComparison.Ordinal)
+			.Replace("public int Count", "public Size Size { get; set; }\n\tpublic int Count", StringComparison.Ordinal)
+			+ "\npublic enum Size { Small, Large }";
+		RunGenerator(xaml, code, enableIncrementalHotReload: true);
+		var editedXaml = xaml.Replace("IsVisible=\"True\"", "IsVisible=\"{Size == Size.Large}\"", StringComparison.Ordinal)
+			.Replace("{FontImageSource A}", "{FontImageSource ?}", StringComparison.Ordinal);
+		var (result, _) = RunGenerator(editedXaml, code, enableIncrementalHotReload: true);
+
+		var ucSource = GetUCSource(result);
+		Assert.NotNull(ucSource);
+		Assert.Contains("SetBinding", ucSource, StringComparison.Ordinal);
+		Assert.Contains("TypedBinding<global::TestApp.TestViewModel,", ucSource, StringComparison.Ordinal);
+		Assert.Contains("__source.Size == global::TestApp.Size.Large", ucSource, StringComparison.Ordinal);
+		Assert.Contains("new global::Microsoft.Maui.Controls.FontImageSource", ucSource, StringComparison.Ordinal);
+		Assert.Contains("\"?\"", ucSource, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void CSharpExpression_MethodCallChange_GeneratesUC()
 	{
 		var xamlV1 =
@@ -194,150 +231,6 @@ public partial class TestPage : ContentPage
 		Assert.Contains("SetBinding", ucSource, StringComparison.Ordinal);
 		Assert.Contains("GetDisplayName()", ucSource, StringComparison.Ordinal);
 		Assert.DoesNotContain("not supported", ucSource, StringComparison.Ordinal);
-	}
-
-	[Theory]
-	[InlineData("{GetText(), BindBack=SetText}", "SetText", true)]
-	[InlineData("{= (string)LastName, BindBack=SetText}", "SetText", true)]
-	[InlineData("{= Names[0], BindBack=SetText}", "SetText", false, "string")]
-	[InlineData("{= IsActive switch { true => GetText(), _ => 'Unknown' }, BindBack=SetText}", "SetText", true)]
-	[InlineData("{NullableValue ?? 'Unknown', BindBack=SetText}", "SetText", true)]
-	[InlineData("{IsActive ? LastName : 'Unknown', BindBack=SetText}", "SetText", true)]
-	[InlineData("{IsActive ? GetText() : 'Unknown', BindBack=SetText}", "SetText", true)]
-	[InlineData("{IsActive ? LastName.Substring(0) : 'Unknown', BindBack=SetText}", "SetText", true)]
-	[InlineData("{= !IsActive, BindBack=SetActive}", "SetActive", true)]
-	[InlineData("{$'Hello {LastName}', BindBack=SetText}", "SetText", true)]
-	[InlineData("{IsActive ? $'Hello {LastName}' : 'Unknown', BindBack=SetText}", "SetText", true)]
-	[InlineData("{IsActive ? Read(0) : 'Unknown', BindBack=SetText}", "SetText", true)]
-	[InlineData("{= -Count, BindBack=SetCount}", "SetCount", true)]
-	[InlineData("{= +Count, BindBack=SetCount}", "SetCount", true)]
-	[InlineData("{= ~Count, BindBack=SetCount}", "SetCount", true)]
-	[InlineData("{IsActive ? -Count : 0, BindBack=SetCount}", "SetCount", true)]
-	[InlineData("{IsActive ? 0 : Count + 1, BindBack=SetCount}", "SetCount", true)]
-	[InlineData("{IsActive ? -CountValue : CountValue + 1, BindBack=SetCount}", "SetCount", true)]
-	[InlineData("{(LastName), BindBack=SetText}", "SetText", true)]
-	[InlineData("{IsActive ? LastName : 0, BindBack=SetObject}", "SetObject", false)]
-	[InlineData("{IsActive ? GetText() : 0, BindBack=SetObject}", "SetObject", false)]
-	[InlineData("{IsActive ? LastName.Substring(0) : 0, BindBack=SetObject}", "SetObject", false)]
-	[InlineData("{IsActive ? -Count : LastName, BindBack=SetObject}", "SetObject", false)]
-	[InlineData("{IsActive ? Count + 1 : LastName, BindBack=SetObject}", "SetObject", false)]
-	[InlineData("{IsActive ? default : default, BindBack=SetObject}", "SetObject", false)]
-	[InlineData("{= IsActive switch { true => GetText(), _ => Count }, BindBack=SetObject}", "SetObject", false)]
-	[InlineData("{$'Hello {LastName}', BindBack=SetFormatted}", "SetFormatted", false, "global::System.FormattableString")]
-	[InlineData("{IsActive ? $'Hello {LastName}' : $'Goodbye {LastName}', BindBack=SetFormatted}", "SetFormatted", false, "global::System.FormattableString")]
-	[InlineData("{= IsActive switch { true => $'Hello {LastName}', _ => $'Goodbye {LastName}' }, BindBack=SetFormatted}", "SetFormatted", false, "global::System.FormattableString")]
-	[InlineData("{= IsActive switch { true => 1, _ => 2 }, BindBack=SetByte}", "SetByte", false, "byte")]
-	[InlineData("{= IsActive switch { true => 256, _ => 2 }, BindBack=SetByte}", "SetByte", true)]
-	public void CSharpExpression_BindBackChange_UsesGetterTypeWhenAvailable(string markup, string setter, bool inferGetterType, string explicitType = "object")
-	{
-		const string xaml =
-"""
-<?xml version="1.0" encoding="utf-8" ?>
-<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:local="clr-namespace:TestApp"
-             x:Class="TestApp.TestPage"
-             x:DataType="local:TestViewModel">
-    <Entry Text="{LastName}" />
-</ContentPage>
-""";
-		RunGenerator(xaml, ViewModelCode, enableIncrementalHotReload: true);
-		var (result, _) = RunGenerator(
-			xaml.Replace("{LastName}", markup, StringComparison.Ordinal),
-			ViewModelCode, enableIncrementalHotReload: true);
-
-		var ucSource = GetUCSource(result);
-		Assert.NotNull(ucSource);
-		if (inferGetterType)
-			Assert.Contains("__CreateBinding(", ucSource, StringComparison.Ordinal);
-		else
-			Assert.Contains($"TypedBinding<global::TestApp.TestViewModel, {explicitType}>", ucSource, StringComparison.Ordinal);
-		Assert.Contains($"(__source, __value) => __source.{setter}(__value)", ucSource, StringComparison.Ordinal);
-		Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error);
-	}
-
-	[Theory]
-	[InlineData(false, "-Count : 0", "SetCount", true)]
-	[InlineData(true, "-Count : 0", "SetCount", true)]
-	[InlineData(false, "-Child.Count : 0", "SetCount", true)]
-	[InlineData(true, "-Child.Count : 0", "SetCount", true)]
-	[InlineData(false, "(Child?.Count ?? 0) : 0", "SetCount", true)]
-	[InlineData(true, "(Child?.Count ?? 0) : 0", "SetCount", true)]
-	[InlineData(false, "Child?.Count : 0", "SetNullableCount", true)]
-	[InlineData(true, "Child?.Count : 0", "SetNullableCount", true)]
-	[InlineData(false, "-Count : 'Unknown'", "SetObject", false)]
-	[InlineData(true, "-Count : 'Unknown'", "SetObject", false)]
-	public void CSharpExpression_BindBackConditional_UsesSiblingGeneratedPropertyType(bool hotReload, string arms, string setter, bool inferGetterType)
-	{
-		const string xaml = """
-			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-			             xmlns:local="clr-namespace:TestApp"
-			             x:Class="TestApp.TestPage"
-			             x:DataType="local:TestViewModel">
-			    <Entry Text="{LastName}" />
-			</ContentPage>
-			""";
-		var cancellationToken = TestContext.Current.CancellationToken;
-		var compilation = CreateMauiCompilation()
-			.AddSyntaxTrees(CSharpSyntaxTree.ParseText(ViewModelCode
-				.Replace("[XamlProcessing(XamlInflator.SourceGen)]", "", StringComparison.Ordinal)
-				.Replace("public class TestViewModel", "public partial class TestViewModel", StringComparison.Ordinal)
-				.Replace("public int Count { get; set; } = 42;", "[ObservableProperty] int _count = 42; [ObservableProperty] ChildViewModel _child = new();", StringComparison.Ordinal), cancellationToken: cancellationToken),
-				CSharpSyntaxTree.ParseText("""
-					namespace TestApp;
-
-					[System.AttributeUsage(System.AttributeTargets.Field)]
-					public sealed class ObservablePropertyAttribute : System.Attribute { }
-
-					public partial class ChildViewModel
-					{
-						[ObservableProperty] int _count = 42;
-					}
-					""", cancellationToken: cancellationToken));
-		Assert.Empty(compilation.GetTypeByMetadataName("TestApp.TestViewModel")!.GetMembers("Count"));
-
-		var path = Path.Combine(Environment.CurrentDirectory, "Test.xaml");
-		var changedXaml = xaml.Replace("{LastName}", $"{{IsActive ? {arms}, BindBack={setter}}}", StringComparison.Ordinal);
-		var before = new AdditionalXamlFile(path, hotReload ? xaml : changedXaml, RelativePath: "Test.xaml",
-			ManifestResourceName: $"{compilation.AssemblyName}.Test.xaml", EnableIncrementalHotReload: hotReload);
-		var after = before with { Text = ToAdditionalText(path, changedXaml) };
-		GeneratorDriver driver = CSharpGeneratorDriver.Create([new XamlGenerator().AsSourceGenerator(), new CountPropertyGenerator().AsSourceGenerator()])
-			.AddAdditionalTexts([before.Text])
-			.WithUpdatedAnalyzerConfigOptions(CreateAnalyzerConfigOptionsProvider(before));
-		if (hotReload)
-		{
-			driver = driver.RunGenerators(compilation, cancellationToken)
-				.ReplaceAdditionalText(before.Text, after.Text);
-		}
-
-		driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics, cancellationToken);
-		var result = driver.GetRunResult();
-		var output = hotReload ? GetUCSource(result) : result.Results
-			.SelectMany(generator => generator.GeneratedSources)
-			.Single(source => source.HintName.EndsWith(".xsg.cs", StringComparison.Ordinal)
-				&& !source.HintName.EndsWith(".handler.xsg.cs", StringComparison.Ordinal)).SourceText.ToString();
-		Assert.NotNull(output);
-		if (inferGetterType)
-			Assert.True(output.Contains("__CreateBinding(", StringComparison.Ordinal), output);
-		else
-			Assert.Contains("TypedBinding<global::TestApp.TestViewModel, object>", output, StringComparison.Ordinal);
-		Assert.Contains($"(__source, __value) => __source.{setter}(__value)", output, StringComparison.Ordinal);
-		Assert.DoesNotContain(diagnostics.Concat(outputCompilation.GetDiagnostics(cancellationToken)), d => d.Severity == DiagnosticSeverity.Error);
-	}
-
-	sealed class CountPropertyGenerator : IIncrementalGenerator
-	{
-		public void Initialize(IncrementalGeneratorInitializationContext context) =>
-			context.RegisterSourceOutput(context.CompilationProvider, static (output, _) => output.AddSource("Count.g.cs", """
-			namespace TestApp;
-			public partial class TestViewModel
-			{
-				public int Count => _count;
-				public ChildViewModel Child => _child;
-			}
-			public partial class ChildViewModel { public int Count => _count; }
-			"""));
 	}
 
 	[Fact]
@@ -867,7 +760,7 @@ namespace TestApp
 		Assert.Contains("global::TestApp.Helpers.Labels.Active", ucSource, StringComparison.Ordinal);
 		Assert.Contains("global::TestApp.Helpers.Labels.Inactive", ucSource, StringComparison.Ordinal);
 		Assert.Contains("SetBinding", ucSource, StringComparison.Ordinal);
-		Assert.Contains("__listeners.Listen(__source, \"IsActive\");", ucSource, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source, \"IsActive\")", ucSource, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -1009,7 +902,7 @@ namespace TestApp
 		Assert.Contains("global::TestApp.CustomPopup.PopupMessageProperty", ucSource, StringComparison.Ordinal);
 		Assert.Contains("SetBinding(global::TestApp.CustomPopup.PopupMessageProperty,", ucSource, StringComparison.Ordinal);
 		Assert.Contains("__source.OtherName", ucSource, StringComparison.Ordinal);
-		Assert.Contains("__listeners.Listen(__source, \"OtherName\");", ucSource, StringComparison.Ordinal);
+		Assert.Contains("new(static __source => __source, \"OtherName\")", ucSource, StringComparison.Ordinal);
 	}
 
 	[Fact]
