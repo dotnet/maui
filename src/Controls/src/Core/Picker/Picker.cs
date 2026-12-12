@@ -721,7 +721,7 @@ namespace Microsoft.Maui.Controls
 			 (HasExplicitItemsSourceBinding && !_itemsSourceChangedSinceBindingsCompleted)) &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } binding &&
-			(HasExplicitSource(binding) || HasAncestorElementSource(binding));
+			(HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding));
 
 		bool CanApplyIndexWithFixedIndependentItemSource =>
 			!_itemsChangedWhileApplyingBindingContext && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&

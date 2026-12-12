@@ -2105,15 +2105,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(false, true)]
-		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false)
+		[InlineData(false, false, true)]
+		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false, bool useSelf = false)
 		{
-			var picker = new Picker();
+			var picker = new SelfSelectionPicker();
 			var source = new PickerOptionsHost { Content = picker, Index = 0 };
 			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
 			picker.SetBinding(Picker.TitleProperty, "Caption");
 			picker.SetBinding(Picker.SelectedIndexProperty,
 				new Binding(nameof(PickerOptionsHost.Index), BindingMode.TwoWay, source: useAncestor
-					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)) : source));
+					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))
+					: useSelf ? RelativeBindingSource.Self : source));
 			if (bindItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
 					source: new PickerSelectionContext(new[] { "A", "B" })));
@@ -2125,11 +2127,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.BindingContext = new { Choice = "A", Caption = "First" };
 
 			var observed = new List<(string Notification, int Index, int SourceIndex)>();
-			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, source.Index));
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, useSelf ? picker.Index : source.Index));
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
-					observed.Add(("Title", picker.SelectedIndex, source.Index));
+					observed.Add(("Title", picker.SelectedIndex, useSelf ? picker.Index : source.Index));
 			};
 			picker.BindingContext = new { Choice = "B", Caption = "Second" };
 
