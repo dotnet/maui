@@ -257,6 +257,17 @@ namespace Microsoft.Maui.Controls
 			internal BindableProperty TargetProperty { get; } = targetProperty;
 		}
 
+		internal void ReapplySingleChildForBindingContextChange(BindingBase binding)
+		{
+			if (_bpProxies is not { Length: 1 } || _proxyObject?.GetContext(_bpProxies[0]) is not { } context ||
+				context.Bindings.GetValue() != binding)
+				return;
+
+			var specificity = context.Bindings.GetSpecificity();
+			binding.Unapply(fromBindingContextChanged: true);
+			binding.Apply(_proxyObject.BindingContext, _proxyObject, _bpProxies[0], fromBindingContextChanged: true, specificity);
+		}
+
 		object[] GetValueArray()
 		{
 			var valuearray = new object[_bpProxies.Length];

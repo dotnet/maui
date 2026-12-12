@@ -554,7 +554,8 @@ namespace Microsoft.Maui.Controls
 		{
 			if (property == SelectedItemProperty)
 			{
-				if (binding == GetTwoWayTypedAncestorItemBinding() && binding.HasOutgoingBindingContextSource(this))
+				if (GetTwoWayTypedAncestorItemBinding(out var itemBinding) is { } ancestorItem &&
+					binding == itemBinding && ancestorItem.HasOutgoingBindingContextSource(this))
 					return;
 
 				_reattachedItemBinding = binding;
@@ -834,7 +835,7 @@ namespace Microsoft.Maui.Controls
 					!_itemsSourceChangedSinceBindingsCompleted &&
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
-					GetTwoWayTypedAncestorItemBinding() is not null &&
+					GetTwoWayTypedAncestorItemBinding(out _) is not null &&
 					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						allowStableItemsMappingCustomization: independentItems))
 					return false;
@@ -888,11 +889,18 @@ namespace Microsoft.Maui.Controls
 				} binding && binding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay ? binding : null;
 		}
 
-		TypedBindingBase GetTwoWayTypedAncestorItemBinding() =>
-			GetContext(SelectedItemProperty)?.Bindings.GetValue() is TypedBindingBase
+		TypedBindingBase GetTwoWayTypedAncestorItemBinding(out BindingBase binding)
+		{
+			binding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+			if (binding?.GetRealizedMode(SelectedItemProperty) != BindingMode.TwoWay)
+				return null;
+
+			var sourceBinding = binding is MultiBinding { Bindings.Count: 1 } multi ? multi.Bindings[0] : binding;
+			return sourceBinding is TypedBindingBase
 			{
 				Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext }
-			} binding && binding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay ? binding : null;
+			} ancestor && ancestor.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay ? ancestor : null;
+		}
 
 		static bool HasTypedAncestorSource(BindingBase binding)
 		{
@@ -1608,11 +1616,14 @@ namespace Microsoft.Maui.Controls
 
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext;
 			// A later binding can still edit the items after a selection binding kept its subscription order.
-			if (itemsChanged && GetTwoWayTypedAncestorItemBinding() is { } ancestorItem &&
+			if (itemsChanged && GetTwoWayTypedAncestorItemBinding(out var itemSelection) is { } ancestorItem &&
 				ancestorItem.HasOutgoingBindingContextSource(this))
 			{
 				var context = BindingContext;
-				RefreshReattachedAncestorSelection(SelectedItemProperty, ancestorItem);
+				if (itemSelection is MultiBinding multiBinding)
+					multiBinding.ReapplySingleChildForBindingContextChange(ancestorItem);
+				else
+					RefreshReattachedAncestorSelection(SelectedItemProperty, ancestorItem);
 				if (!ReferenceEquals(context, BindingContext))
 					return;
 			}

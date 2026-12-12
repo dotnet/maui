@@ -5511,9 +5511,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, false, false, false, true)]
 		[InlineData(true, true, false, false, false, true)]
 		[InlineData(false, false, false, true, false, false, true)]
+		[InlineData(false, false, false, false, false, false, false, true)]
+		[InlineData(true, false, false, false, false, false, false, true)]
 		public void TypedAncestorTwoWayItemRetainsBindingContextChangedOrderWithUnboundItems(bool mutateItems,
 			bool assignItemsSource = false, bool startWithItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false,
-			bool bindAncestorItems = false, bool useItemsMultiBinding = false)
+			bool bindAncestorItems = false, bool useItemsMultiBinding = false, bool useItemMultiBinding = false)
 		{
 			var picker = bindSelfItems
 				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
@@ -5548,12 +5550,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
 			var observed = new List<(int Index, object Item)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
-			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+			BindingBase itemBinding = new TypedBinding<PickerSelectionContext, string>(
 				model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
 			{
 				Mode = BindingMode.TwoWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
-			});
+			};
+			if (useItemMultiBinding)
+				itemBinding = new MultiBinding { Bindings = [itemBinding], Converter = new PickerItemConverter(), Mode = BindingMode.TwoWay };
+			picker.SetBinding(Picker.SelectedItemProperty, itemBinding);
 			if (mutateItems)
 			{
 				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
