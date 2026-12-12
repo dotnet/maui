@@ -658,6 +658,11 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
 			{
 				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
+				if (clampedEdge && animate)
+				{
+					await WaitForInitialPosition(controller);
+				}
+
 				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[initialPosition]) &&
 					!controller.IsScrollInteractionActive());
 				controller.UpdateResizeState();
