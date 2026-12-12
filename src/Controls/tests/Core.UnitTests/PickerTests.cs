@@ -2400,6 +2400,26 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void IndexBindingUpdatesTemplatedParentItemBeforeLaterTitleBinding()
+		{
+			var picker = new Picker();
+			var host = new PickerOptionsHost { Choice = "A" };
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(IndexCaptionContext.Index), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(IndexCaptionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerOptionsHost.Choice), BindingMode.TwoWay,
+				source: RelativeBindingSource.TemplatedParent));
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay, source: host));
+			host.ControlTemplate = new ControlTemplate(() => picker);
+			picker.BindingContext = new IndexCaptionContext(null, 0, "First");
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+
+			picker.BindingContext = new IndexCaptionContext(null, 1, "Second");
+
+			Assert.Equal((1, (object)"B", "B", "Selected 1"),
+				(picker.SelectedIndex, picker.SelectedItem, host.Choice, picker.Title));
+		}
+
+		[Fact]
 		public void ItemSelectionPrecedesUnchangedAncestorContextIndexBinding()
 		{
 			var owner = new PickerSelectionContext(null, selectedIndex: 0);
