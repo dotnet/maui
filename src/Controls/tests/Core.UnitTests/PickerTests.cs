@@ -1538,18 +1538,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(false, true)]
 		[InlineData(false, false, true)]
+		[InlineData(false, false, true, true)]
 		public void IndependentPickerHandlerRefreshesItemsBeforeItemsSourceMapping(
-			bool echoIndex, bool interfaceOnly = false, bool bindStableItem = false)
+			bool echoIndex, bool interfaceOnly = false, bool bindStableItem = false, bool outputOnlyItem = false)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			if (bindStableItem)
-				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem),
+					outputOnlyItem ? BindingMode.OneWayToSource : BindingMode.TwoWay);
 			else
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex),
 					echoIndex ? BindingMode.TwoWay : BindingMode.OneWay);
 			var previous = new PickerSelectionContext(["A", "old"], bindStableItem ? "A" : null, selectedIndex: 0);
 			picker.BindingContext = previous;
+			if (outputOnlyItem)
+				picker.SelectedIndex = 0;
 
 			var snapshot = "";
 			bool reloading = false;
@@ -1578,15 +1582,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			calls.Clear();
 			reloading = true;
 			var previousWrites = previous.IndexWrites;
+			var previousItemWrites = previous.ItemWrites;
 
 			var selectedItem = echoIndex || bindStableItem ? "A" : "B";
-			var next = new PickerSelectionContext([selectedItem, "new"], bindStableItem ? selectedItem : null, selectedIndex: 0);
+			var next = new PickerSelectionContext([selectedItem, "new"],
+				bindStableItem && !outputOnlyItem ? selectedItem : null, selectedIndex: 0);
 			picker.BindingContext = next;
 
 			Assert.Equal(new[] { (nameof(IPicker.Items), "new"), (nameof(Picker.ItemsSource), "new") }, calls);
 			Assert.Equal(previousWrites, previous.IndexWrites);
 			Assert.Equal((0, (object)selectedItem), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal(0, next.SelectedIndex);
+			if (outputOnlyItem)
+			{
+				Assert.Equal(previousItemWrites, previous.ItemWrites);
+				Assert.Equal("A", next.SelectedItem);
+			}
 		}
 
 		sealed class IndependentPickerHandler(IPropertyMapper mapper) : ViewHandler<IPicker, object>(mapper)

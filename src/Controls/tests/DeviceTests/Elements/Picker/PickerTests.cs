@@ -466,15 +466,20 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task PrependedItemsSourceMappingRefreshesPendingItemsForStableImplicitTwoWaySelection(bool bindItem)
+		[InlineData(true, true)]
+		public async Task PrependedItemsSourceMappingRefreshesPendingItemsForStableWritableSelection(bool bindItem,
+			bool outputOnlyItem = false)
 		{
 			var previous = new PendingItemsContext(["A"], 0);
 			var picker = new Picker { BindingContext = previous };
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PendingItemsContext.Items), BindingMode.OneWay);
 			if (bindItem)
-				picker.SetBinding(Picker.SelectedItemProperty, nameof(PendingItemsContext.Item), BindingMode.TwoWay);
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PendingItemsContext.Item),
+					outputOnlyItem ? BindingMode.OneWayToSource : BindingMode.TwoWay);
 			else
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PendingItemsContext.Index), BindingMode.TwoWay);
+			if (outputOnlyItem)
+				picker.SelectedIndex = 0;
 
 			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
 			{
@@ -489,14 +494,17 @@ namespace Microsoft.Maui.DeviceTests
 				handler._mapper = mapper;
 				try
 				{
-					var next = new PendingItemsContext(["A", "B"], 0);
+					var next = new PendingItemsContext(["A", "B"], outputOnlyItem ? -1 : 0);
 					picker.BindingContext = next;
 
 					Assert.Equal(2, Assert.Single(observed));
 					Assert.Equal(2, snapshotCount);
 					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 					Assert.Equal(previousWrites, previous.IndexWrites);
-					Assert.Equal(0, next.IndexWrites);
+					if (outputOnlyItem)
+						Assert.Equal("A", next.Item);
+					else
+						Assert.Equal(0, next.IndexWrites);
 				}
 				finally
 				{

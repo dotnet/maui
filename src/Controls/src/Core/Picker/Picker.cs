@@ -1036,8 +1036,8 @@ namespace Microsoft.Maui.Controls
 			binding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null && HasUnchangedSelectionForItemsReload();
 
-		bool CanMapStableTwoWayItemInBindingOrder(BindingBase binding) =>
-			binding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+		bool CanMapStableWritableItemInBindingOrder(BindingBase binding) =>
+			binding.GetRealizedMode(SelectedItemProperty) is BindingMode.TwoWay or BindingMode.OneWayToSource &&
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null && HasUnchangedSelectionForItemsReload();
 
 		bool CanUseRebuiltItemsForSelectionInOrder =>
@@ -1911,7 +1911,7 @@ namespace Microsoft.Maui.Controls
 				(!HasUnboundInputOnlyOrExplicitIndex ||
 				 (GetContext(SelectedItemProperty)?.Bindings.GetValue() is { } itemBinding &&
 				  !(IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count) &&
-				  !CanMapStableTwoWayItemInBindingOrder(itemBinding))))
+				  !CanMapStableWritableItemInBindingOrder(itemBinding))))
 				return;
 
 			var itemsSourceMapping = (handler as ElementHandler)?._mapper.GetProperty(nameof(ItemsSource));
