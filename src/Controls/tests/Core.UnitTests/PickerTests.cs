@@ -2109,14 +2109,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, true)]
 		[InlineData(false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, false, true)]
+		[InlineData(false, false, true, false, false, false, true)]
 		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false,
-			bool useSelf = false, bool bindSelfItems = false, bool useTemplatedParent = false, bool bindAncestorItems = false)
+			bool useSelf = false, bool bindSelfItems = false, bool useTemplatedParent = false, bool bindAncestorItems = false,
+			bool bindTemplatedItems = false)
 		{
 			var picker = new SelfSelectionPicker();
 			var source = new PickerOptionsHost { Index = 0 };
 			if (useTemplatedParent)
 				source.ControlTemplate = new ControlTemplate(() => picker);
-			else
+			else if (!bindTemplatedItems)
 				source.Content = picker;
 			if (bindSelfItems)
 			{
@@ -2136,6 +2139,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else if (bindAncestorItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
+			else if (bindTemplatedItems)
+			{
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
+					source: RelativeBindingSource.TemplatedParent));
+				source.ControlTemplate = new ControlTemplate(() => picker);
+			}
 			else if (!bindSelfItems)
 			{
 				picker.Items.Add("A");
@@ -2144,15 +2153,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.BindingContext = new { Choice = "A", Caption = "First" };
 
 			var observed = new List<(string Notification, int Index, int SourceIndex)>();
-			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, useSelf ? picker.Index : source.Index));
+			int GetSourceIndex() => useSelf ? picker.Index : source.Index;
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, GetSourceIndex()));
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
-					observed.Add(("Title", picker.SelectedIndex, useSelf ? picker.Index : source.Index));
+					observed.Add(("Title", picker.SelectedIndex, GetSourceIndex()));
 			};
 			picker.BindingContext = new { Choice = "B", Caption = "Second" };
 
 			Assert.Equal(new[] { ("Index", 1, 1), ("Title", 1, 1) }, observed);
+			Assert.Equal((1, (object)"B", 1), (picker.SelectedIndex, picker.SelectedItem, GetSourceIndex()));
 		}
 
 		[Theory]
