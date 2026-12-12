@@ -1558,10 +1558,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public async Task QueuedScrollCallsCarouselViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		public async Task QueuedScrollCallsCarouselViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform, bool concrete)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1574,7 +1575,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = items,
 				Position = 40,
 				Loop = false,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = concrete ? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label { WidthRequest = 80 })
 			};
@@ -1588,10 +1589,18 @@ namespace Microsoft.Maui.DeviceTests
 				recycler.SetLayoutManager(manager);
 				recycler.CustomScrollIndex = 60;
 				recycler.OffsetInRequestHook = useRequestHook;
+				recycler.OffsetAfterNativeScroll = concrete;
 
 				Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
 				items.Add("tail");
-				if (directPlatform)
+				if (concrete)
+				{
+					Assert.Equal(100, recycler.GetAdapter().ItemCount);
+					var args = new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false);
+					recycler.TrackedScrollRequest = args;
+					recycler.ScrollTo(args);
+				}
+				else if (directPlatform)
 					((IMauiRecyclerView<CarouselView>)recycler).ScrollTo(new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false));
 				else
 					carousel.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
@@ -1600,6 +1609,8 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => recycler.GetAdapter().ItemCount == 101 && recycler.CustomScrolls == 1);
 				Assert.Equal(24, manager.LastOffset);
 				Assert.Equal(1, recycler.CustomScrolls);
+				if (concrete)
+					Assert.Equal(1, recycler.TrackedPlatformScrolls);
 			});
 		}
 
@@ -1632,6 +1643,7 @@ namespace Microsoft.Maui.DeviceTests
 			public int CustomScrollIndex { get; set; } = -1;
 			public int CustomScrolls { get; private set; }
 			public bool OffsetInRequestHook { get; set; }
+			public bool OffsetAfterNativeScroll { get; set; }
 			public ScrollToRequestEventArgs TrackedScrollRequest { get; set; }
 			public int TrackedPlatformScrolls { get; private set; }
 			public int TrackedRequestHooks { get; private set; }
@@ -1641,8 +1653,14 @@ namespace Microsoft.Maui.DeviceTests
 				if (ReferenceEquals(args, TrackedScrollRequest))
 					TrackedPlatformScrolls++;
 				base.ScrollTo(args);
-				if (!OffsetInRequestHook)
+				if (!OffsetInRequestHook && !OffsetAfterNativeScroll)
 					ApplyOffset(args);
+			}
+
+			protected override void OnScrollToApplied(ScrollToRequestEventArgs args, int position)
+			{
+				if (OffsetAfterNativeScroll)
+					ApplyOffset(args, position);
 			}
 
 			protected override void ScrollToRequested(object sender, ScrollToRequestEventArgs args)
@@ -1654,13 +1672,13 @@ namespace Microsoft.Maui.DeviceTests
 					ApplyOffset(args);
 			}
 
-			void ApplyOffset(ScrollToRequestEventArgs args)
+			void ApplyOffset(ScrollToRequestEventArgs args, int? position = null)
 			{
 				if (args.Mode == ScrollToMode.Position && args.Index == CustomScrollIndex &&
 					GetLayoutManager() is LinearLayoutManager manager)
 				{
 					CustomScrolls++;
-					manager.ScrollToPositionWithOffset(DetermineTargetPosition(args), 24);
+					manager.ScrollToPositionWithOffset(position ?? DetermineTargetPosition(args), 24);
 				}
 			}
 

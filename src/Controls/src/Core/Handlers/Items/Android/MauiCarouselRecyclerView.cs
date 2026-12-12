@@ -380,6 +380,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
 			}
+
+			if (args is not (ItemsUpdateScrollRequest or SelectionReplayScrollRequest))
+				OnScrollToApplied(args, position);
 		}
 
 		void UnsubscribeCollectionItemsSourceChanged(ItemsViewAdapter<CarouselView, IItemsViewSource> oldItemViewAdapter)
