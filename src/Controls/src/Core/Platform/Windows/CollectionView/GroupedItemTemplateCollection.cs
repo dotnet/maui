@@ -67,7 +67,7 @@ namespace Microsoft.Maui.Controls.Platform
 		GroupTemplateContext CreateGroupTemplateContext(object group)
 		{
 			var groupHeaderTemplateContext = _groupHeaderTemplate != null
-					? new ItemTemplateContext(_groupHeaderTemplate, group, _container, mauiContext: _mauiContext) : null;
+					? new GroupHeaderItemTemplateContext(_groupHeaderTemplate, group, _container, _mauiContext) : null;
 
 			var groupFooterTemplateContext = _groupFooterTemplate != null
 				? new GroupFooterItemTemplateContext(_groupFooterTemplate, group, _container, mauiContext: _mauiContext) : null;
