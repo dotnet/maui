@@ -969,6 +969,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData("Excluded")]
 	[InlineData("Hidden")]
+	[InlineData("ClippedHidden")]
 	[InlineData("Transparent")]
 	[InlineData("Leaf")]
 	public Task BindableLayoutInaccessibleLabelsDoNotRefreshAncestorAccessibilityRole(string exclusion) =>
@@ -981,9 +982,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			BindableLayout.SetItemTemplate(boundLayout, new DataTemplate(() =>
 			{
 				var label = new Label { Text = "Item" };
+				if (exclusion == "ClippedHidden")
+					label.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
+
 				switch (exclusion)
 				{
 					case "Hidden":
+					case "ClippedHidden":
 						label.SetBinding(VisualElement.IsVisibleProperty, new Binding("."));
 						break;
 					case "Transparent":
@@ -1027,7 +1032,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 			var label = Assert.IsType<Label>(Assert.Single(boundLayout.Children));
 			var nativeLabel = Assert.IsType<MauiLabel>(label.Handler?.PlatformView);
-			Assert.Equal(exclusion == "Hidden", nativeLabel.Hidden);
+			var nativeRoot = exclusion == "ClippedHidden"
+				? Assert.IsType<WrapperView>(Assert.IsType<LabelHandler>(label.Handler).ContainerView)
+				: null;
+			if (nativeRoot is not null)
+			{
+				Assert.Same(boundLayout.Handler?.PlatformView, nativeRoot.Superview);
+				Assert.True(nativeRoot.Hidden);
+			}
+			Assert.Equal(exclusion is "Hidden" or "ClippedHidden", nativeLabel.Hidden);
 			Assert.Equal(exclusion == "Excluded", nativeLabel.AccessibilityElementsHidden);
 			Assert.Equal(exclusion == "Transparent" ? 0d : 1d, (double)nativeLabel.Alpha);
 			if (exclusion == "Leaf")
@@ -1037,6 +1050,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			switch (exclusion)
 			{
 				case "Hidden":
+				case "ClippedHidden":
 					items[0] = true;
 					Assert.Same(label, Assert.Single(boundLayout.Children));
 					break;
@@ -1055,6 +1069,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 			Assert.Same(label, Assert.Single(boundLayout.Children));
 			Assert.False(nativeLabel.Hidden);
+			if (nativeRoot is not null)
+				Assert.False(nativeRoot.Hidden);
 			Assert.False(nativeLabel.AccessibilityElementsHidden);
 			if (exclusion == "Leaf")
 				Assert.True(nativeLabel.IsAccessibilityElement);
@@ -1267,8 +1283,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
-	[Fact]
-	public Task ExcludedLabelWithCustomMappingStillRefreshesAncestorAccessibilityRole() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ExcludedLabelWithCustomMappingStillRefreshesAncestorAccessibilityRole(bool clipped) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sibling = new BoxView();
@@ -1285,9 +1303,20 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var labelHandler = new LabelHandler(mapper);
 			labelHandler.SetMauiContext(handler.MauiContext!);
 			var label = new Label { Text = "Decorative" };
-			AutomationProperties.SetExcludedWithChildren(label, true);
+			if (clipped)
+			{
+				label.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
+				label.IsVisible = false;
+			}
+			else
+			{
+				AutomationProperties.SetExcludedWithChildren(label, true);
+			}
 			label.Handler = labelHandler;
-			Assert.True(labelHandler.PlatformView.AccessibilityElementsHidden);
+			if (clipped)
+				Assert.True(Assert.IsType<WrapperView>(labelHandler.ContainerView).Hidden);
+			else
+				Assert.True(labelHandler.PlatformView.AccessibilityElementsHidden);
 			Assert.True(nativeSibling.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 

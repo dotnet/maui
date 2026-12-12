@@ -173,10 +173,13 @@ namespace Microsoft.Maui.Handlers
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
 				|| (child.Handler is LabelHandler labelHandler && labelHandler.GetType() == typeof(LabelHandler)
 					&& LabelHandler.PlatformViewFactory is null && labelHandler.UsesOnlyFrameworkMappings
-					&& ReferenceEquals(labelHandler.PlatformView, childPlatformView)
-					&& childPlatformView.GetType() == typeof(Platform.MauiLabel)
-					&& (!Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
-						|| !childPlatformView.IsAccessibilityElement))
+					&& labelHandler.PlatformView?.GetType() == typeof(Platform.MauiLabel)
+					&& (ReferenceEquals(labelHandler.PlatformView, childPlatformView)
+						? !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
+							|| !childPlatformView.IsAccessibilityElement
+						: childPlatformView.GetType() == typeof(WrapperView)
+							&& ReferenceEquals(labelHandler.ContainerView, childPlatformView)
+							&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is EntryHandler entryHandler && entryHandler.GetType() == typeof(EntryHandler)
 					&& EntryHandler.PlatformViewFactory is null && entryHandler.UsesOnlyFrameworkMappings
 					&& ReferenceEquals(entryHandler.PlatformView, childPlatformView)
