@@ -307,7 +307,8 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 				var coerced = coerceForSet(this, value, specificity);
-				if (RetainsStyleRequest(property, specificity))
+				if (RetainsStyleRequest(property, specificity) &&
+					(!IsSameValue(property, coerced, value) || HasPendingOrStoredStyleRequest(property, specificity)))
 				{
 					var styleContext = GetOrCreateContextForWrite(property);
 					ReplaceDeferredDefaultValue(styleContext, specificity);
@@ -330,6 +331,10 @@ namespace Microsoft.Maui.Controls
 			else
 				SetValueTypedGuarded(property, context, value, flags, specificity, originalSpecificity);
 		}
+
+		bool HasPendingOrStoredStyleRequest(BindableProperty property, SetterSpecificity specificity)
+			=> GetContext(property) is { } context &&
+				((context.Attributes & BindableContextAttributes.IsBeingSet) != 0 || context.GetStyleRequest(specificity) is not null);
 
 		// Re-entrancy, dynamic resources, animations and handler writes are rare and intricate: typed writes hand those to
 		// the object pipeline.

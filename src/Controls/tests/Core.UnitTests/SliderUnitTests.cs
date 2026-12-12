@@ -491,6 +491,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void EqualContinuousClrWritesDoNotAllocateAfterClearingStepSize()
+		{
+			var slider = new Slider(0, 10, 4) { StepSize = 3 };
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+			for (int i = 0; i < 128; i++)
+				slider.Value = slider.Value;
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 1024; i++)
+				slider.Value = slider.Value;
+
+			Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+		}
+
+		[Fact]
+		public void ReentrantClrWriteOfProjectedValueReplacesPendingRawRequest()
+		{
+			var slider = new Slider(0, 10, 6) { StepSize = 3 };
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Slider.Value) && slider.Value == 6)
+					slider.Value = 3;
+			};
+
+			slider.Value = 4;
+			Assert.Equal(3d, slider.Value);
+			slider.SetValue(Slider.ValueProperty, 8d, SetterSpecificity.VisualStateSetter);
+			Assert.Equal(9d, slider.Value);
+			slider.ClearValue(Slider.ValueProperty, SetterSpecificity.VisualStateSetter);
+			slider.StepSize = null;
+
+			Assert.Equal(3d, slider.Value);
+		}
+
+		[Fact]
 		public void DenseGridInputDoesNotSnapTwice()
 		{
 			const double min = 1_000_000_000;
