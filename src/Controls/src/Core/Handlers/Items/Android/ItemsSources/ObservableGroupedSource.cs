@@ -293,6 +293,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_groupCounts[fromGroup]--;
 				_groupCounts[toGroup]++;
 			}
+			else
+			{
+				for (int n = 0; n < _groups.Count; n++)
+				{
+					if (CanReconcileNativeCount(_groups[n]) && _groups[n].Count != _groupCounts[n])
+					{
+						_nativeGroupCountsUncertain = true;
+						break;
+					}
+				}
+			}
 		}
 
 		(int From, int To) FindNextNativeTransfer(int from, int to, int fromPosition, int toPosition)
