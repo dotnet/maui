@@ -2225,13 +2225,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.TwoWay, true)]
 		[InlineData(false, BindingMode.OneWay, false, true)]
 		[InlineData(false, BindingMode.OneWay, false, false, true)]
+		[InlineData(false, BindingMode.OneWay, false, false, false, true)]
+		[InlineData(true, BindingMode.TwoWay, true)]
 		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding(bool useAncestor, BindingMode indexMode, bool bindItems = false,
-			bool bindSelfItems = false, bool bindAncestorItems = false)
+			bool bindSelfItems = false, bool bindAncestorItems = false, bool bindTemplatedItems = false)
 		{
 			var picker = bindSelfItems
 				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
 				: new Picker();
-			var host = new PickerOptionsHost { Content = picker, Choice = "A" };
+			var host = new PickerOptionsHost { Choice = "A" };
+			if (!bindTemplatedItems)
+				host.Content = picker;
 			var source = useAncestor ? (object)new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)) : host;
 			picker.SetBinding(Picker.SelectedIndexProperty, "Index", indexMode);
 			picker.SetBinding(Picker.TitleProperty, "Caption");
@@ -2246,6 +2250,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else if (bindAncestorItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
+			else if (bindTemplatedItems)
+			{
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
+					source: RelativeBindingSource.TemplatedParent));
+				host.ControlTemplate = new ControlTemplate(() => picker);
+			}
 			else
 			{
 				picker.Items.Add("A");
