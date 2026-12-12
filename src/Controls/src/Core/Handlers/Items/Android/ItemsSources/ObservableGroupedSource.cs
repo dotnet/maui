@@ -421,8 +421,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (pendingInsertion != null)
 					_nativeGroupCountsUncertain = true;
-				else
-					ReconcileNativeGroupRemoval(position, -change);
+				else if (!TryReconcileNativeGroupRemoval(position, -change))
+					MarkUnreconciledNativeRange(position, change);
 				return;
 			}
 
@@ -459,7 +459,50 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			TryReconcileNativeGroupInsertion(position, change);
+			if (!TryReconcileNativeGroupInsertion(position, change))
+				MarkUnreconciledNativeRange(position, change);
+		}
+
+		void MarkUnreconciledNativeRange(int position, int change)
+		{
+			var offset = HasHeader ? 1 : 0;
+			if (position < offset || _groups.Count == 0)
+				return;
+
+			// A count change can be part of a mixed native batch even when its
+			// direction disagrees with the live size. Don't count decorations as rows.
+			if (!_hasGroupHeaders && !_hasGroupFooters)
+			{
+				_nativeGroupCountsUncertain = position <= offset + CountItemsInGroups(0, _groups.Count) + Math.Min(change, 0);
+				return;
+			}
+
+			var remaining = Math.Abs(change);
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var size = change > 0 && CanReconcileNativeCount(group) ? group.Count : _groupCounts[n];
+				var start = offset + (group.HasHeader ? 1 : 0);
+				var end = offset + size - (group.HasFooter ? 1 : 0);
+				if (position < offset + size)
+				{
+					if (position < start || position >= end)
+						return;
+
+					var rows = Math.Min(remaining, end - position);
+					if ((remaining -= rows) == 0)
+					{
+						_nativeGroupCountsUncertain = true;
+						return;
+					}
+
+					position += rows;
+					if (group.HasFooter)
+						return;
+				}
+
+				offset += size;
+			}
 		}
 
 		bool TryReconcileCompleteNativeGrowth(int first, int firstCount, int second, int secondCount)
@@ -599,7 +642,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		void ReconcileNativeGroupRemoval(int position, int count)
+		bool TryReconcileNativeGroupRemoval(int position, int count)
 		{
 			var offset = HasHeader ? 1 : 0;
 			var firstGroup = -1;
@@ -618,7 +661,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						|| !CanReconcileNativeCount(group)
 						|| oldCount - group.Count < removed)
 					{
-						return;
+						return false;
 					}
 
 					remaining -= removed;
@@ -633,7 +676,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								_groupCounts[skipped] = 0;
 						}
 
-						return;
+						return true;
 					}
 
 					if (firstGroup < 0)
@@ -647,6 +690,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				offset = end;
 			}
+
+			return false;
 		}
 
 		// An observable group can have its own managed notification waiting in the dispatcher.

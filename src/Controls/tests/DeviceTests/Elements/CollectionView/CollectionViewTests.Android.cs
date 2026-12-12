@@ -3640,6 +3640,76 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public async Task RemovingGroupAfterUnreconciledNativeBatchRefreshesPublishedCounts(bool moves, bool decorated)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = moves ? new List<string> { "A0", "A1" } : new List<string> { "A" };
+				var second = moves ? new List<string> { "B0", "B1", "B2" } : new List<string> { "B" };
+				var third = new List<string> { "C" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				if (moves)
+					groups.Add(third);
+
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = decorated ? new DataTemplate(() => new Label()) : null,
+					GroupFooterTemplate = decorated ? new DataTemplate(() => new Label()) : null,
+				});
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					if (moves)
+					{
+						second.Insert(1, first[1]);
+						first.RemoveAt(1);
+						third.Add(second[3]);
+						second.RemoveAt(3);
+						adapter.NotifyItemMoved(1, 2);
+						adapter.NotifyItemMoved(4, 5);
+					}
+					else if (decorated)
+					{
+						first.InsertRange(0, ["X", "Y"]);
+						first.RemoveAt(2);
+						adapter.NotifyItemRangeInserted(1, 2);
+						adapter.NotifyItemRemoved(3);
+					}
+					else
+					{
+						first.AddRange(["X", "Y"]);
+						first.RemoveAt(0);
+						adapter.NotifyItemRangeInserted(1, 2);
+						adapter.NotifyItemRemoved(0);
+					}
+
+					observer.Removals.Clear();
+					Assert.Equal(0, observer.ResetCount);
+					groups.RemoveAt(0);
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Empty(observer.Removals);
+					Assert.Equal(moves ? 5 : decorated ? 3 : 1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemovingAliasedGroupAfterReorderUsesUnchangedCount()
 		{
