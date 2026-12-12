@@ -5534,16 +5534,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, true)]
 		[InlineData(true, true)]
 		[InlineData(true, true, "D")]
-		public void TypedAncestorTwoWayItemRetainsNotificationOrderOnlyWhenImplicitItemsStayPut(bool replaceItems,
-			bool bindItemsLast = false, string nextChoice = "B")
+		[InlineData(false, false, "B", true)]
+		[InlineData(false, true, "B", true)]
+		[InlineData(false, false, "B", true, true)]
+		public void TypedAncestorTwoWayItemRetainsNotificationOrderWithStableImplicitItems(bool replaceItems,
+			bool bindItemsLast = false, string nextChoice = "B", bool replaceWithEquivalentItems = false, bool editItems = false)
 		{
 			string[] items = ["A", "B"];
 			var previous = new PickerSelectionContext(items, "A");
-			var next = new PickerSelectionContext(replaceItems ? [nextChoice, "C"] : items, nextChoice);
+			var equivalentItems = new ObservableCollection<string> { "A", "B" };
+			var next = new PickerSelectionContext(replaceItems ? new[] { nextChoice, "C" } :
+				replaceWithEquivalentItems ? equivalentItems : items, nextChoice) { Caption = "Next" };
 			var picker = new Picker();
 			var parent = new ContentView { BindingContext = previous, Content = picker };
 			if (!bindItemsLast)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			if (editItems)
+			{
+				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+				picker.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(Picker.Title))
+						equivalentItems.RemoveAt(0);
+				};
+			}
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
@@ -5559,8 +5573,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			parent.BindingContext = next;
 
-			var incoming = (replaceItems ? 0 : 1, (object)nextChoice);
-			Assert.Equal(new[] { replaceItems ? incoming : (0, (object)"A"), incoming }, observed);
+			var incoming = (replaceItems || editItems ? 0 : 1, (object)nextChoice);
+			Assert.Equal(new[] { replaceItems || editItems ? incoming : (0, (object)"A"), incoming }, observed);
 			Assert.Equal(incoming, (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal(writes, previous.ItemWrites);
 			Assert.Equal(nextChoice, next.SelectedItem);
@@ -5574,13 +5588,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true)]
 		[InlineData(true, false, true)]
 		[InlineData(true, false, false, true)]
+		[InlineData(false, false, false, true)]
+		[InlineData(false, false, true, true)]
+		[InlineData(true, false, false, false, true)]
 		public void WritableTypedAncestorItemPreservesUnboundItemsSelectionNotificationOrder(bool composite, bool editItems,
-			bool echoSelection = false, bool assignItemsSource = false)
+			bool echoSelection = false, bool assignItemsSource = false, bool bindExplicitItems = false)
 		{
 			var previous = new PickerSelectionContext(null, "A") { Caption = "Previous" };
 			var next = new PickerSelectionContext(null, "B") { Caption = "Next" };
 			var picker = new Picker();
-			if (assignItemsSource)
+			if (bindExplicitItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items),
+					BindingMode.OneWay, source: new PickerSelectionContext(["A", "B"])));
+			else if (assignItemsSource)
 				picker.ItemsSource = new[] { "A", "B" };
 			else
 			{

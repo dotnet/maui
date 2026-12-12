@@ -277,6 +277,7 @@ namespace Microsoft.Maui.Controls
 		// point at the previous context, so the selection is reconciled once all of them have been applied (#41308)
 		bool _itemsChangedWhileApplyingBindingContext;
 		bool _itemsSourceChangedSinceBindingsCompleted;
+		bool _equivalentItemsSourceChangedWhileApplyingBindingContext;
 		bool _itemsSourceReplacedSelection;
 		bool _itemsResetWhileApplyingBindingContext;
 		bool _itemsChangedBeforeAbortedBindingContext;
@@ -853,17 +854,26 @@ namespace Microsoft.Maui.Controls
 				// With stable items and no index binding, the index mapping only follows the item update.
 				// If a later binding changes the items, completion refreshes the ancestor selection first.
 				bool independentItems = itemsSourceBinding is null || HasOnlyIndependentSources(itemsSourceBinding, this);
-				bool inlineItems = itemsSourceBinding is null && ItemsSource is null;
-				if ((independentItems || IsImplicitBinding(itemsSourceBinding)) &&
+				bool ancestorItemsMappingCustomization = CanAllowStableAncestorItemsSourceMappingCustomization(itemsSourceBinding);
+				bool equivalentImplicitReplacement = _equivalentItemsSourceChangedWhileApplyingBindingContext && Handler is null &&
+					IsImplicitBinding(itemsSourceBinding) && !_itemsChangedBeforeAbortedBindingContext &&
+					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
+					AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null;
+				if (equivalentImplicitReplacement ||
+					((independentItems || IsImplicitBinding(itemsSourceBinding)) &&
 					!_itemsSourceChangedSinceBindingsCompleted &&
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
-					GetTwoWayTypedAncestorItemBinding(out _, allowMultipleWritableChildren: itemsSourceBinding is null) is not null &&
-					((inlineItems && !_handlerItemsPending) ||
+					GetTwoWayTypedAncestorItemBinding(out _, allowMultipleWritableChildren: itemsSourceBinding is null ||
+						(Handler is null && HasExplicitSource(itemsSourceBinding))) is not null &&
+					((itemsSourceBinding is null && !_handlerItemsPending &&
+					  (ItemsSource is null || Handler is null ||
+					   (Handler is ElementHandler handler && handler._mapper.GetProperty(nameof(ItemsSource)) is null &&
+					    handler._mapper.GetProperty(nameof(IPicker.Items)) is null))) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
-						 allowStableItemsMappingCustomization: independentItems,
+						 allowStableItemsMappingCustomization: independentItems && !ancestorItemsMappingCustomization,
 						 allowStableItemsSourceMappingCustomization: (HasExplicitSource(itemsSourceBinding) ||
-							 HasSelfSource(itemsSourceBinding)) && !_handlerItemsPending)))
+							 HasSelfSource(itemsSourceBinding) || ancestorItemsMappingCustomization) && !_handlerItemsPending))))
 					return false;
 
 				bool selectionNeedsRefresh = HasTypedAncestorSource(GetContext(property)?.Bindings.GetValue())
@@ -943,6 +953,14 @@ namespace Microsoft.Maui.Controls
 
 		bool HasIndependentAncestorContextSource(BindingBase binding) =>
 			HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(this);
+
+		bool CanAllowStableAncestorItemsSourceMappingCustomization(BindingBase binding) =>
+#if ANDROID
+			HasAncestorElementSource(binding) && Handler is PickerHandler handler &&
+			ReferenceEquals(handler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping);
+#else
+			false;
+#endif
 
 		bool HasOutgoingTwoWayTypedAncestorItemBinding() =>
 			GetTwoWayTypedAncestorItemBinding(out var binding) is { } ancestor &&
@@ -1253,9 +1271,16 @@ namespace Microsoft.Maui.Controls
 			bool reconcileEquivalentItemsInOrder = false;
 			if (IsApplyingBindingContext && !ReferenceEquals(oldValue, newValue))
 			{
+				bool itemsChangedEarlier = _itemsSourceChangedSinceBindingsCompleted;
 				_itemsSourceChangedSinceBindingsCompleted = true;
 				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				_equivalentItemsSourceChangedWhileApplyingBindingContext = !itemsChangedEarlier &&
+					!_itemsChangedWhileApplyingBindingContext && Handler is null && indexBinding is null &&
+					AsTwoWayTypedAncestorBinding(itemBinding, SelectedItemProperty) is not null &&
+					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) &&
+					!_hasPendingSelectedIndex && SelectedItem is { } item && SelectedIndex >= 0 &&
+					newValue is not null && newValue.IndexOf(item) == SelectedIndex && HaveEquivalentItems(oldValue, newValue);
 				if (!_itemsSourceReplacedSelection && HasTypedAncestorSource(itemBinding) &&
 					IsInputOnlySelectionBinding(SelectedItemProperty) && indexBinding is null)
 				{
@@ -1453,6 +1478,7 @@ namespace Microsoft.Maui.Controls
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			_equivalentItemsSourceChangedWhileApplyingBindingContext = false;
 			bool completeRequest = _indexRequest is not null && CanReconcileReattachedSelectionOnItemsSource;
 			var requestVersion = _indexRequestVersion;
 			var bindingContext = completeRequest ? BindingContext : null;
@@ -1724,6 +1750,7 @@ namespace Microsoft.Maui.Controls
 		void ClearBindingContextSelectionRequests()
 		{
 			_itemsChangedWhileApplyingBindingContext = false;
+			_equivalentItemsSourceChangedWhileApplyingBindingContext = false;
 			_itemsResetWhileApplyingBindingContext = false;
 			_itemsResetAfterIndexRequest = false;
 			_reconcileCollectionAfterIndex = false;
