@@ -728,7 +728,8 @@ namespace Microsoft.Maui.Controls
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
 			 (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext &&
 			  (HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) || HasAncestorElementSource(itemsBinding) ||
-			   HasTemplatedParentSource(itemsBinding)))) &&
+			   HasTemplatedParentSource(itemsBinding) ||
+			   (itemsBinding == _reattachedItemsSourceBinding && IsIndependentItemsSourceMultiBinding(itemsBinding))))) &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } binding &&
 			(HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding) ||
