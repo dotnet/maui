@@ -2524,10 +2524,13 @@ static class CSharpExpressionHelpers
 	internal static bool HasEnclosingLocalOrParameter(SimpleNameSyntax name)
 		=> HasEnclosingLocalOrParameter(name, name.SpanStart, name.Identifier.ValueText);
 
-	static bool HasEnclosingLocalOrParameter(SyntaxNode? node, int safePosition, string identifier)
+	internal static bool HasEnclosingLocalOrParameter(SimpleNameSyntax name, SyntaxNode scopeBoundary)
+		=> HasEnclosingLocalOrParameter(name, name.SpanStart, name.Identifier.ValueText, scopeBoundary);
+
+	static bool HasEnclosingLocalOrParameter(SyntaxNode? node, int safePosition, string identifier, SyntaxNode? scopeBoundary = null)
 	{
 		SyntaxNode? previousNode = null;
-		while (node != null)
+		while (node != null && node != scopeBoundary)
 		{
 			switch (node)
 			{

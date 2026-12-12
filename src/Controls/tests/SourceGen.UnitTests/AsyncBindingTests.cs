@@ -61,6 +61,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			public string Other => "other ";
 			public Task<string> ReadWithFactory(Func<Func<string>, string> callback)
 				=> Task.FromResult(callback(() => "ready"));
+			public Task<string> ReadWithFormatter(Func<string, string> callback)
+				=> Task.FromResult(callback("ready"));
 			string prefix = "";
 			public string Prefix { get => prefix; set { prefix = value; PropertyChanged?.Invoke(this, new(nameof(Prefix))); } }
 			public Task<string> Value { get; } = Task.FromResult("ready");
@@ -127,6 +129,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			Task<string>? Cached => null;
 			string PagePrefix => "page ";
 			string Format() => "outer";
+			string Format(string value) => value;
 			public int Loads { get; private set; }
 			Task<string> LoadAsync(CancellationToken token)
 			{
@@ -317,6 +320,15 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	public void ExplicitAwaitProbeAvoidsPatternVariableCollision()
 	{
 		var (page, _, _) = Compile("{= (await Value) is var __result ? __result : 'empty'}");
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Theory]
+	[InlineData("{= await ReadWithFormatter(s => this.Format(s))}")]
+	[InlineData("{= await ReadWithFormatter(s => { var text = s; return Format(text); })}")]
+	public void AsyncExpressionPreservesCallerLocals(string expression)
+	{
+		var (page, _, _) = Compile(expression);
 		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
 	}
 

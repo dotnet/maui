@@ -97,7 +97,7 @@ internal static class ExpressionAnalyzer
 	sealed class PageCaptureRewriter(ITypeSymbol? rootType, ITypeSymbol? dataType, bool hasCancellationToken, Compilation? compilation)
 		: CSharpSyntaxRewriter
 	{
-		readonly Dictionary<string, LocalCapture> _capturesByExpression = new(StringComparer.Ordinal);
+		readonly Dictionary<(string Expression, bool InGetter), LocalCapture> _capturesByExpression = new();
 		readonly HashSet<string> _captureVariables = new(StringComparer.Ordinal);
 		bool _captureBareMethods;
 		public List<LocalCapture> Captures { get; } = [];
@@ -130,7 +130,13 @@ internal static class ExpressionAnalyzer
 				return base.VisitInvocationExpression(node);
 
 			var invocation = name.ToString() + node.ArgumentList;
-			var capture = GetCapture(name.Identifier.ValueText, invocation, isInvocation: true);
+			var inGetter = hasCancellationToken && (NeedsGetterScope(invocation, dataType, compilation)
+				|| node.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(identifier =>
+					identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
+					&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)
+					&& CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier)
+					&& !CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier, node)));
+			var capture = GetCapture(name.Identifier.ValueText, invocation, inGetter);
 			if (!capture.EvaluateInGetter)
 				return SyntaxFactory.IdentifierName(capture.CaptureVariable).WithTriviaFrom(node);
 
@@ -145,13 +151,14 @@ internal static class ExpressionAnalyzer
 			if (_captureBareMethods || node.Expression is not ThisExpressionSyntax || node.Name is not IdentifierNameSyntax identifier)
 				return base.VisitMemberAccessExpression(node);
 
-			var capture = GetCapture(identifier.Identifier.ValueText, identifier.Identifier.Text, isInvocation: false);
+			var capture = GetCapture(identifier.Identifier.ValueText, identifier.Identifier.Text, inGetter: false);
 			return SyntaxFactory.IdentifierName(capture.CaptureVariable).WithTriviaFrom(node);
 		}
 
-		LocalCapture GetCapture(string memberName, string memberExpression, bool isInvocation)
+		LocalCapture GetCapture(string memberName, string memberExpression, bool inGetter)
 		{
-			if (!_capturesByExpression.TryGetValue(memberExpression, out var capture))
+			var key = (memberExpression, inGetter);
+			if (!_capturesByExpression.TryGetValue(key, out var capture))
 			{
 				var captureVariable = $"__capture_{memberName}";
 				var index = 0;
@@ -159,9 +166,8 @@ internal static class ExpressionAnalyzer
 				{
 					captureVariable = $"__capture_{memberName}_{++index}";
 				}
-				capture = new LocalCapture(captureVariable, memberName, memberExpression,
-					isInvocation && hasCancellationToken && NeedsGetterScope(memberExpression, dataType, compilation));
-				_capturesByExpression.Add(memberExpression, capture);
+				capture = new LocalCapture(captureVariable, memberName, memberExpression, inGetter);
+				_capturesByExpression.Add(key, capture);
 				Captures.Add(capture);
 				MemberNames.Add(memberName);
 			}
