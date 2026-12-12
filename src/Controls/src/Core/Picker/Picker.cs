@@ -848,7 +848,7 @@ namespace Microsoft.Maui.Controls
 					!_itemsChangedBeforeAbortedBindingContext &&
 					GetStandaloneTwoWayTypedAncestorIndexBinding() is not null &&
 					CanReconcileEquivalentItemsInOrder(
-						skipIndexMappingCheck: itemsSourceBinding is null || Handler is PickerHandler,
+						skipIndexMappingCheck: itemsSourceBinding is null || Handler is PickerHandler || HasExplicitSource(itemsSourceBinding),
 						allowStableItemsMappingCustomization: itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
 							HasSelfSource(itemsSourceBinding)))
 					return false;
