@@ -735,10 +735,7 @@ namespace Microsoft.Maui.Controls
 			   HasTemplatedParentSource(itemsBinding) ||
 			   (itemsBinding == _reattachedItemsSourceBinding && IsIndependentItemsSourceMultiBinding(itemsBinding))))) &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
-			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } binding &&
-			(HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding) ||
-			 HasTemplatedParentSource(binding) ||
-			 (HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(this)));
+			HasOnlyIndependentSources(GetContext(SelectedIndexProperty)?.Bindings.GetValue(), this);
 
 		bool CanApplyIndexWithFixedIndependentItemSource(int index, int itemCount, BindingMode indexMode)
 		{
