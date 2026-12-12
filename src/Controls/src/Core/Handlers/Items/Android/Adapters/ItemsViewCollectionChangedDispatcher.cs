@@ -661,6 +661,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_recyclerView?.IsComputingLayout != true && snapshot is not null && change is not null &&
 					(TryAcceptReorderChange(snapshot, change) ||
 					 CanDeliverAppendInline(snapshot, change) ||
+					 CanDeliverRemovalInline(snapshot, change) ||
 					 (!_deliveringSelection && (preservesIndices
 						? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
 							UsesSynchronousReplacementCompatibilityMode(snapshot) &&
@@ -776,6 +777,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var end = Math.Max(change.NewStartingIndex, change.OldStartingIndex) + count;
 			return count > 0 && end <= snapshot.Count && CanOvertake(snapshot, start, end);
 		}
+
+		bool CanDeliverRemovalInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
+			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !_deliveringSelection && !IsReorderingAhead &&
+			_indexScroll is null &&
+			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+			change is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems.Count: > 0 } &&
+			change.OldStartingIndex <= snapshot.Count - change.OldItems!.Count &&
+			HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex;
 
 		void Enqueue(Action action, PendingKind kind, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
 		{

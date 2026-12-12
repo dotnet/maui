@@ -2064,6 +2064,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(0, true)]
+		[InlineData(2, false)]
+		public Task MainThreadRemovalOvertakesOnlyUnaffectedBackgroundReplacement(int replacedIndex, bool inline)
+		{
+			var items = new ObservableCollection<string> { "a", "b", "c" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => items[replacedIndex] = "x").GetAwaiter().GetResult();
+					items.RemoveAt(2);
+					Assert.Equal(inline ? 2 : 3, adapter.ItemCount);
+					Assert.Equal(inline ? -1 : 2, adapter.GetPositionForItem("c"));
+					Assert.Equal(inline ? new[] { "remove:2:1|a,b" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(inline ? new[] { "remove:2:1|a,b", "change:0:1|x,b" } :
+						new[] { "change:2:1|a,b,x", "remove:2:1|a,b" }, observer.Events);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false)]
