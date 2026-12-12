@@ -691,40 +691,57 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilderCollectionView2();
 			var items = new[] { "First", "Second" };
-			var rows = new List<Label>();
-			var collectionView = new CollectionView
+			await InvokeOnMainThreadAsync(() =>
 			{
-				HeightRequest = 160,
-				SelectionMode = SelectionMode.Single,
-				ItemsSource = items,
-				SelectedItem = items[0],
-				ItemTemplate = new Controls.DataTemplate(() =>
+				var template = new Controls.DataTemplate(() =>
 				{
-					var row = new Label { HeightRequest = 40 };
-					row.SetBinding(Label.TextProperty, ".");
+					var row = new Label();
 					var commonStates = new Controls.VisualStateGroup { Name = "CommonStates" };
 					commonStates.States.Add(new Controls.VisualState { Name = "Normal" });
-					var selected = new Controls.VisualState { Name = "Selected" };
-					selected.Setters.Add(new Controls.Setter { Property = Label.BackgroundColorProperty, Value = Colors.Red });
-					commonStates.States.Add(selected);
+					commonStates.States.Add(new Controls.VisualState { Name = "Selected" });
 					Controls.VisualStateManager.SetVisualStateGroups(row, new VisualStateGroupList { commonStates });
-					rows.Add(row);
 					return row;
-				})
-			};
+				});
+				var collectionView = new CollectionView
+				{
+					SelectionMode = SelectionMode.Single,
+					ItemsSource = items,
+					SelectedItem = items[0],
+					ItemTemplate = template
+				};
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
 
-			var layout = new VerticalStackLayout { collectionView };
-			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
-			{
-				var nativeView = (MauiItemsView)collectionView.Handler.PlatformView;
-				await AssertEventually(() => nativeView.IsTabStop &&
-					rows.Any(row => row.Text == items[0] && row.BackgroundColor == Colors.Red));
-				var first = rows.Single(row => row.Text == items[0]);
-				nativeView.Select(1);
+				// Bind before WinUI layout can run the handler's separate selection update.
+				var factory = Assert.IsType<ItemFactory>(handler.PlatformView.ItemTemplate);
+				var args = new ElementFactoryGetArgs
+				{
+					Data = new ItemTemplateContext2(template, items[0], collectionView)
+				};
+				var container = factory.GetElement(args);
+				try
+				{
+					var row = Assert.Single(collectionView.LogicalChildrenInternal.OfType<Label>());
+					var commonStates = Assert.Single(Controls.VisualStateManager.GetVisualStateGroups(row));
+					Assert.Equal("Selected", commonStates.CurrentState?.Name);
+					Assert.True(row.IsItemSelected);
 
-				await AssertEventually(() => Equals(collectionView.SelectedItem, items[1]) &&
-					first.BackgroundColor != Colors.Red &&
-					rows.Any(row => row.Text == items[1] && row.BackgroundColor == Colors.Red));
+					collectionView.SelectedItem = items[1];
+					var original = container;
+					factory.RecycleElement(new ElementFactoryRecycleArgs { Element = original });
+					container = null;
+					container = factory.GetElement(args);
+
+					Assert.Same(original, container);
+					Assert.Same(row, Assert.Single(collectionView.LogicalChildrenInternal.OfType<Label>()));
+					Assert.False(row.IsItemSelected);
+					Assert.Equal("Normal", commonStates.CurrentState?.Name);
+				}
+				finally
+				{
+					if (container is not null)
+						factory.RecycleElement(new ElementFactoryRecycleArgs { Element = container });
+					((IElementHandler)handler).DisconnectHandler();
+				}
 			});
 		}
 
