@@ -17,6 +17,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using DataTemplate = Microsoft.Maui.Controls.DataTemplate;
 using WSetter = Microsoft.UI.Xaml.Setter;
 
 namespace Microsoft.Maui.DeviceTests
@@ -569,7 +570,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class NotifyingDeferredOuterSource(List<Func<IEnumerable>> groups) : IEnumerable, INotifyCollectionChanged
 		{
-			public event NotifyCollectionChangedEventHandler? CollectionChanged;
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
 
 			public IEnumerator GetEnumerator()
 			{
@@ -1518,7 +1519,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			readonly int _value = value;
 
-			public override bool Equals(object? obj)
+			public override bool Equals(object obj)
 			{
 				countComparison();
 				return obj is ComparisonTrackingItem other && _value == other._value;
@@ -1532,7 +1533,7 @@ namespace Microsoft.Maui.DeviceTests
 			public int EnumerationCount { get; private set; }
 			public int IndexedReads { get; private set; }
 
-			public override object? this[int index]
+			public override object this[int index]
 			{
 				get
 				{
