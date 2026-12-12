@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls.StyleSheets
 {
@@ -94,6 +95,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 
 			string? width = null, color = null;
+			var hasStyle = false;
 			var suppressBorder = false;
 			var remaining = value.AsSpan();
 			while (!remaining.TrimStart().IsEmpty)
@@ -101,6 +103,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				var token = CssValueResolver.ReadShorthandToken(ref remaining).ToString();
 				if (IsBorderStyle(token))
 				{
+					hasStyle = true;
 					suppressBorder = Is(token, "none") || Is(token, "hidden");
 					continue;
 				}
@@ -118,12 +121,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 			if (suppressBorder)
 				width = "0";
-			if (width == null && color == null)
+			if (width == null && color == null && !hasStyle)
 				return false;
-			if (width != null)
-				declarations.Add(new CssDeclaration("border-width", width, important));
-			if (color != null)
-				declarations.Add(new CssDeclaration("border-color", color, important));
+			// A value that cannot be a CSS border component must not reset its companion.
+			if (width != null || color == null || Color.TryParse(color, out _))
+				declarations.Add(new CssDeclaration("border-width", width ?? "initial", important));
+			if (color != null || width == null || double.TryParse(CssValueResolver.ResolveUnits(width), NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+				declarations.Add(new CssDeclaration("border-color", color ?? "initial", important));
 			return true;
 		}
 

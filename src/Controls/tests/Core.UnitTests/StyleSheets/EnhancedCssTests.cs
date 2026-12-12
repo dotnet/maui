@@ -913,6 +913,33 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Theory]
+		[InlineData("solid red")]
+		[InlineData("3px solid")]
+		[InlineData("solid")]
+		public void BorderShorthandResetsOmittedLonghands(string shorthand)
+		{
+			var border = new Border();
+			var expected = new Border();
+			CreatePage($"border {{ border: {shorthand}; }}", expected);
+			CreatePage($"border {{ border-width: 8; border-color: blue; border: {shorthand}; }}", border);
+
+			Assert.Equal(expected.StrokeThickness, border.StrokeThickness);
+			Assert.Equal(expected.Stroke, border.Stroke);
+		}
+
+		[Theory]
+		[InlineData("solid bogus")]
+		[InlineData("calc(bogus) solid")]
+		public void InvalidBorderShorthandComponentDoesNotResetTheOtherLonghand(string shorthand)
+		{
+			var border = new Border();
+			CreatePage($"border {{ border-width: 8; border-color: blue; border: {shorthand}; }}", border);
+
+			Assert.Equal(8, border.StrokeThickness);
+			Assert.Equal(new SolidColorBrush(Colors.Blue), border.Stroke);
+		}
+
+		[Theory]
 		[InlineData("inherit")]
 		[InlineData("initial")]
 		[InlineData("unset")]
