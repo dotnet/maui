@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		WeakReference<RecyclerView> _recyclerView;
 		EventHandler<int> _selectableClicked;
 		bool _hasUsedDeferredTapIdentity;
+		SelectableViewHolder _clickedDeferredHolder;
 
 		EventHandler<int> SelectableClickedHandler => _selectableClicked ??= SelectableClicked;
 
@@ -69,6 +70,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (holder is SelectableViewHolder selectable)
 			{
+				if (ReferenceEquals(_clickedDeferredHolder, selectable))
+					_clickedDeferredHolder = null;
 				if (_currentViewHolders.Remove(selectable))
 					selectable.Clicked -= SelectableClickedHandler;
 				selectable.ClearBoundItem();
@@ -153,13 +156,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void MarkPlatformSelection(SelectableItemsView selectableItemsView)
 		{
+			_clickedDeferredHolder = null;
 			if (_currentViewHolders.Count == 0)
 			{
 				return;
 			}
 
 			_selectedSet.Clear();
-			int? selectedDeferredGroupPosition = null;
+			int? selectedDeferredPosition = null;
 
 			switch (selectableItemsView.SelectionMode)
 			{
@@ -176,8 +180,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 
 					_selectedSet.Add(selectedItem);
-					if (UsesDeferredGroupSelectionPosition)
-						selectedDeferredGroupPosition = GetPositionForItem(selectedItem);
+					if (UsesDeferredSelectionPosition)
+						selectedDeferredPosition = GetPositionForItem(selectedItem);
 					break;
 
 				case SelectionMode.Multiple:
@@ -201,8 +205,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (holder.BindingAdapterPosition >= 0)
 				{
 					var position = holder.BindingAdapterPosition;
-					bool shouldBeSelected = selectedDeferredGroupPosition is int selectedPosition
-						? position == selectedPosition
+					bool shouldBeSelected = selectedDeferredPosition is int selectedPosition
+						? IsDeferredPositionSelected(position, selectedPosition, holder, selectableItemsView.SelectedItem)
 						: _selectedSet.Contains(GetItem(holder, position));
 
 					if (holder.IsSelected != shouldBeSelected)
@@ -276,6 +280,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public override void OnDetachedFromRecyclerView(RecyclerView recyclerView)
 		{
 			_recyclerView = null;
+			_clickedDeferredHolder = null;
 			base.OnDetachedFromRecyclerView(recyclerView);
 		}
 
@@ -283,9 +288,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (TryGetBoundItem(holder, position, out var boundItem))
 			{
-				if (ItemsView.SelectionMode == SelectionMode.Single && UsesDeferredGroupSelectionPosition)
+				if (ItemsView.SelectionMode == SelectionMode.Single && UsesDeferredSelectionPosition)
 					return ItemsView.SelectedItem is { } selectedItem && ItemsEqual(boundItem, selectedItem) &&
-						GetPositionForItem(selectedItem) == position;
+						IsDeferredPositionSelected(position, GetDeferredSelectionPosition(position, holder, selectedItem), holder, selectedItem);
 
 				return IsBoundItemSelected(boundItem);
 			}
@@ -305,8 +310,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool ItemsEqual(object item, object selectedItem) =>
 			item == selectedItem || (item is not null && item.Equals(selectedItem));
 
-		bool UsesDeferredGroupSelectionPosition => (ItemsView.IsItemTapEnabled || _hasUsedDeferredTapIdentity) &&
-			ItemsSource is ObservableGroupedSource { HasDeferredItems: true };
+		bool UsesDeferredSelectionPosition => (ItemsView.IsItemTapEnabled || _hasUsedDeferredTapIdentity) &&
+			(ItemsSource is ObservableGroupedSource { HasDeferredItems: true } || HasUngroupedDeferredItems);
+
+		bool HasUngroupedDeferredItems => ItemsSource is ObservableItemsSource { HasDeferredItems: true } or
+			UngroupedItemsSource { HasDeferredItems: true };
+
+		int GetDeferredSelectionPosition(int position, SelectableViewHolder holder, object selectedItem)
+		{
+			// A click can select a later equal row. Use its holder's current position, not an index
+			// cached before items could be inserted or removed.
+			if (_clickedDeferredHolder is { HasBoundItem: true } clicked && ItemsEqual(clicked.BoundItem, selectedItem))
+			{
+				var clickedPosition = ReferenceEquals(clicked, holder) ? position : clicked.BindingAdapterPosition;
+				if (clickedPosition >= 0)
+					return clickedPosition;
+			}
+
+			return GetPositionForItem(selectedItem);
+		}
+
+		bool IsDeferredPositionSelected(int position, int selectedPosition, SelectableViewHolder holder, object selectedItem) =>
+			position == selectedPosition ||
+			// An ungrouped enumerable can produce new instances on every read. In that case only
+			// the holder that is still bound to the exact selected instance should be marked.
+			(selectedPosition < 0 && HasUngroupedDeferredItems && holder.HasBoundItem && ReferenceEquals(holder.BoundItem, selectedItem));
 
 		bool IsBoundItemSelected(object item) => ItemsView.SelectionMode switch
 		{
@@ -335,13 +363,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 
-				// Unconditionally sync visual state for Single mode.
-				// Handles value-equal items where PropertyChanged is suppressed.
+				// Sync Single selection even when a value-equal item suppresses PropertyChanged.
 				if (ReferenceEquals(attachment, _recyclerView) && ItemsView.SelectedItem is not null &&
 					ItemsView.SelectionMode == SelectionMode.Single && sender is SelectableViewHolder clickedHolder)
 				{
 					ClearPlatformSelection();
 					clickedHolder.IsSelected = true;
+					if (HasUngroupedDeferredItems && UsesDeferredSelectionPosition)
+						_clickedDeferredHolder = clickedHolder;
 				}
 
 				ItemsView.SendItemTapped(tap);
@@ -378,8 +407,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						ObservableItemsSource { HasDeferredItems: true } or ListSource { HasDeferredItems: true };
 			}
 
-			return ItemsSource is ObservableItemsSource { HasDeferredItems: true } or
-				UngroupedItemsSource { HasDeferredItems: true };
+			return HasUngroupedDeferredItems;
 		}
 
 		ItemTappedEventArgs CreateItemTappedEventArgs(int adapterPosition, object item)
