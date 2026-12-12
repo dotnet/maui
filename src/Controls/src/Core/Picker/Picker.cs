@@ -801,6 +801,7 @@ namespace Microsoft.Maui.Controls
 
 			if (property == SelectedItemProperty)
 			{
+				// With stable items and no index binding, the index mapping only follows the item update.
 				if ((itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
 					 HasAncestorElementSource(itemsSourceBinding) || HasTemplatedParentSource(itemsSourceBinding) ||
 					 IsIndependentItemsSourceMultiBinding(itemsSourceBinding)) &&
@@ -808,7 +809,7 @@ namespace Microsoft.Maui.Controls
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 					GetTwoWayTypedAncestorItemBinding() is not null &&
-					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: itemsSourceBinding is null))
+					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true))
 					return false;
 
 				bool selectionNeedsRefresh = HasTypedAncestorSource(GetContext(property)?.Bindings.GetValue())
@@ -1158,13 +1159,12 @@ namespace Microsoft.Maui.Controls
 			if (handler is IMaterialPickerHandler materialHandler)
 			{
 				// With no writable selection, Material's Items mapper can run in order even when an app wraps it.
-				return inputOnlySelection || materialHandler.HasDefaultSelectionMappings(nameof(ItemsSource));
+				return inputOnlySelection || materialHandler.HasDefaultSelectionMappings(nameof(ItemsSource), skipIndexMappingCheck);
 			}
 #endif
 			// Stock mappers retain the index: Android only refreshes text, Apple echoes
 			// the current index, and Windows suppresses selection changes during the reload.
-			if (handler is not PickerHandler pickerHandler ||
-				!ReferenceEquals(pickerHandler._mapper, PickerHandler.Mapper))
+			if (handler is not PickerHandler pickerHandler)
 				return false;
 
 			var itemsSourceMapping = pickerHandler._mapper.GetProperty(nameof(ItemsSource));

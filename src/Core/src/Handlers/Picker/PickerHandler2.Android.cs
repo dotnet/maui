@@ -10,7 +10,7 @@ namespace Microsoft.Maui.Handlers;
 
 internal interface IMaterialPickerHandler
 {
-	bool HasDefaultSelectionMappings(string itemsSourceProperty);
+	bool HasDefaultSelectionMappings(string itemsSourceProperty, bool skipIndexMappingCheck);
 }
 
 public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTextInputLayout>, IMaterialPickerHandler
@@ -40,9 +40,9 @@ public partial class PickerHandler2 : ViewHandler<IPicker, MauiMaterialPickerTex
 	static readonly Action<IElementHandler, IElement>? s_defaultSelectedIndexMapping =
 		Mapper.GetProperty(nameof(IPicker.SelectedIndex));
 
-	bool IMaterialPickerHandler.HasDefaultSelectionMappings(string itemsSourceProperty) =>
+	bool IMaterialPickerHandler.HasDefaultSelectionMappings(string itemsSourceProperty, bool skipIndexMappingCheck) =>
 		ReferenceEquals(_mapper.GetProperty(nameof(IPicker.Items)), s_defaultItemsMapping) &&
-		ReferenceEquals(_mapper.GetProperty(nameof(IPicker.SelectedIndex)), s_defaultSelectedIndexMapping) &&
+		(skipIndexMappingCheck || ReferenceEquals(_mapper.GetProperty(nameof(IPicker.SelectedIndex)), s_defaultSelectedIndexMapping)) &&
 		_mapper.GetProperty(itemsSourceProperty) is null;
 
 	public static CommandMapper<IPicker, PickerHandler2> CommandMapper = new(ViewCommandMapper)

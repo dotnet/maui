@@ -65,10 +65,18 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true)]
 		[InlineData(true, true, true)]
 		[InlineData(false, true)]
+		[InlineData(false, true, true, false, true)]
+#if ANDROID
+		[InlineData(false, true, false, true)]
+#endif
 		public async Task PickerPreservesWritableAncestorSelectionOrderWithStableItems(bool bindIndex, bool wrapIndexMapper = false,
-			bool assignItemsSource = false)
+			bool assignItemsSource = false, bool material = false, bool bindItemsSource = false)
 		{
-			var picker = assignItemsSource ? new Picker { ItemsSource = new[] { "A", "B" } } : new Picker { Items = { "A", "B" } };
+			var items = new[] { "A", "B" };
+			var picker = assignItemsSource ? new Picker { ItemsSource = items } : new Picker { Items = { "A", "B" } };
+			if (bindItemsSource)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(AncestorIndexContext.Items),
+					BindingMode.OneWay, source: new AncestorIndexContext(items, 0)));
 			var previous = new AncestorItemContext { Choice = "A", Index = 0 };
 			var next = new AncestorItemContext { Choice = "B", Index = 1 };
 			var parent = new ContentView { BindingContext = previous, Content = picker };
@@ -90,20 +98,33 @@ namespace Microsoft.Maui.DeviceTests
 					Source = source
 				});
 
+#if ANDROID
+			if (material)
+			{
+				await AttachAndRun<PickerHandler2>(picker, async handler =>
+				{
+					await VerifyOrder(handler, new PropertyMapper<IPicker, PickerHandler2>(handler._mapper));
+					await InvokeOnMainThreadAsync(() => Assert.Equal("B", handler.PlatformView.Picker.Text));
+				});
+				return;
+			}
+#endif
 			await AttachAndRun<PickerHandler>(picker, async handler =>
 			{
-				await InvokeOnMainThreadAsync(() =>
+				await VerifyOrder(handler, new PropertyMapper<IPicker, IPickerHandler>(handler._mapper));
+				Assert.Equal("B", await GetPlatformControlText(handler.PlatformView));
+			});
+
+			Task VerifyOrder<THandler>(ElementHandler handler, PropertyMapper<IPicker, THandler> mapper) where THandler : IElementHandler =>
+				InvokeOnMainThreadAsync(() =>
 				{
 					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 					observed.Clear();
 					if (wrapIndexMapper)
 					{
-						var stockMapper = PickerHandler.Mapper;
 						var handlerMapper = handler._mapper;
-						var mapper = new PropertyMapper<IPicker, IPickerHandler>(stockMapper);
 						var calls = 0;
 						mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, _) => calls++);
-						PickerHandler.Mapper = mapper;
 						handler._mapper = mapper;
 						try
 						{
@@ -112,7 +133,6 @@ namespace Microsoft.Maui.DeviceTests
 						finally
 						{
 							handler._mapper = handlerMapper;
-							PickerHandler.Mapper = stockMapper;
 						}
 						Assert.True(calls > 0);
 					}
@@ -123,8 +143,6 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(("A", 0), (previous.Choice, previous.Index));
 					Assert.Equal(("B", 1), (next.Choice, next.Index));
 				});
-				Assert.Equal("B", await GetPlatformControlText(handler.PlatformView));
-			});
 		}
 
 		sealed class AncestorItemContext
@@ -143,6 +161,7 @@ namespace Microsoft.Maui.DeviceTests
 #if ANDROID
 		[InlineData(true, true)]
 		[InlineData(true, true, false, false, false, true, true)]
+		[InlineData(true, true, false, false, false, false, false, false, true)]
 #elif WINDOWS
 		[InlineData(true, false, true)]
 		[InlineData(true, false, true, true)]
@@ -151,7 +170,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task TypedAncestorIndexPreservesNotificationOrderWithEquivalentItems(bool equivalentItems,
 			bool customItemsMapping = false, bool customSelectedIndexMapping = false, bool bindItem = false,
 			bool customIndexChangesSelection = false, bool customItemsChangesSelection = true, bool useConcreteSetter = false,
-			bool replacementKeepsSelection = false)
+			bool replacementKeepsSelection = false, bool instanceMapperOnly = false)
 		{
 			var picker = new Picker();
 			var parent = new ContentView
@@ -192,9 +211,12 @@ namespace Microsoft.Maui.DeviceTests
 						var mappingKey = customSelectedIndexMapping ? nameof(IPicker.SelectedIndex) : nameof(IPicker.Items);
 						var stockMapping = stockMapper.GetProperty(mappingKey);
 						int echoes = 0;
-						var mapper = new PropertyMapper<IPicker, IPickerHandler>(stockMapper)
+						var mapper = new PropertyMapper<IPicker, IPickerHandler>(stockMapper);
+						if (instanceMapperOnly)
+							mapper.AppendToMapping(mappingKey, (_, _) => echoes++);
+						else
 						{
-							[mappingKey] = (h, view) =>
+							mapper[mappingKey] = (h, view) =>
 							{
 								stockMapping(h, view);
 								echoes++;
@@ -205,11 +227,11 @@ namespace Microsoft.Maui.DeviceTests
 									else
 										view.SelectedIndex = -1;
 								}
-							}
-						};
+							};
+						}
 
-						// Keep the handler on the shared mapper so only the tested entry differs from stock.
-						PickerHandler.Mapper = mapper;
+						if (!instanceMapperOnly)
+							PickerHandler.Mapper = mapper;
 						handler._mapper = mapper;
 						try
 						{
@@ -218,7 +240,8 @@ namespace Microsoft.Maui.DeviceTests
 						finally
 						{
 							handler._mapper = handlerMapper;
-							PickerHandler.Mapper = stockMapper;
+							if (!instanceMapperOnly)
+								PickerHandler.Mapper = stockMapper;
 						}
 						Assert.True(echoes > 0);
 					}
