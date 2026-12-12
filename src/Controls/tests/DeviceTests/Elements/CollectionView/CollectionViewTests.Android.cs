@@ -2177,6 +2177,69 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task RemovingGroupBeforeIgnoredTrailingScalarPublishesGranularRemoval()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<object> { new List<string> { "First" }, new List<string> { "Second" }, "ignored" };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				groups.RemoveAt(0);
+
+				Assert.Equal(("Remove", 0, 1), Assert.Single(notifier.Changes));
+				Assert.Equal(1, source.Count);
+				Assert.Equal("Second", source.GetItem(0));
+			});
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task QueuedRemovalReconcilesSurvivingGroups(bool moveGroup)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var first = new List<string> { "First" };
+				var survivor = new Queue<string>(new[] { "Survivor" });
+				var groups = moveGroup
+					? new ObservableCollection<object> { first, survivor, new List<string> { "Removed" } }
+					: new ObservableCollection<object> { "ignored", first, new List<string> { "Survivor" } };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				RunWhileUiQueueIsBlocked(() =>
+				{
+					if (moveGroup)
+					{
+						first.Clear();
+						groups.RemoveAt(2);
+						groups.Move(0, 1);
+					}
+					else
+					{
+						groups.RemoveAt(1);
+						groups.RemoveAt(0);
+					}
+				});
+				Assert.Empty(notifier.Changes);
+
+				await collectionView.Dispatcher.DispatchAsync(() =>
+				{
+					Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
+					Assert.Equal(1, source.Count);
+					Assert.Equal("Survivor", source.GetItem(0));
+				}).WaitAsync(System.TimeSpan.FromSeconds(5));
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

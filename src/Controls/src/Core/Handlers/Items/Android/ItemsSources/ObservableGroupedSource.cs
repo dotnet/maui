@@ -437,7 +437,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 			}
 
-			for (int n = expectedCount; n < _groupSource.Count; n++)
+			return OnlyScalarsFollow(expectedCount);
+		}
+
+		bool OnlyScalarsFollow(int start)
+		{
+			for (int n = start; n < _groupSource.Count; n++)
 			{
 				if (_groupSource[n] is IEnumerable and not string)
 					return false;
@@ -500,7 +505,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var groupIndex = args.OldStartingIndex;
 			var groupCount = args.OldItems.Count;
 			if (groupIndex < 0 || groupIndex > _groups.Count - groupCount
-				|| groupCount != count || _groupSource.Count != _groups.Count - groupCount)
+				|| groupCount != count || !GroupRemovalMatchesSource(groupIndex, args.OldItems))
 			{
 				Reload();
 				return;
@@ -546,6 +551,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			NotifyRefreshedRows(refreshStart, refreshEnd);
+		}
+
+		bool GroupRemovalMatchesSource(int start, IList removedGroups)
+		{
+			var remainingCount = _groupItems.Count - removedGroups.Count;
+			if (_groupSource.Count < remainingCount)
+				return false;
+
+			for (int n = 0; n < removedGroups.Count; n++)
+			{
+				if (!SameGroup(_groupItems[start + n], removedGroups[n]))
+					return false;
+			}
+
+			for (int n = 0; n < remainingCount; n++)
+			{
+				if (!SameGroup(_groupItems[n < start ? n : n + removedGroups.Count], _groupSource[n]))
+					return false;
+			}
+
+			return OnlyScalarsFollow(remainingCount);
 		}
 
 		void Replace(NotifyCollectionChangedEventArgs args)
