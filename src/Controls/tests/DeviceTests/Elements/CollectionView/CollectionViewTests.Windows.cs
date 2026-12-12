@@ -13,6 +13,8 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using WSetter = Microsoft.UI.Xaml.Setter;
@@ -1205,6 +1207,44 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(valueGroups[1], Assert.IsType<ArraySegment<string>>(tap.Group));
 				else
 					Assert.Same(repeatedGroup, tap.Group);
+			});
+		}
+
+		[Fact]
+		public async Task InvokedUntemplatedDuplicateReportsCurrentGroup()
+		{
+			SetupBuilderCollectionView2();
+			var firstGroup = new[] { "A" };
+			var secondGroup = new[] { "A" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { firstGroup, secondGroup }
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal(rows[0], rows[1]);
+
+				var platform = handler.PlatformView;
+				await AssertEventually(() => platform.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>()?.TryGetElement(1)
+					is UI.Xaml.Controls.ItemContainer);
+				var repeater = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemsRepeater>(
+					platform.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>());
+				var secondRow = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(1));
+				Assert.True(secondRow.Focus(FocusState.Programmatic));
+				await AssertEventually(() => platform.CurrentItemIndex == 1);
+				var peer = Assert.IsAssignableFrom<AutomationPeer>(FrameworkElementAutomationPeer.CreatePeerForElement(secondRow));
+				Assert.IsAssignableFrom<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke)).Invoke();
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("A", tap.Item);
+				Assert.Same(secondGroup, tap.Group);
+				Assert.Equal(3, tap.ItemIndex);
 			});
 		}
 
