@@ -1158,9 +1158,13 @@ namespace Microsoft.Maui.Controls
 			// Stock mappers retain the index: Android only refreshes text, Apple echoes
 			// the current index, and Windows suppresses selection changes during the reload.
 			if (handler is not PickerHandler pickerHandler ||
-				!ReferenceEquals(pickerHandler._mapper, PickerHandler.Mapper) ||
-				s_defaultItemsSourceMapping is null ||
-				!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping))
+				!ReferenceEquals(pickerHandler._mapper, PickerHandler.Mapper))
+				return false;
+
+			var itemsSourceMapping = pickerHandler._mapper.GetProperty(nameof(ItemsSource));
+			if (itemsSourceMapping is null || (!ReferenceEquals(itemsSourceMapping, s_defaultItemsSourceMapping) &&
+				(!inputOnlySelection || GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null ||
+				 !ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping))))
 				return false;
 
 			// For input-only selection, let ItemsSource run the app's Items callback in order
@@ -1798,6 +1802,23 @@ namespace Microsoft.Maui.Controls
 					}
 					return;
 				}
+
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+				// A wrapper can change the selection after the legacy ItemsSource mapper returns.
+				if (IsApplyingBindingContext && _itemsSourceChangedSinceBindingsCompleted &&
+					!_itemsSourceReplacedSelection && Handler is PickerHandler legacyHandler &&
+					!ReferenceEquals(legacyHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
+					GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+					IsInputOnlySelectionBinding(SelectedIndexProperty))
+				{
+					var bindingContext = BindingContext;
+					var index = SelectedIndex;
+					base.UpdateHandlerValue(property, valueChanged);
+					if (ReferenceEquals(bindingContext, BindingContext) && index != SelectedIndex)
+						_itemsSourceReplacedSelection = true;
+					return;
+				}
+#endif
 			}
 
 			// Selection mappers can depend on the native items, including on customized handlers.

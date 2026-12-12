@@ -310,6 +310,8 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false)]
+		[InlineData(false, nameof(Picker.ItemsSource))]
+		[InlineData(false, nameof(Picker.ItemsSource), true)]
 #if ANDROID
 		[InlineData(true)]
 		[InlineData(true, nameof(IPicker.Items))]
@@ -391,7 +393,36 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 			await AttachAndRun<InheritedPickerHandler>(picker, async handler =>
 			{
-				await InvokeOnMainThreadAsync(ChangeContext);
+				await InvokeOnMainThreadAsync(() =>
+				{
+					var originalMapper = handler._mapper;
+					var sharedMapper = PickerHandler.Mapper;
+					int calls = 0;
+					if (customMapping is not null)
+					{
+						var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+						mapper.AppendToMapping(customMapping, (_, view) =>
+						{
+							calls++;
+							if (changesSelection)
+								view.SelectedIndex = -1;
+						});
+						PickerHandler.Mapper = mapper;
+						handler._mapper = mapper;
+					}
+
+					try
+					{
+						ChangeContext();
+						if (customMapping is not null)
+							Assert.Equal(1, calls);
+					}
+					finally
+					{
+						handler._mapper = originalMapper;
+						PickerHandler.Mapper = sharedMapper;
+					}
+				});
 				Assert.Equal("B", await GetPlatformControlText(handler.PlatformView));
 			});
 		}
