@@ -909,6 +909,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(3, 4, true)]
+		[InlineData(2, 0, false)]
+		public Task NativeUngroupedReorderOvertakesOnlyDisjointBackgroundMove(int from, int to, bool inline)
+		{
+			var items = new ObservableCollection<string> { "a", "b", "c", "d", "e" };
+			var view = CreateCollectionView(items);
+			view.CanReorderItems = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completed = 0;
+			view.ReorderCompleted += (_, _) => completed++;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, inline ? 2 : 1);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => items.Move(from, to)).GetAwaiter().GetResult();
+					Assert.Empty(observer.Events);
+					Assert.Equal(inline, adapter.OnItemMove(0, 1));
+					Assert.Equal(inline ? 1 : 0, completed);
+					Assert.Equal(inline ? new[] { "move:0:1:1|b,a,c,d,e" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(inline ? new[] { "b", "a", "c", "e", "d" } : new[] { "c", "a", "b", "d", "e" }, items);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					var pendingMove = $"move:{from}:{to}:1|{string.Join(",", items)}";
+					Assert.Equal(inline ? new[] { "move:0:1:1|b,a,c,d,e", pendingMove } : new[] { pendingMove }, observer.Events);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, NotifyCollectionChangedAction.Replace, false)]
 		[InlineData(false, NotifyCollectionChangedAction.Add, false)]
 		[InlineData(false, NotifyCollectionChangedAction.Add, true)]

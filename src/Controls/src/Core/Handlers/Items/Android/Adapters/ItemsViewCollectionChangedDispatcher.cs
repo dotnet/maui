@@ -65,6 +65,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			int _moveCount;
 			bool _groupMembershipChanged;
 
+			internal bool HasMoves => _moveCount != 0;
+
 			internal void InvalidateGroupMembership() => _groupMembershipChanged = true;
 
 			internal bool OnlyUnrelatedGroups(ObservableGroupedSource grouped, int lastEndpointGroup,
@@ -134,10 +136,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			internal bool CanOvertake(ObservableGroupedSource? grouped, MarshalingObservableCollection snapshot, int start, int end,
-				bool allowOtherGroupShifts, int reorderGroupIndex, bool replacementsOnly)
+				bool allowOtherGroupShifts, int reorderGroupIndex, bool replacementsOnly, bool ungroupedReorder)
 			{
 				// Wait for all queued root edits before revalidating group membership.
-				if (_unsupported != 0 || (_moveCount != 0 && reorderGroupIndex < 0) || (replacementsOnly && _shiftCount != 0))
+				if (_unsupported != 0 || (HasMoves && reorderGroupIndex < 0 && !ungroupedReorder) || (replacementsOnly && _shiftCount != 0))
 					return false;
 				if (grouped is null)
 					return _children.Count == 0 || (_children.Count == 1 &&
@@ -276,7 +278,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var groupIndex = GroupedSource?.GetUniqueGroupIndex(snapshot) ?? -1;
 				if ((GroupedSource is not null && groupIndex < 0) ||
-					!CanOvertake(snapshot, start, end, allowOtherGroups: true, allowOtherGroupShifts: false, reorderGroupIndex: groupIndex))
+					!CanOvertake(snapshot, start, end, allowOtherGroups: true, allowOtherGroupShifts: false,
+						reorderGroupIndex: groupIndex, ungroupedReorder: GroupedSource is null))
 					return false;
 
 				_reorderAhead = (snapshot, snapshot, snapshot[from], from, to, 0);
@@ -946,7 +949,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false,
-			bool allowOtherGroupShifts = true, int reorderGroupIndex = -1, bool replacementsOnly = false)
+			bool allowOtherGroupShifts = true, int reorderGroupIndex = -1, bool replacementsOnly = false, bool ungroupedReorder = false)
 		{
 			if (_pending.Count != _pendingChangeCount)
 				return false;
@@ -980,8 +983,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
-			return GetIndexedBacklog().CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end,
-				allowOtherGroupShifts, reorderGroupIndex, replacementsOnly);
+			var backlog = GetIndexedBacklog();
+			if (!backlog.CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end,
+				allowOtherGroupShifts, reorderGroupIndex, replacementsOnly, ungroupedReorder))
+				return false;
+
+			if (ungroupedReorder && backlog.HasMoves)
+			{
+				// Each move must leave the entire drag interval untouched in its own queue position.
+				foreach (var pending in _pending)
+					if (pending.Change is { Action: NotifyCollectionChangedAction.Move } move &&
+						(pending.Kind != PendingKind.BackgroundChange ||
+						 (Math.Min(move.OldStartingIndex, move.NewStartingIndex) < end &&
+						  Math.Max(move.OldStartingIndex, move.NewStartingIndex) + move.NewItems!.Count > start)))
+						return false;
+			}
+			return true;
 
 			bool CanOvertakeOtherGroup(MarshalingObservableCollection? other) =>
 				allowOtherGroups && GroupedSource is { } grouped && !snapshot.IsGroupedRoot &&
