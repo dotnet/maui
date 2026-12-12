@@ -649,6 +649,39 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task IsolatedSecondWebViewLoadsPlainUrlWithoutPrimaryCookies()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/isolated";
+			var cookieName = $"MauiIsolated{Guid.NewGuid():N}";
+			var isolatedCookieName = $"{cookieName}Native";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			webView.Cookies.Add(new Uri(url), new Cookie(cookieName, "primary", "/"));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				using var dataStore = WKWebsiteDataStore.NonPersistentDataStore;
+				using var configuration = new WKWebViewConfiguration { WebsiteDataStore = dataStore };
+				using var view = new MauiWKWebView(CoreGraphics.CGRect.Empty, handler, configuration);
+				using var nativeDelegate = new StandaloneNavigationDelegate();
+				view.NavigationDelegate = nativeDelegate;
+
+				await view.AttachAndRun(async () =>
+				{
+					using var nativeCookie = new NSHttpCookie(new Cookie(isolatedCookieName, "isolated", "/", new Uri(url).Host));
+					await dataStore.HttpCookieStore.SetCookieAsync(nativeCookie);
+					view.LoadUrl(url);
+					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+					var cookies = Assert.Single(server.RequestsFor("/isolated")).GetHeader("Cookie");
+					Assert.Contains($"{isolatedCookieName}=isolated", cookies, StringComparison.Ordinal);
+					Assert.DoesNotContain($"{cookieName}=", cookies, StringComparison.Ordinal);
+				});
+			});
+		}
+
 		static async Task AssertNativeManagedBundleLoad(WebViewHandler handler, bool useAbsoluteUrl)
 		{
 			using var view = new MauiWKWebView(handler);

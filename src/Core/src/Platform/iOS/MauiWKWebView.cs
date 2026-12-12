@@ -223,7 +223,7 @@ namespace Microsoft.Maui.Platform
 						else if (view is not null && handler?.PlatformView is { } attachedView && IsIndependentView(handler))
 						{
 							var requestUri = WebViewHandler.CreateAbsoluteRequestUri(url);
-							if (view.Cookies is { } cookies)
+							if (view.Cookies is not null)
 							{
 								if (requestUri.Scheme != Uri.UriSchemeHttp && requestUri.Scheme != Uri.UriSchemeHttps)
 									return;
@@ -241,8 +241,6 @@ namespace Microsoft.Maui.Platform
 									}
 									while (!independentCookiesSynced || !ReferenceEquals(independentCookieJar, view.Cookies));
 								}
-								else if (cookies.GetCookies(requestUri).Count != 0)
-									return;
 							}
 
 							LoadRequest(CreateRequest(new NSUrl(requestUri.AbsoluteUri), null));
