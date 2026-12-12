@@ -1248,17 +1248,23 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false)]
-		[InlineData(false, true, false, false)]
-		[InlineData(true, false, false, false)]
-		[InlineData(true, true, false, false)]
-		[InlineData(false, true, true, false)]
-		[InlineData(true, true, true, false)]
-		[InlineData(false, false, false, true)]
-		[InlineData(true, false, false, true)]
-		[InlineData(false, false, true, true)]
-		[InlineData(true, false, true, true)]
-		public async Task MoreTabAbsoluteRoutePreparesModalBeforeSelection(bool useShellHandler, bool extendModalStack, bool retainNonModalPrefix, bool replaceModal)
+		[InlineData(false, false, false, false, false)]
+		[InlineData(false, true, false, false, false)]
+		[InlineData(true, false, false, false, false)]
+		[InlineData(true, true, false, false, false)]
+		[InlineData(false, true, true, false, false)]
+		[InlineData(true, true, true, false, false)]
+		[InlineData(false, false, false, true, false)]
+		[InlineData(true, false, false, true, false)]
+		[InlineData(false, false, true, true, false)]
+		[InlineData(true, false, true, true, false)]
+		[InlineData(false, false, false, true, true)]
+		[InlineData(true, false, false, true, true)]
+		[InlineData(false, false, true, true, true)]
+		[InlineData(true, false, true, true, true)]
+		[InlineData(false, true, false, true, true)]
+		[InlineData(true, true, true, true, true)]
+		public async Task MoreTabAbsoluteRoutePreparesModalBeforeSelection(bool useShellHandler, bool extendModalStack, bool retainNonModalPrefix, bool replaceModal, bool dropNonModalSuffix)
 		{
 			if (useShellHandler)
 				SetupShellHandlerHierarchy();
@@ -1267,6 +1273,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			const string route = "more-tab-retained-modal";
 			const string secondRoute = "more-tab-additional-modal";
+			const string continuationRoute = "more-tab-modal-continuation";
 			const string detailRoute = "more-tab-modal-prefix";
 			MoreTabQueryPage? replacement = null;
 			int replacementCreations = 0;
@@ -1280,6 +1287,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 			Routing.RegisterRoute(route, typeof(MoreTabModalPage));
 			Routing.RegisterRoute(secondRoute, secondFactory);
+			Routing.RegisterRoute(continuationRoute, typeof(MoreTabModalPage));
 			Routing.RegisterRoute(detailRoute, typeof(MoreTabQueryPage));
 			try
 			{
@@ -1298,8 +1306,21 @@ namespace Microsoft.Maui.DeviceTests
 						await shell.GoToAsync($"//MoreTabs/Tab6/{detailRoute}?id=old-detail", false).WaitAsync(TimeSpan.FromSeconds(5));
 						detail = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
 						Assert.Equal("old-detail", detail.QueryId);
-						await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
 					}
+					else if (dropNonModalSuffix)
+					{
+						await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+					}
+
+					if (dropNonModalSuffix)
+					{
+						var obsoletePage = new ContentPage();
+						await shell.Navigation.PushAsync(obsoletePage, false).WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.Same(obsoletePage, shell.CurrentPage);
+					}
+
+					if (retainNonModalPrefix || dropNonModalSuffix)
+						await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
 
 					await shell.GoToAsync($"//MoreTabs/Tab1/{route}?id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
 					var modal = Assert.IsType<MoreTabModalPage>(Assert.Single(shell.Navigation.ModalStack));
@@ -1308,6 +1329,7 @@ namespace Microsoft.Maui.DeviceTests
 					var tabs = shell.CurrentItem;
 					var moreTab = tabs.Items[5];
 					Assert.Same(modal, Assert.Single(moreTab.Navigation.ModalStack));
+					Assert.Equal(1 + (retainNonModalPrefix ? 1 : 0) + (dropNonModalSuffix ? 1 : 0), moreTab.Stack.Count);
 					int? firstQueryModalCount = null;
 					if (replaceModal)
 					{
@@ -1318,12 +1340,12 @@ namespace Microsoft.Maui.DeviceTests
 						};
 					}
 					int? detailQueryCount = detail?.QueryCount;
-					var selection = new List<(Page Page, string Id, int ModalCount, string? DetailId)>();
+					var selection = new List<(Page Page, string Id, int ModalCount, int NonModalCount, string? DetailId)>();
 					void OnSelectionChanged(object sender, PropertyChangedEventArgs args)
 					{
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
 							selection.Add((shell.CurrentPage, (moreTab.Navigation.ModalStack.FirstOrDefault() as MoreTabQueryPage)?.QueryId ?? string.Empty,
-								moreTab.Navigation.ModalStack.Count, detail?.QueryId));
+								moreTab.Navigation.ModalStack.Count, moreTab.Stack.Count, detail?.QueryId));
 					}
 					tabs.PropertyChanged += OnSelectionChanged;
 
@@ -1331,14 +1353,17 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						var targetModalRoute = replaceModal ? secondRoute : route;
 						var destination = retainNonModalPrefix ? $"//MoreTabs/Tab6/{detailRoute}/{targetModalRoute}" : $"//MoreTabs/Tab6/{targetModalRoute}";
-						destination += extendModalStack ? $"/{secondRoute}?{route}.id=new" : "?id=new";
+						if (extendModalStack)
+							destination += $"/{(replaceModal ? continuationRoute : secondRoute)}?{targetModalRoute}.id=new";
+						else
+							destination += "?id=new";
 						if (retainNonModalPrefix)
 							destination += $"&{detailRoute}.id=new-detail";
 
 						await shell.GoToAsync(destination, false).WaitAsync(TimeSpan.FromSeconds(5));
 
 						Assert.Same(moreTab, shell.CurrentItem.CurrentItem);
-						Assert.Equal((shell.CurrentPage, "new", extendModalStack ? 2 : 1, retainNonModalPrefix ? "new-detail" : null), Assert.Single(selection));
+						Assert.Equal((shell.CurrentPage, "new", extendModalStack ? 2 : 1, retainNonModalPrefix ? 2 : 1, retainNonModalPrefix ? "new-detail" : null), Assert.Single(selection));
 						Assert.Equal(extendModalStack ? 2 : 1, shell.Navigation.ModalStack.Count);
 						if (replaceModal)
 						{
@@ -1371,6 +1396,7 @@ namespace Microsoft.Maui.DeviceTests
 			finally
 			{
 				Routing.UnRegisterRoute(detailRoute);
+				Routing.UnRegisterRoute(continuationRoute);
 				Routing.UnRegisterRoute(secondRoute);
 				Routing.UnRegisterRoute(route);
 			}

@@ -235,7 +235,14 @@ namespace Microsoft.Maui.Controls
 					int modalCount = modalStack.Count;
 					int nextRouteIndex = 0;
 					AdvanceRetainedPrefix();
-					bool canProbe = modalCount == 0 ? CanProbeMoreRoute(stack, routes, nextRouteIndex) : nextRouteIndex == nonModalCount - 1;
+					// Under a modal, the replacement can remove an obsolete suffix without pushing to More.
+					bool replacesModalAfterTrimmingSuffix = modalCount > 0 &&
+						nextRouteIndex < nonModalCount - 1 && nextRouteIndex < routes.Count &&
+						Routing.GetRoute(stack[nonModalCount]) != routes[nextRouteIndex] &&
+						CanTrimNonModalSuffix();
+					bool canProbe = modalCount == 0
+						? CanProbeMoreRoute(stack, routes, nextRouteIndex)
+						: nextRouteIndex == nonModalCount - 1 || replacesModalAfterTrimmingSuffix;
 					if (!canProbe && modalCount == 0 && nextActiveSection.TryPruneMoreTabStackForRouteExtension(routes))
 					{
 						stack = nextActiveSection.Stack;
@@ -271,10 +278,20 @@ namespace Microsoft.Maui.Controls
 						bool StackStillMatches()
 						{
 							var currentStack = nextActiveSection.Stack;
+							if (replacesModalAfterTrimmingSuffix)
+							{
+								if (currentStack.Count != nextRouteIndex + 1)
+									return false;
+
+								for (int i = 0; i < currentStack.Count; i++)
+									if (!ReferenceEquals(currentStack[i], snapshot[i]))
+										return false;
+							}
+
 							return nextActiveSection.Navigation.ModalStack.Count == 0 &&
 								StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) &&
 								CanProbeMoreRoute(currentStack, routes, nextRouteIndex) &&
-								currentStack.SequenceEqual(snapshot, ShellSection.PageReferenceComparer.Instance);
+								(replacesModalAfterTrimmingSuffix || currentStack.SequenceEqual(snapshot, ShellSection.PageReferenceComparer.Instance));
 						}
 					}
 
@@ -283,6 +300,16 @@ namespace Microsoft.Maui.Controls
 						while (nextRouteIndex < routes.Count && nextRouteIndex + 1 < nonModalCount &&
 							Routing.GetRoute(stack[nextRouteIndex + 1]) == routes[nextRouteIndex])
 							nextRouteIndex++;
+					}
+
+					bool CanTrimNonModalSuffix()
+					{
+						// Replacement keeps pages whose routes still match at the same index.
+						for (int i = nextRouteIndex + 1; i < routes.Count && i + 1 < nonModalCount; i++)
+							if (Routing.GetRoute(stack[i + 1]) == routes[i])
+								return false;
+
+						return true;
 					}
 				}
 			}
