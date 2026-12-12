@@ -465,13 +465,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				(isSettledVertical && layout is
 				{
 					SnapPointsType: SnapPointsType.Mandatory or SnapPointsType.MandatorySingle,
-					SnapPointsAlignment: SnapPointsAlignment.Start,
-					ItemSpacing: > 0
-				}) ||
-				(isSettledVertical && layout is
-				{
-					SnapPointsType: SnapPointsType.Mandatory,
-					SnapPointsAlignment: SnapPointsAlignment.End,
+					SnapPointsAlignment: SnapPointsAlignment.Start or SnapPointsAlignment.End,
 					ItemSpacing: > 0
 				});
 			bool wasReloadingDeferredSelection = _isReloadingDeferredSelection;
