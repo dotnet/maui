@@ -41,7 +41,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
 		internal bool HasDeferredItems => _itemsSource is not IList;
-		internal bool HasDeferredGroupSnapshot => _deferredGroupItems is not null;
+		internal IList DeferredGroupSnapshot => _deferredGroupItems;
 
 		public void Dispose()
 		{

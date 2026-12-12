@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		WeakReference<RecyclerView> _recyclerView;
 		EventHandler<int> _selectableClicked;
 		bool _hasUsedDeferredTapIdentity;
+		bool _itemTapWasEnabled;
 		SelectableViewHolder _clickedDeferredHolder;
 
 		EventHandler<int> SelectableClickedHandler => _selectableClicked ??= SelectableClicked;
@@ -24,6 +25,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected internal SelectableItemsViewAdapter(TItemsView selectableItemsView,
 			Func<View, Context, ItemContentView> createView = null) : base(selectableItemsView, createView)
 		{
+			_itemTapWasEnabled = selectableItemsView.IsItemTapEnabled;
 		}
 
 		public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
@@ -107,7 +109,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void UpdateItemTapEnabled()
 		{
-			if (ItemsView.IsItemTapEnabled && ItemsSource is ObservableGroupedSource { HasDeferredItems: true } grouped &&
+			var tapEnabled = ItemsView.IsItemTapEnabled;
+			if (tapEnabled != _itemTapWasEnabled)
+			{
+				_itemTapWasEnabled = tapEnabled;
+				if (ItemsSource is ObservableGroupedSource { HasDeferredItems: true } groupedSource)
+					groupedSource.UpdateTapSelectionRetention(ItemsView, tapEnabled);
+			}
+
+			if (tapEnabled && ItemsSource is ObservableGroupedSource { HasDeferredItems: true } grouped &&
 				_recyclerView is { } attachment && attachment.TryGetTarget(out var recyclerView))
 			{
 				for (int i = 0; i < _currentViewHolders.Count; i++)

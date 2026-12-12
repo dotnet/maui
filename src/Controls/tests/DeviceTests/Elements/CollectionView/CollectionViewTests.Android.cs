@@ -1972,8 +1972,9 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var original = new object();
+			var selected = new object();
 			var replacement = new object();
-			var backing = new[] { original };
+			var backing = new[] { selected, original };
 			var groups = new ObservableCollection<System.Collections.IEnumerable>
 			{
 				backing.Where(_ => true),
@@ -1984,26 +1985,77 @@ namespace Microsoft.Maui.DeviceTests
 				IsGrouped = true,
 				ItemsSource = groups,
 				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
-				SelectionMode = SelectionMode.Single
+				SelectionMode = SelectionMode.Single,
+				SelectedItem = selected
 			};
 
 			await InvokeOnMainThreadAsync(() =>
 			{
 				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
-				Assert.Same(original, holder.View.BindingContext);
-				Assert.Null(collectionView.SelectedItem);
+				Assert.Same(selected, holder.View.BindingContext);
+				Assert.True(holder.IsSelected);
 
-				backing[0] = replacement;
+				backing[1] = replacement;
 				groups.Move(0, 1);
 
 				var adapter = platform.GetAdapter();
 				var rebound = Assert.IsType<TemplatedItemViewHolder>(
-					adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(1)));
-				adapter.OnBindViewHolder(rebound, 1);
+					adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(2)));
+				adapter.OnBindViewHolder(rebound, 2);
 				Assert.Same(replacement, rebound.View.BindingContext);
 				adapter.OnViewRecycled(rebound);
 			});
+		}
+
+		[Fact]
+		public Task GroupedTapOptOutKeepsProjectedSelectionsWithoutRepeatedGroupSearches()
+		{
+			SetupBuilder();
+			const int unselectedCount = 100;
+			const int selectedCount = 20;
+			int comparisons = 0;
+			var groups = new ObservableCollection<System.Collections.IEnumerable>
+			{
+				Enumerable.Range(0, unselectedCount).Select(_ => new ComparisonCountingItem(() => comparisons++)),
+				Enumerable.Range(0, selectedCount).Select(_ => new object())
+			};
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				SelectionMode = SelectionMode.Multiple
+			};
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+			collectionView.ItemTapped += OnTap;
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var source = Assert.IsType<ObservableGroupedSource>(
+					Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter()).ItemsSource);
+				for (int i = 0; i < selectedCount; i++)
+					collectionView.SelectedItems.Add(source.GetItem(unselectedCount + i));
+
+				collectionView.ItemTapped -= OnTap;
+				comparisons = 0;
+				groups.Add(new[] { new object() });
+
+				Assert.InRange(comparisons, 0, unselectedCount);
+				for (int i = 0; i < selectedCount; i++)
+					Assert.Same(collectionView.SelectedItems[i], source.GetItem(unselectedCount + i));
+			});
+		}
+
+		sealed class ComparisonCountingItem(System.Action compare)
+		{
+			public override bool Equals(object obj)
+			{
+				compare();
+				return ReferenceEquals(this, obj);
+			}
+
+			public override int GetHashCode() => RuntimeHelpers.GetHashCode(this);
 		}
 
 		[Fact]
@@ -2111,8 +2163,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task RemovingTapObserverKeepsSelectedGroupSnapshotAfterSiblingAppend()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task RemovingTapObserverKeepsSelectedGroupSnapshotAfterSiblingAppend(bool selectWithTap)
 		{
 			SetupBuilder();
 			var groups = new ObservableCollection<System.Collections.IEnumerable>
@@ -2134,7 +2188,10 @@ namespace Microsoft.Maui.DeviceTests
 				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				var displayed = holder.View.BindingContext;
-				Assert.True(holder.ItemView.PerformClick());
+				if (selectWithTap)
+					Assert.True(holder.ItemView.PerformClick());
+				else
+					collectionView.SelectedItems.Add(displayed);
 				Assert.Same(displayed, Assert.Single(collectionView.SelectedItems));
 
 				collectionView.ItemTapped -= OnTap;
@@ -2144,7 +2201,10 @@ namespace Microsoft.Maui.DeviceTests
 				platform.GetAdapter().OnBindViewHolder(rebound, 0);
 				Assert.Same(displayed, rebound.View.BindingContext);
 				Assert.True(rebound.IsSelected);
-				Assert.True(rebound.ItemView.PerformClick());
+				if (selectWithTap)
+					Assert.True(rebound.ItemView.PerformClick());
+				else
+					collectionView.SelectedItems.Clear();
 				Assert.Empty(collectionView.SelectedItems);
 
 				groups.Add(new[] { new object() });

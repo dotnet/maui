@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Runtime.CompilerServices;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -19,6 +20,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _hasLiveCountGroups;
 		bool _buildingGroupOffsets;
 		bool _disposed;
+		ConditionalWeakTable<object, object> _tapSelections;
+		static readonly object NullTapSelection = new();
 		readonly WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
 		WeakEventProxyFinalizer _weakProxyFinalizer;
@@ -318,6 +321,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			HashSet<IItemsViewSource> retainedSources = null;
 			if (change is not null && HasDeferredItems && _groupableItemsView is SelectableItemsView selectable)
 			{
+				var tapEnabled = selectable.IsItemTapEnabled;
+				var selected = tapEnabled ? null : GetActiveTapSelections(selectable);
 				for (int i = 0; i < _groups.Count; i++)
 				{
 					var source = _groups[i];
@@ -330,7 +335,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(source is ObservableItemsSource
 							? ReferenceEquals(group, _groupSource[newIndex])
 							: IsSameGroup(group, _groupSource[newIndex])) &&
-						(selectable.IsItemTapEnabled || ContainsSelection(source, selectable)))
+						(tapEnabled || (selected is not null && ContainsSelection(source, selected))))
 					{
 						(snapshots ??= new()).Add(newIndex, source);
 						(retainedSources ??= new()).Add(source);
@@ -338,23 +343,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			static bool ContainsSelection(IItemsViewSource source, SelectableItemsView selectable)
+			static bool ContainsSelection(IItemsViewSource source, HashSet<object> selected)
 			{
-				// A selected projected item still needs its display snapshot after tap opt-out.
-				if (source is ObservableItemsSource { HasDeferredGroupSnapshot: false })
+				IList items = source switch
+				{
+					ListSource list => list.Items,
+					ObservableItemsSource observable => observable.DeferredGroupSnapshot,
+					_ => null
+				};
+				if (items is null)
 					return false;
 
-				if (selectable.SelectionMode == SelectionMode.Single)
-					return selectable.SelectedItem is { } item && source.GetPosition(item) >= 0;
-
-				if (selectable.SelectionMode == SelectionMode.Multiple)
+				for (int i = 0; i < items.Count; i++)
 				{
-					var selected = selectable.SelectedItems;
-					for (int i = 0; i < selected.Count; i++)
-					{
-						if (source.GetPosition(selected[i]) >= 0)
-							return true;
-					}
+					if (selected.Contains(items[i] ?? NullTapSelection))
+						return true;
 				}
 
 				return false;
@@ -382,6 +385,53 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_displayedGroups.Add((group, n));
 				}
 			}
+		}
+
+		internal void UpdateTapSelectionRetention(SelectableItemsView selectable, bool tapEnabled)
+		{
+			_tapSelections = null;
+			if (tapEnabled)
+				return;
+
+			if (selectable.SelectionMode == SelectionMode.Single && selectable.SelectedItem is { } item)
+			{
+				Capture(item);
+			}
+			else if (selectable.SelectionMode == SelectionMode.Multiple)
+			{
+				var items = selectable.SelectedItems;
+				for (int i = 0; i < items.Count; i++)
+					Capture(items[i]);
+			}
+
+			void Capture(object selected) =>
+				(_tapSelections ??= new()).TryAdd(selected ?? NullTapSelection, NullTapSelection);
+		}
+
+		HashSet<object> GetActiveTapSelections(SelectableItemsView selectable)
+		{
+			// Do not retain items selected after tap opt-out or root rows that are no longer selected.
+			if (_tapSelections is null)
+				return null;
+
+			HashSet<object> selected = null;
+			if (selectable.SelectionMode == SelectionMode.Single)
+			{
+				if (selectable.SelectedItem is { } item && _tapSelections.TryGetValue(item, out _))
+					selected = new(ReferenceEqualityComparer.Instance) { item };
+			}
+			else if (selectable.SelectionMode == SelectionMode.Multiple)
+			{
+				var items = selectable.SelectedItems;
+				for (int i = 0; i < items.Count; i++)
+				{
+					var item = items[i] ?? NullTapSelection;
+					if (_tapSelections.TryGetValue(item, out _))
+						(selected ??= new(ReferenceEqualityComparer.Instance)).Add(item);
+				}
+			}
+
+			return selected;
 		}
 
 		static int MapSourceIndex(int index, NotifyCollectionChangedEventArgs change, int resolvedAddIndex = -1)
