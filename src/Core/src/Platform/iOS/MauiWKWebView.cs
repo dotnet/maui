@@ -223,9 +223,16 @@ namespace Microsoft.Maui.Platform
 
 								if (attachedView.Configuration.WebsiteDataStore.Handle == Configuration.WebsiteDataStore.Handle)
 								{
-									if (!await handler.SyncPlatformCookiesAsync(requestUri.AbsoluteUri, OwnsIndependentLoad) ||
-										!OwnsIndependentLoad())
-										return;
+									CookieContainer? independentCookieJar;
+									bool independentCookiesSynced;
+									do
+									{
+										independentCookieJar = view.Cookies;
+										independentCookiesSynced = await handler.SyncPlatformCookiesAsync(requestUri.AbsoluteUri, OwnsIndependentLoad);
+										if (!OwnsIndependentLoad())
+											return;
+									}
+									while (!independentCookiesSynced || !ReferenceEquals(independentCookieJar, view.Cookies));
 								}
 								else if (cookies.GetCookies(requestUri).Count != 0)
 									return;

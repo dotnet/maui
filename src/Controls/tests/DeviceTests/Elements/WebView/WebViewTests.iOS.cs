@@ -380,11 +380,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(true, false, false)]
-		[InlineData(true, true, false)]
-		[InlineData(true, false, true)]
-		public async Task SecondNativeManagedWebViewLoadsHttpUrl(bool withCookieContainer, bool withUnrelatedCookie, bool withDestinationCookie)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(true, false, true, false)]
+		[InlineData(true, false, true, true)]
+		public async Task SecondNativeManagedWebViewLoadsHttpUrl(bool withCookieContainer, bool withUnrelatedCookie, bool withDestinationCookie, bool replaceContainer)
 		{
 			SetupBuilder();
 
@@ -410,7 +411,15 @@ namespace Microsoft.Maui.DeviceTests
 
 				await view.AttachAndRun(async () =>
 				{
-					view.LoadUrl(url);
+					var load = view.LoadUrlAsync(url, null);
+					if (replaceContainer)
+					{
+						Assert.False(load.IsCompleted);
+						var replacement = new CookieContainer();
+						replacement.Add(new Uri(url), new Cookie(cookieName, "ready", "/"));
+						webView.Cookies = replacement;
+					}
+					await load;
 					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
 					if (withDestinationCookie)
 						Assert.Contains($"{cookieName}=ready", Assert.Single(server.RequestsFor("/plain")).GetHeader("Cookie"));
