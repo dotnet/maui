@@ -271,6 +271,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, SnapPointsType.Mandatory, SnapPointsAlignment.End)]
 		[InlineData(false, SnapPointsType.Mandatory, SnapPointsAlignment.End, false, 10)]
 		[InlineData(true, SnapPointsType.Mandatory, SnapPointsAlignment.End, false, 10)]
+		[InlineData(false, SnapPointsType.Mandatory, SnapPointsAlignment.End, true, 10)]
+		[InlineData(true, SnapPointsType.Mandatory, SnapPointsAlignment.End, true, 10)]
 		public async Task ReplacingVerticalSourceFromNonzeroPositionDefersFirstItemSelection(bool assignCurrentItem,
 			SnapPointsType snapPointsType, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center,
 			bool isScrollAnimated = false, int itemSpacing = 0)
@@ -301,6 +303,10 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => controller.InitialPositionSet &&
 					carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, items[1]) &&
 					!controller.IsScrollInteractionActive());
+				if (isScrollAnimated)
+				{
+					await WaitForQueuedInitialPositionPasses();
+				}
 
 				var changes = new List<object>();
 				var commandItems = new List<object>();
