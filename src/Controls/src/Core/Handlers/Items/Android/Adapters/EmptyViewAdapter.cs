@@ -668,7 +668,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					when element.GetType() == typeof(ContentView) && !HasStatesOrTriggers(contentView) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
-							property == VisualElement.OpacityProperty) && HasExplicitSource(binding)),
+							IsPresentationProperty(property)) && HasExplicitSource(binding)),
 				_ => element.HasBindingsOtherThan(),
 			};
 			if (hasBindings)
