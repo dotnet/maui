@@ -3346,6 +3346,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, BindingMode.OneWayToSource)]
+		[InlineData(true, BindingMode.OneWayToSource)]
+		[InlineData(true, BindingMode.TwoWay)]
+		public void StableRelativeItemsReconcileBeforeCollectionObservers(bool templatedParent, BindingMode mode)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), mode);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var host = new ItemsTemplateHost { Options = items, BindingContext = new PickerSelectionContext(items) };
+			if (templatedParent)
+				host.ControlTemplate = new ControlTemplate(() => picker);
+			else
+				host.Content = picker;
+			picker.SetBinding(Picker.ItemsSourceProperty, templatedParent
+				? new Binding(nameof(ItemsTemplateHost.Options), BindingMode.OneWay, source: RelativeBindingSource.TemplatedParent)
+				: new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))));
+			var previous = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			if (mode == BindingMode.OneWayToSource)
+				picker.SelectedIndex = 1;
+			Assert.Equal("B", picker.SelectedItem);
+			var previousWrites = previous.IndexWrites;
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var next = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(previousWrites, previous.IndexWrites);
+			GC.KeepAlive(host);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void TemplatedItemsRemovalReconcilesAfterTwoWaySelectionsReattach(bool hasFollowingItem)

@@ -344,8 +344,7 @@ namespace Microsoft.Maui.Controls
 
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 				if (itemBinding is null &&
-					(itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
-					 HasAncestorElementSource(itemsBinding) ||
+					(itemsBinding is null || (itemsBinding is not MultiBinding && HasOnlyIndependentSources(itemsBinding, this)) ||
 					 (itemsBinding == _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding))) &&
 					CanReconcileWithReattachedOutputIndex(indexBinding))
 					return true;
@@ -370,7 +369,10 @@ namespace Microsoft.Maui.Controls
 							(itemBinding is MultiBinding multiBinding && HasOnlyIndependentSources(multiBinding))));
 				}
 
-				if (HasSelfSource(itemsBinding) && itemBinding is null && CanReconcileWithAppliedIndex(indexBinding))
+				if (itemBinding is null &&
+					(HasSelfSource(itemsBinding) || (HasTemplatedParentSource(itemsBinding) &&
+					 !_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext)) &&
+					CanReconcileWithAppliedIndex(indexBinding))
 					return true;
 
 				if (itemBinding is null && CanReconcileIndexBeforeImplicitItemsSourceReattaches(itemsBinding, indexBinding))
