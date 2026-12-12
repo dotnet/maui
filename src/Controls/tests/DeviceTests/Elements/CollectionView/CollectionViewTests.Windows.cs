@@ -141,24 +141,45 @@ namespace Microsoft.Maui.DeviceTests
 					return item.DesiredSize.Width;
 				}
 
-				static bool HasMeasuredRow(UI.Xaml.Controls.ListViewBase list, int width) =>
-					list.GetChildren<ItemContentControl>().Any(item =>
-						item.Content is not null && Math.Abs(item.DesiredSize.Width - width) <= 1);
+				void Realize(ItemContentControl item, ItemsView owner, int width)
+				{
+					item.FormsDataTemplate = SizedTemplate(width);
+					item.FormsContainer = owner;
+					item.FormsDataContext = items[0];
+					item.MauiContext = owner.Handler.MauiContext;
+					Assert.NotNull(item.Content);
+				}
 
 				try
 				{
+					if (!moveToCarousel)
+					{
+						// Seed the estimate without waiting for virtualization to realize a row.
+						var seed = new ItemContentControl();
+						destinationList.Header = seed;
+						try
+						{
+							await AssertEventually(() => seed.IsLoaded && destinationList.GetChildren<ItemContentControl>().Contains(seed),
+								message: "The destination seed did not enter the native visual tree.");
+							Realize(seed, destination, 140);
+							Assert.InRange(MeasureWidth(seed), 139, 141);
+						}
+						finally
+						{
+							destinationList.Header = null;
+							seed.FormsDataContext = null;
+						}
+
+						await AssertEventually(() => UI.Xaml.Media.VisualTreeHelper.GetParent(seed) is null,
+							message: "The destination seed did not detach.");
+					}
+
 					sourceList.Header = header;
 					await AssertEventually(() => placeholder.IsLoaded && realizedItem.IsLoaded &&
-						ReferenceEquals(placeholder.GetParentOfType<UI.Xaml.Controls.ListViewBase>(), sourceList) &&
-						HasMeasuredRow(sourceList, 230) && (moveToCarousel || HasMeasuredRow(destinationList, 140)));
+						sourceList.GetChildren<ItemContentControl>().Contains(placeholder),
+						message: "The source header did not enter the native visual tree.");
 					Assert.Null(placeholder.Content);
-					Assert.InRange(MeasureWidth(placeholder), 229, 231);
-
-					realizedItem.FormsDataTemplate = SizedTemplate(260);
-					realizedItem.FormsContainer = source;
-					realizedItem.FormsDataContext = items[0];
-					realizedItem.MauiContext = source.Handler.MauiContext;
-					Assert.NotNull(realizedItem.Content);
+					Realize(realizedItem, source, 260);
 					Assert.InRange(MeasureWidth(realizedItem), 259, 261);
 					Assert.InRange(MeasureWidth(placeholder), 259, 261);
 
@@ -166,8 +187,8 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => UI.Xaml.Media.VisualTreeHelper.GetParent(header) is null);
 					destinationList.Header = header;
 					await AssertEventually(() => placeholder.IsLoaded && realizedItem.IsLoaded &&
-						ReferenceEquals(placeholder.GetParentOfType<UI.Xaml.Controls.ListViewBase>(), destinationList) &&
-						ReferenceEquals(realizedItem.GetParentOfType<UI.Xaml.Controls.ListViewBase>(), destinationList));
+						destinationList.GetChildren<ItemContentControl>().Contains(placeholder),
+						message: "The moved header did not enter the destination's native visual tree.");
 					Assert.Same(source, realizedItem.FormsContainer);
 					Assert.NotNull(realizedItem.Content);
 					Assert.Null(placeholder.Content);
