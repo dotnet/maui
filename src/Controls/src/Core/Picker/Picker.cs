@@ -1752,6 +1752,18 @@ namespace Microsoft.Maui.Controls
 						UpdateHandlerItems();
 					}
 #endif
+#if ANDROID
+					// Material has no stock ItemsSource mapping to perform the pending Items refresh.
+					if (_handlerItemsPending && Handler is ElementHandler materialHandler &&
+						materialHandler is IMaterialPickerHandler &&
+						materialHandler._mapper.GetProperty(nameof(ItemsSource)) is not null &&
+						GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+						IsInputOnlySelectionBinding(SelectedIndexProperty))
+					{
+						_deferredItemsSourceHandler = null;
+						UpdateHandlerItems();
+					}
+#endif
 
 					var binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 					if (Handler is not null && binding != _reattachedIndexBinding && CanMapStableTwoWayIndexInBindingOrder(binding))
