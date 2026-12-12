@@ -1361,11 +1361,15 @@ namespace Microsoft.Maui.DeviceTests
 		{
 		}
 
-		sealed class TestRowClickListener : Java.Lang.Object, global::Android.Views.View.IOnClickListener
+		sealed class TestRowClickListener(System.Action<AView> onClick = null) : Java.Lang.Object, AView.IOnClickListener
 		{
 			public int ClickCount { get; private set; }
 
-			public void OnClick(global::Android.Views.View view) => ClickCount++;
+			public void OnClick(AView view)
+			{
+				ClickCount++;
+				onClick?.Invoke(view);
+			}
 		}
 
 		[Fact]
@@ -1881,6 +1885,65 @@ namespace Microsoft.Maui.DeviceTests
 				if (hasAppListener)
 					view.SetOnClickListener(null);
 			});
+		}
+
+		[Fact]
+		public async Task CustomTemplatedHolderTapReportsItsDisplayedDeferredItem()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CustomTemplatedRowCollectionViewHandler>();
+			}));
+
+			object commandItem = null;
+			ItemTappedEventArgs tap = null;
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new ProjectingNotifyingItemsSource(),
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = SelectionMode.Single
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CustomTemplatedRowCollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+				Assert.NotNull(displayed);
+				var row = Assert.IsType<ItemContentView>(holder.ItemView);
+				using var listener = new TestRowClickListener(holder.OnClick);
+				row.SetOnClickListener(listener);
+				try
+				{
+					collectionView.ItemTapped += (_, args) => tap = args;
+					collectionView.ItemTappedCommand = new Command(item => commandItem = item);
+
+					Assert.Same(listener, row.ClickListener);
+					Assert.True(row.PerformClick());
+					Assert.Equal(1, listener.ClickCount);
+					Assert.NotNull(tap);
+					Assert.Same(displayed, tap.Item);
+					Assert.Same(displayed, commandItem);
+					Assert.Same(displayed, collectionView.SelectedItem);
+				}
+				finally
+				{
+					row.SetOnClickListener(holder);
+				}
+			});
+		}
+
+		class CustomTemplatedRowCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new CustomTemplatedRowAdapter(VirtualView);
+
+			class CustomTemplatedRowAdapter(ReorderableItemsView itemsView) : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>(itemsView)
+			{
+				public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
+					new TemplatedItemViewHolder(new ItemContentView(parent.Context), ItemsView.ItemTemplate, isSelectionEnabled: true);
+			}
 		}
 
 		class CustomRowCollectionViewHandler : CollectionViewHandler

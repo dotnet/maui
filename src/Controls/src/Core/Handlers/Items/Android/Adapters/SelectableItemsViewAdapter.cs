@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			selectable.ClearBoundItem();
 			// A tap observer may be attached after this row is already on screen.
-			if (selectable.UsesAdapterClickPolicy && HasDeferredItems(position))
+			if (HasDeferredItems(position))
 			{
 				selectable.BoundItem = item;
 				selectable.HasBoundItem = true;
