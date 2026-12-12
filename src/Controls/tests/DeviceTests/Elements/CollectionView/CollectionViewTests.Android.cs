@@ -2250,8 +2250,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task SelectionOnlyBindingPreservesCustomRowClickOptOut()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task SelectionOnlyBindingPreservesCustomRowClickOptOut(bool optOutAtCreation, bool keepListener)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -2265,28 +2268,51 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label()),
 				SelectionMode = SelectionMode.Single
 			};
-
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var platform = CreateHandler<BindingClickOptOutCollectionViewHandler>(collectionView).PlatformView;
+				var handler = CreateHandler<BindingClickOptOutCollectionViewHandler>(collectionView);
+				handler.OptOutAtCreation = optOutAtCreation;
+				handler.KeepListener = keepListener;
+				var platform = handler.PlatformView;
 				var holder = LayoutAndGetViewHolder(platform);
 				Assert.False(holder.ItemView.Clickable);
-				Assert.False(holder.ItemView.HasOnClickListeners);
+				Assert.Equal(keepListener, holder.ItemView.HasOnClickListeners);
+				platform.GetAdapter().OnBindViewHolder(holder, 0);
+				Assert.False(holder.ItemView.Clickable);
+				Assert.Equal(keepListener, holder.ItemView.HasOnClickListeners);
 				Assert.Null(collectionView.SelectedItem);
 			});
 		}
 
 		class BindingClickOptOutCollectionViewHandler : CollectionViewHandler
 		{
-			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
-				new BindingClickOptOutAdapter(VirtualView);
+			internal bool OptOutAtCreation { get; set; }
+			internal bool KeepListener { get; set; }
 
-			class BindingClickOptOutAdapter(ReorderableItemsView view) : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>(view)
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new BindingClickOptOutAdapter(this);
+
+			class BindingClickOptOutAdapter(BindingClickOptOutCollectionViewHandler handler) : ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>(handler.VirtualView)
 			{
+				public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType)
+				{
+					var holder = base.OnCreateViewHolder(parent, viewType);
+					if (handler.OptOutAtCreation)
+						DisableClick(holder);
+					return holder;
+				}
+
 				protected override void BindTemplatedItemViewHolder(TemplatedItemViewHolder holder, object context)
 				{
 					base.BindTemplatedItemViewHolder(holder, context);
-					holder.ItemView.SetOnClickListener(null);
+					if (!handler.OptOutAtCreation)
+						DisableClick(holder);
+				}
+
+				void DisableClick(RecyclerView.ViewHolder holder)
+				{
+					if (!handler.KeepListener)
+						holder.ItemView.SetOnClickListener(null);
 					holder.ItemView.Clickable = false;
 				}
 			}

@@ -35,8 +35,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			// Refresh recycled holders before a custom binding can opt the row out of clicks.
-			UpdateClickListener(selectable, refreshSelectionListener: !ItemsView.IsItemTapEnabled);
+			// Restore missing listeners on clickable rows without resetting an adapter's native click opt-out.
+			UpdateClickListener(selectable, refreshSelectionListener: !ItemsView.IsItemTapEnabled &&
+				selectable.UsesAdapterClickPolicy && selectable.ItemView.Clickable);
 			base.OnBindViewHolder(holder, position);
 
 			// RecyclerView can rebind a holder without recycling it first.
