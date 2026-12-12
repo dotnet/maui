@@ -459,8 +459,12 @@ namespace Microsoft.Maui.Controls
 								return true;
 						}
 
-						_itemBindingApplied = true;
-						_indexRequestedAfterItemBinding = false;
+						// A composite may publish its cached value before its writable ancestor child reattaches.
+						if (GetTwoWayTypedAncestorItemBinding(out _)?.HasOutgoingBindingContextSource(this) != true)
+						{
+							_itemBindingApplied = true;
+							_indexRequestedAfterItemBinding = false;
+						}
 					}
 				}
 				else if (specificity == SetterSpecificity.ManualValueSetter && _indexRequest is not null)

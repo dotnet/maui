@@ -6311,6 +6311,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", picker.SelectedItem);
 		}
 
+		[Fact]
+		public void IndexSetFromLaterTitleBindingDoesNotWriteToOutgoingCompositeAncestor()
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			var previous = new PickerSelectionContext(null, "A") { Caption = "First" };
+			var incoming = new PickerSelectionContext(null, "B") { Caption = "Second" };
+			var parent = new ContentView { BindingContext = previous, Content = picker };
+			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			{
+				Mode = BindingMode.TwoWay,
+				Bindings =
+				[
+					new TypedBinding<PickerSelectionContext, string>(
+						model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
+					{
+						Mode = BindingMode.TwoWay,
+						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+					}
+				],
+				Converter = new PickerItemConverter()
+			});
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			var previousWrites = previous.ItemWrites;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.SelectedIndex = 1;
+			};
+
+			parent.BindingContext = incoming;
+
+			Assert.Equal(previousWrites, previous.ItemWrites);
+			Assert.Equal("A", previous.SelectedItem);
+			Assert.Equal("B", incoming.SelectedItem);
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
