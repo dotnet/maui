@@ -184,7 +184,8 @@ namespace Microsoft.Maui.DeviceTests
 			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
 			var model = new NavigationViewItemViewModel { IsEnabled = true, Icon = new UI.Xaml.Controls.SymbolIcon() };
 			item.DataContext = model;
-			await item.AttachAndRun(async () =>
+			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+			await host.AttachAndRun(async () =>
 			{
 				await AssertEventually(() => ReferenceEquals(item.Icon, model.Icon));
 				var brandIcon = new UI.Xaml.Controls.SymbolIcon();
@@ -207,6 +208,12 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(brandIcon, item.Icon);
 				Assert.Equal(AccessibilityView.Raw, NativeAutomationProperties.GetAccessibilityView(item));
 
+				host.Children.Clear();
+				await AssertEventually(() => !item.IsLoaded);
+				host.Children.Add(item);
+				await AssertEventually(() => item.IsLoaded);
+				Assert.Same(brandIcon, item.Icon);
+
 				item.DataContext = null;
 				Assert.NotNull(item.GetBindingExpression(WNavigationViewItem.IconProperty));
 				Assert.NotNull(item.GetBindingExpression(NativeAutomationProperties.AccessibilityViewProperty));
@@ -219,6 +226,33 @@ namespace Microsoft.Maui.DeviceTests
 				source.Content = AccessibilityView.Control;
 				await AssertEventually(() => ReferenceEquals(item.Icon, updatedIcon) &&
 					NativeAutomationProperties.GetAccessibilityView(item) == AccessibilityView.Control);
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabUpdatesPreserveNativeIconLiteral() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { Icon = new UI.Xaml.Controls.SymbolIcon() };
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(item.Icon, model.Icon));
+				model.Icon = null;
+				await AssertEventually(() => item.Icon is null);
+				model.Icon = new UI.Xaml.Controls.SymbolIcon();
+				await AssertEventually(() => ReferenceEquals(item.Icon, model.Icon));
+
+				var brandIcon = new UI.Xaml.Controls.SymbolIcon();
+				item.ClearValue(WNavigationViewItem.IconProperty);
+				item.Icon = brandIcon;
+				model.Icon = new UI.Xaml.Controls.SymbolIcon();
+				Assert.Same(brandIcon, item.Icon);
+
+				item.DataContext = null;
+				Assert.Same(brandIcon, item.Icon);
 			}, MauiContext);
 		});
 

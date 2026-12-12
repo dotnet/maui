@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls.Platform
 		NavigationViewItemViewModel _viewModel;
 		ShellFlyoutItemView _flyoutItemView;
 		TemplateValueSource _templateBackground, _templateContent, _templateAccessibilityView, _templateIsEnabled;
-		TemplateValueSource _templateMenuItemsSource, _templateAutomationId;
+		TemplateValueSource _templateMenuItemsSource, _templateAutomationId, _templateIcon;
 		TemplateValueSource _templateBadgeBackground, _templateBadgeForeground;
 		long _flyoutSelectionToken;
 		bool _trackingItem;
@@ -154,8 +154,7 @@ namespace Microsoft.Maui.Controls.Platform
 				if (_viewModel == null)
 				{
 					TemplateValueSource.Clear(ref _templateContent, this, ContentProperty);
-					if (GetBindingExpression(IconProperty) is null)
-						ClearValue(IconProperty);
+					TemplateValueSource.Clear(ref _templateIcon, this, IconProperty);
 					TemplateValueSource.Clear(ref _templateBackground, this, BackgroundProperty);
 					TemplateValueSource.Clear(ref _templateIsEnabled, this, IsEnabledProperty);
 					ClearValue(IsSelectedProperty);
@@ -170,9 +169,8 @@ namespace Microsoft.Maui.Controls.Platform
 						TemplateValueSource.Update(ref _templateAccessibilityView, this, WAutomationProperties.AccessibilityViewProperty, _viewModel.AccessibilityView);
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Content))
 						TemplateValueSource.Update(ref _templateContent, this, ContentProperty, _viewModel.Content);
-					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.Icon)) &&
-						GetBindingExpression(IconProperty) is null)
-						Icon = _viewModel.Icon;
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Icon))
+						TemplateValueSource.Update(ref _templateIcon, this, IconProperty, _viewModel.Icon);
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Background))
 						TemplateValueSource.Update(ref _templateBackground, this, BackgroundProperty, _viewModel.Background);
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsEnabled))
