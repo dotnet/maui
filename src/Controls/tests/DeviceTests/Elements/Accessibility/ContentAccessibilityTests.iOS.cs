@@ -3947,9 +3947,76 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Theory]
+	[InlineData("Mapper")]
+	[InlineData("Event")]
+	[InlineData("Override")]
+	public Task RendererSemanticsRefreshesRoleWhenNativeAncestorIsExcluded(string customization) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView();
+			SemanticProperties.SetDescription(child, "Action");
+			var renderer = new CallbackExcludingRenderer(customization == "Mapper");
+			((IElementHandler)renderer).SetMauiContext(MauiContext);
+			child.Handler = renderer;
+			var layout = new Grid { child };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Actions");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			var nativeLayout = Assert.IsAssignableFrom<UIView>(layout.Handler?.PlatformView);
+			var nativeLabel = Assert.IsAssignableFrom<UILabel>(((IElementHandler)renderer).PlatformView);
+			Assert.True(nativeLabel.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			bool hide = true;
+			void UpdateNativeLayout() => nativeLayout.AccessibilityElementsHidden = hide;
+			if (customization == "Mapper")
+				renderer.SemanticsMapped = UpdateNativeLayout;
+			else if (customization == "Event")
+				renderer.ElementPropertyChanged += (_, e) =>
+				{
+					if (e.PropertyName == nameof(IView.Semantics))
+						UpdateNativeLayout();
+				};
+			else
+				renderer.SemanticsChanged = UpdateNativeLayout;
+
+			SemanticProperties.SetHint(child, "Hidden branch");
+			Assert.True(nativeLayout.AccessibilityElementsHidden);
+			Assert.True(nativeLabel.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			hide = false;
+			SemanticProperties.SetHint(child, "Visible branch");
+			Assert.False(nativeLayout.AccessibilityElementsHidden);
+			Assert.True(nativeLabel.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	sealed class CallbackExcludingRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>
 	{
 		public string? ExcludeOnProperty { get; set; }
+		public Action? SemanticsMapped { get; set; }
+		public Action? SemanticsChanged { get; set; }
+
+		public CallbackExcludingRenderer()
+		{
+		}
+
+		public CallbackExcludingRenderer(bool customizeMapper) : base(customizeMapper ? CreateMapper() : VisualElementRendererMapper)
+		{
+		}
+
+		static PropertyMapper<BoxView, IPlatformViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<BoxView, IPlatformViewHandler>(VisualElementRendererMapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), static (handler, _) =>
+				((CallbackExcludingRenderer)handler).SemanticsMapped?.Invoke());
+			return mapper;
+		}
 
 		protected override void OnElementChanged(ElementChangedEventArgs<BoxView> e)
 		{
@@ -3961,6 +4028,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		protected override void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
 		{
 			base.OnElementPropertyChanged(sender, e);
+			if (e.PropertyName == nameof(IView.Semantics))
+				SemanticsChanged?.Invoke();
 			if (ExcludeOnProperty is not null && e.PropertyName == ExcludeOnProperty)
 				Control!.IsAccessibilityElement = false;
 		}

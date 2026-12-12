@@ -13,6 +13,7 @@ using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
 using Android.Content;
 using PlatformView = Android.Views.View;
 #elif IOS
+using System.Runtime.CompilerServices;
 using ContentSemantics = Microsoft.Maui.Platform.SemanticExtensions;
 using PlatformView = UIKit.UIView;
 #endif
@@ -120,10 +121,28 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		partial void ElementPropertyChangedPartial(object sender, PropertyChangedEventArgs e);
 
 #if IOS || MACCATALYST
+		static readonly ConditionalWeakTable<Type, FrameworkPropertyChangedCallback> s_frameworkPropertyChangedCallbacks = new();
 		[ThreadStatic]
 		static WeakReference<IViewHandler>? s_rendererMappingAutomationRole;
 		[ThreadStatic]
 		static bool s_mappedAutomationRole;
+
+		sealed class FrameworkPropertyChangedCallback(bool usesFrameworkCallback)
+		{
+			internal bool UsesFrameworkCallback { get; } = usesFrameworkCallback;
+		}
+
+		bool UsesFrameworkPropertyChangedCallback()
+		{
+			var rendererType = GetType();
+			if (!s_frameworkPropertyChangedCallbacks.TryGetValue(rendererType, out var callback))
+				// Inspect virtual dispatch once per type without searching the app's methods by name.
+				callback = s_frameworkPropertyChangedCallbacks.GetValue(rendererType, _ =>
+					new(new Action<object, PropertyChangedEventArgs>(OnElementPropertyChanged).Method.DeclaringType
+						== typeof(VisualElementRenderer<TElement>)));
+
+			return callback.UsesFrameworkCallback;
+		}
 #endif
 
 		protected virtual void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -373,7 +392,12 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool isVisibility = property is nameof(IView.Visibility) or nameof(VisualElement.IsVisible);
 				bool isAutomationRole = property == AutomationProperties.IsInAccessibleTreeProperty.PropertyName;
 				var previousView = isSemantics ? ((IElementHandler)this).PlatformView as PlatformView : null;
-				bool wasAccessibleLeaf = isSemantics && previousView is not null && ContentSemantics.IsAccessibleLeaf(this, previousView);
+				bool wasAccessibleLeaf = previousView is not null && ElementPropertyChanged is null
+					&& ViewHandler.ViewMapper is PropertyMapper { HasOnlyFrameworkMappings: true }
+					&& _mapper is PropertyMapper
+					&& ReferenceEquals(_mapper.GetProperty(property), ViewHandler.ViewMapper.GetProperty(property))
+					&& ContentSemantics.IsAccessibleLeaf(this, previousView)
+					&& UsesFrameworkPropertyChangedCallback();
 				bool contentChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
 					|| (property == nameof(IContentView.Content) && element is IContentView);
 				bool affectsRole = enabled && (contentChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
