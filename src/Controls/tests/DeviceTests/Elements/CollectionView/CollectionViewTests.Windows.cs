@@ -999,8 +999,8 @@ namespace Microsoft.Maui.DeviceTests
 				SelectionMode = SelectionMode.Multiple,
 				ItemsSource = Enumerable.Range(0, 4).Select(i => i switch
 				{
-					0 => "not a group",
-					1 => (object)new[] { new GeneratedRow(1) },
+					0 => (object)new[] { new GeneratedRow(1) },
+					1 => "not a group",
 					2 => Enumerable.Range(2, 1).Select(value => new GeneratedRow(value)),
 					_ => sibling
 				})
