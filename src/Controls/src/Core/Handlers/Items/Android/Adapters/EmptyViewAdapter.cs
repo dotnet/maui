@@ -596,7 +596,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// An explicit, unbound height constrains the root even when descendants have bindings.
 				if (!isTemplate || height > 0 ||
 					(viewToMeasure is VisualElement { HeightRequest: 0 } fixedHeight && !fixedHeight.GetIsBound(VisualElement.HeightRequestProperty)) ||
-					(viewToMeasure is Element element && !HasPotentialSizingBindings(element)))
+					(viewToMeasure is Element element && !HasPotentialSizingBindings(element, !ItemsView.IsEnabled)))
 				{
 					return height;
 				}
@@ -615,8 +615,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return isTemplate ? double.NaN : 0;
 		}
 
-		static bool HasPotentialSizingBindings(Element element)
+		static bool HasPotentialSizingBindings(Element element, bool inheritsDisabled)
 		{
+			// The speculative template is not yet a logical child and can still be in the Normal state.
+			if (inheritsDisabled && element is VisualElement { IsEnabled: true } visual &&
+				HasPotentialSizingDisabledState(visual))
+			{
+				return true;
+			}
+
 			// IsEnabled can affect sizing indirectly through visual-state or trigger setters.
 			bool hasStatesOrTriggers = element is Layout layout && HasStatesOrTriggers(layout);
 			if (hasStatesOrTriggers && element.GetIsBound(VisualElement.IsEnabledProperty))
@@ -689,7 +696,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var children = element.LogicalChildrenInternal;
 			for (int i = 0; i < children.Count; i++)
 			{
-				if (HasPotentialSizingBindings(children[i]))
+				if (HasPotentialSizingBindings(children[i], inheritsDisabled))
 					return true;
 			}
 
@@ -737,6 +744,42 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			property == VisualElement.OpacityProperty ||
 			property == VisualElement.InputTransparentProperty ||
 			property == VisualElement.BackgroundColorProperty;
+
+		static bool HasPotentialSizingDisabledState(VisualElement element)
+		{
+			if (!element.HasVisualStateGroups())
+				return false;
+
+			var groups = VisualStateManager.GetVisualStateGroups(element);
+			for (int i = 0; i < groups.Count; i++)
+			{
+				var group = groups[i];
+				var states = group.States;
+				for (int j = 0; j < states.Count; j++)
+				{
+					var state = states[j];
+					if (state.Name == VisualStateManager.CommonStates.Disabled)
+					{
+						return state != group.CurrentState &&
+							(HasPotentialSizingSetters(state) || HasPotentialSizingSetters(group.CurrentState));
+					}
+				}
+			}
+
+			return false;
+
+			static bool HasPotentialSizingSetters(VisualState state)
+			{
+				var setters = state?.Setters;
+				for (int i = 0; setters is not null && i < setters.Count; i++)
+				{
+					if (!IsPresentationProperty(setters[i].Property))
+						return true;
+				}
+
+				return false;
+			}
+		}
 
 		static bool HasStatesOrTriggers(VisualElement element) =>
 			element.HasVisualStateGroups() ||

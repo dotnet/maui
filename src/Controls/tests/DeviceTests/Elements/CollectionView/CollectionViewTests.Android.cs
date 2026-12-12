@@ -884,6 +884,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, null)]
 		[InlineData(true, false, null)]
 		[InlineData(true, false, null, true)]
+		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, true)]
+		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, true, true)]
 		[InlineData(true, false, typeof(FooterGrid))]
 		[InlineData(true, false, typeof(HorizontalStackLayout))]
 		[InlineData(false, true, null)]
@@ -898,7 +900,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, null, false, nameof(VisualElement.Opacity))]
 		[InlineData(false, false, null, false, nameof(VisualElement.Opacity), FooterTriggerMode.EnterAction)]
 		[InlineData(false, false, null, false, nameof(VisualElement.Opacity), FooterTriggerMode.ExitAction)]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, string triggerProperty = null, FooterTriggerMode triggerMode = FooterTriggerMode.Setter)
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, string triggerProperty = null, FooterTriggerMode triggerMode = FooterTriggerMode.Setter, bool inheritDisabled = false, bool paintOnlyDisabledState = false)
 		{
 			SetupBuilder();
 			bool useExitAction = triggerMode == FooterTriggerMode.ExitAction;
@@ -912,10 +914,11 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 200,
 				HorizontalOptions = LayoutOptions.Start,
 				VerticalOptions = LayoutOptions.Start,
+				IsEnabled = !inheritDisabled,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
 				BindingContext = useRelativeSource ? model : null,
-				Footer = useRelativeSource ? null : triggerProperty == nameof(VisualElement.Opacity) ? (object)(useExitAction ? 1d : 0.5d) : model,
+				Footer = useRelativeSource || inheritDisabled ? null : triggerProperty == nameof(VisualElement.Opacity) ? (object)(useExitAction ? 1d : 0.5d) : model,
 				FooterTemplate = new DataTemplate(() =>
 				{
 					View footer = footerType == typeof(ContentView) ? new ContentView()
@@ -943,14 +946,23 @@ namespace Microsoft.Maui.DeviceTests
 									new VisualState
 									{
 										Name = VisualStateManager.CommonStates.Disabled,
-										Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
+										Setters =
+										{
+											paintOnlyDisabledState
+												? new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red }
+												: new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d }
+										}
 									}
 								}
 							}
 						});
-						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(nameof(FooterLayout.IsEnabled)) { FallbackValue = true });
+						if (inheritDisabled)
+							footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
+						else
+							footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(nameof(FooterLayout.IsEnabled)) { FallbackValue = true });
 						Assert.True(footer.IsEnabled);
 						Assert.True(sizingView.IsEnabled);
+						Assert.Equal(-1d, sizingView.HeightRequest);
 					}
 					else if (triggerProperty is not null)
 					{
@@ -1000,6 +1012,14 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
 			{
 				var recyclerView = handler.PlatformView;
+				if (paintOnlyDisabledState)
+				{
+					await AssertEventually(() => firstHeight.HasValue &&
+						recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView.Height == recyclerView.Height);
+					Assert.InRange(firstHeight.Value, 199d, 201d);
+					return;
+				}
+
 				int footerHeight = (int)recyclerView.Context.ToPixels(48);
 				int emptyHeight = (int)recyclerView.Context.ToPixels(152);
 				await AssertEventually(() =>
@@ -1013,6 +1033,12 @@ namespace Microsoft.Maui.DeviceTests
 						Math.Abs(footer.Bottom - (recyclerView.Height - recyclerView.PaddingBottom)) <= 2;
 				}, timeout: 5000);
 				Assert.Equal(0d, firstHeight);
+				if (inheritDisabled)
+				{
+					var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(1));
+					Assert.False(holder.View.IsEnabled);
+					Assert.False(holder.View.GetIsBound(VisualElement.IsEnabledProperty));
+				}
 			});
 		}
 
