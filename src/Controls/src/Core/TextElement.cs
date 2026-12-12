@@ -9,14 +9,14 @@ namespace Microsoft.Maui.Controls
 		/// The backing store for the <see cref="ITextElement.TextColor" /> bindable property.
 		/// </summary>
 		public static readonly BindableProperty TextColorProperty =
-			BindableProperty<Color>.CreateCompatible(nameof(ITextElement.TextColor), typeof(ITextElement), null,
+			BindableProperty.Create(nameof(ITextElement.TextColor), typeof(Color), typeof(ITextElement), null,
 									propertyChanged: OnTextColorPropertyChanged);
 
 		/// <summary>
 		/// The backing store for the <see cref="ITextElement.CharacterSpacing" /> bindable property.
 		/// </summary>
 		public static readonly BindableProperty CharacterSpacingProperty =
-			BindableProperty<double>.CreateCompatible(nameof(ITextElement.CharacterSpacing), typeof(ITextElement), 0.0d,
+			BindableProperty.Create(nameof(ITextElement.CharacterSpacing), typeof(double), typeof(ITextElement), 0.0d,
 				propertyChanged: OnCharacterSpacingPropertyChanged);
 
 		static void OnTextColorPropertyChanged(BindableObject bindable, object oldValue, object newValue)
@@ -24,21 +24,21 @@ namespace Microsoft.Maui.Controls
 			((ITextElement)bindable).OnTextColorPropertyChanged((Color)oldValue, (Color)newValue);
 		}
 
-		static void OnCharacterSpacingPropertyChanged(BindableObject bindable, double oldValue, double newValue)
+		static void OnCharacterSpacingPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			((ITextElement)bindable).OnCharacterSpacingPropertyChanged(oldValue, newValue);
+			((ITextElement)bindable).OnCharacterSpacingPropertyChanged((double)oldValue, (double)newValue);
 		}
 
 		/// <summary>
 		/// The backing store for the <see cref="ITextElement.TextTransform" /> bindable property.
 		/// </summary>
 		public static readonly BindableProperty TextTransformProperty =
-			BindableProperty<TextTransform>.CreateCompatible(nameof(ITextElement.TextTransform), typeof(ITextElement), TextTransform.Default,
+			BindableProperty.Create(nameof(ITextElement.TextTransform), typeof(TextTransform), typeof(ITextElement), TextTransform.Default,
 							propertyChanged: OnTextTransformPropertyChanged);
 
-		static void OnTextTransformPropertyChanged(BindableObject bindable, TextTransform oldValue, TextTransform newValue)
+		static void OnTextTransformPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 		{
-			((ITextElement)bindable).OnTextTransformChanged(oldValue, newValue);
+			((ITextElement)bindable).OnTextTransformChanged((TextTransform)oldValue, (TextTransform)newValue);
 		}
 	}
 }

@@ -11,7 +11,6 @@ using AndroidX.Activity;
 using AndroidX.Core.View;
 using AndroidX.Fragment.App;
 using Microsoft.Maui.LifecycleEvents;
-using Microsoft.Maui.Platform;
 using AAnimation = Android.Views.Animations.Animation;
 using AColor = Android.Graphics.Color;
 using AView = Android.Views.View;
@@ -25,49 +24,7 @@ namespace Microsoft.Maui.Controls.Platform
 		AAnimation? _dismissAnimation;
 		bool _platformActivated;
 
-		// Fragment tags of the presented modals, bottom to top.
-		readonly List<string> _modals = [];
-
-		// Sheets by fragment tag: once the user dismissed one, the fragment manager no longer finds it, but its page still needs releasing.
-		readonly Dictionary<string, BottomSheetModalFragment> _sheetFragments = [];
-		readonly Dictionary<Page, string> _sheetTags = [];
-
-		// Sheets the user dismissed, kept until the modal stack has popped them.
-		readonly Dictionary<Page, BottomSheetModalFragment> _dismissedSheets = [];
-
-		partial void OnPlatformModalRemoved(Page modal)
-		{
-			if (!_sheetTags.Remove(modal, out var dialogFragmentId))
-				return;
-
-			_modals.Remove(dialogFragmentId);
-			if (_sheetFragments.Remove(dialogFragmentId, out var sheetFragment))
-				_dismissedSheets[modal] = sheetFragment;
-		}
-
-		partial void ReleasePlatformModal(Page modal)
-		{
-			if (_dismissedSheets.Remove(modal, out var sheetFragment))
-				sheetFragment.ReleasePage();
-		}
-
-		partial void OnPlatformModalPagesCleared()
-		{
-			foreach (var dialogFragmentId in _sheetFragments.Keys)
-				_modals.Remove(dialogFragmentId);
-
-			// The sheets belong to the platform window being torn down: a new presentation creates new fragments, so the old
-			// ones let go of their pages and are forgotten.
-			foreach (var sheetFragment in _sheetFragments.Values)
-				sheetFragment.ReleasePage();
-
-			foreach (var sheetFragment in _dismissedSheets.Values)
-				sheetFragment.ReleasePage();
-
-			_sheetFragments.Clear();
-			_sheetTags.Clear();
-			_dismissedSheets.Clear();
-		}
+		readonly Stack<string> _modals = [];
 
 		partial void InitializePlatform()
 		{
@@ -88,15 +45,13 @@ namespace Microsoft.Maui.Controls.Platform
 			if (CurrentPage is not null &&
 				_window.Page != CurrentPage)
 			{
-				// Clearing the platform modals forgets the sheets, which are dismissed with the other modals below.
-				var dialogFragmentIds = _modals.ToArray();
 				ClearModalPages(xplat: true, platform: true);
 
 				var fragmentManager = WindowMauiContext.GetFragmentManager();
 
-				for (int i = dialogFragmentIds.Length - 1; i >= 0; i--)
+				foreach (var dialogFragmentId in _modals)
 				{
-					var dialogFragment = (DialogFragment?)fragmentManager.FindFragmentByTag(dialogFragmentIds[i]);
+					var dialogFragment = (ModalFragment?)fragmentManager.FindFragmentByTag(dialogFragmentId);
 					dialogFragment?.Dismiss();
 				}
 				_modals.Clear();
@@ -144,23 +99,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var fragmentManager = WindowMauiContext.GetFragmentManager();
 
-			var dialogFragmentId = _modals[_modals.Count - 1];
-			_modals.RemoveAt(_modals.Count - 1);
-			_sheetTags.Remove(modal);
-			var fragment = fragmentManager.FindFragmentByTag(dialogFragmentId);
-
-			if (_sheetFragments.Remove(dialogFragmentId, out var sheetFragment))
-			{
-				// A sheet keeps Material's own dismissal: only suppressing the animation applies to it.
-				var presenterPage = _platformModalPages.Count > 0 ? _platformModalPages[_platformModalPages.Count - 1] : _window.Page;
-				if (Animations.PageTransitionResolver.Resolve(Animations.NavigationTransitionKind.PopModal, modal, presenterPage, animated).IsSuppressed)
-					animated = false;
-
-				await sheetFragment.DismissAsync(animated);
-				return modal;
-			}
-
-			var dialogFragment = fragment as ModalFragment;
+			var dialogFragmentId = _modals.Pop();
+			var dialogFragment = (ModalFragment?)fragmentManager.FindFragmentByTag(dialogFragmentId);
 
 			// If for the dialog is null what we want to do?
 			if (dialogFragment is null)
@@ -176,19 +116,6 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var source = new TaskCompletionSource<Page>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-			// Page transitions: the modal's own dismissal, or a per-navigation one.
-			var presenter = _platformModalPages.Count > 0 ? _platformModalPages[_platformModalPages.Count - 1] : _window.Page;
-			var resolved = Animations.PageTransitionResolver.Resolve(Animations.NavigationTransitionKind.PopModal, modal, presenter, animated);
-			if (resolved.IsSuppressed)
-			{
-				animated = false;
-			}
-			else if (!resolved.IsPlatformDefault && animated)
-			{
-				_dismissAnimation = resolved.Platform.CreateAnimation(false);
-				animated = _dismissAnimation is not null;
-			}
 
 			if (animated && dialogFragment.View is not null)
 			{
@@ -261,47 +188,15 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			var parentView = GetModalParentView();
 
-			// Page transitions: the modal's own presentation, or a per-navigation one.
-			var presenter = _platformModalPages.Count > 1 ? _platformModalPages[_platformModalPages.Count - 2] : _window.Page;
-			var resolved = Animations.PageTransitionResolver.Resolve(Animations.NavigationTransitionKind.PushModal, presenter, modal, animated);
-
-			if (BottomSheet.GetIsEnabled(modal))
-			{
-				// Reconciliation can restore the sheet before its dismissed fragment's navigation callback completes.
-				ReleasePlatformModal(modal);
-
-				// A sheet keeps Material's own presentation: only suppressing the animation applies to it.
-				var sheetFragment = new BottomSheetModalFragment(WindowMauiContext, modal, animated && !resolved.IsSuppressed);
-				var sheetFragmentId = AView.GenerateViewId().ToString();
-				_modals.Add(sheetFragmentId);
-				_sheetFragments[sheetFragmentId] = sheetFragment;
-				_sheetTags[modal] = sheetFragmentId;
-				sheetFragment.Show(WindowMauiContext.GetFragmentManager(), sheetFragmentId);
-				await sheetFragment.PresentationTask;
-				return;
-			}
-
-			AAnimation? enterAnimation = null;
-			if (resolved.IsSuppressed)
-			{
-				animated = false;
-			}
-			else if (!resolved.IsPlatformDefault && animated)
-			{
-				enterAnimation = resolved.Platform.CreateAnimation(true);
-				animated = enterAnimation is not null;
-			}
-
-			var dialogFragment = new ModalFragment(WindowMauiContext, modal)
+			var dialogFragment = new ModalFragment(WindowMauiContext, _window, modal)
 			{
 				Cancelable = false,
-				IsAnimated = animated,
-				EnterAnimation = enterAnimation
+				IsAnimated = animated
 			};
 
 			var fragmentManager = WindowMauiContext.GetFragmentManager();
 			var dialogFragmentId = AView.GenerateViewId().ToString();
-			_modals.Add(dialogFragmentId);
+			_modals.Push(dialogFragmentId);
 			dialogFragment.Show(fragmentManager, dialogFragmentId);
 
 			if (animated)
@@ -327,6 +222,8 @@ namespace Microsoft.Maui.Controls.Platform
 
 		internal class ModalFragment : DialogFragment
 		{
+			readonly Window _window;
+			Page? _windowPage;
 			Page _modal;
 			IMauiContext _mauiWindowContext;
 			NavigationRootManager? _navigationRootManager;
@@ -339,11 +236,9 @@ namespace Microsoft.Maui.Controls.Platform
 
 			public bool IsAnimated { get; internal set; }
 
-			// A page transition's entrance, in place of the default slide-up.
-			internal AAnimation? EnterAnimation { get; set; }
-
-			public ModalFragment(IMauiContext mauiContext, Page modal)
+			public ModalFragment(IMauiContext mauiContext, Window window, Page modal)
 			{
+				_window = window;
 				_modal = modal;
 				_modal.Loaded += OnModalLoaded;
 				_modal.PropertyChanged += OnModalPagePropertyChanged;
@@ -519,8 +414,7 @@ namespace Microsoft.Maui.Controls.Platform
 						listener.Invalidate();
 						if (view is not null)
 						{
-							var animation = EnterAnimation ?? AnimationUtils.LoadAnimation(view.Context, Resource.Animation.nav_modal_default_enter_anim)!;
-							EnterAnimation = null;
+							var animation = AnimationUtils.LoadAnimation(view.Context, Resource.Animation.nav_modal_default_enter_anim)!;
 							view.StartAnimation(animation);
 							animation.AnimationEnd += OnAnimationEnded;
 						}
@@ -528,6 +422,44 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 				return rootView;
 			}
+
+			public override void OnViewCreated(AView view, Bundle? savedInstanceState)
+			{
+				base.OnViewCreated(view, savedInstanceState);
+				UpdateLayoutDirection(view);
+				_window.PropertyChanged += OnFlowDirectionChanged;
+				// IWindow.FlowDirection can come from the root page when the window uses MatchParent.
+				_windowPage = _window.Page;
+				if (_windowPage is not null)
+					_windowPage.PropertyChanged += OnFlowDirectionChanged;
+			}
+
+			public override void OnDestroyView()
+			{
+				_window.PropertyChanged -= OnFlowDirectionChanged;
+				if (_windowPage is not null)
+					_windowPage.PropertyChanged -= OnFlowDirectionChanged;
+				_windowPage = null;
+				base.OnDestroyView();
+			}
+
+			void OnFlowDirectionChanged(object? sender, PropertyChangedEventArgs e)
+			{
+				if (e.PropertyName == nameof(Window.FlowDirection) && View is { } view)
+					UpdateLayoutDirection(view);
+			}
+
+			void UpdateLayoutDirection(AView view)
+			{
+				// The dialog has a separate native root, so its content cannot inherit from the activity's view tree.
+				view.LayoutDirection = ((IWindow)_window).FlowDirection switch
+				{
+					FlowDirection.LeftToRight => LayoutDirection.Ltr,
+					FlowDirection.RightToLeft => LayoutDirection.Rtl,
+					_ => LayoutDirection.Inherit,
+				};
+			}
+
 			void OnAnimationEnded(object? sender, AAnimation.AnimationEndEventArgs e)
 			{
 				if (sender is not AAnimation animation)
@@ -627,37 +559,59 @@ namespace Microsoft.Maui.Controls.Platform
 					this.OnBackPressedDispatcher.AddCallback(new CallBack(true, this));
 				}
 
-				public override bool OnKeyDown(Keycode keyCode, KeyEvent e) =>
-					ModalDialogEvents.OnKeyDown(this, keyCode, e) || base.OnKeyDown(keyCode, e);
-
-				public override bool OnKeyLongPress(Keycode keyCode, KeyEvent e) =>
-					ModalDialogEvents.OnKeyLongPress(this, keyCode, e) || base.OnKeyLongPress(keyCode, e);
-
-				public override bool OnKeyMultiple(Keycode keyCode, int repeatCount, KeyEvent e) =>
-					ModalDialogEvents.OnKeyMultiple(this, keyCode, repeatCount, e) || base.OnKeyMultiple(keyCode, repeatCount, e);
-
-				public override bool OnKeyShortcut(Keycode keyCode, KeyEvent e) =>
-					ModalDialogEvents.OnKeyShortcut(this, keyCode, e) || base.OnKeyShortcut(keyCode, e);
-
-				public override bool OnKeyUp(Keycode keyCode, KeyEvent e) =>
-					ModalDialogEvents.OnKeyUp(this, keyCode, e) || base.OnKeyUp(keyCode, e);
-
-				public override void OnAttachedToWindow()
+				public override bool OnKeyDown(Keycode keyCode, KeyEvent e)
 				{
-					base.OnAttachedToWindow();
+					var handled = false;
+					IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyDown>(del =>
+					{
+						handled = del(this, keyCode, e) || handled;
+					});
 
-					// Context flyouts open when a confirm key is held on the focused view (see MauiAppCompatActivity)
-					ContextFlyoutKeyTracker.Observe(Window?.DecorView);
+					return handled || base.OnKeyDown(keyCode, e);
 				}
 
-				public override bool DispatchKeyEvent(KeyEvent e)
+				public override bool OnKeyLongPress(Keycode keyCode, KeyEvent e)
 				{
-					// Context flyouts observe keys before they're dispatched (see MauiAppCompatActivity)
-					if (RuntimeFeature.AreMobileContextFlyoutsEnabled && RuntimeFeature.IsAndroidContextFlyoutKeyTrackingEnabled &&
-						ContextFlyoutKeyTracker.OnDispatchKeyEvent(Window, e))
-						return true;
+					var handled = false;
+					IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyLongPress>(del =>
+					{
+						handled = del(this, keyCode, e) || handled;
+					});
 
-					return base.DispatchKeyEvent(e);
+					return handled || base.OnKeyLongPress(keyCode, e);
+				}
+
+				public override bool OnKeyMultiple(Keycode keyCode, int repeatCount, KeyEvent e)
+				{
+					var handled = false;
+					IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyMultiple>(del =>
+					{
+						handled = del(this, keyCode, repeatCount, e) || handled;
+					});
+
+					return handled || base.OnKeyMultiple(keyCode, repeatCount, e);
+				}
+
+				public override bool OnKeyShortcut(Keycode keyCode, KeyEvent e)
+				{
+					var handled = false;
+					IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyShortcut>(del =>
+					{
+						handled = del(this, keyCode, e) || handled;
+					});
+
+					return handled || base.OnKeyShortcut(keyCode, e);
+				}
+
+				public override bool OnKeyUp(Keycode keyCode, KeyEvent e)
+				{
+					var handled = false;
+					IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnKeyUp>(del =>
+					{
+						handled = del(this, keyCode, e) || handled;
+					});
+
+					return handled || base.OnKeyUp(keyCode, e);
 				}
 
 				public override bool DispatchTouchEvent(MotionEvent? e)
@@ -667,12 +621,16 @@ namespace Microsoft.Maui.Controls.Platform
 						return false;
 					}
 
-					// Context flyouts observe touches before they're dispatched (see MauiAppCompatActivity)
-					if (ContextFlyoutTouchTracker.OnDispatchTouchEvent(Window, e))
-						return true;
-
 					bool handled = base.DispatchTouchEvent(e);
-					return ModalDialogEvents.DispatchTouchEvent(this, e) || handled;
+
+					// Modal dialogs have their own Android Window, so touch events don't
+					// reach the Activity's DispatchTouchEvent. Forward them to the MAUI
+					// Window so that HideSoftInputOnTappedChangedManager can detect taps
+					// and dismiss the keyboard when HideSoftInputOnTapped is enabled.
+					bool implHandled =
+						(Context.GetWindow() as IPlatformEventsListener)?.DispatchTouchEvent(e) == true;
+
+					return handled || implHandled;
 				}
 
 				sealed class CallBack : OnBackPressedCallback
@@ -692,14 +650,21 @@ namespace Microsoft.Maui.Controls.Platform
 							return;
 						}
 
-						try
+						if (activity is MauiAppCompatActivity mauiActivity)
 						{
-							IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnBackPressed>(nameof(AndroidLifecycle.OnBackPressed), del =>
-							{
-								del(activity);
-							});
+							mauiActivity.DispatchModalBackPress(() => InvokeBackPressed(activity));
+							return;
 						}
-						finally { }
+
+						InvokeBackPressed(activity);
+					}
+
+					static void InvokeBackPressed(global::Android.App.Activity activity)
+					{
+						IPlatformApplication.Current?.Services?.InvokeLifecycleEvents<AndroidLifecycle.OnBackPressed>(del =>
+						{
+							del(activity);
+						});
 					}
 				}
 			}

@@ -11,6 +11,68 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class DatePickerHandlerTests
 	{
+		[Fact(DisplayName = "Closing DatePicker Detaches Dialog And Reopening Uses Current Date")]
+		public async Task ClosingDatePickerDetachesDialogAndReopeningUsesCurrentDate()
+		{
+			var datePicker = new DatePickerStub
+			{
+				Date = new DateTime(2020, 1, 1),
+				Width = 200,
+				Height = 44
+			};
+
+			await AttachAndRun<DatePickerHandler>(datePicker, async handler =>
+			{
+				try
+				{
+					datePicker.IsOpen = true;
+					handler.UpdateValue(nameof(IDatePicker.IsOpen));
+					var dialog = handler.DatePickerDialog;
+					Assert.NotNull(dialog);
+					await AssertEventually(() => dialog.Window.DecorView.IsAttachedToWindow);
+
+					datePicker.IsOpen = false;
+					handler.UpdateValue(nameof(IDatePicker.IsOpen));
+					await AssertEventually(() => !dialog.Window.DecorView.IsAttachedToWindow);
+
+					datePicker.Date = new DateTime(2024, 6, 15);
+					datePicker.IsOpen = true;
+					handler.UpdateValue(nameof(IDatePicker.IsOpen));
+					await AssertEventually(() => dialog.IsShowing && dialog.DatePicker.DateTime.Date == datePicker.Date);
+
+					var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					EventHandler onDismiss = (_, _) => dismissed.TrySetResult();
+					dialog.DismissEvent += onDismiss;
+					try
+					{
+						// Reopen in the same UI turn, before Android delivers the dismissal.
+						datePicker.IsOpen = false;
+						handler.UpdateValue(nameof(IDatePicker.IsOpen));
+						datePicker.IsOpen = true;
+						handler.UpdateValue(nameof(IDatePicker.IsOpen));
+
+						await dismissed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						Assert.True(datePicker.IsOpen);
+						Assert.True(dialog.IsShowing);
+					}
+					finally
+					{
+						dialog.DismissEvent -= onDismiss;
+					}
+
+					dialog.Cancel();
+					await AssertEventually(() => !datePicker.IsOpen);
+
+					handler.PlatformView.PerformClick();
+					await AssertEventually(() => datePicker.IsOpen && dialog.IsShowing);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Fact(DisplayName = "Minimum Date Initializes Correctly")]
 		public async Task MinimumDateInitializesCorrectly()
 		{

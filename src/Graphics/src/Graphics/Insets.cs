@@ -125,7 +125,8 @@ namespace Microsoft.Maui.Graphics
 		/// <returns>A string with comma-separated inset values in the order: top, left, bottom, right.</returns>
 		public string ToParsableString()
 		{
-			return string.Create(CultureInfo.InvariantCulture, $"{_top},{_left},{_bottom},{_right}");
+			return _top.ToString(CultureInfo.InvariantCulture) + "," + _left.ToString(CultureInfo.InvariantCulture) + "," + _bottom.ToString(CultureInfo.InvariantCulture) + "," +
+				   _right.ToString(CultureInfo.InvariantCulture);
 		}
 
 		public override string ToString()
@@ -135,20 +136,20 @@ namespace Microsoft.Maui.Graphics
 
 		public static Insets Parse(string value)
 		{
-			const NumberStyles style = NumberStyles.Float | NumberStyles.AllowThousands;
-			var span = value.AsSpan();
-			Span<Range> values = stackalloc Range[5];
-			if (span.Split(values, ',') >= 4
-				&& double.TryParse(span[values[0]], style, CultureInfo.InvariantCulture, out double top)
-				&& double.TryParse(span[values[1]], style, CultureInfo.InvariantCulture, out double left)
-				&& double.TryParse(span[values[2]], style, CultureInfo.InvariantCulture, out double bottom)
-				&& double.TryParse(span[values[3]], style, CultureInfo.InvariantCulture, out double right))
+			try
 			{
+				var values = value.Split(',');
+				double top = double.Parse(values[0], CultureInfo.InvariantCulture);
+				double left = double.Parse(values[1], CultureInfo.InvariantCulture);
+				double bottom = double.Parse(values[2], CultureInfo.InvariantCulture);
+				double right = double.Parse(values[3], CultureInfo.InvariantCulture);
 				return new Insets(top, left, bottom, right);
 			}
-
-			System.Diagnostics.Debug.WriteLine($"Unable to parse '{value}' as Insets.");
-			return new Insets(0, 0, 0, 0);
+			catch (Exception exc)
+			{
+				System.Diagnostics.Debug.WriteLine(exc);
+				return new Insets(0, 0, 0, 0);
+			}
 		}
 	}
 }
