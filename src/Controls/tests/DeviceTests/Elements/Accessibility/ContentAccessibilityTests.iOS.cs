@@ -1107,6 +1107,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Slider", false)]
 	[InlineData("Slider", true)]
 	[InlineData("ClippedSlider", false)]
+	[InlineData("ProgressBar", false)]
+	[InlineData("ProgressBar", true)]
 	[InlineData("ActivityIndicator", false)]
 	[InlineData("ActivityIndicator", true)]
 	public Task BindableLayoutExcludedStockItemsDoNotRescanAncestorAndRecoverTheirRole(string control, bool transparent) =>
@@ -1135,6 +1137,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
 					},
 					"Slider" => new Slider(),
+					"ProgressBar" => new ProgressBar { Progress = 0.5 },
 					"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
 					"ClippedSlider" => new Slider
 					{
@@ -1148,6 +1151,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					SemanticProperties.SetDescription(templateItem, "Image item");
 				else if (templateItem is CheckBox)
 					SemanticProperties.SetDescription(templateItem, "CheckBox item");
+				else if (templateItem is ProgressBar)
+					SemanticProperties.SetDescription(templateItem, "Progress item");
 				if (transparent)
 					templateItem.Opacity = 0;
 				else
@@ -1196,6 +1201,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"Switch" => Assert.IsType<UISwitch>(Assert.IsType<SwitchHandler>(itemHandler).PlatformView),
 				"CheckBox" or "ClippedCheckBox" => Assert.IsType<MauiCheckBox>(Assert.IsType<CheckBoxHandler>(itemHandler).PlatformView),
 				"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(Assert.IsType<SliderHandler>(itemHandler).PlatformView),
+				"ProgressBar" => Assert.IsType<UIProgressView>(Assert.IsType<ProgressBarHandler>(itemHandler).PlatformView),
 				"ActivityIndicator" => Assert.IsType<MauiActivityIndicator>(Assert.IsType<ActivityIndicatorHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
@@ -1344,6 +1350,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Switch")]
 	[InlineData("CheckBox")]
 	[InlineData("Slider")]
+	[InlineData("ProgressBar")]
 	[InlineData("ActivityIndicator")]
 	public Task HiddenStockControlWithCustomMappingStillRefreshesAncestorAccessibilityRole(string control) =>
 		InvokeOnMainThreadAsync(() =>
@@ -1378,6 +1385,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
 				item = new Slider { IsVisible = false };
 				itemHandler = new SliderHandler(mapper);
+			}
+			else if (control == "ProgressBar")
+			{
+				var mapper = new PropertyMapper<IProgress, IProgressBarHandler>(ProgressBarHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+				item = new ProgressBar { IsVisible = false };
+				itemHandler = new ProgressBarHandler(mapper);
 			}
 			else if (control == "ActivityIndicator")
 			{
