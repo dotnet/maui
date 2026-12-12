@@ -96,12 +96,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 					else
 					{
-						var canReorder = fromItemsSource is ObservableItemsSource { Snapshot: { } fromSnapshot } &&
-							toItemsSource is ObservableItemsSource { Snapshot: { } toSnapshot }
-							? CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(fromSnapshot, fromItemIndex, toSnapshot, toItemIndex,
-								Math.Max(fromGroupIndex, toGroupIndex))
-							: fromItemsSource is ListSource && toItemsSource is ListSource &&
-								CollectionChangedDispatcher.TryBeginPlainGroupReorderAhead(fromList, fromGroupIndex, toList, toGroupIndex);
+						var canReorder = (fromItemsSource, toItemsSource) switch
+						{
+							(ObservableItemsSource { Snapshot: { } fromSnapshot }, ObservableItemsSource { Snapshot: { } toSnapshot }) =>
+								CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(fromSnapshot, fromItemIndex, toSnapshot, toItemIndex,
+									Math.Max(fromGroupIndex, toGroupIndex)),
+							(ListSource, ListSource) =>
+								CollectionChangedDispatcher.TryBeginPlainGroupReorderAhead(fromList, fromGroupIndex, toList, toGroupIndex),
+							(ListSource, ObservableItemsSource { Snapshot: { } toSnapshot }) =>
+								CollectionChangedDispatcher.TryBeginMixedGroupReorderAhead(fromList, fromGroupIndex, toSnapshot, fromItemIndex, toItemIndex, fromPlain: true),
+							(ObservableItemsSource { Snapshot: { } fromSnapshot }, ListSource) =>
+								CollectionChangedDispatcher.TryBeginMixedGroupReorderAhead(toList, toGroupIndex, fromSnapshot, fromItemIndex, toItemIndex, fromPlain: false),
+							_ => false,
+						};
 						if (!canReorder)
 							return false;
 					}

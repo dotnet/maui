@@ -40,7 +40,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _deliveringMainThreadChange;
 		bool _deliveringSelection;
 		bool _reorderingPlainGroup;
-		(MarshalingObservableCollection FromSnapshot, MarshalingObservableCollection ToSnapshot,
+		(MarshalingObservableCollection? FromSnapshot, MarshalingObservableCollection? ToSnapshot,
 			object? Item, int From, int To, int Delivered)? _reorderAhead;
 		volatile bool _disposed;
 		internal event Action? Disposed;
@@ -314,6 +314,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 
 				_reorderingPlainGroup = true;
+				return true;
+			}
+		}
+
+		internal bool TryBeginMixedGroupReorderAhead(IList plain, int plainGroupIndex, MarshalingObservableCollection observable,
+			int from, int to, bool fromPlain)
+		{
+			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped || plain is INotifyCollectionChanged ||
+				!grouped.IsUniquePlainGroup(plain, plainGroupIndex) || !grouped.IsUniqueGroupSnapshot(observable) ||
+				(fromPlain ? (uint)to > (uint)observable.Count : (uint)from >= (uint)observable.Count))
+				return false;
+
+			var item = fromPlain ? plain[from] : observable[from];
+			lock (_pending)
+			{
+				if (_indexedSuffixSnapshot is not { IsGroupedRoot: false } other || ReferenceEquals(other, observable) ||
+					!HasOnlyBackgroundReplacements(other) || !grouped.IsUniqueGroupSnapshot(other))
+					return false;
+
+				_reorderAhead = fromPlain
+					? (null, observable, item, from, to, Delivered: 1)
+					: (observable, null, item, from, to, Delivered: 0);
 				return true;
 			}
 		}

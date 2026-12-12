@@ -1041,6 +1041,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, false, -1)]
+		[InlineData(false, false, -1)]
+		[InlineData(true, true, -1)]
+		[InlineData(false, true, -1)]
+		[InlineData(true, false, 0)]
+		[InlineData(false, false, 0)]
+		[InlineData(true, false, 1)]
+		[InlineData(false, false, 1)]
+		public Task GroupedMixedReorderOvertakesOnlyUnrelatedBackgroundReplacement(bool fromPlain, bool replaceEndpoint, int repeatedGroup)
+		{
+			IList<string> first = fromPlain ? new List<string> { "a", "b" } : new ObservableCollection<string> { "a", "b" };
+			IList<string> second = fromPlain ? new ObservableCollection<string> { "c", "d" } : new List<string> { "c", "d" };
+			var other = new ObservableCollection<string> { "e", "f" };
+			var groups = repeatedGroup < 0 ? new[] { first, second, other } : new[] { first, second, other, repeatedGroup == 0 ? first : second };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = view.CanReorderItems = view.CanMixGroups = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completed = 0;
+			view.ReorderCompleted += (_, _) => completed++;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					var pending = replaceEndpoint ? (fromPlain ? second : first) : other;
+					var pendingIndex = replaceEndpoint ? (fromPlain ? 2 : 0) : 4;
+					var movesInline = !replaceEndpoint && repeatedGroup < 0;
+					Task.Run(() => pending[0] = "x").GetAwaiter().GetResult();
+					Assert.Equal(movesInline, adapter.OnItemMove(0, 2));
+					Assert.Equal(movesInline ? 1 : 0, completed);
+					Assert.Equal(movesInline ? new[] { "move:0:2:1|b,c,a,d,e,f" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					var finalItems = groups.SelectMany(group => group).ToArray();
+					Assert.Equal(finalItems, Items(adapter.ItemsSource));
+					Assert.Equal($"change:{pendingIndex}:1|{string.Join(",", finalItems)}", observer.Events[^1]);
+					Assert.Equal(movesInline ? 2 : 1, observer.Events.Count);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, true, false)]
 		[InlineData(1, false, false)]
 		[InlineData(2, false, false)]
