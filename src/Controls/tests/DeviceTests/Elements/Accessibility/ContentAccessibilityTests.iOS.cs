@@ -1218,6 +1218,56 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task BindableLayoutAccessibilityExcludedActivityIndicatorsDoNotRescanAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<int>();
+			var layout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplate(layout, new DataTemplate(() =>
+			{
+				var indicator = new ActivityIndicator { IsRunning = true };
+				SemanticProperties.SetDescription(indicator, "Loading");
+				AutomationProperties.SetExcludedWithChildren(indicator, true);
+				return indicator;
+			}));
+			BindableLayout.SetItemsSource(layout, items);
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			int updates = handler.SemanticsUpdates;
+			for (int i = 0; i < 32; i++)
+				items.Add(i);
+			Assert.Equal(32, layout.Count);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+
+			while (items.Count > 1)
+				items.RemoveAt(items.Count - 1);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+
+			var indicator = Assert.IsType<ActivityIndicator>(Assert.Single(layout.Children));
+			var native = Assert.IsType<ActivityIndicatorHandler>(indicator.Handler).PlatformView;
+			Assert.Same(layout.Handler?.PlatformView, native.Superview);
+			Assert.True(native.IsAnimating);
+			Assert.False(native.Hidden);
+			Assert.Equal(1d, (double)native.Alpha);
+			Assert.True(native.AccessibilityElementsHidden);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			AutomationProperties.SetExcludedWithChildren(indicator, false);
+			Assert.False(native.AccessibilityElementsHidden);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			items.RemoveAt(0);
+			Assert.Empty(layout.Children);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
 	public Task ExcludedLabelWithCustomMappingStillRefreshesAncestorAccessibilityRole() =>
 		InvokeOnMainThreadAsync(() =>
 		{

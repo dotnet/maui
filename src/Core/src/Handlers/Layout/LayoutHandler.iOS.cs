@@ -215,8 +215,9 @@ namespace Microsoft.Maui.Handlers
 					&& activityIndicatorHandler.UsesOnlyFrameworkMappings
 					&& ReferenceEquals(activityIndicatorHandler.PlatformView, childPlatformView)
 					&& childPlatformView.GetType() == typeof(Platform.MauiActivityIndicator)
-					&& (child.Visibility != Visibility.Visible || child.Opacity <= 0)
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView));
+					&& (child.Visibility != Visibility.Visible || child.Opacity <= 0
+						? !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
+						: childPlatformView.AccessibilityElementsHidden));
 		}
 
 		static PlatformView? GetNativeRoot(IView view) =>
