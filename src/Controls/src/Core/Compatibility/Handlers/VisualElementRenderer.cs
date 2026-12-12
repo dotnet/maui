@@ -159,6 +159,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 #if IOS || MACCATALYST
 				bool contentChange = e.PropertyName == nameof(IContentView.Content) && element is IContentView
 					&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
+#pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
+				using var frameContent = contentChange ? new FrameRenderer.ContentMappingScope(this) : default;
+#pragma warning restore CS0618
 				if (e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
 					|| (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
 						&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
@@ -170,6 +173,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					_mapper.UpdateProperty(this, element, e.PropertyName);
 				}
 #if IOS || MACCATALYST
+				frameContent.Complete();
 				if (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
 					&& s_rendererMappingAutomationRole?.TryGetTarget(out var rendererMappingAutomationRole) == true
 					&& ReferenceEquals(rendererMappingAutomationRole, this)

@@ -34,6 +34,66 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		CGSize _previousSize;
 		bool _isDisposed;
 
+		[ThreadStatic]
+		static FrameRenderer s_mappingContent;
+		[ThreadStatic]
+		static (IContentView View, IView Content, bool IsElement, bool GroupsChildren)? s_mappedContentRole;
+
+		internal readonly struct ContentMappingScope : IDisposable
+		{
+			readonly FrameRenderer _renderer;
+			readonly FrameRenderer _previousRenderer;
+			readonly (IContentView View, IView Content, bool IsElement, bool GroupsChildren)? _previousRole;
+
+			internal ContentMappingScope(IElementHandler handler)
+			{
+				_renderer = RuntimeFeature.IsAccessibilityContentHierarchyEnabled ? handler as FrameRenderer : null;
+				_previousRenderer = s_mappingContent;
+				_previousRole = s_mappedContentRole;
+				if (_renderer is not null)
+				{
+					s_mappingContent = _renderer;
+					s_mappedContentRole = null;
+				}
+			}
+
+			internal bool Complete()
+			{
+				if (_renderer is null || s_mappedContentRole is not { } role
+					|| !ReferenceEquals(_renderer.Element, role.View)
+					|| !ReferenceEquals(role.View.PresentedContent, role.Content))
+					return false;
+
+				s_mappedContentRole = null;
+				var native = _renderer._actualView;
+				bool isElement = native.IsAccessibilityElement;
+				bool groupsChildren = native.ShouldGroupAccessibilityChildren;
+				ContentSemantics.RefreshContentSemantics(_renderer);
+				if (ReferenceEquals(_renderer.Element, role.View)
+					&& ReferenceEquals(role.View.PresentedContent, role.Content))
+				{
+					// The native child tree is now final, but a mapper's host override still wins.
+					if (isElement != role.IsElement)
+						native.IsAccessibilityElement = isElement;
+					if (groupsChildren != role.GroupsChildren)
+						native.ShouldGroupAccessibilityChildren = groupsChildren;
+					else if (isElement && isElement != role.IsElement)
+						native.ShouldGroupAccessibilityChildren = false;
+				}
+
+				return true;
+			}
+
+			public void Dispose()
+			{
+				if (_renderer is not null)
+				{
+					s_mappingContent = _previousRenderer;
+					s_mappedContentRole = _previousRole;
+				}
+			}
+		}
+
 		internal UIView NativeFrameView => _actualView;
 
 		UIView Microsoft.Maui.Platform.IStockDecorativeAccessibilityHandler.GetStockAccessibilityContentHost(UIView platformView) =>
@@ -95,9 +155,17 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			if (content != null && MauiContext != null)
 				_actualView.AddSubview(content.ToPlatform(MauiContext));
 
+			bool captureRole = ReferenceEquals(s_mappingContent, this)
+				&& _mapper is not PropertyMapper { HasOnlyFrameworkMappings: true };
 			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
-				&& ContentSemantics.IsMappingContentRole(this, nameof(IContentView.Content)))
-				ContentSemantics.RefreshContentSemantics(this);
+				&& (captureRole || ContentSemantics.IsMappingContentRole(this, nameof(IContentView.Content))))
+			{
+				var view = Element;
+				if (ContentSemantics.RefreshContentSemantics(this) && captureRole
+					&& view is IContentView owner && ReferenceEquals(Element, owner)
+					&& ReferenceEquals(owner.PresentedContent, content))
+					s_mappedContentRole = (owner, owner.PresentedContent, _actualView.IsAccessibilityElement, _actualView.ShouldGroupAccessibilityChildren);
+			}
 		}
 
 		public override void TraitCollectionDidChange(UITraitCollection previousTraitCollection)

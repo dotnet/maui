@@ -4809,6 +4809,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
 				Assert.True(native.IsAccessibilityElement);
 				Assert.Equal("Actions", native.AccessibilityLabel);
+
+				frame.Content = new BoxView();
+				frame.Content = new Button { Text = "Replacement action" };
+				Assert.True(Assert.IsAssignableFrom<UIView>(frame.Content.Handler?.PlatformView).AccessibilityElementsHidden);
+				Assert.True(native.IsAccessibilityElement);
+				Assert.False(native.ShouldGroupAccessibilityChildren);
+				Assert.Equal("Actions", native.AccessibilityLabel);
 			}
 			finally
 			{
