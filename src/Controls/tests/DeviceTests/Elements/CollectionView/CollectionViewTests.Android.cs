@@ -1673,6 +1673,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GroupedDeferredSelectionSurvivesRebindingAfterLateOptInOrAnIndexedEdit(bool lateOptIn)
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ProjectingNotifyingGroup();
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new[] { group },
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+					SelectionMode = SelectionMode.Multiple
+				};
+				void OnTap(object sender, ItemTappedEventArgs args) { }
+				if (!lateOptIn)
+					collectionView.ItemTapped += OnTap;
+
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				if (lateOptIn)
+				{
+					collectionView.ItemTapped += OnTap;
+					holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				}
+
+				Assert.True(holder.ItemView.PerformClick());
+				var selected = Assert.Single(collectionView.SelectedItems);
+				if (!lateOptIn)
+					group.ReplaceLastItem();
+				platform.GetAdapter().NotifyItemChanged(0);
+
+				holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Same(selected, holder.View.BindingContext);
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Empty(collectionView.SelectedItems);
+			});
+		}
+
+		sealed class ProjectingNotifyingGroup : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
+		{
+			readonly ObservableCollection<int> _items = new() { 0, 1 };
+
+			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => _items.CollectionChanged += value;
+				remove => _items.CollectionChanged -= value;
+			}
+
+			public void ReplaceLastItem() => _items[1]++;
+
+			public System.Collections.IEnumerator GetEnumerator() => _items.Select(_ => new object()).GetEnumerator();
+		}
+
 		sealed class OuterGroupCollection : ObservableCollection<System.Collections.IEnumerable>
 		{
 			public bool IndexlessAdd { get; init; }

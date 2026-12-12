@@ -118,7 +118,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						continue;
 
 					var (groupIndex, index) = grouped.GetGroupAndIndex(position);
-					if (grouped.GetGroupItemsViewSource(groupIndex) is not ListSource { HasDeferredItems: true } source ||
+					var source = grouped.GetGroupItemsViewSource(groupIndex);
+					if (source is not (ListSource { HasDeferredItems: true } or ObservableItemsSource { HasDeferredItems: true }) ||
 						source.IsHeader(index) || source.IsFooter(index) || ReferenceEquals(holder.BoundItem, source.GetItem(index)))
 						continue;
 
