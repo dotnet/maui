@@ -1,0 +1,292 @@
+using System.Collections.Generic;
+using Microsoft.Maui.Platform;
+using Microsoft.Maui.Graphics;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using WBinding = Microsoft.UI.Xaml.Data.Binding;
+using WGrid = Microsoft.UI.Xaml.Controls.Grid;
+
+namespace Microsoft.Maui.Controls.Platform
+{
+	internal static class TabBarDisplayModeExtensions
+	{
+		const int SidebarIndicatorIndex = 7;
+
+		static readonly string[] s_sidebarForegroundKeys =
+		[
+			"NavigationViewItemForeground", "NavigationViewItemForegroundPointerOver", "NavigationViewItemForegroundPressed",
+			"NavigationViewItemForegroundSelected", "NavigationViewItemForegroundSelectedPointerOver", "NavigationViewItemForegroundSelectedPressed",
+			"NavigationViewItemForegroundDisabled", "NavigationViewSelectionIndicatorForeground"
+		];
+
+		static readonly string[] s_topForegroundKeys =
+		[
+			"TopNavigationViewItemForeground", "TopNavigationViewItemForegroundPointerOver", "TopNavigationViewItemForegroundPressed",
+			"NavigationViewItemForeground", "NavigationViewItemForegroundPointerOver", "NavigationViewItemForegroundPressed",
+			"TopNavigationViewItemForegroundDisabled", "TopNavigationViewItemForegroundSelected",
+			"TopNavigationViewItemForegroundSelectedPointerOver", "TopNavigationViewItemForegroundSelectedPressed",
+			"TopNavigationViewItemForegroundSelectedDisabled", "NavigationViewSelectionIndicatorForeground"
+		];
+
+		internal static NavigationViewPaneDisplayMode GetTabPaneDisplayMode(TabBarDisplayMode mode, double width, bool visible = true) =>
+			!visible ? NavigationViewPaneDisplayMode.LeftMinimal :
+			mode == TabBarDisplayMode.Sidebar || (mode == TabBarDisplayMode.Automatic && width >= 840)
+				? NavigationViewPaneDisplayMode.Left
+				: NavigationViewPaneDisplayMode.Top;
+
+		internal static void UpdateTabSidebarBackground(this MauiNavigationView navigationView, Paint? background,
+			SidebarAppearanceSnapshot? appearance)
+		{
+			if (navigationView.PaneDisplayMode != NavigationViewPaneDisplayMode.Left ||
+				navigationView.PaneContentGrid is not { } pane)
+				return;
+
+			if (appearance?.IsFor(pane) == true)
+				appearance.UpdateBackground(background);
+			else
+				navigationView.UpdatePaneBackground(background);
+		}
+
+		internal static void UpdateTabSidebarForeground(this MauiNavigationView navigationView,
+			Paint? selectedText, Paint? unselectedText, Paint? indicator, Paint? disabledText = null,
+			bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = true,
+			SidebarAppearanceSnapshot? appearance = null)
+		{
+			if (navigationView.PaneDisplayMode != NavigationViewPaneDisplayMode.Left ||
+				navigationView.PaneContentGrid is not { } pane)
+				return;
+
+			var snapshot = appearance?.IsFor(pane) == true ? appearance : null;
+			if (updateUnselected)
+			{
+				for (int i = 0; i < 3; i++)
+					SetBrush(i, unselectedText);
+				SetBrush(6, disabledText ?? unselectedText);
+			}
+			if (updateSelected)
+			{
+				for (int i = 3; i < 6; i++)
+					SetBrush(i, selectedText);
+			}
+			if (updateIndicator)
+				SetBrush(SidebarIndicatorIndex, indicator);
+			pane.RefreshThemeResources();
+
+			void SetBrush(int index, Paint? paint)
+			{
+				if (snapshot is not null)
+					snapshot.UpdateForeground(index, paint);
+				else if (paint is null)
+					pane.Resources.Remove(s_sidebarForegroundKeys[index]);
+				else
+					pane.Resources[s_sidebarForegroundKeys[index]] = paint.ToPlatform();
+			}
+		}
+
+		internal sealed class BackgroundSnapshot(FrameworkElement target, DependencyProperty property)
+		{
+			object? _localBackground = target.ReadLocalValue(property);
+			WBinding? _backgroundBinding = target.GetBindingExpression(property)?.ParentBinding;
+			object? _appliedValue;
+			bool _hasAppliedValue;
+
+			internal void RecordAppliedValue()
+			{
+				_appliedValue = target.ReadLocalValue(property);
+				_hasAppliedValue = true;
+			}
+
+			internal void SetOverride(object value)
+			{
+				var current = target.ReadLocalValue(property);
+				if (!_hasAppliedValue || !ReferenceEquals(_appliedValue, current))
+				{
+					_localBackground = current;
+					_backgroundBinding = target.GetBindingExpression(property)?.ParentBinding;
+				}
+
+				// Background changes can synchronously exit Sidebar and restore the snapshot.
+				_appliedValue = value;
+				_hasAppliedValue = true;
+				target.SetValue(property, value);
+			}
+
+			internal bool HasOverride => _hasAppliedValue;
+
+			internal void Restore()
+			{
+				bool wasApplied = _hasAppliedValue;
+				_hasAppliedValue = false;
+				if ((wasApplied && !ReferenceEquals(_appliedValue, target.ReadLocalValue(property))) ||
+					(target.GetBindingExpression(property)?.ParentBinding is { } current &&
+						!ReferenceEquals(current, _backgroundBinding)))
+					return;
+
+				if (_backgroundBinding is not null)
+					target.SetBinding(property, _backgroundBinding);
+				else if (ReferenceEquals(_localBackground, DependencyProperty.UnsetValue))
+					target.ClearValue(property);
+				else
+					target.SetValue(property, _localBackground);
+			}
+		}
+
+		internal sealed class ForegroundSnapshot
+		{
+			readonly FrameworkElement _target;
+			readonly string[] _keys;
+			readonly Dictionary<string, object?> _resources = new();
+			object?[]? _appliedResources;
+			int _appliedMask;
+
+			internal ForegroundSnapshot(FrameworkElement target, bool top = false)
+			{
+				_target = target;
+				_keys = top ? s_topForegroundKeys : s_sidebarForegroundKeys;
+				foreach (var entry in target.Resources)
+				{
+					if (entry.Key is string key && System.Array.IndexOf(_keys, key) >= 0)
+						_resources.Add(key, entry.Value);
+				}
+			}
+
+			internal void RecordAppliedValues(int start = 0, int count = -1)
+			{
+				var applied = _appliedResources ??= new object?[_keys.Length];
+				int end = count < 0 ? applied.Length : start + count;
+				for (int i = start; i < end; i++)
+				{
+					applied[i] = GetResource(_keys[i]);
+					_appliedMask |= 1 << i;
+				}
+			}
+
+			object? GetResource(string key)
+			{
+				// Lookup also searches merged dictionaries. Only track entries we can restore locally.
+				foreach (var entry in _target.Resources)
+				{
+					if (Equals(entry.Key, key))
+						return entry.Value;
+				}
+
+				return DependencyProperty.UnsetValue;
+			}
+
+			internal void PreserveLiveValues()
+			{
+				if (_appliedResources is not { } applied)
+					return;
+
+				for (int i = 0; i < _keys.Length; i++)
+				{
+					if ((_appliedMask & (1 << i)) == 0)
+						continue;
+
+					string key = _keys[i];
+					var current = GetResource(key);
+					if (ReferenceEquals(applied[i], current))
+						continue;
+
+					CaptureResource(key, current);
+				}
+			}
+
+			internal void SetOverride(int index, object? value)
+			{
+				int bit = 1 << index;
+				if (value is null)
+				{
+					RestoreValue(index);
+					_appliedMask &= ~bit;
+					if (_appliedResources is { } applied)
+						applied[index] = null;
+					return;
+				}
+
+				string key = _keys[index];
+				var current = GetResource(key);
+				var overrides = _appliedResources ??= new object?[_keys.Length];
+				if ((_appliedMask & bit) == 0 || !ReferenceEquals(overrides[index], current))
+					CaptureResource(key, current);
+
+				_target.Resources[key] = value;
+				overrides[index] = GetResource(key);
+				_appliedMask |= bit;
+			}
+
+			void CaptureResource(string key, object? value)
+			{
+				if (ReferenceEquals(value, DependencyProperty.UnsetValue))
+					_resources.Remove(key);
+				else
+					_resources[key] = value;
+			}
+
+			void RestoreValue(int index)
+			{
+				string key = _keys[index];
+				if ((_appliedMask & (1 << index)) == 0 ||
+					_appliedResources is not { } applied || !ReferenceEquals(applied[index], GetResource(key)))
+					return;
+
+				if (_resources.TryGetValue(key, out var resource))
+					_target.Resources[key] = resource;
+				else
+					_target.Resources.Remove(key);
+			}
+
+			internal void Restore()
+			{
+				for (int i = 0; i < _keys.Length; i++)
+					RestoreValue(i);
+				_target.RefreshThemeResources();
+			}
+		}
+
+		internal sealed class SidebarAppearanceSnapshot
+		{
+			readonly WGrid _pane;
+			readonly BackgroundSnapshot _background;
+			readonly ForegroundSnapshot _foreground;
+
+			internal SidebarAppearanceSnapshot(WGrid pane)
+			{
+				_pane = pane;
+				_background = new(pane, WGrid.BackgroundProperty);
+				_foreground = new(pane);
+			}
+
+			internal bool IsFor(WGrid pane) => ReferenceEquals(_pane, pane);
+
+			internal void UpdateBackground(Paint? background)
+			{
+				if (background?.ToPlatform() is { } brush)
+				{
+					ControlExtensions.BackgroundImageRequests.Begin(_pane);
+					_background.SetOverride(brush);
+				}
+				else
+					RestoreBackground();
+			}
+
+			internal void UpdateForeground(int index, Paint? paint) =>
+				_foreground.SetOverride(index, paint?.ToPlatform());
+
+			internal void Restore()
+			{
+				RestoreBackground();
+				_foreground.Restore();
+			}
+
+			void RestoreBackground()
+			{
+				if (!_background.HasOverride)
+					return;
+
+				ControlExtensions.BackgroundImageRequests.Begin(_pane);
+				_background.Restore();
+			}
+		}
+	}
+}

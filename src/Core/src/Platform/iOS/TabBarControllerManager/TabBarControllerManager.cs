@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Platform
         readonly ITabBarManagerDelegate _delegate;
         readonly MauiTabBarController _tabBarController;
         bool _disposed;
+        internal TabBarControllerDisplayMode DisplayMode { get; } = new();
 
         /// <summary>
         /// Gets the managed UITabBarController instance.
@@ -85,6 +86,8 @@ namespace Microsoft.Maui.Platform
         {
             _delegate = managerDelegate ?? throw new ArgumentNullException(nameof(managerDelegate));
             _tabBarController = new MauiTabBarController(this);
+            if (_tabBarController.IsViewLoaded)
+                DisplayMode.Initialize(_tabBarController);
         }
 
         /// <summary>
@@ -118,6 +121,9 @@ namespace Microsoft.Maui.Platform
         /// </summary>
         public void UpdateTabBarVisibility()
         {
+            if (DisplayMode.UsingAdaptiveTabs)
+                return;
+
             if (TabBar is null)
             {
                 return;
@@ -168,7 +174,8 @@ namespace Microsoft.Maui.Platform
 
                 // Mode = TabSidebar needs the controller's view to exist, so set it here
                 // rather than in the constructor to avoid a crash inside UIKit.
-                this.DisableiOS18ToolbarTabs();
+                if (_managerRef is not null && _managerRef.TryGetTarget(out var manager))
+                    manager.DisplayMode.Initialize(this);
             }
 
             public override UIViewController SelectedViewController

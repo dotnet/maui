@@ -15,6 +15,22 @@ namespace Microsoft.Maui.Controls
 #endif
 	public partial class TabbedPage : MultiPage<Page>, IBarElement, IElementConfiguration<TabbedPage>, ITabbedView
 	{
+		/// <summary>Bindable property for <see cref="TabBarDisplayMode"/>.</summary>
+		public static readonly BindableProperty TabBarDisplayModeProperty =
+			BindableProperty<TabBarDisplayMode>.CreateCompatible(nameof(TabBarDisplayMode), typeof(TabbedPage),
+				TabBarDisplayMode.Default, validateValue: static (_, value) => IsValidTabBarDisplayMode(value));
+
+		/// <summary>Gets or sets the primary tab presentation. The default preserves the existing platform presentation.</summary>
+		/// <remarks>On Apple platforms before version 18, all modes retain the legacy tab bar.</remarks>
+		public TabBarDisplayMode TabBarDisplayMode
+		{
+			get => GetValue((BindableProperty<TabBarDisplayMode>)TabBarDisplayModeProperty);
+			set => SetValue((BindableProperty<TabBarDisplayMode>)TabBarDisplayModeProperty, value);
+		}
+
+		internal static bool IsValidTabBarDisplayMode(TabBarDisplayMode mode) =>
+			mode >= TabBarDisplayMode.Default && mode <= TabBarDisplayMode.Sidebar;
+
 		/// <summary>Bindable property for <see cref="BarBackgroundColor"/>.</summary>
 		public static readonly BindableProperty BarBackgroundColorProperty = BarElement.BarBackgroundColorProperty;
 

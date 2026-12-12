@@ -28,6 +28,7 @@ namespace Microsoft.Maui.Controls
 		List<Brush> _backgroundBrushes;
 
 		internal IReadOnlyList<Brush> BackgroundBrushes => _backgroundBrushes;
+		internal bool TabBarBackgroundBrushChanged { get; set; }
 
 		/// <summary>Gets the background color of the Shell.</summary>
 		public Color BackgroundColor => _backgroundColor;

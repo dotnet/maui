@@ -1,0 +1,567 @@
+using System;
+using System.Threading.Tasks;
+using Foundation;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Animations;
+using Microsoft.Maui.Controls.Handlers;
+using Microsoft.Maui.Controls.Platform.Compatibility;
+using Microsoft.Maui.Handlers;
+using UIKit;
+using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	public partial class ShellTests
+	{
+		[Fact]
+		public async Task ChangingDisplayModeRetainsVisibilityMapperOverride()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+				return;
+
+			SetupShellHandlerHierarchy();
+			var tabs = new HiddenNativeTabBar
+			{
+				Items = { new ShellContent { Content = new ContentPage() }, new ShellContent { Content = new ContentPage() } },
+			};
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabs));
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+
+				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+
+				Assert.True(controller.TabBarHidden);
+			});
+		}
+
+		sealed class HiddenNativeTabBar : TabBar, IPropertyMapperView
+		{
+			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
+			{
+				var mapper = new PropertyMapper<ShellItem, ShellItemHandler>(ShellItemHandler.Mapper);
+				mapper.AppendToMapping(Shell.TabBarIsVisibleProperty.PropertyName, (handler, _) =>
+				{
+					if ((OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18)) &&
+						handler.PlatformView.NextResponder is UITabBarController controller)
+						controller.TabBarHidden = true;
+				});
+				return mapper;
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task AutomaticSidebarRemembersVisibilityAcrossTabBarHideAndShow(bool useShellHandlerHierarchy, bool initiallyOpen)
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var first = new ContentPage();
+			var shell = await CreateTwoTabShellAsync(first, new ContentPage());
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(first);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+				await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
+				Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+				controller.Sidebar.Hidden = !initiallyOpen;
+				AssertVisibility(hidden: false, sidebarHidden: !initiallyOpen);
+
+				Shell.SetTabBarIsVisible(first, false);
+				AssertVisibility(hidden: true, sidebarHidden: true);
+
+				Shell.SetTabBarIsVisible(first, true);
+				AssertVisibility(hidden: false, sidebarHidden: !initiallyOpen);
+
+				void AssertVisibility(bool hidden, bool sidebarHidden)
+				{
+					for (int i = 0; i < 2; i++)
+					{
+						controller.View.SetNeedsLayout();
+						controller.View.LayoutIfNeeded();
+						Assert.Equal(hidden, controller.TabBarHidden);
+						Assert.Equal(sidebarHidden, controller.Sidebar.Hidden);
+					}
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy, bool resizeAutomatic, bool returnWithRootOnly)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 7; i++)
+				{
+					var page = new ContentPage { Title = $"Page {i}" };
+					Shell.SetNavBarIsVisible(page, false);
+					tabs.Items.Add(new Tab { Title = page.Title, Items = { new ShellContent { Content = page } } });
+				}
+				shell.Items.Add(tabs);
+				Shell.SetTabBarDisplayMode(shell, resizeAutomatic ? TabBarDisplayMode.Automatic : TabBarDisplayMode.Sidebar);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(
+					GetTabControllerBackingView(shell).NextResponder);
+				if (controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular)
+					return;
+
+				var section = shell.CurrentItem.Items[6];
+				var root = Assert.IsType<ContentPage>(section.Items[0].Content);
+				shell.CurrentItem.CurrentItem = section;
+				await OnNavigatedToAsync(root);
+				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
+				var nativeRoot = GetSectionRootController(root);
+				var detail = new ContentPage { Title = "Detail" };
+				await root.Navigation.PushAsync(detail, false);
+
+				Assert.Same(Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController,
+					navigation.TopViewController);
+				if (resizeAutomatic)
+					controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Compact;
+				else
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+
+				var more = controller.MoreNavigationController;
+				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
+				await AssertEventually(() => more.TopViewController == nativeDetail);
+				using var backSender = new UIButton();
+				backSender.SendAction(Assert.IsType<UIAction>(nativeDetail.NavigationItem.BackAction));
+				await AssertEventually(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
+					more.TopViewController == nativeRoot);
+
+				if (returnWithRootOnly)
+				{
+					if (resizeAutomatic)
+						controller.TraitOverrides.RemoveTrait<UITraitHorizontalSizeClass>();
+					else
+						Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+					await AssertEventually(() => navigation.TopViewController == nativeRoot);
+					Assert.Same(navigation, controller.SelectedViewController);
+					Assert.DoesNotContain(nativeRoot, more.ViewControllers);
+					return;
+				}
+
+				var nextDetail = new ContentPage { Title = "Next detail" };
+				int backCalls = 0;
+				Shell.SetBackButtonBehavior(nextDetail, new BackButtonBehavior { Command = new Command(() => backCalls++) });
+				await root.Navigation.PushAsync(nextDetail, false);
+				var nextNativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(nextDetail.Handler).ViewController;
+				var retainedAction = Assert.IsType<UIAction>(nextNativeDetail.NavigationItem.BackAction);
+				if (resizeAutomatic)
+					controller.TraitOverrides.RemoveTrait<UITraitHorizontalSizeClass>();
+				else
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+				await AssertEventually(() => navigation.TopViewController == nextNativeDetail);
+				Assert.Same(navigation, controller.SelectedViewController);
+				backSender.SendAction(retainedAction);
+				await AssertEventually(() => backCalls == 1);
+				Assert.Same(nextDetail, shell.CurrentPage);
+				Assert.Same(nextNativeDetail, navigation.TopViewController);
+
+				Shell.SetBackButtonBehavior(nextDetail, null);
+				backSender.SendAction(retainedAction);
+				await AssertEventually(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
+					navigation.TopViewController == nativeRoot);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task AdaptiveSidebarTransfersExistingMoreNavigationStack(bool useShellHandlerHierarchy, bool resizeAutomatic)
+		{
+			if ((!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18)) ||
+				(!OperatingSystem.IsMacCatalyst() && UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var root = new ContentPage { Title = "Overflow" };
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 6; i++)
+					tabs.Items.Add(new Tab { Title = $"Tab {i}", Items = { new ShellContent { Content = new ContentPage() } } });
+				tabs.Items.Add(new Tab { Title = root.Title, Items = { new ShellContent { Content = root } } });
+				shell.Items.Add(tabs);
+				if (resizeAutomatic)
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				if (resizeAutomatic)
+				{
+					if (controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular)
+						return;
+					controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Compact;
+					await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Compact);
+				}
+
+				var overflow = shell.CurrentItem.Items[6];
+				shell.CurrentItem.CurrentItem = overflow;
+				await OnNavigatedToAsync(root);
+				var detail = new ContentPage { Title = "Detail" };
+				await root.Navigation.PushAsync(detail, false);
+				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
+				Assert.Same(nativeDetail, controller.MoreNavigationController.TopViewController);
+
+				if (resizeAutomatic)
+				{
+					controller.TraitOverrides.RemoveTrait<UITraitHorizontalSizeClass>();
+					await AssertEventually(() => controller.TraitCollection.HorizontalSizeClass == UIUserInterfaceSizeClass.Regular);
+				}
+				else
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				if (controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular)
+					return;
+
+				await AssertEventually(() => controller.SelectedViewController is UINavigationController selected &&
+					selected != controller.MoreNavigationController && selected.TopViewController == nativeDetail);
+				var navigation = Assert.IsAssignableFrom<UINavigationController>(controller.SelectedViewController);
+				Assert.NotSame(controller.MoreNavigationController, navigation);
+				Assert.Same(nativeDetail, navigation.TopViewController);
+				var moreController = controller.MoreNavigationController;
+				var nativeRoot = GetSectionRootController(root);
+				Assert.False(ReconcileUnchangedStack());
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				bool transferred = false;
+				for (int i = 0; i < 64; i++)
+					transferred |= ReconcileUnchangedStack();
+				long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+				GC.KeepAlive(moreController);
+				Assert.False(transferred);
+				Assert.Equal(0L, allocated);
+
+				bool ReconcileUnchangedStack() =>
+					Controls.Platform.TabBarDisplayModeExtensions.ReconcileMoreNavigationStack(
+						controller, navigation, nativeRoot, overflow.Stack, useMore: false);
+
+				var inserted = new ContentPage { Title = "Inserted" };
+				detail.Navigation.InsertPageBefore(inserted, detail);
+				await AssertEventually(() => inserted.Handler is IPlatformViewHandler { ViewController: { } nativeInserted } &&
+					navigation.ViewControllers is { Length: 3 } stack && stack[1] == nativeInserted);
+
+				if (resizeAutomatic)
+					controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Compact;
+				else
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Default);
+
+				var more = controller.MoreNavigationController;
+				await AssertEventually(() => more.TopViewController == nativeDetail);
+				Assert.Same(detail, await detail.Navigation.PopAsync(false));
+				Assert.Same(inserted, shell.CurrentPage);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task CompactAutomaticOverflowSectionUsesMoreNavigationStack(bool useShellHandlerHierarchy)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var root = new ContentPage { Title = "Overflow" };
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 5; i++)
+					tabs.Items.Add(new Tab { Title = $"Tab {i}", Items = { new ShellContent { Content = new ContentPage() } } });
+
+				var overflow = new Tab { Title = root.Title, Items = { new ShellContent { Content = root } } };
+				tabs.Items.Add(overflow);
+				shell.Items.Add(tabs);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+				shell.CurrentItem = overflow;
+			});
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new Window(shell), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				Assert.Equal(UIUserInterfaceSizeClass.Compact, controller.TraitCollection.HorizontalSizeClass);
+
+				var more = controller.MoreNavigationController;
+				var nativeRoot = GetSectionRootController(root);
+				await AssertEventually(() => more.TopViewController == nativeRoot);
+				var detail = new ContentPage { Title = "Detail" };
+				var inserted = new ContentPage { Title = "Inserted" };
+				await root.Navigation.PushAsync(detail, false);
+				await AssertEventually(() => detail.Handler is IPlatformViewHandler { ViewController: { } detailController } &&
+					more.TopViewController == detailController);
+
+				detail.Navigation.InsertPageBefore(inserted, detail);
+				await AssertEventually(() => inserted.Handler is IPlatformViewHandler { ViewController: { } insertedController } &&
+					more.ViewControllers is { Length: >= 2 } stack && stack[^2] == insertedController);
+
+				detail.Navigation.RemovePage(detail);
+				await AssertEventually(() => shell.CurrentPage == inserted &&
+					inserted.Handler is IPlatformViewHandler { ViewController: { } insertedController } &&
+					more.TopViewController == insertedController);
+				await inserted.Navigation.PopToRootAsync(false);
+				await AssertEventually(() => shell.CurrentPage == root && more.TopViewController == nativeRoot);
+			});
+		}
+
+		static UIViewController GetSectionRootController(ContentPage page)
+		{
+			var content = Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler).ViewController;
+			return Assert.IsAssignableFrom<IShellSectionRootRenderer>(content.ParentViewController).ViewController;
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task AdaptiveTabsDoNotReconcileDuringInteractivePop(bool useShellHandlerHierarchy, bool useMore)
+		{
+			if (useMore
+				? !OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone
+				: !OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var root = new ContentPage { Title = "Overflow" };
+			Shell.SetNavBarIsVisible(root, false);
+			var shell = await CreateShellAsync(shell =>
+			{
+				var tabs = new TabBar();
+				for (int i = 0; i < 6; i++)
+					tabs.Items.Add(new Tab { Title = $"Tab {i}", Items = { new ShellContent { Content = new ContentPage() } } });
+				var overflow = new Tab { Title = root.Title, Items = { new ShellContent { Content = root } } };
+				tabs.Items.Add(overflow);
+				shell.Items.Add(tabs);
+				Shell.SetTabBarDisplayMode(shell, useMore ? TabBarDisplayMode.Automatic : TabBarDisplayMode.Sidebar);
+				if (useMore)
+					shell.CurrentItem = overflow;
+			});
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnNavigatedToAsync(shell.CurrentPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
+				if (!useMore && controller.TraitCollection.HorizontalSizeClass != UIUserInterfaceSizeClass.Regular)
+					return;
+
+				var section = shell.CurrentItem.Items[6];
+				if (!useMore)
+					shell.CurrentItem.CurrentItem = section;
+				await OnNavigatedToAsync(root);
+				var sectionNavigation = Assert.IsAssignableFrom<UINavigationController>(controller.ViewControllers[6]);
+				var navigation = useMore ? controller.MoreNavigationController : sectionNavigation;
+				if (useMore)
+					Assert.Equal(UIUserInterfaceSizeClass.Compact, controller.TraitCollection.HorizontalSizeClass);
+				else
+					Assert.Same(navigation, controller.SelectedViewController);
+				var nativeRoot = GetSectionRootController(root);
+				await AssertEventually(() => navigation.TopViewController == nativeRoot &&
+					nativeRoot.View.Window is not null);
+				var rootStack = navigation.ViewControllers;
+				var detail = new ContentPage();
+				Shell.SetNavBarIsVisible(detail, false);
+				await root.Navigation.PushAsync(detail, false);
+				var nativeDetail = Assert.IsAssignableFrom<IPlatformViewHandler>(detail.Handler).ViewController;
+				Assert.Same(nativeDetail, navigation.TopViewController);
+
+				using var interaction = new UIPercentDrivenInteractiveTransition();
+				var transition = new FadeTransition();
+				var request = new NavigationTransitionRequest(NavigationTransitionKind.Pop, detail, root, transition,
+					isInteractive: true, isBack: true, FlowDirection.LeftToRight);
+				using var animator = new PageTransitionAnimator(request, transition, []);
+				using var driver = new PausedPopDelegate(animator, interaction);
+				var previousDelegate = navigation.Delegate;
+				navigation.Delegate = driver;
+				try
+				{
+					Assert.Same(nativeDetail, navigation.PopViewController(true));
+					await AssertEventually(() => navigation.GetTransitionCoordinator()?.IsInteractive == true);
+					if (useMore)
+						Assert.Null(sectionNavigation.GetTransitionCoordinator());
+					Assert.Same(detail, section.Stack[^1]);
+					Assert.Equal(rootStack, navigation.ViewControllers);
+
+					controller.View.SetNeedsLayout();
+					controller.View.LayoutIfNeeded();
+					Assert.False(Controls.Platform.TabBarDisplayModeExtensions.ReconcileMoreNavigationStack(
+						controller, sectionNavigation, nativeRoot, section.Stack, useMore));
+					Assert.Equal(rootStack, navigation.ViewControllers);
+				}
+				finally
+				{
+					interaction.CancelInteractiveTransition();
+					try
+					{
+						await AssertEventually(() => navigation.GetTransitionCoordinator() is null);
+					}
+					finally
+					{
+						navigation.Delegate = previousDelegate;
+					}
+				}
+
+				UIViewController[] expectedStack = [.. rootStack, nativeDetail];
+				Assert.Equal(expectedStack, navigation.ViewControllers);
+				Assert.Same(navigation, nativeDetail.NavigationController);
+				Assert.Equal(new Page[] { null, detail }, section.Stack);
+				Assert.Same(detail, shell.CurrentPage);
+			});
+		}
+
+		sealed class PausedPopDelegate(PageTransitionAnimator animator, UIPercentDrivenInteractiveTransition interaction)
+			: UINavigationControllerDelegate
+		{
+			[Export("navigationController:animationControllerForOperation:fromViewController:toViewController:")]
+			public new IUIViewControllerAnimatedTransitioning GetAnimationControllerForOperation(
+				UINavigationController controller, UINavigationControllerOperation operation,
+				UIViewController from, UIViewController to) => animator;
+
+			[Export("navigationController:interactionControllerForAnimationController:")]
+			public new IUIViewControllerInteractiveTransitioning GetInteractionControllerForAnimationController(
+				UINavigationController controller, IUIViewControllerAnimatedTransitioning animationController) => interaction;
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TabDisplayModeTracksShellAndItemChanges(bool useShellHandlerHierarchy)
+		{
+			if (useShellHandlerHierarchy)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var firstPage = new ContentPage();
+			var secondPage = new ContentPage();
+			Shell.SetNavBarIsVisible(firstPage, false);
+			Shell.SetNavBarIsVisible(secondPage, false);
+			var shell = await CreateTwoTabShellAsync(firstPage, secondPage);
+			Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(firstPage);
+				await OnNavigatedToAsync(firstPage);
+				var controller = Assert.IsAssignableFrom<UITabBarController>(
+					GetTabControllerBackingView(shell).NextResponder);
+				var item = shell.CurrentItem;
+				var modern = OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18);
+
+				if (!useShellHandlerHierarchy)
+					Assert.Null(item.Handler);
+				if (modern)
+				{
+					Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+					Assert.False(controller.TraitOverrides.ContainsTrait<UITraitHorizontalSizeClass>());
+				}
+
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.TabBar);
+				if (modern)
+					Assert.Equal(UITabBarControllerMode.TabBar, controller.Mode);
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Default);
+				if (modern && (OperatingSystem.IsMacCatalyst() || UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Pad))
+					Assert.Equal(UIUserInterfaceSizeClass.Compact, controller.TraitCollection.HorizontalSizeClass);
+
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				if (modern && (OperatingSystem.IsMacCatalyst() || UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Pad))
+					Assert.Equal(UIUserInterfaceSizeClass.Compact, controller.TraitCollection.HorizontalSizeClass);
+
+				item.ClearValue(Shell.TabBarDisplayModeProperty);
+				if (modern)
+					Assert.Equal(UITabBarControllerMode.TabSidebar, controller.Mode);
+
+				var added = new Tab { Title = "Added", Items = { new ShellContent { Content = new ContentPage() } } };
+				item.Items.Add(added);
+				Assert.Equal(3, controller.ViewControllers.Length);
+				item.Items.Remove(added);
+				Assert.Equal(2, controller.ViewControllers.Length);
+
+				if (modern)
+					controller.Sidebar.Hidden = true;
+				item.CurrentItem = item.Items[1];
+				await OnNavigatedToAsync(secondPage);
+				Assert.Equal(1, (int)controller.SelectedIndex);
+				if (modern)
+				{
+					controller.View.LayoutIfNeeded();
+					Assert.True(controller.Sidebar.Hidden);
+				}
+				Shell.SetTabBarIsVisible(secondPage, false);
+				if (modern)
+				{
+					Assert.True(controller.TabBarHidden);
+					Assert.True(controller.Sidebar.Hidden);
+					for (int i = 0; i < 2; i++)
+					{
+						controller.View.SetNeedsLayout();
+						controller.View.LayoutIfNeeded();
+						Assert.True(controller.TabBarHidden);
+						Assert.True(controller.Sidebar.Hidden);
+					}
+				}
+				Shell.SetTabBarIsVisible(secondPage, true);
+				if (modern)
+				{
+					Assert.False(controller.TabBarHidden);
+					Assert.False(controller.Sidebar.Hidden);
+				}
+			});
+		}
+	}
+}

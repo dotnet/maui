@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
@@ -23,6 +24,492 @@ namespace Microsoft.Maui.DeviceTests
 	[Category(TestCategory.Shell)]
 	public partial class ShellTests
 	{
+		[Fact]
+		public async Task PrependedDisplayModeMappingCanDisconnectShellItemHandler()
+		{
+			SetupBuilder();
+			var tabs = new DisconnectingTabBar
+			{
+				Items = { new ShellContent { Content = new ContentPage() }, new ShellContent { Content = new ContentPage() } },
+			};
+			var shell = await CreateShellAsync(shell => shell.Items.Add(tabs));
+			await CreateHandlerAndAddToWindow(shell, () =>
+			{
+				Assert.IsType<ShellItemHandler>(tabs.Handler);
+				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
+				Assert.Null(tabs.Handler);
+				return Task.CompletedTask;
+			});
+		}
+
+		sealed class DisconnectingTabBar : TabBar, IPropertyMapperView
+		{
+			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
+			{
+				var mapper = new PropertyMapper<ShellItem, ShellItemHandler>(ShellItemHandler.Mapper);
+				mapper.PrependToMapping(Shell.TabBarDisplayModeProperty.PropertyName, (handler, item) =>
+				{
+					if (Shell.GetTabBarDisplayMode(item) == TabBarDisplayMode.Sidebar)
+						((IElementHandler)handler).DisconnectHandler();
+				});
+				return mapper;
+			}
+		}
+
+		[Fact]
+		public async Task SidebarBackgroundChangesDoNotReplaceForegroundResources()
+		{
+			await RunShellTabBarTests(shell =>
+			{
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Shell.SetTabBarForegroundColor(shell, Colors.Purple);
+			}, async shell =>
+			{
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid?.Resources.ContainsKey(key) == true);
+				var indicator = nav.PaneContentGrid.Resources[key];
+
+				Shell.SetTabBarBackgroundColor(shell, Colors.Pink);
+				Assert.Equal(Colors.Pink.ToWindowsColor(),
+					Assert.IsType<UI.Xaml.Media.SolidColorBrush>(nav.PaneContentGrid.Background).Color);
+				Assert.Same(indicator, nav.PaneContentGrid.Resources[key]);
+
+				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
+				Assert.NotSame(indicator, nav.PaneContentGrid.Resources[key]);
+			});
+		}
+
+		[Theory]
+		[InlineData(839, UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top)]
+		[InlineData(840, UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left)]
+		[InlineData(1024, UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left)]
+		public async Task AutomaticTabBarAdaptsToAvailableWidth(double width, UI.Xaml.Controls.NavigationViewPaneDisplayMode expected)
+		{
+			await RunShellTabBarTests(shell => Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic),
+				async shell =>
+				{
+					var nav = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+					var selected = nav.SelectedItem;
+					nav.Width = nav.MinWidth = nav.MaxWidth = width;
+					await AssertEventually(() => nav.ActualWidth == width && nav.PaneDisplayMode == expected);
+					Assert.Same(selected, nav.SelectedItem);
+
+					nav.Width = nav.MinWidth = nav.MaxWidth = 500;
+					await AssertEventually(() => nav.ActualWidth == 500 &&
+						nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top);
+					Assert.Same(selected, nav.SelectedItem);
+				});
+		}
+
+		[Fact]
+		public async Task SidebarForegroundChangesKeepBackgroundBrush()
+		{
+			await RunShellTabBarTests(shell =>
+			{
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Shell.SetTabBarBackgroundColor(shell, Colors.Purple);
+			}, async shell =>
+			{
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid?.Background is not null);
+				var background = nav.PaneContentGrid.Background;
+
+				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
+				Shell.SetTabBarForegroundColor(shell, Colors.Green);
+
+				Assert.Same(background, nav.PaneContentGrid.Background);
+			});
+		}
+
+		[Fact]
+		public async Task SidebarBackgroundCallbackCanDisconnectHandler()
+		{
+			await RunShellTabBarTests(shell => Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar), async shell =>
+			{
+				var item = shell.CurrentItem;
+				var handler = item.Handler;
+				var nav = Assert.IsType<MauiNavigationView>(handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var pane = nav.PaneContentGrid;
+				bool disconnected = false;
+				long token = pane.RegisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, (_, _) =>
+				{
+					if (disconnected)
+						return;
+					disconnected = true;
+					handler.DisconnectHandler();
+				});
+				try
+				{
+					Shell.SetTabBarBackgroundColor(shell, Colors.Pink);
+					Assert.True(disconnected);
+					Assert.Null(item.Handler);
+				}
+				finally
+				{
+					pane.UnregisterPropertyChangedCallback(UI.Xaml.Controls.Grid.BackgroundProperty, token);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task TabBarDisplayModePreservesSelectionAndVisibility()
+		{
+			await RunShellTabBarTests(shell => Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar),
+				shell =>
+				{
+					var nav = (MauiNavigationView)shell.CurrentItem.Handler.PlatformView;
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+					shell.CurrentItem.CurrentItem = shell.CurrentItem.Items[1];
+					var selected = nav.SelectedItem;
+
+					Shell.SetTabBarDisplayMode(shell.CurrentItem, TabBarDisplayMode.TabBar);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+					Assert.Same(selected, nav.SelectedItem);
+
+					shell.CurrentItem.ClearValue(Shell.TabBarDisplayModeProperty);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+					Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+					Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+					Assert.Same(selected, nav.SelectedItem);
+					return Task.CompletedTask;
+				});
+		}
+
+		[Fact]
+		public async Task HidingTabsDuringSidebarModeChangeKeepsPaneClosed()
+		{
+			await RunShellTabBarTests(_ => { }, shell =>
+			{
+				var item = shell.CurrentItem;
+				var nav = Assert.IsType<MauiNavigationView>(item.Handler.PlatformView);
+				nav.IsPaneOpen = false;
+				bool hidden = false;
+				long token = nav.RegisterPropertyChangedCallback(NavigationView.PaneDisplayModeProperty, (_, _) =>
+				{
+					if (hidden || nav.PaneDisplayMode != UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left)
+						return;
+
+					hidden = true;
+					Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				});
+				try
+				{
+					Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Sidebar);
+
+					Assert.True(hidden);
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+					Assert.False(nav.IsPaneOpen);
+				}
+				finally
+				{
+					nav.UnregisterPropertyChangedCallback(NavigationView.PaneDisplayModeProperty, token);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public async Task ReturningToDefaultDuringTopModeChangePreservesPaneToggle()
+		{
+			await RunShellTabBarTests(_ => { }, shell =>
+			{
+				var item = shell.CurrentItem;
+				var nav = Assert.IsType<MauiNavigationView>(item.Handler.PlatformView);
+				nav.IsPaneToggleButtonVisible = true;
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Assert.False(nav.IsPaneToggleButtonVisible);
+
+				long token = nav.RegisterPropertyChangedCallback(NavigationView.PaneDisplayModeProperty, (_, _) =>
+				{
+					if (nav.PaneDisplayMode == UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top)
+						Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Default);
+				});
+				try
+				{
+					Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.TabBar);
+
+					Assert.Equal<TabBarDisplayMode?>(TabBarDisplayMode.Default, Shell.GetTabBarDisplayMode(item));
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+					Assert.True(nav.IsPaneToggleButtonVisible);
+				}
+				finally
+				{
+					nav.UnregisterPropertyChangedCallback(NavigationView.PaneDisplayModeProperty, token);
+				}
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public async Task DefaultTabBarVisibilityRefreshDoesNotResetNativePane()
+		{
+			await RunShellTabBarTests(shell => Shell.SetTabBarIsVisible(shell.CurrentPage, false),
+				shell =>
+				{
+					var handler = shell.CurrentItem.Handler;
+					var nav = Assert.IsType<MauiNavigationView>(handler.PlatformView);
+					nav.IsPaneToggleButtonVisible = true;
+					nav.IsPaneOpen = true;
+
+					handler.UpdateValue(Shell.TabBarIsVisibleProperty.PropertyName);
+
+					Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+					Assert.True(nav.IsPaneToggleButtonVisible);
+					Assert.True(nav.IsPaneOpen);
+					return Task.CompletedTask;
+				});
+		}
+
+		[Fact]
+		public async Task DefaultTabBarVisibilityRetainsNativeBackground()
+		{
+			await RunShellTabBarTests(shell => Shell.SetTabBarBackgroundColor(shell, Colors.Blue), async shell =>
+			{
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				nav.UpdateTopNavAreaBackground(new SolidPaint(Colors.Purple));
+				var background = nav.TopNavArea.Background;
+
+				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+
+				Assert.Same(background, nav.TopNavArea.Background);
+			});
+		}
+
+		[Fact]
+		public async Task ReturningToDefaultTabBarRestoresNativePaneCustomization()
+		{
+			await RunShellTabBarTests(_ => { }, shell =>
+			{
+				var item = shell.CurrentItem;
+				var nav = Assert.IsType<MauiNavigationView>(item.Handler.PlatformView);
+				nav.IsPaneToggleButtonVisible = true;
+				nav.IsPaneOpen = false;
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Sidebar);
+				Assert.False(nav.IsPaneToggleButtonVisible);
+				Assert.True(nav.IsPaneOpen);
+
+				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Default);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal, nav.PaneDisplayMode);
+
+				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+				Assert.True(nav.IsPaneToggleButtonVisible);
+				Assert.False(nav.IsPaneOpen);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public async Task ReturningToDefaultRestoresNativeTabAppearance()
+		{
+			await RunShellTabBarTests(shell =>
+			{
+				Shell.SetTabBarBackgroundColor(shell, Colors.Blue);
+				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
+			}, async shell =>
+			{
+				const string indicatorKey = "NavigationViewSelectionIndicatorForeground";
+				var item = shell.CurrentItem;
+				var nav = Assert.IsType<MauiNavigationView>(item.Handler.PlatformView);
+				await AssertEventually(() => nav.TopNavArea is not null && nav.PaneContentGrid is not null);
+				var pane = nav.PaneContentGrid;
+				nav.UpdateTopNavAreaBackground(new SolidPaint(Colors.Purple));
+				var topBackground = nav.TopNavArea.Background;
+				var brush = new UI.Xaml.Media.SolidColorBrush(Colors.Green.ToWindowsColor());
+				pane.Resources[indicatorKey] = brush;
+				var binding = new UI.Xaml.Data.Binding { Source = brush };
+				pane.SetBinding(UI.Xaml.Controls.Grid.BackgroundProperty, binding);
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Sidebar);
+				Assert.NotSame(brush, pane.Resources[indicatorKey]);
+				Assert.Equal(Colors.Blue.ToWindowsColor(),
+					Assert.IsType<UI.Xaml.Media.SolidColorBrush>(pane.Background).Color);
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Default);
+				Assert.Same(topBackground, nav.TopNavArea.Background);
+				Assert.Same(binding, pane.GetBindingExpression(UI.Xaml.Controls.Grid.BackgroundProperty)?.ParentBinding);
+				Assert.Same(brush, pane.Resources[indicatorKey]);
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Sidebar);
+				var liveBrush = new UI.Xaml.Media.SolidColorBrush(Colors.Pink.ToWindowsColor());
+				pane.Resources[indicatorKey] = liveBrush;
+				var liveBinding = new UI.Xaml.Data.Binding { Source = liveBrush };
+				pane.SetBinding(UI.Xaml.Controls.Grid.BackgroundProperty, liveBinding);
+
+				Shell.SetTabBarDisplayMode(item, TabBarDisplayMode.Default);
+				Assert.Same(liveBinding, pane.GetBindingExpression(UI.Xaml.Controls.Grid.BackgroundProperty)?.ParentBinding);
+				Assert.Same(liveBrush, pane.Resources[indicatorKey]);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearingShellForegroundRestoresNativeSidebarIndicator(bool useMergedDictionary)
+		{
+			await RunShellTabBarTests(_ => { }, async shell =>
+			{
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var resources = nav.PaneContentGrid.Resources;
+				var native = new UI.Xaml.Media.SolidColorBrush(Colors.Green.ToWindowsColor());
+				var source = resources;
+				if (useMergedDictionary)
+				{
+					resources.Remove(key);
+					source = new UI.Xaml.ResourceDictionary();
+					resources.MergedDictionaries.Add(source);
+				}
+				source[key] = native;
+
+				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(resources[key]).Color);
+
+				shell.ClearValue(Shell.TabBarForegroundColorProperty);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				Assert.Same(native, resources[key]);
+				if (useMergedDictionary)
+				{
+					var replacement = new UI.Xaml.Media.SolidColorBrush(Colors.Purple.ToWindowsColor());
+					source[key] = replacement;
+					Assert.Same(replacement, resources[key]);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task ClearingShellBackgroundRestoresNativeSidebarBinding()
+		{
+			await RunShellTabBarTests(_ => { }, async shell =>
+			{
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var pane = nav.PaneContentGrid;
+				var property = UI.Xaml.Controls.Grid.BackgroundProperty;
+				var native = new UI.Xaml.Media.SolidColorBrush(Colors.Green.ToWindowsColor());
+				var binding = new UI.Xaml.Data.Binding { Source = native };
+				pane.SetBinding(property, binding);
+
+				Shell.SetTabBarBackgroundColor(shell, Colors.Orange);
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<UI.Xaml.Media.SolidColorBrush>(pane.Background).Color);
+
+				shell.ClearValue(Shell.TabBarBackgroundColorProperty);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				Assert.Same(binding, pane.GetBindingExpression(property)?.ParentBinding);
+				Assert.Same(native, pane.Background);
+			});
+		}
+
+		[Fact]
+		public async Task TabBarVisibilityRefreshUsesDisplayModeMapping()
+		{
+			SetupBuilder();
+			var shell = await CreateShellAsync(shell =>
+			{
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+				shell.Items.Add(new SidebarToggleTabBar
+				{
+					AutomationId = "sidebar",
+					Items =
+					{
+						new ShellContent { Content = new ContentPage() },
+						new ShellContent { Content = new ContentPage() },
+					}
+				});
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, _ =>
+			{
+				var nav = Assert.IsType<MauiNavigationView>(shell.CurrentItem.Handler.PlatformView);
+				Assert.True(nav.IsPaneToggleButtonVisible);
+				Shell.SetTabBarIsVisible(shell.CurrentPage, false);
+				Assert.Empty(NativeAutomationProperties.GetAutomationId(nav) ?? string.Empty);
+				Shell.SetTabBarIsVisible(shell.CurrentPage, true);
+				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
+				Assert.True(nav.IsPaneToggleButtonVisible);
+				Assert.Equal("sidebar", NativeAutomationProperties.GetAutomationId(nav));
+				return Task.CompletedTask;
+			});
+		}
+
+		sealed class SidebarToggleTabBar : TabBar, IPropertyMapperView
+		{
+			PropertyMapper IPropertyMapperView.GetPropertyMapperOverrides()
+			{
+				var mapper = new PropertyMapper<ShellItem, ShellItemHandler>(ShellItemHandler.Mapper);
+				mapper.AppendToMapping(Shell.TabBarDisplayModeProperty.PropertyName, (handler, _) =>
+				{
+					if (handler.PlatformView is MauiNavigationView
+						{ PaneDisplayMode: UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left } nav)
+						nav.IsPaneToggleButtonVisible = true;
+				});
+				return mapper;
+			}
+		}
+
+		[Fact]
+		public async Task AutomaticTabBarCanDisconnectDuringResize()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<ShellItem>(_ => new DisconnectOnResizeShellItemHandler())));
+			var shell = await CreateShellAsync(shell =>
+			{
+				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Automatic);
+				shell.Items.Add(new TabBar
+				{
+					Items =
+					{
+						new ShellContent { Content = new ContentPage() },
+						new ShellContent { Content = new ContentPage() }
+					}
+				});
+			});
+
+			await CreateHandlerAndAddToWindow<ShellHandler>(shell, async _ =>
+			{
+				var handler = Assert.IsType<DisconnectOnResizeShellItemHandler>(shell.CurrentItem.Handler);
+				var nav = Assert.IsType<MauiNavigationView>(handler.PlatformView);
+				handler.DisconnectOnNextResize = true;
+				nav.Width = nav.MinWidth = nav.MaxWidth = nav.ActualWidth == 500 ? 900 : 500;
+
+				await AssertEventually(() => ((IElementHandler)handler).VirtualView is null);
+			});
+		}
+
+		sealed class DisconnectOnResizeShellItemHandler : ShellItemHandler
+		{
+			public bool DisconnectOnNextResize { get; set; }
+
+			protected override void ConnectHandler(WFrameworkElement platformView)
+			{
+				platformView.SizeChanged += DisconnectDuringResize;
+				base.ConnectHandler(platformView);
+			}
+
+			protected override void DisconnectHandler(WFrameworkElement platformView)
+			{
+				platformView.SizeChanged -= DisconnectDuringResize;
+				base.DisconnectHandler(platformView);
+			}
+
+			void DisconnectDuringResize(object sender, UI.Xaml.SizeChangedEventArgs args)
+			{
+				if (DisconnectOnNextResize)
+					((IElementHandler)this).DisconnectHandler();
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

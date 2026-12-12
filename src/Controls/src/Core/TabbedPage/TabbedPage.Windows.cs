@@ -2,11 +2,14 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using WApp = Microsoft.UI.Xaml.Application;
+using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WContentPresenter = Microsoft.UI.Xaml.Controls.ContentPresenter;
 using WFrame = Microsoft.UI.Xaml.Controls.Frame;
 using WPage = Microsoft.UI.Xaml.Controls.Page;
@@ -15,11 +18,24 @@ namespace Microsoft.Maui.Controls
 {
 	public partial class TabbedPage
 	{
+		static readonly ConditionalWeakTable<MauiNavigationView, TabbedPage> s_tabOwners = new();
+
 		MauiNavigationView? _navigationView;
 		NavigationRootManager? _navigationRootManager;
 		WFrame? _navigationFrame;
 		bool _connectedToHandler;
+		bool _hasDisappeared;
+		bool _mappingInitialBarBackground;
+		bool _replayingAdaptiveBackground;
+		bool _skipReplayedBarBackgroundColor;
+		List<string>? _pendingTabAppearanceMappings;
+		(NavigationViewPaneDisplayMode Mode, bool ToggleVisible, bool IsOpen)? _paneBeforeOptIn;
+		TabBarDisplayModeExtensions.SidebarAppearanceSnapshot? _sidebarAppearanceBeforeOptIn;
+		(StackPanel Area, TabBarDisplayModeExtensions.BackgroundSnapshot Background, Brush? Paint, Color? Color)? _topBackgroundBeforeOptIn;
+		(StackPanel Area, TabBarDisplayModeExtensions.ForegroundSnapshot Foreground)? _topForegroundBeforeOptIn;
+		ConditionalWeakTable<NavigationViewItemViewModel, IconForegroundSnapshot>? _iconForegroundsBeforeOptIn;
 		Page? _displayedPage;
+		ObservableCollection<NavigationViewItemViewModel>? _tabItems;
 		WFrame NavigationFrame => _navigationFrame ?? throw new ArgumentNullException(nameof(NavigationFrame));
 		IMauiContext MauiContext => this.Handler?.MauiContext ?? throw new InvalidOperationException("MauiContext cannot be null here");
 
@@ -43,6 +59,7 @@ namespace Microsoft.Maui.Controls
 				_navigationView.SetApplicationResource("NavigationViewContentMargin", null);
 				_navigationView.SetApplicationResource("NavigationViewMinimalContentMargin", null);
 
+				s_tabOwners.Add(_navigationView, this);
 				return _navigationView;
 			}
 
@@ -103,6 +120,8 @@ namespace Microsoft.Maui.Controls
 
 			if (this.HasAppeared)
 				OnTabbedPageAppearing(this, EventArgs.Empty);
+			if (!_connectedToHandler)
+				return;
 
 			Appearing += OnTabbedPageAppearing;
 			Disappearing += OnTabbedPageDisappearing;
@@ -167,44 +186,78 @@ namespace Microsoft.Maui.Controls
 			{
 				child.PropertyChanged -= OnPagePropertyChanged;
 			}
-		if (_navigationView != null)
-		{
-			// Only clear the shared view's selection if it is still showing this
-			// page's tabs; another TabbedPage may already have taken over (pop).
-			// Always unsubscribe to avoid leaking the handler.
-			if (OwnsNavigationViewItems())
-				_navigationView.SelectedItem = null;
-			_navigationView.SelectionChanged -= OnSelectedMenuItemChanged;
-		}
+			if (_navigationView != null)
+				_navigationView.SelectionChanged -= OnSelectedMenuItemChanged;
 
 			OnTabbedPageDisappearing(this, EventArgs.Empty);
+			_hasDisappeared = false;
 
 			_navigationView = null;
 			_navigationRootManager = null;
 			_navigationFrame = null;
 			_displayedPage = null;
+			_tabItems = null;
+			_paneBeforeOptIn = null;
+			_sidebarAppearanceBeforeOptIn = null;
+			_topBackgroundBeforeOptIn = null;
+			_topForegroundBeforeOptIn = null;
+			_iconForegroundsBeforeOptIn = null;
+			_pendingTabAppearanceMappings = null;
 		}
 
 		void OnTabbedPageAppearing(object? sender, EventArgs e)
 		{
-			if (_navigationView != null)
+			_hasDisappeared = false;
+			if (_navigationView is { } navigationView && Handler is { } handler)
 			{
-				_navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
+				if (TabBarDisplayMode == TabBarDisplayMode.Default)
+				{
+					s_tabOwners.TryGetValue(navigationView, out var originalOwner);
+					SetLegacyTabPaneMode(navigationView);
+					if (!StillAppearing())
+						return;
+					if (_pendingTabAppearanceMappings is not null)
+					{
+						// Claim the shared view before replay, but let app ItemsSource mappings
+						// run last, as they did when the covered updates were applied immediately.
+						s_tabOwners.AddOrUpdate(navigationView, this);
+						ReplayPendingTabAppearance(handler, navigationView);
+						if (!ReferenceEquals(Handler, handler) || GetActiveTabNavigationView() != navigationView)
+							return;
+					}
 
-				// The shared root NavigationView still shows the previous TabbedPage's
-				// tabs after a pop, so re-sync to this page's children first. Without
-				// this the selection restore below would run against stale items.
-				Handler?.UpdateValue(nameof(TabbedPage.ItemsSource));
+					bool StillAppearing()
+					{
+						if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView) || _hasDisappeared)
+							return false;
+
+						s_tabOwners.TryGetValue(navigationView, out var owner);
+						return ReferenceEquals(owner, originalOwner) || ReferenceEquals(owner, this);
+					}
+				}
+				else
+				{
+					_pendingTabAppearanceMappings = null;
+				}
+
+				// Re-sync this page's children before restoring selection on the shared view.
+				UpdateMappedItemsSource(navigationView);
+				if (!ReferenceEquals(Handler, handler) || GetActiveTabNavigationView() != navigationView)
+					return;
+
+				handler.UpdateValue(nameof(TabBarDisplayMode));
+				if (!ReferenceEquals(Handler, handler) || GetActiveTabNavigationView() != navigationView)
+					return;
 
 				// Restore the correct selection when this TabbedPage re-appears (e.g. after
 				// navigating back from another TabbedPage pushed onto the NavigationPage stack).
-				if (_navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+				if (navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
 				{
 					foreach (var item in items)
 					{
 						if (item.Data == CurrentPage)
 						{
-							_navigationView.SelectedItem = item;
+							navigationView.SelectedItem = item;
 							break;
 						}
 					}
@@ -212,31 +265,52 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		// The root NavigationView is shared by every TabbedPage in the NavigationPage,
-		// so only the TabbedPage whose tabs are currently displayed may reset it.
-		// Without this, a disconnecting (popped) page would clear the selection and
-		// collapse the pane after the revealed page has already taken over the view.
-		bool OwnsNavigationViewItems()
+		void UpdateMappedItemsSource(MauiNavigationView navigationView)
 		{
-			if (_navigationView?.MenuItemsSource is IList<NavigationViewItemViewModel> items)
-			{
-				foreach (var item in items)
-				{
-					if (item.Data is Page page && Children.Contains(page))
-						return true;
-				}
-			}
-			return false;
+			if (_hasDisappeared || Handler is not { } handler)
+				return;
+
+			// The view is shared, and app mappers can replace its items with any source.
+			// Track which page mapped the view rather than inferring ownership from those items.
+			s_tabOwners.AddOrUpdate(navigationView, this);
+			handler.UpdateValue(nameof(TabbedPage.ItemsSource));
 		}
+
+		bool OwnsNavigationView(MauiNavigationView navigationView) =>
+			s_tabOwners.TryGetValue(navigationView, out var owner) && ReferenceEquals(owner, this);
 
 		void OnTabbedPageDisappearing(object? sender, EventArgs e)
 		{
-			if (_navigationView != null && OwnsNavigationViewItems())
+			_hasDisappeared = true;
+			if (_navigationView is { } navigationView && OwnsNavigationView(navigationView))
 			{
+				var paneBeforeOptIn = _paneBeforeOptIn;
+				s_tabOwners.Remove(navigationView);
 				// Clear stale selection so the NavigationView does not ghost-show this
 				// TabbedPage's selected tab when another TabbedPage takes over the view.
-				_navigationView.SelectedItem = null;
-				_navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftMinimal;
+				navigationView.SelectedItem = null;
+				// Native property callbacks can synchronously hand the shared view to a page.
+				if (HasTabOwner())
+					return;
+				RestoreSidebarAppearance();
+				if (HasTabOwner())
+					return;
+				RestoreTopBackground(navigationView);
+				if (HasTabOwner())
+					return;
+				RestoreTopForeground(navigationView);
+				if (HasTabOwner())
+					return;
+				navigationView.PinPaneDisplayModeTo = null;
+				navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.LeftMinimal;
+				if (!HasTabOwner() && paneBeforeOptIn is { } pane)
+				{
+					navigationView.IsPaneToggleButtonVisible = pane.ToggleVisible;
+					if (!HasTabOwner())
+						navigationView.IsPaneOpen = false;
+				}
+
+				bool HasTabOwner() => s_tabOwners.TryGetValue(navigationView, out _);
 			}
 		}
 
@@ -249,8 +323,12 @@ namespace Microsoft.Maui.Controls
 
 		void OnNavigationViewSizeChanged(object sender, SizeChangedEventArgs e)
 		{
-			if (_navigationView != null)
+			if (GetActiveTabNavigationView() is not null)
 			{
+				if (TabBarDisplayMode == TabBarDisplayMode.Automatic &&
+					TabBarDisplayModeExtensions.GetTabPaneDisplayMode(TabBarDisplayMode, e.PreviousSize.Width) !=
+					TabBarDisplayModeExtensions.GetTabPaneDisplayMode(TabBarDisplayMode, e.NewSize.Width))
+					Handler?.UpdateValue(nameof(TabBarDisplayMode));
 				this.InvalidateMeasure();
 				this.Arrange(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height));
 			}
@@ -258,42 +336,240 @@ namespace Microsoft.Maui.Controls
 
 		void SetupNavigationView()
 		{
-			if (_navigationView == null)
+			if (_navigationView is not { } navigationView || Handler is not { } handler)
 				return;
 
-			if (_navigationView.PaneDisplayMode != NavigationViewPaneDisplayMode.Top)
-				_navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
+			if (TabBarDisplayMode == TabBarDisplayMode.Default)
+				SetLegacyTabPaneMode(navigationView);
+			else if (!_hasDisappeared)
+				ApplyTabBarDisplayMode(navigationView, handler);
+			if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView))
+				return;
+			navigationView.SizeChanged -= OnNavigationViewSizeChanged;
+			navigationView.SizeChanged += OnNavigationViewSizeChanged;
 
-			_navigationView.MenuItemTemplate = (UI.Xaml.DataTemplate)WApp.Current.Resources["TabBarNavigationViewMenuItem"];
+			navigationView.MenuItemTemplate = (UI.Xaml.DataTemplate)WApp.Current.Resources["TabBarNavigationViewMenuItem"];
 
-			if (_navigationView.TopNavArea != null)
+			if (navigationView.TopNavArea != null)
 				UpdateValuesWaitingForNavigationView();
 			else
 			{
-				_navigationView.OnApplyTemplateFinished += OnApplyTemplateFinished;
-				_navigationView.SizeChanged += OnNavigationViewSizeChanged;
+				navigationView.OnApplyTemplateFinished += OnApplyTemplateFinished;
 			}
 		}
 
 		void UpdateValuesWaitingForNavigationView()
 		{
-			if (_navigationView == null)
+			if (_navigationView is not { } navigationView || Handler is not { } handler)
 				return;
 
-			Handler?.UpdateValue(nameof(TabbedPage.BarBackground));
-			Handler?.UpdateValue(nameof(TabbedPage.ItemsSource));
-			Handler?.UpdateValue(nameof(TabbedPage.BarTextColor));
-			Handler?.UpdateValue(nameof(TabbedPage.SelectedTabColor));
-			Handler?.UpdateValue(nameof(TabbedPage.UnselectedTabColor));
+			if (_hasDisappeared)
+			{
+				// A late template callback must not claim the visible page's navigation view.
+				navigationView.SelectionChanged += OnSelectedMenuItemChanged;
+				return;
+			}
 
-			_navigationView.SelectionChanged += OnSelectedMenuItemChanged;
+			if (TabBarDisplayMode == TabBarDisplayMode.Default)
+			{
+				UpdateInitialBarBackground(handler, nameof(BarBackground));
+				UpdateMappedItemsSource(navigationView);
+				UpdateMappedTabColors();
+			}
+			else
+				UpdateMappedItemsSource(navigationView);
+			if (ReferenceEquals(Handler, handler) && GetActiveTabNavigationView() == navigationView)
+				handler.UpdateValue(nameof(TabBarDisplayMode));
 
-			if (_navigationView.SelectedItem is NavigationViewItemViewModel vm && vm.Data != CurrentPage)
+			if (!ReferenceEquals(Handler, handler) || !ReferenceEquals(_navigationView, navigationView))
+				return;
+
+			navigationView.SelectionChanged += OnSelectedMenuItemChanged;
+
+			if (navigationView.SelectedItem is NavigationViewItemViewModel vm && vm.Data != CurrentPage)
 			{
 				Handler?.UpdateValue(nameof(TabbedPage.CurrentPage));
 			}
 			else
 				NavigateToPage(CurrentPage);
+		}
+
+		void UpdateInitialBarBackground(IElementHandler handler, string property)
+		{
+			_mappingInitialBarBackground = true;
+			try
+			{
+				handler.UpdateValue(property);
+			}
+			finally
+			{
+				_mappingInitialBarBackground = false;
+			}
+		}
+
+		void UpdateMappedTabAppearance()
+		{
+			if (Handler is not { } handler || GetActiveTabNavigationView() is not { } navigationView)
+				return;
+
+			var mode = TabBarDisplayMode;
+			bool wasReplaying = _replayingAdaptiveBackground;
+			_replayingAdaptiveBackground = true;
+			try
+			{
+				handler.UpdateValue(nameof(BarBackground));
+				if (StillReplaying())
+				{
+					// The framework's two background mappings do the same work. Run the
+					// color mapping's customizations without repainting over the brush mapping.
+					_skipReplayedBarBackgroundColor = true;
+					try
+					{
+						handler.UpdateValue(nameof(BarBackgroundColor));
+					}
+					finally
+					{
+						_skipReplayedBarBackgroundColor = false;
+					}
+				}
+			}
+			finally
+			{
+				_replayingAdaptiveBackground = wasReplaying;
+			}
+			if (!StillReplaying())
+				return;
+
+			var iconForegrounds = CaptureIconForegrounds(navigationView);
+			// A replay must not turn changes since the last mapping into values to undo.
+			_topForegroundBeforeOptIn?.Foreground.PreserveLiveValues();
+			UpdateMappedTabColors();
+			if (!StillReplaying())
+				return;
+
+			if (iconForegrounds is not null && ReferenceEquals(_iconForegroundsBeforeOptIn, iconForegrounds) &&
+				navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+			{
+				for (int i = 0; i < items.Count; i++)
+				{
+					var item = items[i];
+					if (iconForegrounds.TryGetValue(item, out var prior))
+						prior.RecordAppliedValues(item);
+				}
+			}
+			_topForegroundBeforeOptIn?.Foreground.RecordAppliedValues();
+
+			bool StillReplaying() => ReferenceEquals(Handler, handler) &&
+				GetActiveTabNavigationView() == navigationView && TabBarDisplayMode == mode;
+		}
+
+		ConditionalWeakTable<NavigationViewItemViewModel, IconForegroundSnapshot>? CaptureIconForegrounds(MauiNavigationView navigationView)
+		{
+			var previous = _iconForegroundsBeforeOptIn;
+			if (navigationView.MenuItemsSource is not IList<NavigationViewItemViewModel> items)
+				return _iconForegroundsBeforeOptIn = null;
+
+			var captured = new ConditionalWeakTable<NavigationViewItemViewModel, IconForegroundSnapshot>();
+			for (int i = 0; i < items.Count; i++)
+			{
+				var item = items[i];
+				IconForegroundSnapshot? prior = null;
+				previous?.TryGetValue(item, out prior);
+				captured.AddOrUpdate(item, new(item, prior));
+			}
+			return _iconForegroundsBeforeOptIn = captured;
+		}
+
+		sealed class IconForegroundSnapshot
+		{
+			readonly WeakReference<object>? _data;
+			readonly WBrush? _selected;
+			readonly WBrush? _unselected;
+			readonly WBrush? _selectedTitle;
+			readonly WBrush? _unselectedTitle;
+			WBrush? _appliedSelected;
+			WBrush? _appliedUnselected;
+			WBrush? _appliedSelectedTitle;
+			WBrush? _appliedUnselectedTitle;
+			bool _hasAppliedValues;
+
+			internal IconForegroundSnapshot(NavigationViewItemViewModel item, IconForegroundSnapshot? prior)
+			{
+				_data = item.DataReference;
+				if (prior is not { _hasAppliedValues: true } || !prior.IsFor(_data))
+					prior = null;
+				_selected = prior is not null &&
+					ReferenceEquals(prior._appliedSelected, item.SelectedForeground) ? prior._selected : item.SelectedForeground;
+				_unselected = prior is not null &&
+					ReferenceEquals(prior._appliedUnselected, item.UnselectedForeground) ? prior._unselected : item.UnselectedForeground;
+				_selectedTitle = prior is not null &&
+					ReferenceEquals(prior._appliedSelectedTitle, item.SelectedTitleColor) ? prior._selectedTitle : item.SelectedTitleColor;
+				_unselectedTitle = prior is not null &&
+					ReferenceEquals(prior._appliedUnselectedTitle, item.UnselectedTitleColor) ? prior._unselectedTitle : item.UnselectedTitleColor;
+			}
+
+			internal void RecordAppliedValues(NavigationViewItemViewModel item)
+			{
+				_appliedSelected = item.SelectedForeground;
+				_appliedUnselected = item.UnselectedForeground;
+				_appliedSelectedTitle = item.SelectedTitleColor;
+				_appliedUnselectedTitle = item.UnselectedTitleColor;
+				_hasAppliedValues = true;
+			}
+
+			internal void Restore(NavigationViewItemViewModel item)
+			{
+				if (!_hasAppliedValues || !IsFor(item.DataReference))
+					return;
+				if (ReferenceEquals(item.SelectedForeground, _appliedSelected))
+					item.SelectedForeground = _selected;
+				if (ReferenceEquals(item.UnselectedForeground, _appliedUnselected))
+					item.UnselectedForeground = _unselected;
+				if (ReferenceEquals(item.SelectedTitleColor, _appliedSelectedTitle))
+					item.SelectedTitleColor = _selectedTitle;
+				if (ReferenceEquals(item.UnselectedTitleColor, _appliedUnselectedTitle))
+					item.UnselectedTitleColor = _unselectedTitle;
+			}
+
+			bool IsFor(WeakReference<object>? data) => _data is null ? data is null :
+				_data.TryGetTarget(out var target) && ReferenceEquals(target, data?.GetTargetOrDefault());
+		}
+
+		void UpdateMappedTabColors()
+		{
+			Handler?.UpdateValue(nameof(TabbedPage.BarTextColor));
+			Handler?.UpdateValue(nameof(TabbedPage.SelectedTabColor));
+			Handler?.UpdateValue(nameof(TabbedPage.UnselectedTabColor));
+		}
+
+		bool DeferTabAppearanceMapping(string property)
+		{
+			if (!_hasDisappeared)
+				return false;
+
+			var pending = _pendingTabAppearanceMappings ??= new(5);
+			// Only the latest value of each property can be replayed. Keep those updates in order.
+			pending.Remove(property);
+			pending.Add(property);
+			return true;
+		}
+
+		void ReplayPendingTabAppearance(IElementHandler handler, MauiNavigationView navigationView)
+		{
+			while (_pendingTabAppearanceMappings is { } pending &&
+				ReferenceEquals(Handler, handler) && GetActiveTabNavigationView() == navigationView)
+			{
+				// Adaptive appearances remap all their colors through TabBarDisplayMode.
+				if (pending.Count == 0 || TabBarDisplayMode != TabBarDisplayMode.Default)
+				{
+					_pendingTabAppearanceMappings = null;
+					return;
+				}
+
+				var property = pending[0];
+				pending.RemoveAt(0);
+				handler.UpdateValue(property);
+			}
 		}
 
 		void OnSelectedMenuItemChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -371,57 +647,224 @@ namespace Microsoft.Maui.Controls
 				UpdateCurrentPageContent(page);
 		}
 
-		internal static void MapBarBackground(ITabbedViewHandler handler, TabbedPage view)
+		internal static void MapBarBackground(ITabbedViewHandler handler, TabbedPage view) =>
+			view.UpdateBarBackground(nameof(BarBackground));
+
+		void UpdateBarBackground(string property)
 		{
-			view._navigationView?.UpdateTopNavAreaBackground(view.BarBackground ?? view.BarBackgroundColor?.AsPaint());
+			if (_skipReplayedBarBackgroundColor && property == nameof(BarBackgroundColor))
+			{
+				_skipReplayedBarBackgroundColor = false;
+				return;
+			}
+
+			if (DeferTabAppearanceMapping(property))
+				return;
+
+			var navigationView = _mappingInitialBarBackground ? _navigationView : GetActiveTabNavigationView();
+			if (navigationView is null)
+				return;
+
+			if (!_replayingAdaptiveBackground)
+				_topBackgroundBeforeOptIn = null;
+
+			var brush = BarBackground;
+			var color = brush is null ? BarBackgroundColor : null;
+			var background = brush ?? color?.AsPaint();
+			var topSnapshot = _topBackgroundBeforeOptIn?.Background;
+			navigationView.UpdateTopNavAreaBackground(background);
+			// A synchronous native callback can map a newer background on the same view.
+			if (!ReferenceEquals(BarBackground, brush) || (brush is null && !Equals(BarBackgroundColor, color)))
+				return;
+			if (topSnapshot is not null && ReferenceEquals(_topBackgroundBeforeOptIn?.Background, topSnapshot))
+				topSnapshot.RecordAppliedValue();
+			if (TabBarDisplayMode != TabBarDisplayMode.Default && GetActiveTabNavigationView() == navigationView)
+				navigationView.UpdateTabSidebarBackground(background, _sidebarAppearanceBeforeOptIn);
 		}
+
+		internal static void MapTabBarDisplayMode(ITabbedViewHandler handler, TabbedPage view)
+		{
+			if (view.GetActiveTabNavigationView() is { } navigationView)
+			{
+				view.ApplyTabBarDisplayMode(navigationView, handler);
+				if (view.GetActiveTabNavigationView() == navigationView &&
+					ReferenceEquals(view.Handler, handler) && view.TabBarDisplayMode != TabBarDisplayMode.Default)
+					view.UpdateMappedTabAppearance();
+			}
+		}
+
+		void ApplyTabBarDisplayMode(MauiNavigationView navigationView, IElementHandler handler)
+		{
+			var mode = TabBarDisplayMode;
+			if (mode == TabBarDisplayMode.Default)
+			{
+				// Legacy ItemsSource mappings may customize the shared pane after setup.
+				if (_paneBeforeOptIn is not { } pane)
+					return;
+
+				RestoreSidebarAppearance();
+				if (!StillRestoring())
+					return;
+				RestoreTopBackground(navigationView);
+				if (!StillRestoring())
+					return;
+				RestoreTopForeground(navigationView);
+				if (!StillRestoring())
+					return;
+				navigationView.PinPaneDisplayModeTo = null;
+				navigationView.PaneDisplayMode = pane.Mode;
+				if (!StillRestoring())
+					return;
+				navigationView.IsPaneToggleButtonVisible = pane.ToggleVisible;
+				if (!StillRestoring())
+					return;
+				navigationView.IsPaneOpen = pane.IsOpen;
+				if (StillRestoring())
+					_paneBeforeOptIn = null;
+				return;
+
+				bool StillRestoring() => StillApplying() && _paneBeforeOptIn == pane;
+			}
+
+			bool alreadyOwnsView = OwnsNavigationView(navigationView);
+			_paneBeforeOptIn ??= (alreadyOwnsView ? navigationView.PaneDisplayMode : NavigationViewPaneDisplayMode.Top,
+				navigationView.IsPaneToggleButtonVisible, navigationView.IsPaneOpen);
+			if (!alreadyOwnsView)
+				s_tabOwners.AddOrUpdate(navigationView, this);
+			if (navigationView.TopNavArea is { } top && !ReferenceEquals(_topBackgroundBeforeOptIn?.Area, top))
+				_topBackgroundBeforeOptIn = (top, new(top, StackPanel.BackgroundProperty), BarBackground, BarBackgroundColor);
+			if (navigationView.TopNavArea is { } topArea && !ReferenceEquals(_topForegroundBeforeOptIn?.Area, topArea))
+				_topForegroundBeforeOptIn = (topArea, new(topArea, top: true));
+			var displayMode = TabBarDisplayModeExtensions.GetTabPaneDisplayMode(mode, navigationView.ActualWidth);
+			if (displayMode == NavigationViewPaneDisplayMode.Left)
+			{
+				if (navigationView.PaneContentGrid is { } paneGrid && _sidebarAppearanceBeforeOptIn?.IsFor(paneGrid) != true)
+					_sidebarAppearanceBeforeOptIn = new(paneGrid);
+			}
+			else
+				RestoreSidebarAppearance();
+
+			if (!StillApplying())
+				return;
+
+			// Set the pin first so the shared root cannot restore its previous mode.
+			navigationView.PinPaneDisplayModeTo = displayMode;
+			if (!StillApplying() || navigationView.PinPaneDisplayModeTo != displayMode)
+				return;
+
+			navigationView.IsPaneToggleButtonVisible = false;
+			if (StillApplying() && navigationView.PinPaneDisplayModeTo == displayMode &&
+				navigationView.IsPaneOpen != (displayMode == NavigationViewPaneDisplayMode.Left))
+				navigationView.IsPaneOpen = displayMode == NavigationViewPaneDisplayMode.Left;
+
+			bool StillApplying() => ReferenceEquals(Handler, handler) &&
+				GetActiveTabNavigationView() == navigationView && TabBarDisplayMode == mode;
+		}
+
+		void RestoreSidebarAppearance()
+		{
+			var appearance = _sidebarAppearanceBeforeOptIn;
+			_sidebarAppearanceBeforeOptIn = null;
+			appearance?.Restore();
+		}
+
+		void RestoreTopBackground(MauiNavigationView navigationView)
+		{
+			var snapshot = _topBackgroundBeforeOptIn;
+			_topBackgroundBeforeOptIn = null;
+			if (snapshot is { } prior && ReferenceEquals(prior.Area, navigationView.TopNavArea) &&
+				ReferenceEquals(prior.Paint, BarBackground) && prior.Color == BarBackgroundColor)
+				prior.Background.Restore();
+		}
+
+		static void SetLegacyTabPaneMode(MauiNavigationView navigationView)
+		{
+			if (navigationView.PaneDisplayMode != NavigationViewPaneDisplayMode.Top)
+				navigationView.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
+		}
+
+		void RestoreTopForeground(MauiNavigationView navigationView)
+		{
+			var snapshot = _topForegroundBeforeOptIn;
+			_topForegroundBeforeOptIn = null;
+			if (snapshot is { } prior && ReferenceEquals(prior.Area, navigationView.TopNavArea))
+				prior.Foreground.Restore();
+
+			var iconForegrounds = _iconForegroundsBeforeOptIn;
+			_iconForegroundsBeforeOptIn = null;
+			if (iconForegrounds is not null && navigationView.MenuItemsSource is IList<NavigationViewItemViewModel> items)
+			{
+				for (int i = 0; i < items.Count; i++)
+				{
+					var item = items[i];
+					if (iconForegrounds.TryGetValue(item, out var iconForeground))
+						iconForeground.Restore(item);
+				}
+			}
+		}
+
+		MauiNavigationView? GetActiveTabNavigationView() =>
+			!_hasDisappeared && _navigationView is { } navigationView && OwnsNavigationView(navigationView) ? navigationView : null;
 
 		internal static void MapBarBackgroundColor(ITabbedViewHandler handler, TabbedPage view)
 		{
-			MapBarBackground(handler, view);
+			view.UpdateBarBackground(nameof(BarBackgroundColor));
 		}
 
-		void UpdateBarTextColor()
+		void UpdateBarTextColor(bool updateSelected = true, bool updateUnselected = true, bool updateIndicator = false)
 		{
 			var unselected = (BarTextColor ?? UnselectedTabColor);
 			var selected = (BarTextColor ?? SelectedTabColor);
 
-			_navigationView?.UpdateTopNavigationViewItemTextColor(unselected?.AsPaint());
-			_navigationView?.UpdateTopNavigationViewItemTextSelectedColor(selected?.AsPaint());
+			if (GetActiveTabNavigationView() is not { } navigationView)
+				return;
+
+			bool adaptive = TabBarDisplayMode != TabBarDisplayMode.Default;
+			if (!adaptive || updateUnselected)
+				navigationView.UpdateTopNavigationViewItemTextColor(unselected?.AsPaint());
+			if (!adaptive || updateSelected)
+				navigationView.UpdateTopNavigationViewItemTextSelectedColor(selected?.AsPaint());
+			if (adaptive && (updateSelected || updateUnselected || updateIndicator))
+				navigationView.UpdateTabSidebarForeground(selected?.AsPaint(), unselected?.AsPaint(), SelectedTabColor?.AsPaint(),
+					updateSelected: updateSelected, updateUnselected: updateUnselected, updateIndicator: updateIndicator,
+					appearance: _sidebarAppearanceBeforeOptIn);
 		}
 
 		internal static void MapBarTextColor(ITabbedViewHandler handler, TabbedPage view)
 		{
-			view.UpdateBarTextColor();
+			if (!view.DeferTabAppearanceMapping(nameof(BarTextColor)))
+				view.UpdateBarTextColor();
 		}
 
 		internal static void MapUnselectedTabColor(ITabbedViewHandler handler, TabbedPage view)
 		{
-			view._navigationView?.UpdateTopNavigationViewItemUnselectedColor(view.UnselectedTabColor?.AsPaint());
-			view.UpdateBarTextColor();
+			if (view.DeferTabAppearanceMapping(nameof(UnselectedTabColor)))
+				return;
+
+			view.GetActiveTabNavigationView()?.UpdateTopNavigationViewItemUnselectedColor(view.UnselectedTabColor?.AsPaint());
+			view.UpdateBarTextColor(updateSelected: false, updateUnselected: view.BarTextColor is null);
 		}
 
 		internal static void MapSelectedTabColor(ITabbedViewHandler handler, TabbedPage view)
 		{
-			view._navigationView?.UpdateTopNavigationViewItemSelectedColor(view.SelectedTabColor?.AsPaint());
-			view.UpdateBarTextColor();
+			if (view.DeferTabAppearanceMapping(nameof(SelectedTabColor)))
+				return;
+
+			view.GetActiveTabNavigationView()?.UpdateTopNavigationViewItemSelectedColor(view.SelectedTabColor?.AsPaint());
+			view.UpdateBarTextColor(updateSelected: view.BarTextColor is null, updateUnselected: false, updateIndicator: true);
 		}
 
 		internal static void MapItemsSource(ITabbedViewHandler handler, TabbedPage view)
 		{
-			if (view._navigationView != null)
+			if (view.GetActiveTabNavigationView() is { } navigationView)
 			{
-				ObservableCollection<NavigationViewItemViewModel> items;
-
-				if (view._navigationView.MenuItemsSource is ObservableCollection<NavigationViewItemViewModel> source)
-				{
-					items = source;
-				}
-				else
-				{
-					items = new ObservableCollection<NavigationViewItemViewModel>();
-					view._navigationView.MenuItemsSource = items;
-				}
+				// Preserve collection observers across pages. Ownership is tracked separately
+				// so a covered or popped page cannot change the active page's tabs.
+				var items = navigationView.MenuItemsSource as ObservableCollection<NavigationViewItemViewModel>
+					?? view._tabItems ?? new ObservableCollection<NavigationViewItemViewModel>();
+				view._tabItems = items;
+				if (!ReferenceEquals(navigationView.MenuItemsSource, items))
+					navigationView.MenuItemsSource = items;
 
 				items.SyncItems(view.Children,
 					(vm, page) =>

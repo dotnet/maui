@@ -16,7 +16,9 @@ using AndroidX.ViewPager2.Widget;
 using Google.Android.Material.AppBar;
 using Google.Android.Material.Badge;
 using Google.Android.Material.BottomNavigation;
+using Google.Android.Material.Navigation;
 using Google.Android.Material.Shape;
+using Google.Android.Material.Tabs;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.DeviceTests.Stubs;
@@ -32,6 +34,566 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class TabbedPageTests : ControlsHandlerTestBase
 	{
+		[Fact]
+		public async Task SidebarIconLoadingCanDisconnectTabbedPage()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage();
+			var tab = page.Children[0];
+			var disconnectOnLoad = false;
+			var detachedDuringLoad = false;
+			TabbedPage.SetBadgeText(tab, "1");
+			tab.IconImageSource = ImageSource.FromStream(_ =>
+			{
+				if (disconnectOnLoad && !detachedDuringLoad)
+				{
+					detachedDuringLoad = true;
+					page.Handler = null;
+				}
+				return Task.FromResult(GetType().Assembly.GetManifestResourceStream("red-embedded.png"));
+			});
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<Google.Android.Material.Tabs.TabLayout>() is not null);
+				disconnectOnLoad = true;
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+
+				Assert.True(detachedDuringLoad);
+				Assert.Null(page.Handler);
+				Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+			});
+		}
+
+		[Fact]
+		public async Task AttachedSidebarUpdatesTabColors()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage();
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var checkedState = new[] { global::Android.Resource.Attribute.StateChecked };
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+
+				page.BarTextColor = Colors.Purple;
+				Assert.Equal(Colors.Purple.ToPlatform().ToArgb(), sidebar.ItemTextColor.DefaultColor);
+
+				page.BarTextColor = null;
+				page.SelectedTabColor = Colors.Orange;
+				page.UnselectedTabColor = Colors.Green;
+				Assert.Equal(Colors.Orange.ToPlatform().ToArgb(),
+					sidebar.ItemTextColor.GetColorForState(checkedState, global::Android.Graphics.Color.Transparent));
+				Assert.Equal(Colors.Green.ToPlatform().ToArgb(), sidebar.ItemTextColor.DefaultColor);
+				Assert.Same(sidebar, layout.GetFirstChildOfType<NavigationView>());
+			});
+		}
+
+		[Fact]
+		public async Task DeferredBottomTabIconLoadCanDisconnectTabbedPage()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage(bottomTabs: true);
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			bool disconnectOnLoad = false;
+			var icon = ImageSource.FromStream(_ =>
+			{
+				if (disconnectOnLoad)
+					page.Handler = null;
+				return Task.FromResult(GetType().Assembly.GetManifestResourceStream("red-embedded.png"));
+			});
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var sidebar = layout.GetFirstChildOfType<NavigationView>();
+				page.Children.Add(new ContentPage { Title = "Added", IconImageSource = icon });
+				await AssertEventually(() => sidebar.Menu.FindItem(page.Children.Count)?.Icon is not null);
+
+				disconnectOnLoad = true;
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				Assert.Null(page.Handler);
+				Assert.Null(layout.GetFirstChildOfType<BottomNavigationView>());
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AttachedSidebarIconLoadingCanDisconnectTabbedPage(bool addTab)
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage();
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			bool detachedDuringLoad = false;
+			var icon = ImageSource.FromStream(_ =>
+			{
+				if (!detachedDuringLoad)
+				{
+					detachedDuringLoad = true;
+					page.Handler = null;
+				}
+				return Task.FromResult(GetType().Assembly.GetManifestResourceStream("red-embedded.png"));
+			});
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+
+				if (addTab)
+					page.Children.Add(new ContentPage { Title = "Added", IconImageSource = icon });
+				else
+					page.Children[0].IconImageSource = icon;
+
+				Assert.True(detachedDuringLoad);
+				Assert.Null(page.Handler);
+				Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+			});
+		}
+
+		[Theory]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		public async Task SidebarIconUpdateDoesNotLoadForHiddenTabs(bool bottomTabs, bool addTab)
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage(bottomTabs, pages: new[] { new ContentPage { Title = "First" } });
+			var started = new TaskCompletionSource<System.Threading.CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var iconGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int loads = 0;
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => bottomTabs
+					? layout.GetFirstChildOfType<BottomNavigationView>() is not null
+					: layout.GetFirstChildOfType<TabLayout>() is not null);
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+
+				var source = ImageSource.FromStream(async token =>
+				{
+					loads++;
+					started.TrySetResult(token);
+					await iconGate.Task.WaitAsync(token);
+					return GetType().Assembly.GetManifestResourceStream("red-embedded.png");
+				});
+				var tab = addTab ? new ContentPage { Title = "Added", IconImageSource = source } : page.Children[0];
+				if (addTab)
+					page.Children.Add(tab);
+				else
+					tab.IconImageSource = source;
+
+				var index = addTab ? 1 : 0;
+				try
+				{
+					var firstLoad = await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+					var posted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+					Assert.True(handler.PlatformView.Post(() => posted.TrySetResult()));
+					await posted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+					Assert.Equal(1, loads);
+					Assert.False(firstLoad.IsCancellationRequested);
+				}
+				finally
+				{
+					iconGate.TrySetResult();
+				}
+				await AssertEventually(() => sidebar.Menu.GetItem(index).Icon is not null);
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+				await AssertEventually(() => bottomTabs
+					? layout.GetFirstChildOfType<BottomNavigationView>()?.Menu.FindItem(index)?.Icon is not null
+					: layout.GetFirstChildOfType<TabLayout>()?.GetTabAt(index)?.Icon is not null);
+				Assert.Equal(2, loads);
+			});
+		}
+
+		[Fact]
+		public async Task SidebarAppearanceReadsTabsOnceWhenRetintingIcons()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(CreateBasicTabbedPage(), handler =>
+			{
+				var source = new CountingSidebarSource();
+				using var sidebar = new Controls.Handlers.TabbedNavigationSidebar(handler.MauiContext, () => source, _ => { });
+				var root = handler.MauiContext.GetNavigationRootManager().RootView;
+				sidebar.Attach(root);
+				var layout = root.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
+				var navigation = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+				for (int i = 0; i < navigation.Menu.Size(); i++)
+					Assert.IsAssignableFrom<global::Android.Views.IMenuItem>(navigation.Menu.GetItem(i))
+						.SetIcon(global::Android.Resource.Drawable.IcMenuInfoDetails);
+
+				source.TabsReads = 0;
+				source.IconReads = 0;
+				sidebar.UpdateAppearance(null, null, null);
+
+				Assert.Equal(1, source.TabsReads);
+				Assert.Equal(navigation.Menu.Size(), source.IconReads);
+				var textColors = navigation.ItemTextColor;
+
+				sidebar.UpdateAppearance(null, null, null);
+				Assert.Same(textColors, navigation.ItemTextColor);
+				Assert.Equal(1, source.TabsReads);
+				Assert.Equal(navigation.Menu.Size(), source.IconReads);
+
+				source.SelectedTabColor = Colors.Red;
+				sidebar.UpdateAppearance(null, null, null);
+				Assert.Same(textColors, navigation.ItemTextColor);
+				Assert.Equal(2, source.TabsReads);
+				Assert.Equal(navigation.Menu.Size() * 2, source.IconReads);
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
+		public async Task BottomTabRemainsDisabledAfterLeavingSidebar()
+		{
+			SetupBuilder();
+			var page = CreateBasicTabbedPage(bottomTabs: true, pages: new[]
+			{
+				new ContentPage { Title = "First" },
+				new ContentPage { Title = "Second" }
+			});
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>() is not null);
+				var bottomTabs = layout.GetFirstChildOfType<BottomNavigationView>();
+				Assert.True(bottomTabs.Menu.FindItem(1).IsEnabled);
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				page.Children[1].IsEnabled = false;
+				Assert.False(layout.GetFirstChildOfType<NavigationView>().Menu.FindItem(2).IsEnabled);
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+				await AssertEventually(() => layout.GetFirstChildOfType<BottomNavigationView>() == bottomTabs);
+				Assert.False(bottomTabs.Menu.FindItem(1).IsEnabled);
+			});
+		}
+
+		[Fact]
+		public async Task SidebarGradientChangeKeepsForegroundColors()
+		{
+			SetupBuilder();
+			var gradientStop = new GradientStop(Colors.Red, 0);
+			var page = CreateBasicTabbedPage();
+			page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			page.BarBackground = new LinearGradientBrush
+			{
+				GradientStops = new GradientStopCollection { gradientStop, new GradientStop(Colors.Blue, 1) }
+			};
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(page, async handler =>
+			{
+				var layout = Assert.IsAssignableFrom<CoordinatorLayout>(handler.PlatformView.FindParent(view => view is CoordinatorLayout));
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+				var textColors = sidebar.ItemTextColor;
+				var background = sidebar.Background;
+
+				gradientStop.Color = Colors.Green;
+
+				Assert.NotNull(textColors);
+				Assert.NotSame(background, sidebar.Background);
+				Assert.Same(textColors, sidebar.ItemTextColor);
+			});
+		}
+
+		sealed class CountingSidebarSource : Controls.Handlers.ITabbedViewSource, ITab
+		{
+			readonly ITab[] _tabs;
+
+			public CountingSidebarSource() => _tabs = [this, this, this];
+
+			public int TabsReads { get; set; }
+			public int IconReads { get; set; }
+			public IReadOnlyList<ITab> Tabs
+			{
+				get
+				{
+					TabsReads++;
+					return _tabs;
+				}
+			}
+
+			public ITab CurrentTab { get; set; }
+			public int CurrentTabIndex => 0;
+			public Color BarBackgroundColor => null;
+			public object BarBackground => null;
+			public Color BarTextColor => null;
+			public Color UnselectedTabColor => null;
+			public Color SelectedTabColor { get; set; }
+			public TabBarPlacement TabBarPlacement => TabBarPlacement.Top;
+			public int OffscreenPageLimit => 0;
+			public bool IsSwipePagingEnabled => false;
+			public bool IsSmoothScrollEnabled => false;
+			public Element Owner => null;
+			public string Title => "Tab";
+			public IImageSource Icon
+			{
+				get
+				{
+					IconReads++;
+					return null;
+				}
+			}
+			public bool IsEnabled => true;
+
+			event System.Collections.Specialized.NotifyCollectionChangedEventHandler Controls.Handlers.ITabbedViewSource.TabsChanged
+			{
+				add { }
+				remove { }
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SidebarIncludesOverflowAndTracksTabChanges(bool bottomTabs)
+		{
+			SetupBuilder();
+			var pages = Enumerable.Range(0, 7).Select(i => new ContentPage { Title = $"Page {i}" }).ToArray();
+			pages[1].IsEnabled = false;
+			pages[2].IsVisible = false;
+			TabbedPage.SetBadgeText(pages[1], "2");
+			TabbedPage.SetBadgeText(pages[6], "3");
+			var tabbedPage = CreateBasicTabbedPage(bottomTabs, pages: pages);
+			tabbedPage.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			tabbedPage.CurrentPage = pages[6];
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, async handler =>
+			{
+				var layout = handler.PlatformView.FindParent(view => view is CoordinatorLayout) as CoordinatorLayout;
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var sidebar = layout.GetFirstChildOfType<NavigationView>();
+				Assert.Equal(7, sidebar.Menu.Size());
+				Assert.True(sidebar.Menu.FindItem(7).IsChecked);
+				Assert.False(sidebar.Menu.FindItem(2).IsEnabled);
+				Assert.False(sidebar.Menu.FindItem(3).IsVisible);
+				var visibleBadge = Assert.IsAssignableFrom<global::Android.Widget.TextView>(sidebar.Menu.FindItem(2).ActionView);
+				await AssertEventually(() => visibleBadge.IsShown && visibleBadge.Width > 0);
+				Assert.Equal("2", visibleBadge.ContentDescription);
+
+				var badgedItem = sidebar.Menu.FindItem(7);
+				Assert.Equal("3", Assert.IsAssignableFrom<global::Android.Widget.TextView>(badgedItem.ActionView).Text);
+				TabbedPage.SetBadgeText(pages[6], "");
+				Assert.Equal("", Assert.IsAssignableFrom<global::Android.Widget.TextView>(badgedItem.ActionView).Text);
+				TabbedPage.SetBadgeTextColor(pages[6], Colors.Yellow);
+				Assert.Equal(Colors.Yellow.ToPlatform().ToArgb(),
+					Assert.IsAssignableFrom<global::Android.Widget.TextView>(badgedItem.ActionView).TextColors.DefaultColor);
+				TabbedPage.SetBadgeText(pages[6], null);
+				Assert.Null(badgedItem.ActionView);
+
+				tabbedPage.FlowDirection = FlowDirection.RightToLeft;
+				await AssertEventually(() => sidebar.LayoutDirection == global::Android.Views.LayoutDirection.Rtl &&
+					sidebar.Right == layout.Width - layout.PaddingRight);
+				tabbedPage.FlowDirection = FlowDirection.LeftToRight;
+				await AssertEventually(() => sidebar.LayoutDirection == global::Android.Views.LayoutDirection.Ltr &&
+					sidebar.Left == layout.PaddingLeft);
+
+				sidebar.Menu.PerformIdentifierAction(6, 0);
+				await AssertEventually(() => tabbedPage.CurrentPage == pages[5]);
+				Assert.True(sidebar.Menu.FindItem(6).IsChecked);
+				Assert.False(sidebar.Menu.FindItem(7).IsChecked);
+				pages[5].Title = "Renamed";
+				var unaffectedItem = sidebar.Menu.FindItem(6);
+				pages[1].IsEnabled = true;
+				pages[2].IsVisible = true;
+				Assert.Same(unaffectedItem, sidebar.Menu.FindItem(6));
+				Assert.Equal("Renamed", sidebar.Menu.FindItem(6).TitleFormatted.ToString());
+				Assert.True(sidebar.Menu.FindItem(2).IsEnabled);
+				Assert.True(sidebar.Menu.FindItem(3).IsVisible);
+
+				tabbedPage.Children.Remove(pages[0]);
+				Assert.Equal(6, sidebar.Menu.Size());
+				Assert.True(sidebar.Menu.FindItem(5).IsChecked);
+				var movedBadge = Assert.IsAssignableFrom<global::Android.Widget.TextView>(sidebar.Menu.FindItem(1).ActionView);
+				Assert.Equal("2", movedBadge.Text);
+				TabbedPage.SetBadgeText(pages[1], "4");
+				Assert.Equal("4", movedBadge.Text);
+				tabbedPage.TabBarDisplayMode = TabBarDisplayMode.Default;
+				Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+				Assert.Same(pages[5], tabbedPage.CurrentPage);
+				await AssertEventually(() => bottomTabs
+					? tabbedPage.TabbedPageManager.BottomNavigationView.Parent is not null
+					: tabbedPage.TabbedPageManager.TabLayout.Parent is not null);
+			});
+		}
+
+		[Fact]
+		public async Task SidebarBadgeColorRefreshReusesNativePeers()
+		{
+			SetupBuilder();
+			var page = new ContentPage { Title = "Badge" };
+			TabbedPage.SetBadgeText(page, "7");
+			TabbedPage.SetBadgeColor(page, Colors.Blue);
+			TabbedPage.SetBadgeTextColor(page, Colors.Yellow);
+			var tabbedPage = CreateBasicTabbedPage(pages: new[] { page });
+			tabbedPage.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, async handler =>
+			{
+				var layout = handler.PlatformView.FindParent(view => view is CoordinatorLayout) as CoordinatorLayout;
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is not null);
+				var item = layout.GetFirstChildOfType<NavigationView>().Menu.FindItem(1);
+				var badge = Assert.IsAssignableFrom<global::Android.Widget.TextView>(item.ActionView);
+				var parameters = badge.LayoutParameters;
+				var background = Assert.IsType<global::Android.Graphics.Drawables.GradientDrawable>(badge.Background);
+
+				TabbedPage.SetBadgeColor(page, Colors.Purple);
+
+				Assert.Same(badge, item.ActionView);
+				Assert.Same(parameters, badge.LayoutParameters);
+				Assert.Same(background, badge.Background);
+				Assert.Equal(Colors.Purple.ToPlatform().ToArgb(), background.Color?.DefaultColor);
+			});
+		}
+
+		[Fact]
+		public async Task InitialSidebarDisplayModeMappingHasPlatformView()
+		{
+			SetupBuilder();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(new ContentPage()), async windowHandler =>
+			{
+				var context = windowHandler.MauiContext;
+				var layout = context.GetNavigationRootManager().RootView.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
+				await AssertEventually(() => layout.Width > 0);
+
+				const string description = "Mapped sidebar";
+				var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+				mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (handler, _) =>
+					Assert.IsAssignableFrom<global::Android.Views.View>(handler.PlatformView).ContentDescription = description);
+				var tabHandler = new TabbedViewHandler(mapper);
+				tabHandler.SetMauiContext(context);
+				var tabs = CreateBasicTabbedPage();
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				try
+				{
+					tabs.Handler = tabHandler;
+					Assert.NotNull(layout.GetFirstChildOfType<NavigationView>());
+					Assert.Equal(description, tabHandler.PlatformView.ContentDescription);
+				}
+				finally
+				{
+					tabs.Handler = null;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task ReturningToSidebarTabbedPageReappliesDisplayModeAndAppearanceMappings()
+		{
+			const string description = "Custom tab navigation";
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (handler, _) =>
+					{
+						var layout = handler.MauiContext.GetNavigationRootManager().RootView?
+							.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
+						var sidebar = layout?.GetFirstChildOfType<NavigationView>();
+						if (sidebar is not null)
+							sidebar.ContentDescription = description;
+					});
+					mapper.AppendToMapping(nameof(TabbedPage.BarTextColor), (handler, _) =>
+					{
+						var layout = handler.MauiContext.GetNavigationRootManager().RootView?
+							.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
+						if (layout?.GetFirstChildOfType<NavigationView>() is { } sidebar)
+							sidebar.ItemTextColor = global::Android.Content.Res.ColorStateList.ValueOf(Colors.Purple.ToPlatform());
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+
+			var tabs = CreateBasicTabbedPage(false);
+			tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+			var navigation = new NavigationPage(tabs);
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navigation), async handler =>
+			{
+				var layout = handler.MauiContext.GetNavigationRootManager().RootView
+					.FindViewById<CoordinatorLayout>(Resource.Id.navigation_layout);
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>()?.ContentDescription == description);
+				tabs.Handler.UpdateValue(nameof(TabbedPage.BarTextColor));
+				Assert.Equal(Colors.Purple.ToPlatform().ToArgb(), layout.GetFirstChildOfType<NavigationView>().ItemTextColor.DefaultColor);
+
+				await navigation.PushAsync(new ContentPage(), false);
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>() is null);
+				await navigation.PopAsync(false);
+
+				await AssertEventually(() => layout.GetFirstChildOfType<NavigationView>()?.ContentDescription == description);
+				Assert.Equal(Colors.Purple.ToPlatform().ToArgb(), layout.GetFirstChildOfType<NavigationView>().ItemTextColor.DefaultColor);
+			});
+		}
+
+		[Fact]
+		public async Task AutomaticRespondsToWindowWidthWithoutChangingSelection()
+		{
+			const string sidebarDescription = "Custom tab navigation";
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.TabBarDisplayMode), (handler, _) =>
+					{
+						if (handler.PlatformView is global::Android.Views.View platformView &&
+							platformView.FindParent(view => view is CoordinatorLayout) is CoordinatorLayout layout &&
+							layout.GetFirstChildOfType<NavigationView>() is { } sidebar)
+							sidebar.ContentDescription = sidebarDescription;
+					});
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var tabbedPage = CreateBasicTabbedPage(false, pages: new[]
+			{
+				new ContentPage { Title = "First" },
+				new ContentPage { Title = "Second" }
+			});
+			tabbedPage.TabBarDisplayMode = TabBarDisplayMode.Automatic;
+			tabbedPage.CurrentPage = tabbedPage.Children[1];
+
+			await CreateHandlerAndAddToWindow<TabbedViewHandler>(tabbedPage, async handler =>
+			{
+				var layout = (CoordinatorLayout)handler.PlatformView.FindParent(view => view is CoordinatorLayout);
+				await AssertEventually(() => layout.Width > 0);
+				int originalWidth = layout.Width;
+				try
+				{
+					layout.Layout(layout.Left, layout.Top, layout.Left + (int)layout.Context.ToPixels(599), layout.Bottom);
+					Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+					layout.Layout(layout.Left, layout.Top, layout.Left + (int)Math.Ceiling(layout.Context.ToPixels(600)), layout.Bottom);
+					var sidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+					Assert.True(sidebar.Menu.FindItem(2).IsChecked);
+					Assert.Equal(sidebarDescription, sidebar.ContentDescription);
+					layout.Layout(layout.Left, layout.Top, layout.Left + (int)layout.Context.ToPixels(599), layout.Bottom);
+					Assert.Null(layout.GetFirstChildOfType<NavigationView>());
+					layout.Layout(layout.Left, layout.Top, layout.Left + (int)Math.Ceiling(layout.Context.ToPixels(600)), layout.Bottom);
+					var recreatedSidebar = Assert.IsType<NavigationView>(layout.GetFirstChildOfType<NavigationView>());
+					Assert.NotSame(sidebar, recreatedSidebar);
+					Assert.Equal(sidebarDescription, recreatedSidebar.ContentDescription);
+					Assert.Same(tabbedPage.Children[1], tabbedPage.CurrentPage);
+				}
+				finally
+				{
+					layout.Layout(layout.Left, layout.Top, layout.Left + originalWidth, layout.Bottom);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(true, true)]
 		[InlineData(true, false)]
