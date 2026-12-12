@@ -1095,6 +1095,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("BorderButton", false)]
 	[InlineData("Image", false)]
 	[InlineData("Image", true)]
+	[InlineData("ClippedImage", false)]
+	[InlineData("ClippedImage", true)]
 	[InlineData("Entry", false)]
 	[InlineData("ClippedEntry", false)]
 	[InlineData("Editor", false)]
@@ -1123,6 +1125,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				VisualElement templateItem = control switch
 				{
 					"Image" => new Image(),
+					"ClippedImage" => new Image
+					{
+						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
+					},
 					"Entry" => new Entry { Placeholder = "Action" },
 					"ClippedEntry" => new Entry
 					{
@@ -1195,7 +1201,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var itemHandler = Assert.IsAssignableFrom<IViewHandler>(item.Handler);
 			UIView nativeItem = control switch
 			{
-				"Image" => Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView),
+				"Image" or "ClippedImage" => Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView),
 				"Entry" or "ClippedEntry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
 				"Editor" => Assert.IsType<MauiTextView>(Assert.IsType<EditorHandler>(itemHandler).PlatformView),
 				"Switch" => Assert.IsType<UISwitch>(Assert.IsType<SwitchHandler>(itemHandler).PlatformView),
@@ -1205,7 +1211,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"ActivityIndicator" => Assert.IsType<MauiActivityIndicator>(Assert.IsType<ActivityIndicatorHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
-			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox"
+			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch"
+				or "ClippedImage" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox"
 				|| (control == "Editor" && itemHandler.HasContainer)
 				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Same(templateRoot == item ? boundLayout.Handler?.PlatformView : templateRoot.Handler?.PlatformView, nativeRoot.Superview);
@@ -1352,6 +1359,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Slider")]
 	[InlineData("ProgressBar")]
 	[InlineData("ActivityIndicator")]
+	[InlineData("ClippedImage")]
 	public Task HiddenStockControlWithCustomMappingStillRefreshesAncestorAccessibilityRole(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1365,7 +1373,18 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			VisualElement item;
 			IViewHandler itemHandler;
-			if (control == "Editor")
+			if (control == "ClippedImage")
+			{
+				var mapper = new PropertyMapper<IImage, IImageHandler>(ImageHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+				item = new Image
+				{
+					IsVisible = false,
+					Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
+				};
+				itemHandler = new ImageHandler(mapper);
+			}
+			else if (control == "Editor")
 			{
 				var mapper = new PropertyMapper<IEditor, IEditorHandler>(EditorHandler.Mapper).TrackFrameworkMappings();
 				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
@@ -1417,6 +1436,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			itemHandler.SetMauiContext(handler.MauiContext!);
 			item.Handler = itemHandler;
 			Assert.True(Assert.IsAssignableFrom<UIView>(itemHandler.PlatformView).Hidden);
+			if (control == "ClippedImage")
+				Assert.True(Assert.IsType<WrapperView>(itemHandler.ContainerView).Hidden);
 			Assert.True(nativeSibling.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
