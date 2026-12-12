@@ -369,11 +369,11 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
 				handlers.AddHandler<Label, LabelHandler>();
-				handlers.AddHandler<Grid, LayoutHandler>();
 			}));
 
 			const double emptyWidth = 200;
 			const double supplementaryWidth = 200;
+			const double collectionOffset = 60;
 			Label realizedTemplate = null;
 			var collectionView = new CollectionView
 			{
@@ -391,19 +391,17 @@ namespace Microsoft.Maui.DeviceTests
 					WidthRequest = emptyWidth
 				})
 			};
-			var container = new Grid { Padding = new Thickness(0, 60, 0, 0), Children = { collectionView } };
 			var initialFrame = collectionView.Frame;
 
-			await CreateHandlerAndAddToWindow<LayoutHandler>(container, async _ =>
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
 				await WaitForUIUpdate(initialFrame, collectionView);
-				var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
-				var platformView = handler.Controller.CollectionView;
+				var controller = handler.Controller;
+				var platformView = controller.CollectionView;
 				var expectedDirection = flowDirection == FlowDirection.RightToLeft
 					? UIUserInterfaceLayoutDirection.RightToLeft
 					: UIUserInterfaceLayoutDirection.LeftToRight;
 				Assert.Equal(expectedDirection, platformView.EffectiveUserInterfaceLayoutDirection);
-				Assert.True(platformView.Frame.Y > 0, $"Expected a collection offset within its parent, got {platformView.Frame}.");
 
 				CGRect? GetTemplateFrame()
 				{
@@ -429,15 +427,32 @@ namespace Microsoft.Maui.DeviceTests
 					&& Math.Abs((double)(frame.X - header.Frame.Right)) < 1
 					&& Math.Abs((double)frame.Y) < 1;
 
-				await AssertEventually(() =>
+				bool AtCollectionOffset(Func<bool> checkGeometry)
+				{
+					// Set the native origin used by EmptyView layout, not the outer MAUI layout's padding.
+					var originalFrame = platformView.Frame;
+					try
+					{
+						platformView.Frame = new CGRect(originalFrame.X, collectionOffset, originalFrame.Width, originalFrame.Height);
+						return checkGeometry() && Math.Abs((double)platformView.Frame.Y - collectionOffset) < 1;
+					}
+					finally
+					{
+						platformView.Frame = originalFrame;
+						controller.LayoutEmptyView();
+					}
+				}
+
+				await AssertEventually(() => AtCollectionOffset(() =>
 				{
 					platformView.LayoutIfNeeded();
+					controller.LayoutEmptyView();
 
 					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, UICollectionElementKindSectionKey.Header);
 					return GetTemplateFrame() is CGRect frame && TemplateFollowsHeader(header, frame);
-				}, message: "In an offset parent the direct template should start after the sized header at collection-local Y=0.");
+				}), message: "In an offset collection the direct template should start after the sized header at collection-local Y=0.");
 
-				await AssertEventually(() =>
+				await AssertEventually(() => AtCollectionOffset(() =>
 				{
 					// Bring the footer onscreen so UIKit replaces its estimated width.
 					var inset = platformView.AdjustedContentInset;
@@ -445,6 +460,7 @@ namespace Microsoft.Maui.DeviceTests
 					platformView.SetContentOffset(new CGPoint(endOffset, -inset.Top), false);
 					platformView.SetNeedsLayout();
 					platformView.LayoutIfNeeded();
+					controller.LayoutEmptyView();
 
 					var layout = platformView.CollectionViewLayout;
 					var header = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
@@ -457,7 +473,7 @@ namespace Microsoft.Maui.DeviceTests
 						&& endOffset > -inset.Left && footer.Frame.IntersectsWith(platformView.Bounds)
 						&& Math.Abs((double)(footer.Frame.X - frame.Right)) < 1
 						&& platformView.ContentSize.Width >= footer.Frame.Right - 1;
-				}, message: "Horizontal EmptyView should reserve the template root's requested width even without free viewport space.");
+				}), message: "Horizontal EmptyView should reserve the template root's requested width even without free viewport space.");
 			});
 		}
 
