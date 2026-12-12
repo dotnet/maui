@@ -106,13 +106,20 @@ namespace Microsoft.Maui.UnitTests.Handlers
 			var state = new WebViewRequestHeaders();
 			var previous = state.BeginWindowsRequest(url, Headers());
 			var current = state.BeginWindowsRequest(url, Headers());
-			state.OnNavigationStarting(1, url, isRedirected: false, canceled: false);
 
 			Assert.Null(state.GetWindowsRequestHeaders(url, null));
 			Assert.Null(state.GetWindowsRequestHeaders(url, previous));
 			Assert.Equal("42", state.GetWindowsRequestHeaders(url, current)?["X-Tenant"]);
-			state.OnNavigationStarting(1, "https://example.test/next", isRedirected: true, canceled: false);
 			Assert.NotNull(state.GetWindowsRequestHeaders("https://example.test/next", current));
+			Assert.Null(state.GetWindowsRequestHeaders("https://other.example.test/next", current));
+
+			state.OnNavigationStarting(1, url, isRedirected: false, canceled: false);
+			state.OnNavigationStarting(1, "https://example.test/next", isRedirected: true, canceled: false);
+			Assert.Null(state.GetWindowsRequestHeaders("https://example.test/next", null));
+			Assert.NotNull(state.GetWindowsRequestHeaders("https://example.test/next", current));
+
+			state.OnNavigationStarting(1, "https://example.test/next", isRedirected: true, canceled: true);
+			Assert.Null(state.GetWindowsRequestHeaders(url, current));
 		}
 
 		[Fact]

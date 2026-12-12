@@ -247,9 +247,11 @@ namespace Microsoft.Maui.Handlers
 				? scope.Headers
 				: null;
 
+		// The native request marker identifies the request independently of navigation-event ordering.
 		internal IReadOnlyDictionary<string, string>? GetWindowsRequestHeaders(string? url, string? requestMarker) =>
-			_windowsRequestMarker is not null && string.Equals(_windowsRequestMarker, requestMarker, StringComparison.Ordinal)
-				? GetPendingHeaders(url)
+			_windowsRequestMarker is not null && string.Equals(_windowsRequestMarker, requestMarker, StringComparison.Ordinal) &&
+			_pending is { } scope && scope.IsAllowed(url)
+				? scope.Headers
 				: null;
 
 		/// <summary>
