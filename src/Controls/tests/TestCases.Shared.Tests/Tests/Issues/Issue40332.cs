@@ -60,7 +60,8 @@ public class Issue40332 : _IssuesUITest
 		ResetPage();
 		App.Tap("ModeNone");
 
-		App.DoubleClick("ItemC");
+		var (x, y) = GetScreenCenter(App.WaitForElementAndGetRect("ItemC"));
+		App.DoubleClickCoordinates(x, y);
 		WaitForLog("Tapped:C@2;Tapped:C@2");
 	}
 
@@ -89,7 +90,7 @@ public class Issue40332 : _IssuesUITest
 		var rows = App.FindElements("ItemA");
 		Assert.That(rows, Has.Count.EqualTo(2));
 		var secondRow = rows.Select(row => row.GetRect()).MaxBy(bounds => bounds.CenterY());
-		App.Click(secondRow.CenterX(), secondRow.CenterY());
+		ClickRowElement(secondRow);
 
 		// Use a real item tap to wait out any queued activation from the footer.
 		WaitForLog("Command:A;Tapped:A@3/G2");
@@ -113,8 +114,20 @@ public class Issue40332 : _IssuesUITest
 
 	void ClickRowElement(string automationId)
 	{
-		var bounds = App.WaitForElement(automationId).GetRect();
-		App.Click(bounds.CenterX(), bounds.CenterY());
+		ClickRowElement(App.WaitForElementAndGetRect(automationId));
+	}
+
+	void ClickRowElement(System.Drawing.Rectangle bounds)
+	{
+		var (x, y) = GetScreenCenter(bounds);
+		App.Click(x, y);
+	}
+
+	(int X, int Y) GetScreenCenter(System.Drawing.Rectangle bounds)
+	{
+		// WinAppDriver reports element bounds relative to the window; mouse clicks use screen coordinates.
+		var origin = ((AppiumApp)App).Driver.Manage().Window.Position;
+		return (origin.X + bounds.CenterX(), origin.Y + bounds.CenterY());
 	}
 
 	[TestCase("ModeSingle")]

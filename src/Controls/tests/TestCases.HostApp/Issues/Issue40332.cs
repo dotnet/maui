@@ -62,6 +62,7 @@ public class Issue40332 : ContentPage
 #if WINDOWS
 				var gestureLabel = new Label { Text = "Gesture", Padding = new Thickness(12), VerticalOptions = LayoutOptions.Center };
 				gestureLabel.SetBinding(AutomationIdProperty, new Binding(".", stringFormat: "Gesture{0}"));
+				gestureLabel.SetBinding(SemanticProperties.DescriptionProperty, new Binding(".", stringFormat: "Gesture{0}"));
 				var tap = new TapGestureRecognizer();
 				tap.Tapped += (s, e) => Log($"Gesture:{gestureLabel.BindingContext}");
 				gestureLabel.GestureRecognizers.Add(tap);
