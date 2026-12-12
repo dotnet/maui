@@ -271,7 +271,7 @@ namespace Microsoft.Maui.DeviceTests
 						await reloaded;
 						var requests = server.RequestsFor(replacement.AbsolutePath);
 						AssertAllCarryHeader(requests, expectedCount: 2);
-						Assert.All(requests, request => Assert.Contains($"{preloadName}=preloaded", request.GetHeader("Cookie")));
+						Assert.All(requests, request => Assert.Contains($"{preloadName}=preloaded", request.GetHeader("Cookie"), StringComparison.Ordinal));
 					}, MauiContext);
 				}
 				finally
