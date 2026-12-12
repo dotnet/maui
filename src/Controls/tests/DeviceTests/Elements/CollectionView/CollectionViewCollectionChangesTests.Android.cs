@@ -1939,6 +1939,52 @@ namespace Microsoft.Maui.DeviceTests
 			ungroupedSnapshot?.Dispose();
 		}
 
+		[Fact]
+		public void DeliveredBacklogShiftsStayBoundedWithoutOvertakeQueries()
+		{
+			const int deliveryCount = 256;
+			var items = new ObservableCollection<int> { 0, 1, 2 };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
+			using var collectionDispatcher = new ItemsViewCollectionChangedDispatcher(dispatcher, view);
+			var snapshot = new MarshalingObservableCollection.OwnedSnapshot(items, collectionDispatcher);
+			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
+			var delivered = 0;
+
+			void QueueShift(int index) => changeDispatcher.DispatchChange(() =>
+			{
+				if (++delivered <= deliveryCount - 3)
+				{
+					QueueShift(index);
+					Assert.InRange(collectionDispatcher.PendingIndexedShiftRecordCount, 3, 40);
+				}
+			}, false, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, "x", index), snapshot);
+
+			try
+			{
+				QueueShift(2);
+				QueueShift(2);
+				QueueShift(1);
+				dispatcher.IsDispatchRequired = false;
+				var replaced = false;
+				changeDispatcher.DispatchChange(() => replaced = true, true,
+					new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, "y", "old", 0), snapshot);
+				Assert.True(replaced);
+				Assert.Equal(3, collectionDispatcher.PendingIndexedShiftRecordCount);
+
+				dispatcher.IsDispatchRequired = true;
+				dispatcher.RunPending();
+				Assert.Equal(deliveryCount, delivered);
+				Assert.Equal(0, collectionDispatcher.PendingIndexedShiftRecordCount);
+			}
+			finally
+			{
+				snapshot.Dispose();
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

@@ -67,6 +67,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			internal bool HasMoves => _moveCount != 0;
 
+			internal int ShiftRecordCount
+			{
+				get
+				{
+					var count = 0;
+					foreach (var child in _children.Values)
+						count += child.ShiftRecordCount;
+					return count;
+				}
+			}
+
 			internal void InvalidateGroupMembership() => _groupMembershipChanged = true;
 
 			internal bool OnlyUnrelatedGroups(ObservableGroupedSource grouped, int lastEndpointGroup,
@@ -219,7 +230,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (add)
 						(_shifts ??= new()).Enqueue(_enqueuedShifts++, index);
 					else
+					{
 						_deliveredShifts++;
+						if (ShiftCount == 0)
+							_shifts!.Clear();
+						else if (_shifts!.Count > 32 && _shifts.Count - ShiftCount >= ShiftCount)
+						{
+							// A delivered entry can be buried below live entries indefinitely.
+							var live = new List<(long, int)>((int)ShiftCount);
+							foreach (var entry in _shifts.UnorderedItems)
+								if (entry.Element >= _deliveredShifts)
+									live.Add(entry);
+							_shifts = new(live);
+						}
+					}
 				}
 
 				internal bool CanOvertake(int start, int end)
@@ -251,6 +275,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			lock (_pending)
 				_indexedBacklog?.InvalidateGroupMembership();
+		}
+
+		internal int PendingIndexedShiftRecordCount
+		{
+			get
+			{
+				lock (_pending)
+					return _indexedBacklog?.ShiftRecordCount ?? 0;
+			}
 		}
 
 		// A pending selection must see the snapshot before any younger observer-triggered change.
