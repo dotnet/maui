@@ -1246,17 +1246,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearScrollToRange();
 		}
 
-		bool IsAtNativeScrollDestination(int position)
+		bool IsAtNativeScrollDestination(int position,
+			UICollectionViewScrollPosition verticalAlignment = UICollectionViewScrollPosition.CenteredVertically)
 		{
 			if (ItemsSource is null || position < 0 || position >= ItemsSource.ItemCount)
 			{
 				return false;
 			}
 
-			return IsAtNativeScrollDestination(GetScrollToIndexPath(position));
+			return IsAtNativeScrollDestination(GetScrollToIndexPath(position), verticalAlignment);
 		}
 
-		bool IsAtNativeScrollDestination(NSIndexPath indexPath)
+		bool IsAtNativeScrollDestination(NSIndexPath indexPath,
+			UICollectionViewScrollPosition verticalAlignment = UICollectionViewScrollPosition.CenteredVertically)
 		{
 			if (CollectionView.CellForItem(indexPath) is not { Hidden: false } cell)
 			{
@@ -1277,13 +1279,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return Math.Abs((double)(frame.GetMidX() - viewport.GetMidX())) <= 1;
 			}
 
-			// The vertical scroller cannot center an edge cell if that would scroll past its content.
+			// The requested alignment can be limited by the vertical scroll range at either edge.
 			var inset = CollectionView.AdjustedContentInset;
 			double offset = CollectionView.ContentOffset.Y;
 			double minimum = -inset.Top;
 			double maximum = Math.Max(minimum, (double)(CollectionView.ContentSize.Height - viewport.Height + inset.Bottom));
-			double centered = offset + (double)(frame.GetMidY() - viewport.GetMidY());
-			return Math.Abs(offset - Math.Clamp(centered, minimum, maximum)) <= 1;
+			double delta;
+			switch (verticalAlignment)
+			{
+				case UICollectionViewScrollPosition.Top:
+					delta = (double)(frame.GetMinY() - viewport.GetMinY() - inset.Top);
+					break;
+				case UICollectionViewScrollPosition.CenteredVertically:
+					delta = (double)(frame.GetMidY() - viewport.GetMidY());
+					break;
+				case UICollectionViewScrollPosition.Bottom:
+					delta = (double)(frame.GetMaxY() - viewport.GetMaxY() + inset.Bottom);
+					break;
+				default:
+					return false;
+			}
+
+			return Math.Abs(offset - Math.Clamp(offset + delta, minimum, maximum)) <= 1;
 		}
 
 		void ScrollToPosition(int goToPosition, int carouselPosition, bool animate, bool forceScroll = false,
@@ -1547,20 +1564,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// A pending Position write can disagree with the settled page. UIKit may skip callbacks
 			// when the explicit request scrolls back to that same native destination.
 			bool alreadyAtDestination = supersedesSettledPositionDebounce && !IsNotifyingSourceReset &&
-				!IsHorizontal && alignment == UICollectionViewScrollPosition.CenteredVertically &&
+				!IsHorizontal &&
 				target == _positionDebounceCurrentItem && target != carousel.Position &&
-				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target);
+				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment);
 			TrackAnimatedScrollTo(target, carousel.Position,
 				alignment);
 			return alreadyAtDestination ? target : -1;
 		}
 
-		internal void CompleteScrollToAtCurrentDestination(int target)
+		internal void CompleteScrollToAtCurrentDestination(int target, ScrollToPosition scrollToPosition)
 		{
-			if (_scrollToTarget == target && _scrollToAlignment == UICollectionViewScrollPosition.CenteredVertically &&
+			var alignment = Items.ScrollToPositionExtensions.ToVerticalCollectionViewScrollPosition(scrollToPosition);
+			if (_scrollToTarget == target && _scrollToAlignment == alignment &&
 				!_scrollToIsSourceReset && _scrollDebounce is null && _gotoPosition < 0 && !_isRotating && !_isResizing &&
 				ItemsView is { Loop: false } carousel && carousel.Position == _scrollToOrigin &&
-				!IsHorizontal && !IsScrollInteractionActive() && IsAtNativeScrollDestination(target))
+				!IsHorizontal && !IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment))
 			{
 				SetPosition(target);
 			}

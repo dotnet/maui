@@ -3013,8 +3013,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task AnimatedScrollToSettledPageSupersedesPendingPosition()
+		[Theory]
+		[InlineData(ScrollToPosition.Center)]
+		[InlineData(ScrollToPosition.Start)]
+		[InlineData(ScrollToPosition.End)]
+		public async Task AnimatedScrollToSettledPageSupersedesPendingPosition(ScrollToPosition alignment)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -3033,7 +3036,7 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Center,
 				ItemsSource = items,
 				IndicatorView = indicator,
-				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
 				PeekAreaInsets = Thickness.Zero,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
@@ -3053,7 +3056,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(items[0], carousel.CurrentItem);
 				Assert.Equal(settledOffset, collectionView.ContentOffset);
 
-				carousel.ScrollTo(0, position: ScrollToPosition.Center, animate: true);
+				carousel.ScrollTo(0, position: alignment, animate: true);
 
 				Assert.False(controller.HasPendingAnimatedScrollTo);
 				Assert.Equal(0, carousel.Position);
@@ -3061,7 +3064,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(items[0], carousel.CurrentItem);
 				Assert.Equal(settledOffset, collectionView.ContentOffset);
 
-				carousel.ScrollTo(2, position: ScrollToPosition.Center, animate: true);
+				carousel.ScrollTo(2, position: alignment, animate: true);
 
 				Assert.True(controller.HasPendingAnimatedScrollTo);
 				Assert.Same(items[0], carousel.CurrentItem);
