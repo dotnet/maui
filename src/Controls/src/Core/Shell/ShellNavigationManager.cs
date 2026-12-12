@@ -263,8 +263,8 @@ namespace Microsoft.Maui.Controls
 							// Route creation and query callbacks can change the destination stack.
 							bool stackStillMatches = StackStillMatches();
 							bool isModal = ShellSection.IsModal(page);
-							// A populated prefix can reconcile its trailing pages on its owning controller.
-							preparesRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && nextRouteIndex > 0;
+							// Only a populated stack can be replaced on its owning controller before selection.
+							preparesRetainedMoreStack = stackStillMatches && modalCount == 0 && !isModal && snapshot.Length > 1;
 							deferGlobalRouteUntilMoreTabIsSelected = !stackStillMatches || (!isModal && !preparesRetainedMoreStack);
 						}
 

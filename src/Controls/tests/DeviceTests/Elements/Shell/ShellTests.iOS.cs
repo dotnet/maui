@@ -1527,6 +1527,83 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MoreTabAbsoluteRouteReplacesEveryPushedPageBeforeSelection(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string oldRoute = "replace-all-more-old";
+			const string newRoute = "replace-all-more-new";
+			Routing.RegisterRoute(oldRoute, typeof(ContentPage));
+			Routing.RegisterRoute(newRoute, typeof(MoreTabQueryPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+				async Task VerifyAsync(IShellContext context)
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.Items[5];
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+					var more = tabBar.MoreNavigationController;
+					await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await OnLoadedAsync(shell.CurrentPage);
+					await AssertEventually(() => more.TopViewController?.ViewIfLoaded?.Window is not null &&
+						more.GetTransitionCoordinator() is null);
+					await shell.GoToAsync(oldRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
+					var oldPage = shell.CurrentPage;
+					var oldController = ((IPlatformViewHandler)oldPage.Handler).ViewController;
+					await AssertEventually(() => more.TopViewController == oldController && more.GetTransitionCoordinator() is null);
+
+					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => tabBar.SelectedIndex == 0 && tabBar.GetTransitionCoordinator() is null);
+					Assert.Equal(new Page[] { null!, oldPage }, moreTab.Stack);
+					Assert.Contains(oldController, more.ViewControllers);
+
+					var selections = new List<(Page Page, string? QueryId, Page[] Stack)>();
+					void OnSelectionChanged(object? sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
+							selections.Add((shell.CurrentPage, (shell.CurrentPage as MoreTabQueryPage)?.QueryId, moreTab.Stack.ToArray()));
+					}
+
+					tabs.PropertyChanged += OnSelectionChanged;
+					try
+					{
+						await shell.GoToAsync($"//MoreTabs/Tab6/{newRoute}?id=replacement", false).WaitAsync(TimeSpan.FromSeconds(5));
+					}
+					finally
+					{
+						tabs.PropertyChanged -= OnSelectionChanged;
+					}
+
+					var replacement = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
+					var selection = Assert.Single(selections);
+					Assert.Same(replacement, selection.Page);
+					Assert.Equal("replacement", selection.QueryId);
+					Assert.Equal(new Page[] { null!, replacement }, selection.Stack);
+					var replacementController = ((IPlatformViewHandler)replacement.Handler).ViewController;
+					await AssertEventually(() => more.TopViewController == replacementController && replacementController.View.Window is not null);
+					Assert.DoesNotContain(oldController, more.ViewControllers);
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(newRoute);
+				Routing.UnRegisterRoute(oldRoute);
+			}
+		}
+
 		class MoreTabQueryPage : ContentPage, IQueryAttributable
 		{
 			public string QueryId { get; private set; } = string.Empty;
