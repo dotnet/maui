@@ -984,6 +984,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task GroupedPlainListReorderOvertakesReplacementOnlyWhenGroupIsUnique(bool repeated)
+		{
+			var plain = new List<string> { "a", "b", "c" };
+			var observable = new ObservableCollection<string> { "d", "e" };
+			var groups = repeated ? new IList[] { plain, observable, plain } : new IList[] { plain, observable };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = view.CanReorderItems = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completed = 0;
+			view.ReorderCompleted += (_, _) => completed++;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => observable[0] = "x").GetAwaiter().GetResult();
+					Assert.Equal(!repeated, adapter.OnItemMove(0, 1));
+					Assert.Equal(repeated ? 0 : 1, completed);
+					Assert.Equal(repeated ? new[] { "a", "b", "c" } : new[] { "b", "a", "c" }, plain);
+					Assert.Equal(repeated ? Array.Empty<string>() : new[] { "move:0:1:1|b,a,c,d,e" }, observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(repeated ? new[] { "change:3:1|a,b,c,x,e,a,b,c" } :
+						new[] { "move:0:1:1|b,a,c,d,e", "change:3:1|b,a,c,x,e" }, observer.Events);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, true, false)]
 		[InlineData(1, false, false)]
 		[InlineData(2, false, false)]
@@ -2380,46 +2420,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task QueuedIndexScrollDoesNotJumpWhenItsTargetIsRemoved()
-		{
-			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
-			var view = CreateCollectionView(items);
-			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
-			return WithRecyclerView(view, async (handler, adapter) =>
-			{
-				var recycler = handler.PlatformView;
-				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
-					onFirstInsert: _ => items.RemoveAt(100));
-				recycler.SetAdapter(null);
-				adapter.RegisterAdapterDataObserver(observer);
-				try
-				{
-					recycler.SetAdapter(adapter);
-					var manager = new ReentrantLayoutManager(recycler.Context, () => { });
-					recycler.SetLayoutManager(manager);
-					manager.ScrollToPositionWithOffset(40, 0);
-					Layout(recycler);
-					Assert.Equal(40, manager.FindFirstVisibleItemPosition());
-					var jumpsBefore = manager.JumpCount;
-
-					Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
-					items.Add("appended");
-					view.ScrollTo(100, position: ScrollToPosition.Start, animate: false);
-					await DispatchBarrier(view);
-					Assert.Equal(new[] { "change:99:1|count=100", "insert:100:1|count=101", "remove:100:1|count=100" }, observer.Events);
-					Layout(recycler);
-					Assert.Equal(jumpsBefore, manager.JumpCount);
-					Assert.Equal(40, manager.FindFirstVisibleItemPosition());
-				}
-				finally
-				{
-					adapter.UnregisterAdapterDataObserver(observer);
-				}
-			});
-		}
-
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
@@ -2458,6 +2458,46 @@ namespace Microsoft.Maui.DeviceTests
 					Layout(recycler);
 					Assert.Equal(retainsGroup ? 60 : 0,
 						Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
+		public Task QueuedIndexScrollDoesNotJumpWhenItsTargetIsRemoved()
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
+					onFirstInsert: _ => items.RemoveAt(100));
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					var manager = new ReentrantLayoutManager(recycler.Context, () => { });
+					recycler.SetLayoutManager(manager);
+					manager.ScrollToPositionWithOffset(40, 0);
+					Layout(recycler);
+					Assert.Equal(40, manager.FindFirstVisibleItemPosition());
+					var jumpsBefore = manager.JumpCount;
+
+					Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
+					items.Add("appended");
+					view.ScrollTo(100, position: ScrollToPosition.Start, animate: false);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "change:99:1|count=100", "insert:100:1|count=101", "remove:100:1|count=100" }, observer.Events);
+					Layout(recycler);
+					Assert.Equal(jumpsBefore, manager.JumpCount);
+					Assert.Equal(40, manager.FindFirstVisibleItemPosition());
 				}
 				finally
 				{

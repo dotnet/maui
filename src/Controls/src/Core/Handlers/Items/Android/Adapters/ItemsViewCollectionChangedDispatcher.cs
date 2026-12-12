@@ -39,6 +39,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _deliveringBackgroundChange;
 		bool _deliveringMainThreadChange;
 		bool _deliveringSelection;
+		bool _reorderingPlainGroup;
 		(MarshalingObservableCollection FromSnapshot, MarshalingObservableCollection ToSnapshot,
 			object? Item, int From, int To, int Delivered)? _reorderAhead;
 		volatile bool _disposed;
@@ -235,7 +236,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal bool HasPendingMainThreadChanges => _pendingMainThreadChangeCount > 0;
 		internal bool HasPendingMainThreadChangesBeforeIndexScroll =>
 			_pendingMainThreadChangeCount > _pendingReentrantReplacementCount;
-		internal bool IsReorderingAhead => _reorderAhead is not null;
+		internal bool IsReorderingAhead => _reorderAhead is not null || _reorderingPlainGroup;
 		internal bool CanAttemptReorderAhead => !IsReorderingAhead && !_deliveringBackgroundChange &&
 			!_deliveringSelection && !_disposed && !_dispatcher.IsDispatchRequired && _recyclerView?.IsComputingLayout != true;
 
@@ -298,7 +299,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
-		internal void EndReorderAhead() => _reorderAhead = null;
+		internal bool TryBeginPlainGroupReorderAhead(IList list, int groupIndex)
+		{
+			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped || list is INotifyCollectionChanged)
+				return false;
+
+			lock (_pending)
+			{
+				if (_indexedSuffixSnapshot is not { IsGroupedRoot: false } other ||
+					!HasOnlyBackgroundReplacements(other) || !grouped.IsUniqueGroupSnapshot(other) ||
+					!grouped.IsUniquePlainGroup(list, groupIndex))
+					return false;
+
+				_reorderingPlainGroup = true;
+				return true;
+			}
+		}
+
+		internal void EndReorderAhead()
+		{
+			_reorderAhead = null;
+			_reorderingPlainGroup = false;
+		}
 
 		internal void DeliverSelection(Action action)
 		{

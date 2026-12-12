@@ -108,6 +108,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool IsUniqueGroupSnapshot(MarshalingObservableCollection snapshot) => GetUniqueGroupIndex(snapshot) >= 0;
 
+		internal bool IsUniquePlainGroup(IList list, int index)
+		{
+			if (_hasNonGroupItems || _groups[index] is not ListSource source || !source.WrapsList(list))
+				return false;
+
+			for (int i = 0; i < _groups.Count; i++)
+				if (i != index && _groups[i] is ListSource other && other.WrapsList(list))
+					return false;
+			return true;
+		}
+
 		internal int GetUniqueGroupIndex(MarshalingObservableCollection snapshot)
 		{
 			if (_uniqueSnapshots is null)

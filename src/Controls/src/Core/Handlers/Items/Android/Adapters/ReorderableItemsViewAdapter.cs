@@ -86,15 +86,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var reorderAhead = CollectionChangedDispatcher.IsDispatchRequired;
 				if (reorderAhead)
 				{
-					if (fromItemsSource is not ObservableItemsSource { Snapshot: { } snapshot })
-						return false;
 					if (fromGroupIndex == toGroupIndex)
 					{
-						if (!CollectionChangedDispatcher.TryBeginReorderAhead(snapshot, fromItemIndex, toItemIndex))
+						var canReorder = fromItemsSource is ObservableItemsSource { Snapshot: { } snapshot }
+							? CollectionChangedDispatcher.TryBeginReorderAhead(snapshot, fromItemIndex, toItemIndex)
+							: toItemIndex < fromList.Count && CollectionChangedDispatcher.TryBeginPlainGroupReorderAhead(fromList, fromGroupIndex);
+						if (!canReorder)
 							return false;
 					}
-					else if (toItemsSource is not ObservableItemsSource { Snapshot: { } toSnapshot } ||
-						!CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(snapshot, fromItemIndex, toSnapshot, toItemIndex,
+					else if (fromItemsSource is not ObservableItemsSource { Snapshot: { } fromSnapshot } ||
+						toItemsSource is not ObservableItemsSource { Snapshot: { } toSnapshot } ||
+						!CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(fromSnapshot, fromItemIndex, toSnapshot, toItemIndex,
 							Math.Max(fromGroupIndex, toGroupIndex)))
 						return false;
 				}
