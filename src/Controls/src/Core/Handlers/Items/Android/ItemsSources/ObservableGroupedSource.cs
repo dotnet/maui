@@ -555,9 +555,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var end = (long)position + count;
 			var offset = HasHeader ? 1 : 0;
-			if (position < offset)
+			if (position < 0 || end <= offset)
 				return;
 
+			position = Math.Max(position, offset);
 			if (pending is { } range && position <= range.End && end >= range.Start)
 			{
 				// Adjacent callbacks can publish a boundary that neither covers alone.

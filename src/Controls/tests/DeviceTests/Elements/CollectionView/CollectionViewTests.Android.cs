@@ -4156,6 +4156,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, "empty destination")]
 		[InlineData(false, "unpublished growth")]
 		[InlineData(false, "unrelated growth")]
+		[InlineData(false, "outer header")]
+		[InlineData(false, "header only")]
 		public async Task RangeChangePublishesOnlyEqualTotalGroupCounts(bool payload, string scenario)
 		{
 			SetupBuilder();
@@ -4168,8 +4170,9 @@ namespace Microsoft.Maui.DeviceTests
 				var unrelated = new List<string> { "D" };
 				if (scenario == "unrelated growth")
 					groups.Add(unrelated);
+				var hasHeader = scenario is "outer header" or "header only";
 				using var recyclerView = new RecyclerView(MauiContext.Context);
-				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups, Header = hasHeader ? "Header" : null });
 				using var observer = new RemovalObserver();
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
@@ -4192,8 +4195,13 @@ namespace Microsoft.Maui.DeviceTests
 							unrelated.Add("Unpublished");
 					}
 
-					var position = scenario == "backward" ? 2 : 1;
-					var count = scenario == "backward" || scenario == "empty destination" ? 1 : 2;
+					var position = hasHeader ? 0 : scenario == "backward" ? 2 : 1;
+					var count = scenario switch
+					{
+						"outer header" => adapter.ItemCount,
+						"header only" or "backward" or "empty destination" => 1,
+						_ => 2
+					};
 					if (payload)
 					{
 						using var value = new Java.Lang.String("Payload");
@@ -4203,8 +4211,8 @@ namespace Microsoft.Maui.DeviceTests
 						adapter.NotifyItemRangeChanged(position, count);
 
 					groups.RemoveAt(0);
-					var expectedRemoved = scenario == "backward" ? 3 : scenario == "unpublished growth" ? 2 : 1;
-					Assert.Equal((0, expectedRemoved), Assert.Single(observer.Removals));
+					var expectedRemoved = scenario == "backward" ? 3 : scenario is "unpublished growth" or "header only" ? 2 : 1;
+					Assert.Equal((hasHeader ? 1 : 0, expectedRemoved), Assert.Single(observer.Removals));
 					if (scenario == "unrelated growth")
 					{
 						groups.Remove(unrelated);
