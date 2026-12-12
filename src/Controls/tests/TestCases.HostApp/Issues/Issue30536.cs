@@ -113,7 +113,7 @@ public class Issue30536 : ContentPage
 #if WINDOWS
 	// Windows API declarations
 	[DllImport("user32.dll")]
-	private static unsafe extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+	private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
  
 	// ShowWindow constants
 	private const int SW_MINIMIZE = 6;
@@ -134,8 +134,7 @@ public class Issue30536 : ContentPage
 			var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(win);
 			if (hwnd != IntPtr.Zero)
 			{
-				// SAFETY: hwnd is the live handle of a MAUI window; ShowWindow takes no pointers.
-				unsafe { ShowWindow(hwnd, SW_MINIMIZE); }
+				ShowWindow(hwnd, SW_MINIMIZE);
 			}
 		}
 #endif
