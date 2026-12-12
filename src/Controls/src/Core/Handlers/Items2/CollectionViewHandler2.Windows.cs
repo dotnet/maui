@@ -728,21 +728,21 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
-	internal void ResetUntemplatedGroupedRows(GroupedItemTemplateCollection2 rows, Action notifyReset)
+	internal void UpdateUntemplatedGroupedRows(GroupedItemTemplateCollection2 rows, Action notifyChange)
 	{
 		if (!HasUntemplatedGroupedRows || !ReferenceEquals(GroupedRows, rows) || _ignorePlatformSelectionChange ||
 			((IElementHandler)this).PlatformView is not WItemsView platformView ||
 			((IElementHandler)this).VirtualView is not SelectableItemsView
 			{ SelectionMode: SelectionMode.Single or SelectionMode.Multiple } itemsView)
 		{
-			notifyReset();
+			notifyChange();
 			return;
 		}
 
 		_ignorePlatformSelectionChange = true;
 		try
 		{
-			notifyReset();
+			notifyChange();
 		}
 		finally
 		{
@@ -752,7 +752,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (ReferenceEquals(GroupedRows, rows) && ReferenceEquals(((IElementHandler)this).PlatformView, platformView) &&
 			ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 		{
-			// Publish only the restored selection, which excludes rows removed by the reset.
+			// Publish only the restored selection, excluding any rows removed by the change.
 			if (platformView.IsLoaded)
 			{
 				UpdatePlatformSelection(useSelectionSet: true);

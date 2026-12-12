@@ -531,7 +531,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges;
 		try
 		{
-			ApplyGroupItemsChange(group, subscription.Occurrences, e);
+			if (e.Action == NotifyCollectionChangedAction.Move)
+				UpdateUntemplatedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e));
+			else
+				ApplyGroupItemsChange(group, subscription.Occurrences, e);
 		}
 		finally
 		{
@@ -747,17 +750,20 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		_suppressNotifications = false;
 
 		UpdateGroupSubscriptions(currentGroups);
+		UpdateUntemplatedRows(() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset)));
+	}
+
+	void UpdateUntemplatedRows(Action notifyChange)
+	{
 		if (_itemTemplate is null && _container.TryGetTarget(out var container) &&
 			container is CollectionView { Handler: CollectionViewHandler2 handler })
 		{
-			handler.ResetUntemplatedGroupedRows(this, NotifyReset);
+			handler.UpdateUntemplatedGroupedRows(this, notifyChange);
 		}
 		else
 		{
-			NotifyReset();
+			notifyChange();
 		}
-
-		void NotifyReset() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 	}
 
 	/// <summary>

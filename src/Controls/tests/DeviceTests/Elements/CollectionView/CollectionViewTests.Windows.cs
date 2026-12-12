@@ -1196,6 +1196,42 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedGroupingKeepsSelectionWhenSelectedRowMoves()
+		{
+			SetupBuilderCollectionView2();
+			var group = new ObservableCollection<string> { "A", "B" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				SelectionMode = SelectionMode.Multiple
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				collectionView.SelectedItems.Add("B");
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Count() == 1);
+				Assert.Equal("B", Assert.Single(handler.PlatformView.SelectedItems));
+				var selectionChanges = 0;
+				collectionView.SelectionChanged += (_, _) => selectionChanges++;
+
+				group.Move(1, 0);
+
+				var drained = new TaskCompletionSource();
+				Assert.True(handler.PlatformView.DispatcherQueue.TryEnqueue(
+					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+				await drained.Task;
+
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				Assert.Equal("B", rows[0]);
+				Assert.Equal("B", Assert.Single(handler.PlatformView.SelectedItems));
+				Assert.Equal("B", Assert.Single(collectionView.SelectedItems));
+				Assert.Equal(0, selectionChanges);
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingPrunesRemovedSelectionBeforeLoading()
 		{
 			SetupBuilderCollectionView2();
