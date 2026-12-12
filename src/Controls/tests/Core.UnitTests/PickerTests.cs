@@ -2267,6 +2267,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ItemSelectionPrecedesUnchangedAncestorContextIndexBinding()
+		{
+			var owner = new PickerSelectionContext(null, selectedIndex: 0);
+			var picker = new Picker();
+			var parent = new ContentView { BindingContext = owner, Content = picker };
+			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.SetBinding(Picker.SelectedIndexProperty,
+				new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))));
+			picker.Items.Add("A");
+			picker.Items.Add("B");
+			picker.BindingContext = new { Choice = "A", Caption = "First" };
+			(int Index, object Item, int OwnerIndex)? atTitle = null;
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					atTitle = (picker.SelectedIndex, picker.SelectedItem, owner.SelectedIndex);
+			};
+
+			picker.BindingContext = new { Choice = "B", Caption = "Second" };
+
+			Assert.Equal((1, (object)"B", 1), atTitle);
+			Assert.Equal((1, (object)"B", 1), (picker.SelectedIndex, picker.SelectedItem, owner.SelectedIndex));
+			GC.KeepAlive(parent);
+		}
+
+		[Fact]
 		public void IndexBindingUpdatesFixedAncestorContextItemSourceBeforeLaterTitleBinding()
 		{
 			var owner = new PickerSelectionContext(null, "A");

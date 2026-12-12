@@ -643,10 +643,7 @@ namespace Microsoft.Maui.Controls
 			{
 				return HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding) ||
 					HasTemplatedParentSource(binding) ||
-					(target is not null &&
-					 binding is Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } or
-						TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
-					 !binding.HasOutgoingBindingContextSource(target));
+					(target is not null && HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(target));
 			}
 
 			for (var i = 0; i < multiBinding.Bindings.Count; i++)
@@ -700,6 +697,10 @@ namespace Microsoft.Maui.Controls
 			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } } or
 			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.TemplatedParent } };
 
+		static bool HasAncestorContextSource(BindingBase binding) => binding is
+			Binding { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } or
+			TypedBindingBase { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } };
+
 		bool HasExplicitItemsSourceBinding => HasExplicitSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
 
 		bool HasAncestorItemsSourceBinding => HasAncestorElementSource(GetContext(ItemsSourceProperty)?.Bindings.GetValue());
@@ -731,7 +732,8 @@ namespace Microsoft.Maui.Controls
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } binding &&
 			(HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding) ||
-			 HasTemplatedParentSource(binding));
+			 HasTemplatedParentSource(binding) ||
+			 (HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(this)));
 
 		bool CanApplyIndexWithFixedIndependentItemSource(int index, int itemCount, BindingMode indexMode)
 		{
