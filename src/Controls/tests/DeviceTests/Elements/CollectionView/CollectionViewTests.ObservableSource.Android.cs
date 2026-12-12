@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -119,8 +120,10 @@ public partial class CollectionViewTests
 		});
 	}
 
-	[Fact]
-	public async Task CountAndPositionAreLiveInSubscriberBeforeSourceProxy()
+	[Theory]
+	[InlineData(false, 3, -1)]
+	[InlineData(true, 4, 3)]
+	public async Task EarlierSubscriberCanOptIntoLiveAdapterReads(bool live, int expectedCount, int expectedPosition)
 	{
 		SetupBuilder();
 		await InvokeOnMainThreadAsync(() =>
@@ -140,14 +143,17 @@ public partial class CollectionViewTests
 					position = adapter.GetPositionForItem("c");
 				}
 			};
-			using (adapter = new ReorderableItemsViewAdapter<CollectionView, IGroupableItemsViewSource>(view))
+			WithLiveEnumerableCompatibility(live, () =>
 			{
+				using var testAdapter = new ReorderableItemsViewAdapter<CollectionView, IGroupableItemsViewSource>(view);
+				adapter = testAdapter;
 				Assert.Equal(3, adapter.ItemCount);
 				items.Items.Add("c");
-			}
+				Assert.Equal(4, adapter.ItemCount);
+			});
 
-			Assert.Equal(3, position);
-			Assert.Equal(4, count);
+			Assert.Equal(expectedPosition, position);
+			Assert.Equal(expectedCount, count);
 		});
 	}
 
@@ -172,21 +178,39 @@ public partial class CollectionViewTests
 				view.ScrollTo(growFirstGroup ? "b" : "c", animate: false);
 				accepted = native.ScrollHelper.IsJumpPending;
 			};
-			native = Assert.IsType<MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, IGroupableItemsViewSource>>(view.ToPlatform(MauiContext));
-			try
+			WithLiveEnumerableCompatibility(true, () =>
 			{
-				Assert.Equal(2, native.GetAdapter().ItemCount);
-				Assert.False(native.ScrollHelper.IsJumpPending);
+				native = Assert.IsType<MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, IGroupableItemsViewSource>>(view.ToPlatform(MauiContext));
+				try
+				{
+					Assert.Equal(2, native.GetAdapter().ItemCount);
+					Assert.False(native.ScrollHelper.IsJumpPending);
 
-				changedGroup.Items.Add("c");
+					changedGroup.Items.Add("c");
 
-				Assert.True(accepted);
-			}
-			finally
-			{
-				view.Handler.DisconnectHandler();
-			}
+					Assert.True(accepted);
+				}
+				finally
+				{
+					view.Handler.DisconnectHandler();
+				}
+			});
 		});
+	}
+
+	static void WithLiveEnumerableCompatibility(bool enabled, Action action)
+	{
+		const string switchName = ItemsSourceFactory.LiveEnumerableSwitch;
+		AppContext.TryGetSwitch(switchName, out var originalValue);
+		AppContext.SetSwitch(switchName, enabled);
+		try
+		{
+			action();
+		}
+		finally
+		{
+			AppContext.SetSwitch(switchName, originalValue);
+		}
 	}
 
 	[Fact]

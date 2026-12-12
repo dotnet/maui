@@ -1,4 +1,5 @@
 ﻿#nullable disable
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -9,6 +10,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal static class ItemsSourceFactory
 	{
+		internal const string LiveEnumerableSwitch = "Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewLiveEnumerableEnabled";
+
 		public static IItemsViewSource Create(IEnumerable itemsSource, BindableObject container, ICollectionChangedNotifier notifier)
 			=> Create(itemsSource, container, notifier, null);
 
@@ -21,6 +24,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			switch (itemsSource)
 			{
+				case INotifyCollectionChanged when itemsSource is not IList &&
+					container is CollectionView && notifier is AdapterNotifier or ObservableGroupedSource &&
+					AppContext.TryGetSwitch(LiveEnumerableSwitch, out var liveEnumerable) && liveEnumerable:
+					return new ObservableItemsSource(itemsSource, container, notifier);
 				case IEnumerable observable when itemsSource is INotifyCollectionChanged:
 					// During RecyclerView layout, defer the snapshot mutation together with its adapter notification.
 					return new ObservableItemsSource(new MarshalingObservableCollection.OwnedSnapshot(observable, dispatcher ?? container.Dispatcher,

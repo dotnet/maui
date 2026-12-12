@@ -11,6 +11,12 @@ namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.SelectableItemsView"/> that presents a collection of items.</summary>
 	/// <remarks>
+	/// On Android, an observable <c>IEnumerable</c> that does not implement <c>IList</c> is normally read from an adapter
+	/// snapshot. Earlier source event subscribers can therefore see the previous adapter count.
+	/// Set <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewLiveEnumerableEnabled", true)</c>
+	/// before attaching the handler to restore live reads. With this switch, avoid mutating the source during native
+	/// RecyclerView layout, since the adapter no longer defers those changes.
+	///
 	/// On Android, a UI-thread append may wait behind a background replacement until the pending changes are delivered.
 	/// When using <see cref="ScrollAnchorMode.None"/> with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>
 	/// or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
