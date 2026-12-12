@@ -2338,6 +2338,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task RemovingGroupRangeUsesPublishedCountsAndKeepsSurvivorTracked()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var second = new List<string> { "Second", "Third" };
+				var survivor = new ObservableCollection<string> { "Survivor" };
+				var groups = new IndexlessGroupCollection { new List<string> { "Prefix" }, survivor };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+
+				groups.InsertGroups(1, [first, second]);
+				Assert.Equal(("Insert", 1, 3), Assert.Single(notifier.Changes));
+				Assert.Equal("Survivor", source.GetItem(4));
+				notifier.Changes.Clear();
+
+				first.Clear();
+				second.Add("Unreported");
+				second.Add("Also unreported");
+				groups.RemoveGroups(1, 2);
+				Assert.Equal(("Remove", 1, 3), Assert.Single(notifier.Changes));
+				Assert.Equal(2, source.Count);
+				Assert.Equal("Prefix", source.GetItem(0));
+				Assert.Equal("Survivor", source.GetItem(1));
+
+				notifier.Changes.Clear();
+				survivor.Add("New survivor row");
+				Assert.Equal(("Insert", 2, 1), Assert.Single(notifier.Changes));
+				Assert.Equal("New survivor row", source.GetItem(2));
+
+				notifier.Changes.Clear();
+				groups.RemoveAt(1);
+				Assert.Equal(("Remove", 1, 2), Assert.Single(notifier.Changes));
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
