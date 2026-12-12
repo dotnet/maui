@@ -2167,6 +2167,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
 		[InlineData(true)]
 		public async Task OuterGroupResetDiscardsAbsorbedChildInsertion(bool snapshotSizeChanged)
 		{
