@@ -32,6 +32,9 @@ namespace Microsoft.Maui.Controls
 	/// In either scroll mode, an indexed ungrouped removal outside native layout
 	/// can precede pending indexed background replacements entirely before the removed range. Other removals may
 	/// wait behind pending changes, delaying adapter lookup updates and removal notifications until delivery.
+	/// With <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and <see cref="ScrollAnchorMode.None"/>,
+	/// an indexed ungrouped replacement outside native layout can precede disjoint indexed background replacements
+	/// when no other changes are pending.
 	/// </remarks>
 #if IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Items2.CollectionViewHandler2))]

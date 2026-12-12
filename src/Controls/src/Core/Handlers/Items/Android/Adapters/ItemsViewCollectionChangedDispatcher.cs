@@ -735,6 +735,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{ IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } ||
 			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
 			 HasOnlyBackgroundReplacements(snapshot)) ||
+			(_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } &&
+			 HasOnlyBackgroundReplacements(snapshot)) ||
 			(!IsReorderingAhead &&
 			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } &&
 			 GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true);
