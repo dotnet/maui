@@ -1092,6 +1092,16 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(12, label.FontSize);
 		}
 
+		[Fact]
+		public void ValuesRejectedByBindablePropertyValidationFallBackToTheNextDeclaration()
+		{
+			var label = new Label { StyleClass = ["bad"] };
+			CreatePage("label { flex-grow: 2; } .bad { flex-grow: -1; }",
+				new FlexLayout { Children = { label } });
+
+			Assert.Equal(2f, FlexLayout.GetGrow(label));
+		}
+
 		[Theory]
 		[InlineData("")]
 		[InlineData("label { font-size: inherit; }")]

@@ -628,7 +628,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 							? ReferenceEquals(old.Value, pair.Value.Value)
 							: Equals(old.Value, pair.Value.Value)))
 						continue;
-					element.SetValue(pair.Key, pair.Value.Value, pair.Value.Specificity);
+					element.SetValue(pair.Key, pair.Value.Value, pair.Value.Specificity, pair.Value.WriteFlags);
 				}
 			}
 			return applied;
@@ -645,11 +645,23 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 			foreach (var candidate in candidates)
 			{
-				if (TryConvert(element, property, candidate, parentState, state, previous, out var value, out var convertedText, out var usesDefault))
+				if (!TryConvert(element, property, candidate, parentState, state, previous, out var value, out var convertedText, out var usesDefault))
+					continue;
+
+				var flags = BindableObject.SetValuePrivateFlags.Default;
+				if (property.ValidateValue != null)
 				{
-					applied = new AppliedValue(candidate.GetSpecificity(), value, convertedText, usesDefault);
-					return true;
+					if (!property.TryConvert(ref value))
+					{
+						MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: '{candidate.Name}: {candidate.Value}' cannot be converted to {property.ReturnType}.");
+						continue;
+					}
+					if (!element.ValidateValue(property, value))
+						continue;
+					flags = BindableObject.SetValuePrivateFlags.Converted | BindableObject.SetValuePrivateFlags.Validated;
 				}
+				applied = new AppliedValue(candidate.GetSpecificity(), value, convertedText, usesDefault, flags);
+				return true;
 			}
 			applied = default;
 			return false;
@@ -904,18 +916,21 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		readonly struct AppliedValue
 		{
-			public AppliedValue(SetterSpecificity specificity, object? value, string? convertedText = null, bool usesDefault = false)
+			public AppliedValue(SetterSpecificity specificity, object? value, string? convertedText = null, bool usesDefault = false,
+				BindableObject.SetValuePrivateFlags writeFlags = BindableObject.SetValuePrivateFlags.Default)
 			{
 				Specificity = specificity;
 				Value = value;
 				ConvertedText = convertedText;
 				UsesDefault = usesDefault;
+				WriteFlags = writeFlags;
 			}
 
 			public SetterSpecificity Specificity { get; }
 			public object? Value { get; }
 			public string? ConvertedText { get; }
 			public bool UsesDefault { get; }
+			public BindableObject.SetValuePrivateFlags WriteFlags { get; }
 		}
 
 		readonly struct Candidate

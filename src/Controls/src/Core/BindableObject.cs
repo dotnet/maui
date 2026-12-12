@@ -709,7 +709,7 @@ namespace Microsoft.Maui.Controls
 			SetValueCore(propertyKey.BindableProperty, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetValuePrivateFlags.Default, SetterSpecificity.ManualValueSetter);
 		}
 
-		internal void SetValue(BindableProperty property, object value, SetterSpecificity specificity)
+		internal void SetValue(BindableProperty property, object value, SetterSpecificity specificity, SetValuePrivateFlags privateAttributes = SetValuePrivateFlags.Default)
 		{
 			if (property == null)
 				throw new ArgumentNullException(nameof(property));
@@ -720,7 +720,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			SetValueCore(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetValuePrivateFlags.Default, specificity);
+			SetValueCore(property, value, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, privateAttributes, specificity);
 		}
 
 		internal void SetValue(BindablePropertyKey propertyKey, object value, SetterSpecificity specificity)
@@ -784,11 +784,8 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
-			if (property.ValidateValue != null && !property.ValidateValue(this, value))
-			{
-				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
+			if ((privateAttributes & SetValuePrivateFlags.Validated) == 0 && !ValidateValue(property, value))
 				return;
-			}
 
 			if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
@@ -801,6 +798,16 @@ namespace Microsoft.Maui.Controls
 				SetTypedValue(property, (TypedBindablePropertyContext)context, value, attributes, privateAttributes, specificity);
 			else
 				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
+		}
+
+		internal bool ValidateValue(BindableProperty property, object value)
+		{
+			if (property.ValidateValue != null && !property.ValidateValue(this, value))
+			{
+				MauiLogger<BindableObject>.Log(LogLevel.Warning, $"Value is an invalid value for {property.PropertyName}");
+				return false;
+			}
+			return true;
 		}
 
 		// Out of line so the untyped object path keeps its inlining.
@@ -2101,6 +2108,7 @@ namespace Microsoft.Maui.Controls
 			Silent = 1 << 1,
 			FromStyle = 1 << 3,
 			Converted = 1 << 4,
+			Validated = 1 << 5,
 			Default = None
 		}
 
