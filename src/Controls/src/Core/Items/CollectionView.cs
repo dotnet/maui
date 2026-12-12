@@ -26,9 +26,9 @@ namespace Microsoft.Maui.Controls
 	/// end or after every queued replacement range.
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
 	/// uniquely occurring groups when no other changes are pending.
-	/// In an ungrouped collection with the same anchor mode, the switch also restores synchronous insertions
-	/// after every queued replacement range in <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>.
-	/// In that scroll mode, it restores synchronous appends (but not other insertions) in uniquely occurring groups.
+	/// With the same anchor mode, the switch also restores synchronous insertions after every queued replacement
+	/// range in <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> in an ungrouped collection or a
+	/// uniquely occurring group.
 	/// The insertion notification then precedes those replacement notifications. Outside native layout and with the
 	/// same anchor mode, an indexed UI-thread replacement can precede disjoint indexed background edits when it doesn't
 	/// change item count and its indices are unaffected. This applies with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>

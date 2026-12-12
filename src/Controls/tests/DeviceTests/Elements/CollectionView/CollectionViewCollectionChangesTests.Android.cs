@@ -2436,9 +2436,12 @@ namespace Microsoft.Maui.DeviceTests
 		public Task KeepLastItemInViewInsertionCompatibilitySwitchOnlyOvertakesEarlierReplacement(bool synchronous, int index)
 			=> VerifySynchronousInsertion(synchronous, false, ItemsUpdatingScrollMode.KeepLastItemInView, index, inline: synchronous && index > 0);
 
-		[Fact]
-		public Task GroupedKeepLastItemInViewIndexedInsertionDoesNotOvertakeBackgroundReplacement()
-			=> VerifySynchronousInsertion(true, true, ItemsUpdatingScrollMode.KeepLastItemInView, 1, inline: false);
+		[Theory]
+		[InlineData(false, 1)]
+		[InlineData(true, 1)]
+		[InlineData(true, 0)]
+		public Task GroupedKeepLastItemInViewInsertionCompatibilitySwitchOnlyOvertakesEarlierReplacement(bool synchronous, int index)
+			=> VerifySynchronousInsertion(synchronous, true, ItemsUpdatingScrollMode.KeepLastItemInView, index, inline: synchronous && index > 0);
 
 		Task VerifySynchronousInsertion(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode, int index, bool inline,
 			ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
