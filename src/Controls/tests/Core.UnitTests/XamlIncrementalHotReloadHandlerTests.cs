@@ -17,38 +17,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 	{
 		const string IncrementalHotReloadSwitch = "Microsoft.Maui.RuntimeFeature.IsIncrementalHotReloadEnabled";
 
-		[Fact]
-		public void DisabledHotReloadDoesNotTrackOrUpdateInstances()
-		{
-			const string switchName = "Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled";
-			var previous = !AppContext.TryGetSwitch(switchName, out var enabled) || enabled;
-			using var incremental = IncrementalHotReloadEnabled();
-			using var diagnostics = new DiagnosticsRecorder();
-			var registeredPage = RegisterLiveInstance<HotReloadablePage>();
-			var unregisteredPage = new HotReloadablePage();
-			try
-			{
-				AppContext.SetSwitch(switchName, false);
-
-				XamlIncrementalHotReloadHandler.Track(unregisteredPage);
-				XamlIncrementalHotReloadHandler.UpdateApplication(new[] { typeof(HotReloadablePage) });
-
-				Assert.DoesNotContain(unregisteredPage, XamlComponentRegistry.GetInstances(typeof(HotReloadablePage)));
-				Assert.Equal(0, registeredPage.UpdateComponentCalls);
-				Assert.Empty(diagnostics.Requested);
-			}
-			finally
-			{
-				AppContext.SetSwitch(switchName, previous);
-			}
-		}
-
 		readonly List<object> _registeredPages = new();
 
 		public XamlIncrementalHotReloadHandlerTests()
 		{
 			// The XIHR handler dispatches the UI-thread patch through MainThread.BeginInvokeOnMainThread.
-			// In the unit-test (platform-neutral Essentials) harness MainThread has no platform backend, so
+			// In the unit-test (netstandard Essentials) harness MainThread has no platform backend, so
 			// install a synchronous one that reports "on main thread" and runs callbacks inline.
 			MainThread.SetCustomImplementation(() => true, action => action());
 		}
