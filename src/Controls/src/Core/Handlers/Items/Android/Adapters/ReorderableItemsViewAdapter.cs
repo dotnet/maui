@@ -94,11 +94,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (!canReorder)
 							return false;
 					}
-					else if (fromItemsSource is not ObservableItemsSource { Snapshot: { } fromSnapshot } ||
-						toItemsSource is not ObservableItemsSource { Snapshot: { } toSnapshot } ||
-						!CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(fromSnapshot, fromItemIndex, toSnapshot, toItemIndex,
-							Math.Max(fromGroupIndex, toGroupIndex)))
-						return false;
+					else
+					{
+						var canReorder = fromItemsSource is ObservableItemsSource { Snapshot: { } fromSnapshot } &&
+							toItemsSource is ObservableItemsSource { Snapshot: { } toSnapshot }
+							? CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(fromSnapshot, fromItemIndex, toSnapshot, toItemIndex,
+								Math.Max(fromGroupIndex, toGroupIndex))
+							: fromItemsSource is ListSource && toItemsSource is ListSource &&
+								CollectionChangedDispatcher.TryBeginPlainGroupReorderAhead(fromList, fromGroupIndex, toList, toGroupIndex);
+						if (!canReorder)
+							return false;
+					}
 				}
 
 				try

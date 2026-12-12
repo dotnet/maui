@@ -299,16 +299,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
-		internal bool TryBeginPlainGroupReorderAhead(IList list, int groupIndex)
+		internal bool TryBeginPlainGroupReorderAhead(IList list, int groupIndex, IList? destination = null, int destinationIndex = -1)
 		{
-			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped || list is INotifyCollectionChanged)
+			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped ||
+				list is INotifyCollectionChanged || destination is INotifyCollectionChanged)
 				return false;
 
 			lock (_pending)
 			{
 				if (_indexedSuffixSnapshot is not { IsGroupedRoot: false } other ||
 					!HasOnlyBackgroundReplacements(other) || !grouped.IsUniqueGroupSnapshot(other) ||
-					!grouped.IsUniquePlainGroup(list, groupIndex))
+					!grouped.IsUniquePlainGroup(list, groupIndex) ||
+					(destination is not null && !grouped.IsUniquePlainGroup(destination, destinationIndex)))
 					return false;
 
 				_reorderingPlainGroup = true;

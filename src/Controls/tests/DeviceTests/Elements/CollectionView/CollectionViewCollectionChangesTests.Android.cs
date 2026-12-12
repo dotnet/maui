@@ -984,15 +984,21 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task GroupedPlainListReorderOvertakesReplacementOnlyWhenGroupIsUnique(bool repeated)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public Task GroupedPlainListReorderOvertakesReplacementOnlyWhenGroupIsUnique(bool repeated, bool crossGroup)
 		{
 			var plain = new List<string> { "a", "b", "c" };
 			var observable = new ObservableCollection<string> { "d", "e" };
-			var groups = repeated ? new IList[] { plain, observable, plain } : new IList[] { plain, observable };
+			var destination = new List<string> { "f", "g", "h" };
+			var groups = crossGroup
+				? repeated ? new IList[] { plain, destination, observable, destination } : new IList[] { plain, destination, observable }
+				: repeated ? new IList[] { plain, observable, plain } : new IList[] { plain, observable };
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = view.CanReorderItems = true;
+			view.CanMixGroups = crossGroup;
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
 			var completed = 0;
@@ -1007,8 +1013,19 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Layout(recycler);
 					Task.Run(() => observable[0] = "x").GetAwaiter().GetResult();
-					Assert.Equal(!repeated, adapter.OnItemMove(0, 1));
+					Assert.Equal(!repeated, adapter.OnItemMove(0, crossGroup ? 4 : 1));
 					Assert.Equal(repeated ? 0 : 1, completed);
+					if (crossGroup)
+					{
+						Assert.Equal(repeated ? new[] { "a", "b", "c" } : new[] { "b", "c" }, plain);
+						Assert.Equal(repeated ? new[] { "f", "g", "h" } : new[] { "f", "g", "a", "h" }, destination);
+						Assert.Equal(repeated ? Array.Empty<string>() : new[] { "move:0:4:1|b,c,f,g,a,h,d,e" }, observer.Events);
+						await DispatchBarrier(view);
+						Assert.Equal(repeated ? new[] { "change:6:1|a,b,c,f,g,h,x,e,f,g,h" } :
+							new[] { "move:0:4:1|b,c,f,g,a,h,d,e", "change:6:1|b,c,f,g,a,h,x,e" }, observer.Events);
+						Assert.False(observer.NotifiedDuringLayout);
+						return;
+					}
 					Assert.Equal(repeated ? new[] { "a", "b", "c" } : new[] { "b", "a", "c" }, plain);
 					Assert.Equal(repeated ? Array.Empty<string>() : new[] { "move:0:1:1|b,a,c,d,e" }, observer.Events);
 					await DispatchBarrier(view);
