@@ -622,7 +622,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 				case NotifyCollectionChangedAction.Reset:
 					var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
-					Reload(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 }, prepared);
+					Reload(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 }, prepared,
+						logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? logicalChange.OldItems : null);
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
@@ -642,22 +643,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		void Reload(bool itemsInserted = false, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null)
+		void Reload(bool itemsInserted = false, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null, IList removed = null)
 		{
 			// A root Add may add groups without adding any adapter rows.
 			var previousCount = itemsInserted ? Count : 0;
 			if (_groupSource is MarshalingObservableCollection)
-				ReconcileGroupTracking(prepared);
+				ReconcileGroupTracking(prepared, removed);
 			else
 				UpdateGroupTracking();
 			_notifier.NotifyDataSetChanged(itemsInserted && Count > previousCount);
 		}
 
-		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
+		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, IList removed)
 		{
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
-			var snapshots = CaptureGroupSnapshots(0, _groups.Count);
+			// Indexless removal still identifies which list references could have lost an occurrence.
+			HashSet<object> removedLists = null;
+			if (removed != null)
+				for (int n = 0; n < removed.Count; n++)
+					if (removed[n] is IList and not INotifyCollectionChanged)
+						(removedLists ??= new(ReferenceEqualityComparer.Instance)).Add(removed[n]);
+			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: removed != null, removedLists);
 			_groups.Clear();
 			_groupOffsets.Invalidate();
 			_liveCountGroups = 0;
@@ -671,7 +678,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			DisposeUnusedGroupSnapshots(snapshots);
 		}
 
-		Dictionary<IEnumerable, Queue<IItemsViewSource>> CaptureGroupSnapshots(int index, int count, bool includePlainLists = false)
+		Dictionary<IEnumerable, Queue<IItemsViewSource>> CaptureGroupSnapshots(int index, int count,
+			bool includePlainLists, HashSet<object> removedLists = null)
 		{
 			var snapshots = new Dictionary<IEnumerable, Queue<IItemsViewSource>>(ReferenceEqualityComparer.Instance);
 			for (int n = index; n < index + count; n++)
@@ -680,7 +688,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var group = source switch
 				{
 					ObservableItemsSource observable => observable.OriginalCollection,
-					ListSource list when includePlainLists => list.WrappedList,
+					ListSource { HasLiveCount: true } list when includePlainLists && removedLists?.Contains(list.WrappedList) != true
+						=> list.WrappedList,
 					_ => null,
 				};
 				if (group is not null)
