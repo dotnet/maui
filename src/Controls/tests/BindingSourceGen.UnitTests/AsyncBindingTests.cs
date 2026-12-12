@@ -532,9 +532,10 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
+	[InlineData("vm.Values[vm.Key]", "Values[0]", "other")]
 	[InlineData("vm.Values[0]", "Values[0]")]
 	[InlineData("vm.Values?[0]", "Values[]")]
-	public void ExplicitAsyncGetterObservesNamedIndexer(string access, string notification)
+	public void ExplicitAsyncGetterObservesNamedIndexer(string access, string notification, string afterDifferentIndex = "initial")
 	{
 		var source = $$"""
 			using System.ComponentModel;
@@ -547,13 +548,17 @@ public class AsyncBindingTests
 				[IndexerName("Values")]
 				public Task<string> this[int index] => Task.FromResult(Value);
 				public event PropertyChangedEventHandler? PropertyChanged;
-				public void Change(string name)
+				public void Change(string name, string value)
 				{
-					Value = "updated";
+					Value = value;
 					PropertyChanged?.Invoke(this, new(name));
 				}
 			}
-			public class VM { public Store Values { get; } = new(); }
+			public class VM
+			{
+				public Store Values { get; } = new();
+				public int Key => 0;
+			}
 			public static class Scenario
 			{
 				public static (string, string, string) Run()
@@ -562,14 +567,14 @@ public class AsyncBindingTests
 					var label = new Label { BindingContext = vm };
 					label.SetBinding(Label.TextProperty, static async (VM vm) => await ({{access}})!);
 					var initial = label.Text;
-					vm.Values.Change("Values[1]");
+					vm.Values.Change("Values[1]", "other");
 					var differentIndex = label.Text;
-					vm.Values.Change("{{notification}}");
+					vm.Values.Change("{{notification}}", "updated");
 					return (initial, differentIndex, label.Text);
 				}
 			}
 			""";
-		Assert.Equal(("initial", "initial", "updated"), Assert.IsType<(string, string, string)>(RunScenario(source)));
+		Assert.Equal(("initial", afterDifferentIndex, "updated"), Assert.IsType<(string, string, string)>(RunScenario(source)));
 	}
 
 	[Theory]
