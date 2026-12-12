@@ -41,6 +41,16 @@ namespace Microsoft.Maui.Platform
 			set;
 		}
 
+		public override void BringChildToFront(AView? child)
+		{
+			if (child is not null && ChildCount > 0 && ReferenceEquals(child, GetChildAt(ChildCount - 1)))
+			{
+				return;
+			}
+	
+			base.BringChildToFront(child);
+		}
+
 		public override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 		{
 			// Always call base.OnMeasure — unlike ContentViewGroup/LayoutViewGroup,
