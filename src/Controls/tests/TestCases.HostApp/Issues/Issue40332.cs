@@ -225,8 +225,16 @@ public class Issue40332 : ContentPage
 					row.AddHandler(WUIElement.KeyDownEvent, _spaceKeyDownHandler ??= OnSpaceRowKeyDown, true);
 					if ((inner ? button : row).Focus(Microsoft.UI.Xaml.FocusState.Programmatic))
 					{
-						_spaceStatus.Text = inner ? "Space:ChildFocused" : "Space:RowFocused";
-						return;
+						if (!inner)
+						{
+							_spaceStatus.Text = "Space:RowFocused";
+							return;
+						}
+
+						// WinUI queues the selection update at normal priority after the repeated key.
+						if (row.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+							() => _spaceStatus.Text = "Space:ChildFocused"))
+							return;
 					}
 
 					break;

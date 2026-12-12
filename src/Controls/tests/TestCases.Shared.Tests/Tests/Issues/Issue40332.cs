@@ -135,6 +135,7 @@ public class Issue40332 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 	public void SpaceActivatesTheFocusedRowOnlyOnceAndDoesNotActivateFromAChild(string mode)
 	{
+		const string rowLog = "Selection:B;Command:B;Tapped:B@1";
 		ResetPage();
 		App.Tap("UseItems2WithCommandAndEvent");
 		App.Tap(mode);
@@ -145,7 +146,7 @@ public class Issue40332 : _IssuesUITest
 		try
 		{
 			SendSpace(true);
-			WaitForLog("Selection:B;Command:B;Tapped:B@1");
+			WaitForLog(rowLog);
 			SendSpace(true);
 			Assert.That(App.WaitForTextEqualToElement("SpaceStatus", "Space:Repeated"), Is.True);
 		}
@@ -156,6 +157,15 @@ public class Issue40332 : _IssuesUITest
 
 		App.Tap("FocusChildForSpace");
 		Assert.That(App.WaitForTextEqualToElement("SpaceStatus", "Space:ChildFocused"), Is.True);
+
+		// WinUI can toggle Multiple selection on the repeated key without activating the item.
+		var afterRepeat = App.FindElement("EventLog").GetText() ?? string.Empty;
+		var expectedAfterRow = "Log:" + rowLog;
+		if (mode == "ModeMultiple")
+			Assert.That(afterRepeat, Is.EqualTo(expectedAfterRow).Or.EqualTo(expectedAfterRow + ";Selection:"));
+		else
+			Assert.That(afterRepeat, Is.EqualTo(expectedAfterRow));
+
 		try
 		{
 			SendSpace(true);
@@ -165,7 +175,7 @@ public class Issue40332 : _IssuesUITest
 			SendSpace(false);
 		}
 
-		WaitForLog("Selection:B;Command:B;Tapped:B@1;Inner:B");
+		WaitForLog(afterRepeat["Log:".Length..] + ";Inner:B");
 	}
 
 	void SendSpace(bool down) =>
