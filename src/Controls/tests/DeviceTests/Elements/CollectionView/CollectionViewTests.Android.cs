@@ -3511,7 +3511,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task RemovingGroupAfterAmbiguousNativeCrossGroupMovesReloadsPublishedCounts()
+		public async Task RemovingGroupAfterAmbiguousNativeCrossGroupMovesUsesPublishedCounts()
 		{
 			SetupBuilder();
 
@@ -3538,13 +3538,12 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(0, observer.ResetCount);
 
 					groups.RemoveAt(0);
-					Assert.Equal(1, observer.ResetCount);
-					Assert.Empty(observer.Removals);
+					Assert.Equal((0, 1), Assert.Single(observer.Removals));
 					Assert.Equal(4, adapter.ItemCount);
 
 					groups.RemoveAt(0);
-					Assert.Equal((0, 2), Assert.Single(observer.Removals));
-					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(new[] { (0, 1), (0, 2) }, observer.Removals);
+					Assert.Equal(0, observer.ResetCount);
 					Assert.Equal(2, adapter.ItemCount);
 				}
 				finally

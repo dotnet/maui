@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal class ObservableGroupedSource : IGroupableItemsViewSource, ICollectionChangedNotifier, IObservableItemsViewSource
 	{
+		const int TooManyNativeMoveDestinations = -2;
 		readonly GroupableItemsView _groupableItemsView;
 		readonly ICollectionChangedNotifier _notifier;
 		readonly IList _groupSource;
@@ -18,6 +19,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
 		(int Position, int Count, int FirstGroup, int LastGroup)? _pendingNativeInsertion;
+		(int Source, int FirstDestination, int SecondDestination)? _pendingNativeMove;
 		bool _nativeGroupCountsUncertain;
 		bool _pendingSnapshotRefresh;
 		bool _disposed;
@@ -228,7 +230,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void NotifyItemReordered(int fromPosition, int toPosition, IItemsViewSource fromGroup, IItemsViewSource toGroup)
 		{
-			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null)
+			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 			{
 				Reload();
 				return;
@@ -245,17 +247,86 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
 		{
-			if (_nativeGroupCountsUncertain || count != 1
-				|| _notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
+			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition)
+				|| _nativeGroupCountsUncertain)
 				return;
 
-			if (_pendingNativeInsertion != null)
+			if (_pendingNativeInsertion != null || count != 1)
 			{
 				_pendingNativeInsertion = null;
 				_nativeGroupCountsUncertain = true;
 				return;
 			}
 
+			if (_pendingNativeMove is { } pending)
+			{
+				_pendingNativeMove = null;
+				var first = FindNextNativeTransfer(pending.Source, pending.FirstDestination, fromPosition, toPosition);
+				var second = FindNextNativeTransfer(pending.Source, pending.SecondDestination, fromPosition, toPosition);
+				if ((first.From >= 0) != (second.From >= 0))
+				{
+					var (from, to) = first.From >= 0 ? first : second;
+					_groupCounts[pending.Source]--;
+					_groupCounts[first.From >= 0 ? pending.FirstDestination : pending.SecondDestination]++;
+					_groupCounts[from]--;
+					_groupCounts[to]++;
+				}
+				else
+				{
+					_nativeGroupCountsUncertain = true;
+				}
+				return;
+			}
+
+			var (fromGroup, toGroup, otherDestination) = FindNativeTransfer(fromPosition, toPosition);
+			if (otherDestination == TooManyNativeMoveDestinations)
+			{
+				_nativeGroupCountsUncertain = true;
+			}
+			else if (otherDestination >= 0)
+			{
+				_pendingNativeMove = (fromGroup, toGroup, otherDestination);
+			}
+			else if (toGroup >= 0)
+			{
+				// The live lists may include further transfers that have not been published yet.
+				_groupCounts[fromGroup]--;
+				_groupCounts[toGroup]++;
+			}
+		}
+
+		(int From, int To) FindNextNativeTransfer(int from, int to, int fromPosition, int toPosition)
+		{
+			// A second move can disambiguate a shared boundary. Keep the trials private
+			// until the entire pair accounts for the live non-observable sizes.
+			_groupCounts[from]--;
+			_groupCounts[to]++;
+			try
+			{
+				var (nextFrom, nextTo, other) = FindNativeTransfer(fromPosition, toPosition);
+				// Every matching destination still needs a row. One move cannot
+				// account for the final sizes if two such destinations remain.
+				if (nextTo < 0 || other != -1)
+					return (-1, -1);
+
+				for (int n = 0; n < _groups.Count; n++)
+				{
+					var published = _groupCounts[n] - (n == nextFrom ? 1 : 0) + (n == nextTo ? 1 : 0);
+					if (CanReconcileNativeCount(_groups[n]) && _groups[n].Count != published)
+						return (-1, -1);
+				}
+
+				return (nextFrom, nextTo);
+			}
+			finally
+			{
+				_groupCounts[from]++;
+				_groupCounts[to]--;
+			}
+		}
+
+		(int From, int To, int OtherDestination) FindNativeTransfer(int fromPosition, int toPosition)
+		{
 			var offset = HasHeader ? 1 : 0;
 			var fromGroup = -1;
 			for (int n = 0; n < _groups.Count; n++)
@@ -274,11 +345,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			if (fromGroup < 0)
-				return;
+				return (-1, -1, -1);
 
 			// A move's destination is an insertion index after removing the old row.
 			offset = HasHeader ? 1 : 0;
 			var toGroup = -1;
+			var otherDestination = -1;
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				var group = _groups[n];
@@ -287,30 +359,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& toPosition <= end - (group.HasFooter ? 1 : 0)
 					&& CanReconcileNativeCount(group) && group.Count > _groupCounts[n])
 				{
-					if (toGroup >= 0)
-					{
-						// The move is already published, but its destination group is ambiguous.
-						_nativeGroupCountsUncertain = true;
-						return;
-					}
-					toGroup = n;
+					if (toGroup < 0)
+						toGroup = n;
+					else if (otherDestination < 0)
+						otherDestination = n;
+					else
+						return (fromGroup, toGroup, TooManyNativeMoveDestinations);
 				}
 				if (end > toPosition)
 					break;
 				offset = end;
 			}
 
-			if (toGroup >= 0)
-			{
-				// The live lists may include further transfers that have not been published yet.
-				_groupCounts[fromGroup]--;
-				_groupCounts[toGroup]++;
-			}
+			return (fromGroup, toGroup, otherDestination);
 		}
 
 		internal void UpdateGroupCounts()
 		{
 			_pendingNativeInsertion = null;
+			_pendingNativeMove = null;
 			_nativeGroupCountsUncertain = false;
 			// A full adapter refresh publishes live data, including unobserved group changes.
 			for (int n = 0; n < _groups.Count; n++)
@@ -329,6 +396,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_nativeGroupCountsUncertain || change == 0
 				|| _notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
 				return;
+
+			if (_pendingNativeMove != null)
+			{
+				_pendingNativeMove = null;
+				_nativeGroupCountsUncertain = true;
+				return;
+			}
 
 			var pendingInsertion = _pendingNativeInsertion;
 			_pendingNativeInsertion = null;
@@ -656,6 +730,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void ClearGroupTracking()
 		{
 			_pendingNativeInsertion = null;
+			_pendingNativeMove = null;
 			_nativeGroupCountsUncertain = false;
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
@@ -682,7 +757,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_disposed)
 				return;
 
-			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _pendingNativeInsertion != null)
+			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 			{
 				// An outer change can invalidate a deferred range or need still-unassigned native rows.
 				Reload();
@@ -1240,7 +1315,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryGetPublishedPosition(IItemsViewSource group, ref int index)
 		{
-			if (_nativeGroupCountsUncertain
+			if (_nativeGroupCountsUncertain || _pendingNativeMove != null
 				|| _pendingNativeInsertion is { } pending
 					&& (uint)(_groups.IndexOf(group) - pending.FirstGroup) <= pending.LastGroup - pending.FirstGroup)
 			{
