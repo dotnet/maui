@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Maui.Graphics;
 using WSwipeControl = Microsoft.UI.Xaml.Controls.SwipeControl;
@@ -212,7 +213,12 @@ namespace Microsoft.Maui.Handlers
 
 			try
 			{
-				foreach (var item in items)
+				// WinUI lays out horizontal actions in collection order. Android and iOS
+				// place the first right-side action at the outer edge.
+				IEnumerable<ISwipeItem> orderedItems = swipeDirection == SwipeDirection.Right && items.Mode == SwipeMode.Reveal
+					? items.Reverse()
+					: items;
+				foreach (var item in orderedItems)
 				{
 					if (item is ISwipeItemMenuItem menuItem)
 					{

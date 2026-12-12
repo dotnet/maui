@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
@@ -33,6 +34,27 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 		}
+
+#if WINDOWS
+		[Fact]
+		public async Task RightRevealActionsAreOrderedFromTheOuterEdge()
+		{
+			SetupBuilder();
+			var swipeView = new SwipeView
+			{
+				Content = new Label { Text = "Row" },
+				LeftItems = new SwipeItems { new SwipeItem { Text = "Left first" }, new SwipeItem { Text = "Left second" } },
+				RightItems = new SwipeItems { new SwipeItem { Text = "Favorite" }, new SwipeItem { Text = "Delete" } }
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<SwipeViewHandler>(swipeView);
+				Assert.Equal(new[] { "Left first", "Left second" }, handler.PlatformView.LeftItems.Select(item => item.Text));
+				Assert.Equal(new[] { "Delete", "Favorite" }, handler.PlatformView.RightItems.Select(item => item.Text));
+			});
+		}
+#endif
 
 #if !WINDOWS
 		[Fact(DisplayName = "SwipeView LogicalChildren Works Correctly")]
