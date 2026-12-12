@@ -2506,14 +2506,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundInsertion(bool overlap)
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepItemsInView, false)]
+		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundInsertion(bool overlap, bool grouped,
+			ItemsUpdatingScrollMode mode, bool inline)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
-			var view = CreateCollectionView(items);
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = mode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
@@ -2524,12 +2529,15 @@ namespace Microsoft.Maui.DeviceTests
 					Layout(recycler);
 					Task.Run(() => items.Insert(overlap ? 1 : 3, "d")).GetAwaiter().GetResult();
 					items.Move(0, 1);
-					Assert.Equal(overlap ? 0 : 1, adapter.GetPositionForItem("a"));
-					Assert.Equal(overlap ? Array.Empty<string>() : new[] { "move:0:1:1|b,a,c" }, observer.Events);
+					Assert.Equal(inline ? 1 : 0, adapter.GetPositionForItem("a"));
+					Assert.Equal(inline ? new[] { "move:0:1:1|b,a,c" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(overlap
-						? new[] { "insert:1:1|a,d,b,c", "move:0:1:1|d,a,b,c" }
-						: new[] { "move:0:1:1|b,a,c", "insert:3:1|b,a,c,d" }, observer.Events);
+					Assert.Equal((overlap, inline) switch
+					{
+						(true, _) => new[] { "insert:1:1|a,d,b,c", "move:0:1:1|d,a,b,c" },
+						(false, true) => new[] { "move:0:1:1|b,a,c", "insert:3:1|b,a,c,d" },
+						_ => new[] { "insert:3:1|a,b,c,d", "move:0:1:1|b,a,c,d" }
+					}, observer.Events);
 					Assert.Equal(items, Items(adapter.ItemsSource));
 					Assert.False(observer.NotifiedDuringLayout);
 				}
