@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
+		<MauiVersion Condition="'$(MauiVersion)' == ''">MAUI_PACKAGE_VERSION</MauiVersion>
 		<TargetFramework>DOTNET_TFM</TargetFramework>
 		<OutputType>Exe</OutputType>
 		<RootNamespace>MauiApp._1.Desktop</RootNamespace>

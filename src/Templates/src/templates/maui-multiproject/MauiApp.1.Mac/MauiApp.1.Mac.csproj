@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
+		<MauiVersion Condition="'$(MauiVersion)' == ''">MAUI_PACKAGE_VERSION</MauiVersion>
 		<TargetFramework>DOTNET_TFM-maccatalyst</TargetFramework>
 		<SupportedOSPlatformVersion>17.0</SupportedOSPlatformVersion>
 		<OutputType>Exe</OutputType>
