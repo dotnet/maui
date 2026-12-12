@@ -801,6 +801,67 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task VerticalEmptyViewWaitsForContentViewFooterHeightFromTrigger()
+		{
+			SetupBuilder();
+			var empty = new Grid();
+			double? firstHeight = null;
+			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				IsEnabled = false,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = Array.Empty<string>(),
+				FooterTemplate = new DataTemplate(() =>
+				{
+					var footer = new ContentView
+					{
+						Triggers =
+						{
+							new Trigger(typeof(ContentView))
+							{
+								Property = VisualElement.IsEnabledProperty,
+								Value = false,
+								Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
+							}
+						}
+					};
+					footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
+					Assert.True(footer.IsEnabled);
+					Assert.Equal(-1d, footer.HeightRequest);
+					return footer;
+				}),
+				EmptyView = empty
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				int footerHeight = (int)recyclerView.Context.ToPixels(48);
+				int emptyHeight = (int)recyclerView.Context.ToPixels(152);
+				await AssertEventually(() =>
+				{
+					var emptyView = recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView;
+					var footer = recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView;
+					return emptyView is not null && footer is not null &&
+						Math.Abs(emptyView.Height - emptyHeight) <= 2 &&
+						Math.Abs(footer.Height - footerHeight) <= 2 &&
+						emptyView.Top == recyclerView.PaddingTop && footer.Top == emptyView.Bottom &&
+						Math.Abs(footer.Bottom - (recyclerView.Height - recyclerView.PaddingBottom)) <= 2;
+				}, timeout: 5000);
+				Assert.Equal(0d, firstHeight);
+				var footerHolder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(1));
+				var realizedFooter = Assert.IsType<ContentView>(footerHolder.View);
+				Assert.False(realizedFooter.IsEnabled);
+				Assert.Equal(48d, realizedFooter.HeightRequest);
+			});
+		}
+
 		sealed class FooterGrid : Grid
 		{
 		}
