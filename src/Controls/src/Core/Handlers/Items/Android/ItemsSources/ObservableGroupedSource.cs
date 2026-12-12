@@ -301,7 +301,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					// Directly wrapped lists and observables can change before this source sees a notification.
 					_hasLiveCountGroups |= (list is IList && source is ListSource)
 						|| source is ObservableItemsSource { HasLiveCount: true };
-					HasDeferredItems |= source is ObservableItemsSource { HasDeferredItems: true };
+					HasDeferredItems |= source is ObservableItemsSource { HasDeferredItems: true } or
+						ListSource { HasDeferredItems: true };
 					source.HasFooter = _hasGroupFooters;
 					source.HasHeader = _hasGroupHeaders;
 					_groups.Add(source);

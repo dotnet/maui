@@ -1403,6 +1403,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task TapReportsDisplayedDeferredGroupItemAfterSiblingAppend()
+		{
+			SetupBuilder();
+			var group = Enumerable.Range(0, 1).Select(_ => new object());
+			var groups = new ObservableCollection<System.Collections.IEnumerable> { group };
+			object commandItem = null;
+			ItemTappedEventArgs tap = null;
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+				ItemTappedCommand = new Command(item => commandItem = item)
+			};
+			collectionView.ItemTapped += (_, args) => tap = args;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+
+				groups.Add(new[] { new object() });
+
+				Assert.Equal(2, platform.GetAdapter().ItemCount);
+				Assert.Same(holder, platform.FindViewHolderForAdapterPosition(0));
+				Assert.Same(displayed, holder.View.BindingContext);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.NotNull(tap);
+				Assert.Same(displayed, tap.Item);
+				Assert.Same(displayed, commandItem);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(1, tap.ItemIndex);
+			});
+		}
+
+		[Fact]
 		public async Task SelectionWithoutTapObserverKeepsLegacySourceLookup()
 		{
 			SetupBuilder();
