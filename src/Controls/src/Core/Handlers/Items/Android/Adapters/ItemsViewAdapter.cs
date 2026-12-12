@@ -222,6 +222,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			public override void OnItemRangeRemoved(int positionStart, int itemCount) =>
 				_source.ReconcileNativeGroupCount(positionStart, -itemCount);
+
+			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount) =>
+				_source.ReconcileNativeGroupMove(fromPosition, toPosition, itemCount);
 		}
 	}
 }

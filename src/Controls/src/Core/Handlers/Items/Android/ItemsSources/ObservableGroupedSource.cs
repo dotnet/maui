@@ -217,10 +217,68 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemRemoved(this, localIndex);
 		}
 
-		internal void OnItemMovedBetweenGroups(IItemsViewSource fromGroup, IItemsViewSource toGroup)
+		internal void NotifyItemReordered(int fromPosition, int toPosition, IItemsViewSource fromGroup, IItemsViewSource toGroup)
 		{
-			AdjustGroupCount(fromGroup, -1);
-			AdjustGroupCount(toGroup, 1);
+			if (fromGroup != null && toGroup != null)
+			{
+				AdjustGroupCount(fromGroup, -1);
+				AdjustGroupCount(toGroup, 1);
+			}
+
+			_notifier.NotifyItemMoved(this, fromPosition, toPosition);
+		}
+
+		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
+		{
+			if (count != 1 || fromPosition == toPosition
+				|| _notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
+				return;
+
+			var offset = HasHeader ? 1 : 0;
+			var fromGroup = -1;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var end = offset + _groupCounts[n];
+				if (fromPosition < end)
+				{
+					if (fromPosition >= offset + (group.HasHeader ? 1 : 0)
+						&& fromPosition < end - (group.HasFooter ? 1 : 0)
+						&& CanReconcileNativeCount(group) && group.Count == _groupCounts[n] - 1)
+						fromGroup = n;
+					break;
+				}
+				offset = end;
+			}
+
+			if (fromGroup < 0)
+				return;
+
+			// A move's destination is an insertion index after removing the old row.
+			offset = HasHeader ? 1 : 0;
+			var toGroup = -1;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var end = offset + _groupCounts[n] - (n == fromGroup ? 1 : 0);
+				if (n != fromGroup && toPosition >= offset + (group.HasHeader ? 1 : 0)
+					&& toPosition <= end - (group.HasFooter ? 1 : 0)
+					&& CanReconcileNativeCount(group) && group.Count == _groupCounts[n] + 1)
+				{
+					if (toGroup >= 0)
+						return;
+					toGroup = n;
+				}
+				if (end > toPosition)
+					break;
+				offset = end;
+			}
+
+			if (toGroup >= 0)
+			{
+				_groupCounts[fromGroup]--;
+				_groupCounts[toGroup]++;
+			}
 		}
 
 		internal void UpdateGroupCounts()

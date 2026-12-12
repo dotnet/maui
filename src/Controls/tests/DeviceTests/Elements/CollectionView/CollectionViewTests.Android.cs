@@ -3124,6 +3124,101 @@ namespace Microsoft.Maui.DeviceTests
 			public override void ScrollTo(ScrollToRequestEventArgs args) => Requests.Add(args);
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RemovingGroupAfterNativeCrossGroupMoveUsesPublishedCount(bool forward, bool decoratedEmptyDestination)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First", "Middle" };
+				var second = decoratedEmptyDestination ? new List<string>() : new List<string> { "Second" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = decoratedEmptyDestination ? new DataTemplate(() => new Label()) : null,
+					GroupFooterTemplate = decoratedEmptyDestination ? new DataTemplate(() => new Label()) : null
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					if (forward)
+					{
+						second.Add(first[1]);
+						first.RemoveAt(1);
+						adapter.NotifyItemMoved(decoratedEmptyDestination ? 2 : 1, decoratedEmptyDestination ? 4 : 2);
+					}
+					else
+					{
+						first.Insert(0, second[0]);
+						second.RemoveAt(0);
+						adapter.NotifyItemMoved(2, 0);
+					}
+
+					groups.RemoveAt(0);
+					var decorations = decoratedEmptyDestination ? 2 : 0;
+					Assert.Equal((0, first.Count + decorations), Assert.Single(observer.Removals));
+					Assert.Equal(second.Count + decorations, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task ReorderDoesNotReconcileUnrelatedSilentCountDeltas()
+		{
+			SetupBuilder();
+
+			var first = new List<string> { "Silent removal", "Moved" };
+			var second = new List<string> { "Existing" };
+			var groups = new ObservableCollection<List<string>> { first, second };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				CanReorderItems = true,
+				CanMixGroups = true,
+				GroupHeaderTemplate = new DataTemplate(() => new Label())
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var adapter = handler.PlatformView.GetAdapter();
+				using var observer = new RemovalObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					first.RemoveAt(0);
+					second.Add("Silent insertion");
+					Assert.True(Assert.IsAssignableFrom<IItemTouchHelperAdapter>(adapter).OnItemMove(1, 3));
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					collectionView.Handler = null;
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemovingGroupAfterReorderUsesCurrentItemCount()
 		{

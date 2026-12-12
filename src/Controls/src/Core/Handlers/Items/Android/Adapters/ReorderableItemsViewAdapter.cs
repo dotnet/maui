@@ -87,12 +87,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					SetObserveChanges(toItemsSource, false);
 					fromList.RemoveAt(fromItemIndex);
 					toList.Insert(toItemIndex, fromItem);
-					if (fromGroupIndex != toGroupIndex && !ReferenceEquals(fromList, toList)
-						&& itemsSource is ObservableGroupedSource groupedSource)
+					if (itemsSource is ObservableGroupedSource groupedSource)
 					{
-						groupedSource.OnItemMovedBetweenGroups(fromItemsSource, toItemsSource);
+						var changesGroupCounts = fromGroupIndex != toGroupIndex && !ReferenceEquals(fromList, toList);
+						groupedSource.NotifyItemReordered(fromPosition, toPosition,
+							changesGroupCounts ? fromItemsSource : null, changesGroupCounts ? toItemsSource : null);
 					}
-					NotifyItemMoved(fromPosition, toPosition);
+					else
+					{
+						NotifyItemMoved(fromPosition, toPosition);
+					}
 					SetObserveChanges(fromItemsSource, true);
 					SetObserveChanges(toItemsSource, true);
 					itemsView.SendReorderCompleted();
