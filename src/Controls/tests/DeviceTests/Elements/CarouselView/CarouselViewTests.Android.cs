@@ -1572,11 +1572,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(true, false, false)]
-		[InlineData(false, true, false)]
-		[InlineData(false, false, true)]
-		public async Task QueuedScrollCallsCarouselViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform, bool concrete)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(false, false, true, true)]
+		public async Task QueuedScrollCallsCarouselViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform, bool concrete, bool synchronousAppend)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1603,13 +1604,23 @@ namespace Microsoft.Maui.DeviceTests
 				recycler.SetLayoutManager(manager);
 				recycler.CustomScrollIndex = 60;
 				recycler.OffsetInRequestHook = useRequestHook;
-				recycler.OffsetAfterNativeScroll = concrete;
+				recycler.OffsetAfterNativeScroll = concrete && !synchronousAppend;
 
 				Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
-				items.Add("tail");
+				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+				AppContext.TryGetSwitch(switchName, out var originalValue);
+				try
+				{
+					AppContext.SetSwitch(switchName, synchronousAppend);
+					items.Add("tail");
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, originalValue);
+				}
 				if (concrete)
 				{
-					Assert.Equal(100, recycler.GetAdapter().ItemCount);
+					Assert.Equal(synchronousAppend ? 101 : 100, recycler.GetAdapter().ItemCount);
 					var args = new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false);
 					recycler.TrackedScrollRequest = args;
 					recycler.ScrollTo(args);
@@ -1618,9 +1629,11 @@ namespace Microsoft.Maui.DeviceTests
 					((IMauiRecyclerView<CarouselView>)recycler).ScrollTo(new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false));
 				else
 					carousel.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
-				Assert.Equal(0, recycler.CustomScrolls);
+				Assert.Equal(synchronousAppend ? 1 : 0, recycler.CustomScrolls);
 
-				await AssertEventually(() => recycler.GetAdapter().ItemCount == 101 && recycler.CustomScrolls == 1);
+				await AssertEventually(() => recycler.GetAdapter() is ItemsViewAdapter<CarouselView, IItemsViewSource> adapter &&
+					adapter.ItemCount == 101 && recycler.CustomScrolls == 1 &&
+					!adapter.CollectionChangedDispatcher.HasPendingChanges);
 				Assert.Equal(24, manager.LastOffset);
 				Assert.Equal(1, recycler.CustomScrolls);
 				if (concrete)

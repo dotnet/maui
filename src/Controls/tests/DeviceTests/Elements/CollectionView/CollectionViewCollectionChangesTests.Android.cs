@@ -3831,11 +3831,12 @@ namespace Microsoft.Maui.DeviceTests
 		};
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(true, false, false)]
-		[InlineData(false, true, false)]
-		[InlineData(false, false, true)]
-		public Task QueuedScrollCallsCollectionViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform, bool concrete)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(false, false, true, true)]
+		public Task QueuedScrollCallsCollectionViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform, bool concrete, bool synchronousAppend)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var otherGroup = new ObservableCollection<string> { "separate group" };
@@ -3847,15 +3848,25 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var recycler = Assert.IsType<OffsetCollectionRecyclerView>(handler.PlatformView);
 				recycler.OffsetInRequestHook = useRequestHook;
-				recycler.OffsetAfterNativeScroll = concrete;
+				recycler.OffsetAfterNativeScroll = concrete && !synchronousAppend;
 				var manager = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
 				Layout(recycler);
 
 				if (concrete)
 				{
 					Task.Run(() => otherGroup[0] = "replacement").GetAwaiter().GetResult();
-					items.Add("tail");
-					Assert.Equal(101, adapter.ItemCount);
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronousAppend);
+						items.Add("tail");
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+					Assert.Equal(synchronousAppend ? 102 : 101, adapter.ItemCount);
 					var args = new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false);
 					recycler.TrackedScrollRequest = args;
 					recycler.ScrollTo(args);
@@ -3873,7 +3884,7 @@ namespace Microsoft.Maui.DeviceTests
 					items.Add("tail");
 					view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
 				}
-				Assert.Equal(0, recycler.CustomScrolls);
+				Assert.Equal(synchronousAppend ? 1 : 0, recycler.CustomScrolls);
 
 				await DispatchBarrier(view);
 				Layout(recycler);
