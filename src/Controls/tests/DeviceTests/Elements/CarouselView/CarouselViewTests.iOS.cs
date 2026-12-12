@@ -1386,8 +1386,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if MACCATALYST
-		[Fact]
-		public async Task ReentrantLoopScrollToPreservesOuterSelectionIndexPath()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReentrantLoopScrollToPreservesOuterSelectionIndexPath(bool replaceSource)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -1398,6 +1400,7 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			});
 			var items = new[] { "First", "Second", "Third", "Fourth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth" };
 			var carousel = new CarouselView
 			{
 				Loop = true,
@@ -1408,6 +1411,11 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 
+			if (replaceSource)
+			{
+				carousel.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None };
+			}
+
 			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
 			{
 				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
@@ -1415,10 +1423,24 @@ namespace Microsoft.Maui.DeviceTests
 					ReferenceEquals(carousel.CurrentItem, items[0]) && !controller.IsScrollInteractionActive());
 				bool reentered = false;
 				int? nativeItemAfterReentry = null;
+				carousel.CurrentItemChanged += (_, args) =>
+				{
+					if (replaceSource && args.CurrentItem is null && ReferenceEquals(carousel.ItemsSource, replacement))
+					{
+						carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+					}
+				};
 				controller.SelectionScrollStarted = indexPath =>
 				{
 					controller.SelectionScrollStarted = null;
-					carousel.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+					if (replaceSource)
+					{
+						carousel.ItemsSource = replacement;
+					}
+					else
+					{
+						carousel.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+					}
 					nativeItemAfterReentry = indexPath.Handle == IntPtr.Zero ? null : (int)indexPath.Item;
 					reentered = true;
 				};
@@ -1427,7 +1449,9 @@ namespace Microsoft.Maui.DeviceTests
 
 				await AssertEventually(() => reentered);
 				Assert.Equal<int?>(3, nativeItemAfterReentry);
-				await AssertEventually(() => carousel.Position == 2 && ReferenceEquals(carousel.CurrentItem, items[2]));
+				var expectedPosition = replaceSource ? 3 : 2;
+				var expectedItem = replaceSource ? replacement[3] : items[2];
+				await AssertEventually(() => carousel.Position == expectedPosition && ReferenceEquals(carousel.CurrentItem, expectedItem));
 			});
 		}
 #endif

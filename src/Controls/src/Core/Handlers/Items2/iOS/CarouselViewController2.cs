@@ -600,7 +600,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 					_isUpdating = false;
 					var previousSync = _boundsSelectionSync;
-					using var indexPath = NSIndexPath.FromItemSection(target, _section);
+					// The logical path may share a wrapper with an enclosing native scroll.
+					var indexPath = NSIndexPath.FromItemSection(target, _section);
 					_boundsSelectionSync = (resetSource, target, resetSource[indexPath]);
 					try
 					{
@@ -1406,7 +1407,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				ScrollToSelection(goToIndexPath, uICollectionViewScrollPosition, animate);
 
 #if MACCATALYST
-				if (!animate && CollectionView is Items.MauiCollectionView mauiCVAfter)
+				if (!animate && ReferenceEquals(source, ItemsSource) && ReferenceEquals(carousel, ItemsView) &&
+					CollectionView is Items.MauiCollectionView mauiCVAfter)
 				{
 					mauiCVAfter.SetPendingScrollRestore((int)goToIndexPath.Section, (int)goToIndexPath.Item, uICollectionViewScrollPosition);
 				}
