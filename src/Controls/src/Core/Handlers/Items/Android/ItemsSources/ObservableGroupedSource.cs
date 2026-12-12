@@ -289,22 +289,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void UpdateGroupTracking(NotifyCollectionChangedEventArgs change = null, int resolvedAddIndex = -1)
 		{
-			Dictionary<int, (object Group, ListSource Source)> snapshots = null;
+			Dictionary<int, IItemsViewSource> snapshots = null;
+			HashSet<IItemsViewSource> retainedSources = null;
 			if (change is not null && HasDeferredItems && _groupableItemsView is SelectableItemsView { IsItemTapEnabled: true })
 			{
 				for (int i = 0; i < _groups.Count; i++)
 				{
-					if (_groups[i] is not ListSource { HasDeferredItems: true } source)
+					var source = _groups[i];
+					if (source is not (ListSource { HasDeferredItems: true } or ObservableItemsSource { HasDeferredItems: true }))
 						continue;
 
 					var (group, oldIndex) = _displayedGroups[i];
 					var newIndex = MapSourceIndex(oldIndex, change, resolvedAddIndex);
-					if (newIndex >= 0)
-						(snapshots ??= new()).Add(newIndex, (group, source));
+					if ((uint)newIndex < (uint)_groupSource.Count &&
+						(source is ObservableItemsSource
+							? ReferenceEquals(group, _groupSource[newIndex])
+							: IsSameGroup(group, _groupSource[newIndex])))
+					{
+						(snapshots ??= new()).Add(newIndex, source);
+						(retainedSources ??= new()).Add(source);
+					}
 				}
 			}
 
-			ClearGroupTracking();
+			ClearGroupTracking(retainedSources);
 
 			for (int n = 0; n < _groupSource.Count; n++)
 			{
@@ -312,9 +320,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (group is IEnumerable list && group is not string) // Exclude string: it implements IEnumerable<char> but is a scalar value, not a group
 				{
-					var source = snapshots is not null && snapshots.TryGetValue(n, out var snapshot) &&
-						IsSameGroup(snapshot.Group, group)
-						? snapshot.Source
+					var source = snapshots is not null && snapshots.TryGetValue(n, out var snapshot)
+						? snapshot
 						: ItemsSourceFactory.Create(list, _groupableItemsView, this);
 					// Directly wrapped lists and observables can change before this source sees a notification.
 					_hasLiveCountGroups |= (list is IList && source is ListSource)
@@ -362,7 +369,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void ClearGroupTracking()
+		void ClearGroupTracking(HashSet<IItemsViewSource> retainedSources = null)
 		{
 			_displayedGroups.Clear();
 			_groupOffsets.Invalidate();
@@ -374,7 +381,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			for (int n = groups.Count - 1; n >= 0; n--)
 			{
-				groups[n].Dispose();
+				if (retainedSources?.Contains(groups[n]) != true)
+					groups[n].Dispose();
 			}
 
 			if (ReferenceEquals(groups, _groups))

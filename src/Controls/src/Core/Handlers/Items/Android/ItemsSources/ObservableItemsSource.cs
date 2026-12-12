@@ -1,6 +1,7 @@
 ﻿#nullable disable
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
@@ -14,6 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly WeakNotifyCollectionChangedProxy _proxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
 		bool _disposed;
+		List<object> _deferredGroupItems;
 
 		~ObservableItemsSource() => _proxy.Unsubscribe();
 
@@ -57,6 +59,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int GetPosition(object item)
 		{
+			if (_deferredGroupItems is not null)
+			{
+				var index = _deferredGroupItems.IndexOf(item);
+				return index < 0 ? -1 : AdjustPositionForHeader(index);
+			}
+
 			if (_itemsSource is not IList)
 			{
 				int position = 0;
@@ -134,6 +142,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
+			if (_disposed)
+				return;
+
+			_deferredGroupItems = null;
 			switch (args.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
@@ -265,6 +277,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_itemsSource is IList list)
 				return (index >= 0 && index < list.Count) ? list[index] : null;
+
+			if (_deferredGroupItems is null && _notifier is ObservableGroupedSource &&
+				_container is SelectableItemsView { IsItemTapEnabled: true })
+			{
+				var snapshot = new List<object>();
+				foreach (var item in _itemsSource)
+					snapshot.Add(item);
+				_deferredGroupItems = snapshot;
+			}
+
+			if (_deferredGroupItems is not null)
+				return (uint)index < (uint)_deferredGroupItems.Count ? _deferredGroupItems[index] : null;
 
 			int count = 0;
 			foreach (var item in _itemsSource)

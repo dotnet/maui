@@ -1567,14 +1567,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(SelectionMode.None, false, false)]
-		[InlineData(SelectionMode.None, true, false)]
-		[InlineData(SelectionMode.Multiple, true, false)]
-		[InlineData(SelectionMode.Multiple, true, true)]
-		public async Task DeferredGroupSnapshotReuseAfterSiblingAppendRequiresTapOptIn(SelectionMode selectionMode, bool observeTap, bool indexless)
+		[InlineData(SelectionMode.None, false, false, false)]
+		[InlineData(SelectionMode.None, true, false, false)]
+		[InlineData(SelectionMode.Multiple, true, false, false)]
+		[InlineData(SelectionMode.Multiple, true, true, false)]
+		[InlineData(SelectionMode.Multiple, true, true, true)]
+		public async Task DeferredGroupSnapshotReuseAfterSiblingAppendRequiresTapOptIn(
+			SelectionMode selectionMode, bool observeTap, bool indexless, bool notifying)
 		{
 			SetupBuilder();
-			var group = Enumerable.Range(0, 1).Select(_ => new object());
+			System.Collections.IEnumerable group = notifying
+				? new ProjectingNotifyingItemsSource()
+				: Enumerable.Range(0, 1).Select(_ => new object());
 			var groups = new OuterGroupCollection { IndexlessAdd = indexless };
 			groups.Add(group);
 			object commandItem = null;
@@ -1597,6 +1601,8 @@ namespace Microsoft.Maui.DeviceTests
 				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				var displayed = holder.View.BindingContext;
+				if (selectionMode == SelectionMode.Multiple)
+					Assert.True(holder.ItemView.PerformClick());
 				groups.Add(new[] { new object() });
 
 				Assert.Equal(2, platform.GetAdapter().ItemCount);
@@ -1604,7 +1610,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(displayed, holder.View.BindingContext);
 				if (observeTap)
 				{
-					Assert.True(holder.ItemView.PerformClick());
+					if (selectionMode != SelectionMode.Multiple)
+						Assert.True(holder.ItemView.PerformClick());
 					Assert.NotNull(tap);
 					Assert.Same(displayed, tap.Item);
 					Assert.Same(displayed, commandItem);
