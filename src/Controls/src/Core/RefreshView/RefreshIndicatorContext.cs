@@ -12,6 +12,9 @@ namespace Microsoft.Maui.Controls
 	[Experimental(RefreshViewDiagnostics.Experimental)]
 	public sealed class RefreshIndicatorContext : INotifyPropertyChanged
 	{
+		static readonly PropertyChangedEventArgs StateChangedArgs = new(nameof(State));
+		static readonly PropertyChangedEventArgs ProgressChangedArgs = new(nameof(Progress));
+
 		RefreshIndicatorState _state;
 		double _progress;
 
@@ -78,9 +81,9 @@ namespace Microsoft.Maui.Controls
 			_progress = progress;
 
 			if (stateChanged)
-				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(State)));
+				PropertyChanged?.Invoke(this, StateChangedArgs);
 			if (progressChanged)
-				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Progress)));
+				PropertyChanged?.Invoke(this, ProgressChangedArgs);
 		}
 	}
 }

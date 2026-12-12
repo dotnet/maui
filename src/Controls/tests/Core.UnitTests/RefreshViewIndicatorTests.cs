@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Xunit;
 
@@ -188,6 +189,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			context.Update(0.6, false, true, true);
 
 			Assert.Equal(new[] { "State", "Progress", "Progress" }, changes);
+		}
+
+		[Fact]
+		public void PullNotificationsDoNotAllocate()
+		{
+			var context = CreateContext();
+			var notifications = 0;
+			context.PropertyChanged += (_, _) => notifications++;
+
+			// Alternate between Pulling and Armed so both properties change on every sample.
+			UpdatePull(context, 1_000);
+			notifications = 0;
+			var before = GC.GetAllocatedBytesForCurrentThread();
+			UpdatePull(context, 1_000);
+			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(2_000, notifications);
+			Assert.Equal(0L, allocated);
+
+			static void UpdatePull(RefreshIndicatorContext context, int count)
+			{
+				for (int i = 0; i < count; i++)
+					context.Update(i % 2 == 0 ? 0.5 : 1, false, true, true);
+			}
 		}
 
 		[Fact]
