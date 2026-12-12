@@ -2064,14 +2064,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0, true)]
-		[InlineData(2, false)]
-		public Task MainThreadRemovalOvertakesOnlyUnaffectedBackgroundReplacement(int replacedIndex, bool inline)
+		[InlineData(0, true, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(2, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(0, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(2, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public Task MainThreadRemovalOvertakesOnlyUnaffectedBackgroundReplacement(int replacedIndex, bool inline, ItemsUpdatingScrollMode scrollMode)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
 			var view = CreateCollectionView(items);
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
