@@ -14,7 +14,8 @@
               Spacing="20">
               <VerticalStackLayout x:Name="DatePickerLayout"
                                    Padding="20,100,20,100">
-                     <DatePicker AutomationId="DatePickerControl"
+                     <DatePicker x:Name="DatePickerControl"
+                                 AutomationId="DatePickerControl"
                                  CharacterSpacing="{Binding CharacterSpacing}"
                                  Date="{Binding Date}"
                                  DateSelected="OnDateSelected"
@@ -32,6 +33,8 @@
               </VerticalStackLayout>
 
               <Label Text="DateSelected Event"
+                     x:Name="DateSelectedHeading"
+                     AutomationId="DateSelectedHeading"
                      HorizontalOptions="Center"/>
               <HorizontalStackLayout HorizontalOptions="Center">
                      <Label Text="New Date: "/>

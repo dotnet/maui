@@ -22,6 +22,12 @@ public partial class DatePickerMainControlPage : ContentPage
 		_viewModel = viewModel;
 		BindingContext = _viewModel;
 
+#if IOS && !MACCATALYST
+		var dismissPicker = new TapGestureRecognizer();
+		dismissPicker.Tapped += (_, _) => DatePickerControl.IsOpen = false;
+		DateSelectedHeading.GestureRecognizers.Add(dismissPicker);
+#endif
+
 		// Display initial culture formatting information
 		DisplayCultureSpecificDate(_viewModel.Date, _viewModel.Culture);
 	}

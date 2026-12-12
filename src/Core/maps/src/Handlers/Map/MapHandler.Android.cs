@@ -65,6 +65,7 @@ namespace Microsoft.Maui.Maps.Handlers
 		// equality because Pin.Equals/GetHashCode are value-based over mutable properties, which would
 		// otherwise collapse distinct-but-equal pins into a single tracked entry.
 		readonly HashSet<INotifyPropertyChanged> _subscribedPins = new(ReferenceEqualityComparer.Instance);
+		readonly Dictionary<IMapPin, long> _pinImageSourceVersions = new(ReferenceEqualityComparer.Instance);
 
 		public GoogleMap? Map { get; private set; }
 
@@ -261,25 +262,13 @@ namespace Microsoft.Maui.Maps.Handlers
 				nativePolygon.FillColor = solidFillPaint.Color.AsColor();
 
 			nativePolygon.StrokeWidth = (float)mauiPolygon.StrokeThickness;
-			nativePolygon.Points = ToLatLngList(mauiPolygon);
+			nativePolygon.Points = mauiPolygon.Select(position => new LatLng(position.Latitude, position.Longitude)).ToList();
 
 			if (mauiPolygon is IMapElement mapElement)
 			{
 				nativePolygon.Visible = mapElement.IsVisible;
 				nativePolygon.ZIndex = mapElement.ZIndex;
 			}
-		}
-
-		static List<LatLng> ToLatLngList(IGeoPathMapElement geoPath)
-		{
-			var points = new List<LatLng>(geoPath.Count);
-			for (int i = 0; i < geoPath.Count; i++)
-			{
-				var position = geoPath[i];
-				points.Add(new LatLng(position.Latitude, position.Longitude));
-			}
-
-			return points;
 		}
 
 		void PolylineOnPropertyChanged(IGeoPathMapElement mauiPolyline)
@@ -293,7 +282,7 @@ namespace Microsoft.Maui.Maps.Handlers
 				nativePolyline.Color = solidPaint.Color.AsColor();
 
 			nativePolyline.Width = (float)mauiPolyline.StrokeThickness;
-			nativePolyline.Points = ToLatLngList(mauiPolyline);
+			nativePolyline.Points = mauiPolyline.Select(position => new LatLng(position.Latitude, position.Longitude)).ToList();
 
 			if (mauiPolyline is IMapElement mapElement)
 			{
@@ -804,12 +793,24 @@ namespace Microsoft.Maui.Maps.Handlers
 				_subscribedPins.Add(observable);
 			}
 
+			_pinImageSourceVersions.TryAdd(pin, 0);
 			AddPinAsync(pin, ct).FireAndForget();
 		}
 
 		void PinOnPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (sender is not IMapPin pin || _markers == null)
+			if (sender is not IMapPin pin)
+			{
+				return;
+			}
+
+			if (e.PropertyName == nameof(IMapPin.ImageSource))
+			{
+				_pinImageSourceVersions.TryGetValue(pin, out var version);
+				_pinImageSourceVersions[pin] = version + 1;
+			}
+
+			if (_markers == null)
 			{
 				return;
 			}
@@ -860,6 +861,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			foreach (var observable in _subscribedPins)
 				observable.PropertyChanged -= PinOnPropertyChanged;
 			_subscribedPins.Clear();
+			_pinImageSourceVersions.Clear();
 
 			if (VirtualView == null)
 				return;
@@ -929,6 +931,7 @@ namespace Microsoft.Maui.Maps.Handlers
 			// Captured before the await: if ImageSource changes while the load is running, the write
 			// below has to be dropped rather than publish a marker with the older icon.
 			var requestedSource = pin.ImageSource;
+			var requestedVersion = GetPinImageSourceVersion(pin);
 
 			if (requestedSource is null)
 			{
@@ -946,8 +949,12 @@ namespace Microsoft.Maui.Maps.Handlers
 				// source in the meantime, and it guards its own write the same way. Without this
 				// the two writers race and the marker can be published with the older icon while
 				// the change notification that would fix it has already been consumed.
-				if (icon != null && ReferenceEquals(pin.ImageSource, requestedSource))
+				if (icon != null &&
+					ReferenceEquals(pin.ImageSource, requestedSource) &&
+					requestedVersion == GetPinImageSourceVersion(pin))
+				{
 					markerOptions.SetIcon(icon);
+				}
 			}
 
 			// Re-check after async operation since handler may have been disconnected
@@ -964,6 +971,14 @@ namespace Microsoft.Maui.Maps.Handlers
 
 			_markers ??= new List<Marker>();
 			_markers.Add(marker);
+
+			// A source can change while its first icon is loading, before MarkerId exists and the
+			// property-change callback can find the native marker. Catch up after creation.
+			if (!ReferenceEquals(pin.ImageSource, requestedSource) ||
+				requestedVersion != GetPinImageSourceVersion(pin))
+			{
+				UpdatePinImageSourceAsync(pin, marker, ct).FireAndForget();
+			}
 		}
 
 		async Task UpdatePinImageSourceAsync(IMapPin pin, Marker marker, CancellationToken ct)
@@ -975,6 +990,7 @@ namespace Microsoft.Maui.Maps.Handlers
 
 			// Captured before the await; if ImageSource changes meanwhile, this stale load is dropped.
 			var requestedSource = pin.ImageSource;
+			var requestedVersion = GetPinImageSourceVersion(pin);
 
 			BitmapDescriptor? icon = null;
 
@@ -991,7 +1007,10 @@ namespace Microsoft.Maui.Maps.Handlers
 			}
 
 			// icon is null here only when ImageSource was cleared, so SetIcon(null) resets to the default.
-			if (!ct.IsCancellationRequested && ReferenceEquals(pin.ImageSource, requestedSource) && (pin.MarkerId as string) == marker.Id)
+			if (!ct.IsCancellationRequested &&
+				ReferenceEquals(pin.ImageSource, requestedSource) &&
+				requestedVersion == GetPinImageSourceVersion(pin) &&
+				(pin.MarkerId as string) == marker.Id)
 			{
 				marker.SetIcon(icon);
 
@@ -1021,6 +1040,11 @@ namespace Microsoft.Maui.Maps.Handlers
 				cacheKey,
 				() => LoadPinIconAsync(imageSource, mauiContext, loadToken),
 				() => GetIconCacheExpiry(imageSource));
+		}
+
+		long GetPinImageSourceVersion(IMapPin pin)
+		{
+			return _pinImageSourceVersions.TryGetValue(pin, out var version) ? version : 0;
 		}
 
 		// Loads imageSource into a BitmapDescriptor
