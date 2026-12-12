@@ -1622,6 +1622,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DisconnectHandlerAllowsRemovingLastItemTappedSubscription()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView { ItemsSource = new[] { "Item" } };
+			void OnTap(object sender, ItemTappedEventArgs args)
+			{
+			}
+			collectionView.ItemTapped += OnTap;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var elementHandler = (IElementHandler)handler;
+				var row = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				Assert.True(row.HasOnClickListeners);
+				collectionView.HandlerChanging += (_, args) =>
+				{
+					if (args.NewHandler is null)
+						collectionView.ItemTapped -= OnTap;
+				};
+
+				elementHandler.DisconnectHandler();
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(elementHandler.PlatformView);
+				Assert.False(collectionView.IsItemTapEnabled);
+			});
+		}
+
 		[Theory]
 		[InlineData(false, SelectionMode.Single)]
 		[InlineData(true, SelectionMode.None)]
