@@ -4919,8 +4919,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
-	[Fact]
-	public Task CompatibilityContentMapperCanExcludeFallbackFocusStop() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task CompatibilityContentMapperCanExcludeFallbackFocusStop(bool initiallyDecorative) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
@@ -4933,13 +4935,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
 			try
 			{
-				var frame = new Frame { Content = new Button { Text = "Action" } };
+				var frame = new Frame { Content = initiallyDecorative ? new BoxView() : new Button { Text = "Action" } };
 				SemanticProperties.SetDescription(frame, "Actions");
 				var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
 				var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
-				Assert.True(native.ShouldGroupAccessibilityChildren);
-
-				frame.Content = new BoxView();
+				if (!initiallyDecorative)
+				{
+					Assert.True(native.ShouldGroupAccessibilityChildren);
+					frame.Content = new BoxView();
+				}
 
 				Assert.False(native.IsAccessibilityElement);
 				Assert.False(native.ShouldGroupAccessibilityChildren);

@@ -365,6 +365,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 #if IOS || MACCATALYST
 		void IElementHandler.SetVirtualView(Maui.IElement view)
 		{
+#pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
+			using var frameContent = new FrameRenderer.ContentMappingScope(this);
+#pragma warning restore CS0618
 			// _tempElement is used here, because the Element property is accessed before SetVirtualView() returns
 			_tempElement = Element;
 			SetVirtualView(view, this, OnElementChanged, ref _tempElement, ref _mapper, _defaultMapper, AutoPackage);
@@ -377,7 +380,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				&& ((IElementHandler)this).PlatformView is PlatformView platformView)
 			{
 				using var refresh = ContentSemantics.BeginContentRoleRefresh();
-				ContentSemantics.RefreshContentSemantics(this);
+				if (!frameContent.Complete())
+					ContentSemantics.RefreshContentSemantics(this);
 				ContentSemantics.RefreshAncestorContentRoles(platformView);
 			}
 		}
