@@ -267,7 +267,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_pendingNativeMove = null;
 				var first = FindNextNativeTransfer(pending.Source, pending.FirstDestination, fromPosition, toPosition);
-				var second = FindNextNativeTransfer(pending.Source, pending.SecondDestination, fromPosition, toPosition);
+				(int From, int To) second = pending.SecondDestination >= 0
+					? FindNextNativeTransfer(pending.Source, pending.SecondDestination, fromPosition, toPosition)
+					: (-1, -1);
 				if ((first.From >= 0) != (second.From >= 0))
 				{
 					var (from, to) = first.From >= 0 ? first : second;
@@ -295,8 +297,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else if (toGroup >= 0)
 			{
 				// The live lists may include further transfers that have not been published yet.
-				_groupCounts[fromGroup]--;
-				_groupCounts[toGroup]++;
+				if (_groupCounts[toGroup] == _groups[toGroup].Count)
+					_pendingNativeMove = (fromGroup, toGroup, -1);
+				else
+				{
+					_groupCounts[fromGroup]--;
+					_groupCounts[toGroup]++;
+				}
 			}
 			else
 			{
@@ -373,7 +380,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var end = offset + _groupCounts[n] - (n == fromGroup ? 1 : 0);
 				if (n != fromGroup && toPosition >= offset + (group.HasHeader ? 1 : 0)
 					&& toPosition <= end - (group.HasFooter ? 1 : 0)
-					&& CanReconcileNativeCount(group) && group.Count > _groupCounts[n])
+					&& CanReconcileNativeCount(group)
+					&& (group.Count > _groupCounts[n]
+						// An interior insertion is unambiguous even if a later move
+						// takes a row back out of this group.
+						|| group.Count == _groupCounts[n] && toPosition > offset && toPosition < end
+							&& !_hasGroupHeaders && !_hasGroupFooters))
 				{
 					if (toGroup < 0)
 						toGroup = n;

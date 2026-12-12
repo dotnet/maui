@@ -3843,7 +3843,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("decorated start", 4)]
 		[InlineData("decorated footer grow", 4)]
 		[InlineData("decorated footer shrink", 3)]
-		[InlineData("ambiguous moves", 0)]
+		[InlineData("ambiguous moves", 1)]
 		public async Task RemovingGroupAfterNativeBatchUsesPublishedCounts(string scenario, int removedRows)
 		{
 			SetupBuilder();
@@ -3915,11 +3915,8 @@ namespace Microsoft.Maui.DeviceTests
 					observer.Removals.Clear();
 					Assert.Equal(0, observer.ResetCount);
 					groups.RemoveAt(0);
-					Assert.Equal(moves ? 1 : 0, observer.ResetCount);
-					if (moves)
-						Assert.Empty(observer.Removals);
-					else
-						Assert.Equal((0, removedRows), Assert.Single(observer.Removals));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal((0, removedRows), Assert.Single(observer.Removals));
 					Assert.Equal(moves ? 5 : decorated ? 3 : 1, adapter.ItemCount);
 				}
 				finally
