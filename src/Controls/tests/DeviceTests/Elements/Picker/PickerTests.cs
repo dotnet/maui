@@ -372,6 +372,43 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
+		[Fact]
+		public async Task PrependedItemsSourceMappingRefreshesPendingItemsForStableImplicitTwoWayIndex()
+		{
+			var previous = new PendingItemsContext(["A"], 0);
+			var picker = new Picker { BindingContext = previous };
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PendingItemsContext.Items), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PendingItemsContext.Index), BindingMode.TwoWay);
+
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+				var previousWrites = previous.IndexWrites;
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+				var snapshotCount = picker.Items.Count;
+				var observed = new List<int>();
+				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) => snapshotCount = view.Items.Count);
+				mapper.PrependToMapping(nameof(Picker.ItemsSource), (_, _) => observed.Add(snapshotCount));
+				handler._mapper = mapper;
+				try
+				{
+					var next = new PendingItemsContext(["A", "B"], 0);
+					picker.BindingContext = next;
+
+					Assert.Equal(2, Assert.Single(observed));
+					Assert.Equal(2, snapshotCount);
+					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+					Assert.Equal(previousWrites, previous.IndexWrites);
+					Assert.Equal(0, next.IndexWrites);
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+			}));
+		}
+
 #if ANDROID
 		[Theory]
 		[InlineData(false)]
@@ -416,6 +453,22 @@ namespace Microsoft.Maui.DeviceTests
 			public string[] Items { get; } = items;
 			public int Index { get; } = index;
 			public string Item => Items[Index];
+		}
+
+		sealed class PendingItemsContext(string[] items, int index)
+		{
+			public string[] Items { get; } = items;
+			public int IndexWrites { get; private set; }
+
+			public int Index
+			{
+				get => index;
+				set
+				{
+					index = value;
+					IndexWrites++;
+				}
+			}
 		}
 
 		public sealed class InheritedPickerHandler : PickerHandler

@@ -1756,6 +1756,31 @@ namespace Microsoft.Maui.Controls
 				UpdateHandlerItems();
 		}
 
+		void RefreshPendingItemsBeforeCustomItemsSourceMapping(bool stableTwoWayIndex)
+		{
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+			if (!_handlerItemsPending ||
+				!stableTwoWayIndex &&
+				(!HasUnboundInputOnlyOrExplicitIndex ||
+				 (GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null &&
+				  !(IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count))))
+				return;
+
+			if ((Handler is PickerHandler pickerHandler &&
+				 !ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping))
+#if ANDROID
+				// Material has no stock ItemsSource mapping to perform the pending Items refresh.
+				|| (Handler is ElementHandler materialHandler && materialHandler is IMaterialPickerHandler &&
+					materialHandler._mapper.GetProperty(nameof(ItemsSource)) is not null)
+#endif
+				)
+			{
+				_deferredItemsSourceHandler = null;
+				UpdateHandlerItems();
+			}
+#endif
+		}
+
 		private protected override void UpdateHandlerValue(string property, bool valueChanged)
 		{
 			if (property == nameof(ItemsSource) && valueChanged)
@@ -1773,39 +1798,16 @@ namespace Microsoft.Maui.Controls
 						HasExplicitSource(GetContext(SelectedIndexProperty)?.Bindings.GetValue()))
 						ClampSelectedIndex(SelectedIndex);
 
-#if ANDROID || IOS || MACCATALYST || WINDOWS
-					if (_handlerItemsPending && Handler is PickerHandler pickerHandler &&
-						!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
-						(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
-						 (IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count)) &&
-						HasUnboundInputOnlyOrExplicitIndex)
-					{
-						_deferredItemsSourceHandler = null;
-						UpdateHandlerItems();
-					}
-#endif
-#if ANDROID
-					// Material has no stock ItemsSource mapping to perform the pending Items refresh.
-					if (_handlerItemsPending && Handler is ElementHandler materialHandler &&
-						materialHandler is IMaterialPickerHandler &&
-						materialHandler._mapper.GetProperty(nameof(ItemsSource)) is not null &&
-						(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
-						 (IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count)) &&
-						HasUnboundInputOnlyOrExplicitIndex)
-					{
-						_deferredItemsSourceHandler = null;
-						UpdateHandlerItems();
-					}
-#endif
-
 					var binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
-					if (Handler is not null && binding != _reattachedIndexBinding && CanMapStableTwoWayIndexInBindingOrder(binding))
+					bool stableTwoWayIndex = Handler is not null && CanMapStableTwoWayIndexInBindingOrder(binding);
+					if (stableTwoWayIndex && binding != _reattachedIndexBinding)
 					{
 						_deferredItemsSourceHandler = null;
 						var wasMapping = _mappingItemsBeforeIndexReattached;
 						_mappingItemsBeforeIndexReattached = true;
 						try
 						{
+							RefreshPendingItemsBeforeCustomItemsSourceMapping(stableTwoWayIndex: true);
 							base.UpdateHandlerValue(property, valueChanged);
 						}
 						finally
@@ -1814,6 +1816,8 @@ namespace Microsoft.Maui.Controls
 						}
 						return;
 					}
+
+					RefreshPendingItemsBeforeCustomItemsSourceMapping(stableTwoWayIndex);
 				}
 
 				_deferredItemsSourceHandler = null;
