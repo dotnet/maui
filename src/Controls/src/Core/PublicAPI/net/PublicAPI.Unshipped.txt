@@ -424,6 +424,7 @@ static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator ==(Microsoft.Maui.Cont
 ~Microsoft.Maui.Controls.Xaml.XamlParseException.XamlParseException(string message, Microsoft.Maui.Controls.Xaml.XamlLineInfo xamlInfo, System.Exception innerException = null) -> void
 ~override Microsoft.Maui.Controls.Xaml.XamlLineInfo.Equals(object obj) -> bool
 ~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(string resourcePath, System.Reflection.Assembly assembly, Microsoft.Maui.Controls.Xaml.XamlLineInfo lineInfo) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet
+~static Microsoft.Maui.Controls.EventTrigger.Create<TTarget, TEventHandler>(string eventName, System.Action<TTarget, TEventHandler> addHandler, System.Action<TTarget, TEventHandler> removeHandler, System.Func<System.Action, TEventHandler> createHandler, bool isStaticEvent = false) -> Microsoft.Maui.Controls.EventTrigger
 ~Microsoft.Maui.Controls.Style.Style(string assemblyQualifiedTargetTypeName) -> void
 Microsoft.Maui.Controls.Picker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
 Microsoft.Maui.Controls.Picker.PresentationMode.set -> void
