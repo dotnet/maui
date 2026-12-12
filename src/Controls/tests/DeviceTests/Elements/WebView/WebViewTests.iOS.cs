@@ -601,7 +601,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						Assert.False(load.IsCompleted);
 						var replacement = new CookieContainer();
-						replacement.Add(new Uri(url), new Cookie(cookieName, "ready", "/"));
+						replacement.Add(new Uri(url), new Cookie(cookieName, "replacement", "/"));
 						webView.Cookies = replacement;
 					}
 					await load;
