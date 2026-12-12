@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _rotationRequestPendingAfterInteraction;
 		bool _isResizing = false;
 		bool _pagingAxisChanged;
-		bool _animateBoundsSelection;
+		BoundsSelectionAnimation _boundsSelectionAnimation;
 		bool _deferredForcedBoundsScroll;
 		UICollectionViewScrollPosition? _boundsScrollToAlignment;
 		CGSize _lastBoundsSize = CGSize.Empty;
@@ -133,14 +133,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					(_sourceResetDebounceOrigin >= 0 || (currentItemPosition >= 0 && currentItemPosition != carousel.Position)))
 				{
 					_positionBeforeBoundsChange = carousel.Position;
-					_animateBoundsSelection = carousel.AnimatePositionChanges;
+					_boundsSelectionAnimation = carousel.AnimatePositionChanges
+						? BoundsSelectionAnimation.Pending : BoundsSelectionAnimation.None;
 					return;
 				}
 
 				if (_scrollToTarget >= 0)
 				{
 					_positionBeforeBoundsChange = _scrollToTarget;
-					_animateBoundsSelection = true;
+					_boundsSelectionAnimation = BoundsSelectionAnimation.Pending;
 					_boundsScrollToAlignment = _scrollToAlignment;
 					return;
 				}
@@ -149,7 +150,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_positionBeforeBoundsChange = _gotoPosition >= 0
 					? _gotoPosition
 					: (ItemsView as CarouselView)?.Position ?? -1;
-				_animateBoundsSelection = _gotoPosition >= 0 && _gotoPositionIsAnimated;
+				_boundsSelectionAnimation = _gotoPosition >= 0 && _gotoPositionIsAnimated
+					? BoundsSelectionAnimation.Pending : BoundsSelectionAnimation.None;
 			}
 		}
 
@@ -260,7 +262,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			if (!_isRotating && !_pagingAxisChanged && !_animateBoundsSelection && !_deferredForcedBoundsScroll &&
+			if (!_isRotating && !_pagingAxisChanged && _boundsSelectionAnimation == BoundsSelectionAnimation.None && !_deferredForcedBoundsScroll &&
 				_gotoPosition < 0 && _scrollToTarget < 0 &&
 				position == carousel.Position &&
 				Equals(ItemsSource[NSIndexPath.FromItemSection(position, _section)], carousel.CurrentItem))
@@ -281,10 +283,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (_isRotating)
 			{
 				// Notify listeners of the captured destination without jumping there before replay.
-				var deferNativeScroll = !_pagingAxisChanged && _animateBoundsSelection;
+				var deferNativeScroll = !_pagingAxisChanged && _boundsSelectionAnimation != BoundsSelectionAnimation.None;
 				SendRotationScrollRequest(carousel, position, deferNativeScroll);
 				if (_positionBeforeBoundsChange >= 0 &&
-					(deferNativeScroll || _deferredForcedBoundsScroll || _positionBeforeBoundsChange != position))
+					(deferNativeScroll || _boundsSelectionAnimation == BoundsSelectionAnimation.RotationRequest ||
+						_deferredForcedBoundsScroll || _positionBeforeBoundsChange != position))
 				{
 					// A hook can reload the loop mapping without changing the logical position.
 					position = _positionBeforeBoundsChange;
@@ -305,7 +308,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
-			if (!_pagingAxisChanged && _animateBoundsSelection)
+			// A paging-axis change snaps inherited animations, not fresh selections from the rotation hook.
+			if (_boundsSelectionAnimation == BoundsSelectionAnimation.RotationRequest ||
+				(!_pagingAxisChanged && _boundsSelectionAnimation == BoundsSelectionAnimation.Pending))
 			{
 				// Replay after the rotation hook so a selection it redirected can also animate.
 				bool sourceResetFromPosition = carousel.Position == position &&
@@ -396,7 +401,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_isRotating = false;
 			_isResizing = false;
 			_pagingAxisChanged = false;
-			_animateBoundsSelection = false;
+			_boundsSelectionAnimation = BoundsSelectionAnimation.None;
 			_deferredForcedBoundsScroll = false;
 			_boundsScrollToAlignment = null;
 			if (_positionBeforeBoundsChange == position && ItemsSource is { } source && position < source.ItemCount)
@@ -1200,7 +1205,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_isResizing = false;
 			_orientationChangePending = false;
 			_pagingAxisChanged = false;
-			_animateBoundsSelection = false;
+			_boundsSelectionAnimation = BoundsSelectionAnimation.None;
 			_deferredForcedBoundsScroll = false;
 			_boundsScrollToAlignment = null;
 			_positionBeforeBoundsChange = -1;
@@ -1216,6 +1221,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal bool ShouldDeferBoundsRestorationScroll(ScrollToRequestEventArgs request)
 			=> _deferBoundsRestorationScroll && IsBoundsRestorationRequest(request);
+
+		enum BoundsSelectionAnimation : byte
+		{
+			None,
+			Pending,
+			RotationRequest
+		}
+
+		BoundsSelectionAnimation GetBoundsSelectionAnimation(bool animate) =>
+			!animate ? BoundsSelectionAnimation.None :
+			_boundsRestorationRequest is null ? BoundsSelectionAnimation.Pending : BoundsSelectionAnimation.RotationRequest;
 
 		internal void UpdateLoop()
 		{
@@ -1365,7 +1381,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					}
 
 					_positionBeforeBoundsChange = goToPosition;
-					_animateBoundsSelection = animate && (goToPosition != carouselPosition || forceScroll);
+					_boundsSelectionAnimation = GetBoundsSelectionAnimation(animate && (goToPosition != carouselPosition || forceScroll));
 					_deferredForcedBoundsScroll |= forceScroll;
 					_boundsScrollToAlignment = null;
 					return;
@@ -1904,7 +1920,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				// Restoration can run before the debounced scroll and overwrite the requested Position.
 				_positionBeforeBoundsChange = carouselPosition;
-				_animateBoundsSelection = carousel.AnimatePositionChanges && carouselPosition != currentItemPosition;
+				_boundsSelectionAnimation = GetBoundsSelectionAnimation(carousel.AnimatePositionChanges && carouselPosition != currentItemPosition);
 				_boundsScrollToAlignment = null;
 			}
 

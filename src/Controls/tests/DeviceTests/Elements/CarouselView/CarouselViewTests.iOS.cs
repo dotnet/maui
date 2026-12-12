@@ -1990,7 +1990,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, true)]
 		public async Task SelectionFromRotationScrollRequestRestoresLatestSelection(bool loop, bool useCurrentItem, bool heightOnly)
 		{
-			SetupBuilder();
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, ReplayTrackingCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
 
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var indicator = new IndicatorView();
@@ -2008,13 +2015,15 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 
-			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
 			{
-				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
 				var collectionView = controller.CollectionView;
 				await AssertEventually(() => controller.InitialPositionSet &&
 					carousel.Position == 0 &&
 					ReferenceEquals(carousel.CurrentItem, items[0]));
+				await WaitForQueuedInitialPositionPasses();
+				controller.SelectionScrolls.Clear();
 
 				bool selectionRequestedInHook = false;
 				var requests = new List<ScrollToRequestEventArgs>();
@@ -2062,23 +2071,10 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.SetNeedsLayout();
 				collectionView.LayoutIfNeeded();
 				controller.ViewDidLayoutSubviews();
-				if (heightOnly)
-				{
-					Assert.True(selectionRequestedInHook);
-					Assert.Equal(useCurrentItem ? 0 : 3, carousel.Position);
-					Assert.Same(items[useCurrentItem ? 3 : 0], carousel.CurrentItem);
-				}
-				else
-				{
-					collectionView.CollectionViewLayout.InvalidateLayout();
-					collectionView.LayoutIfNeeded();
-				}
-
-				if (!heightOnly && !useCurrentItem && OperatingSystem.IsIOSVersionAtLeast(26))
-				{
-					await Task.Delay(200);
-					collectionView.LayoutIfNeeded();
-				}
+				Assert.True(selectionRequestedInHook);
+				Assert.Contains((loop ? 4 : 3, UICollectionViewScrollPosition.CenteredHorizontally, true), controller.SelectionScrolls);
+				Assert.Equal(useCurrentItem ? 0 : 3, carousel.Position);
+				Assert.Same(items[useCurrentItem ? 3 : 0], carousel.CurrentItem);
 
 				bool IsRequestedItemCentered()
 				{
