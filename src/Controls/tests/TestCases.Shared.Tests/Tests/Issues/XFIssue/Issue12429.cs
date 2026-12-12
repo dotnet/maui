@@ -43,28 +43,30 @@ public class Issue12429 : _IssuesUITest
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void FlyoutItemSizesToExplicitHeight()
 	{
-		var height = App.WaitForElement(SmallFlyoutItem).GetRect();
-		Assert.That(height.Height, Is.EqualTo(SmallFlyoutItemValue).Within(1));
+		var height = App.WaitForElementAndGetRect(SmallFlyoutItem).Height;
+		Assert.That(height, Is.EqualTo(SmallFlyoutItemValue).Within(1));
 	}
 
 	[Test]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
 	public void FlyoutItemHeightAndWidthIncreaseAndDecreaseCorrectly()
 	{
-		var initialHeight = App.WaitForElement(ResizeMe).GetRect().Y;
+		var initialY = App.WaitForElementAndGetRect(ResizeMe).Y;
 
 		App.Tap("ResizeFlyoutItem");
-		var newHeight = App.WaitForElement(ResizeMe).GetRect().Y;
-		Assert.That(newHeight - initialHeight, Is.EqualTo(SizeToModifyBy).Within(1));
+		WaitForFlyoutItemY(initialY + SizeToModifyBy);
 
 		App.Tap("ResizeFlyoutItemDown");
-		newHeight = App.WaitForElement(ResizeMe).GetRect().Y;
-		Assert.That(initialHeight, Is.EqualTo(newHeight).Within(1));
+		WaitForFlyoutItemY(initialY);
 
 		App.Tap("ResizeFlyoutItemDown");
-		newHeight = App.WaitForElement(ResizeMe).GetRect().Y;
-		Assert.That(initialHeight - newHeight, Is.EqualTo(SizeToModifyBy).Within(1));
+		WaitForFlyoutItemY(initialY - SizeToModifyBy);
+	}
 
+	void WaitForFlyoutItemY(double expectedY)
+	{
+		UtilExtensions.RetryAssert(App, () =>
+			Assert.That(App.WaitForElement(ResizeMe).GetRect().Y, Is.EqualTo(expectedY).Within(1)));
 	}
 }
 #endif
