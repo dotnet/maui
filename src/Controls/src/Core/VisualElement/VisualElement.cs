@@ -244,7 +244,7 @@ namespace Microsoft.Maui.Controls
 				var transform = transforms[range];
 				var openBracket = transform.IndexOf('(');
 				var closeBracket = transform.IndexOf(')');
-				if (openBracket < 0 || closeBracket <= openBracket || (strict && closeBracket != transform.Length - 1))
+				if (openBracket < 0 || closeBracket < 0 || (strict && (closeBracket < openBracket || closeBracket != transform.Length - 1)))
 					throw new FormatException("Format for transform is 'none | transform(value) [transform(value) ]*'");
 				var transformName = transform.Slice(0, openBracket);
 				var value = transform.Slice(openBracket + 1, closeBracket - openBracket - 1);
