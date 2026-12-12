@@ -4339,6 +4339,37 @@ namespace Microsoft.Maui.DeviceTests
 			}, useOffsetHandler: true);
 		}
 
+		[Fact]
+		public Task OnScrollToAppliedOnlyReportsExplicitCollectionViewScrolls()
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+
+			return WithRecyclerView(view, async (handler, _) =>
+			{
+				var recycler = Assert.IsType<OffsetCollectionRecyclerView>(handler.PlatformView);
+				recycler.OffsetAfterNativeScroll = true;
+				var manager = new ReentrantLayoutManager(recycler.Context, () => { });
+				recycler.SetLayoutManager(manager);
+				Layout(recycler);
+				var jumpsBeforeInsert = manager.JumpCount;
+
+				items.Insert(0, "prefix");
+				await DispatchBarrier(view);
+				Layout(recycler);
+				Assert.True(manager.JumpCount > jumpsBeforeInsert);
+				Assert.Empty(recycler.AppliedScrolls);
+
+				view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+				await DispatchBarrier(view);
+				Layout(recycler);
+				Assert.Equal((60, 60), Assert.Single(recycler.AppliedScrolls));
+				Assert.Equal(24, manager.FindViewByPosition(60)?.Top);
+			}, useOffsetHandler: true);
+		}
+
 		sealed class OffsetCollectionHandler : CollectionViewHandler
 		{
 			protected override RecyclerView CreatePlatformView() => new OffsetCollectionRecyclerView(Context, GetItemsLayout, CreateAdapter);
@@ -4354,6 +4385,7 @@ namespace Microsoft.Maui.DeviceTests
 			public bool OffsetAfterNativeScroll { get; set; }
 			public ScrollToRequestEventArgs TrackedScrollRequest { get; set; }
 			public int TrackedPlatformScrolls { get; private set; }
+			public List<(int Index, int Position)> AppliedScrolls { get; } = new();
 
 			public override void ScrollTo(ScrollToRequestEventArgs args)
 			{
@@ -4366,6 +4398,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			protected override void OnScrollToApplied(ScrollToRequestEventArgs args, int position)
 			{
+				AppliedScrolls.Add((args.Index, position));
 				if (OffsetAfterNativeScroll)
 					ApplyOffset(args, position);
 			}
