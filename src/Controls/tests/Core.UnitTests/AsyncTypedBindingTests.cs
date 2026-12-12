@@ -1022,6 +1022,33 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public void ContextNotificationRaisedWhileSubscribingIsIgnored()
+	{
+		var model = new Model { Name = "initial" };
+		var target = new MockBindable { BindingContext = model };
+		var evaluations = 0;
+		model.OnSubscribe = () =>
+		{
+			model.OnSubscribe = null;
+			model.Raise(nameof(Model.Name));
+		};
+		target.SetBinding(ValueProperty, new TypedBinding<Model, string>((source, context, token) =>
+		{
+			evaluations++;
+			return Task.FromResult(context.Listen(source, nameof(Model.Name)).Name);
+		}, 1, null));
+		_dispatcher.Drain();
+		Assert.Equal(1, evaluations);
+		Assert.Equal("initial", target.GetValue(ValueProperty));
+
+		model.Name = "updated";
+		model.Raise(nameof(Model.Name));
+		_dispatcher.Drain();
+		Assert.Equal(2, evaluations);
+		Assert.Equal("updated", target.GetValue(ValueProperty));
+	}
+
+	[Fact]
 	public void ContextReentrantRemovalDuringEventRegistrationDetaches()
 	{
 		var model = new Model();
