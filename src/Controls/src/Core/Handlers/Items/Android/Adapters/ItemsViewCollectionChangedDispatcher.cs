@@ -853,6 +853,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				else
 					deliverInline = canDeliverInline &&
 						(CanDeliverInsertionInline(snapshot!, change!) ||
+						 CanDeliverRootAppendInline(snapshot!, change!) ||
 						 CanDeliverRemovalInline(snapshot!, change!) ||
 						 (!_deliveringSelection && (preservesIndices
 							? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
@@ -977,6 +978,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsSynchronousAppendEnabled() =>
 			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled;
+
+		bool CanDeliverRootAppendInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+		{
+			if (!snapshot.IsGroupedRoot || _indexedSuffixSnapshot is not { IsGroupedRoot: false } pendingChild ||
+				change is not { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 } ||
+				change.NewStartingIndex != snapshot.Count || _deliveringBackgroundChange || _deliveringMainThreadChange ||
+				_deliveringSelection || IsReorderingAhead || _indexScroll is not null ||
+				_collectionView is not { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
+				!IsSynchronousAppendEnabled() || !HasOnlyBackgroundReplacements(pendingChild) ||
+				GroupedSource is not { HasOnlyGroupedItems: true } grouped || !grouped.IsUniqueGroupSnapshot(pendingChild))
+				return false;
+
+			// A new occurrence of the pending child would start with the live, not the staged, rows.
+			for (var i = 0; i < change.NewItems!.Count; i++)
+				if (change.NewItems[i] is not IList || ReferenceEquals(change.NewItems[i], pendingChild.OriginalCollection))
+					return false;
+
+			return true;
+		}
 
 		bool CanAppendAheadOfGroupedReplacements(MarshalingObservableCollection snapshot, int index) =>
 			index == snapshot.Count && _collectionView is { IsGrouped: true } &&

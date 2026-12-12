@@ -2695,6 +2695,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task RootAppendCompatibilityPreservesPendingChildReplacement(bool synchronous, bool repeated)
+		{
+			var first = new ObservableCollection<object> { "a", "b", "c" };
+			var added = repeated ? first : new ObservableCollection<object> { "d" };
+			var groups = new ObservableCollection<ObservableCollection<object>> { first };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => first[0] = "x").GetAwaiter().GetResult();
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						groups.Add(added);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+					var inline = synchronous && !repeated;
+					Assert.Equal(inline ? 4 : 3, adapter.ItemCount);
+					Assert.Equal(inline ? 3 : -1, adapter.GetPositionForItem("d"));
+					Assert.Equal(inline ? new[] { "insert:3:1|a,b,c,d" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(groups.SelectMany(group => group), Items(adapter.ItemsSource));
+					Assert.Equal(inline ? new[] { "insert:3:1|a,b,c,d", "change:0:1|x,b,c,d" } :
+						new[] { "change:0:1|x,b,c", repeated ? "insert:3:3|x,b,c,x,b,c" : "insert:3:1|x,b,c,d" }, observer.Events);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, true, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
 		[InlineData(2, false, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
 		[InlineData(0, true, ItemsUpdatingScrollMode.KeepItemsInView, false)]
