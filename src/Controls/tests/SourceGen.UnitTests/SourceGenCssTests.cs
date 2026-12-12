@@ -10,6 +10,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.Maui.Controls.SourceGen;
 using Microsoft.Maui.Controls.SourceGen.Css;
+using Microsoft.Maui.Graphics;
 using Xunit;
 
 using static Microsoft.Maui.Controls.Xaml.UnitTests.SourceGen.SourceGeneratorDriver;
@@ -528,6 +529,69 @@ namespace Test
 		var generated = result.Results.Single().GeneratedSources.Single(gs => gs.HintName.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
 		Assert.Contains("StyleSheet.CreateCompiledEnhancedCss(", generated, StringComparison.Ordinal);
 		Assert.Contains("\"(min-width: 768px)\"", generated, StringComparison.Ordinal);
+	}
+
+	[CollectionDefinition("Enhanced CSS runtime", DisableParallelization = true)]
+	public class EnhancedCssRuntimeCollection;
+
+	[Collection("Enhanced CSS runtime")]
+	public class EnhancedCssRuntimeTests
+	{
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public void CompiledCssPreservesImportantDeclarationBeforeNormalDuplicate(bool inline)
+		{
+			const string css = "label { color: red !important; color: blue; }";
+			const string cssPath = "Important.css";
+			var sheet = inline ? $"<StyleSheet>{css}</StyleSheet>" : $"<StyleSheet Source=\"{cssPath}\" />";
+			var xaml = $$"""
+				<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.ImportantPage">
+					<ContentPage.Resources>
+						{{sheet}}
+					</ContentPage.Resources>
+					<Label />
+				</ContentPage>
+				""";
+			var code = """
+				namespace Test;
+				public partial class ImportantPage : Microsoft.Maui.Controls.ContentPage
+				{
+					public ImportantPage() => InitializeComponent();
+				}
+				""";
+			var compilation = CreateMauiCompilation($"ImportantCss{Guid.NewGuid():N}")
+				.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+			var xamlFile = new AdditionalXamlFile("ImportantPage.xaml", xaml, Enhanced: true);
+			AdditionalFile[] files = inline
+				? [xamlFile]
+				: [xamlFile, new AdditionalCssFile(cssPath, css, TargetPath: cssPath, Enhanced: true)];
+			var result = RunGenerator<XamlGenerator>(compilation, files);
+			Assert.Empty(result.Diagnostics);
+			if (inline)
+				Assert.Contains(result.GeneratedTrees, tree => tree.ToString().Contains("StyleSheet.CreateCompiledEnhancedCss(", StringComparison.Ordinal));
+			else
+				Assert.Contains("StyleSheet.RegisterCompiledEnhancedCss(", CompiledSource(result), StringComparison.Ordinal);
+
+			// The resource case deliberately has no embedded fallback.
+			using var stream = new MemoryStream();
+			var emit = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+			Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+
+			const string enhancedSwitch = "Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled";
+			AppContext.TryGetSwitch(enhancedSwitch, out var previous);
+			AppContext.SetSwitch(enhancedSwitch, true);
+			try
+			{
+				var type = Assembly.Load(stream.ToArray()).GetType("Test.ImportantPage", throwOnError: true)!;
+				var page = Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(type));
+				Assert.Equal(Colors.Red, Assert.IsType<Label>(page.Content).TextColor);
+			}
+			finally
+			{
+				AppContext.SetSwitch(enhancedSwitch, previous);
+			}
+		}
 	}
 
 	static readonly Assembly ControlsAssembly = typeof(Microsoft.Maui.Controls.StyleSheets.StyleSheet).Assembly;
