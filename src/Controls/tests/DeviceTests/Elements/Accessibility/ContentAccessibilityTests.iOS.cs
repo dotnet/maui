@@ -1089,6 +1089,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Image", false)]
 	[InlineData("Image", true)]
 	[InlineData("Entry", false)]
+	[InlineData("ClippedEntry", false)]
 	[InlineData("Editor", false)]
 	[InlineData("Editor", true)]
 	[InlineData("Switch", false)]
@@ -1114,6 +1115,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				{
 					"Image" => new Image(),
 					"Entry" => new Entry { Placeholder = "Action" },
+					"ClippedEntry" => new Entry
+					{
+						Placeholder = "Action",
+						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
+					},
 					"Editor" => new Editor { Text = "Action" },
 					"Switch" => new Switch(),
 					"CheckBox" => new CheckBox(),
@@ -1178,7 +1184,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			UIView nativeItem = control switch
 			{
 				"Image" => Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView),
-				"Entry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
+				"Entry" or "ClippedEntry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
 				"Editor" => Assert.IsType<MauiTextView>(Assert.IsType<EditorHandler>(itemHandler).PlatformView),
 				"Switch" => Assert.IsType<UISwitch>(Assert.IsType<SwitchHandler>(itemHandler).PlatformView),
 				"CheckBox" or "ClippedCheckBox" => Assert.IsType<MauiCheckBox>(Assert.IsType<CheckBoxHandler>(itemHandler).PlatformView),
@@ -1186,7 +1192,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"ActivityIndicator" => Assert.IsType<MauiActivityIndicator>(Assert.IsType<ActivityIndicatorHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
-			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ClippedSlider" or "ClippedCheckBox"
+			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox"
 				|| (control == "Editor" && itemHandler.HasContainer)
 				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Same(templateRoot == item ? boundLayout.Handler?.PlatformView : templateRoot.Handler?.PlatformView, nativeRoot.Superview);

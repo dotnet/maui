@@ -182,8 +182,10 @@ namespace Microsoft.Maui.Handlers
 							&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is EntryHandler entryHandler && entryHandler.GetType() == typeof(EntryHandler)
 					&& EntryHandler.PlatformViewFactory is null && entryHandler.UsesOnlyFrameworkMappings
-					&& ReferenceEquals(entryHandler.PlatformView, childPlatformView)
-					&& childPlatformView.GetType() == typeof(Platform.MauiTextField)
+					&& entryHandler.PlatformView?.GetType() == typeof(Platform.MauiTextField)
+					&& (ReferenceEquals(entryHandler.PlatformView, childPlatformView)
+						|| (childPlatformView.GetType() == typeof(WrapperView)
+							&& ReferenceEquals(entryHandler.ContainerView, childPlatformView)))
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
 				|| (child.Handler is EditorHandler editorHandler && editorHandler.GetType() == typeof(EditorHandler)
 					&& EditorHandler.PlatformViewFactory is null && editorHandler.UsesOnlyFrameworkMappings
