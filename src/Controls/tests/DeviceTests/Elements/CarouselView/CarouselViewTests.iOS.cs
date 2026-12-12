@@ -382,7 +382,16 @@ namespace Microsoft.Maui.DeviceTests
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3, fromNullCurrentItem: true);
 
 		[Fact]
-		public async Task SourceOffsetRepairPositionRedirectCentersReplacementItem()
+		public Task SourceOffsetRepairPositionRedirectCentersReplacementItem() =>
+			AssertSourceOffsetRepairRedirectCentersReplacementItem(scrollToMode: null);
+
+		[Theory]
+		[InlineData(ScrollToMode.Position)]
+		[InlineData(ScrollToMode.Element)]
+		public Task SourceOffsetRepairScrollToRedirectCentersReplacementItem(ScrollToMode scrollToMode) =>
+			AssertSourceOffsetRepairRedirectCentersReplacementItem(scrollToMode);
+
+		async Task AssertSourceOffsetRepairRedirectCentersReplacementItem(ScrollToMode? scrollToMode)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -416,20 +425,40 @@ namespace Microsoft.Maui.DeviceTests
 				await WaitForInitialPosition(controller);
 				Assert.Same(items[2], carousel.CurrentItem);
 				var collectionView = controller.CollectionView;
+				var changes = new List<object>();
+				carousel.CurrentItemChanged += (_, args) => changes.Add(args.CurrentItem);
 				bool redirected = false;
 				carousel.Scrolled += (_, _) =>
 				{
 					if (!redirected && carousel.CurrentItem is null && carousel.Position == 0)
 					{
 						redirected = true;
-						carousel.Position = target;
+						if (scrollToMode == ScrollToMode.Position)
+						{
+							carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: false);
+						}
+						else if (scrollToMode == ScrollToMode.Element)
+						{
+							carousel.ScrollTo(replacement[target], position: ScrollToPosition.Center, animate: false);
+						}
+						else
+						{
+							carousel.Position = target;
+						}
 					}
 				};
 
 				carousel.ItemsSource = replacement;
 				Assert.True(redirected, "Native offset repair did not raise Scrolled with the replacement selection still unset.");
 				Assert.Equal(target, carousel.Position);
-				Assert.Null(carousel.CurrentItem);
+				if (scrollToMode is not null)
+				{
+					Assert.Same(replacement[target], carousel.CurrentItem);
+				}
+				else
+				{
+					Assert.Null(carousel.CurrentItem);
+				}
 
 				using var targetPath = controller.GetScrollToIndexPath(target);
 				await AssertEventually(() =>
@@ -444,7 +473,11 @@ namespace Microsoft.Maui.DeviceTests
 
 					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
 					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
-				}, message: "The Position redirect did not bring the requested replacement item into view.");
+				}, message: "The redirect did not bring the requested replacement item into view.");
+				if (scrollToMode is not null)
+				{
+					Assert.Equal(new object[] { null, replacement[target] }, changes);
+				}
 			});
 		}
 

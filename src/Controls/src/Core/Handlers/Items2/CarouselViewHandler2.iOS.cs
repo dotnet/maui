@@ -68,7 +68,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (VirtualView?.Loop == true)
 			{
 				var target = args.Index;
-				if (!args.IsAnimated && carouselViewController2.IsNotifyingSourceReset)
+				if (!args.IsAnimated && carouselViewController2.IsCapturingSourceResetScroll)
 				{
 					if (args.Mode == ScrollToMode.Element)
 					{

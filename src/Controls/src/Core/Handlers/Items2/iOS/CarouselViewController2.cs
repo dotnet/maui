@@ -538,14 +538,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				// Native offset repair must not publish the default selection before the app can redirect it.
 				if (resetSource.ItemCount > 0)
 				{
-					if (resetNativeOffset || carousel.Loop)
-					{
-						RepairNativeOffsetAfterSourceReset(carousel, resetSource);
-					}
+					var sourceOffsetRepairTarget = resetNativeOffset || carousel.Loop
+						? RepairNativeOffsetAfterSourceReset(carousel, resetSource)
+						: -1;
 
 					if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource))
 					{
 						_isUpdating = false;
+						return;
+					}
+
+					if (CompleteScrollRedirect(sourceOffsetRepairTarget))
+					{
 						return;
 					}
 
@@ -627,26 +631,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		void RepairNativeOffsetAfterSourceReset(CarouselView carousel, Items.IItemsViewSource source)
+		int RepairNativeOffsetAfterSourceReset(CarouselView carousel, Items.IItemsViewSource source)
 		{
 			// Native layout can report either the old orthogonal offset or page zero.
 			bool wasResettingSourceOffset = _isResettingSourceOffset;
 			var previousScope = _sourceResetScope;
+			var previousScrollTarget = _sourceResetScrollTarget;
 			_isResettingSourceOffset = true;
 			_sourceResetScope = (source, true);
+			_sourceResetScrollTarget = -1;
 			try
 			{
 				CollectionView.LayoutIfNeeded();
 
 				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, source))
 				{
-					return;
+					return -1;
+				}
+
+				// Layout itself may have notified a listener, which has already moved the carousel.
+				if (_sourceResetScrollTarget >= 0)
+				{
+					return _sourceResetScrollTarget;
 				}
 
 				var indexPath = GetScrollToIndexPath(0);
 				if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
 				{
-					return;
+					return -1;
 				}
 
 				var scrollPosition = IsHorizontal
@@ -662,14 +674,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				CollectionView.ScrollToItem(indexPath, scrollPosition, false);
 
 #if MACCATALYST
-				if (ReferenceEquals(ItemsView, carousel) && ReferenceEquals(ItemsSource, source) && carousel.Loop == loop)
+				if (_sourceResetScrollTarget < 0 && ReferenceEquals(ItemsView, carousel) &&
+					ReferenceEquals(ItemsSource, source) && carousel.Loop == loop)
 				{
 					mauiCollectionView?.SetPendingScrollRestore((int)indexPath.Section, (int)indexPath.Item, scrollPosition);
 				}
 #endif
+				return _sourceResetScrollTarget;
 			}
 			finally
 			{
+				_sourceResetScrollTarget = previousScrollTarget;
 				_sourceResetScope = previousScope;
 				_isResettingSourceOffset = wasResettingSourceOffset;
 			}
@@ -1626,9 +1641,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal bool IsNotifyingSourceReset =>
 			_sourceResetScope is { IsOffsetRepair: false } scope && ReferenceEquals(scope.Source, ItemsSource);
 
+		internal bool IsCapturingSourceResetScroll =>
+			_sourceResetScope is { } scope && ReferenceEquals(scope.Source, ItemsSource) &&
+			(!scope.IsOffsetRepair || ItemsView is { Loop: true });
+
 		void RecordSourceResetScrollTarget(int target)
 		{
-			if (IsNotifyingSourceReset)
+			if (IsCapturingSourceResetScroll)
 			{
 				CancelPositionDebounce();
 				_gotoPosition = -1;
@@ -1639,7 +1658,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		void ClearSourceResetScrollTarget()
 		{
-			if (IsNotifyingSourceReset)
+			if (IsCapturingSourceResetScroll)
 			{
 				_sourceResetScrollTarget = -1;
 			}
