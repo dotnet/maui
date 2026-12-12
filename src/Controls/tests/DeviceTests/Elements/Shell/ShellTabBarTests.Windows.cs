@@ -222,6 +222,47 @@ namespace Microsoft.Maui.DeviceTests
 			}, MauiContext);
 		});
 
+		[Theory]
+		[InlineData("TabBarNavigationViewMenuItem")]
+		[InlineData("ShellFlyoutBaseShellItemTemplate")]
+		public Task StockTabReloadPreservesNativeMenuItemsSourceBinding(string templateKey) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources[templateKey];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { MenuItemsSource = new() { new NavigationViewItemViewModel() } };
+			item.DataContext = model;
+			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+			await host.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(item.MenuItemsSource, model.MenuItemsSource));
+				var submenu = new[] { "App submenu" };
+				var source = new UI.Xaml.Controls.Border { Tag = submenu };
+				item.SetBinding(WNavigationViewItem.MenuItemsSourceProperty, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Tag))
+				});
+				await AssertEventually(() => ReferenceEquals(item.MenuItemsSource, submenu));
+
+				host.Children.Clear();
+				await AssertEventually(() => !item.IsLoaded);
+				host.Children.Add(item);
+				await AssertEventually(() => item.IsLoaded);
+				Assert.Same(submenu, item.MenuItemsSource);
+
+				item.DataContext = null;
+				var replacement = new[] { "Replacement submenu" };
+				source.Tag = replacement;
+				await AssertEventually(() => ReferenceEquals(item.MenuItemsSource, replacement));
+
+				item.ClearValue(WNavigationViewItem.MenuItemsSourceProperty);
+				item.MenuItemsSource = submenu;
+				item.DataContext = model;
+				Assert.Same(submenu, item.MenuItemsSource);
+			}, MauiContext);
+		});
+
 		[Fact]
 		public Task StockTabUpdatesPreserveNativeContentBinding() => InvokeOnMainThreadAsync(async () =>
 		{

@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls.Platform
 		NavigationViewItemViewModel _viewModel;
 		ShellFlyoutItemView _flyoutItemView;
 		TemplateValueSource _templateBackground, _templateContent, _templateAccessibilityView, _templateIsEnabled;
+		TemplateValueSource _templateMenuItemsSource;
 		TemplateValueSource _templateBadgeBackground, _templateBadgeForeground;
 		long _flyoutSelectionToken;
 		bool _trackingItem;
@@ -140,7 +141,12 @@ namespace Microsoft.Maui.Controls.Platform
 				_updatingItem = true;
 				bool updateAll = string.IsNullOrEmpty(propertyName);
 				if (updateAll || propertyName == nameof(NavigationViewItemViewModel.MenuItemsSource))
-					MenuItemsSource = _viewModel?.MenuItemsSource;
+				{
+					if (_viewModel != null)
+						TemplateValueSource.Update(ref _templateMenuItemsSource, this, MenuItemsSourceProperty, _viewModel.MenuItemsSource);
+					else
+						TemplateValueSource.Clear(ref _templateMenuItemsSource, this, MenuItemsSourceProperty);
+				}
 
 				if (!IsDefaultTabItem)
 					return;
