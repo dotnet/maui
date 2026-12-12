@@ -2303,6 +2303,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData("same size", "Change", 1, 1)]
+		[InlineData("grew", "Reset", -1, 0)]
+		[InlineData("repeated", "Reset", -1, 0)]
+		[InlineData("stale identity", "Reset", -1, 0)]
+		public async Task IndexlessGroupRefreshUsesRangeChangeOnlyForUnambiguousEqualSize(string scenario, string action, int index, int count)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var group = new List<string> { "Old" };
+				var groups = new IndexlessGroupCollection { new List<string> { "Prefix" }, group };
+				if (scenario == "repeated")
+					groups.Add(group);
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+
+				group[0] = "New";
+				if (scenario == "grew")
+					group.Add("Added");
+				groups.RefreshWithoutIndex(group, scenario == "stale identity" ? new List<string> { "Stale" } : null);
+
+				Assert.Equal((action, index, count), Assert.Single(notifier.Changes));
+				Assert.Equal("New", source.GetItem(1));
+			});
+		}
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public async Task ReentrantOuterChangeDuringInsertionPublishesSnapshotRefresh(bool clear)

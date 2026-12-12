@@ -814,9 +814,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var start = args.NewStartingIndex;
 			var groupCount = args.NewItems.Count;
-			if (start < 0 || start != args.OldStartingIndex || groupCount != args.OldItems.Count
-				|| start > _groups.Count - groupCount || _groupSource.Count < _groups.Count
+			if (start != args.OldStartingIndex || groupCount != args.OldItems.Count
+				|| _groupSource.Count < _groups.Count
 				|| !OnlyScalarsFollow(_groups.Count))
+			{
+				Reload();
+				return;
+			}
+
+			if (start < 0)
+				start = FindIndexlessRefreshRange(args.OldItems, args.NewItems);
+
+			if (start < 0 || start > _groups.Count - groupCount)
 			{
 				Reload();
 				return;
@@ -868,6 +877,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			NotifyRefreshedRows(refreshStart, refreshEnd);
+		}
+
+		int FindIndexlessRefreshRange(IList oldItems, IList newItems)
+		{
+			if (newItems.Count == 0)
+				return -1;
+
+			for (int n = 0; n < newItems.Count; n++)
+			{
+				if (!SameGroup(oldItems[n], newItems[n]))
+					return -1;
+			}
+
+			var start = -1;
+			for (int n = 0; n <= _groupItems.Count - newItems.Count; n++)
+			{
+				int matched = 0;
+				while (matched < newItems.Count && SameGroup(newItems[matched], _groupItems[n + matched]))
+					matched++;
+
+				if (matched == newItems.Count)
+				{
+					if (start >= 0)
+						return -1;
+					start = n;
+				}
+			}
+
+			return start;
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)
