@@ -222,6 +222,49 @@ label { color: white; }
 	}
 
 	[Fact]
+	public void CssResourceWithoutModuleInitializerUsesLegacyMetadata()
+	{
+		const string api = """
+			namespace Microsoft.Maui.Controls
+			{
+				public sealed class XmlnsDefinitionAttribute(string xmlNamespace, string target) : System.Attribute { }
+				public sealed class XmlnsPrefixAttribute(string xmlNamespace, string prefix) : System.Attribute { }
+			}
+			namespace Microsoft.Maui.Controls.StyleSheets
+			{
+				public sealed class CompiledCssRule(string selector, System.Collections.Generic.KeyValuePair<string, string>[] declarations);
+				public class StyleSheet
+				{
+					public static StyleSheet CreateCompiled(CompiledCssRule[] rules) => throw new System.NotImplementedException();
+					public static void RegisterCompiled(string path, System.Func<CompiledCssRule[]> factory) { }
+				}
+			}
+			namespace Microsoft.Maui.Controls.Xaml
+			{
+				public sealed class XamlResourceIdAttribute : System.Attribute
+				{
+					public XamlResourceIdAttribute(string resourceId, string path, System.Type type) { }
+				}
+			}
+			""";
+		var reference = MetadataReference.CreateFromFile(Path.Combine(AppContext.BaseDirectory, "ReferenceAssemblies", "netstandard.dll"));
+		var compilation = CSharpCompilation.Create("LegacyCss",
+			syntaxTrees: [CSharpSyntaxTree.ParseText(api, cancellationToken: TestContext.Current.CancellationToken)],
+			references: [reference],
+			options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+		Assert.True(CssCodeGenerator.CanEmitCompiledCss(compilation));
+		Assert.Null(compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.ModuleInitializerAttribute"));
+
+		var result = RunGenerator<XamlGenerator>(compilation,
+			new AdditionalCssFile("Legacy.css", "label { color: red; }", ManifestResourceName: "LegacyCss.Legacy.css", TargetPath: "Legacy.css"));
+
+		var metadata = Assert.Single(result.GeneratedTrees, t => t.FilePath.EndsWith("Legacy.css.sg.cs", StringComparison.Ordinal));
+		Assert.Contains("XamlResourceId(\"LegacyCss.Legacy.css\", \"Legacy.css\", null)", metadata.ToString(), StringComparison.Ordinal);
+		Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".compiled.css.sg.cs", StringComparison.Ordinal));
+		Assert.Empty(compilation.AddSyntaxTrees(result.GeneratedTrees).GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error));
+	}
+
+	[Fact]
 	public void CompiledCssRegenerationUpdatesAndCompiles()
 	{
 		var css = new AdditionalCssFile("Mutable.css", "label { color: red; }", TargetPath: "Mutable.css");
