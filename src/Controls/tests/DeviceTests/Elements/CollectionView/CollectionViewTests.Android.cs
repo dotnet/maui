@@ -823,6 +823,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(null, null, false)]
 		[InlineData(null, nameof(VisualElement.TranslationX), false)]
+		[InlineData(null, nameof(VisualElement.TranslationX), false, typeof(HorizontalFooterStack))]
 		[InlineData(null, nameof(VisualElement.TranslationY), false)]
 		[InlineData(null, nameof(VisualElement.Rotation), false)]
 		[InlineData(null, nameof(VisualElement.RotationX), false)]

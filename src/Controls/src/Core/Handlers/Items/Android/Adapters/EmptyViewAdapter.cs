@@ -655,6 +655,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				StackBase { Count: 0 } when !hasStatesOrTriggers &&
 					(element is VerticalStackLayout || element.GetType() == typeof(HorizontalStackLayout)) =>
 					element.HasBindingsOtherThan(IsNonSizingLeafStackBinding),
+				// A subclass can change its sizing in response to inheriting a disabled state.
+				HorizontalStackLayout { Count: 0, HeightRequest: -1 } when !hasStatesOrTriggers && !inheritsDisabled =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
+							IsTransformProperty(property)) && HasExplicitSource(binding)),
 				HorizontalStackLayout { Count: 0, HeightRequest: 0 } when !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
