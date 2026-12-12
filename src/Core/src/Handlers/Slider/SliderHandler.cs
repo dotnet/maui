@@ -25,7 +25,7 @@ namespace Microsoft.Maui.Handlers
 #if ANDROID
 			[nameof(ISteppedSlider.StepSize)] = MapSeekBarStepSize,
 #else
-			[nameof(ISteppedSlider.StepSize)] = MapStepSize,
+			[nameof(ISteppedSlider.StepSize)] = SliderStepMapper.MapRangeAndValue,
 #endif
 #if WINDOWS
 			[nameof(ISlider.Background)] = MapBackgroundColor
@@ -53,8 +53,11 @@ namespace Microsoft.Maui.Handlers
 		ISlider ISliderHandler.VirtualView => VirtualView;
 
 		PlatformView ISliderHandler.PlatformView => PlatformView;
+	}
 
-		internal static void MapStepSize(IElementHandler handler, ISlider slider)
+	internal static class SliderStepMapper
+	{
+		internal static void MapRangeAndValue(IElementHandler handler, ISlider slider)
 		{
 			if (IsContinuousStepSizeBulkMapping(handler, slider))
 				return;
@@ -64,7 +67,7 @@ namespace Microsoft.Maui.Handlers
 			handler.UpdateValue(nameof(ISlider.Value));
 		}
 
-		static bool IsContinuousStepSizeBulkMapping(IElementHandler handler, ISlider slider)
+		internal static bool IsContinuousStepSizeBulkMapping(IElementHandler handler, ISlider slider)
 		{
 			// During the StepSize turn, the bulk pass owns continuous range and value mapping regardless of key order.
 			return slider is not ISteppedSlider { StepSize: not null } &&
