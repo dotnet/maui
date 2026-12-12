@@ -856,9 +856,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, true)]
-		public async Task QueuedIndexScrollSurvivesLoopingRebuildAfterReplay(bool repeatsTarget, bool prependAfterRemoval)
+		[InlineData(false, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		public async Task QueuedIndexScrollSurvivesLoopingRebuildAfterReplay(bool repeatsTarget, bool prependAfterRemoval, bool removeTarget)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -886,10 +887,15 @@ namespace Microsoft.Maui.DeviceTests
 				var recycler = handler.PlatformView;
 				await recycler.WaitForLayoutOrNonZeroSize();
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
-				var adapter = recycler.GetAdapter();
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				var scrolls = new List<(int Position, int Count)>();
+				if (removeTarget)
+					recycler.SetLayoutManager(new ScrollRecordingLayoutManager(recycler.Context,
+						position => scrolls.Add((position, adapter.ItemsSource.Count))));
+
 				handler.OnNextInsertion = () =>
 				{
-					items.RemoveAt(0);
+					items.RemoveAt(removeTarget ? 3 : 0);
 					if (prependAfterRemoval)
 						items.Insert(0, "X");
 				};
@@ -897,6 +903,24 @@ namespace Microsoft.Maui.DeviceTests
 				Task.Run(() => items[1] = "R").GetAwaiter().GetResult();
 				items.Add("D");
 				carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+
+				if (removeTarget)
+				{
+					await AssertEventually(() =>
+					{
+						var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+						return !adapter.CollectionChangedDispatcher.HasPendingChanges && items.Count == 3 &&
+							adapter.ItemsSource.Count == 3 && cell?.View is Label { Text: "A" } &&
+							recycler.GetChildAdapterPosition(cell) % items.Count == 0 &&
+							carousel.Position == 0 && Equals(carousel.CurrentItem, "A");
+					});
+					Assert.Same(adapter, recycler.GetAdapter());
+					Assert.Contains(scrolls, scroll => scroll.Count == 4 && scroll.Position % 4 == 3);
+					Assert.All(scrolls, scroll => Assert.True(scroll.Position >= 0));
+					Assert.DoesNotContain(scrolls, scroll => scroll.Count == 3 && scroll.Position % 3 != 0);
+					Assert.Equal(new[] { "A", "R", "C" }, items);
+					return;
+				}
 
 				var expectedPosition = prependAfterRemoval ? 3 : 2;
 				await AssertEventually(() =>
