@@ -48,7 +48,8 @@ if [ "$diagnosticLogStatus" -ne 0 ] ||
   echo "##vso[task.logissue type=warning]Could not create a Notification Center diagnostics file; continuing without changing host state."
   exit 0
 fi
-trap 'rm -f "$diagnosticLog"' EXIT HUP INT TERM
+dismissOutput="$diagnosticLog.dismiss"
+trap 'rm -f "$diagnosticLog" "$dismissOutput"' EXIT HUP INT TERM
 
 is_service_disabled() {
   printf '%s\n' "$1" | awk -v label="$serviceLabel" '
@@ -69,6 +70,99 @@ processes_are_suspended() {
   done
 
   return 0
+}
+
+# Prints the number of on-screen windows owned by the given PIDs. Notification
+# Center presents banners in a full-screen overlay window; freezing the process
+# while that overlay is visible makes every XCUITest "check for interrupting
+# elements" wait on the suspended process for about a minute.
+windowProbe='ObjC.import("CoreGraphics");
+function run(argv) {
+  var pids = argv.map(function (p) { return parseInt(p, 10); });
+  var list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0))) || [];
+  return String(list.filter(function (w) {
+    var b = w.kCGWindowBounds || {};
+    return pids.indexOf(w.kCGWindowOwnerPID) >= 0 && (b.Width || 0) > 1 && (b.Height || 0) > 1;
+  }).length);
+}'
+
+# Returns 0 when the processes own visible windows, 1 when they do not, and 2
+# when the window list could not be read.
+processes_have_visible_windows() {
+  # shellcheck disable=SC2086
+  windowCount=$(run_as_console_user "$currentUser" "$uid" /usr/bin/osascript -l JavaScript -e "$windowProbe" $1 2>>"$diagnosticLog")
+  windowCountStatus=$?
+  case "$windowCount" in
+    ''|*[!0-9]*) return 2 ;;
+  esac
+  [ "$windowCountStatus" -eq 0 ] || return 2
+  [ "$windowCount" -gt 0 ] && return 0
+  return 1
+}
+
+# Persistent alerts, such as the macOS Tahoe "See what's new" Tips alert, never
+# dismiss themselves. Waiting for them leaves Notification Center running with
+# the alert drawn over full-screen Catalyst windows, which breaks snapshots.
+# Perform the alert's own Close (or Clear All) accessibility action instead.
+dismissProbe='function run() {
+  var dismissed = 0;
+  function visit(element, depth) {
+    if (depth > 10) return;
+    var actions = [];
+    try { actions = element.actions(); } catch (e) {}
+    for (var i = 0; i < actions.length; i++) {
+      var name = "";
+      try { name = actions[i].name(); } catch (e) {}
+      if (/^Name:(Close|Clear All)\b/.test(name)) {
+        try { actions[i].perform(); dismissed++; return; } catch (e) {}
+      }
+    }
+    var children = [];
+    try { children = element.uiElements(); } catch (e) {}
+    for (var j = 0; j < children.length; j++) visit(children[j], depth + 1);
+  }
+  var windows = [];
+  try { windows = Application("System Events").processes.byName("NotificationCenter").windows(); } catch (e) {}
+  for (var k = 0; k < windows.length; k++) visit(windows[k], 0);
+  return String(dismissed);
+}'
+
+# Prints the number of dismissed notifications, or "unknown" when UI scripting
+# failed or did not finish in time (for example, a pending privacy prompt).
+dismiss_persistent_notifications() {
+  : >"$dismissOutput"
+  run_as_console_user "$currentUser" "$uid" /usr/bin/osascript -l JavaScript -e "$dismissProbe" >"$dismissOutput" 2>>"$diagnosticLog" &
+  dismissPid=$!
+  waited=0
+  while kill -0 "$dismissPid" 2>/dev/null; do
+    if [ "$waited" -ge 20 ]; then
+      /usr/bin/pkill -P "$dismissPid" 2>/dev/null || true
+      kill "$dismissPid" 2>/dev/null || true
+      break
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  wait "$dismissPid" 2>/dev/null
+  dismissStatus=$?
+  dismissedCount=$(tr -d '[:space:]' <"$dismissOutput")
+  case "$dismissedCount" in
+    ''|*[!0-9]*) dismissStatus=1 ;;
+  esac
+  if [ "$dismissStatus" -ne 0 ]; then
+    echo "unknown"
+  else
+    echo "$dismissedCount"
+  fi
+}
+
+resume_processes() {
+  for pid in $1; do
+    case "$pid" in
+      *[!0-9]*|'') continue ;;
+    esac
+    run_as_console_user "$currentUser" "$uid" kill -CONT "$pid" >>"$diagnosticLog" 2>&1 || true
+  done
 }
 
 append_verification_details() {
@@ -139,10 +233,16 @@ fi
 
 # SIP can prevent bootout of Apple's protected launch agent even after
 # launchctl disable succeeds. Suspend only the exact remaining process instead;
-# launchd still sees it as alive, so it cannot immediately respawn.
+# launchd still sees it as alive, so it cannot immediately respawn. Only
+# suspend it while no banner is on screen; otherwise the banner overlay stays
+# frozen and stalls XCUITest interactions. Banners dismiss themselves, so keep
+# the process running and retry until the overlay is gone. Alerts persist, so
+# close them when the overlay outlives a banner's display time.
 attempt=0
+dismissAttempts=0
 suspendedPids=
-while [ "$attempt" -lt 5 ]; do
+windowState=
+while [ "$attempt" -lt 30 ]; do
   runningPids=$(/usr/bin/pgrep -u "$uid" -x "$serviceProcess" 2>>"$diagnosticLog")
   processCheckStatus=$?
   if [ "$processCheckStatus" -gt 1 ]; then
@@ -156,6 +256,25 @@ while [ "$attempt" -lt 5 ]; do
       exit 0
     fi
     break
+  fi
+
+  processes_have_visible_windows "$runningPids"
+  windowStatus=$?
+  if [ "$windowStatus" -eq 2 ]; then
+    windowState="unknown"
+    break
+  fi
+  if [ "$windowStatus" -eq 0 ]; then
+    windowState="visible"
+    if [ "$attempt" -ge 3 ] && [ "$dismissAttempts" -lt 3 ] && [ $(((attempt - 3) % 5)) -eq 0 ]; then
+      dismissAttempts=$((dismissAttempts + 1))
+      dismissed=$(dismiss_persistent_notifications)
+      echo "Notification Center overlay still visible; dismissed persistent notifications: $dismissed."
+      printf 'dismiss attempt %s: %s\n' "$dismissAttempts" "$dismissed" >>"$diagnosticLog"
+    fi
+    attempt=$((attempt + 1))
+    sleep 2
+    continue
   fi
 
   for pid in $runningPids; do
@@ -176,8 +295,20 @@ while [ "$attempt" -lt 5 ]; do
     if [ "$processCheckStatus" -le 1 ] &&
         [ "$runningPids" = "$verifiedPids" ] &&
         processes_are_suspended "$runningPids"; then
-      suspendedPids=$runningPids
-      break
+      # A banner may have appeared between the window check and SIGSTOP.
+      processes_have_visible_windows "$runningPids"
+      windowStatus=$?
+      if [ "$windowStatus" -eq 1 ]; then
+        suspendedPids=$runningPids
+        break
+      fi
+      resume_processes "$runningPids"
+      if [ "$windowStatus" -eq 2 ]; then
+        windowState="unknown"
+        break
+      fi
+      windowState="visible"
+      sleep 2
     fi
   fi
 
@@ -185,8 +316,11 @@ while [ "$attempt" -lt 5 ]; do
 done
 
 if [ -n "$suspendedPids" ]; then
-  echo "Notification Center suspended for '$currentUser' (verified SIP fallback; PIDs: $suspendedPids)."
+  echo "Notification Center suspended for '$currentUser' (verified SIP fallback; no visible windows; PIDs: $suspendedPids)."
 else
+  # Never leave Notification Center frozen when suspension was not verified.
+  resume_processes "$(/usr/bin/pgrep -u "$uid" -x "$serviceProcess" 2>>"$diagnosticLog")"
+  printf 'window state: %s\n' "${windowState:-not checked}" >>"$diagnosticLog"
   append_verification_details
   echo "##vso[task.logissue type=warning]Could not verify that Notification Center stopped for '$currentUser'; Catalyst UI tests may be obstructed."
   sed 's/^/  /' "$diagnosticLog"
