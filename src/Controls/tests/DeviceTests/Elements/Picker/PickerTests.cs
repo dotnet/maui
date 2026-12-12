@@ -375,13 +375,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(true, false)]
-		public async Task MaterialItemsSourceMappingSeesRefreshedItems(bool bindItem, bool bindIndex = true)
+		[InlineData(false, true, true)]
+		public async Task MaterialItemsSourceMappingSeesRefreshedItems(bool bindItem, bool bindIndex = true, bool explicitIndexSource = false)
 		{
 			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
 			if (bindItem)
 				picker.SetBinding(Picker.SelectedItemProperty, nameof(AncestorIndexContext.Item), BindingMode.OneWay);
-			if (bindIndex)
+			if (explicitIndexSource)
+				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(AncestorItemContext.Index), BindingMode.TwoWay,
+					source: new AncestorItemContext { Index = 0 }));
+			else if (bindIndex)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
 
 			await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>

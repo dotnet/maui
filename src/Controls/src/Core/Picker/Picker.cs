@@ -756,8 +756,15 @@ namespace Microsoft.Maui.Controls
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>
 			GetContext(property)?.Bindings.GetValue()?.GetRealizedMode(property) is BindingMode.OneWay or BindingMode.OneTime;
 
-		bool HasUnboundOrInputOnlyIndex =>
-			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null || IsInputOnlySelectionBinding(SelectedIndexProperty);
+		bool HasUnboundInputOnlyOrExplicitIndex
+		{
+			get
+			{
+				var binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				return binding is null || HasExplicitSource(binding) ||
+					binding.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime;
+			}
+		}
 
 		void RefreshTypedAncestorItemsBeforeClamping()
 		{
@@ -1770,8 +1777,7 @@ namespace Microsoft.Maui.Controls
 						!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
 						(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
 						 (IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count)) &&
-						(HasUnboundOrInputOnlyIndex ||
-						 HasExplicitSource(GetContext(SelectedIndexProperty)?.Bindings.GetValue())))
+						HasUnboundInputOnlyOrExplicitIndex)
 					{
 						_deferredItemsSourceHandler = null;
 						UpdateHandlerItems();
@@ -1784,7 +1790,7 @@ namespace Microsoft.Maui.Controls
 						materialHandler._mapper.GetProperty(nameof(ItemsSource)) is not null &&
 						(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
 						 (IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count)) &&
-						HasUnboundOrInputOnlyIndex)
+						HasUnboundInputOnlyOrExplicitIndex)
 					{
 						_deferredItemsSourceHandler = null;
 						UpdateHandlerItems();
