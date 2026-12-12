@@ -82,13 +82,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			internal void InvalidateGroupMembership() => _groupMembershipChanged = true;
 
 			internal bool OnlyUnrelatedGroups(ObservableGroupedSource grouped, int lastEndpointGroup,
-				MarshalingObservableCollection? endpoint)
+				MarshalingObservableCollection? endpoint, int endpointIndex)
 			{
 				if (_unsupported != 0)
 					return false;
 
 				VerifyGroups(grouped);
-				if (_nonUnique != 0 || (endpoint is not null && _children.ContainsKey(endpoint)))
+				if (_nonUnique != 0 || (endpoint is not null && _children.TryGetValue(endpoint, out var endpointChild) &&
+					!endpointChild.HasOnlyReplacementsBefore(endpointIndex)))
 					return false;
 				if (_shiftCount == 0)
 					return true;
@@ -205,6 +206,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Dictionary<int, int>? _replacements;
 				long _enqueuedShifts;
 				long _deliveredShifts;
+				int _moveCount;
 				internal MarshalingObservableCollection Snapshot { get; } = snapshot;
 				internal int Count { get; private set; }
 				internal bool IsNonUnique { get; set; }
@@ -222,8 +224,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 					if (change.Action == NotifyCollectionChangedAction.Move)
 					{
+						_moveCount += delta;
 						return;
 					}
+
 					var index = change.Action == NotifyCollectionChangedAction.Add ? change.NewStartingIndex : change.OldStartingIndex;
 					if (add)
 						(_shifts ??= new()).Enqueue(_enqueuedShifts++, index);
@@ -242,6 +246,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							_shifts = new(live);
 						}
 					}
+				}
+
+				internal bool HasOnlyReplacementsBefore(int index)
+				{
+					if (ShiftCount != 0 || _moveCount != 0)
+						return false;
+					if (_replacements is not null)
+						foreach (var replacementIndex in _replacements.Keys)
+							if (replacementIndex >= index)
+								return false;
+					return true;
 				}
 
 				internal bool CanOvertake(int start, int end)
@@ -395,7 +410,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var item = fromPlain ? plain[from] : observable[from];
 			lock (_pending)
 			{
-				if (!OnlyUnrelatedGroupsForReorder(grouped, Math.Max(plainGroupIndex, observableGroupIndex), observable))
+				if (!OnlyUnrelatedGroupsForReorder(grouped, Math.Max(plainGroupIndex, observableGroupIndex),
+					observable, fromPlain ? to : from))
 					return false;
 
 				_reorderAhead = fromPlain
@@ -406,7 +422,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool OnlyUnrelatedGroupsForReorder(ObservableGroupedSource grouped, int lastEndpointGroup,
-			MarshalingObservableCollection? endpoint = null)
+			MarshalingObservableCollection? endpoint = null, int endpointIndex = -1)
 		{
 			if (_pendingMainThreadChangeCount != 0 || _pending.Count != _pendingChangeCount)
 				return false;
@@ -415,10 +431,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_indexedSuffixCount == _pending.Count && _indexedSuffixSnapshot is { IsGroupedRoot: false } sibling)
 			{
 				var index = grouped.GetUniqueGroupIndex(sibling);
-				return index >= 0 && !ReferenceEquals(sibling, endpoint) &&
-					(index > lastEndpointGroup || (_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0));
+				var hasShifts = _orderedAddIndices is { Count: > 0 } || _orderedRemovalCount != 0;
+				if (!ReferenceEquals(sibling, endpoint))
+					return index >= 0 && (index > lastEndpointGroup || !hasShifts);
+				if (index < 0 || hasShifts)
+					return false;
+				if (_replacementMaxEnd <= endpointIndex)
+					return true;
 			}
-			return GetIndexedBacklog().OnlyUnrelatedGroups(grouped, lastEndpointGroup, endpoint);
+			return GetIndexedBacklog().OnlyUnrelatedGroups(grouped, lastEndpointGroup, endpoint, endpointIndex);
 		}
 
 		internal void EndReorderAhead()

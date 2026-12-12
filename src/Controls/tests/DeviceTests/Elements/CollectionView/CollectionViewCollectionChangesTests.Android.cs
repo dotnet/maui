@@ -1137,17 +1137,20 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false, -1, false)]
-		[InlineData(false, false, -1, false)]
-		[InlineData(true, true, -1, false)]
-		[InlineData(false, true, -1, false)]
-		[InlineData(true, false, 0, false)]
-		[InlineData(false, false, 0, false)]
-		[InlineData(true, false, 1, false)]
-		[InlineData(false, false, 1, false)]
-		[InlineData(true, false, -1, true)]
-		[InlineData(false, false, -1, true)]
-		public Task GroupedMixedReorderOvertakesOnlyDisjointBackgroundEdits(bool fromPlain, bool replaceEndpoint, int repeatedGroup, bool append)
+		[InlineData(true, -1, -1, false)]
+		[InlineData(false, -1, -1, false)]
+		[InlineData(true, 0, -1, false)]
+		[InlineData(true, 1, -1, false)]
+		[InlineData(false, 0, -1, false)]
+		[InlineData(true, -1, 0, false)]
+		[InlineData(false, -1, 0, false)]
+		[InlineData(true, -1, 1, false)]
+		[InlineData(false, -1, 1, false)]
+		[InlineData(true, -1, -1, true)]
+		[InlineData(false, -1, -1, true)]
+		[InlineData(true, 0, -1, true)]
+		[InlineData(true, 1, -1, true)]
+		public Task GroupedMixedReorderOvertakesOnlyDisjointBackgroundEdits(bool fromPlain, int endpointReplacementIndex, int repeatedGroup, bool append)
 		{
 			IList<string> first = fromPlain ? new List<string> { "a", "b" } : new ObservableCollection<string> { "a", "b" };
 			IList<string> second = fromPlain ? new ObservableCollection<string> { "c", "d" } : new List<string> { "c", "d" };
@@ -1168,15 +1171,18 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Layout(recycler);
+					var replaceEndpoint = endpointReplacementIndex >= 0;
 					var pending = replaceEndpoint ? (fromPlain ? second : first) : other;
-					var pendingIndex = replaceEndpoint ? (fromPlain ? 2 : 0) : 4;
-					var movesInline = !replaceEndpoint && repeatedGroup < 0;
+					var pendingIndex = replaceEndpoint ? (fromPlain ? 2 : 0) + endpointReplacementIndex : 4;
+					var movesInline = repeatedGroup < 0 && (!replaceEndpoint || (fromPlain && endpointReplacementIndex == 0));
 					Task.Run(() =>
 					{
+						if (replaceEndpoint)
+							pending[endpointReplacementIndex] = "x";
 						if (append)
-							other.Add("x");
-						else
-							pending[0] = "x";
+							other.Add("y");
+						else if (!replaceEndpoint)
+							other[0] = "x";
 					}).GetAwaiter().GetResult();
 					Assert.Equal(movesInline, adapter.OnItemMove(0, 2));
 					Assert.Equal(movesInline ? 1 : 0, completed);
@@ -1186,12 +1192,44 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(finalItems, Items(adapter.ItemsSource));
 					var update = append ? "insert:6" : $"change:{pendingIndex}";
 					Assert.Equal($"{update}:1|{string.Join(",", finalItems)}", observer.Events[^1]);
-					Assert.Equal(movesInline ? 2 : 1, observer.Events.Count);
+					Assert.Equal((movesInline ? 2 : 1) + (replaceEndpoint && append ? 1 : 0), observer.Events.Count);
 				}
 				finally
 				{
 					adapter.UnregisterAdapterDataObserver(observer);
 				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task GroupedMixedReorderOvertakesEndpointRangeReplacementOnlyWithoutEndpointMove(bool queueMove)
+		{
+			var first = new List<string> { "a", "b" };
+			var second = new RangeObservableCollection<string>("c", "d", "e");
+			var view = CreateCollectionView(new IList[] { first, second });
+			view.IsGrouped = view.CanReorderItems = view.CanMixGroups = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completed = 0;
+			view.ReorderCompleted += (_, _) => completed++;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				Layout(handler.PlatformView);
+				Task.Run(() =>
+				{
+					second.ReplaceRange(0, 2, "x", "y");
+					if (queueMove)
+						second.MoveRange(0, 2, 1);
+				}).GetAwaiter().GetResult();
+
+				Assert.Equal(!queueMove, adapter.OnItemMove(0, 3));
+				Assert.Equal(queueMove ? 0 : 1, completed);
+				await DispatchBarrier(view);
+				Assert.Equal(queueMove ? new[] { "a", "b", "y", "e", "x" } : new[] { "b", "x", "y", "a", "e" },
+					Items(adapter.ItemsSource));
 			});
 		}
 
