@@ -16,7 +16,7 @@ namespace Microsoft.Maui.Controls.Platform
 	{
 		NavigationViewItemViewModel _viewModel;
 		ShellFlyoutItemView _flyoutItemView;
-		TemplateValueSource _templateBackground;
+		TemplateValueSource _templateBackground, _templateContent;
 		long _flyoutSelectionToken;
 		bool _trackingItem;
 		bool _updatingItem;
@@ -139,8 +139,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				if (_viewModel == null)
 				{
-					if (GetBindingExpression(ContentProperty) is null)
-						ClearValue(ContentProperty);
+					TemplateValueSource.Clear(ref _templateContent, this, ContentProperty);
 					if (GetBindingExpression(IconProperty) is null)
 						ClearValue(IconProperty);
 					TemplateValueSource.Clear(ref _templateBackground, this, BackgroundProperty);
@@ -157,9 +156,8 @@ namespace Microsoft.Maui.Controls.Platform
 					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.AccessibilityView)) &&
 						GetBindingExpression(WAutomationProperties.AccessibilityViewProperty) is null)
 						WAutomationProperties.SetAccessibilityView(this, _viewModel.AccessibilityView);
-					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.Content)) &&
-						GetBindingExpression(ContentProperty) is null)
-						Content = _viewModel.Content;
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Content))
+						TemplateValueSource.Update(ref _templateContent, this, ContentProperty, _viewModel.Content);
 					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.Icon)) &&
 						GetBindingExpression(IconProperty) is null)
 						Icon = _viewModel.Icon;
