@@ -635,8 +635,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Grid { Count: 0 } when element.GetType() == typeof(Grid) && !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsLeafGridNonSizingBinding(property, binding) || IsPresentationProperty(property) ||
-						((property == VisualElement.TranslationXProperty || property == VisualElement.TranslationYProperty) &&
-							HasExplicitSource(binding))),
+						((property == VisualElement.TranslationXProperty || property == VisualElement.TranslationYProperty ||
+							property == VisualElement.RotationProperty) && HasExplicitSource(binding))),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
 						? static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
@@ -658,7 +658,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				VerticalStackLayout { Count: 0 } when !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
-							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
+							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
+							property == VisualElement.HeightRequestProperty) &&
 						HasExplicitSource(binding)),
 				// Retain the existing AutomationId exemption for leaf vertical stacks with states or triggers.
 				VerticalStackLayout { Count: 0 } when element.GetType() == typeof(VerticalStackLayout) =>
