@@ -280,6 +280,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DisjointMainThreadReplacementKeepsImmediateCarouselLookup()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				carousel.CurrentItem = "C";
+				await AssertEventually(() => GetPlatformPosition(handler) == 2);
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Task.Run(() => items[0] = "X").GetAwaiter().GetResult();
+					items[1] = "Y";
+					Assert.Equal(1, adapter.GetPositionForItem("Y"));
+					Assert.Equal(new[] { "change:1:1" }, observer.Events);
+					carousel.CurrentItem = "Y";
+					await AssertEventually(() => GetPlatformPosition(handler) == 1 && Equals(carousel.CurrentItem, "Y") &&
+						!adapter.CollectionChangedDispatcher.HasPendingChanges);
+					Assert.Equal(new[] { "change:1:1", "change:0:1" }, observer.Events);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		sealed class ReplacementObserver : RecyclerView.AdapterDataObserver
 		{
 			public List<string> Events { get; } = new();

@@ -1970,6 +1970,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task MainThreadGroupedReplacementOvertakesPendingReplacementsInMultipleSiblings()
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var second = new ObservableCollection<string> { "c", "d" };
+			var third = new ObservableCollection<string> { "e", "f" };
+			var view = CreateCollectionView(new[] { first, second, third });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						first[0] = "x";
+						second[0] = "y";
+					}).GetAwaiter().GetResult();
+					third[0] = "z";
+					Assert.Equal(4, adapter.GetPositionForItem("z"));
+					Assert.Equal(new[] { "change:4:1|a,b,c,d,z,f" }, observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "change:4:1|a,b,c,d,z,f", "change:0:1|x,b,c,d,z,f", "change:2:1|x,b,y,d,z,f" }, observer.Events);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false)]

@@ -114,10 +114,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			internal bool CanOvertake(ObservableGroupedSource? grouped, MarshalingObservableCollection snapshot, int start, int end,
-				bool allowOtherGroupShifts, int reorderGroupIndex)
+				bool allowOtherGroupShifts, int reorderGroupIndex, bool replacementsOnly)
 			{
 				// Wait for all queued root edits before revalidating group membership.
-				if (_unsupported != 0 || (_moveCount != 0 && reorderGroupIndex < 0))
+				if (_unsupported != 0 || (_moveCount != 0 && reorderGroupIndex < 0) || (replacementsOnly && _shiftCount != 0))
 					return false;
 				if (grouped is null)
 					return _children.Count == 0 || (_children.Count == 1 &&
@@ -730,9 +730,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool UsesSynchronousReplacementCompatibilityMode(MarshalingObservableCollection snapshot) =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } or
 				{ IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } ||
+			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+			 HasOnlyBackgroundReplacements(snapshot)) ||
 			(!IsReorderingAhead &&
 			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } &&
-			 _indexedSuffixSnapshot is { IsGroupedRoot: false } other && HasOnlyBackgroundReplacements(other) &&
 			 GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true);
 
 		bool UsesSynchronousAppendCompatibilityMode =>
@@ -841,11 +842,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var start = change.NewStartingIndex;
 			var end = start + change.NewItems!.Count;
 			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowOtherGroups: true,
-				allowOtherGroupShifts: _deliveringBackgroundChange);
+				allowOtherGroupShifts: _deliveringBackgroundChange, replacementsOnly: !_deliveringBackgroundChange &&
+					_collectionView is { IsGrouped: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView });
 		}
 
 		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false,
-			bool allowOtherGroupShifts = true, int reorderGroupIndex = -1)
+			bool allowOtherGroupShifts = true, int reorderGroupIndex = -1, bool replacementsOnly = false)
 		{
 			if (_pending.Count != _pendingChangeCount)
 				return false;
@@ -853,6 +855,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			if (_indexedSuffixCount == _pending.Count)
 			{
+				if (replacementsOnly && (_orderedAddIndices is { Count: > 0 } || _orderedRemovalCount != 0))
+					return false;
 				if (!ReferenceEquals(snapshot, _indexedSuffixSnapshot))
 					return CanOvertakeOtherGroup(_indexedSuffixSnapshot);
 				if (_orderedAddIndices is { Count: > 0 } && _orderedAddIndices.Peek() < end)
@@ -884,7 +888,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_indexedBacklog.Enqueue(pending.Snapshot, pending.Change);
 			}
 			return _indexedBacklog.CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end,
-				allowOtherGroupShifts, reorderGroupIndex);
+				allowOtherGroupShifts, reorderGroupIndex, replacementsOnly);
 
 			bool CanOvertakeOtherGroup(MarshalingObservableCollection? other) =>
 				allowOtherGroups && GroupedSource is { } grouped && !snapshot.IsGroupedRoot &&

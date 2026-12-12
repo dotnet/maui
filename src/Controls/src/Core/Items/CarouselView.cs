@@ -29,6 +29,8 @@ namespace Microsoft.Maui.Controls
 	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled", true)</c>
 	/// restores immediate insertion outside native layout when only indexed background replacements in the
 	/// same collection are queued. The insertion notification then precedes those replacement notifications.
+	/// An indexed UI-thread replacement outside native layout can also precede disjoint indexed background
+	/// replacements with these settings, without enabling the switch.
 	/// </remarks>
 #if IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Items2.CarouselViewHandler2))]
