@@ -1030,6 +1030,14 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void SelectorSpecificityBreaksTiesBetweenImportantDeclarations()
+		{
+			var label = new Label { StyleId = "x" };
+			CreatePage("#x { color: red !important; } label { color: blue !important; }", label);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
 		public void LocalValuesStillWinOverCss()
 		{
 			var label = new Label { TextColor = Colors.Pink };
