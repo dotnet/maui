@@ -1970,14 +1970,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundReplacement(bool overlap)
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundReplacement(ItemsUpdatingScrollMode scrollMode, bool overlap)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
 			var view = CreateCollectionView(items);
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;

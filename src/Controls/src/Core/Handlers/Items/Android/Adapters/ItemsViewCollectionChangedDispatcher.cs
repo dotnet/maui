@@ -740,7 +740,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 			if (!_deliveringBackgroundChange &&
 				(_deliveringMainThreadChange || IsReorderingAhead ||
-				 _collectionView is not { IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
+				 _collectionView is not { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
 				 !HasOnlyBackgroundReplacements(snapshot)))
 				return false;
 
