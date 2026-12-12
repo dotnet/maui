@@ -29,7 +29,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected SelectableViewHolder(global::Android.Views.View itemView, bool isSelectionEnabled = true) : base(itemView)
 		{
 			// A holder constructed with selection disabled has always cleared native row clicks.
-			UpdateClickListener(isSelectionEnabled, clearSelectionListener: !isSelectionEnabled);
+			UpdateClickListener(isSelectionEnabled, clearSelectionListener: !isSelectionEnabled,
+				refreshSelectionListener: isSelectionEnabled);
 		}
 
 		internal bool UsesAdapterClickPolicy { get; init; }
