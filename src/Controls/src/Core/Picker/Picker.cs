@@ -1526,7 +1526,7 @@ namespace Microsoft.Maui.Controls
 
 			if (itemsSourceChanged && IsApplyingBindingContext && Items.Count > 0 && SelectedIndex >= Items.Count &&
 				!_hasPendingSelectedIndex && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
-				GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || IsInputOnlySelectionBinding(SelectedItemProperty)) &&
 				IsInputOnlySelectionBinding(SelectedIndexProperty))
 			{
 				// Normalize before native reloads and later bindings can read the smaller list.
