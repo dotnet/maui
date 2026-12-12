@@ -1,21 +1,28 @@
 ﻿#nullable disable
 using System;
+using System.Runtime.CompilerServices;
 using Android.Content;
 using Android.Views;
+using Android.Widget;
 using AndroidX.RecyclerView.Widget;
-using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Controls.Internals;
+using AView = Android.Views.View;
 using Object = Java.Lang.Object;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	public class EmptyViewAdapter : RecyclerView.Adapter
 	{
-		double _headerHeight;
+		double? _headerHeight;
+		int? _headerTemplateHeight;
+		int? _headerWidth;
 		int _headerViewType;
 		object _headerView;
 		DataTemplate _headerViewTemplate;
 
-		double _footerHeight;
+		double? _footerHeight;
+		int? _footerTemplateHeight;
+		int? _footerWidth;
 		int _footerViewType;
 		object _footerView;
 		DataTemplate _footerViewTemplate;
@@ -23,6 +30,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _emptyItemViewType;
 		object _emptyView;
 		DataTemplate _emptyViewTemplate;
+		bool _emptyViewLayoutPending;
+		bool _customSideReportPending;
 
 		// The view types are negative and never reused, so they can't match the view types of the items adapter,
 		// whose view holders RecyclerView reuses from the same pool when it swaps between the two adapters
@@ -35,7 +44,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_headerView = value;
 				_headerViewType = NextViewType();
-				UpdateHeaderFooterHeight(_headerView, true);
+				_headerHeight = null;
+				_headerTemplateHeight = null;
+				_headerWidth = null;
 			}
 		}
 
@@ -46,7 +57,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_headerViewTemplate = value;
 				_headerViewType = NextViewType();
-				UpdateHeaderFooterHeight(_headerViewTemplate, true);
+				_headerHeight = null;
+				_headerTemplateHeight = null;
+				_headerWidth = null;
 			}
 		}
 
@@ -57,7 +70,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_footerView = value;
 				_footerViewType = NextViewType();
-				UpdateHeaderFooterHeight(_footerView, false);
+				_footerHeight = null;
+				_footerTemplateHeight = null;
+				_footerWidth = null;
 			}
 		}
 
@@ -68,7 +83,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_footerViewTemplate = value;
 				_footerViewType = NextViewType();
-				UpdateHeaderFooterHeight(_footerViewTemplate, false);
+				_footerHeight = null;
+				_footerTemplateHeight = null;
+				_footerWidth = null;
 			}
 		}
 
@@ -116,6 +133,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// -1 is RecyclerView.InvalidType, so the first view type is -2
 		int NextViewType() => --_lastViewType;
 
+		sealed class CustomSideObserver : Object, RecyclerView.IOnChildAttachStateChangeListener, AView.IOnLayoutChangeListener
+		{
+			static readonly ConditionalWeakTable<RecyclerView, CustomSideObserver> ObservedParents = new();
+			static readonly CustomSideObserver Instance = new();
+
+			internal static void Observe(RecyclerView parent) =>
+				ObservedParents.GetValue(parent, static recyclerView =>
+				{
+					recyclerView.AddOnChildAttachStateChangeListener(Instance);
+					// The header may already be attached when RecyclerView creates the EmptyView.
+					for (int i = 0; i < recyclerView.ChildCount; i++)
+						Instance.OnChildViewAttachedToWindow(recyclerView.GetChildAt(i));
+
+					return Instance;
+				});
+
+			public void OnChildViewAttachedToWindow(AView view)
+			{
+				if (view is not (SideItemContentView or SideTextView) &&
+					FindAttachedHolder(view, out var adapter, out var parent) is { } holder &&
+					adapter.IsCurrentSideHolder(parent, holder, holder.BindingAdapterPosition))
+				{
+					view.AddOnLayoutChangeListener(this);
+					// Reused holders can otherwise skip layout when their previous bounds still fit.
+					view.ForceLayout();
+				}
+			}
+
+			public void OnChildViewDetachedFromWindow(AView view) => view.RemoveOnLayoutChangeListener(this);
+
+			public void OnLayoutChange(AView view, int left, int top, int right, int bottom,
+				int oldLeft, int oldTop, int oldRight, int oldBottom) => ReportAttachedSideSize(view);
+		}
+
 		public override void OnViewRecycled(Object holder)
 		{
 			if (holder is TemplatedItemViewHolder templatedItemViewHolder)
@@ -124,6 +175,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else if (holder is SimpleViewHolder emptyViewHolder)
 			{
+				if (emptyViewHolder.ItemView is SideItemContentView side)
+				{
+					if (GetType() == typeof(EmptyViewAdapter))
+						side.Recycle();
+					else
+						side.SuspendDirectSide();
+				}
+
 				emptyViewHolder.Recycle(ItemsView);
 			}
 
@@ -134,21 +193,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (IsHeader(position))
 			{
-				if (holder is TemplatedItemViewHolder templatedItemViewHolder)
-				{
-					BindTemplatedItemViewHolder(templatedItemViewHolder, Header);
-				}
-
+				BindSideHolder(holder, Header);
 				return;
 			}
 
 			if (IsFooter(position))
 			{
-				if (holder is TemplatedItemViewHolder templatedItemViewHolder)
-				{
-					BindTemplatedItemViewHolder(templatedItemViewHolder, Footer);
-				}
-
+				BindSideHolder(holder, Footer);
 				return;
 			}
 
@@ -167,6 +218,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					templatedItemViewHolder.Bind(EmptyView, ItemsView);
 				}
 			}
+		}
+
+		void BindSideHolder(RecyclerView.ViewHolder holder, object content)
+		{
+			if (holder is SimpleViewHolder simple && holder.ItemView is SideItemContentView side)
+			{
+				RestoreDirectSide(side, simple);
+			}
+
+			if (holder is TemplatedItemViewHolder templated)
+			{
+				BindTemplatedItemViewHolder(templated, content);
+			}
+		}
+
+		void RestoreDirectSide(SideItemContentView side, SimpleViewHolder holder)
+		{
+			if (side.View is null)
+				side.RealizeContent(holder.View, ItemsView);
+			else if (!side.ResumeDirectSide())
+				return;
+
+			ItemsView.AddLogicalChild(holder.View);
 		}
 
 		public override RecyclerView.ViewHolder OnCreateViewHolder(ViewGroup parent, int viewType)
@@ -215,42 +289,56 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (template != null)
 			{
-				var itemContentView = new ItemContentView(context);
+				var itemContentView = new SideItemContentView(context);
 				return new TemplatedItemViewHolder(itemContentView, template, isSelectionEnabled: false);
 			}
 
 			if (content is View formsView)
 			{
-				var viewHolder = SimpleViewHolder.FromFormsView(formsView, context, ItemsView);
-
 				// Propagate the binding context, visual, etc. from the ItemsView to the header/footer
-				ItemsView.AddLogicalChild(viewHolder.View);
+				var itemContentView = new SideItemContentView(context);
+				itemContentView.RealizeContent(formsView, ItemsView);
+				ItemsView.AddLogicalChild(formsView);
 
-				return viewHolder;
+				return new SimpleViewHolder(itemContentView, formsView);
 			}
 
 			// No template, Footer is not a Forms View, so just display Footer.ToString
-			return SimpleViewHolder.FromText(content?.ToString(), context, fill: false);
+			return new SimpleViewHolder(new SideTextView(context)
+			{
+				Text = content?.ToString(),
+				Gravity = GravityFlags.Center
+			}, null);
 		}
 
 		protected RecyclerView.ViewHolder CreateEmptyViewHolder(object content, DataTemplate template, ViewGroup parent)
 		{
+			if (GetType() != typeof(EmptyViewAdapter) && parent is RecyclerView recyclerView)
+				CustomSideObserver.Observe(recyclerView);
+
 			var context = parent.Context;
+			RecyclerView.ViewHolder holder = null;
+			double MeasureWidth() => GetWidth(parent, holder);
 
 			if (template == null)
 			{
 				if (content is not View formsView)
 				{
 					// No template, EmptyView is not a Forms View, so just display EmptyView.ToString
-					return SimpleViewHolder.FromText(content?.ToString(), context, () => GetWidth(parent), () => GetHeight(parent), ItemsView, isEmptyView: true);
+					holder = SimpleViewHolder.FromText(content?.ToString(), context, MeasureWidth, () => GetHeight(parent), ItemsView, isEmptyView: true);
 				}
-
-				// EmptyView is a Forms View; display that
-				return SimpleViewHolder.FromFormsView(formsView, context, () => GetWidth(parent), () => GetHeight(parent), ItemsView, isEmptyView: true);
+				else
+				{
+					holder = SimpleViewHolder.FromFormsView(formsView, context, MeasureWidth, () => GetHeight(parent), ItemsView, isEmptyView: true);
+				}
+			}
+			else
+			{
+				var itemContentView = new EmptyViewContentView(context, MeasureWidth, () => GetHeight(parent));
+				holder = new TemplatedItemViewHolder(itemContentView, template, isSelectionEnabled: false);
 			}
 
-			var itemContentView = new EmptyViewContentView(parent.Context, () => GetWidth(parent), () => GetHeight(parent));
-			return new TemplatedItemViewHolder(itemContentView, template, isSelectionEnabled: false);
+			return holder;
 		}
 
 		protected void BindTemplatedItemViewHolder(TemplatedItemViewHolder templatedItemViewHolder, object context)
@@ -289,49 +377,231 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (height <= 0)
 				height = parent.MeasuredHeight;
 
+			// In a horizontal layout the header and footer sit beside the EmptyView, not above/below it,
+			// so their heights must not reduce the EmptyView height.
 			if (!IsVerticalItemsLayout())
+			{
 				return height;
+			}
 
-			var headerFooterHeight = parent.Context.ToPixels(_headerHeight + _footerHeight);
+			if ((HeaderTemplate is not null && !_headerTemplateHeight.HasValue) ||
+				(FooterTemplate is not null && !_footerTemplateHeight.HasValue))
+			{
+				TryScheduleCustomSideSizeReport(parent);
+			}
+
+			// Selectors need the actual item and container; use only their realized measurement.
+			if ((HeaderTemplate is DataTemplateSelector && !_headerTemplateHeight.HasValue) ||
+				(FooterTemplate is DataTemplateSelector && !_footerTemplateHeight.HasValue))
+			{
+				return 0;
+			}
+
+			// Preserve the first allocation for plain templates without binding an undisplayed view.
+			var headerHeight = _headerTemplateHeight.HasValue ? 0 : (_headerHeight ??= MeasureHeight(HeaderTemplate ?? Header, HeaderTemplate is not null));
+			var footerHeight = _footerTemplateHeight.HasValue ? 0 : (_footerHeight ??= MeasureHeight(FooterTemplate ?? Footer, FooterTemplate is not null));
+			if (double.IsNaN(headerHeight) || double.IsNaN(footerHeight))
+			{
+				// A template can get its height from binding. Leave room to realize it.
+				return 0;
+			}
+
+			var headerFooterHeight = parent.Context.ToPixels(headerHeight + footerHeight) +
+				_headerTemplateHeight.GetValueOrDefault() + _footerTemplateHeight.GetValueOrDefault();
 			return Math.Abs((int)(height - headerFooterHeight));
 		}
 
-		int GetWidth(ViewGroup parent)
+		int GetWidth(ViewGroup parent, RecyclerView.ViewHolder holder)
 		{
 			int width = (int)RecyclerViewWidth;
 
 			if (width <= 0)
 				width = parent.MeasuredWidth;
 
-			return width;
-		}
-
-		void UpdateHeaderFooterHeight(object item, bool isHeader)
-		{
-			if (item == null)
-				return;
-
-			var size = Size.Zero;
-
-			if (item is IView view)
+			// In a vertical layout the header and footer stack above/below the EmptyView, so the full width is available.
+			if (IsVerticalItemsLayout())
 			{
-				if (view.Handler == null)
-				{
-					TemplateHelpers.GetHandler(view as View, ItemsView.FindMauiContext());
-				}
-
-				size = view.Measure(double.PositiveInfinity, double.PositiveInfinity);
+				return width;
 			}
 
-			if (item is DataTemplate dataTemplate)
+			// Leave room for the layout manager to realize an unmeasured side item, even if it comes after the EmptyView.
+			if ((IsHeader(0) && !_headerWidth.HasValue) || (IsFooter(ItemCount - 1) && !_footerWidth.HasValue))
 			{
-				var content = dataTemplate.CreateContent() as IView;
+				TryScheduleCustomSideSizeReport(parent);
+				return 0;
+			}
 
-				if (content?.Handler is null)
+			var consumed = _headerWidth.GetValueOrDefault() + _footerWidth.GetValueOrDefault();
+			if (parent is RecyclerView recyclerView)
+				consumed += GetTotalItemSpacing(recyclerView, holder);
+			return Math.Max(0, width - consumed);
+		}
+
+		internal void TryScheduleCustomSideSizeReport(ViewGroup viewGroup)
+		{
+			if (_customSideReportPending || GetType() == typeof(EmptyViewAdapter) || viewGroup is not RecyclerView parent)
+				return;
+
+			ScheduleCustomSideSizeReport(parent);
+		}
+
+		void ScheduleCustomSideSizeReport(RecyclerView parent)
+		{
+			// A rebind can leave a custom holder's bounds unchanged. Look for it after the current layout pass.
+			_customSideReportPending = true;
+			parent.Post(() =>
+			{
+				_customSideReportPending = false;
+				if (parent.GetLayoutManager() is not { } layoutManager)
+					return;
+
+				for (int i = 0, count = layoutManager.ChildCount; i < count; i++)
 				{
-					TemplateHelpers.GetHandler(content as View, ItemsView.FindMauiContext());
+					var view = layoutManager.GetChildAt(i);
+					if (parent.GetChildViewHolder(view) is { } holder && holder.BindingAdapter == this)
+					{
+						ReportSideSize(parent, holder);
+					}
 				}
-				size = content.Measure(double.PositiveInfinity, double.PositiveInfinity);
+			});
+		}
+
+		int GetTotalItemSpacing(RecyclerView parent, RecyclerView.ViewHolder holder)
+		{
+			int halfGap = 0;
+			int count = parent.ItemDecorationCount;
+			for (int i = 0; i < count; i++)
+			{
+				if (parent.GetItemDecorationAt(i) is SpacingItemDecoration spacing)
+				{
+					halfGap += spacing.HorizontalOffset;
+				}
+			}
+
+			int itemCount = ItemCount;
+			int gaps = itemCount - 1;
+			if (halfGap != 0 && parent.GetAdapter() is { } root && root != this && holder?.BindingAdapter == this)
+			{
+				int absolutePosition = holder.AbsoluteAdapterPosition;
+				int localPosition = holder.BindingAdapterPosition;
+				int firstPosition = absolutePosition - localPosition;
+				int rootItemCount = root.ItemCount;
+				if (localPosition >= 0 && localPosition < itemCount && firstPosition >= 0 && firstPosition + itemCount <= rootItemCount)
+				{
+					// Include a gap at each adjacent adapter boundary, but not gaps between sibling items.
+					if (firstPosition > 0)
+						gaps++;
+					if (firstPosition + itemCount < rootItemCount)
+						gaps++;
+				}
+			}
+
+			return 2 * halfGap * gaps;
+		}
+
+		internal void ReportSideSize(RecyclerView parent, RecyclerView.ViewHolder holder)
+		{
+			int position = holder.BindingAdapterPosition;
+			bool isHeader = IsHeader(position);
+			if (holder.BindingAdapter != this || !IsCurrentSideHolder(parent, holder, position))
+				return;
+
+			bool vertical = IsVerticalItemsLayout();
+			if (vertical && (isHeader ? HeaderTemplate : FooterTemplate) is null)
+				return;
+
+			ref int? sideWidth = ref (isHeader ? ref _headerWidth : ref _footerWidth);
+			ref int? templateHeight = ref (isHeader ? ref _headerTemplateHeight : ref _footerTemplateHeight);
+			ref int? sideSize = ref (vertical ? ref templateHeight : ref sideWidth);
+			int size = vertical ? holder.ItemView.MeasuredHeight : holder.ItemView.MeasuredWidth;
+			if (sideSize == size)
+				return;
+
+			sideSize = size;
+
+			if (!_emptyViewLayoutPending)
+			{
+				ScheduleEmptyViewLayout(parent);
+			}
+		}
+
+		void ScheduleEmptyViewLayout(RecyclerView parent)
+		{
+			// A footer can be measured after the EmptyView. Request its next measure outside the current pass.
+			_emptyViewLayoutPending = true;
+			parent.Post(() =>
+			{
+				_emptyViewLayoutPending = false;
+				InvalidateEmptyView(parent);
+			});
+		}
+
+		internal static void InvalidateHorizontalEmptyViews(RecyclerView parent)
+		{
+			if (parent.GetAdapter() is EmptyViewAdapter adapter)
+			{
+				if (!adapter.IsVerticalItemsLayout())
+					adapter.InvalidateEmptyView(parent);
+				return;
+			}
+
+			for (int i = 0, count = parent.ChildCount; i < count; i++)
+			{
+				var child = parent.GetChildAt(i);
+				if (parent.GetChildViewHolder(child) is { BindingAdapter: EmptyViewAdapter nested } holder &&
+					nested.IsEmpty(holder.BindingAdapterPosition) && !nested.IsVerticalItemsLayout())
+				{
+					child.RequestLayout();
+				}
+			}
+		}
+
+		void InvalidateEmptyView(RecyclerView parent)
+		{
+			if ((EmptyView is null && EmptyViewTemplate is null) || parent.GetAdapter() is not { } root)
+				return;
+
+			int emptyPosition = IsHeader(0) ? 1 : 0;
+			if (root == this)
+			{
+				parent.FindViewHolderForAdapterPosition(emptyPosition)?.ItemView.RequestLayout();
+				return;
+			}
+
+			for (int i = 0, count = parent.ChildCount; i < count; i++)
+			{
+				var child = parent.GetChildAt(i);
+				if (parent.GetChildViewHolder(child) is { } holder && holder.BindingAdapter == this &&
+					holder.BindingAdapterPosition == emptyPosition)
+				{
+					child.RequestLayout();
+					return;
+				}
+			}
+		}
+
+		double MeasureHeight(object item, bool isTemplate)
+		{
+			if (item is DataTemplate template and not DataTemplateSelector)
+				item = template.CreateContent() as IView;
+
+			if (item is IView viewToMeasure)
+			{
+				if (viewToMeasure.Handler is null)
+				{
+					TemplateHelpers.GetHandler(viewToMeasure as View, ItemsView.FindMauiContext());
+				}
+
+				double height = viewToMeasure.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
+				// An explicit, unbound height constrains the root even when descendants have bindings.
+				if (!isTemplate || height > 0 ||
+					(viewToMeasure is VisualElement { HeightRequest: 0 } fixedHeight && !fixedHeight.GetIsBound(VisualElement.HeightRequestProperty)) ||
+					(viewToMeasure is Element element && !HasPotentialSizingBindings(element, !ItemsView.IsEnabled)))
+				{
+					return height;
+				}
+
+				return double.NaN;
 			}
 
 			if (item is string text)
@@ -339,22 +609,300 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Label label = new Label { Text = text };
 				TemplateHelpers.GetHandler(label, ItemsView.FindMauiContext());
 
-				size = label.Measure(double.PositiveInfinity, double.PositiveInfinity);
+				return label.Measure(double.PositiveInfinity, double.PositiveInfinity).Height;
 			}
 
-			if (IsVerticalItemsLayout())
+			return isTemplate ? double.NaN : 0;
+		}
+
+		static bool HasPotentialSizingBindings(Element element, bool inheritsDisabled)
+		{
+			// The speculative template is not yet a logical child and can still be in the Normal state.
+			if (inheritsDisabled && element is VisualElement { IsEnabled: true } visual &&
+				HasPotentialSizingDisabledState(visual))
 			{
-				var itemHeight = size.Height;
+				return true;
+			}
 
-				if (isHeader)
+			// IsEnabled can affect sizing indirectly through visual-state or trigger setters.
+			bool hasStatesOrTriggers = element is Layout layout && HasStatesOrTriggers(layout);
+			if (hasStatesOrTriggers && element.GetIsBound(VisualElement.IsEnabledProperty))
+				return true;
+
+			bool hasBindings = element switch
+			{
+				// Keep the broader exemptions limited to plain, childless Grid templates.
+				Grid { Count: 0 } when element.GetType() == typeof(Grid) && !hasStatesOrTriggers =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						IsLeafGridNonSizingBinding(property, binding) || IsPresentationProperty(property) ||
+						(IsTransformProperty(property) && HasExplicitSource(binding))),
+				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
+					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
+						? static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
+							(IsPresentationProperty(property) && HasExplicitSource(binding))
+						: static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
+							IsPresentationProperty(property)),
+				Grid { Count: 0 } => element.HasBindingsOtherThan(hasStatesOrTriggers
+					? IsExplicitSourceLeafGridBinding
+					: static (property, binding) => ((property == VisualElement.ZIndexProperty ||
+						property == Element.AutomationIdProperty) && HasExplicitSource(binding)) ||
+						IsExplicitSourceLeafGridBinding(property, binding)),
+				VerticalStackLayout { Count: 0 } when element.GetType() == typeof(VerticalStackLayout) &&
+					!hasStatesOrTriggers =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						IsNonSizingLeafStackBinding(property, binding) ||
+						(IsTransformProperty(property) && HasExplicitSource(binding))),
+				StackBase { Count: 0 } when !hasStatesOrTriggers &&
+					(element is VerticalStackLayout || element.GetType() == typeof(HorizontalStackLayout)) =>
+					element.HasBindingsOtherThan(IsNonSizingLeafStackBinding),
+				HorizontalStackLayout { Count: 0, HeightRequest: 0 } when !hasStatesOrTriggers =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
+							property == VisualElement.HeightRequestProperty) && HasExplicitSource(binding)),
+				// Retain the existing AutomationId exemption for leaf vertical stacks with states or triggers.
+				VerticalStackLayout { Count: 0 } when element.GetType() == typeof(VerticalStackLayout) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
+							property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
+				StackBase { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
+					(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
+				Grid when !hasStatesOrTriggers =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
+							property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
+				StackBase when !hasStatesOrTriggers &&
+					(element.GetType() == typeof(HorizontalStackLayout) || element.GetType() == typeof(VerticalStackLayout)) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
+							property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
+				VerticalStackLayout when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
+					(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
+						property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
+				Grid or VerticalStackLayout when element is Grid || element.GetType() == typeof(VerticalStackLayout) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						IsPresentationProperty(property) && HasExplicitSource(binding)),
+				ContentView { Content: null, ControlTemplate: null } contentView
+					when element.GetType() == typeof(ContentView) && !HasStatesOrTriggers(contentView) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
+							property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
+							IsPresentationProperty(property)) && HasExplicitSource(binding)),
+				// A subclass can react to inheriting a disabled state when attached.
+				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
+					when !HasStatesOrTriggers(contentView) =>
+					element.HasBindingsOtherThan(inheritsDisabled
+						? IsNonSizingLeafContentViewBinding
+						: static (property, binding) => IsNonSizingLeafContentViewBinding(property, binding) ||
+							(property == VisualElement.IsEnabledProperty && HasExplicitSource(binding))),
+				ContentView { Content: null, ControlTemplate: null, HeightRequest: 0 } contentView
+					when !HasStatesOrTriggers(contentView) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty) &&
+						HasExplicitSource(binding)),
+				_ => element.HasBindingsOtherThan(),
+			};
+			if (hasBindings)
+				return true;
+
+			var children = element.LogicalChildrenInternal;
+			for (int i = 0; i < children.Count; i++)
+			{
+				if (HasPotentialSizingBindings(children[i], inheritsDisabled))
+					return true;
+			}
+
+			return false;
+		}
+
+		static bool IsLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
+			property == VisualElement.IsEnabledProperty ||
+			property == VisualElement.ZIndexProperty ||
+			property == Element.AutomationIdProperty ||
+			(property == VisualElement.HeightRequestProperty && HasExplicitSource(binding));
+
+		static bool IsExplicitSourceLeafGridBinding(BindableProperty property, BindingBase binding) =>
+			(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||
+				property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding);
+
+		static bool IsNonSizingLeafStackBinding(BindableProperty property, BindingBase binding) =>
+			(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
+				property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
+				property == VisualElement.HeightRequestProperty) && HasExplicitSource(binding);
+
+		static bool IsNonSizingLeafContentViewBinding(BindableProperty property, BindingBase binding) =>
+			(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
+				property == VisualElement.ZIndexProperty) && HasExplicitSource(binding);
+
+		static bool HasPotentialSizingTrigger(Grid grid)
+		{
+			if (!grid.IsSet(VisualElement.TriggersProperty))
+				return false;
+
+			var triggers = grid.Triggers;
+			for (int i = 0; i < triggers.Count; i++)
+			{
+				var trigger = triggers[i];
+				// With multiple triggers, setters can affect another trigger's condition.
+				if (triggers.Count == 1 && trigger is Trigger propertyTrigger && !IsPresentationProperty(propertyTrigger.Property))
+					continue;
+
+				if (trigger.EnterActions.Count > 0 || trigger.ExitActions.Count > 0)
+					return true;
+
+				var setters = trigger.Setters;
+				for (int j = 0; setters is not null && j < setters.Count; j++)
 				{
-					_headerHeight = itemHeight;
-				}
-				else
-				{
-					_footerHeight = itemHeight;
+					if (!IsPresentationProperty(setters[j].Property))
+						return true;
 				}
 			}
+
+			return false;
+		}
+
+		static bool IsPresentationProperty(BindableProperty property) =>
+			property == VisualElement.OpacityProperty ||
+			property == VisualElement.InputTransparentProperty ||
+			property == VisualElement.BackgroundColorProperty;
+
+		static bool IsTransformProperty(BindableProperty property) =>
+			property == VisualElement.TranslationXProperty ||
+			property == VisualElement.TranslationYProperty ||
+			property == VisualElement.RotationProperty ||
+			property == VisualElement.RotationXProperty ||
+			property == VisualElement.RotationYProperty ||
+			property == VisualElement.ScaleProperty ||
+			property == VisualElement.ScaleXProperty ||
+			property == VisualElement.ScaleYProperty;
+
+		static bool HasPotentialSizingDisabledState(VisualElement element)
+		{
+			if (!element.HasVisualStateGroups())
+				return false;
+
+			var groups = VisualStateManager.GetVisualStateGroups(element);
+			for (int i = 0; i < groups.Count; i++)
+			{
+				var group = groups[i];
+				var states = group.States;
+				for (int j = 0; j < states.Count; j++)
+				{
+					var state = states[j];
+					if (state.Name == VisualStateManager.CommonStates.Disabled)
+					{
+						return state != group.CurrentState &&
+							(HasPotentialSizingSetters(state) || HasPotentialSizingSetters(group.CurrentState));
+					}
+				}
+			}
+
+			return false;
+
+			static bool HasPotentialSizingSetters(VisualState state)
+			{
+				var setters = state?.Setters;
+				for (int i = 0; setters is not null && i < setters.Count; i++)
+				{
+					if (!IsPresentationProperty(setters[i].Property))
+						return true;
+				}
+
+				return false;
+			}
+		}
+
+		static bool HasStatesOrTriggers(VisualElement element) =>
+			element.HasVisualStateGroups() ||
+			(element.IsSet(VisualElement.TriggersProperty) && element.Triggers.Count > 0);
+
+		static bool HasExplicitSource(BindingBase binding) => binding is
+			Binding { Source: not null and not RelativeBindingSource } or
+			TypedBindingBase { Source: not null and not RelativeBindingSource };
+
+		sealed class SideItemContentView(Context context) : ItemContentView(context)
+		{
+			bool _directSideSuspended;
+
+			internal void SuspendDirectSide()
+			{
+				if (_directSideSuspended)
+					return;
+
+				// A derived adapter can access the native child before calling base.OnBindViewHolder, or skip it entirely.
+				SetMeasureInvalidationSubscription(false);
+				InvalidateCachedSize();
+				ForceLayout();
+				_directSideSuspended = true;
+			}
+
+			internal bool ResumeDirectSide()
+			{
+				if (!_directSideSuspended)
+					return false;
+
+				SetMeasureInvalidationSubscription(true);
+				_directSideSuspended = false;
+				return true;
+			}
+
+			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
+			{
+				// A custom binder can skip the adapter's base OnBindViewHolder after recycling.
+				if ((Content is null || _directSideSuspended) &&
+					FindAttachedHolder(this, out var adapter, out var parent) is SimpleViewHolder holder &&
+					adapter.IsCurrentSideHolder(parent, holder, holder.BindingAdapterPosition))
+				{
+					adapter.RestoreDirectSide(this, holder);
+				}
+
+				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
+				ReportAttachedSideSize(this);
+			}
+		}
+
+		sealed class SideTextView(Context context) : TextView(context)
+		{
+			protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
+			{
+				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
+				ReportAttachedSideSize(this);
+			}
+		}
+
+		static void ReportAttachedSideSize(AView view)
+		{
+			if (FindAttachedHolder(view, out var adapter, out var parent) is { } holder)
+			{
+				adapter.ReportSideSize(parent, holder);
+			}
+		}
+
+		static RecyclerView.ViewHolder FindAttachedHolder(AView view, out EmptyViewAdapter adapter, out RecyclerView parent)
+		{
+			adapter = null;
+			parent = view.Parent as RecyclerView;
+			if (parent is null || parent.GetChildViewHolder(view) is not { } holder ||
+				holder.BindingAdapter is not EmptyViewAdapter emptyAdapter)
+			{
+				return null;
+			}
+
+			adapter = emptyAdapter;
+			return holder;
+		}
+
+		bool IsCurrentSideHolder(RecyclerView parent, RecyclerView.ViewHolder holder, int position)
+		{
+			if ((!IsHeader(position) && !IsFooter(position)) || parent.GetAdapter() is not { } root)
+				return false;
+
+			if (root == this)
+				return holder.ItemViewType == GetItemViewType(position);
+
+			// A composing adapter can offset positions and remap the holder's view type.
+			int absolutePosition = holder.AbsoluteAdapterPosition;
+			return absolutePosition >= 0 && absolutePosition < root.ItemCount &&
+				holder.ItemViewType == root.GetItemViewType(absolutePosition);
 		}
 
 		bool IsVerticalItemsLayout()

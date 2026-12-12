@@ -1,6 +1,8 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Android.Content;
 using Android.Widget;
@@ -328,6 +330,1600 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, 0)]
+		[InlineData(false, 1)]
+		[InlineData(false, 2)]
+		[InlineData(false, 3)]
+		[InlineData(false, 4)]
+		[InlineData(true, 0)]
+		[InlineData(true, 1)]
+		[InlineData(true, 2)]
+		[InlineData(true, 3)]
+		[InlineData(true, 4)]
+		public async Task HorizontalEmptyViewFitsBetweenHeaderAndFooter(bool gridLayout, int contentKind)
+		{
+			SetupBuilder();
+
+			double spacing = contentKind == 4 ? 0.1 : 12;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, spacing),
+				EmptyView = new Grid
+				{
+					BackgroundColor = Colors.LightGray,
+					Children = { new Label { Text = new string('W', 80) } }
+				}
+			};
+
+			if (contentKind == 0 || contentKind == 4)
+			{
+				collectionView.Header = new Grid { WidthRequest = contentKind == 4 ? 0 : 45, HeightRequest = 35 };
+				collectionView.Footer = new Grid { WidthRequest = 65, HeightRequest = 50 };
+			}
+			else if (contentKind == 2)
+			{
+				collectionView.Header = "Header";
+				collectionView.Footer = "Footer";
+			}
+			else
+			{
+				collectionView.Header = contentKind == 1 ? 45d : new HeaderFooterWidth(45);
+				collectionView.Footer = contentKind == 1 ? 65d : new HeaderFooterWidth(65);
+				collectionView.HeaderTemplate = contentKind == 1 ? CreateWidthRequestTemplate() : new WidthRequestTemplateSelector();
+				collectionView.FooterTemplate = contentKind == 1 ? CreateWidthRequestTemplate() : new WidthRequestTemplateSelector();
+			}
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, spacing);
+
+				if (contentKind != 2)
+				{
+					var header = recyclerView.FindViewHolderForAdapterPosition(0).ItemView;
+					var footer = recyclerView.FindViewHolderForAdapterPosition(2).ItemView;
+					Assert.InRange(Math.Abs(header.Width - (int)recyclerView.Context.ToPixels(contentKind == 4 ? 0 : 45)), 0, 2);
+					Assert.InRange(Math.Abs(footer.Width - (int)recyclerView.Context.ToPixels(65)), 0, 2);
+				}
+
+				if (contentKind == 1 || contentKind == 3)
+				{
+					if (collectionView.Footer is HeaderFooterWidth footerWidth)
+					{
+						footerWidth.SetWidth(80);
+						await AssertEventually(() =>
+							recyclerView.FindViewHolderForAdapterPosition(2)?.ItemView.Width == (int)recyclerView.Context.ToPixels(80));
+						await AssertHorizontalEmptyViewLayout(recyclerView, true, true, spacing);
+					}
+
+					collectionView.Footer = contentKind == 1 ? 95d : new HeaderFooterWidth(95);
+					await AssertEventually(() =>
+						recyclerView.FindViewHolderForAdapterPosition(2)?.ItemView.Width == (int)recyclerView.Context.ToPixels(95));
+					await AssertHorizontalEmptyViewLayout(recyclerView, true, true, spacing);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalEmptyViewKeepsFooterVisibleInRightToLeftLayout(bool gridLayout)
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				FlowDirection = FlowDirection.RightToLeft,
+				ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 0),
+				Header = new Grid { WidthRequest = 45, HeightRequest = 35 },
+				Footer = new Grid { WidthRequest = 65, HeightRequest = 50 },
+				EmptyView = new Grid { BackgroundColor = Colors.LightGray }
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertEventually(() =>
+				{
+					var header = recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView;
+					var empty = recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView;
+					var footer = recyclerView.FindViewHolderForAdapterPosition(2)?.ItemView;
+					if (header is null || empty is null || footer is null || empty.Width <= 0)
+						return false;
+
+					return header.Right <= recyclerView.Width - recyclerView.PaddingRight &&
+						footer.Left >= recyclerView.PaddingLeft &&
+						Math.Abs(header.Right - (recyclerView.Width - recyclerView.PaddingRight)) <= 2 &&
+						Math.Abs(empty.Right - header.Left) <= 2 &&
+						Math.Abs(footer.Right - empty.Left) <= 2 &&
+						Math.Abs(footer.Left - recyclerView.PaddingLeft) <= 2 &&
+						!recyclerView.CanScrollHorizontally(-1) && !recyclerView.CanScrollHorizontally(1);
+				}, timeout: 5000, message: "The footer did not fit inside the right-to-left horizontal viewport.");
+			});
+		}
+
+		[Fact]
+		public async Task HorizontalEmptyViewIgnoresStaleHeaderSizeAfterReplacement()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				Header = new Grid { WidthRequest = 45, HeightRequest = 35 },
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
+				var adapter = Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
+				var oldHeader = recyclerView.FindViewHolderForAdapterPosition(0);
+				var empty = recyclerView.FindViewHolderForAdapterPosition(1).ItemView;
+				Assert.Equal((int)recyclerView.Context.ToPixels(45), oldHeader.ItemView.MeasuredWidth);
+
+				recyclerView.SuppressLayout(true);
+				try
+				{
+					adapter.Header = new Grid { WidthRequest = 80, HeightRequest = 35 };
+					Assert.Same(recyclerView, oldHeader.ItemView.Parent);
+					Assert.Same(adapter, oldHeader.BindingAdapter);
+					Assert.Equal(0, oldHeader.BindingAdapterPosition);
+					Assert.NotEqual(oldHeader.ItemViewType, adapter.GetItemViewType(0));
+
+					int MeasureEmptyWidth()
+					{
+						empty.ForceLayout();
+						empty.Measure(0, 0);
+						return empty.MeasuredWidth;
+					}
+
+					Assert.Equal(0, MeasureEmptyWidth());
+					adapter.ReportSideSize(recyclerView, oldHeader);
+					Assert.Equal(0, MeasureEmptyWidth());
+				}
+				finally
+				{
+					recyclerView.SuppressLayout(false);
+				}
+
+				adapter.NotifyItemChanged(0);
+				await AssertEventually(() =>
+					recyclerView.FindViewHolderForAdapterPosition(0) is { } header &&
+					!ReferenceEquals(oldHeader, header) &&
+					header.ItemView.Width == (int)recyclerView.Context.ToPixels(80));
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalEmptyViewTracksLayoutAndHeaderFooterChanges(bool gridLayout)
+		{
+			SetupBuilder();
+
+			var header = new Grid { WidthRequest = 45, HeightRequest = 35 };
+			var footer = new Grid { WidthRequest = 65, HeightRequest = 50 };
+			var items = new ObservableCollection<string>();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Vertical, 12),
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Item" }),
+				Header = header,
+				Footer = footer,
+				EmptyView = new Grid { BackgroundColor = Colors.LightGray }
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+
+				collectionView.ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 12);
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+
+				header.WidthRequest = 60;
+				footer.WidthRequest = 70;
+				await AssertEventually(() =>
+					recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView.Width == (int)recyclerView.Context.ToPixels(60) &&
+					recyclerView.FindViewHolderForAdapterPosition(2)?.ItemView.Width == (int)recyclerView.Context.ToPixels(70));
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+
+				header = new Grid { WidthRequest = 80, HeightRequest = 35 };
+				footer = new Grid { WidthRequest = 90, HeightRequest = 50 };
+				collectionView.Header = header;
+				collectionView.Footer = footer;
+				await AssertEventually(() =>
+					recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView.Width == (int)recyclerView.Context.ToPixels(80) &&
+					recyclerView.FindViewHolderForAdapterPosition(2)?.ItemView.Width == (int)recyclerView.Context.ToPixels(90));
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+
+				if (collectionView.ItemsLayout is GridItemsLayout grid)
+					grid.HorizontalItemSpacing = 24;
+				else
+					((LinearItemsLayout)collectionView.ItemsLayout).ItemSpacing = 24;
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 24);
+
+				collectionView.WidthRequest = 250;
+				await AssertEventually(() => Math.Abs(collectionView.Width - 250) <= 1);
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 24);
+
+				items.Add("Item");
+				await AssertEventually(() => recyclerView.GetAdapter() is not EmptyViewAdapter);
+				items.Clear();
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 24);
+
+				collectionView.Footer = null;
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 24);
+				collectionView.Header = null;
+				await AssertHorizontalEmptyViewLayout(recyclerView, false, false, 24);
+				collectionView.Footer = footer;
+				await AssertHorizontalEmptyViewLayout(recyclerView, false, true, 24);
+				collectionView.Header = header;
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 24);
+
+				header.HeightRequest = 40;
+				footer.HeightRequest = 48;
+				collectionView.ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Vertical, 0);
+				await AssertVerticalEmptyViewLayout(recyclerView);
+
+				collectionView.ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 24);
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 24);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		public async Task VerticalEmptyViewFitsBetweenBoundHeaderAndFooter(bool gridLayout, bool useSelector, bool bindChild)
+		{
+			SetupBuilder();
+
+			var template = new DataTemplate(() =>
+			{
+				var view = new Grid();
+				var target = view;
+				if (bindChild)
+				{
+					target = new Grid();
+					view.Add(target);
+				}
+				target.SetBinding(VisualElement.HeightRequestProperty, ".");
+				return view;
+			});
+			DataTemplate sideTemplate = useSelector ? new EmptyViewSideTemplateSelector(template) : template;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Vertical, 0),
+				Header = 40d,
+				Footer = 48d,
+				HeaderTemplate = sideTemplate,
+				FooterTemplate = sideTemplate,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView,
+				handler => AssertVerticalEmptyViewLayout(handler.PlatformView));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task VerticalEmptyViewBindsOnlyDisplayedHeaderAndFooterTemplates(bool useSelector)
+		{
+			SetupBuilder();
+			var boundSides = new List<View>();
+			DataTemplate CreateSideTemplate(double height) => new DataTemplate(() =>
+			{
+				var side = new Grid { HeightRequest = height };
+				side.BindingContextChanged += (_, _) =>
+				{
+					if (side.BindingContext is not null)
+						boundSides.Add(side);
+				};
+				return side;
+			});
+
+			var headerTemplate = CreateSideTemplate(40);
+			var footerTemplate = CreateSideTemplate(48);
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = CreateEmptyViewTestLayout(false, ItemsLayoutOrientation.Vertical, 0),
+				ItemsSource = Array.Empty<string>(),
+				Header = new object(),
+				Footer = new object(),
+				HeaderTemplate = useSelector ? new EmptyViewSideTemplateSelector(headerTemplate) : headerTemplate,
+				FooterTemplate = useSelector ? new EmptyViewSideTemplateSelector(footerTemplate) : footerTemplate,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertVerticalEmptyViewLayout(recyclerView);
+				var header = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
+				var footer = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(2));
+				Assert.Equal(2, boundSides.Count);
+				Assert.Contains(header.View, boundSides);
+				Assert.Contains(footer.View, boundSides);
+			});
+		}
+
+		[Theory]
+		[InlineData(null, null, false)]
+		[InlineData(null, nameof(VisualElement.TranslationX), false)]
+		[InlineData(null, nameof(VisualElement.TranslationY), false)]
+		[InlineData(null, nameof(VisualElement.Rotation), false)]
+		[InlineData(null, nameof(VisualElement.RotationX), false)]
+		[InlineData(null, nameof(VisualElement.RotationY), false)]
+		[InlineData(null, nameof(VisualElement.Scale), false)]
+		[InlineData(null, nameof(VisualElement.Scale), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.ScaleX), false)]
+		[InlineData(null, nameof(VisualElement.ScaleY), false)]
+		[InlineData(null, nameof(VisualElement.Opacity), false)]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(Grid), false, true)]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(Grid), true)]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(VerticalStackLayout), true)]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterStack))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterStack), true)]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterGrid))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterContentView))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(FooterContentView), false, false, true)]
+		[InlineData(null, nameof(VisualElement.InputTransparent), false)]
+		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(FooterGrid))]
+		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.IsEnabled), false)]
+		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(FooterGrid))]
+		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(FooterContentView))]
+		[InlineData(null, nameof(VisualElement.BackgroundColor), false)]
+		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(FooterGrid))]
+		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout), true)]
+		[InlineData(null, nameof(VisualElement.ZIndex), false)]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(Grid), true)]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterGrid))]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterGrid), true)]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(VerticalStackLayout), true)]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterStack))]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterStack), true)]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(FooterContentView))]
+		[InlineData(null, nameof(VisualElement.ZIndex), false, typeof(HorizontalStackLayout), true)]
+		[InlineData(null, nameof(Element.AutomationId), false)]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(Grid), true)]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterGrid))]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(VerticalStackLayout), true)]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterStack))]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterStack), true)]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(ContentView))]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterContentView))]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalStackLayout), true)]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterGrid))]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterContentView))]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterStack))]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalFooterStack))]
+		[InlineData(0, null, false)]
+		[InlineData(0, null, true)]
+		[InlineData(48, null, false)]
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false, bool bindZeroHeight = false)
+		{
+			SetupBuilder();
+			var empty = new Grid();
+			var allocatedHeights = new List<double>();
+			empty.SizeChanged += (_, _) => allocatedHeights.Add(empty.Height);
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = Array.Empty<string>(),
+				Footer = bindDescendantHeight ? 20d : addPaintOnlyTrigger ? 0.5d : null,
+				FooterTemplate = new DataTemplate(() =>
+				{
+					View footer = footerType == typeof(ContentView) ? new ContentView()
+						: footerType == typeof(FooterContentView) ? new FooterContentView()
+						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
+						: footerType == typeof(FooterStack) ? new FooterStack()
+						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
+						: footerType == typeof(HorizontalFooterStack) ? new HorizontalFooterStack()
+						: footerType == typeof(FooterGrid) ? new FooterGrid()
+						: new Grid();
+					if (footerHeight is double height)
+						footer.HeightRequest = height;
+					if (bindZeroHeight)
+						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
+					if (bindDescendantHeight)
+					{
+						var child = new Grid();
+						child.SetBinding(VisualElement.HeightRequestProperty, ".");
+						Assert.IsAssignableFrom<Layout>(footer).Add(child);
+					}
+					else if (addEmptyChild)
+						Assert.IsAssignableFrom<Layout>(footer).Add(new Grid());
+					if (addPaintOnlyTrigger)
+					{
+						footer.Triggers.Add(new Trigger(typeof(Grid))
+						{
+							Property = VisualElement.OpacityProperty,
+							Value = 0.5d,
+							Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red } }
+						});
+						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".") { FallbackValue = 1d });
+					}
+					else if (footerBinding == nameof(VisualElement.TranslationX))
+						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.TranslationY))
+						footer.SetBinding(VisualElement.TranslationYProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.Rotation))
+						footer.SetBinding(VisualElement.RotationProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.RotationX))
+						footer.SetBinding(VisualElement.RotationXProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.RotationY))
+						footer.SetBinding(VisualElement.RotationYProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.Scale))
+						footer.SetBinding(VisualElement.ScaleProperty, new Binding(".", source: 1d));
+					else if (footerBinding == nameof(VisualElement.ScaleX))
+						footer.SetBinding(VisualElement.ScaleXProperty, new Binding(".", source: 1d));
+					else if (footerBinding == nameof(VisualElement.ScaleY))
+						footer.SetBinding(VisualElement.ScaleYProperty, new Binding(".", source: 1d));
+					else if (footerBinding == nameof(VisualElement.Opacity))
+						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
+					else if (footerBinding == nameof(VisualElement.InputTransparent))
+						footer.SetBinding(VisualElement.InputTransparentProperty, new Binding(".", source: false));
+					else if (footerBinding == nameof(VisualElement.IsEnabled))
+						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
+					else if (footerBinding == nameof(VisualElement.BackgroundColor))
+						footer.SetBinding(VisualElement.BackgroundColorProperty, new Binding(".", source: Colors.Red));
+					else if (footerBinding == nameof(VisualElement.ZIndex))
+						footer.SetBinding(VisualElement.ZIndexProperty, new Binding(".", source: 1));
+					else if (footerBinding == nameof(Element.AutomationId))
+						footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
+					else if (footerBinding == nameof(VisualElement.HeightRequest))
+						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
+					return footer;
+				}),
+				EmptyView = empty
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var footerPixels = recyclerView.Context.ToPixels(footerHeight.GetValueOrDefault());
+				await AssertEventually(() => allocatedHeights.Count > 0 &&
+					recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView.Height > 0 &&
+					(footerHeight.GetValueOrDefault() == 0 || recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView.Height > 0));
+				var expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height - footerPixels);
+				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
+			});
+		}
+
+		[Theory]
+		[InlineData(typeof(Grid))]
+		[InlineData(typeof(ContentView))]
+		[InlineData(typeof(FooterContentView))]
+		[InlineData(typeof(HorizontalFooterStack))]
+		public async Task VerticalEmptyViewWaitsForFooterHeightFromInheritedIsEnabledTrigger(Type footerType)
+		{
+			SetupBuilder();
+			bool useBoundZeroHeight = footerType == typeof(FooterContentView) || footerType == typeof(HorizontalFooterStack);
+			var triggerSetter = useBoundZeroHeight ? VisualElement.MinimumHeightRequestProperty : VisualElement.HeightRequestProperty;
+			var empty = new Grid();
+			double? firstHeight = null;
+			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				IsEnabled = false,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = Array.Empty<string>(),
+				FooterTemplate = new DataTemplate(() =>
+				{
+					View footer = footerType == typeof(HorizontalFooterStack) ? new HorizontalFooterStack()
+						: footerType == typeof(FooterContentView) ? new FooterContentView()
+						: footerType == typeof(Grid) ? new Grid()
+						: new ContentView();
+					footer.Triggers.Add(new Trigger(footerType)
+					{
+						Property = VisualElement.IsEnabledProperty,
+						Value = false,
+						Setters = { new Setter { Property = triggerSetter, Value = 48d } }
+					});
+					if (useBoundZeroHeight)
+						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
+					else if (footerType == typeof(Grid))
+						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".", source: 0d));
+					else
+						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
+					Assert.True(footer.IsEnabled);
+					Assert.Equal(useBoundZeroHeight ? 0d : -1d, footer.HeightRequest);
+					if (useBoundZeroHeight)
+						Assert.Equal(-1d, footer.MinimumHeightRequest);
+					return footer;
+				}),
+				EmptyView = empty
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				int footerHeight = (int)recyclerView.Context.ToPixels(48);
+				int emptyHeight = (int)recyclerView.Context.ToPixels(152);
+				await AssertEventually(() =>
+				{
+					var emptyView = recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView;
+					var footer = recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView;
+					return emptyView is not null && footer is not null &&
+						Math.Abs(emptyView.Height - emptyHeight) <= 2 &&
+						Math.Abs(footer.Height - footerHeight) <= 2 &&
+						emptyView.Top == recyclerView.PaddingTop && footer.Top == emptyView.Bottom &&
+						Math.Abs(footer.Bottom - (recyclerView.Height - recyclerView.PaddingBottom)) <= 2;
+				}, timeout: 5000);
+				Assert.Equal(0d, firstHeight);
+				var footerHolder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(1));
+				var realizedFooter = Assert.IsAssignableFrom<View>(footerHolder.View);
+				Assert.False(realizedFooter.IsEnabled);
+				Assert.False(realizedFooter.GetIsBound(VisualElement.IsEnabledProperty));
+				if (useBoundZeroHeight)
+				{
+					Assert.Equal(0d, realizedFooter.HeightRequest);
+					Assert.Equal(48d, realizedFooter.MinimumHeightRequest);
+				}
+				else
+				{
+					Assert.Equal(48d, realizedFooter.HeightRequest);
+				}
+			});
+		}
+
+		sealed class FooterGrid : Grid
+		{
+		}
+
+		sealed class HorizontalFooterStack : HorizontalStackLayout
+		{
+		}
+
+		sealed class FooterContentView : ContentView
+		{
+		}
+
+		sealed class FooterStack : VerticalStackLayout
+		{
+		}
+
+		[Theory]
+		[InlineData(false, false, null)]
+		[InlineData(true, false, null)]
+		[InlineData(true, false, null, true)]
+		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, true)]
+		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, true, FooterDisabledState.PaintOnly)]
+		[InlineData(true, false, null, false, null, FooterTriggerMode.Setter, true, FooterDisabledState.ClearsNormalHeightCap)]
+		[InlineData(true, false, typeof(FooterGrid))]
+		[InlineData(true, false, typeof(HorizontalStackLayout))]
+		[InlineData(false, true, null)]
+		[InlineData(false, false, typeof(VerticalStackLayout))]
+		[InlineData(false, false, typeof(FooterStack))]
+		[InlineData(false, false, typeof(FooterGrid))]
+		[InlineData(false, false, typeof(ContentView))]
+		[InlineData(false, false, typeof(FooterContentView))]
+		[InlineData(false, false, null, true)]
+		[InlineData(false, false, typeof(HorizontalStackLayout), true)]
+		[InlineData(false, false, typeof(VerticalStackLayout), true)]
+		[InlineData(false, false, null, false, nameof(VisualElement.IsEnabled))]
+		[InlineData(false, false, null, false, nameof(VisualElement.Opacity))]
+		[InlineData(false, false, null, false, nameof(VisualElement.Opacity), FooterTriggerMode.EnterAction)]
+		[InlineData(false, false, null, false, nameof(VisualElement.Opacity), FooterTriggerMode.ExitAction)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, string triggerProperty = null, FooterTriggerMode triggerMode = FooterTriggerMode.Setter, bool inheritDisabled = false, FooterDisabledState disabledState = FooterDisabledState.SetsHeight)
+		{
+			SetupBuilder();
+			bool useExitAction = triggerMode == FooterTriggerMode.ExitAction;
+			bool normalConstrainsHeight = disabledState == FooterDisabledState.ClearsNormalHeightCap;
+			var empty = new Grid();
+			double? firstHeight = null;
+			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
+			var model = new FooterLayout(48, false);
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				IsEnabled = !inheritDisabled,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = Array.Empty<string>(),
+				BindingContext = useRelativeSource ? model : null,
+				Footer = useRelativeSource || inheritDisabled ? null : triggerProperty == nameof(VisualElement.Opacity) ? (object)(useExitAction ? 1d : 0.5d) : model,
+				FooterTemplate = new DataTemplate(() =>
+				{
+					View footer = footerType == typeof(ContentView) ? new ContentView()
+						: footerType == typeof(FooterContentView) ? new FooterContentView()
+						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
+						: footerType == typeof(FooterStack) ? new FooterStack()
+						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
+						: footerType == typeof(FooterGrid) ? new FooterGrid()
+						: new Grid();
+					var sizingView = footer;
+					if (useDescendant)
+					{
+						sizingView = new Grid();
+						Assert.IsAssignableFrom<Layout>(footer).Add(sizingView);
+					}
+
+					if (useVisualState)
+					{
+						var normal = new VisualState { Name = VisualStateManager.CommonStates.Normal };
+						if (normalConstrainsHeight)
+						{
+							Assert.IsType<Grid>(sizingView).Add(new BoxView { HeightRequest = 48 });
+							normal.Setters.Add(new Setter { Property = VisualElement.MaximumHeightRequestProperty, Value = 0d });
+						}
+
+						VisualStateManager.SetVisualStateGroups(sizingView, new VisualStateGroupList
+						{
+							new VisualStateGroup
+							{
+								States =
+								{
+									normal,
+									new VisualState
+									{
+										Name = VisualStateManager.CommonStates.Disabled,
+										Setters =
+										{
+											disabledState == FooterDisabledState.SetsHeight
+												? new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d }
+												: new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red }
+										}
+									}
+								}
+							}
+						});
+						if (inheritDisabled)
+							footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
+						else
+							footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(nameof(FooterLayout.IsEnabled)) { FallbackValue = true });
+						Assert.True(footer.IsEnabled);
+						Assert.True(sizingView.IsEnabled);
+						Assert.Equal(-1d, sizingView.HeightRequest);
+						if (normalConstrainsHeight)
+							Assert.Equal(0d, sizingView.MaximumHeightRequest);
+					}
+					else if (triggerProperty is not null)
+					{
+						bool useOpacity = triggerProperty == nameof(VisualElement.Opacity);
+						var property = useOpacity ? VisualElement.OpacityProperty : VisualElement.IsEnabledProperty;
+						var trigger = new Trigger(typeof(Grid))
+						{
+							Property = property,
+							Value = useOpacity ? (object)0.5d : false
+						};
+						if (useExitAction)
+							trigger.ExitActions.Add(new SetFooterHeightAction());
+						else if (triggerMode == FooterTriggerMode.EnterAction)
+							trigger.EnterActions.Add(new SetFooterHeightAction());
+						else
+							trigger.Setters.Add(new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d });
+						footer.Triggers.Add(trigger);
+						footer.SetBinding(property, new Binding(useOpacity ? "." : nameof(FooterLayout.IsEnabled))
+						{
+							FallbackValue = useOpacity ? (object)(useExitAction ? 0.5d : 1d) : true
+						});
+						if (useOpacity)
+							Assert.Equal(useExitAction ? 0.5d : 1d, footer.Opacity);
+						else
+							Assert.True(footer.IsEnabled);
+						Assert.Equal(-1d, footer.HeightRequest);
+					}
+					else
+					{
+						var binding = useRelativeSource
+							? new Binding($"{nameof(BindableObject.BindingContext)}.{nameof(FooterLayout.Height)}",
+								source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(CollectionView)))
+							: new Binding(nameof(FooterLayout.Height));
+						binding.FallbackValue = 0d;
+						if (footerType == typeof(FooterStack) || (useDescendant && footerType == typeof(VerticalStackLayout)))
+							footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
+						else if (useDescendant)
+							footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
+						sizingView.SetBinding(VisualElement.HeightRequestProperty, binding);
+						Assert.Equal(0d, sizingView.HeightRequest);
+					}
+					return footer;
+				}),
+				EmptyView = empty
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				if (disabledState == FooterDisabledState.PaintOnly)
+				{
+					await AssertEventually(() => firstHeight.HasValue &&
+						recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView.Height == recyclerView.Height);
+					Assert.InRange(firstHeight.Value, 199d, 201d);
+					return;
+				}
+
+				int footerHeight = (int)recyclerView.Context.ToPixels(48);
+				int emptyHeight = (int)recyclerView.Context.ToPixels(152);
+				await AssertEventually(() =>
+				{
+					var emptyView = recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView;
+					var footer = recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView;
+					return emptyView is not null && footer is not null &&
+						Math.Abs(emptyView.Height - emptyHeight) <= 2 &&
+						Math.Abs(footer.Height - footerHeight) <= 2 &&
+						emptyView.Top == recyclerView.PaddingTop && footer.Top == emptyView.Bottom &&
+						Math.Abs(footer.Bottom - (recyclerView.Height - recyclerView.PaddingBottom)) <= 2;
+				}, timeout: 5000);
+				Assert.Equal(0d, firstHeight);
+				if (inheritDisabled)
+				{
+					var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(1));
+					Assert.False(holder.View.IsEnabled);
+					Assert.False(holder.View.GetIsBound(VisualElement.IsEnabledProperty));
+					if (normalConstrainsHeight)
+						Assert.Equal(double.PositiveInfinity, holder.View.MaximumHeightRequest);
+				}
+			});
+		}
+
+		sealed record FooterLayout(double Height, bool IsEnabled);
+
+		public enum FooterDisabledState
+		{
+			SetsHeight,
+			PaintOnly,
+			ClearsNormalHeightCap
+		}
+
+		public enum FooterTriggerMode
+		{
+			Setter,
+			EnterAction,
+			ExitAction
+		}
+
+		sealed class SetFooterHeightAction : TriggerAction<Grid>
+		{
+			protected override void Invoke(Grid sender) => sender.HeightRequest = 48;
+		}
+
+		sealed class EmptyViewSideTemplateSelector(DataTemplate template) : DataTemplateSelector
+		{
+			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => template;
+		}
+
+		[Theory]
+		[InlineData(false, true, 1, 0)]
+		[InlineData(true, true, 1, 0)]
+		[InlineData(true, false, 1, 0)]
+		[InlineData(true, true, 2, 0)]
+		[InlineData(true, true, 0, 1)]
+		public async Task HorizontalEmptyViewTracksHeaderAndFooterInConcatAdapter(bool isolateViewTypes, bool hasEmptyView, int prefixItems, int suffixItems)
+		{
+			SetupBuilder();
+			var layout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal) { ItemSpacing = 12 };
+			var footer = new Grid { WidthRequest = 65, HeightRequest = 50 };
+			var collection = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = layout,
+				EmptyView = hasEmptyView ? new Grid() : null
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				var original = recycler.GetAdapter();
+				using var adapter = new EmptyViewAdapter(collection)
+				{
+					Header = new Grid { WidthRequest = 45, HeightRequest = 35 },
+					Footer = footer,
+					EmptyView = new Grid()
+				};
+				using var prefix = new ZeroWidthAdapter(prefixItems);
+				using var suffix = new ZeroWidthAdapter(suffixItems);
+				using var configBuilder = new ConcatAdapter.Config.Builder();
+				using var config = configBuilder.SetIsolateViewTypes(isolateViewTypes).Build();
+				using var concat = new ConcatAdapter(config, prefix, adapter, suffix);
+				recycler.SetAdapter(concat);
+				try
+				{
+					await AssertLayout(65);
+					layout.ItemSpacing = 24;
+					await AssertLayout(65);
+					footer.WidthRequest = 80;
+					await AssertLayout(80);
+				}
+				finally
+				{
+					recycler.SetAdapter(original);
+				}
+
+				Task AssertLayout(double footerWidth) => AssertEventually(() =>
+				{
+					int gap = 2 * (int)recycler.Context.ToPixels(layout.ItemSpacing / 2);
+					var header = recycler.FindViewHolderForAdapterPosition(prefixItems)?.ItemView;
+					var empty = recycler.FindViewHolderForAdapterPosition(prefixItems + 1)?.ItemView;
+					var nativeFooter = recycler.FindViewHolderForAdapterPosition(prefixItems + 2)?.ItemView;
+					int gapCount = 2 + (prefixItems > 0 ? 1 : 0) + (suffixItems > 0 ? 1 : 0);
+					int viewportRight = recycler.Width - recycler.PaddingRight;
+					int expectedRight = viewportRight - suffixItems * gap;
+					return header is not null && empty is not null && nativeFooter is not null && empty.Width > 0 &&
+						Math.Abs(header.Width - recycler.Context.ToPixels(45)) <= 2 &&
+						Math.Abs(nativeFooter.Width - recycler.Context.ToPixels(footerWidth)) <= 2 &&
+						Math.Abs(empty.Width - (viewportRight - recycler.PaddingLeft - header.Width - nativeFooter.Width - gapCount * gap)) <= 2 &&
+						empty.Left == header.Right + gap &&
+						nativeFooter.Left == empty.Right + gap &&
+						(prefixItems > 1 || (Math.Abs(nativeFooter.Right - expectedRight) <= 2 &&
+							!recycler.CanScrollHorizontally(-1) && !recycler.CanScrollHorizontally(1)));
+				});
+			});
+		}
+
+		sealed class ZeroWidthAdapter(int itemCount) : RecyclerView.Adapter
+		{
+			public override int ItemCount => itemCount;
+
+			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
+				new SimpleViewHolder(new global::Android.Views.View(parent.Context)
+				{
+					LayoutParameters = new RecyclerView.LayoutParams(0, 1)
+				}, null);
+
+			public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
+			{
+			}
+		}
+
+		static Task AssertVerticalEmptyViewLayout(RecyclerView recyclerView) =>
+			AssertEventually(() =>
+			{
+				if (recyclerView.GetLayoutManager() is not LinearLayoutManager { Orientation: LinearLayoutManager.Vertical })
+					return false;
+
+				var header = recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView;
+				var empty = recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView;
+				var footer = recyclerView.FindViewHolderForAdapterPosition(2)?.ItemView;
+				if (header is null || empty is null || footer is null)
+					return false;
+
+				return Math.Abs(header.Height - (int)recyclerView.Context.ToPixels(40)) <= 2 &&
+					Math.Abs(footer.Height - (int)recyclerView.Context.ToPixels(48)) <= 2 &&
+					header.Top == recyclerView.PaddingTop &&
+					empty.Top == header.Bottom && empty.Height > 0 &&
+					footer.Top == empty.Bottom &&
+					Math.Abs(footer.Bottom - (recyclerView.Height - recyclerView.PaddingBottom)) <= 2 &&
+					!recyclerView.CanScrollVertically(-1) && !recyclerView.CanScrollVertically(1);
+			}, timeout: 5000, message: "The EmptyView and header/footer did not fit inside the vertical viewport.");
+
+		[Theory]
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(true, true, true, false)]
+		[InlineData(false, true, false, true)]
+		[InlineData(true, true, true, true)]
+		public async Task HorizontalEmptyViewFitsWithProtectedSideHelpers(bool gridLayout, bool useCustomBinding, bool useCustomViewTypes, bool useCustomSideHolders)
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 12),
+				Header = useCustomBinding ? 45d : new Grid { WidthRequest = 45, HeightRequest = 35 },
+				HeaderTemplate = useCustomBinding ? CreateWidthRequestTemplate() : null,
+				Footer = "Footer",
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+				var originalAdapter = Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
+				using var adapter = new ProtectedSideHelpersEmptyViewAdapter(collectionView, useCustomViewTypes, useCustomSideHolders);
+				recyclerView.SetAdapter(adapter);
+				try
+				{
+					await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+					Assert.InRange(Math.Abs(recyclerView.FindViewHolderForAdapterPosition(0).ItemView.Width -
+						(int)recyclerView.Context.ToPixels(useCustomBinding ? 60 : 45)), 0, 2);
+					Assert.True(recyclerView.FindViewHolderForAdapterPosition(2).ItemView.Width > 0);
+
+					if (useCustomSideHolders)
+					{
+						var header = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0));
+						var footer = Assert.IsType<TextView>(recyclerView.FindViewHolderForAdapterPosition(2).ItemView);
+						header.View.WidthRequest = 72;
+						footer.SetMinimumWidth((int)recyclerView.Context.ToPixels(90));
+						await AssertEventually(() =>
+							header.ItemView.Width == (int)recyclerView.Context.ToPixels(72) &&
+							footer.Width == (int)recyclerView.Context.ToPixels(90));
+						await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+
+						recyclerView.SwapAdapter(originalAdapter, true);
+						adapter.Footer = collectionView.Footer;
+						recyclerView.SwapAdapter(adapter, true);
+						await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+						Assert.Same(footer, recyclerView.FindViewHolderForAdapterPosition(2).ItemView);
+					}
+
+					if (useCustomBinding)
+					{
+						adapter.Header = 65d;
+						adapter.NotifyItemChanged(0);
+						await AssertEventually(() =>
+							recyclerView.FindViewHolderForAdapterPosition(0) is { } header &&
+							Math.Abs(header.ItemView.Width - (int)recyclerView.Context.ToPixels(80)) <= 2);
+						await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 12);
+					}
+
+					if (collectionView.ItemsLayout is GridItemsLayout grid)
+						grid.HorizontalItemSpacing = 24;
+					else
+						((LinearItemsLayout)collectionView.ItemsLayout).ItemSpacing = 24;
+					await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 24);
+				}
+				finally
+				{
+					recyclerView.SetAdapter(originalAdapter);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalEmptyViewFitsWhenHeaderAndFooterShareAViewType(bool gridLayout)
+		{
+			SetupBuilder();
+			var template = CreateWidthRequestTemplate();
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 0),
+				Header = 45d,
+				Footer = 65d,
+				HeaderTemplate = template,
+				FooterTemplate = template,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var originalAdapter = recyclerView.GetAdapter();
+				using var adapter = new SharedSideViewTypeEmptyViewAdapter(collectionView);
+				recyclerView.SetAdapter(adapter);
+				try
+				{
+					await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 0);
+					Assert.InRange(Math.Abs(recyclerView.FindViewHolderForAdapterPosition(0).ItemView.Width -
+						(int)recyclerView.Context.ToPixels(45)), 0, 2);
+					Assert.InRange(Math.Abs(recyclerView.FindViewHolderForAdapterPosition(2).ItemView.Width -
+						(int)recyclerView.Context.ToPixels(65)), 0, 2);
+				}
+				finally
+				{
+					recyclerView.SetAdapter(originalAdapter);
+				}
+			});
+		}
+
+		sealed class SharedSideViewTypeEmptyViewAdapter : EmptyViewAdapter
+		{
+			const int SideViewType = -1000;
+
+			internal SharedSideViewTypeEmptyViewAdapter(CollectionView collectionView) : base(collectionView)
+			{
+				Header = collectionView.Header;
+				Footer = collectionView.Footer;
+				HeaderTemplate = collectionView.HeaderTemplate;
+				FooterTemplate = collectionView.FooterTemplate;
+				EmptyView = collectionView.EmptyView;
+			}
+
+			public override int GetItemViewType(int position) =>
+				position is 0 or 2 ? SideViewType : base.GetItemViewType(position);
+
+			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType) =>
+				viewType == SideViewType
+					? CreateHeaderFooterViewHolder(Header, HeaderTemplate, parent.Context)
+					: base.OnCreateViewHolder(parent, viewType);
+		}
+
+		sealed class ProtectedSideHelpersEmptyViewAdapter : EmptyViewAdapter
+		{
+			readonly bool _useCustomViewTypes;
+			readonly bool _useCustomSideHolders;
+
+			internal ProtectedSideHelpersEmptyViewAdapter(CollectionView collectionView, bool useCustomViewTypes, bool useCustomSideHolders) : base(collectionView)
+			{
+				_useCustomViewTypes = useCustomViewTypes;
+				_useCustomSideHolders = useCustomSideHolders;
+				Header = collectionView.Header;
+				HeaderTemplate = collectionView.HeaderTemplate;
+				Footer = collectionView.Footer;
+				EmptyView = collectionView.EmptyView;
+			}
+
+			public override int GetItemViewType(int position)
+			{
+				if (_useCustomSideHolders && position == 2)
+					return -1000;
+				int viewType = base.GetItemViewType(position);
+				return _useCustomViewTypes && (position is 0 or 2) ? viewType - 1000 : viewType;
+			}
+
+			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType)
+			{
+				if (viewType == GetItemViewType(0))
+					return _useCustomSideHolders
+						? new TemplatedItemViewHolder(new ItemContentView(parent.Context), HeaderTemplate, isSelectionEnabled: false)
+						: CreateHeaderFooterViewHolder(Header, HeaderTemplate, parent.Context);
+				if (viewType == GetItemViewType(2))
+					return _useCustomSideHolders
+						? new SimpleViewHolder(new TextView(parent.Context) { Text = (string)Footer }, null)
+						: CreateHeaderFooterViewHolder(Footer, FooterTemplate, parent.Context);
+				return base.OnCreateViewHolder(parent, viewType);
+			}
+
+			public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
+			{
+				if (position == 0 && holder is TemplatedItemViewHolder templated)
+				{
+					BindTemplatedItemViewHolder(templated, (double)Header + 15);
+					return;
+				}
+
+				base.OnBindViewHolder(holder, position);
+			}
+
+			public override void OnViewAttachedToWindow(global::Java.Lang.Object holder)
+			{
+				// A derived adapter could previously replace the inherited no-op.
+			}
+
+			public override void OnAttachedToRecyclerView(RecyclerView recyclerView)
+			{
+				// A derived adapter could previously replace the inherited no-op.
+			}
+		}
+
+		[Theory]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false, false)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false, true)]
+		[InlineData(ItemsLayoutOrientation.Vertical, false, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, true, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, true, true)]
+		public async Task EmptyViewRecoversCustomSideSizeAfterSameSizeRebind(ItemsLayoutOrientation orientation, bool useFooter, bool useProtectedFactory)
+		{
+			SetupBuilder();
+			bool vertical = orientation == ItemsLayoutOrientation.Vertical;
+			var side = new HeaderFooterSize(45);
+			var sideTemplate = new DataTemplate(() =>
+			{
+				var view = new Grid();
+				view.SetBinding(vertical ? VisualElement.HeightRequestProperty : VisualElement.WidthRequestProperty,
+					new Binding(nameof(HeaderFooterSize.Size)) { FallbackValue = 0d });
+				return view;
+			});
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = new LinearItemsLayout(orientation),
+				Header = useFooter ? null : side,
+				HeaderTemplate = useFooter ? null : sideTemplate,
+				Footer = useFooter ? side : null,
+				FooterTemplate = useFooter ? sideTemplate : null,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				var originalAdapter = recyclerView.GetAdapter();
+				var originalAnimator = recyclerView.GetItemAnimator();
+				using var adapter = new ReusableCustomSideAdapter(collectionView, useProtectedFactory)
+				{
+					Header = collectionView.Header,
+					HeaderTemplate = collectionView.HeaderTemplate,
+					Footer = collectionView.Footer,
+					FooterTemplate = collectionView.FooterTemplate,
+					EmptyView = collectionView.EmptyView
+				};
+				recyclerView.SetItemAnimator(null);
+				recyclerView.SetAdapter(adapter);
+				try
+				{
+					int sideSize = (int)recyclerView.Context.ToPixels(45);
+					int sidePosition = useFooter ? 1 : 0;
+					int emptyPosition = useFooter ? 0 : 1;
+					int SideSize(global::Android.Views.View view) => vertical ? view.Height : view.Width;
+					async Task AssertLayout()
+					{
+						if (vertical)
+						{
+							await AssertEventually(() =>
+								recyclerView.FindViewHolderForAdapterPosition(emptyPosition)?.ItemView is { } empty &&
+								empty.Height > 0 && empty.Height + sideSize == recyclerView.Height &&
+								!recyclerView.CanScrollVertically(-1) && !recyclerView.CanScrollVertically(1));
+						}
+						else
+						{
+							await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
+						}
+					}
+
+					await AssertLayout();
+					var holder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(sidePosition));
+					Assert.Equal(sideSize, SideSize(holder.ItemView));
+
+					var replacement = new HeaderFooterSize(45);
+					if (useFooter)
+						adapter.Footer = replacement;
+					else
+						adapter.Header = replacement;
+					if (useProtectedFactory)
+					{
+						// Measure only the EmptyView so the side's native OnMeasure cannot refill the cache.
+						recyclerView.SuppressLayout(true);
+						try
+						{
+							adapter.OnBindViewHolder(holder, sidePosition);
+							var empty = recyclerView.FindViewHolderForAdapterPosition(emptyPosition).ItemView;
+							int MeasureEmptyView()
+							{
+								empty.ForceLayout();
+								empty.Measure(0, 0); // EmptyView measures against the viewport, not these specs.
+								return vertical ? empty.MeasuredHeight : empty.MeasuredWidth;
+							}
+
+							Assert.Equal(0, MeasureEmptyView());
+							await DrainPostedSideReport(recyclerView);
+							int available = SideSize(recyclerView) - sideSize;
+							Assert.InRange(MeasureEmptyView(), available - 1, available + 1);
+						}
+						finally
+						{
+							recyclerView.SuppressLayout(false);
+						}
+					}
+					else
+					{
+						adapter.NotifyItemChanged(sidePosition);
+					}
+					await AssertEventually(() => ReferenceEquals(holder.View.BindingContext, replacement));
+					Assert.Same(holder, recyclerView.FindViewHolderForAdapterPosition(sidePosition));
+					Assert.Equal(sideSize, SideSize(holder.ItemView));
+
+					if (vertical)
+						collectionView.HeightRequest = 250;
+					else
+						collectionView.WidthRequest = 250;
+					int resizedSize = (int)recyclerView.Context.ToPixels(250);
+					await AssertEventually(() => Math.Abs(SideSize(recyclerView) - resizedSize) <= 1);
+					await AssertLayout();
+				}
+				finally
+				{
+					recyclerView.SetAdapter(originalAdapter);
+					recyclerView.SetItemAnimator(originalAnimator);
+				}
+			});
+		}
+
+		sealed class ReusableCustomSideAdapter(CollectionView collectionView, bool useProtectedFactory) : EmptyViewAdapter(collectionView)
+		{
+			const int SideViewType = -1000;
+
+			int SidePosition => HeaderTemplate is not null ? 0 : ItemCount - 1;
+
+			public override int GetItemViewType(int position) => position == SidePosition ? SideViewType : base.GetItemViewType(position);
+
+			public override RecyclerView.ViewHolder OnCreateViewHolder(global::Android.Views.ViewGroup parent, int viewType)
+			{
+				if (viewType != SideViewType)
+					return base.OnCreateViewHolder(parent, viewType);
+
+				var template = HeaderTemplate ?? FooterTemplate;
+				return useProtectedFactory
+					? CreateHeaderFooterViewHolder(Header ?? Footer, template, parent.Context)
+					: new TemplatedItemViewHolder(new ItemContentView(parent.Context), template, isSelectionEnabled: false);
+			}
+
+			public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
+			{
+				if (position == SidePosition && holder is TemplatedItemViewHolder templated)
+					BindTemplatedItemViewHolder(templated, HeaderTemplate is not null ? Header : Footer);
+				else
+					base.OnBindViewHolder(holder, position);
+			}
+		}
+
+		sealed record HeaderFooterSize(double Size);
+
+		static async Task DrainPostedSideReport(RecyclerView recyclerView)
+		{
+			var posted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			Assert.True(recyclerView.Post(posted.SetResult));
+			await posted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RecycledDirectEmptyViewSideSurvivesCustomBinding(bool useFooter)
+		{
+			SetupBuilder();
+			var side = new Grid { WidthRequest = 45, HeightRequest = 35 };
+			var collection = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				var originalAdapter = recycler.GetAdapter();
+				using var adapter = new DirectSideBindingAdapter(collection, side, useFooter);
+				recycler.SetAdapter(adapter);
+				try
+				{
+					await AssertHorizontalEmptyViewLayout(recycler, !useFooter, useFooter, 0);
+					int position = useFooter ? 1 : 0;
+					var holder = Assert.IsType<SimpleViewHolder>(recycler.FindViewHolderForAdapterPosition(position));
+					var container = Assert.IsAssignableFrom<ItemContentView>(holder.ItemView);
+					var logicalChildren = ((IElementController)collection).LogicalChildren;
+					int logicalChildCount = logicalChildren.Count;
+					Assert.Equal(1, container.ChildCount);
+					var nativeChild = container.GetChildAt(0);
+					Assert.Contains(side, logicalChildren);
+
+					adapter.OnViewRecycled(holder);
+					Assert.Null(side.Parent);
+					Assert.DoesNotContain(side, logicalChildren);
+					nativeChild.Alpha = 1;
+					adapter.OnBindViewHolder(holder, position);
+					Assert.Equal(0.5f, nativeChild.Alpha);
+					container.RequestLayout();
+
+					await AssertEventually(() => ReferenceEquals(side.Parent, collection));
+					Assert.Equal(1, container.ChildCount);
+					Assert.Same(nativeChild, container.GetChildAt(0));
+					Assert.Same(adapter.SideContext, side.BindingContext);
+					Assert.Contains(side, logicalChildren);
+					Assert.Equal(logicalChildCount, logicalChildren.Count);
+
+					side.WidthRequest = 70;
+					await AssertEventually(() => container.Width == (int)recycler.Context.ToPixels(70));
+					Assert.Same(holder, recycler.FindViewHolderForAdapterPosition(position));
+					await AssertHorizontalEmptyViewLayout(recycler, !useFooter, useFooter, 0);
+				}
+				finally
+				{
+					recycler.SetAdapter(originalAdapter);
+				}
+			});
+		}
+
+		sealed class DirectSideBindingAdapter : EmptyViewAdapter
+		{
+			readonly View _side;
+			readonly int _position;
+			internal object SideContext { get; } = new();
+
+			internal DirectSideBindingAdapter(CollectionView collection, View side, bool useFooter) : base(collection)
+			{
+				_side = side;
+				_position = useFooter ? 1 : 0;
+				Header = useFooter ? null : side;
+				Footer = useFooter ? side : null;
+				EmptyView = collection.EmptyView;
+			}
+
+			public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
+			{
+				if (position == _position)
+				{
+					var container = (global::Android.Views.ViewGroup)holder.ItemView;
+					container.GetChildAt(0).Alpha = 0.5f;
+					_side.BindingContext = SideContext;
+				}
+				else
+					base.OnBindViewHolder(holder, position);
+			}
+		}
+
+		[Fact]
+		public async Task ReportingEmptyViewSideSizeDoesNotAllocateWhenNoLayoutIsNeeded()
+		{
+			SetupBuilder();
+			var collection = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				Header = "Header",
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collection, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recycler, true, false, 0);
+				var adapter = Assert.IsType<EmptyViewAdapter>(recycler.GetAdapter());
+				Assert.Equal(0, MeasureSideReportAllocations(adapter, recycler, recycler.FindViewHolderForAdapterPosition(0)));
+				Assert.Equal(0, MeasureSideReportAllocations(adapter, recycler, recycler.FindViewHolderForAdapterPosition(1)));
+				Assert.Equal(0, MeasureSkippedSideReportAllocations(adapter, recycler));
+
+				using var customAdapter = new EmptySideSizeReportAdapter(collection);
+				customAdapter.TryScheduleCustomSideSizeReport(recycler);
+				long pendingReportAllocations = MeasureSkippedSideReportAllocations(customAdapter, recycler);
+				await DrainPostedSideReport(recycler);
+				Assert.Equal(0, pendingReportAllocations);
+			});
+		}
+
+		sealed class EmptySideSizeReportAdapter(CollectionView collectionView) : EmptyViewAdapter(collectionView)
+		{
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static long MeasureSkippedSideReportAllocations(EmptyViewAdapter adapter, RecyclerView recycler)
+		{
+			for (int i = 0; i < 128; i++)
+				adapter.TryScheduleCustomSideSizeReport(recycler);
+
+			long start = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 128; i++)
+				adapter.TryScheduleCustomSideSizeReport(recycler);
+			return GC.GetAllocatedBytesForCurrentThread() - start;
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static long MeasureSideReportAllocations(EmptyViewAdapter adapter, RecyclerView recycler, RecyclerView.ViewHolder holder)
+		{
+			for (int i = 0; i < 128; i++)
+				adapter.ReportSideSize(recycler, holder);
+
+			long start = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 128; i++)
+				adapter.ReportSideSize(recycler, holder);
+			return GC.GetAllocatedBytesForCurrentThread() - start;
+		}
+
+		[Fact]
+		public async Task ReplacedEmptyViewHeaderDoesNotRetainCollectionView()
+		{
+			SetupBuilder();
+			var header = new Grid { WidthRequest = 45, HeightRequest = 35 };
+			var reference = await ReplaceHeaderAndDisconnectCollectionView(header);
+
+			await AssertionExtensions.WaitForGC(reference);
+			GC.KeepAlive(header);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		async Task<WeakReference> ReplaceHeaderAndDisconnectCollectionView(View header)
+		{
+			var host = new Grid();
+			var collection = new CollectionView
+			{
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				Header = header,
+				EmptyView = new Grid()
+			};
+			await CreateHandlerAndAddToWindow<LayoutHandler>(host, async _ =>
+			{
+				host.Add(collection);
+				var handler = Assert.IsType<CollectionViewHandler>(collection.Handler);
+				var recyclerView = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, false, 0);
+				Assert.Same(header, Assert.IsType<SimpleViewHolder>(recyclerView.FindViewHolderForAdapterPosition(0)).View);
+				collection.Header = null;
+				await AssertHorizontalEmptyViewLayout(recyclerView, false, false, 0);
+				Assert.Null(header.Parent);
+				host.Remove(collection);
+				((IElementHandler)handler).DisconnectHandler();
+			});
+			return new WeakReference(collection);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReboundDirectEmptyViewSideRestoresContentAndTracksSize(bool useFooter)
+		{
+			SetupBuilder();
+
+			var side = new Grid { WidthRequest = 45, HeightRequest = 35 };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = LinearItemsLayout.Horizontal,
+				Header = useFooter ? null : side,
+				Footer = useFooter ? side : null,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recyclerView, !useFooter, useFooter, 0);
+				var adapter = Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
+				var position = useFooter ? 1 : 0;
+				var holder = Assert.IsType<SimpleViewHolder>(recyclerView.FindViewHolderForAdapterPosition(position));
+				var container = Assert.IsAssignableFrom<ItemContentView>(holder.ItemView);
+				var logicalChildren = ((IElementController)collectionView).LogicalChildren;
+				int logicalChildCount = logicalChildren.Count;
+				Assert.Equal(1, container.ChildCount);
+				var nativeChild = container.GetChildAt(0);
+				Assert.Same(collectionView, side.Parent);
+				Assert.Contains(side, logicalChildren);
+
+				adapter.OnViewRecycled(holder);
+				Assert.Equal(0, container.ChildCount);
+				Assert.Null(side.Parent);
+				Assert.DoesNotContain(side, logicalChildren);
+				adapter.OnBindViewHolder(holder, position);
+				Assert.Equal(1, container.ChildCount);
+				Assert.Same(nativeChild, container.GetChildAt(0));
+				Assert.Same(collectionView, side.Parent);
+				Assert.Contains(side, logicalChildren);
+				Assert.Equal(logicalChildCount, logicalChildren.Count);
+
+				side.WidthRequest = 70;
+				await AssertEventually(() => holder.ItemView.Width == (int)recyclerView.Context.ToPixels(70));
+				Assert.Same(holder, recyclerView.FindViewHolderForAdapterPosition(position));
+				await AssertHorizontalEmptyViewLayout(recyclerView, !useFooter, useFooter, 0);
+			});
+		}
+
+		static IItemsLayout CreateEmptyViewTestLayout(bool gridLayout, ItemsLayoutOrientation orientation, double spacing) =>
+			gridLayout
+				? new GridItemsLayout(2, orientation) { HorizontalItemSpacing = spacing, VerticalItemSpacing = spacing }
+				: new LinearItemsLayout(orientation) { ItemSpacing = spacing };
+
+		static DataTemplate CreateWidthRequestTemplate(string path = ".") => new DataTemplate(() =>
+		{
+			var view = new Grid { HeightRequest = 40 };
+			view.SetBinding(VisualElement.WidthRequestProperty, path);
+			return view;
+		});
+
+		sealed class WidthRequestTemplateSelector : DataTemplateSelector
+		{
+			readonly DataTemplate _template = CreateWidthRequestTemplate(nameof(HeaderFooterWidth.Width));
+
+			protected override DataTemplate OnSelectTemplate(object item, BindableObject container) => _template;
+		}
+
+		sealed class HeaderFooterWidth(double width) : BindableObject
+		{
+			public double Width { get; private set; } = width;
+
+			public void SetWidth(double value)
+			{
+				Width = value;
+				OnPropertyChanged(nameof(Width));
+			}
+		}
+
+		static Task AssertHorizontalEmptyViewLayout(RecyclerView recyclerView, bool hasHeader, bool hasFooter, double spacing)
+		{
+			return AssertEventually(() =>
+			{
+				int expectedCount = 1 + (hasHeader ? 1 : 0) + (hasFooter ? 1 : 0);
+				if (recyclerView.GetAdapter() is not EmptyViewAdapter adapter || adapter.ItemCount != expectedCount)
+					return false;
+
+				var header = hasHeader ? recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView : null;
+				var empty = recyclerView.FindViewHolderForAdapterPosition(hasHeader ? 1 : 0)?.ItemView;
+				var footer = hasFooter ? recyclerView.FindViewHolderForAdapterPosition(expectedCount - 1)?.ItemView : null;
+				if (empty is null || empty.Width <= 0 || (hasHeader && header is null) || (hasFooter && footer is null))
+					return false;
+
+				int gap = 2 * (int)recyclerView.Context.ToPixels(spacing / 2);
+				int nextLeft = recyclerView.PaddingLeft;
+
+				if (header is not null)
+				{
+					if (Math.Abs(header.Left - nextLeft) > 2)
+						return false;
+					nextLeft = header.Right + gap;
+				}
+
+				if (Math.Abs(empty.Left - nextLeft) > 2)
+					return false;
+				nextLeft = empty.Right;
+
+				if (footer is not null)
+				{
+					if (Math.Abs(footer.Left - (nextLeft + gap)) > 2)
+						return false;
+					nextLeft = footer.Right;
+				}
+
+				int viewportRight = recyclerView.Width - recyclerView.PaddingRight;
+				return nextLeft <= viewportRight && Math.Abs(nextLeft - viewportRight) <= 2 &&
+					Math.Abs(empty.Height - (recyclerView.Height - recyclerView.PaddingTop - recyclerView.PaddingBottom)) <= 2 &&
+					!recyclerView.CanScrollHorizontally(-1) && !recyclerView.CanScrollHorizontally(1);
+			}, timeout: 5000, message: "The EmptyView and header/footer did not fit inside the horizontal viewport.");
+		}
+
+		[Theory]
 		[InlineData(0, false)]
 		[InlineData(1, false)]
 		[InlineData(2, false)]
@@ -382,9 +1978,6 @@ namespace Microsoft.Maui.DeviceTests
 					var empty = Assert.IsType<EmptyViewContentView>(
 						recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView);
 					Assert.True(recyclerView.Height > 0);
-					// This fix covers height only: horizontal EmptyView keeps its existing viewport width,
-					// so a nonzero-width header still places the footer beyond the initial viewport.
-					Assert.InRange(System.Math.Abs(recyclerView.Width - empty.Width), 0, 2);
 
 					if (horizontal)
 					{
@@ -396,6 +1989,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else
 					{
+						Assert.InRange(System.Math.Abs(recyclerView.Width - empty.Width), 0, 2);
 						Assert.InRange(empty.Height, 1, recyclerView.Height - 1);
 						if (headerFooterKind != 2)
 						{

@@ -52,20 +52,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			platformView.RemoveFromParent();
 			AddView(platformView);
 
-			if (View is VisualElement visualElement)
-			{
-				visualElement.MeasureInvalidated += ElementMeasureInvalidated;
-			}
-
+			SetMeasureInvalidationSubscription(true);
 			return nativeContent;
 		}
 
 		internal void Recycle(View realizedView = null, (AView Container, AView Platform) nativeContent = default)
 		{
-			if ((realizedView ?? View) is VisualElement visualElement)
-			{
-				visualElement.MeasureInvalidated -= ElementMeasureInvalidated;
-			}
+			SetMeasureInvalidationSubscription(false, realizedView);
 
 			var attachedView = nativeContent.Container ?? nativeContent.Platform ?? Content?.ContainerView ?? Content?.PlatformView;
 
@@ -80,6 +73,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_reportMeasure = null;
 			_previousPixelWidth = -1;
 			_previousPixelHeight = -1;
+		}
+
+		internal void SetMeasureInvalidationSubscription(bool subscribe, View realizedView = null)
+		{
+			if ((realizedView ?? View) is not VisualElement visualElement)
+				return;
+
+			if (subscribe)
+				visualElement.MeasureInvalidated += ElementMeasureInvalidated;
+			else
+				visualElement.MeasureInvalidated -= ElementMeasureInvalidated;
 		}
 
 		internal void HandleItemSizingStrategy(Action<Size> reportMeasure, Size? size)
