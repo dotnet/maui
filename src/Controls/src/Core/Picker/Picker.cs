@@ -380,7 +380,7 @@ namespace Microsoft.Maui.Controls
 							itemBinding is null) ||
 						(indexIsUnbound && CanReconcileWithReattachedItem) ||
 						((indexIsUnbound || CanReconcileWithAppliedIndex(indexBinding)) &&
-						 itemBinding is MultiBinding multiBinding && HasOnlyIndependentSources(multiBinding));
+						 itemBinding is MultiBinding multiBinding && HasOnlyIndependentSources(multiBinding, this));
 				}
 
 				if (itemBinding is null &&

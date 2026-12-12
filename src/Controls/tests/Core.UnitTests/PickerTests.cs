@@ -3284,6 +3284,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { (0, (object)"B") }, observed);
 		}
 
+		[Fact]
+		public void IndependentAncestorItemReconcilesRemovalBeforeCollectionObservers()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var picker = new Picker();
+			var owner = new PickerSelectionContext(items, "B");
+			var parent = new ContentView { BindingContext = owner, Content = picker };
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			{
+				Mode = BindingMode.TwoWay,
+				Bindings =
+				[
+					new TypedBinding<PickerSelectionContext, string>(model => (model.SelectedItem, true),
+						(model, item) => model.SelectedItem = item, null)
+					{
+						Mode = BindingMode.TwoWay,
+						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+					}
+				],
+				Converter = new PickerItemConverter()
+			});
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay, source: owner));
+			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var writes = owner.ItemWrites;
+
+			picker.BindingContext = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(writes, owner.ItemWrites);
+			GC.KeepAlive(parent);
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
