@@ -2489,6 +2489,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("repeated range", "Insert", 0, 2)]
 		[InlineData("repeated after distinct group", "Insert", 2, 1)]
 		[InlineData("inconsistent", "Reset", -1, 0)]
+		[InlineData("inconsistent existing group", "Reset", -1, 0)]
 		[InlineData("interleaved scalar", "Reset", -1, 0)]
 		public async Task AddingIndexlessGroupsUsesInsertionOnlyForConsistentRange(string scenario, string action, int index, int count)
 		{
@@ -2505,7 +2506,8 @@ namespace Microsoft.Maui.DeviceTests
 					groups.Add(new List<string> { "Middle" });
 				if (scenario == "interleaved scalar")
 					groups.Add("ignored");
-				groups.Add(new List<string> { "Last" });
+				var last = new List<string> { "Last" };
+				groups.Add(last);
 				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
 				var notifier = new MockCollectionChangedNotifier();
 				using var source = new ObservableGroupedSource(collectionView, notifier);
@@ -2517,7 +2519,12 @@ namespace Microsoft.Maui.DeviceTests
 					_ => [added]
 				};
 				var insertionIndex = repeatedAfterDistinctGroup ? 2 : 1;
-				groups.InsertWithoutIndex(insertionIndex, inserted, scenario == "inconsistent" ? [new List<string> { "Unexpected" }] : null);
+				groups.InsertWithoutIndex(insertionIndex, inserted, scenario switch
+				{
+					"inconsistent" => new object[] { new List<string> { "Unexpected" } },
+					"inconsistent existing group" => new object[] { last },
+					_ => null
+				});
 
 				Assert.Equal((action, index, count), Assert.Single(notifier.Changes));
 				Assert.Equal(added[0], source.GetItem(insertionIndex));
@@ -2525,21 +2532,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ObsoleteIndexlessAdditionFindsNoMatchWithoutRescanningRepeatedGroups()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const int groupCount = 512;
+				const int rangeLength = 256;
+				var repeated = new List<string> { "Repeated" };
+				var obsolete = new List<string> { "Replaced before notification" };
+				var groups = new IndexlessGroupCollection();
+				for (int n = 0; n < groupCount; n++)
+					groups.Add(repeated);
+
+				var notifier = new MockCollectionChangedNotifier();
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+				var added = Enumerable.Repeat<IEnumerable<string>>(repeated, rangeLength).ToArray();
+				added[^1] = obsolete;
+				var reported = new IndexReadCountingRange(added.Cast<object>().ToList());
+				RunWhileUiQueueIsBlocked(() =>
+				{
+					groups.InsertWithoutIndex(0, added, reported);
+					groups.ReplaceWithoutIndex(rangeLength - 1, repeated);
+				});
+				Assert.Empty(notifier.Changes);
+				await collectionView.Dispatcher.DispatchAsync(() => { }).WaitAsync(System.TimeSpan.FromSeconds(10));
+
+				Assert.Equal(2, notifier.Changes.Count);
+				Assert.All(notifier.Changes, change => Assert.Equal(("Reset", -1, 0), change));
+				Assert.Equal(groupCount + rangeLength, source.Count);
+				Assert.InRange(reported.IndexReads, 1, (groupCount + rangeLength) * 8);
+			});
+		}
+
 		sealed class IndexlessGroupCollection : ObservableCollection<object>
 		{
-			public void InsertWithoutIndex(int index, IEnumerable<string>[] groups, IEnumerable<string>[] reportedGroups = null) =>
+			public void InsertWithoutIndex(int index, IEnumerable<string>[] groups, IList reportedGroups = null) =>
 				InsertGroups(index, groups, reportedGroups, indexed: false);
 
-			public void InsertGroups(int index, IEnumerable<string>[] groups, IEnumerable<string>[] reportedGroups = null, bool indexed = true)
+			public void InsertGroups(int index, IEnumerable<string>[] groups, IList reportedGroups = null, bool indexed = true)
 			{
 				var start = indexed ? index : -1;
 				foreach (var group in groups)
 					Items.Insert(index++, group);
 
 				reportedGroups ??= groups;
-				OnCollectionChanged(reportedGroups.Length == 1
-					? new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, (object)reportedGroups[0], start)
-					: new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, (IList)reportedGroups, start));
+				OnCollectionChanged(reportedGroups.Count == 1
+					? new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, reportedGroups[0], start)
+					: new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, reportedGroups, start));
 			}
 
 			public void RefreshWithoutIndex(object group, object oldGroup = null) =>

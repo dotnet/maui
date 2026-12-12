@@ -1109,19 +1109,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& SameGroup(_groupItems[_groupItems.Count - 1 - suffix], _groupSource[expectedCount - 1 - suffix]))
 				suffix++;
 
-			for (int n = _groupItems.Count - suffix; n <= prefix; n++)
-			{
-				int offset = 0;
-				for (; offset < addedGroups.Count; offset++)
-				{
-					var group = addedGroups[offset];
-					var current = _groupSource[n + offset];
-					if (!SameGroup(group, current))
-						break;
-				}
+			var first = _groupItems.Count - suffix;
+			if (first > prefix)
+				return -1;
 
-				if (offset == addedGroups.Count)
-					return n;
+			var prefixes = ArrayPool<int>.Shared.Rent(addedGroups.Count);
+			try
+			{
+				BuildMatchPrefixes(addedGroups, null, prefixes);
+				var matched = 0;
+				for (int n = first; n < prefix + addedGroups.Count; n++)
+				{
+					matched = AdvanceRefreshMatch(addedGroups, null, prefixes, matched, _groupSource[n], null);
+					if (matched == addedGroups.Count)
+						return n - matched + 1;
+				}
+			}
+			finally
+			{
+				ArrayPool<int>.Shared.Return(prefixes);
 			}
 
 			return -1;
@@ -1332,14 +1338,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// A prefix table avoids rescanning repeated group references for every start.
 			var replacementItems = changesReferences ? newItems : null;
-			var prefixes = ArrayPool<int>.Shared.Rent(newItems.Count);
+			var prefixes = ArrayPool<int>.Shared.Rent(oldItems.Count);
 			try
 			{
-				prefixes[0] = 0;
-				for (int n = 1; n < newItems.Count; n++)
-					prefixes[n] = AdvanceRefreshMatch(oldItems, replacementItems,
-						prefixes, prefixes[n - 1], oldItems[n], changesReferences ? newItems[n] : null);
-
+				BuildMatchPrefixes(oldItems, replacementItems, prefixes);
 				var start = -1;
 				var matched = 0;
 				for (int n = 0; n < _groupItems.Count; n++)
@@ -1360,6 +1362,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				ArrayPool<int>.Shared.Return(prefixes);
 			}
+		}
+
+		static void BuildMatchPrefixes(IList items, IList replacementItems, int[] prefixes)
+		{
+			prefixes[0] = 0;
+			for (int n = 1; n < items.Count; n++)
+				prefixes[n] = AdvanceRefreshMatch(items, replacementItems,
+					prefixes, prefixes[n - 1], items[n], replacementItems?[n]);
 		}
 
 		static int AdvanceRefreshMatch(IList oldItems, IList newItems, int[] prefixes, int matched, object oldGroup, object newGroup)
