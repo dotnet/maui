@@ -693,7 +693,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		Dictionary<IEnumerable, Queue<IItemsViewSource>> CaptureGroupSnapshots(int index, int count,
-			bool includePlainLists, HashSet<object> excludedLists = null)
+			bool includePlainLists, HashSet<object> excludedLists = null, bool includeMaterializedGroups = false)
 		{
 			var snapshots = new Dictionary<IEnumerable, Queue<IItemsViewSource>>(ReferenceEqualityComparer.Instance);
 			for (int n = index; n < index + count; n++)
@@ -704,6 +704,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					ObservableItemsSource observable => observable.OriginalCollection,
 					ListSource { HasLiveCount: true } list when includePlainLists && excludedLists?.Contains(list.WrappedList) != true
 						=> list.WrappedList,
+					ListSource { HasLiveCount: false } list when includeMaterializedGroups => list.OriginalSource,
 					_ => null,
 				};
 				if (group is not null)
@@ -729,6 +730,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (HasLiveCount(source))
 				_liveCountGroups++;
+			else if (source is ListSource list)
+				list.RefreshMaterializedItems();
 			return source;
 		}
 
@@ -902,14 +905,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var single = _groups[oldIndex];
 				if ((single is ObservableItemsSource observable && ReferenceEquals(observable.OriginalCollection, newGroups[0])) ||
-					(single is ListSource list && list.WrapsList(newGroups[0])))
+					(single is ListSource list && ReferenceEquals(list.OriginalSource, newGroups[0])))
 				{
+					var previousCount = single.Count;
+					if (single is ListSource plain)
+						plain.RefreshMaterializedItems();
 					if (oldIndex != newIndex)
 					{
 						_groups.RemoveAt(oldIndex);
 						_groups.Insert(newIndex, single);
-						_groupOffsets.Invalidate();
 					}
+					if (oldIndex != newIndex || previousCount != single.Count)
+						_groupOffsets.Invalidate();
 					return single.Count;
 				}
 
@@ -917,7 +924,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return InsertGroups(newIndex, newGroups, prepared);
 			}
 
-			var snapshots = CaptureGroupSnapshots(oldIndex, oldCount, includePlainLists: true);
+			var snapshots = CaptureGroupSnapshots(oldIndex, oldCount, includePlainLists: true, includeMaterializedGroups: true);
 			for (int n = oldIndex; n < oldIndex + oldCount; n++)
 				if (HasLiveCount(_groups[n]))
 					_liveCountGroups--;

@@ -2979,19 +2979,22 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false, false, false)]
-		[InlineData(false, false, false, false)]
-		[InlineData(true, true, false, false)]
-		[InlineData(false, true, false, false)]
-		[InlineData(true, false, true, false)]
-		[InlineData(false, false, true, false)]
-		[InlineData(false, false, true, true)]
-		public Task QueuedGroupedIndexScrollRequiresTheOriginalPlainListOccurrence(
-			bool retainsGroup, bool bulk, bool indexlessRemove, bool repeated)
+		[InlineData(true, false, false, false, false)]
+		[InlineData(false, false, false, false, false)]
+		[InlineData(true, true, false, false, false)]
+		[InlineData(false, true, false, false, false)]
+		[InlineData(true, false, true, false, false)]
+		[InlineData(false, false, true, false, false)]
+		[InlineData(false, false, true, true, false)]
+		[InlineData(true, false, false, false, true)]
+		[InlineData(true, true, false, false, true)]
+		public Task QueuedGroupedIndexScrollRequiresTheOriginalGroupOccurrence(
+			bool retainsGroup, bool bulk, bool indexlessRemove, bool repeated, bool materialized)
 		{
-			var first = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
+			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
+			IEnumerable<string> first = materialized ? rows.Where(_ => true) : rows;
 			var second = new List<string> { "second" };
-			var groups = new RangeObservableCollection<List<string>> { first };
+			var groups = new RangeObservableCollection<IEnumerable<string>> { first };
 			if (bulk || repeated)
 				groups.Add(repeated ? first : second);
 			var view = CreateCollectionView(groups);
@@ -3013,6 +3016,8 @@ namespace Microsoft.Maui.DeviceTests
 								groups.RemoveWithoutIndex(retainsGroup ? groups.Count - 1 : 0);
 							else
 							{
+								if (materialized)
+									rows[0] = "refreshed";
 								var replacement = retainsGroup ? first : first.ToList();
 								if (bulk)
 									groups.ReplaceRange(0, 2, replacement, second);
@@ -3034,10 +3039,12 @@ namespace Microsoft.Maui.DeviceTests
 
 					await DispatchBarrier(view);
 					var finalNotification = indexlessRemove
-						? $"reset|count={initialCount + 2 - (retainsGroup ? 1 : first.Count)}"
+						? $"reset|count={initialCount + 2 - (retainsGroup ? 1 : rows.Count)}"
 						: $"change:0:{initialCount}|count={initialCount + 2}";
 					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}", finalNotification }, observer.Events);
+					if (materialized)
+						Assert.Equal("refreshed", adapter.ItemsSource.GetItem(0));
 					Layout(recycler);
 					Assert.Equal(retainsGroup ? 60 : 0,
 						Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager()).FindFirstVisibleItemPosition());

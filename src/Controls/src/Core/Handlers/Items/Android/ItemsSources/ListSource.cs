@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	sealed class ListSource : IItemsViewSource, IList
 	{
 		IList _itemsSource;
+		internal IEnumerable OriginalSource { get; }
 
 		public ListSource()
 		{
@@ -16,25 +17,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public ListSource(IList list)
 		{
 			_itemsSource = list;
+			OriginalSource = list;
 			HasLiveCount = true;
 		}
 
 		public ListSource(IEnumerable<object> enumerable)
 		{
+			OriginalSource = enumerable;
 			_itemsSource = new List<object>(enumerable);
 		}
 
 		public ListSource(IEnumerable enumerable)
 		{
-			_itemsSource = new List<object>();
+			OriginalSource = enumerable;
+			Materialize(enumerable);
+		}
 
-			if (enumerable == null)
-				return;
+		void Materialize(IEnumerable enumerable)
+		{
+			var items = new List<object>();
+			if (enumerable != null)
+				foreach (object item in enumerable)
+					items.Add(item);
+			_itemsSource = items;
+		}
 
-			foreach (object item in enumerable)
-			{
-				_itemsSource.Add(item);
-			}
+		internal void RefreshMaterializedItems()
+		{
+			if (!HasLiveCount)
+				Materialize(OriginalSource);
 		}
 
 		public int Count => _itemsSource.Count + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
