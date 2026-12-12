@@ -1930,15 +1930,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task MainThreadGroupedReplacementOvertakesBackgroundReplacementInAnotherGroup()
+		[Theory]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
+		public Task MainThreadGroupedReplacementOvertakesBackgroundReplacementInAnotherGroup(ItemsUpdatingScrollMode scrollMode)
 		{
 			var first = new ObservableCollection<string> { "a", "b" };
 			var second = new ObservableCollection<string> { "c", "d" };
 			var view = CreateCollectionView(new[] { first, second });
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;

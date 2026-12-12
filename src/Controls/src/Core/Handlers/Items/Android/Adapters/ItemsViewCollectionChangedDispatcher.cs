@@ -637,7 +637,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					 CanDeliverAppendInline(snapshot, change) ||
 					 (!_deliveringSelection && (preservesIndices
 						? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
-							UsesSynchronousReplacementCompatibilityMode &&
+							UsesSynchronousReplacementCompatibilityMode(snapshot) &&
 							_pendingMainThreadChangeCount == 0)) &&
 							CanDeliverReplacementInline(snapshot, change)
 						: _deliveringBackgroundChange && CanDeliverObserverMoveInline(snapshot, change))));
@@ -703,9 +703,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		bool UsesSynchronousReplacementCompatibilityMode =>
+		bool UsesSynchronousReplacementCompatibilityMode(MarshalingObservableCollection snapshot) =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } or
-				{ IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView };
+				{ IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } ||
+			(!IsReorderingAhead &&
+			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } &&
+			 _indexedSuffixSnapshot is { IsGroupedRoot: false } other && !ReferenceEquals(snapshot, other) &&
+			 HasOnlyBackgroundReplacements(other));
 
 		bool UsesSynchronousAppendCompatibilityMode =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None,
