@@ -205,6 +205,48 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void RemovingTransformClassRestoresDefaultRotation()
+		{
+			var label = new Label { StyleClass = ["tilted"] };
+			CreatePage(".tilted { transform: rotate(45); }", label);
+			Assert.Equal(45, label.Rotation);
+
+			label.StyleClass = [];
+			Assert.Equal(0, label.Rotation);
+		}
+
+		[Fact]
+		public void TransformRuleRemovalRestoresUnderlyingProperties()
+		{
+			var label = new Label { StyleClass = ["keep", "tilted"], TranslationY = 100 };
+			var page = CreatePage(".keep { rotate: 45; } .tilted { transform: rotate(45) translate(20,30); }", label);
+			Assert.Equal(20, label.TranslationX);
+			Assert.Equal(100, label.TranslationY);
+
+			label.StyleClass = ["keep"];
+			Assert.Equal(45, label.Rotation);
+			Assert.Equal(0, label.TranslationX);
+			Assert.Equal(100, label.TranslationY);
+
+			label.StyleClass = ["keep", "tilted"];
+			page.Content = null;
+			Assert.Equal(0, label.Rotation);
+			Assert.Equal(0, label.TranslationX);
+			Assert.Equal(100, label.TranslationY);
+		}
+
+		[Fact]
+		public void TransformNoneRevealsIndependentCssComponent()
+		{
+			var label = new Label();
+			CreatePage("label { rotate: 45; transform: rotate(65); } .reset { transform: none; }", label);
+			Assert.Equal(65, label.Rotation);
+
+			label.StyleClass = ["reset"];
+			Assert.Equal(45, label.Rotation);
+		}
+
+		[Fact]
 		public void ExplicitInheritRefreshesWhenTheParentValueChanges()
 		{
 			var label = new Label();

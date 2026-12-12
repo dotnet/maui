@@ -232,21 +232,27 @@ namespace Microsoft.Maui.Controls
 				bindable.ClearValue(ScaleYProperty);
 				return;
 			}
-			var transforms = ((string)newValue).AsSpan();
+			ParseTransform(((string)newValue).AsSpan(), bindable,
+				static (target, property, value) => target.SetValue((BindableProperty<double>)property, value));
+		}
+
+		internal static void ParseTransform<TState>(ReadOnlySpan<char> transforms, TState state,
+			Action<TState, BindableProperty, double> set)
+		{
 			foreach (Range range in transforms.Split(' '))
 			{
 				var transform = transforms[range];
 				var openBracket = transform.IndexOf('(');
 				var closeBracket = transform.IndexOf(')');
-				if (transform.IsEmpty || openBracket < 0 || closeBracket < 0)
+				if (openBracket < 0 || closeBracket <= openBracket)
 					throw new FormatException("Format for transform is 'none | transform(value) [transform(value) ]*'");
 				var transformName = transform.Slice(0, openBracket);
 				var value = transform.Slice(openBracket + 1, closeBracket - openBracket - 1);
 				double translationX, translationY, scaleX, scaleY, rotateX, rotateY, rotate;
 				if (transformName.StartsWith("translateX", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out translationX))
-					bindable.SetValue((BindableProperty<double>)TranslationXProperty, translationX);
+					set(state, TranslationXProperty, translationX);
 				else if (transformName.StartsWith("translateY", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out translationY))
-					bindable.SetValue((BindableProperty<double>)TranslationYProperty, translationY);
+					set(state, TranslationYProperty, translationY);
 				else if (transformName.StartsWith("translate", StringComparison.OrdinalIgnoreCase))
 				{
 					// translate(tx) is the same as translate(tx, 0)
@@ -254,14 +260,14 @@ namespace Microsoft.Maui.Controls
 					translationY = 0;
 					if (TryParseTransformValue(first, out translationX) && (!hasSecond || TryParseTransformValue(second, out translationY)))
 					{
-						bindable.SetValue((BindableProperty<double>)TranslationXProperty, translationX);
-						bindable.SetValue((BindableProperty<double>)TranslationYProperty, translationY);
+						set(state, TranslationXProperty, translationX);
+						set(state, TranslationYProperty, translationY);
 					}
 				}
 				else if (transformName.StartsWith("scaleX", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out scaleX))
-					bindable.SetValue((BindableProperty<double>)ScaleXProperty, scaleX);
+					set(state, ScaleXProperty, scaleX);
 				else if (transformName.StartsWith("scaleY", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out scaleY))
-					bindable.SetValue((BindableProperty<double>)ScaleYProperty, scaleY);
+					set(state, ScaleYProperty, scaleY);
 				else if (transformName.StartsWith("scale", StringComparison.OrdinalIgnoreCase))
 				{
 					// scale(s) is the same as scale(s, s)
@@ -271,17 +277,17 @@ namespace Microsoft.Maui.Controls
 						scaleY = scaleX;
 						if (!hasSecond || TryParseTransformValue(second, out scaleY))
 						{
-							bindable.SetValue((BindableProperty<double>)ScaleXProperty, scaleX);
-							bindable.SetValue((BindableProperty<double>)ScaleYProperty, scaleY);
+							set(state, ScaleXProperty, scaleX);
+							set(state, ScaleYProperty, scaleY);
 						}
 					}
 				}
 				else if (transformName.StartsWith("rotateX", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out rotateX))
-					bindable.SetValue((BindableProperty<double>)RotationXProperty, rotateX);
+					set(state, RotationXProperty, rotateX);
 				else if (transformName.StartsWith("rotateY", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out rotateY))
-					bindable.SetValue((BindableProperty<double>)RotationYProperty, rotateY);
+					set(state, RotationYProperty, rotateY);
 				else if (transformName.StartsWith("rotate", StringComparison.OrdinalIgnoreCase) && TryParseTransformValue(value, out rotate))
-					bindable.SetValue((BindableProperty<double>)RotationProperty, rotate);
+					set(state, RotationProperty, rotate);
 				else
 					throw new FormatException("Invalid transform name");
 			}

@@ -30,6 +30,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static readonly ConditionalWeakTable<Window, MediaState> s_mediaResults = new();
 		static readonly ConditionalWeakTable<Element, object> s_parentsWithInheritedValues = new();
 		static readonly object s_inheritedValuesMarker = new();
+		static readonly BindableProperty[] s_transformProperties =
+		[
+			VisualElement.TranslationXProperty, VisualElement.TranslationYProperty,
+			VisualElement.RotationProperty, VisualElement.RotationXProperty, VisualElement.RotationYProperty,
+			VisualElement.ScaleProperty, VisualElement.ScaleXProperty, VisualElement.ScaleYProperty,
+		];
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
@@ -455,6 +461,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			var stylable = (IStylable)element;
 			Dictionary<BindableProperty, List<Candidate>>? byProperty = null;
+			Dictionary<BindableProperty, double>? transform = null;
+			var transformChosen = false;
 
 			void Add(BindableProperty property, Candidate candidate)
 			{
@@ -474,7 +482,43 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					"padding-left" or "padding-top" or "padding-right" or "padding-bottom" => "padding",
 					_ => candidate.Name
 				};
-				if (stylable.GetProperty(name, inheriting: false) is { } property)
+				if (name == "transform")
+				{
+					if (transformChosen)
+						continue;
+					var text = candidate.Value;
+					if (IsKeyword(text, "none") || IsKeyword(text, "initial") || IsKeyword(text, "unset") || IsKeyword(text, "revert"))
+					{
+						transformChosen = true;
+						continue;
+					}
+					if (IsKeyword(text, "inherit"))
+					{
+						transformChosen = true;
+						if (element.Parent is VisualElement parent)
+							foreach (var component in s_transformProperties)
+							{
+								state.TrackParentProperty(component);
+								Add(component, candidate.WithTransformValue(parent.GetValue((BindableProperty<double>)component)));
+							}
+						continue;
+					}
+
+					(transform ??= new()).Clear();
+					try
+					{
+						VisualElement.ParseTransform(text.AsSpan(), transform, static (values, component, value) => values[component] = value);
+					}
+					catch (FormatException e)
+					{
+						MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: 'transform: {text}' is ignored: {e.Message}");
+						continue;
+					}
+					foreach (var (component, value) in transform)
+						Add(component, candidate.WithTransformValue(value));
+					transformChosen = true;
+				}
+				else if (stylable.GetProperty(name, inheriting: false) is { } property)
 					Add(property, candidate);
 			}
 			if (parentState.Inherited != null)
@@ -648,6 +692,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		static bool TryConvert(VisualElement element, BindableProperty property, Candidate candidate, ElementState parentState, ElementState state, out object? value)
 		{
+			if (candidate.TransformValue is double transformValue)
+			{
+				value = transformValue;
+				return true;
+			}
 			var text = candidate.Value;
 			if (IsKeyword(text, "unset") || IsKeyword(text, "revert"))
 				text = CssProperties.IsInherited(candidate.Name) ? "inherit" : "initial";
@@ -771,24 +820,28 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		readonly struct Candidate
 		{
-			public Candidate(string name, string value, bool important, Selector.SelectorSpecificity specificity, int order)
+			public Candidate(string name, string value, bool important, Selector.SelectorSpecificity specificity, int order, double? transformValue = null)
 			{
 				Name = name;
 				Value = value;
 				Important = important;
 				Specificity = specificity;
 				Order = order;
+				TransformValue = transformValue;
 			}
 
 			public string Name { get; }
 			public string Value { get; }
 			public bool Important { get; }
 			public Selector.SelectorSpecificity Specificity { get; }
+			public double? TransformValue { get; }
 
 			/// <summary>The position in the cascade; -1 for a value inherited from an ancestor.</summary>
 			public int Order { get; }
 
 			public Candidate With(string name, string value) => new Candidate(name, value, Important, Specificity, Order);
+
+			public Candidate WithTransformValue(double value) => new Candidate(Name, Value, Important, Specificity, Order, value);
 
 			public Candidate AsInherited() => new Candidate(Name, Value, Important, Specificity, -1);
 
