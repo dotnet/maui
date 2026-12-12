@@ -206,26 +206,13 @@ namespace Microsoft.Maui.Platform
 
 			var navigationVersion = _handler.BeginNavigation();
 			var headerSnapshot = headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
-			bool canceled;
-			var previousDecidingPlainNavigationVersion = _decidingPlainNavigationVersion;
-			_decidingPlainNavigationVersion = headerSnapshot is null ? navigationVersion : null;
-			var sourceChanges = view as IWebViewSourceChangeState;
-			bool hadQueuedSourceChange = sourceChanges?.QueuedSourceChanges is { Count: > 0 };
-			try
-			{
-				canceled = _handler.NavigatingCanceled(url);
-			}
-			finally
-			{
-				_decidingPlainNavigationVersion = previousDecidingPlainNavigationVersion;
-			}
+			bool canceled = headerSnapshot is null
+				? IsPlainNavigationCanceled(url, navigationVersion)
+				: _handler.NavigatingCanceled(url);
 
 			if (!ReferenceEquals(handler.PlatformView, this) || !ReferenceEquals(handler.VirtualView, view) ||
 				_handler.NavigationVersion != navigationVersion)
 				return;
-
-			if (canceled && headerSnapshot is null && _handler.SourceVersion != version && view is IWebView { Source: null } clearedView)
-				_handler.ApplyDeferredLayoutPage(clearedView);
 
 			if (!canceled && (_handler.SourceVersion == version || (headerSnapshot is null && view is IWebView { Source: null })))
 			{
@@ -242,12 +229,40 @@ namespace Microsoft.Maui.Platform
 				else
 				{
 					_handler.RequestHeaders?.BeginOtherNavigation();
-					// Only a clear queued during Navigating may defer the layout page after this call returns.
-					if (!hadQueuedSourceChange && sourceChanges?.QueuedSourceChanges is { ClearsSource: true })
-						_deferredLayoutNavigationVersion = navigationVersion;
 					LoadUrl(requestUrl);
 				}
 			}
+		}
+
+		internal bool IsPlainNavigationCanceled(string? url, int navigationVersion)
+		{
+			IElementHandler handler = _handler;
+			var view = handler.VirtualView;
+			var sourceVersion = _handler.SourceVersion;
+			var sourceChanges = view as IWebViewSourceChangeState;
+			bool hadQueuedSourceChange = sourceChanges?.QueuedSourceChanges is { Count: > 0 };
+			var previousVersion = _decidingPlainNavigationVersion;
+			_decidingPlainNavigationVersion = navigationVersion;
+			bool canceled;
+			try
+			{
+				canceled = _handler.NavigatingCanceled(url);
+			}
+			finally
+			{
+				_decidingPlainNavigationVersion = previousVersion;
+			}
+
+			if (ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view) &&
+				_handler.NavigationVersion == navigationVersion)
+			{
+				if (canceled && _handler.SourceVersion != sourceVersion && view is IWebView { Source: null } clearedView)
+					_handler.ApplyDeferredLayoutPage(clearedView);
+				else if (!canceled && !hadQueuedSourceChange && sourceChanges?.QueuedSourceChanges is { ClearsSource: true })
+					_deferredLayoutNavigationVersion = navigationVersion;
+			}
+
+			return canceled;
 		}
 
 		static string ResolveUrl(string? url) =>

@@ -51,7 +51,16 @@ namespace Microsoft.Maui.Platform
 				return false;
 			}
 
-			if ((view is MauiWebView && !ReferenceEquals(platformView, view)) || handler.NavigatingCanceled(url))
+			if (view is MauiWebView && !ReferenceEquals(platformView, view))
+				return true;
+
+			// IsRedirect needs Android 7 (API 24). Before that, a redirect looks like a link and is not checked.
+			var isMainFrameNavigation = request?.IsForMainFrame == true;
+			var isRedirect = OperatingSystem.IsAndroidVersionAtLeast(24) && request?.IsRedirect == true;
+			bool canceled = isMainFrameNavigation && !isRedirect && view is MauiWebView attached
+				? attached.IsPlainNavigationCanceled(url, navigationVersion)
+				: handler.NavigatingCanceled(url);
+			if (canceled)
 				return true;
 
 			if (view is null || request is null || !request.IsForMainFrame)
@@ -64,8 +73,6 @@ namespace Microsoft.Maui.Platform
 			if (!ReferenceEquals(platformView, view))
 				return false;
 
-			// IsRedirect needs Android 7 (API 24). Before that, a redirect looks like a link and is not checked.
-			var isRedirect = OperatingSystem.IsAndroidVersionAtLeast(24) && request.IsRedirect;
 			if (!isRedirect)
 			{
 				handler.RequestHeaders?.BeginOtherNavigation();

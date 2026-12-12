@@ -322,10 +322,12 @@ namespace Microsoft.Maui.DeviceTests
 
 #if ANDROID || IOS || MACCATALYST
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task NavigatingAllowsLinkUnlessSourceIsReplaced(bool replaceSource, bool useHeaders)
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public async Task NavigatingAllowsLinkUnlessSourceIsReplaced(bool replaceSource, bool useHeaders, bool withHistory)
 		{
 			SetupBuilder();
 
@@ -336,26 +338,30 @@ namespace Microsoft.Maui.DeviceTests
 			var startUrl = $"{server.Origin}/start";
 			var linkUrl = $"{server.Origin}/link";
 			var replacementUrl = $"{server.Origin}/replacement";
+			var startSource = new UrlWebViewSource
+			{
+				Url = startUrl,
+				Headers = useHeaders ? new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue } : null,
+			};
+			var firstUrl = withHistory ? previousUrl : startUrl;
 			var webView = new WebView
 			{
-				Source = new UrlWebViewSource { Url = previousUrl },
+				Source = withHistory ? new UrlWebViewSource { Url = previousUrl } : startSource,
 				WidthRequest = 100,
 				HeightRequest = 100,
 			};
-			var previousLoaded = WaitForNavigatedAsync(webView, previousUrl);
+			var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
 
 			await AttachAndRun<WebViewHandler>(webView, async _ =>
 			{
-				await previousLoaded;
-
-				var startLoaded = WaitForNavigatedAsync(webView, startUrl);
-				webView.Source = new UrlWebViewSource
+				await firstLoaded;
+				if (withHistory)
 				{
-					Url = startUrl,
-					Headers = useHeaders ? new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue } : null,
-				};
-				await startLoaded;
-				Assert.True(webView.CanGoBack);
+					var startLoaded = WaitForNavigatedAsync(webView, startUrl);
+					webView.Source = startSource;
+					await startLoaded;
+				}
+				Assert.Equal(withHistory, webView.CanGoBack);
 
 				webView.Navigating += (_, args) =>
 				{
