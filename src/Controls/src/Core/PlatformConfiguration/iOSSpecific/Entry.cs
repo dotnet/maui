@@ -12,17 +12,18 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 	{
 		/// <summary>Bindable property for <see cref="AdjustsFontSizeToFitWidth"/>.</summary>
 		public static readonly BindableProperty AdjustsFontSizeToFitWidthProperty =
-			BindableProperty<bool>.CreateCompatible("AdjustsFontSizeToFitWidth", typeof(Entry), false);
+			BindableProperty.Create("AdjustsFontSizeToFitWidth", typeof(bool),
+				typeof(Entry), false);
 
 		/// <summary>Bindable property for attached property <c>CursorColor</c>.</summary>
-		public static readonly BindableProperty CursorColorProperty = BindableProperty<Color>.CreateCompatible("CursorColor", typeof(Entry), null);
+		public static readonly BindableProperty CursorColorProperty = BindableProperty.Create("CursorColor", typeof(Color), typeof(Entry), null);
 
 		/// <summary>Returns a Boolean value that tells whether the entry control automatically adjusts the font size of text that the user enters.</summary>
 		/// <param name="element">The platform specific element on which to perform the operation.</param>
 		/// <returns>A Boolean value that tells whether the entry control automatically adjusts the font size of text that the user enters.</returns>
 		public static bool GetAdjustsFontSizeToFitWidth(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<bool>)AdjustsFontSizeToFitWidthProperty);
+			return (bool)element.GetValue(AdjustsFontSizeToFitWidthProperty);
 		}
 
 		/// <summary>Sets whether the Entry automatically adjusts font size to fit the width on iOS.</summary>
@@ -30,7 +31,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value"><see langword="true"/> to enable auto font size adjustment; otherwise, <see langword="false"/>.</param>
 		public static void SetAdjustsFontSizeToFitWidth(BindableObject element, bool value)
 		{
-			element.SetValue((BindableProperty<bool>)AdjustsFontSizeToFitWidthProperty, value);
+			element.SetValue(AdjustsFontSizeToFitWidthProperty, BooleanBoxes.Box(value));
 		}
 
 		/// <summary>Returns a Boolean value that tells whether the entry control automatically adjusts the font size.</summary>
@@ -77,7 +78,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <returns>The cursor color.</returns>
 		public static Color GetCursorColor(BindableObject element)
 		{
-			return element.GetValue((BindableProperty<Color>)CursorColorProperty);
+			return (Color)element.GetValue(CursorColorProperty);
 		}
 
 		/// <summary>Sets the cursor (caret) color for the Entry on iOS.</summary>
@@ -85,7 +86,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific
 		/// <param name="value">The cursor color to apply.</param>
 		public static void SetCursorColor(BindableObject element, Color value)
 		{
-			element.SetValue((BindableProperty<Color>)CursorColorProperty, value);
+			element.SetValue(CursorColorProperty, value);
 		}
 
 		/// <summary>Gets the cursor (caret) color for the Entry on iOS.</summary>

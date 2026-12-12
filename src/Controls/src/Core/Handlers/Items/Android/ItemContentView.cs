@@ -3,18 +3,19 @@ using System;
 using Android.Content;
 using Android.Views;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
+using Microsoft.Maui.Primitives;
 using AView = Android.Views.View;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
-	public class ItemContentView : ViewGroup, IVisualTreeElementProvidable
+	public class ItemContentView : ViewGroup, IConstrainedWidthLayoutHost
 	{
 		Size? _pixelSize;
 		WeakReference _reportMeasure;
 		WeakReference _retrieveStaticSize;
 		int _previousPixelWidth = -1;
 		int _previousPixelHeight = -1;
-		EventHandler _measureInvalidatedHandler;
 
 		Action<Size> ReportMeasure
 		{
@@ -23,8 +24,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected IPlatformViewHandler Content;
 		internal IView View => Content?.VirtualView;
-
-		IVisualTreeElement IVisualTreeElementProvidable.GetElement() => View as IVisualTreeElement;
 
 		public ItemContentView(Context context) : base(context)
 		{
@@ -37,7 +36,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal Func<Size?> RetrieveStaticSize
 		{
 			get => _retrieveStaticSize?.Target as Func<Size?>;
-			set => WeakReferenceExtensions.SetWeakTarget(ref _retrieveStaticSize, value);
+			set => _retrieveStaticSize = new WeakReference(value);
 		}
 
 		internal void RealizeContent(View view, ItemsView itemsView)
@@ -51,7 +50,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (View is VisualElement visualElement)
 			{
-				visualElement.MeasureInvalidated += _measureInvalidatedHandler ??= ElementMeasureInvalidated;
+				visualElement.MeasureInvalidated += ElementMeasureInvalidated;
 			}
 		}
 
@@ -59,7 +58,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (View is VisualElement visualElement)
 			{
-				visualElement.MeasureInvalidated -= _measureInvalidatedHandler;
+				visualElement.MeasureInvalidated -= ElementMeasureInvalidated;
 			}
 
 			var platformView = PlatformView;
@@ -71,14 +70,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			Content = null;
 			_pixelSize = null;
-			WeakReferenceExtensions.SetWeakTarget(ref _reportMeasure, null);
+			_reportMeasure = null;
 			_previousPixelWidth = -1;
 			_previousPixelHeight = -1;
 		}
 
 		internal void HandleItemSizingStrategy(Action<Size> reportMeasure, Size? size)
 		{
-			WeakReferenceExtensions.SetWeakTarget(ref _reportMeasure, reportMeasure);
+			_reportMeasure = new WeakReference(reportMeasure);
 			_pixelSize = size;
 		}
 
@@ -185,12 +184,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// If the platform childs measure has been invalidated, it's going to still want to
 				// participate in the measure lifecycle in order to update its internal
 				// book keeping.
-				_ = (View.Handler as IPlatformViewHandler)?.MeasureVirtualView(
-						MeasureSpec.MakeMeasureSpec((int)_pixelSize.Value.Width, MeasureSpecMode.Exactly),
-						MeasureSpec.MakeMeasureSpec((int)_pixelSize.Value.Height, MeasureSpecMode.Exactly)
-					);
+				int cachedPixelWidth = (int)_pixelSize.Value.Width;
+				int cachedPixelHeight = (int)_pixelSize.Value.Height;
+				var cachedWidth = this.FromPixels(cachedPixelWidth);
+				var gridMeasureWidth = cachedPixelWidth > 0 ? ConstrainGridMeasureWidth(View, cachedWidth) : cachedWidth;
+				if (gridMeasureWidth != cachedWidth)
+				{
+					View.Measure(gridMeasureWidth, this.FromPixels(cachedPixelHeight));
+				}
+				else
+				{
+					_ = (View.Handler as IPlatformViewHandler)?.MeasureVirtualView(
+						MeasureSpec.MakeMeasureSpec(cachedPixelWidth, MeasureSpecMode.Exactly),
+						MeasureSpec.MakeMeasureSpec(cachedPixelHeight, MeasureSpecMode.Exactly));
+				}
 
-				SetMeasuredDimension((int)_pixelSize.Value.Width, (int)_pixelSize.Value.Height);
+				SetMeasuredDimension(cachedPixelWidth, cachedPixelHeight);
 				return;
 			}
 
@@ -202,7 +211,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				? double.PositiveInfinity
 				: this.FromPixels(pixelHeight);
 
-			var measure = View.Measure(width, height);
+			var measure = View.Measure(pixelWidth > 0 ? ConstrainGridMeasureWidth(View, width) : width, height);
 
 			if (pixelWidth == 0)
 			{
@@ -219,18 +228,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			SetMeasuredDimension(pixelWidth, pixelHeight);
 		}
 
-		internal bool CanSkipMeasureInvalidation(VisualElement view) =>
-			ReferenceEquals(View, view) && !view.HasMeasureInvalidatedSubscribers(_measureInvalidatedHandler);
+		static double ConstrainGridMeasureWidth(IView view, double itemWidth)
+		{
+			// ComputeFrame caps the outer width before subtracting margins. Do the same here
+			// so Grid allocates its star columns at the width it will actually arrange.
+			if (double.IsFinite(itemWidth) &&
+				view is IGridLayout { HorizontalLayoutAlignment: Primitives.LayoutAlignment.Fill } grid &&
+				!Dimension.IsExplicitSet(grid.Width))
+			{
+				double maximumWidth = grid.MaximumWidth;
+				double margin = grid.Margin.HorizontalThickness;
+				if (maximumWidth < itemWidth && margin > 0)
+				{
+					return Math.Max(maximumWidth, margin);
+				}
+			}
+
+			return itemWidth;
+		}
 
 		void ElementMeasureInvalidated(object sender, EventArgs e)
 		{
 			if (this.IsAlive())
 			{
-				PlatformInterop.RequestLayoutIfNeeded(this);
+				this.RequestLayoutIfNeeded();
 			}
 			else if (sender is VisualElement ve)
 			{
-				ve.MeasureInvalidated -= _measureInvalidatedHandler;
+				ve.MeasureInvalidated -= ElementMeasureInvalidated;
 			}
 		}
 

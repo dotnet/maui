@@ -288,7 +288,7 @@ namespace Microsoft.Maui.Platform
 			// skipping the dispatch would leave the keyboard-height padding on the view for good.
 			if (insets is null || v is null ||
 				(!insets.HasInsets && !IsViewTracked(v)) ||
-				(IsImeAnimating && !_viewsAttachedDuringImeAnimation.Contains(v)))
+				(IsImeAnimating && !_viewsAttachedDuringImeAnimation.Contains(v) && DefersImeInsetsUntilAnimationEnds(v)))
 			{
 				if (IsImeAnimating && v is not null)
 				{
@@ -791,6 +791,13 @@ namespace Microsoft.Maui.Platform
 				_shouldApplyAnimatedImeInsets = ShouldApplyAnimatedImeInsets(attributes.SoftInputMode);
 			}
 		}
+
+		static bool DefersImeInsetsUntilAnimationEnds(AView view) =>
+			(view.RootView?.LayoutParameters as WindowManagerLayoutParams ?? view.Context?.GetActivity()?.Window?.Attributes) is not WindowManagerLayoutParams attributes ||
+			!AppliesEndStateImeInsetsWhenAnimationStarts(attributes.SoftInputMode);
+
+		internal static bool AppliesEndStateImeInsetsWhenAnimationStarts(SoftInput softInputMode) =>
+			(softInputMode & SoftInput.MaskAdjust) == SoftInput.AdjustResize;
 
 		internal static bool ShouldApplyAnimatedImeInsets(SoftInput softInputMode)
 		{

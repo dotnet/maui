@@ -23,6 +23,44 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CarouselViewTests
 	{
 		[Theory]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false, false, false)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false, false, true)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, false, true, false)]
+		[InlineData(ItemsLayoutOrientation.Horizontal, true, false, false)]
+		[InlineData(ItemsLayoutOrientation.Vertical, false, false, false)]
+		public async Task BoundPositionScrollsWithoutReverting(
+			ItemsLayoutOrientation orientation, bool isScrollAnimated, bool isSwipeEnabled, bool hasPeekArea)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: false, orientation);
+			carouselView.IsScrollAnimated = isScrollAnimated;
+			carouselView.IsSwipeEnabled = isSwipeEnabled;
+			if (hasPeekArea)
+				carouselView.PeekAreaInsets = new Thickness(40, 0);
+			var source = new PositionBindingSource();
+			carouselView.SetBinding(CarouselView.PositionProperty, new Binding(nameof(PositionBindingSource.Position), source: source));
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+
+				foreach (var target in new[] { 1, 2, 0 })
+				{
+					source.Position = target;
+					await WaitForCenteredPositionAsync(handler, scrollViewer, target);
+					await Task.Delay(200);
+					await DrainDispatcherQueueAsync(scrollViewer);
+
+					Assert.Equal(target, source.Position);
+					Assert.Equal(target, carouselView.Position);
+					Assert.Same(items[target], carouselView.CurrentItem);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(SnapPointsType.Mandatory)]
 		[InlineData(SnapPointsType.MandatorySingle)]
 		public async Task NativeScrollUpdatesSelectionWithoutProgrammaticFeedbackAndSettlesCentered(SnapPointsType snapPointsType)
@@ -305,7 +343,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(expectedPosition, carouselView.Position);
 				Assert.Same(items[expectedPosition], carouselView.CurrentItem);
 				Assert.Equal(0, scrollToRequests);
-				Assert.InRange(GetHorizontalCenterError(handler, scrollViewer, initialPhysicalPosition + 1), 0, 1);
+
+				// Position is updated before the handler issues its recenter ChangeView, whose
+				// ViewChanged can arrive after the settle window has already completed.
+				await AssertEventually(
+					() =>
+					{
+						handler.PlatformView.UpdateLayout();
+						return GetHorizontalCenterError(handler, scrollViewer, initialPhysicalPosition + 1) <= 1;
+					},
+					timeout: 3000,
+					message: "Looped CarouselView did not settle centered after the native scroll.");
+				Assert.Equal(expectedPosition, carouselView.Position);
+				Assert.Equal(0, scrollToRequests);
 			});
 		}
 
@@ -1636,6 +1686,24 @@ namespace Microsoft.Maui.DeviceTests
 
 		static object[] CreateItems() =>
 			[new object(), new object(), new object(), new object(), new object()];
+
+		sealed class PositionBindingSource : BindableObject
+		{
+			int _position;
+
+			public int Position
+			{
+				get => _position;
+				set
+				{
+					if (_position == value)
+						return;
+
+					_position = value;
+					OnPropertyChanged();
+				}
+			}
+		}
 
 		sealed class ResettableObservableCollection<T> : ObservableCollection<T>
 		{
