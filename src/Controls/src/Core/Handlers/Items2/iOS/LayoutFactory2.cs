@@ -658,13 +658,19 @@ internal static class LayoutFactory2
 			return false;
 		}
 	}
-	class CustomUICollectionViewCompositionalLayout : UICollectionViewCompositionalLayout
+	internal class CustomUICollectionViewCompositionalLayout : UICollectionViewCompositionalLayout
 	{
+		internal const string DisableHorizontalEmptyViewSnappingSwitch = "Microsoft.Maui.Controls.DisableHorizontalEmptyViewSnapping";
+
+		static readonly string HeaderKind = UICollectionElementKindSectionKey.Header.ToString();
+		static readonly string FooterKind = UICollectionElementKindSectionKey.Footer.ToString();
+
 		LayoutSnapInfo _snapInfo;
 		ItemsLayout? _itemsLayout;
 		LayoutGroupingInfo? _groupingInfo;
 		LayoutHeaderFooterInfo? _headerFooterInfo;
 		CGSize _currentSize;
+		nfloat _emptyViewWidth;
 		bool _itemHeightInvalidationPending;
 		bool _keepFirstItemInViewDuringUpdate;
 		WeakReference<CustomUICollectionViewCompositionalLayout>? _pendingFirstItemUpdate;
@@ -732,6 +738,125 @@ internal static class LayoutFactory2
 			{
 				_currentSize = collectionView.Bounds.Size;
 			}
+
+			nfloat headerWidth = 0, footerWidth = 0;
+			if (IsEmptyViewAttached)
+			{
+				foreach (var attributes in GetBaseAttributes(GetHorizontalEmptyViewContentSize(_emptyViewWidth)))
+				{
+					if (IsSupplementary(attributes, HeaderKind))
+						headerWidth = attributes.Frame.Width;
+					else if (IsSupplementary(attributes, FooterKind))
+						footerWidth = attributes.Frame.Width;
+				}
+			}
+
+			// Base self-sizing invalidations refresh these widths (estimated -> measured).
+			if (!IsClose(headerWidth, HeaderWidth) || !IsClose(footerWidth, FooterWidth))
+			{
+				HeaderWidth = headerWidth;
+				FooterWidth = footerWidth;
+				_supplementaryWidthsChanged = true;
+			}
+		}
+
+		bool _supplementaryWidthsChanged;
+
+		internal bool ConsumeSupplementaryWidthsChanged()
+		{
+			var changed = _supplementaryWidthsChanged;
+			_supplementaryWidthsChanged = false;
+			return changed;
+		}
+
+		static bool IsClose(nfloat a, nfloat b) => Math.Abs((double)(a - b)) < 0.5;
+
+		internal nfloat HeaderWidth { get; private set; }
+
+		internal nfloat FooterWidth { get; private set; }
+
+		internal bool IsEmptyViewAttached { get; private set; }
+
+		// The horizontal EmptyView is a plain subview the layout doesn't know about, so reserve its
+		// width between the global header and footer (#41051).
+		internal void SetEmptyView(CGRect frame, bool attached)
+		{
+			attached = attached && Configuration.ScrollDirection == UICollectionViewScrollDirection.Horizontal
+				&& _groupingInfo?.IsGrouped != true;
+			nfloat width = attached ? (nfloat)Math.Max(0, frame.Width) : 0;
+			bool reservationChanged = (width > 0) != (_emptyViewWidth > 0);
+			if (attached == IsEmptyViewAttached && !reservationChanged && IsClose(width, _emptyViewWidth))
+				return;
+
+			IsEmptyViewAttached = attached;
+			_emptyViewWidth = width;
+			InvalidateLayout();
+		}
+
+		static bool IsSupplementary(UICollectionViewLayoutAttributes attributes, string kind) =>
+			attributes.RepresentedElementCategory == UICollectionElementCategory.SupplementaryView
+			&& attributes.RepresentedElementKind == kind;
+
+		bool IsRightToLeft =>
+			CollectionView?.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+
+		CGSize GetHorizontalEmptyViewContentSize(nfloat width)
+		{
+			var contentSize = base.CollectionViewContentSize;
+			return new CGSize(Math.Max(contentSize.Width, HeaderWidth + width + FooterWidth),
+				Math.Max(contentSize.Height, CollectionView?.Bounds.Height ?? 0));
+		}
+
+		internal nfloat GetHorizontalEmptyViewX(nfloat width) =>
+			IsRightToLeft ? GetHorizontalEmptyViewContentSize(width).Width - HeaderWidth - width : HeaderWidth;
+
+		UICollectionViewLayoutAttributes[] GetBaseAttributes(CGSize size) =>
+			base.LayoutAttributesForElementsInRect(new CGRect(CGPoint.Empty, size)) ?? Array.Empty<UICollectionViewLayoutAttributes>();
+
+		UICollectionViewLayoutAttributes AdjustSupplementaryPosition(UICollectionViewLayoutAttributes attributes, nfloat? rightEdge)
+		{
+			var frame = attributes.Frame;
+			nfloat x;
+			if (IsSupplementary(attributes, FooterKind))
+				x = rightEdge is { } right ? right - HeaderWidth - _emptyViewWidth - frame.Width : HeaderWidth + _emptyViewWidth;
+			else if (rightEdge is { } leading && IsSupplementary(attributes, HeaderKind))
+				x = leading - frame.Width;
+			else
+				return attributes;
+
+			if (frame.X == x)
+				return attributes;
+
+			// Base attributes may be cached, so adjust a copy.
+			var adjusted = (UICollectionViewLayoutAttributes)attributes.Copy();
+			adjusted.Frame = new CGRect(x, frame.Y, frame.Width, frame.Height);
+			return adjusted;
+		}
+
+		public override UICollectionViewLayoutAttributes[] LayoutAttributesForElementsInRect(CGRect rect)
+		{
+			if (_emptyViewWidth <= 0)
+				return base.LayoutAttributesForElementsInRect(rect) ?? Array.Empty<UICollectionViewLayoutAttributes>();
+
+			// Query the expanded extent before filtering so moved boundary items can be realized.
+			var size = GetHorizontalEmptyViewContentSize(_emptyViewWidth);
+			nfloat? rightEdge = IsRightToLeft ? size.Width : null;
+			var result = new List<UICollectionViewLayoutAttributes>(2);
+			foreach (var attributes in GetBaseAttributes(size))
+			{
+				var adjusted = AdjustSupplementaryPosition(attributes, rightEdge);
+				if (adjusted.Frame.IntersectsWith(rect))
+					result.Add(adjusted);
+			}
+
+			return result.ToArray();
+		}
+
+		public override UICollectionViewLayoutAttributes LayoutAttributesForSupplementaryView(NSString kind, NSIndexPath indexPath)
+		{
+			var attributes = base.LayoutAttributesForSupplementaryView(kind, indexPath);
+			return attributes is null || _emptyViewWidth <= 0 ? attributes! : AdjustSupplementaryPosition(attributes,
+				IsRightToLeft ? GetHorizontalEmptyViewContentSize(_emptyViewWidth).Width : null);
 		}
 
 		public override bool ShouldInvalidateLayoutForBoundsChange(CGRect newBounds)
@@ -889,9 +1014,10 @@ internal static class LayoutFactory2
 			var snapPointsType = _snapInfo.SnapType;
 			var alignment = _snapInfo.SnapAligment;
 
-			if (snapPointsType == SnapPointsType.None)
+			// Keep configured snapping unless the app opts out to scroll freely through the reserved slot.
+			if (snapPointsType == SnapPointsType.None ||
+				(_emptyViewWidth > 0 && AppContext.TryGetSwitch(DisableHorizontalEmptyViewSnappingSwitch, out var disableSnapping) && disableSnapping))
 			{
-				// Nothing to do here; fall back to the default
 				return base.TargetContentOffset(proposedContentOffset, scrollingVelocity);
 			}
 
@@ -950,6 +1076,11 @@ internal static class LayoutFactory2
 				{
 					bool hasGlobalHeaders = _headerFooterInfo?.HasHeader == true || _headerFooterInfo?.HasFooter == true;
 					bool hasGroupHeaders = _groupingInfo?.HasHeader == true || _groupingInfo?.HasFooter == true;
+
+					if (_emptyViewWidth > 0)
+					{
+						return GetHorizontalEmptyViewContentSize(_emptyViewWidth);
+					}
 
 					if (hasGlobalHeaders || hasGroupHeaders)
 					{
