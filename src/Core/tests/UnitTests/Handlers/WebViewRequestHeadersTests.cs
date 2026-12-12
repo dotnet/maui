@@ -61,10 +61,11 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		public void HeadersSentToAnotherOriginAreReportedAsLeaked()
 		{
 			var state = new WebViewRequestHeaders();
-			state.BeginRequest("https://api.example.com/account", Headers());
+			var owner = state.BeginAppleRequest("https://api.example.com/account", Headers());
 
 			Assert.Equal(new[] { "Authorization", "X-Tenant" }, state.FindLeakedHeaders("https://evil.net/landing", Sent()));
-			Assert.Empty(state.FindLeakedHeaders("https://api.example.com/landing", Sent()));
+			Assert.Empty(state.FindLeakedHeaders("https://api.example.com/landing", Sent(), owner));
+			Assert.Equal(new[] { "Authorization", "X-Tenant" }, state.FindLeakedHeaders("https://api.example.com/landing", Sent()));
 		}
 
 		[Fact]
@@ -78,14 +79,15 @@ namespace Microsoft.Maui.UnitTests.Handlers
 		}
 
 		[Fact]
-		public void AHeaderGivenToBothOriginsIsKept()
+		public void OnlyTheIssuingScopeCanAuthorizeHeadersSharedByDifferentOrigins()
 		{
 			var state = new WebViewRequestHeaders();
-			state.BeginRequest("https://a.example.com/", Headers());
-			state.BeginRequest("https://b.example.com/", Headers());
+			var first = state.BeginAppleRequest("https://a.example.com/", Headers());
+			var second = state.BeginAppleRequest("https://b.example.com/", Headers());
 
-			Assert.Empty(state.FindLeakedHeaders("https://b.example.com/x", Sent()));
-			Assert.Equal(new[] { "Authorization", "X-Tenant" }, state.FindLeakedHeaders("https://c.example.com/x", Sent()));
+			Assert.Empty(state.FindLeakedHeaders("https://a.example.com/x", Sent(), first));
+			Assert.Empty(state.FindLeakedHeaders("https://b.example.com/x", Sent(), second));
+			Assert.Equal(new[] { "Authorization", "X-Tenant" }, state.FindLeakedHeaders("https://b.example.com/x", Sent()));
 		}
 
 		[Fact]

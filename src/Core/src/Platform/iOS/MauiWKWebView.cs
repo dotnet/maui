@@ -26,6 +26,9 @@ namespace Microsoft.Maui.Platform
 		int _navigationVersion;
 		bool _hasDisconnected;
 		List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope)>? _headerNavigations;
+		(string? Url, WebViewRequestHeaderScope Scope)? _initialHeaderPolicy;
+		bool _overlappingHeaderPolicies;
+		WKNavigation? _provisionalNavigation;
 		readonly WeakReference<WebViewHandler> _handler;
 
 		public MauiWKWebView(WebViewHandler handler)
@@ -160,6 +163,9 @@ namespace Microsoft.Maui.Platform
 			_hasDisconnected = true;
 			InvalidatePendingLoad();
 			_headerNavigations = null;
+			_initialHeaderPolicy = null;
+			_overlappingHeaderPolicies = false;
+			_provisionalNavigation = null;
 		}
 
 		int BeginLoad(bool replacesNavigation = true)
@@ -318,9 +324,15 @@ namespace Microsoft.Maui.Platform
 
 		internal void LoadRequestWithHeaders(WebViewHandler handler, NSUrlRequest request, IReadOnlyDictionary<string, string> headers)
 		{
-			var scope = handler.GetOrCreateRequestHeaders().BeginAppleRequest(request.Url?.AbsoluteString, headers);
+			var url = request.Url?.AbsoluteString;
+			var scope = handler.GetOrCreateRequestHeaders().BeginAppleRequest(url, headers);
+			_overlappingHeaderPolicies = _initialHeaderPolicy is not null;
+			_initialHeaderPolicy = (WebViewRequestHeaders.NormalizeUrl(url), scope);
 			if (LoadRequest(request) is not { } navigation)
+			{
+				ClearInitialHeaderPolicy(scope);
 				return;
+			}
 
 			// A policy cancellation may not deliver a failure callback. Keep at most as many
 			// native navigation tokens as the header state keeps for request history.
@@ -331,7 +343,55 @@ namespace Microsoft.Maui.Platform
 			navigations.Add((navigation, scope));
 		}
 
+		internal void OnProvisionalNavigationStarted(WKNavigation navigation)
+		{
+			if (_headerNavigations is not null)
+			{
+				_provisionalNavigation = navigation;
+				ClearInitialHeaderPolicy(FindHeaderScope(navigation, remove: false));
+			}
+		}
+
+		internal WebViewRequestHeaderScope? GetHeaderPolicyScope(string? url, bool isProgrammatic)
+		{
+			if (!isProgrammatic)
+				return null;
+
+			if (_initialHeaderPolicy is { } initial)
+			{
+				if (!string.Equals(initial.Url, WebViewRequestHeaders.NormalizeUrl(url), StringComparison.Ordinal))
+					return null;
+
+				// A policy callback has no WKNavigation token. Neither candidate can authorize
+				// headers if the explicit start overlaps another potential owner.
+				var ambiguous = _overlappingHeaderPolicies || _provisionalNavigation is not null;
+				ClearInitialHeaderPolicy(initial.Scope);
+				return ambiguous ? null : initial.Scope;
+			}
+
+			return FindHeaderScope(_provisionalNavigation, remove: false);
+		}
+
 		internal WebViewRequestHeaderScope? TakeHeaderScope(WKNavigation? navigation)
+		{
+			if (navigation is not null && _provisionalNavigation?.Handle == navigation.Handle)
+				_provisionalNavigation = null;
+
+			var scope = FindHeaderScope(navigation, remove: true);
+			ClearInitialHeaderPolicy(scope);
+			return scope;
+		}
+
+		void ClearInitialHeaderPolicy(WebViewRequestHeaderScope? scope)
+		{
+			if (scope is not null && ReferenceEquals(scope, _initialHeaderPolicy?.Scope))
+			{
+				_initialHeaderPolicy = null;
+				_overlappingHeaderPolicies = false;
+			}
+		}
+
+		WebViewRequestHeaderScope? FindHeaderScope(WKNavigation? navigation, bool remove)
 		{
 			if (navigation is null || _headerNavigations is not { } navigations)
 				return null;
@@ -342,7 +402,8 @@ namespace Microsoft.Maui.Platform
 				if (pending.Navigation.Handle != navigation.Handle)
 					continue;
 
-				navigations.RemoveAt(i);
+				if (remove)
+					navigations.RemoveAt(i);
 				return pending.Scope;
 			}
 

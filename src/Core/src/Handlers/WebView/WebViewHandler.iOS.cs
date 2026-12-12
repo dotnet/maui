@@ -250,7 +250,7 @@ namespace Microsoft.Maui.Handlers
 		/// to only cancel it, <c>(false, null)</c> when it carries none. WebKit removes <c>Authorization</c> on a
 		/// redirect to another origin, but keeps the other headers.
 		/// </summary>
-		internal (bool Cancel, NSUrlRequest? Retry) CheckLeakedRequestHeaders(NSUrlRequest request)
+		internal (bool Cancel, NSUrlRequest? Retry) CheckLeakedRequestHeaders(NSUrlRequest request, WebViewRequestHeaderScope? issuingScope = null)
 		{
 			var url = request.Url?.AbsoluteString;
 			if (RequestHeaders is not { } state || request.Headers is not { Count: > 0 } headers || request.Url is not { } nsUrl)
@@ -272,7 +272,7 @@ namespace Microsoft.Maui.Handlers
 				pairs.Add(new(name, header.Value?.ToString() ?? string.Empty));
 			}
 
-			var leaked = state.FindLeakedHeaders(url, pairs);
+			var leaked = state.FindLeakedHeaders(url, pairs, issuingScope);
 			if (leaked.Count == 0)
 			{
 				_lastCleanedUrl = null;

@@ -114,7 +114,7 @@ namespace Microsoft.Maui.Handlers
 		}
 
 		// The URL as it is requested: absolute, without the fragment, which is not sent.
-		static string? NormalizeUrl(string? url) =>
+		internal static string? NormalizeUrl(string? url) =>
 			Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.GetLeftPart(UriPartial.Query) : url;
 
 		/// <summary>
@@ -250,10 +250,11 @@ namespace Microsoft.Maui.Handlers
 
 		/// <summary>
 		/// The names of the headers in <paramref name="requestHeaders"/> that a scope sent and that must not go to
-		/// <paramref name="url"/>. A header also given with the same value for the origin of <paramref name="url"/> is kept.
+		/// <paramref name="url"/>. Only the issuing scope can authorize a matching header when historical scopes disagree.
 		/// For engines that expose the headers of the redirected request (iOS, Mac Catalyst).
 		/// </summary>
-		public IReadOnlyList<string> FindLeakedHeaders(string? url, IEnumerable<KeyValuePair<string, string>> requestHeaders)
+		public IReadOnlyList<string> FindLeakedHeaders(string? url, IEnumerable<KeyValuePair<string, string>> requestHeaders,
+			WebViewRequestHeaderScope? issuingScope = null)
 		{
 			if (_scopes.Count == 0)
 				return Array.Empty<string>();
@@ -261,21 +262,21 @@ namespace Microsoft.Maui.Handlers
 			List<string>? leaked = null;
 			foreach (var header in requestHeaders)
 			{
-				var sentElsewhere = false;
-				var allowedHere = false;
+				if (issuingScope?.Owns(header.Key, header.Value) == true)
+				{
+					if (!issuingScope.IsAllowed(url))
+						(leaked ??= new List<string>()).Add(header.Key);
+					continue;
+				}
+
 				foreach (var scope in _scopes)
 				{
 					if (!scope.Owns(header.Key, header.Value))
 						continue;
 
-					if (scope.IsAllowed(url))
-						allowedHere = true;
-					else
-						sentElsewhere = true;
-				}
-
-				if (sentElsewhere && !allowedHere)
 					(leaked ??= new List<string>()).Add(header.Key);
+					break;
+				}
 			}
 
 			return (IReadOnlyList<string>?)leaked ?? Array.Empty<string>();
