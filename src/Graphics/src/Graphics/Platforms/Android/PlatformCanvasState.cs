@@ -322,9 +322,8 @@ namespace Microsoft.Maui.Graphics.Platform
 			get
 			{
 				if (!_fontPaintIsValid)
-					return CreateFontPaint();
-
-				if (_typefaceInvalid)
+					CreateFontPaint();
+				else if (_typefaceInvalid)
 				{
 					_fontPaint.SetTypeface(_font?.ToTypeface() ?? Typeface.Default);
 					_typefaceInvalid = false;

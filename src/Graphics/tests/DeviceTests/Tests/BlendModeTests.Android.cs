@@ -96,6 +96,36 @@ public class BlendModeTests
 		Assert.IsType<PorterDuffXfermode>(state.FontPaint.Xfermode);
 	}
 
+	[Fact]
+	public void ClearAppliesToFirstTextDraw()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+			return;
+
+		var reference = DrawText(BlendMode.Normal);
+		var cleared = DrawText(BlendMode.Clear);
+		int glyphPixel = Array.FindIndex(reference, pixel => new AColor(pixel) == AColor.Blue);
+		Assert.True(glyphPixel >= 0, "The reference text must include an opaque blue glyph pixel.");
+		Assert.Equal(0, new AColor(cleared[glyphPixel]).A);
+		Assert.Equal(AColor.Red, new AColor(cleared[^1]));
+
+		static int[] DrawText(BlendMode mode)
+		{
+			using var context = new PlatformBitmapExportContext(40, 40);
+			var canvas = context.Canvas;
+			canvas.FillColor = Colors.Red;
+			canvas.FillRectangle(0, 0, 40, 40);
+			canvas.FontSize = 24;
+			canvas.FontColor = Colors.Blue;
+			canvas.BlendMode = mode;
+			canvas.DrawString("H", 4, 28, HorizontalAlignment.Left);
+
+			var pixels = new int[40 * 40];
+			context.Bitmap.GetPixels(pixels, 0, 40, 0, 0, 40, 40);
+			return pixels;
+		}
+	}
+
 	[Theory]
 	[InlineData(255, 129, 255)]
 	[InlineData(102, 192, 204)]
