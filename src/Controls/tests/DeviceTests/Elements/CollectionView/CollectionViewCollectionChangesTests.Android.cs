@@ -3126,6 +3126,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, true, true, false)]
 		[InlineData(true, false, false, false, true)]
 		[InlineData(true, true, false, false, true)]
+		[InlineData(true, false, true, false, true)]
 		public Task QueuedGroupedIndexScrollRequiresTheOriginalGroupOccurrence(
 			bool retainsGroup, bool bulk, bool indexlessRemove, bool repeated, bool materialized)
 		{
@@ -3143,6 +3144,8 @@ namespace Microsoft.Maui.DeviceTests
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var originalGroup = source.GetGroupItemsViewSource(0);
 				var insertions = 0;
 				var initialCount = adapter.ItemCount;
 				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
@@ -3181,8 +3184,10 @@ namespace Microsoft.Maui.DeviceTests
 						: $"change:0:{initialCount}|count={initialCount + 2}";
 					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}", finalNotification }, observer.Events);
-					if (materialized)
+					if (materialized && !indexlessRemove)
 						Assert.Equal("refreshed", adapter.ItemsSource.GetItem(0));
+					if (indexlessRemove && retainsGroup && materialized)
+						Assert.Same(originalGroup, source.GetGroupItemsViewSource(0));
 					Layout(recycler);
 					Assert.Equal(retainsGroup ? 60 : 0,
 						Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager()).FindFirstVisibleItemPosition());

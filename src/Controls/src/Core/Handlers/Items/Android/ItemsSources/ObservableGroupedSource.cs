@@ -624,7 +624,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
 					Reload(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 }, prepared,
 						logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? logicalChange.OldItems : null,
-						preserveUniqueNonObservableGroups: logicalChange is { Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move });
+						preserveNonObservableGroups: logicalChange is
+							{ Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or NotifyCollectionChangedAction.Remove });
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
@@ -645,29 +646,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		void Reload(bool itemsInserted = false, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null,
-			IList removed = null, bool preserveUniqueNonObservableGroups = false)
+			IList removed = null, bool preserveNonObservableGroups = false)
 		{
 			// A root Add may add groups without adding any adapter rows.
 			var previousCount = itemsInserted ? Count : 0;
 			if (_groupSource is MarshalingObservableCollection)
-				ReconcileGroupTracking(prepared, removed, preserveUniqueNonObservableGroups);
+				ReconcileGroupTracking(prepared, removed, preserveNonObservableGroups);
 			else
 				UpdateGroupTracking();
 			_notifier.NotifyDataSetChanged(itemsInserted && Count > previousCount);
 		}
 
 		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, IList removed,
-			bool preserveUniqueNonObservableGroups)
+			bool preserveNonObservableGroups)
 		{
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
-			// Indexless removal still identifies which list references could have lost an occurrence.
+			// Indexless removal identifies which references could have lost an occurrence. All other
+			// references retain their relative order, including repeated references.
 			HashSet<object> excludedGroups = null;
 			if (removed != null)
 				for (int n = 0; n < removed.Count; n++)
-					if (removed[n] is IList and not INotifyCollectionChanged)
+					if (removed[n] is IEnumerable and not string and not INotifyCollectionChanged)
 						(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(removed[n]);
-			if (preserveUniqueNonObservableGroups)
+			if (preserveNonObservableGroups && removed is null)
 			{
 				// Without the old index, a repeated reference doesn't identify a specific occurrence.
 				var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -679,8 +681,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (_groupSource[n] is IEnumerable and not INotifyCollectionChanged && !seen.Add(_groupSource[n]))
 						(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(_groupSource[n]);
 			}
-			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: removed != null || preserveUniqueNonObservableGroups,
-				excludedGroups, includeMaterializedGroups: preserveUniqueNonObservableGroups);
+			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups,
+				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups);
 			_groups.Clear();
 			_groupOffsets.Invalidate();
 			_liveCountGroups = 0;
