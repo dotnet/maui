@@ -737,7 +737,7 @@ namespace Microsoft.Maui.Controls
 			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			bool inputOnly = indexMode is BindingMode.OneWay or BindingMode.OneTime;
-			return !_itemsChangedWhileApplyingBindingContext && HasOnlyIndependentSources(itemBinding) &&
+			return !_itemsChangedWhileApplyingBindingContext && HasOnlyIndependentSources(itemBinding, this) &&
 				(itemsBinding is null ||
 				 ((HasExplicitSource(itemsBinding) || (inputOnly && HasSelfSource(itemsBinding))) &&
 				  !_itemsSourceChangedSinceBindingsCompleted &&

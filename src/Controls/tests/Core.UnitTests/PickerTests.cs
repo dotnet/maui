@@ -2252,6 +2252,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void IndexBindingUpdatesFixedAncestorContextItemSourceBeforeLaterTitleBinding()
+		{
+			var owner = new PickerSelectionContext(null, "A");
+			var picker = new Picker
+			{
+				Items = { "A", "B" }
+			};
+			var parent = new ContentView { BindingContext = owner, Content = picker };
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(IndexCaptionContext.Index), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(IndexCaptionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
+				BindingMode.TwoWay,
+				source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
+					typeof(PickerSelectionContext))));
+			picker.BindingContext = new IndexCaptionContext(null, 0, "First");
+			var observed = new List<(string Notification, int Index, object Item, string OwnerItem)>();
+			picker.SelectedIndexChanged += (_, _) =>
+				observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem, owner.SelectedItem));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					observed.Add(("Title", picker.SelectedIndex, picker.SelectedItem, owner.SelectedItem));
+			};
+
+			picker.BindingContext = new IndexCaptionContext(null, 1, "Second");
+
+			Assert.Equal(new[]
+			{
+				("Index", 1, (object)"B", "B"),
+				("Title", 1, (object)"B", "B")
+			}, observed);
+			Assert.Equal("Selected 1", picker.Title);
+			GC.KeepAlive(parent);
+		}
+
+		[Fact]
 		public void LaterInputOnlyItemWinsOverDeferredInitialIndex()
 		{
 			var picker = new Picker();
