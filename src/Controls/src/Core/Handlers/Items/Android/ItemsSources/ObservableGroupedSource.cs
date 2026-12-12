@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -11,13 +12,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly GroupableItemsView _groupableItemsView;
 		readonly ICollectionChangedNotifier _notifier;
 		readonly IList _groupSource;
+		readonly IDispatcher _dispatcher;
+		readonly bool _disposeGroupSource;
+		readonly HashSet<Dictionary<IEnumerable, Queue<ObservableItemsSource>>> _pendingGroupSnapshots = new();
+		Dictionary<IEnumerable, int> _observedGroupCounts;
+		bool _dispatchStopped;
+		Dictionary<IEnumerable, Queue<ObservableItemsSource>> _deliveringGroupSnapshots;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
+		Dictionary<IEnumerable, (MarshalingObservableCollection Snapshot, int Index)> _uniqueSnapshots;
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
 		readonly GroupOffsetTable _groupOffsets = new GroupOffsetTable();
-		bool _hasLiveCountGroups;
+		int _liveCountGroups;
 		bool _buildingGroupOffsets;
 		bool _disposed;
+		bool _hasNonGroupItems;
 		readonly WeakNotifyCollectionChangedProxy _proxy;
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
 		WeakEventProxyFinalizer _weakProxyFinalizer;
@@ -33,17 +42,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal int GroupCount => _groups.Count;
+		internal int IndexOfGroupSource(IItemsViewSource source) => _groups.IndexOf(source);
 
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }
 		public bool ObserveChanges { get; set; } = true;
 
 		public ObservableGroupedSource(GroupableItemsView groupableItemsView, ICollectionChangedNotifier notifier)
+			: this(groupableItemsView, notifier, null)
+		{
+		}
+
+		internal ObservableGroupedSource(GroupableItemsView groupableItemsView, ICollectionChangedNotifier notifier, IDispatcher dispatcher)
 		{
 			_groupableItemsView = groupableItemsView;
 			_notifier = notifier;
 			var groupSource = groupableItemsView.ItemsSource;
-			_groupSource = groupSource as IList ?? new ListSource(groupSource);
+			_dispatcher = dispatcher;
+			if (dispatcher != null && groupSource is INotifyCollectionChanged)
+			{
+				_groupSource = new MarshalingObservableCollection.OwnedSnapshot(groupSource, dispatcher, recoverIndexlessAdd: true, isGroupedRoot: true)
+				{
+					PrepareChange = PrepareGroupChange,
+					PreserveSynchronousIndexlessInsert = groupSource is IList
+				};
+				_observedGroupCounts = new(ReferenceEqualityComparer.Instance);
+				UpdateObservableGroupCounts(_observedGroupCounts, _groupSource, 1);
+				if (dispatcher is ItemsViewCollectionChangedDispatcher collectionDispatcher)
+					collectionDispatcher.Disposed += ReleasePendingGroupSnapshots;
+				_disposeGroupSource = true;
+			}
+			else
+			{
+				_groupSource = groupSource as IList ?? new ListSource(groupSource);
+			}
 
 			_hasGroupFooters = groupableItemsView.GroupFooterTemplate != null;
 			_hasGroupHeaders = groupableItemsView.GroupHeaderTemplate != null;
@@ -56,6 +88,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			UpdateGroupTracking();
+			if (dispatcher is ItemsViewCollectionChangedDispatcher groupedDispatcher)
+				groupedDispatcher.GroupedSource = this;
+		}
+
+		internal bool IsUniqueGroupSnapshot(MarshalingObservableCollection snapshot) => GetUniqueGroupIndex(snapshot) >= 0;
+
+		internal bool IsUniquePlainGroup(IList list, int index)
+		{
+			if (_hasNonGroupItems || _groups[index] is not ListSource source || !source.WrapsList(list))
+				return false;
+
+			for (int i = 0; i < _groups.Count; i++)
+				if (i != index && _groups[i] is ListSource other && other.WrapsList(list))
+					return false;
+			return true;
+		}
+
+		internal int GetUniqueGroupIndex(MarshalingObservableCollection snapshot)
+		{
+			if (_uniqueSnapshots is null)
+			{
+				_uniqueSnapshots = new(ReferenceEqualityComparer.Instance);
+				for (int i = 0; i < _groups.Count; i++)
+					if (_groups[i] is ObservableItemsSource { Snapshot: { } child } &&
+						!_uniqueSnapshots.TryAdd(child.OriginalCollection, (child, i)))
+						_uniqueSnapshots[child.OriginalCollection] = default;
+			}
+			return _uniqueSnapshots.TryGetValue(snapshot.OriginalCollection, out var unique) &&
+				ReferenceEquals(unique.Snapshot, snapshot) ? unique.Index : -1;
 		}
 
 		public void Dispose()
@@ -161,9 +222,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// This class can then translate their local changes into global positions for upstream notification 
 		// (e.g., to the actual RecyclerView.Adapter, so that it can notify the RecyclerView and handle animating
 		// the changes)
-		public void NotifyDataSetChanged()
+		public void NotifyDataSetChanged(bool itemsInserted = false)
 		{
-			Reload();
+			_groupOffsets.Invalidate();
+			if (_dispatcher == null)
+			{
+				Reload();
+				return;
+			}
+
+			// Refresh the enumerables without discarding queued changes to observable siblings.
+			RefreshMaterializedGroups();
+			_notifier.NotifyDataSetChanged(itemsInserted);
 		}
 
 		public void NotifyItemChanged(IItemsViewSource group, int localIndex)
@@ -188,12 +258,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemMoved(this, localFromIndex, localToIndex);
 		}
 
-		public void NotifyItemRangeChanged(IItemsViewSource group, int localStartIndex, int localEndIndex)
+		public void NotifyItemRangeChanged(IItemsViewSource group, int localStartIndex, int count)
 		{
 			_groupOffsets.Invalidate();
 			localStartIndex = GetAbsolutePosition(group, localStartIndex);
-			localEndIndex = GetAbsolutePosition(group, localEndIndex);
-			_notifier.NotifyItemRangeChanged(this, localStartIndex, localEndIndex);
+			_notifier.NotifyItemRangeChanged(this, localStartIndex, count);
 		}
 
 		public void NotifyItemRangeInserted(IItemsViewSource group, int localIndex, int count)
@@ -228,12 +297,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (disposing)
 			{
+				if (_dispatcher is ItemsViewCollectionChangedDispatcher groupedDispatcher &&
+					ReferenceEquals(groupedDispatcher.GroupedSource, this))
+					groupedDispatcher.GroupedSource = null;
 				ClearGroupTracking();
 
 				if (_proxy is not null)
 				{
 					_proxy.Unsubscribe();
 					WeakEventProxyFinalizer.Untrack(_weakProxyFinalizer, _proxy);
+				}
+				if (_disposeGroupSource)
+				{
+					((MarshalingObservableCollection)_groupSource).Dispose();
+					if (_dispatcher is ItemsViewCollectionChangedDispatcher collectionDispatcher)
+						collectionDispatcher.Disposed -= ReleasePendingGroupSnapshots;
+					ReleasePendingGroupSnapshots();
 				}
 			}
 		}
@@ -248,10 +327,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groupOffsets.Invalidate();
 		}
 
-		bool TryGetGroupOffsets(out GroupOffsetTable offsets)
+		internal bool TryGetGroupOffsets(out GroupOffsetTable offsets)
 		{
 			offsets = _groupOffsets;
-			if (_hasLiveCountGroups || _buildingGroupOffsets)
+			if (_liveCountGroups != 0 || _buildingGroupOffsets)
 				return false;
 
 			if (!offsets.IsValid)
@@ -260,8 +339,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				try
 				{
 					var groups = _groups;
-					offsets.Reset(groups.Count);
-					for (int n = 0; n < groups.Count && ReferenceEquals(groups, _groups); n++)
+					var groupCount = groups.Count;
+					offsets.Reset(groupCount);
+					for (int n = 0; n < groupCount && n < groups.Count && ReferenceEquals(groups, _groups); n++)
 						offsets.Append(groups[n].Count);
 					offsets.Complete();
 				}
@@ -286,21 +366,194 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (group is IEnumerable list && group is not string) // Exclude string: it implements IEnumerable<char> but is a scalar value, not a group
 				{
-					var source = ItemsSourceFactory.Create(list, _groupableItemsView, this);
-					// Directly wrapped lists and observables can change before this source sees a notification.
-					_hasLiveCountGroups |= (list is IList && source is ListSource)
-						|| source is ObservableItemsSource { HasLiveCount: true };
-					source.HasFooter = _hasGroupFooters;
-					source.HasHeader = _hasGroupHeaders;
-					_groups.Add(source);
+					_groups.Add(CreateGroupSource(list));
 				}
+			}
+			_groupOffsets.Invalidate();
+			_hasNonGroupItems = _groupSource.Count != _groups.Count;
+		}
+
+		IItemsViewSource CreateGroupSource(IEnumerable group, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null)
+		{
+			if (prepared?.TryGetValue(group, out var matches) == true &&
+				matches.TryDequeue(out var source))
+			{
+				if (source.HasLiveCount)
+					_liveCountGroups++;
+				source.ObserveChanges = true;
+				return source;
+			}
+
+			var newSource = CreateGroupSourceCore(group);
+			// Directly wrapped lists and observables can change before this source sees a notification.
+			if (HasLiveCount(newSource))
+				_liveCountGroups++;
+			return newSource;
+		}
+
+		static bool HasLiveCount(IItemsViewSource source) =>
+			source is ListSource { HasLiveCount: true } or ObservableItemsSource { HasLiveCount: true };
+
+		IItemsViewSource CreateGroupSourceCore(IEnumerable group)
+		{
+			// Without a layout dispatcher, non-list observables can retain their live counts.
+			var source = _dispatcher == null && group is INotifyCollectionChanged && group is not IList
+				? new ObservableItemsSource(group, _groupableItemsView, this)
+				: ItemsSourceFactory.Create(group, _groupableItemsView, this, _dispatcher);
+			source.HasFooter = _hasGroupFooters;
+			source.HasHeader = _hasGroupHeaders;
+			return source;
+		}
+
+		void ReleasePendingGroupSnapshots()
+		{
+			lock (_pendingGroupSnapshots)
+			{
+				_dispatchStopped = true;
+				foreach (var snapshots in _pendingGroupSnapshots)
+					DisposeUnusedGroupSnapshots(snapshots);
+				_pendingGroupSnapshots.Clear();
+				_observedGroupCounts.Clear();
+			}
+		}
+
+		static void UpdateObservableGroupCounts(Dictionary<IEnumerable, int> counts, IList items, int delta)
+		{
+			for (int i = 0; i < items.Count; i++)
+			{
+				if (items[i] is not (IEnumerable group and INotifyCollectionChanged))
+					continue;
+
+				counts.TryGetValue(group, out var count);
+				if (count + delta <= 0)
+					counts.Remove(group);
+				else
+					counts[group] = count + delta;
+			}
+		}
+
+		internal Action PrepareGroupChange(NotifyCollectionChangedEventArgs args, bool deferred, Action deliver)
+		{
+			if (args.Action == NotifyCollectionChangedAction.Move)
+				return deliver;
+
+			if (args.Action == NotifyCollectionChangedAction.Replace && args.NewItems.Count == args.OldItems.Count)
+			{
+				int i = 0;
+				while (i < args.NewItems.Count && ReferenceEquals(args.NewItems[i], args.OldItems[i]))
+					i++;
+				if (i == args.NewItems.Count)
+					return deliver;
+			}
+
+			lock (_pendingGroupSnapshots)
+			{
+				if (_disposed || _dispatchStopped)
+					return deliver;
+
+				Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots = null;
+				if (args is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs reset)
+				{
+					// Compare with the previous root event, not with the possibly older delivered snapshot.
+					var previous = _observedGroupCounts;
+					_observedGroupCounts = new(ReferenceEqualityComparer.Instance);
+					UpdateObservableGroupCounts(_observedGroupCounts, reset.Items, 1);
+					if (deferred)
+					{
+						foreach (var (group, count) in _observedGroupCounts)
+						{
+							previous.TryGetValue(group, out var previousCount);
+							for (int i = previousCount; i < count; i++)
+								PrepareGroupSnapshot(ref snapshots, group);
+						}
+					}
+				}
+				else
+				{
+					if (args.OldItems != null)
+						UpdateObservableGroupCounts(_observedGroupCounts, args.OldItems, -1);
+					if (args.NewItems != null)
+					{
+						UpdateObservableGroupCounts(_observedGroupCounts, args.NewItems, 1);
+						if (deferred)
+							PrepareNewGroupSnapshots(ref snapshots, args.NewItems,
+								args.Action == NotifyCollectionChangedAction.Replace ? args.OldItems : null);
+					}
+				}
+
+				if (snapshots == null)
+					return deliver;
+
+				_pendingGroupSnapshots.Add(snapshots);
+				return CreatePreparedGroupDelivery(snapshots, deliver);
+			}
+		}
+
+		Action CreatePreparedGroupDelivery(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, Action deliver) =>
+			() => DeliverPreparedGroupChange(snapshots, deliver);
+
+		void PrepareNewGroupSnapshots(ref Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IList newItems, IList replacedItems)
+		{
+			// ReplaceGroups can reuse only the occurrences in this event's old range.
+			var single = replacedItems?.Count == 1 ? replacedItems[0] : null;
+			Dictionary<IEnumerable, int> reusable = null;
+			if (replacedItems?.Count > 1)
+			{
+				reusable = new(ReferenceEqualityComparer.Instance);
+				UpdateObservableGroupCounts(reusable, replacedItems, 1);
+			}
+
+			for (int i = 0; i < newItems.Count; i++)
+			{
+				if (newItems[i] is not (IEnumerable group and INotifyCollectionChanged))
+					continue;
+
+				if (ReferenceEquals(single, group))
+					single = null;
+				else if (reusable?.TryGetValue(group, out var count) == true && count > 0)
+					reusable[group] = count - 1;
+				else
+					PrepareGroupSnapshot(ref snapshots, group);
+			}
+		}
+
+		void PrepareGroupSnapshot(ref Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IEnumerable group)
+		{
+			snapshots ??= new(ReferenceEqualityComparer.Instance);
+			if (!snapshots.TryGetValue(group, out var matches))
+				snapshots.Add(group, matches = new Queue<ObservableItemsSource>());
+			// Subscribe now but do not notify the adapter before this occurrence is visible.
+			var source = (ObservableItemsSource)CreateGroupSourceCore(group);
+			source.ObserveChanges = false;
+			matches.Enqueue(source);
+		}
+
+		void DeliverPreparedGroupChange(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, Action deliver)
+		{
+			lock (_pendingGroupSnapshots)
+			{
+				if (!_pendingGroupSnapshots.Remove(snapshots))
+					return;
+			}
+
+			var previous = _deliveringGroupSnapshots;
+			_deliveringGroupSnapshots = snapshots;
+			try
+			{
+				deliver();
+			}
+			finally
+			{
+				_deliveringGroupSnapshots = previous;
+				DisposeUnusedGroupSnapshots(snapshots);
 			}
 		}
 
 		void ClearGroupTracking()
 		{
+			_uniqueSnapshots = null;
 			_groupOffsets.Invalidate();
-			_hasLiveCountGroups = false;
+			_liveCountGroups = 0;
 			var groups = _groups;
 			if (_buildingGroupOffsets)
 				_groups = new List<IItemsViewSource>();
@@ -321,69 +574,184 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			_groupableItemsView.Dispatcher.DispatchIfRequired(() => CollectionChanged(args));
+			if (_groupSource is MarshalingObservableCollection)
+				CollectionChanged(args);
+			else
+				DispatchCollectionChanged(args);
 		}
+
+		void DispatchCollectionChanged(NotifyCollectionChangedEventArgs args) =>
+			_groupableItemsView.Dispatcher.DispatchIfRequired(() => CollectionChanged(args));
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
+			_uniqueSnapshots = null;
+			if (_dispatcher is ItemsViewCollectionChangedDispatcher dispatcher)
+				dispatcher.InvalidateGroupedBacklog();
+			var prepared = _deliveringGroupSnapshots;
+			_deliveringGroupSnapshots = null;
+			if (_hasNonGroupItems || ContainsNonGroupItems(args.NewItems) || ContainsNonGroupItems(args.OldItems))
+			{
+				Reload(prepared: prepared);
+				return;
+			}
+
 			switch (args.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
-					Add(args);
+					Add(args, prepared);
 					break;
 				case NotifyCollectionChangedAction.Remove:
 					Remove(args);
 					break;
 				case NotifyCollectionChangedAction.Replace:
-					Replace(args);
+					Replace(args, prepared);
 					break;
 				case NotifyCollectionChangedAction.Move:
 					Move(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
-					Reload();
+					var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
+					Reload(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 }, prepared,
+						logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? logicalChange.OldItems : null,
+						preserveNonObservableGroups: logicalChange is
+							{ Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or NotifyCollectionChangedAction.Remove });
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
 			}
 		}
 
-		void Reload()
+		static bool ContainsNonGroupItems(IList items)
 		{
-			UpdateGroupTracking();
-			_notifier.NotifyDataSetChanged();
+			if (items == null)
+				return false;
+
+			for (int n = 0; n < items.Count; n++)
+			{
+				if (items[n] is not IEnumerable || items[n] is string)
+					return true;
+			}
+			return false;
 		}
 
-		void Add(NotifyCollectionChangedEventArgs args)
+		void Reload(bool itemsInserted = false, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null,
+			IList removed = null, bool preserveNonObservableGroups = false)
 		{
-			var count = 0;
+			// A root Add may add groups without adding any adapter rows.
+			var previousCount = itemsInserted ? Count : 0;
+			if (_groupSource is MarshalingObservableCollection)
+				ReconcileGroupTracking(prepared, removed, preserveNonObservableGroups);
+			else
+				UpdateGroupTracking();
+			_notifier.NotifyDataSetChanged(itemsInserted && Count > previousCount);
+		}
 
-			foreach (var item in args.NewItems)
+		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, IList removed,
+			bool preserveNonObservableGroups)
+		{
+			// The root snapshot has already changed. Match child snapshots by reference,
+			// keeping one per occurrence so repeated groups still notify each position.
+			// Indexless removal identifies which references could have lost an occurrence. All other
+			// references retain their relative order, including repeated references.
+			HashSet<object> excludedGroups = null;
+			if (removed != null)
+				for (int n = 0; n < removed.Count; n++)
+					if (removed[n] is IEnumerable and not string and not INotifyCollectionChanged)
+						(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(removed[n]);
+			if (preserveNonObservableGroups && removed is null)
 			{
-				// Count only real groups (IEnumerable but not string); flat scalar items like strings
-				// must not trigger a section insertion — they would cause _groups[groupIndex] to be
-				// out-of-range after UpdateGroupTracking skips non-group items.
-				// string implements IEnumerable<char> but is a scalar value, not a group.
-				if (item is IEnumerable and not string)
+				// Without the old index, a repeated reference doesn't identify a specific occurrence.
+				var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+				for (int n = 0; n < _groups.Count; n++)
+					if (_groups[n] is ListSource list && !seen.Add(list.OriginalSource))
+						(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(list.OriginalSource);
+				seen.Clear();
+				for (int n = 0; n < _groupSource.Count; n++)
+					if (_groupSource[n] is IEnumerable and not INotifyCollectionChanged && !seen.Add(_groupSource[n]))
+						(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(_groupSource[n]);
+			}
+			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups,
+				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups);
+			_groups.Clear();
+			_groupOffsets.Invalidate();
+			_liveCountGroups = 0;
+			for (int n = 0; n < _groupSource.Count; n++)
+			{
+				if (_groupSource[n] is IEnumerable group && group is not string)
+					_groups.Add(ReuseOrCreateGroupSource(snapshots, group, prepared));
+			}
+			_groupOffsets.Invalidate();
+			_hasNonGroupItems = _groupSource.Count != _groups.Count;
+			DisposeUnusedGroupSnapshots(snapshots);
+		}
+
+		Dictionary<IEnumerable, Queue<IItemsViewSource>> CaptureGroupSnapshots(int index, int count,
+			bool includePlainLists, HashSet<object> excludedGroups = null, bool includeMaterializedGroups = false)
+		{
+			var snapshots = new Dictionary<IEnumerable, Queue<IItemsViewSource>>(ReferenceEqualityComparer.Instance);
+			for (int n = index; n < index + count; n++)
+			{
+				var source = _groups[n];
+				var group = source switch
 				{
-					count++;
+					ObservableItemsSource observable => observable.OriginalCollection,
+					ListSource { HasLiveCount: true } list when includePlainLists && excludedGroups?.Contains(list.WrappedList) != true
+						=> list.WrappedList,
+					ListSource { HasLiveCount: false } list when includeMaterializedGroups && excludedGroups?.Contains(list.OriginalSource) != true
+						=> list.OriginalSource,
+					_ => null,
+				};
+				if (group is not null)
+				{
+					if (!snapshots.TryGetValue(group, out var matches))
+						snapshots.Add(group, matches = new Queue<IItemsViewSource>());
+					matches.Enqueue(source);
+				}
+				else
+				{
+					source.Dispose();
 				}
 			}
 
-			if (count == 0)
+			return snapshots;
+		}
+
+		IItemsViewSource ReuseOrCreateGroupSource(Dictionary<IEnumerable, Queue<IItemsViewSource>> snapshots, IEnumerable group,
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
+		{
+			if (!snapshots.TryGetValue(group, out var matches) || !matches.TryDequeue(out var source))
+				return CreateGroupSource(group, prepared);
+
+			if (HasLiveCount(source))
+				_liveCountGroups++;
+			else if (source is ListSource list)
+				list.RefreshMaterializedItems();
+			return source;
+		}
+
+		static void DisposeUnusedGroupSnapshots<TSource>(Dictionary<IEnumerable, Queue<TSource>> snapshots) where TSource : IItemsViewSource
+		{
+			foreach (var remaining in snapshots.Values)
 			{
+				while (remaining.TryDequeue(out var source))
+					source.Dispose();
+			}
+		}
+
+		void Add(NotifyCollectionChangedEventArgs args, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
+		{
+			var groupIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
+			var previousGroupCount = _groups.Count;
+			var countChanged = RefreshMaterializedGroups();
+			var absolutePosition = AdjustPositionForHeader(CountItemsInGroups(0, groupIndex));
+			var itemCount = InsertGroups(groupIndex, args.NewItems, prepared);
+
+			if (countChanged)
+			{
+				_notifier.NotifyDataSetChanged(itemsInserted: itemCount > 0);
 				return;
 			}
-
-			var groupIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
-			var groupCount = args.NewItems.Count;
-			var previousGroupCount = _groups.Count;
-
-			UpdateGroupTracking();
-
-			// Determine the absolute starting position and the number of items in the groups being added
-			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);
-			var itemCount = CountItemsInGroups(groupIndex, groupCount);
 
 			if (itemCount == 0)
 			{
@@ -406,24 +774,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Remove(NotifyCollectionChangedEventArgs args)
 		{
-			var count = 0;
-
-			foreach (var item in args.OldItems)
-			{
-				// Count only real groups (IEnumerable but not string); flat scalar items like strings
-				// must not trigger a section removal — they would cause _groups[groupIndex] to be
-				// out-of-range after UpdateGroupTracking skips non-group items.
-				if (item is IEnumerable and not string)
-				{
-					count++;
-				}
-			}
-
-			if (count == 0)
-			{
-				return;
-			}
-
 			var groupIndex = args.OldStartingIndex;
 
 			if (groupIndex < 0)
@@ -434,16 +784,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			// If we have a start index, we can be more clever about removing the group(s) (and get the nifty animations)
 			var groupCount = args.OldItems.Count;
+			if (groupCount == 0)
+				return;
 
+			// If we have a start index, we can be more clever about removing the group(s) (and get the nifty animations)
 			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);
 
 			// Figure out how many items are in the groups we're removing
 			var itemCount = CountItemsInGroups(groupIndex, groupCount);
 			var previousGroupCount = _groups.Count;
+			RemoveGroups(groupIndex, groupCount);
 
-			UpdateGroupTracking();
+			if (RefreshMaterializedGroups())
+			{
+				_notifier.NotifyDataSetChanged();
+				return;
+			}
 
 			if (itemCount == 0)
 			{
@@ -464,46 +821,173 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemRangeRemoved(this, absolutePosition, itemCount);
 		}
 
-		void Replace(NotifyCollectionChangedEventArgs args)
+		bool RefreshMaterializedGroups() => RefreshMaterializedGroups(0, 0).CountChanged;
+
+		(bool CountChanged, int Start, int End) RefreshMaterializedGroups(int skipStart, int skipEnd)
+		{
+			var countChanged = false;
+			var start = _groups.Count;
+			var end = 0;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if ((n >= skipStart && n < skipEnd) || _groups[n] is not ListSource { HasLiveCount: false } list)
+					continue;
+
+				var previousCount = list.Count;
+				list.RefreshMaterializedItems();
+				countChanged |= list.Count != previousCount;
+				start = Math.Min(start, n);
+				end = n + 1;
+			}
+
+			if (countChanged)
+				_groupOffsets.Invalidate();
+			return (countChanged, start, end);
+		}
+
+		void RemoveGroups(int index, int count)
+		{
+			for (int n = 0; n < count; n++)
+			{
+				var source = _groups[index + n];
+				if (HasLiveCount(source))
+					_liveCountGroups--;
+				source.Dispose();
+			}
+			_groups.RemoveRange(index, count);
+			_groupOffsets.Invalidate();
+		}
+
+		int InsertGroups(int index, IList groups, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
+		{
+			if (groups.Count == 1)
+			{
+				var source = CreateGroupSource((IEnumerable)groups[0], prepared);
+				_groups.Insert(index, source);
+				_groupOffsets.Invalidate();
+				return source.Count;
+			}
+
+			var sources = new IItemsViewSource[groups.Count];
+			var itemCount = 0;
+			for (int n = 0; n < sources.Length; n++)
+			{
+				var source = CreateGroupSource((IEnumerable)groups[n], prepared);
+				sources[n] = source;
+				itemCount += source.Count;
+			}
+			_groups.InsertRange(index, sources);
+			_groupOffsets.Invalidate();
+			return itemCount;
+		}
+
+		void Replace(NotifyCollectionChangedEventArgs args, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
 		{
 			var groupCount = args.NewItems.Count;
 
 			if (groupCount != args.OldItems.Count)
 			{
+				if (_groupSource is MarshalingObservableCollection &&
+					args.OldStartingIndex >= 0 && args.NewStartingIndex >= 0)
+				{
+					// Keep surviving group snapshots so queued child changes are applied in order.
+					ReplaceGroups(args.OldStartingIndex, args.OldItems.Count, args.NewStartingIndex, args.NewItems, prepared);
+					RefreshMaterializedGroups(args.NewStartingIndex, args.NewStartingIndex + groupCount);
+					_notifier.NotifyDataSetChanged();
+					return;
+				}
+
 				// The original and replacement sets are of unequal size; this means that most everything currently in 
 				// view will have to be updated. So just reload the whole thing.
-				Reload();
+				Reload(prepared: prepared);
 				return;
 			}
 
 			var newStartIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
 			var oldStartIndex = args.OldStartingIndex > -1 ? args.OldStartingIndex : _groupSource.IndexOf(args.OldItems[0]);
 
-			var newItemCount = CountItemsInGroups(newStartIndex, groupCount);
 			var oldItemCount = CountItemsInGroups(oldStartIndex, groupCount);
-
-			if (newItemCount != oldItemCount)
+			var start = Math.Min(oldStartIndex, newStartIndex);
+			var end = Math.Max(oldStartIndex, newStartIndex) + groupCount;
+			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
+			var newItemCount = ReplaceGroups(oldStartIndex, groupCount, newStartIndex, args.NewItems, prepared);
+			// The incoming range was already materialized by ReplaceGroups. Rebind any refreshed siblings too.
+			var refreshed = RefreshMaterializedGroups(newStartIndex, newStartIndex + groupCount);
+			if (newItemCount != oldItemCount || refreshed.CountChanged)
 			{
-				// The original and replacement sets are of unequal size; this means that most everything currently in 
-				// view will have to be updated. So just reload the whole thing.
-				Reload();
+				_notifier.NotifyDataSetChanged();
 				return;
 			}
 
-			// We are replacing one set of items with a set of equal size; we can do a simple item or range notification 
-			var firstGroupIndex = Math.Min(newStartIndex, oldStartIndex);
-			var absolutePosition = GetAbsolutePosition(_groups[firstGroupIndex], 0);
-
-			if (newItemCount == 1)
+			var itemCount = newItemCount;
+			if (refreshed.Start < start)
+			{
+				start = refreshed.Start;
+				absolutePosition = GetAbsolutePosition(_groups[start], 0);
+			}
+			if (end - start != groupCount || refreshed.End > end)
+				itemCount = CountItemsInGroups(start, Math.Max(end, refreshed.End) - start);
+			if (itemCount == 1)
 			{
 				_notifier.NotifyItemChanged(this, absolutePosition);
-				UpdateGroupTracking();
 			}
 			else
 			{
-				_notifier.NotifyItemRangeChanged(this, absolutePosition, newItemCount * 2);
-				UpdateGroupTracking();
+				_notifier.NotifyItemRangeChanged(this, absolutePosition, itemCount);
 			}
+		}
+
+		int ReplaceGroups(int oldIndex, int oldCount, int newIndex, IList newGroups,
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
+		{
+			if (_groupSource is not MarshalingObservableCollection)
+			{
+				RemoveGroups(oldIndex, oldCount);
+				return InsertGroups(newIndex, newGroups, prepared);
+			}
+
+			// Match only within the replaced range and consume each old snapshot at most once.
+			if (oldCount == 1 && newGroups.Count == 1)
+			{
+				var single = _groups[oldIndex];
+				if ((single is ObservableItemsSource observable && ReferenceEquals(observable.OriginalCollection, newGroups[0])) ||
+					(single is ListSource list && ReferenceEquals(list.OriginalSource, newGroups[0])))
+				{
+					var previousCount = single.Count;
+					if (single is ListSource plain)
+						plain.RefreshMaterializedItems();
+					if (oldIndex != newIndex)
+					{
+						_groups.RemoveAt(oldIndex);
+						_groups.Insert(newIndex, single);
+					}
+					if (oldIndex != newIndex || previousCount != single.Count)
+						_groupOffsets.Invalidate();
+					return single.Count;
+				}
+
+				RemoveGroups(oldIndex, oldCount);
+				return InsertGroups(newIndex, newGroups, prepared);
+			}
+
+			var snapshots = CaptureGroupSnapshots(oldIndex, oldCount, includePlainLists: true, includeMaterializedGroups: true);
+			for (int n = oldIndex; n < oldIndex + oldCount; n++)
+				if (HasLiveCount(_groups[n]))
+					_liveCountGroups--;
+			_groups.RemoveRange(oldIndex, oldCount);
+			_groupOffsets.Invalidate();
+			var sources = new IItemsViewSource[newGroups.Count];
+			var itemCount = 0;
+			for (int n = 0; n < sources.Length; n++)
+			{
+				sources[n] = ReuseOrCreateGroupSource(snapshots, (IEnumerable)newGroups[n], prepared);
+				itemCount += sources[n].Count;
+			}
+			_groups.InsertRange(newIndex, sources);
+			_groupOffsets.Invalidate();
+
+			DisposeUnusedGroupSnapshots(snapshots);
+			return itemCount;
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)
@@ -511,12 +995,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var start = Math.Min(args.OldStartingIndex, args.NewStartingIndex);
 			var end = Math.Max(args.OldStartingIndex, args.NewStartingIndex) + args.NewItems.Count;
 
-			var itemCount = CountItemsInGroups(start, end - start);
-			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
+			var movedGroups = _groups.GetRange(args.OldStartingIndex, args.NewItems.Count);
+			_groups.RemoveRange(args.OldStartingIndex, args.NewItems.Count);
+			_groups.InsertRange(args.NewStartingIndex, movedGroups);
 
-			_notifier.NotifyItemRangeChanged(this, absolutePosition, itemCount);
+			// Refresh the same enumerable groups as a full rebuild without losing the child snapshots.
+			var countChanged = false;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (_groups[n] is not ListSource { HasLiveCount: false } list)
+					continue;
+				var previousCount = list.Count;
+				list.RefreshMaterializedItems();
+				countChanged |= list.Count != previousCount;
+				start = Math.Min(start, n);
+				end = Math.Max(end, n + 1);
+			}
 
-			UpdateGroupTracking();
+			_groupOffsets.Invalidate();
+			if (countChanged)
+				_notifier.NotifyDataSetChanged();
+			else
+				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), CountItemsInGroups(start, end - start));
 		}
 
 		int GetAbsolutePosition(IItemsViewSource group, int indexInGroup)

@@ -10,6 +10,55 @@ using System.Text;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>A <see cref="Microsoft.Maui.Controls.SelectableItemsView"/> that presents a collection of items.</summary>
+	/// <remarks>
+	/// On Android, an observable <c>IEnumerable</c> that does not implement <c>IList</c> is normally read from an adapter
+	/// snapshot. Earlier source event subscribers can therefore see the previous adapter count.
+	/// Set <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewLiveEnumerableEnabled", true)</c>
+	/// before attaching the handler to restore live reads. With this switch, avoid mutating the source during native
+	/// RecyclerView layout, since the adapter no longer defers those changes.
+	///
+	/// On Android, a UI-thread insertion may wait behind a background replacement until the pending changes are delivered.
+	/// When using <see cref="ScrollAnchorMode.None"/> with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>
+	/// or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
+	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled", true)</c>
+	/// restores immediate lookup and insertion notification outside native layout when the queue contains only indexed background
+	/// replacements in the same ungrouped collection or the same uniquely occurring group and the insertion is at the
+	/// end or after every queued replacement range.
+	/// An append to a uniquely occurring group can also precede indexed background replacements in other
+	/// uniquely occurring groups when no other changes are pending.
+	/// In an ungrouped collection with the same anchor mode, the switch also restores synchronous insertions
+	/// after every queued replacement range in <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>.
+	/// The insertion notification then precedes those replacement notifications. Outside native layout and with the
+	/// same anchor mode, an indexed UI-thread replacement can precede disjoint indexed background edits when it doesn't
+	/// change item count and its indices are unaffected. This applies with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>
+	/// or with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/> for ungrouped collections or uniquely occurring
+	/// groups when only indexed background replacements are pending. In either scroll mode, an ungrouped
+	/// UI-thread move can also precede indexed background replacements and insertions that don't affect the moved range.
+	/// In either scroll mode, a UI-thread move within a uniquely occurring group can also precede indexed background
+	/// replacements and insertions in that group that don't affect the moved range.
+	/// In either scroll mode, an indexed removal in an ungrouped collection or uniquely occurring group outside native layout
+	/// can precede pending indexed background replacements entirely before the removed range. Other removals may
+	/// wait behind pending changes, delaying adapter lookup updates and removal notifications until delivery.
+	/// With <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and <see cref="ScrollAnchorMode.None"/>,
+	/// an indexed ungrouped replacement outside native layout can precede disjoint indexed background replacements
+	/// and trailing insertions. An indexed replacement in a uniquely occurring group can precede disjoint indexed
+	/// background replacements when no other changes are pending.
+	/// With <see cref="ScrollAnchorMode.Start"/>, <see cref="ScrollAnchorMode.End"/>, or both, the same switch
+	/// lets an indexed ungrouped replacement outside native layout precede disjoint background replacements
+	/// when only indexed background replacements are pending. With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,
+	/// it also restores synchronous ungrouped tail appends under those conditions.
+	/// An ungrouped removal with <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and
+	/// <see cref="ScrollAnchorMode.None"/> can also precede indexed background replacements entirely before the
+	/// removed range. Other edits can still wait behind queued changes.
+	/// Until delivery, adapter lookups reflect the previous snapshot, and adapter notifications can arrive in a
+	/// different order than before.
+	/// A scroll called directly on the Android platform view may be deferred. Custom platform views should move
+	/// effects that must run after the native scroll from their <c>ScrollTo</c> override to <c>OnScrollToApplied</c>;
+	/// by default, the original <c>ScrollTo</c> override is not called again when a direct request is replayed.
+	/// If an existing override can run more than once for the same request, set
+	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidItemsViewPlatformScrollOverrideReplayEnabled", true)</c>
+	/// to call it again when the deferred scroll is applied.
+	/// </remarks>
 #if IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Items2.CollectionViewHandler2))]
 #elif WINDOWS

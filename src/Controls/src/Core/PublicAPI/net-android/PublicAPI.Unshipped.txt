@@ -1,4 +1,5 @@
 #nullable enable
+~virtual Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.OnScrollToApplied(Microsoft.Maui.Controls.ScrollToRequestEventArgs args, int position) -> void
 Microsoft.Maui.Controls.ToolbarItem.IsVisible.get -> bool
 Microsoft.Maui.Controls.ToolbarItem.IsVisible.set -> void
 ~static readonly Microsoft.Maui.Controls.ToolbarItem.IsVisibleProperty -> Microsoft.Maui.Controls.BindableProperty

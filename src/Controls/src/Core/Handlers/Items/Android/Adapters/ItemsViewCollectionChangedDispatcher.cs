@@ -1,0 +1,1255 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using AndroidX.RecyclerView.Widget;
+using Microsoft.Maui.Dispatching;
+
+namespace Microsoft.Maui.Controls.Handlers.Items
+{
+	internal sealed class ItemsViewCollectionChangedDispatcher : IDispatcher, MarshalingObservableCollection.ICollectionChangeDispatcher, IDisposable
+	{
+		internal const string SynchronousAppendSwitch = "Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled";
+		readonly IDispatcher _dispatcher;
+		readonly Action _drain;
+		readonly CollectionView? _collectionView;
+		readonly CarouselView? _carouselView;
+		enum PendingKind { FollowUp, Selection, BackgroundChange, MainThreadChange, ReentrantReplacement }
+
+		readonly Queue<(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change, MarshalingObservableCollection? Snapshot)> _pending = new();
+		MarshalingObservableCollection? _indexedSuffixSnapshot;
+		int _indexedSuffixCount;
+		Queue<int>? _orderedAddIndices;
+		int _lastOrderedAddIndex;
+		int _orderedRemovalCount;
+		int _lastOrderedRemovalIndex;
+		int _replacementMinStart = int.MaxValue;
+		int _replacementMaxEnd;
+		Dictionary<int, int>? _pendingReplacementIndices;
+		IndexedBacklog? _indexedBacklog;
+		(MarshalingObservableCollection? Snapshot, int Index, object? Item, Action<int> Apply, bool ReportMissing)? _indexScroll;
+		RecyclerView? _recyclerView;
+		internal ObservableGroupedSource? GroupedSource { get; set; }
+		internal Action<RecyclerView.Adapter>? NotifyItemsInsertedWithReset { get; set; }
+		bool _scheduled;
+		volatile int _pendingChangeCount;
+		volatile int _pendingSelectionCount;
+		volatile int _pendingMainThreadChangeCount;
+		int _pendingReentrantReplacementCount;
+		bool _deliveringBackgroundChange;
+		bool _deliveringMainThreadChange;
+		bool _deliveringSelection;
+		bool _reorderingPlainGroup;
+		(MarshalingObservableCollection? FromSnapshot, MarshalingObservableCollection? ToSnapshot,
+			object? Item, int From, int To, int Delivered)? _reorderAhead;
+		volatile bool _disposed;
+		internal event Action? Disposed;
+
+		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher, ItemsView? itemsView = null)
+		{
+			_dispatcher = dispatcher;
+			_drain = Drain;
+			_collectionView = itemsView as CollectionView;
+			_carouselView = itemsView as CarouselView;
+		}
+
+		// Summarize unordered shifts and mixed-group edits once per backlog instead of
+		// repeating a suffix scan from every observer.
+		sealed class IndexedBacklog
+		{
+			readonly Dictionary<MarshalingObservableCollection, ChildBacklog> _children = new();
+			readonly HashSet<ChildBacklog> _unverified = new();
+			int _unsupported;
+			int _nonUnique;
+			int _shiftCount;
+			int _moveCount;
+			bool _groupMembershipChanged;
+
+			internal bool HasMoves => _moveCount != 0;
+			internal int UnverifiedChildCount => _unverified.Count;
+
+			internal int ShiftRecordCount
+			{
+				get
+				{
+					var count = 0;
+					foreach (var child in _children.Values)
+						count += child.ShiftRecordCount;
+					return count;
+				}
+			}
+
+			internal void InvalidateGroupMembership() => _groupMembershipChanged = true;
+
+			internal bool OnlyUnrelatedGroups(ObservableGroupedSource grouped, int lastEndpointGroup,
+				MarshalingObservableCollection? endpoint, int endpointIndex, int moveBoundary)
+			{
+				if (_unsupported != 0)
+					return false;
+
+				VerifyGroups(grouped);
+				if (_nonUnique != 0 || (endpoint is not null && _children.TryGetValue(endpoint, out var endpointChild) &&
+					!endpointChild.HasOnlyNonShiftingChangesBefore(endpointIndex, moveBoundary)))
+					return false;
+				if (_shiftCount == 0)
+					return true;
+
+				foreach (var child in _children.Values)
+				{
+					if (child.ShiftCount != 0 && grouped.GetUniqueGroupIndex(child.Snapshot) <= lastEndpointGroup)
+						return false;
+				}
+				return true;
+			}
+
+			static bool IsSupported(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change) =>
+				snapshot is { IsGroupedRoot: false } && change is not null &&
+				(change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
+					{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 } ||
+					IsIndexedReplacement(change) || IsIndexedMove(change));
+
+			internal void Enqueue(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change)
+			{
+				if (!IsSupported(snapshot, change))
+				{
+					_unsupported++;
+					return;
+				}
+				if (!_children.TryGetValue(snapshot!, out var child))
+				{
+					_children.Add(snapshot!, child = new ChildBacklog(snapshot!));
+					_unverified.Add(child);
+				}
+				child.Update(change!, add: true);
+				if (change!.Action == NotifyCollectionChangedAction.Move)
+					_moveCount++;
+				else if (change.Action != NotifyCollectionChangedAction.Replace)
+					_shiftCount++;
+			}
+
+			internal void Dequeue(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change)
+			{
+				if (!IsSupported(snapshot, change))
+				{
+					_unsupported--;
+					return;
+				}
+				var child = _children[snapshot!];
+				child.Update(change!, add: false);
+				if (change!.Action == NotifyCollectionChangedAction.Move)
+					_moveCount--;
+				else if (change.Action != NotifyCollectionChangedAction.Replace)
+					_shiftCount--;
+				if (child.Count == 0)
+				{
+					_children.Remove(snapshot!);
+					_unverified.Remove(child);
+					if (child.IsNonUnique)
+						_nonUnique--;
+				}
+			}
+
+			internal bool CanOvertake(ObservableGroupedSource? grouped, MarshalingObservableCollection snapshot, int start, int end,
+				bool allowOtherGroupShifts, int reorderGroupIndex, bool replacementsOnly, bool reorder)
+			{
+				// Wait for all queued root edits before revalidating group membership.
+				if (_unsupported != 0 || (HasMoves && !reorder) || (replacementsOnly && _shiftCount != 0))
+					return false;
+				if (grouped is null)
+					return _children.Count == 0 || (_children.Count == 1 &&
+						_children.TryGetValue(snapshot, out var onlyChild) && onlyChild.CanOvertake(start, end));
+
+				VerifyGroups(grouped);
+				_children.TryGetValue(snapshot, out var child);
+				if (!allowOtherGroupShifts && _shiftCount != (child?.ShiftCount ?? 0))
+				{
+					if (reorderGroupIndex < 0)
+						return false;
+					foreach (var other in _children.Values)
+						if (!ReferenceEquals(other, child) && other.ShiftCount != 0 &&
+							grouped.GetUniqueGroupIndex(other.Snapshot) <= reorderGroupIndex)
+							return false;
+				}
+				if (child is null)
+					return _nonUnique == 0 && grouped.IsUniqueGroupSnapshot(snapshot);
+				if (_children.Count > 1 && _nonUnique != 0)
+					return false;
+				return child.CanOvertake(start, end);
+			}
+
+			void VerifyGroups(ObservableGroupedSource grouped)
+			{
+				if (_groupMembershipChanged)
+				{
+					// Root edits can change which wrappers are unique, but not the queued edits on each wrapper.
+					_nonUnique = 0;
+					foreach (var other in _children.Values)
+						VerifyGroup(other);
+					_groupMembershipChanged = false;
+				}
+				else
+					foreach (var other in _unverified)
+						VerifyGroup(other);
+				_unverified.Clear();
+
+				void VerifyGroup(ChildBacklog other)
+				{
+					other.IsNonUnique = !grouped.IsUniqueGroupSnapshot(other.Snapshot);
+					if (other.IsNonUnique)
+						_nonUnique++;
+				}
+			}
+
+			sealed class ChildBacklog(MarshalingObservableCollection snapshot)
+			{
+				PriorityQueue<long, int>? _shifts;
+				Dictionary<int, int>? _replacements;
+				Dictionary<int, int>? _moveEnds;
+				long _enqueuedShifts;
+				long _deliveredShifts;
+				internal MarshalingObservableCollection Snapshot { get; } = snapshot;
+				internal int Count { get; private set; }
+				internal bool IsNonUnique { get; set; }
+				internal long ShiftCount => _enqueuedShifts - _deliveredShifts;
+				internal int ShiftRecordCount => _shifts?.Count ?? 0;
+
+				internal void Update(NotifyCollectionChangedEventArgs change, bool add)
+				{
+					var delta = add ? 1 : -1;
+					Count += delta;
+					if (change.Action == NotifyCollectionChangedAction.Replace)
+					{
+						UpdateReplacementIndices(_replacements ??= new(), change, delta);
+						return;
+					}
+					if (change.Action == NotifyCollectionChangedAction.Move)
+					{
+						var end = Math.Max(change.OldStartingIndex, change.NewStartingIndex) + change.NewItems!.Count;
+						UpdateIndexCount(_moveEnds ??= new(), end, delta);
+						return;
+					}
+
+					var index = change.Action == NotifyCollectionChangedAction.Add ? change.NewStartingIndex : change.OldStartingIndex;
+					if (add)
+						(_shifts ??= new()).Enqueue(_enqueuedShifts++, index);
+					else
+					{
+						_deliveredShifts++;
+						if (ShiftCount == 0)
+							_shifts!.Clear();
+						else if (_shifts!.Count > 32 && _shifts.Count - ShiftCount >= ShiftCount)
+						{
+							// A delivered entry can be buried below live entries indefinitely.
+							var live = new List<(long, int)>((int)ShiftCount);
+							foreach (var entry in _shifts.UnorderedItems)
+								if (entry.Element >= _deliveredShifts)
+									live.Add(entry);
+							_shifts = new(live);
+						}
+					}
+				}
+
+				internal bool HasOnlyNonShiftingChangesBefore(int index, int moveBoundary)
+				{
+					if (ShiftCount != 0)
+						return false;
+					if (_moveEnds is not null)
+						foreach (var end in _moveEnds.Keys)
+							if (end > moveBoundary)
+								return false;
+					if (_replacements is not null)
+						foreach (var replacementIndex in _replacements.Keys)
+							if (replacementIndex >= index)
+								return false;
+					return true;
+				}
+
+				internal bool CanOvertake(int start, int end)
+				{
+					if (_shifts is not null)
+					{
+						// Shifts are delivered FIFO, regardless of their index priority.
+						while (_shifts.TryPeek(out var order, out var index))
+						{
+							if (order >= _deliveredShifts)
+							{
+								if (index < end)
+									return false;
+								break;
+							}
+							_shifts.Dequeue();
+						}
+					}
+					if (_replacements is not null)
+						for (int i = start; i < end; i++)
+							if (_replacements.ContainsKey(i))
+								return false;
+					return true;
+				}
+			}
+		}
+
+		internal void InvalidateGroupedBacklog()
+		{
+			lock (_pending)
+				_indexedBacklog?.InvalidateGroupMembership();
+		}
+
+		internal int PendingIndexedShiftRecordCount
+		{
+			get
+			{
+				lock (_pending)
+					return _indexedBacklog?.ShiftRecordCount ?? 0;
+			}
+		}
+
+		internal int PendingUnverifiedChildCount
+		{
+			get
+			{
+				lock (_pending)
+					return _indexedBacklog?.UnverifiedChildCount ?? 0;
+			}
+		}
+
+		// A pending selection must see the snapshot before any younger observer-triggered change.
+		public bool IsDispatchRequired => _disposed || _dispatcher.IsDispatchRequired || _pendingChangeCount > 0 ||
+			_pendingSelectionCount > 0 || _deliveringSelection || _recyclerView?.IsComputingLayout == true;
+
+		internal bool HasPendingChanges => _pendingChangeCount > 0;
+		internal bool HasPendingMainThreadChanges => _pendingMainThreadChangeCount > 0;
+		internal bool HasPendingMainThreadChangesBeforeIndexScroll =>
+			_pendingMainThreadChangeCount > _pendingReentrantReplacementCount;
+		internal bool IsReorderingAhead => _reorderAhead is not null || _reorderingPlainGroup;
+		internal bool CanAttemptReorderAhead => !IsReorderingAhead && !_deliveringBackgroundChange &&
+			!_deliveringSelection && !_disposed && !_dispatcher.IsDispatchRequired && _recyclerView?.IsComputingLayout != true;
+
+		internal bool TryBeginReorderAhead(MarshalingObservableCollection snapshot, int from, int to)
+		{
+			if (!CanAttemptReorderAhead ||
+				(uint)from >= (uint)snapshot.Count || (uint)to >= (uint)snapshot.Count)
+				return false;
+
+			var start = Math.Min(from, to);
+			var end = Math.Max(from, to) + 1;
+			lock (_pending)
+			{
+				var groupIndex = GroupedSource?.GetUniqueGroupIndex(snapshot) ?? -1;
+				if ((GroupedSource is not null && groupIndex < 0) ||
+					!CanOvertake(snapshot, start, end, allowOtherGroups: true, allowOtherGroupShifts: false,
+						reorderGroupIndex: groupIndex, reorder: true))
+					return false;
+
+				_reorderAhead = (snapshot, snapshot, snapshot[from], from, to, 0);
+			}
+			return true;
+		}
+
+		internal bool TryBeginCrossGroupReorderAhead(MarshalingObservableCollection fromSnapshot, int from,
+			MarshalingObservableCollection toSnapshot, int to)
+		{
+			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped ||
+				(uint)from >= (uint)fromSnapshot.Count || (uint)to > (uint)toSnapshot.Count)
+				return false;
+
+			lock (_pending)
+			{
+				var fromGroup = grouped.GetUniqueGroupIndex(fromSnapshot);
+				var toGroup = grouped.GetUniqueGroupIndex(toSnapshot);
+				if (fromGroup < 0 || toGroup < 0)
+					return false;
+
+				var lastEndpointGroup = Math.Max(fromGroup, toGroup);
+				// For a forward drag the target row is immediately before the insertion index.
+				var destinationMoveBoundary = toGroup > fromGroup ? to - 1 : to;
+				foreach (var pending in _pending)
+				{
+					// The remove and insert shift local indices at and after each endpoint.
+					if (pending.Snapshot is not { IsGroupedRoot: false } snapshot || pending.Change is not { } change)
+						return false;
+					if (IsIndexedMove(change))
+					{
+						var moveEnd = Math.Max(change.OldStartingIndex, change.NewStartingIndex) + change.NewItems!.Count;
+						if (ReferenceEquals(snapshot, fromSnapshot)
+							? moveEnd <= from
+							: ReferenceEquals(snapshot, toSnapshot)
+								? moveEnd <= destinationMoveBoundary
+								: grouped.IsUniqueGroupSnapshot(snapshot))
+							continue;
+						return false;
+					}
+					if (!IsIndexedReplacement(change))
+					{
+						// Shifts strictly after both endpoint groups leave the adapter move positions unchanged.
+						if (change is not ({ Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
+							{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 }) ||
+							grouped.GetUniqueGroupIndex(snapshot) <= lastEndpointGroup)
+							return false;
+						continue;
+					}
+					var end = change.NewStartingIndex + change.NewItems!.Count;
+					if ((ReferenceEquals(snapshot, fromSnapshot) && end > from) ||
+						(ReferenceEquals(snapshot, toSnapshot) && end > to))
+						return false;
+				}
+
+				_reorderAhead = (fromSnapshot, toSnapshot, fromSnapshot[from], from, to, 0);
+			}
+			return true;
+		}
+
+		internal bool TryBeginPlainGroupReorderAhead(IList list, int groupIndex, IList? destination = null, int destinationIndex = -1)
+		{
+			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped ||
+				list is INotifyCollectionChanged || destination is INotifyCollectionChanged)
+				return false;
+
+			lock (_pending)
+			{
+				if (!grouped.IsUniquePlainGroup(list, groupIndex) ||
+					(destination is not null && !grouped.IsUniquePlainGroup(destination, destinationIndex)) ||
+					!OnlyUnrelatedGroupsForReorder(grouped, Math.Max(groupIndex, destinationIndex)))
+					return false;
+
+				_reorderingPlainGroup = true;
+				return true;
+			}
+		}
+
+		internal bool TryBeginMixedGroupReorderAhead(IList plain, int plainGroupIndex, MarshalingObservableCollection observable,
+			int from, int to, bool fromPlain)
+		{
+			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped || plain is INotifyCollectionChanged ||
+				!grouped.IsUniquePlainGroup(plain, plainGroupIndex) ||
+				grouped.GetUniqueGroupIndex(observable) is not (>= 0 and var observableGroupIndex) ||
+				(fromPlain ? (uint)to > (uint)observable.Count : (uint)from >= (uint)observable.Count))
+				return false;
+
+			var item = fromPlain ? plain[from] : observable[from];
+			lock (_pending)
+			{
+				// A forward cross-group drag inserts after the target row; a queued move must not relocate that row.
+				var moveBoundary = fromPlain && observableGroupIndex > plainGroupIndex ? to - 1 : fromPlain ? to : from;
+				if (!OnlyUnrelatedGroupsForReorder(grouped, Math.Max(plainGroupIndex, observableGroupIndex),
+					observable, fromPlain ? to : from, moveBoundary))
+					return false;
+
+				_reorderAhead = fromPlain
+					? (null, observable, item, from, to, Delivered: 1)
+					: (observable, null, item, from, to, Delivered: 0);
+				return true;
+			}
+		}
+
+		bool OnlyUnrelatedGroupsForReorder(ObservableGroupedSource grouped, int lastEndpointGroup,
+			MarshalingObservableCollection? endpoint = null, int endpointIndex = -1, int moveBoundary = -1)
+		{
+			if (_pendingMainThreadChangeCount != 0 || _pending.Count != _pendingChangeCount)
+				return false;
+			if (_pending.Count == 0)
+				return true;
+			if (_indexedSuffixCount == _pending.Count && _indexedSuffixSnapshot is { IsGroupedRoot: false } sibling)
+			{
+				var index = grouped.GetUniqueGroupIndex(sibling);
+				var hasShifts = _orderedAddIndices is { Count: > 0 } || _orderedRemovalCount != 0;
+				if (!ReferenceEquals(sibling, endpoint))
+					return index >= 0 && (index > lastEndpointGroup || !hasShifts);
+				if (index < 0 || hasShifts)
+					return false;
+				if (_replacementMaxEnd <= endpointIndex)
+					return true;
+			}
+			return GetIndexedBacklog().OnlyUnrelatedGroups(grouped, lastEndpointGroup, endpoint, endpointIndex, moveBoundary);
+		}
+
+		internal void EndReorderAhead()
+		{
+			_reorderAhead = null;
+			_reorderingPlainGroup = false;
+		}
+
+		internal void DeliverSelection(Action action)
+		{
+			var wasDeliveringSelection = _deliveringSelection;
+			_deliveringSelection = true;
+			try
+			{
+				action();
+			}
+			finally
+			{
+				_deliveringSelection = wasDeliveringSelection;
+			}
+		}
+
+		internal bool TryDispatchAfterPendingChanges(Action action, bool ordersSelection = false)
+		{
+			lock (_pending)
+			{
+				if (_pendingChangeCount == 0)
+					return false;
+
+				if (ordersSelection)
+					_pendingSelectionCount++;
+				Enqueue(action, ordersSelection ? PendingKind.Selection : PendingKind.FollowUp, null, null);
+				return true;
+			}
+		}
+
+		internal void TrackIndexScroll(MarshalingObservableCollection? snapshot, int index, object? item, Action<int> apply,
+			bool reportMissing = false)
+		{
+			// A resolved request replaces the previous one; track just that occurrence as changes are delivered.
+			var queueCompletion = _indexScroll is null;
+			_indexScroll = (snapshot, index, item, apply, reportMissing);
+			if (queueCompletion)
+				CompleteIndexScroll();
+		}
+
+		internal int GetTrackedIndexAfterPendingChanges(MarshalingObservableCollection snapshot)
+		{
+			if (_indexScroll is not { Index: >= 0 } target || !ReferenceEquals(target.Snapshot, snapshot))
+				return -1;
+
+			List<NotifyCollectionChangedEventArgs>? changes = null;
+			lock (_pending)
+				foreach (var pending in _pending)
+					if (ReferenceEquals(pending.Snapshot, snapshot) && pending.Change is { } change)
+						(changes ??= new()).Add(change);
+
+			// The tracked index already includes the edit that triggered the rebuild.
+			return MapIndexThroughChanges(target.Index, target.Item, changes, 0, CaptureBeforeSnapshot(snapshot, changes, 0));
+		}
+
+		void CompleteIndexScroll()
+		{
+			if (TryDispatchAfterPendingChanges(CompleteIndexScroll, ordersSelection: true))
+				return;
+
+			var scroll = _indexScroll;
+			_indexScroll = null;
+			if (scroll is { } target && (target.Index >= 0 || target.ReportMissing))
+				target.Apply(target.Index);
+		}
+
+		internal int GetIndexAfterPendingChanges(Action request, int index, object? item, MarshalingObservableCollection snapshot)
+		{
+			List<NotifyCollectionChangedEventArgs>? changes = null;
+			var start = -1;
+			lock (_pending)
+			{
+				// The request's index already includes every change ahead of its queue entry.
+				foreach (var pending in _pending)
+				{
+					if (ReferenceEquals(pending.Action, request))
+						start = changes?.Count ?? 0;
+					if (ReferenceEquals(pending.Snapshot, snapshot) && pending.Change is { } change)
+						(changes ??= new()).Add(change);
+				}
+			}
+
+			if (start < 0)
+				return -1;
+			return MapIndexThroughChanges(index, item, changes, start, CaptureBeforeSnapshot(snapshot, changes, start));
+		}
+
+		static (List<object?>? Items, int LastIndexlessChange) CaptureBeforeSnapshot(
+			List<object> snapshot, List<NotifyCollectionChangedEventArgs>? changes, int start)
+		{
+			if (changes is not null)
+				for (var i = changes.Count - 1; i >= start; i--)
+					if (changes[i] is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs
+						{ OriginalChange.Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or
+							NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace })
+						return (new List<object?>(snapshot), i);
+
+			return (null, -1);
+		}
+
+		static void AdvanceSnapshot(List<object?> snapshot, NotifyCollectionChangedEventArgs change)
+		{
+			if (change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs reset)
+			{
+				snapshot.Clear();
+				AddSnapshotRange(snapshot, 0, reset.Items);
+				return;
+			}
+
+			if (change.Action == NotifyCollectionChangedAction.Move)
+			{
+				var count = change.OldItems!.Count;
+				var moved = snapshot.GetRange(change.OldStartingIndex, count);
+				snapshot.RemoveRange(change.OldStartingIndex, count);
+				snapshot.InsertRange(change.NewStartingIndex, moved);
+				return;
+			}
+
+			if (change.OldItems is { } oldItems)
+				snapshot.RemoveRange(change.OldStartingIndex, oldItems.Count);
+			if (change.NewItems is { } newItems)
+				AddSnapshotRange(snapshot, change.NewStartingIndex, newItems);
+		}
+
+		static void AddSnapshotRange(List<object?> snapshot, int index, IList items)
+		{
+			if (items.Count == 1)
+				snapshot.Insert(index, items[0]);
+			else
+			{
+				var range = new object?[items.Count];
+				items.CopyTo(range, 0);
+				snapshot.InsertRange(index, range);
+			}
+		}
+
+		internal bool TryDispatchMappedIndexAfterPendingChanges(int index, object? item, MarshalingObservableCollection snapshot, Action<int> apply)
+		{
+			List<NotifyCollectionChangedEventArgs>? changes = null;
+			lock (_pending)
+			{
+				if (_pendingChangeCount == 0)
+					return false;
+
+				foreach (var pending in _pending)
+					if (ReferenceEquals(pending.Snapshot, snapshot) && pending.Change is { } change)
+						(changes ??= new()).Add(change);
+
+				var before = CaptureBeforeSnapshot(snapshot, changes, 0);
+				_pendingSelectionCount++;
+				Enqueue(() => apply(MapIndexThroughChanges(index, item, changes, 0, before)), PendingKind.Selection, null, null);
+				return true;
+			}
+		}
+
+		static int MapIndexThroughChanges(int index, object? item, List<NotifyCollectionChangedEventArgs>? changes, int start,
+			(List<object?>? Items, int LastIndexlessChange) before)
+		{
+			// Snapshot identity checks can invoke equality on producer-defined value types.
+			if (changes is not null)
+			{
+				for (var i = 0; i < changes.Count; i++)
+				{
+					var change = changes[i];
+					if (i >= start)
+					{
+						index = MapIndex(index, item, change, i <= before.LastIndexlessChange ? before.Items : null);
+						if (index < 0)
+							return -1;
+					}
+					if (before.Items is { } snapshot && i < before.LastIndexlessChange)
+						AdvanceSnapshot(snapshot, change);
+				}
+			}
+			return index;
+		}
+
+		static int MapIndex(int index, object? item, NotifyCollectionChangedEventArgs change, IList? before = null)
+		{
+			var start = change.OldStartingIndex;
+			var end = start + (change.OldItems?.Count ?? 0);
+			var newStart = change.NewStartingIndex;
+			var newCount = change.NewItems?.Count ?? 0;
+			switch (change.Action)
+			{
+				case NotifyCollectionChangedAction.Add:
+					return index >= newStart ? index + newCount : index;
+				case NotifyCollectionChangedAction.Remove:
+					return index >= end ? index - (end - start) : index >= start ? -1 : index;
+				case NotifyCollectionChangedAction.Replace:
+					return MapReplacementIndex(index, item, start, newStart, change.OldItems!, change.NewItems!);
+				case NotifyCollectionChangedAction.Move:
+					return MapMovedIndex(index, start, newStart, newCount);
+				case NotifyCollectionChangedAction.Reset when
+					change is MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs { OriginalChange: { } original } reset:
+					if (original is { Action: NotifyCollectionChangedAction.Add, NewItems: { } added })
+					{
+						// A uniquely located insertion preserves occurrences even when the target repeats.
+						var insertion = before is null
+							? MarshalingObservableCollection.FindUniqueRange(reset.Items, added)
+							: MarshalingObservableCollection.FindInsertionIndex(before, reset.Items, added);
+						if (insertion >= 0)
+						{
+							var mapped = index >= insertion ? index + added.Count : index;
+							return mapped < reset.Items.Count && SameSnapshotItem(reset.Items[mapped], item) ? mapped : -1;
+						}
+					}
+
+					if (original.Action == NotifyCollectionChangedAction.Move)
+						return MapIndexlessMove(index, item, original, before, reset.Items);
+					if (original is { Action: NotifyCollectionChangedAction.Remove, OldItems: { } removed } && before is not null)
+					{
+						var removal = MarshalingObservableCollection.FindInsertionIndex(reset.Items, before, removed);
+						if (removal >= 0)
+						{
+							var mapped = index < removal ? index : index >= removal + removed.Count ? index - removed.Count : -1;
+							return mapped >= 0 && mapped < reset.Items.Count && SameSnapshotItem(reset.Items[mapped], item) ? mapped : -1;
+						}
+					}
+					if (before is not null && original.Action == NotifyCollectionChangedAction.Replace)
+					{
+						var replacement = MarshalingObservableCollection.FindReplacementIndex(before, reset.Items, original);
+						if (replacement >= 0)
+						{
+							var mapped = MapReplacementIndex(index, item, replacement, replacement, original.OldItems!, original.NewItems!);
+							return mapped >= 0 && mapped < reset.Items.Count && SameSnapshotItem(reset.Items[mapped], item) ? mapped : -1;
+						}
+					}
+
+					// If we cannot locate the replacement, fall back to a unique occurrence in the whole snapshot.
+					if (HasSnapshotItem(original.OldItems, item) &&
+						(original.Action != NotifyCollectionChangedAction.Replace ||
+						 FindUniqueIndex(original.OldItems!, item) < 0 ||
+						 original.NewItems is not { } replacementItems || FindUniqueIndex(replacementItems, item) < 0))
+						return -1;
+					return FindUniqueIndex(reset.Items, item);
+				default:
+					return -1;
+			}
+		}
+
+		static int MapReplacementIndex(int index, object? item, int oldStart, int newStart, IList oldItems, IList newItems)
+		{
+			if (index >= oldStart + oldItems.Count)
+				return index + newItems.Count - oldItems.Count;
+			if (index < oldStart)
+				return index;
+
+			var offset = index - oldStart;
+			if (offset < newItems.Count && SameSnapshotItem(newItems[offset], item))
+				return index;
+
+			var replacementIndex = FindUniqueIndex(newItems, item);
+			return replacementIndex >= 0 && FindUniqueIndex(oldItems, item) == offset ? newStart + replacementIndex : -1;
+		}
+
+		static int MapMovedIndex(int index, int oldStart, int newStart, int count)
+		{
+			if (index >= oldStart && index < oldStart + count)
+				return newStart + index - oldStart;
+			if (index >= oldStart + count)
+				index -= count;
+			return index >= newStart ? index + count : index;
+		}
+
+		static int MapIndexlessMove(int index, object? item, NotifyCollectionChangedEventArgs move, IList? before, IList after)
+		{
+			var uniqueIndex = FindUniqueIndex(after, item);
+			if (uniqueIndex >= 0 || before is null || move.NewItems is not { Count: > 0 } moved ||
+				before.Count != after.Count || move.NewStartingIndex < 0 || move.NewStartingIndex > after.Count - moved.Count)
+				return uniqueIndex;
+
+			var newStart = move.NewStartingIndex;
+			for (var i = 0; i < moved.Count; i++)
+				if (!SameSnapshotItem(after[newStart + i], moved[i]))
+					return -1;
+
+			// Removing the destination range turns recovery of its old location into insertion inference.
+			var remaining = new List<object?>(after.Count - moved.Count);
+			for (var i = 0; i < after.Count; i++)
+				if (i < newStart || i >= newStart + moved.Count)
+					remaining.Add(after[i]);
+
+			var oldStart = MarshalingObservableCollection.FindInsertionIndex(remaining, before, moved);
+			if (oldStart < 0)
+				return -1;
+
+			var mapped = MapMovedIndex(index, oldStart, newStart, moved.Count);
+			return mapped >= 0 && mapped < after.Count && SameSnapshotItem(after[mapped], item) ? mapped : -1;
+		}
+
+		static bool HasSnapshotItem(IList? items, object? item)
+		{
+			if (items is not null)
+				for (int i = 0; i < items.Count; i++)
+					if (SameSnapshotItem(items[i], item))
+						return true;
+			return false;
+		}
+
+		static int FindUniqueIndex(IList items, object? item)
+		{
+			var found = -1;
+			for (int i = 0; i < items.Count; i++)
+			{
+				if (!SameSnapshotItem(items[i], item))
+					continue;
+				if (found >= 0)
+					return -1;
+				found = i;
+			}
+			return found;
+		}
+
+		internal static bool SameSnapshotItem(object? first, object? second) =>
+			ReferenceEquals(first, second) || (first?.GetType().IsValueType == true && first.Equals(second));
+
+		// EmptyView temporarily replaces the adapter, but its collection still belongs to this RecyclerView.
+		internal void Attach(RecyclerView recyclerView) => _recyclerView = recyclerView;
+
+		public bool Dispatch(Action action) => DispatchChange(action, preservesIndices: false, null, null);
+
+		void MarshalingObservableCollection.ICollectionChangeDispatcher.DispatchChange(Action action, bool preservesIndices,
+			NotifyCollectionChangedEventArgs change, MarshalingObservableCollection snapshot)
+			=> DispatchChange(action, preservesIndices, change, snapshot);
+
+		bool DispatchChange(Action action, bool preservesIndices, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
+		{
+			bool deliverInline;
+			lock (_pending)
+			{
+				if (_disposed)
+					return false;
+
+				var kind = _dispatcher.IsDispatchRequired ? PendingKind.BackgroundChange : PendingKind.MainThreadChange;
+				deliverInline = kind == PendingKind.MainThreadChange &&
+					_recyclerView?.IsComputingLayout != true && snapshot is not null && change is not null &&
+					(TryAcceptReorderChange(snapshot, change) ||
+					 CanDeliverInsertionInline(snapshot, change) ||
+					 CanDeliverRemovalInline(snapshot, change) ||
+					 (!_deliveringSelection && (preservesIndices
+						? (_deliveringBackgroundChange || (!_deliveringMainThreadChange &&
+							UsesSynchronousReplacementCompatibilityMode(snapshot) &&
+							_pendingMainThreadChangeCount == 0)) &&
+							CanDeliverReplacementInline(snapshot, change)
+						: CanDeliverMoveInline(snapshot, change))));
+				if (!deliverInline)
+				{
+					// Publish pending work before enqueueing so the lock-free UI guard cannot miss it.
+					_pendingChangeCount++;
+					if (kind == PendingKind.MainThreadChange)
+					{
+						_pendingMainThreadChangeCount++;
+						if (preservesIndices && _deliveringBackgroundChange && _recyclerView?.IsComputingLayout != true)
+						{
+							kind = PendingKind.ReentrantReplacement;
+							_pendingReentrantReplacementCount++;
+						}
+					}
+					Enqueue(action, kind, change, snapshot);
+					if (_scheduled)
+						return true;
+
+					_scheduled = true;
+				}
+			}
+
+			bool TryAcceptReorderChange(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+			{
+				// Only the two notifications suppressed at the adapter by the native drag may overtake the queue.
+				if (_reorderAhead is not { } reorder)
+					return false;
+
+				var items = reorder.Delivered switch
+				{
+					0 when ReferenceEquals(snapshot, reorder.FromSnapshot) &&
+						change.Action == NotifyCollectionChangedAction.Remove && change.OldStartingIndex == reorder.From => change.OldItems,
+					1 when ReferenceEquals(snapshot, reorder.ToSnapshot) &&
+						change.Action == NotifyCollectionChangedAction.Add && change.NewStartingIndex == reorder.To => change.NewItems,
+					_ => null,
+				};
+				// Value-type notifications may rebox the item; don't invoke producer equality while holding the queue lock.
+				if (items is not { Count: 1 } || !(ReferenceEquals(items[0], reorder.Item) || reorder.Item is ValueType))
+					return false;
+
+				reorder.Delivered++;
+				_reorderAhead = reorder;
+				return true;
+			}
+
+			if (deliverInline)
+			{
+				action();
+				return true;
+			}
+
+			try
+			{
+				ScheduleDrain();
+				return true;
+			}
+			catch
+			{
+				Dispose();
+				throw;
+			}
+		}
+
+		bool UsesSynchronousReplacementCompatibilityMode(MarshalingObservableCollection snapshot) =>
+			_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } or
+				{ IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } ||
+			(!IsReorderingAhead && _collectionView is { IsGrouped: false } collectionView &&
+			 (collectionView.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None &&
+			 IsSynchronousAppendEnabled() && HasOnlyBackgroundReplacements(snapshot)) ||
+			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
+			 HasOnlyBackgroundReplacements(snapshot)) ||
+			(_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } &&
+			 _pendingMainThreadChangeCount == 0 && _indexedSuffixCount == _pending.Count &&
+			 ReferenceEquals(snapshot, _indexedSuffixSnapshot) && _orderedRemovalCount == 0) ||
+			(!IsReorderingAhead &&
+			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
+			 GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true);
+
+		bool UsesSynchronousInsertionCompatibilityMode(bool append) =>
+			_collectionView is { AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
+			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
+			(!_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
+			 ((append && (_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } ||
+				_collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } collectionView &&
+				(collectionView.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None)) ||
+			  _collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				  ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView }));
+
+		bool HasOnlyBackgroundReplacements(MarshalingObservableCollection snapshot) =>
+			_pendingMainThreadChangeCount == 0 &&
+			_indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) &&
+			_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0;
+
+		bool CanDeliverInsertionInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
+			// Keep queued notification order by default. Apps that need the old immediate
+			// lookup can opt into overtaking background replacements.
+			!_deliveringBackgroundChange && !_deliveringSelection &&
+			change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0, NewItems.Count: > 0 } &&
+			(change.NewStartingIndex == snapshot.Count ||
+			 (change.NewStartingIndex < snapshot.Count && _replacementMaxEnd <= change.NewStartingIndex &&
+			  !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null)) &&
+			IsSynchronousAppendEnabled() &&
+			UsesSynchronousInsertionCompatibilityMode(change.NewStartingIndex == snapshot.Count) &&
+			(_carouselView is not null || _collectionView is { IsGrouped: false } ||
+			 (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true)) &&
+			(HasOnlyBackgroundReplacements(snapshot) || CanAppendAheadOfGroupedReplacements(snapshot, change.NewStartingIndex));
+
+		static bool IsSynchronousAppendEnabled() =>
+			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled;
+
+		bool CanAppendAheadOfGroupedReplacements(MarshalingObservableCollection snapshot, int index) =>
+			index == snapshot.Count && _collectionView is { IsGrouped: true } &&
+			!_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
+			// Appending changes no existing child indices. Pending replacements resolve flattened offsets at delivery.
+			_pendingMainThreadChangeCount == 0 && GroupedSource is not null &&
+			CanOvertake(snapshot, index, index, allowOtherGroups: true, replacementsOnly: true);
+
+		bool CanDeliverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+		{
+			if (snapshot.IsGroupedRoot || !IsIndexedMove(change))
+				return false;
+			if (_collectionView is null)
+			{
+				if (!UsesSynchronousCarouselStructuralCompatibility(snapshot))
+					return false;
+			}
+			else if (!_deliveringBackgroundChange &&
+				(_deliveringMainThreadChange || IsReorderingAhead ||
+				 _collectionView is not { AnchorMode: ScrollAnchorMode.None,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
+				 _pendingMainThreadChangeCount != 0 || _indexedSuffixCount != _pending.Count ||
+				 !ReferenceEquals(snapshot, _indexedSuffixSnapshot) || _orderedRemovalCount != 0 ||
+				 (_collectionView.IsGrouped && GroupedSource?.IsUniqueGroupSnapshot(snapshot) != true)))
+				return false;
+
+			var start = Math.Min(change.NewStartingIndex, change.OldStartingIndex);
+			var count = change.NewItems!.Count;
+			var end = Math.Max(change.NewStartingIndex, change.OldStartingIndex) + count;
+			return count > 0 && end <= snapshot.Count && CanOvertake(snapshot, start, end);
+		}
+
+		bool CanDeliverRemovalInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
+			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !_deliveringSelection && !IsReorderingAhead &&
+			_indexScroll is null &&
+			change is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems.Count: > 0 } &&
+			change.OldStartingIndex <= snapshot.Count - change.OldItems!.Count &&
+			((_collectionView is { AnchorMode: ScrollAnchorMode.None } &&
+			  (_collectionView.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView ||
+			   _collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView }) &&
+			  (!_collectionView.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true))) ||
+			 IsStartAnchoredCollectionWithKeepScrollOffset() ||
+			 (_carouselView?.Position < snapshot.Count - change.OldItems.Count && UsesSynchronousCarouselStructuralCompatibility(snapshot)) ||
+			 CanRemoveAfterFirstCarouselItem(change.OldStartingIndex)) &&
+			HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex;
+
+		bool IsStartAnchoredCollectionWithKeepScrollOffset() =>
+			_collectionView is
+			{
+				IsGrouped: false,
+				AnchorMode: ScrollAnchorMode.Start,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset
+			};
+
+		bool CanRemoveAfterFirstCarouselItem(int index) =>
+			index > 0 && _pendingSelectionCount == 0 &&
+			_recyclerView is MauiCarouselRecyclerView { IsInitialized: true } &&
+			_carouselView is { Loop: false, Position: 0, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView };
+
+		bool UsesSynchronousCarouselStructuralCompatibility(MarshalingObservableCollection snapshot) =>
+			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+			!_deliveringMainThreadChange && !_deliveringBackgroundChange && !IsReorderingAhead &&
+			_indexScroll is null && _pendingSelectionCount == 0 && HasOnlyBackgroundReplacements(snapshot);
+
+		void Enqueue(Action action, PendingKind kind, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
+		{
+			// Indexed replacements, nondecreasing insertions and nonincreasing removals share a suffix summary.
+			var add = change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 };
+			var remove = change is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 };
+			if (snapshot is not null && (add || remove || (change is not null && IsIndexedReplacement(change))))
+			{
+				if (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) ||
+					(add && _orderedAddIndices is { Count: > 0 } && change!.NewStartingIndex < _lastOrderedAddIndex) ||
+					(remove && _orderedRemovalCount > 0 && change!.OldStartingIndex > _lastOrderedRemovalIndex))
+					ClearIndexedSuffix();
+
+				_indexedSuffixSnapshot = snapshot;
+				_indexedSuffixCount++;
+				if (add)
+				{
+					_lastOrderedAddIndex = change!.NewStartingIndex;
+					(_orderedAddIndices ??= new()).Enqueue(_lastOrderedAddIndex);
+				}
+				else if (remove)
+				{
+					_lastOrderedRemovalIndex = change!.OldStartingIndex;
+					_orderedRemovalCount++;
+				}
+				else
+				{
+					_replacementMinStart = Math.Min(_replacementMinStart, change!.NewStartingIndex);
+					_replacementMaxEnd = Math.Max(_replacementMaxEnd, change.NewStartingIndex + change.NewItems!.Count);
+					if (_pendingReplacementIndices is not null)
+						UpdateReplacementIndices(_pendingReplacementIndices, change, 1);
+				}
+			}
+			else
+				ClearIndexedSuffix();
+
+			_pending.Enqueue((action, kind, change, snapshot));
+			_indexedBacklog?.Enqueue(snapshot, change);
+		}
+
+		void ClearIndexedSuffix()
+		{
+			_indexedSuffixSnapshot = null;
+			_indexedSuffixCount = 0;
+			_orderedAddIndices?.Clear();
+			_orderedRemovalCount = 0;
+			_replacementMinStart = int.MaxValue;
+			_replacementMaxEnd = 0;
+			_pendingReplacementIndices = null;
+		}
+
+		static void UpdateReplacementIndices(Dictionary<int, int> indices, NotifyCollectionChangedEventArgs change, int delta)
+		{
+			var end = change.NewStartingIndex + change.NewItems!.Count;
+			for (var i = change.NewStartingIndex; i < end; i++)
+				UpdateIndexCount(indices, i, delta);
+		}
+
+		static void UpdateIndexCount(Dictionary<int, int> indices, int index, int delta)
+		{
+			indices.TryGetValue(index, out var count);
+			if (count + delta == 0)
+				indices.Remove(index);
+			else
+				indices[index] = count + delta;
+		}
+
+		bool CanDeliverReplacementInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
+		{
+			var start = change.NewStartingIndex;
+			var end = start + change.NewItems!.Count;
+			return end > start && end <= snapshot.Count && CanOvertake(snapshot, start, end, allowOtherGroups: true,
+				allowOtherGroupShifts: _deliveringBackgroundChange, replacementsOnly: !_deliveringBackgroundChange &&
+					_collectionView is { IsGrouped: true,
+						ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView });
+		}
+
+		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false,
+			bool allowOtherGroupShifts = true, int reorderGroupIndex = -1, bool replacementsOnly = false, bool reorder = false)
+		{
+			if (_pending.Count != _pendingChangeCount)
+				return false;
+			if (_pending.Count == 0)
+				return true;
+			if (_indexedSuffixCount == _pending.Count)
+			{
+				if (replacementsOnly && (_orderedAddIndices is { Count: > 0 } || _orderedRemovalCount != 0))
+					return false;
+				if (!ReferenceEquals(snapshot, _indexedSuffixSnapshot))
+					return CanOvertakeOtherGroup(_indexedSuffixSnapshot);
+				if (_orderedAddIndices is { Count: > 0 } && _orderedAddIndices.Peek() < end)
+					return false;
+				if (_orderedRemovalCount > 0 && _lastOrderedRemovalIndex < end)
+					return false;
+				if (_replacementMinStart >= end || _replacementMaxEnd <= start)
+					return true;
+
+				// The bounds may still include delivered ranges. Build exact coverage only for a query inside them.
+				if (_pendingReplacementIndices is null)
+				{
+					_pendingReplacementIndices = new();
+					foreach (var pending in _pending)
+						if (pending.Change!.Action == NotifyCollectionChangedAction.Replace)
+							UpdateReplacementIndices(_pendingReplacementIndices, pending.Change, 1);
+				}
+
+				for (var i = start; i < end; i++)
+					if (_pendingReplacementIndices.ContainsKey(i))
+						return false;
+				return true;
+			}
+
+			var backlog = GetIndexedBacklog();
+			if (!backlog.CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end,
+				allowOtherGroupShifts, reorderGroupIndex, replacementsOnly, reorder))
+				return false;
+
+			if (reorder && backlog.HasMoves)
+			{
+				// Each move must leave the entire drag interval untouched in its own queue position.
+				foreach (var pending in _pending)
+					if (pending.Change is { Action: NotifyCollectionChangedAction.Move } move &&
+						ReferenceEquals(pending.Snapshot, snapshot) &&
+						(pending.Kind != PendingKind.BackgroundChange ||
+						 (Math.Min(move.OldStartingIndex, move.NewStartingIndex) < end &&
+						  Math.Max(move.OldStartingIndex, move.NewStartingIndex) + move.NewItems!.Count > start)))
+						return false;
+			}
+			return true;
+
+			bool CanOvertakeOtherGroup(MarshalingObservableCollection? other) =>
+				allowOtherGroups && GroupedSource is { } grouped && !snapshot.IsGroupedRoot &&
+				other is { IsGroupedRoot: false } && !ReferenceEquals(snapshot.OriginalCollection, other.OriginalCollection) &&
+				grouped.IsUniqueGroupSnapshot(snapshot) && grouped.IsUniqueGroupSnapshot(other) &&
+				(allowOtherGroupShifts || (_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0) ||
+					(reorderGroupIndex >= 0 && grouped.GetUniqueGroupIndex(other) > reorderGroupIndex));
+		}
+
+		IndexedBacklog GetIndexedBacklog()
+		{
+			if (_indexedBacklog is null)
+			{
+				_indexedBacklog = new IndexedBacklog();
+				foreach (var pending in _pending)
+					_indexedBacklog.Enqueue(pending.Snapshot, pending.Change);
+			}
+			return _indexedBacklog;
+		}
+
+		static bool IsIndexedMove(NotifyCollectionChangedEventArgs change) =>
+			change is { Action: NotifyCollectionChangedAction.Move, OldStartingIndex: >= 0, NewStartingIndex: >= 0,
+				NewItems.Count: > 0 };
+
+		static bool IsIndexedReplacement(NotifyCollectionChangedEventArgs change) =>
+			change.Action == NotifyCollectionChangedAction.Replace &&
+			change.OldStartingIndex >= 0 && change.OldStartingIndex == change.NewStartingIndex &&
+			change.OldItems!.Count == change.NewItems!.Count;
+
+		void ScheduleDrain()
+		{
+			if (!_dispatcher.Dispatch(_drain))
+				throw new InvalidOperationException("Unable to dispatch CollectionView collection changes.");
+		}
+
+		void Drain()
+		{
+			try
+			{
+				while (true)
+				{
+					(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change, MarshalingObservableCollection? Snapshot) pending;
+					lock (_pending)
+					{
+						if (_pending.Count == 0)
+						{
+							_scheduled = false;
+							return;
+						}
+						if (_recyclerView?.IsComputingLayout == true)
+							break;
+
+						pending = _pending.Dequeue();
+						_indexedBacklog?.Dequeue(pending.Snapshot, pending.Change);
+						if (_pending.Count == 0)
+							_indexedBacklog = null;
+						if (_indexedSuffixCount == _pending.Count + 1)
+						{
+							if (--_indexedSuffixCount == 0)
+								ClearIndexedSuffix();
+							else if (pending.Change!.Action == NotifyCollectionChangedAction.Add)
+								_orderedAddIndices!.Dequeue();
+							else if (pending.Change.Action == NotifyCollectionChangedAction.Remove)
+								_orderedRemovalCount--;
+							else if (_pendingReplacementIndices is not null)
+								UpdateReplacementIndices(_pendingReplacementIndices, pending.Change, -1);
+						}
+						if (pending.Kind == PendingKind.Selection)
+							_pendingSelectionCount--;
+						else if (pending.Kind != PendingKind.FollowUp)
+							_pendingChangeCount--;
+						if (pending.Kind is PendingKind.MainThreadChange or PendingKind.ReentrantReplacement)
+							_pendingMainThreadChangeCount--;
+						if (pending.Kind == PendingKind.ReentrantReplacement)
+							_pendingReentrantReplacementCount--;
+					}
+
+					try
+					{
+						_deliveringBackgroundChange = pending.Kind == PendingKind.BackgroundChange;
+						_deliveringMainThreadChange = pending.Kind is PendingKind.MainThreadChange or PendingKind.ReentrantReplacement;
+						_deliveringSelection = pending.Kind == PendingKind.Selection;
+						if (_indexScroll is { Index: >= 0 } scroll && pending.Change is { } change &&
+							pending.Snapshot is { } snapshot && ReferenceEquals(scroll.Snapshot, snapshot))
+						{
+							scroll.Index = MapIndex(scroll.Index, scroll.Item, change, snapshot);
+							_indexScroll = scroll;
+						}
+						pending.Action();
+					}
+					finally
+					{
+						_deliveringBackgroundChange = false;
+						_deliveringMainThreadChange = false;
+						_deliveringSelection = false;
+					}
+				}
+				ScheduleDrain();
+			}
+			catch
+			{
+				Dispose();
+				throw;
+			}
+		}
+
+		public bool DispatchDelayed(TimeSpan delay, Action action) => _dispatcher.DispatchDelayed(delay, action);
+
+		public IDispatcherTimer CreateTimer() => _dispatcher.CreateTimer();
+
+		public void Dispose()
+		{
+			Action? disposed;
+			lock (_pending)
+			{
+				if (_disposed)
+					return;
+
+				_disposed = true;
+				_pending.Clear();
+				_indexedBacklog = null;
+				ClearIndexedSuffix();
+				_indexScroll = null;
+				_pendingChangeCount = 0;
+				_pendingSelectionCount = 0;
+				_pendingMainThreadChangeCount = 0;
+				_pendingReentrantReplacementCount = 0;
+				_recyclerView = null;
+				GroupedSource = null;
+				NotifyItemsInsertedWithReset = null;
+				_scheduled = false;
+				disposed = Disposed;
+				Disposed = null;
+			}
+			disposed?.Invoke();
+		}
+	}
+}

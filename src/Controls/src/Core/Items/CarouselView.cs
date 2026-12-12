@@ -20,6 +20,37 @@ namespace Microsoft.Maui.Controls
 	/// where the user can swipe through items and each item snaps into view. Unlike <see cref="CollectionView"/>,
 	/// <see cref="CarouselView"/> enforces single-item snap points and provides additional features like looping
 	/// and position tracking.
+	/// On Android, a nonlooping carousel with an observable non-<see cref="IList"/> source can retain the legacy
+	/// insertion callback for an ambiguous indexless add delivered synchronously outside native layout, when applying
+	/// that insertion to the previous snapshot produces the new snapshot. Otherwise an ambiguous add refreshes the adapter.
+	/// Earlier collection event subscribers can see the previous adapter contents, including in a looping carousel. Set
+	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewLiveEnumerableEnabled", true)</c>
+	/// before attaching the handler to restore live reads for a carousel with this source.
+	/// With this switch, avoid mutating the source during native RecyclerView layout because changes are not deferred.
+	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, a UI-thread
+	/// insertion may wait behind a background replacement, so a <see cref="Position"/> calculated from the adapter's
+	/// count immediately after appending may still refer to the previous last item.
+	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled", true)</c>
+	/// restores immediate insertion outside native layout when only indexed background replacements in the same
+	/// collection are queued and the insertion is at the end or after every queued replacement range.
+	/// The insertion notification then precedes those replacement notifications.
+	/// In a nonlooping carousel using <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
+	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, an indexed UI-thread replacement outside native layout
+	/// can precede disjoint indexed background replacements without enabling the switch.
+	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, an indexed UI-thread move can also precede
+	/// disjoint indexed background replacements, and an indexed removal can precede replacements before the removed
+	/// range if the current position remains valid. Changes still wait during native layout or pending selection replay.
+	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, this switch also
+	/// restores tail appends under the same queue conditions. This lets a subsequent direct platform scroll to an
+	/// existing item run synchronously, preserving an existing <c>ScrollTo</c> override's post-scroll effects.
+	/// Other edits can still wait behind queued changes. Until delivery, adapter lookups reflect the previous
+	/// snapshot, and adapter notifications can arrive in a different order than before.
+	/// A scroll called directly on the Android platform view may be deferred. Custom platform views should move
+	/// effects that must run after the native scroll from their <c>ScrollTo</c> override to <c>OnScrollToApplied</c>;
+	/// by default, the original <c>ScrollTo</c> override is not called again when a direct request is replayed.
+	/// If an existing override can run more than once for the same request, set
+	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidItemsViewPlatformScrollOverrideReplayEnabled", true)</c>
+	/// to call it again when the deferred scroll is applied.
 	/// </remarks>
 #if IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Items2.CarouselViewHandler2))]

@@ -1,4 +1,8 @@
-﻿using System.Collections.ObjectModel;
+﻿using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Threading.Tasks;
 using Android.Views;
@@ -7,8 +11,10 @@ using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using Xunit;
+using AView = Android.Views.View;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
@@ -185,6 +191,2061 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(items[2], centeredLabel.BindingContext);
 				Assert.Equal(items[2], centeredLabel.Text);
 			});
+		}
+
+		[Theory]
+		[InlineData("D", false)]
+		[InlineData("A", false)]
+		[InlineData("X", true)]
+		public Task IndexlessReplacementPreservesPositionAndUpdatesCurrentItem(string replacement, bool replaceRange)
+			=> VerifyIndexlessCollectionChange(2, "C", 2, replacement, items =>
+			{
+				if (replaceRange)
+					items.ReplaceRange(2, 2, replacement, "Y");
+				else
+					items.Replace(2, replacement);
+			});
+
+		[Fact]
+		public Task IndexlessInsertionPreservesCurrentItem()
+			=> VerifyIndexlessCollectionChange(1, "B", 2, "B", items => items.InsertFirst("X"));
+
+		[Fact]
+		public Task AmbiguousIndexlessInsertionPreservesCurrentItem()
+			=> VerifyIndexlessCollectionChange(2, "B", 3, "B", items => items.InsertFirst("A"),
+				new[] { "A", "A", "B", "C" }, "insert:0:1");
+
+		[Fact]
+		public Task UnequalIndexlessReplacementPreservesPositionAndUpdatesCurrentItem()
+			=> VerifyIndexlessCollectionChange(2, "C", 2, "X", items => items.ReplaceRange(2, 1, "X", "Y"));
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task LoopingIndexlessReplaceRefreshesVisibleItem(bool ambiguous, bool live)
+		{
+			SetupBuilder();
+			var items = new IndexlessCarouselItems(ambiguous ? new[] { "A", "A", "C", "D" } : new[] { "A", "B", "C", "D" });
+			var position = ambiguous ? 0 : 2;
+			var before = ambiguous ? "A" : "C";
+			var after = ambiguous ? "A" : "X";
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				ItemsSource = items,
+				Position = position,
+				CurrentItem = before,
+				IsScrollAnimated = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			const string switchName = ItemsSourceFactory.LiveEnumerableSwitch;
+			AppContext.TryGetSwitch(switchName, out var originalValue);
+			AppContext.SetSwitch(switchName, live);
+			try
+			{
+				await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, CheckReplacement);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, originalValue);
+			}
+
+			async Task CheckReplacement(CarouselViewHandler handler)
+			{
+				AppContext.SetSwitch(switchName, originalValue);
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+
+				AView CenteredCell() => recyclerView.FindChildViewUnder(recyclerView.Width / 2f, recyclerView.Height / 2f);
+				bool Shows(string value)
+				{
+					var label = (CenteredCell() as ItemContentView)?.View as Label;
+					return carousel.Position == position && Equals(carousel.CurrentItem, value)
+						&& Equals(label?.BindingContext, value) && label?.Text == value;
+				}
+
+				await AssertEventually(() => Shows(before), message: "Expected the original item at the center.");
+				var virtualPosition = recyclerView.GetChildAdapterPosition(CenteredCell());
+				Assert.True(virtualPosition >= 4);
+				Assert.Equal(position, virtualPosition % 4);
+
+				var adapter = recyclerView.GetAdapter();
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					items.Replace(position, after);
+					Assert.Equal(ambiguous || live ? new[] { "reset" } :
+						new[] { $"change:{position}:1", $"change:{virtualPosition}:1" }, observer.Events);
+					await AssertEventually(() => Shows(after), message: "Expected the replacement at the same logical position.");
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false, 3, -1)]
+		[InlineData(true, false, 4, 3)]
+		[InlineData(false, true, 3, -1)]
+		[InlineData(true, true, 4, 3)]
+		public async Task LiveEnumerableSwitchRestoresEarlySubscriberAdapterReads(bool live, bool loop, int expectedCount, int expectedPosition)
+		{
+			SetupBuilder();
+			var items = new IndexlessCarouselItems(new[] { "A", "B", "B" });
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = loop,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			ItemsViewAdapter<CarouselView, IItemsViewSource> adapter = null;
+			var earlyCount = -1;
+			var earlyPosition = -1;
+			items.CollectionChanged += (_, args) =>
+			{
+				if (args.Action != NotifyCollectionChangedAction.Add)
+					return;
+
+				earlyCount = adapter.ItemsSource.Count;
+				earlyPosition = adapter.GetPositionForItem("D");
+			};
+
+			const string switchName = ItemsSourceFactory.LiveEnumerableSwitch;
+			AppContext.TryGetSwitch(switchName, out var originalValue);
+			try
+			{
+				AppContext.SetSwitch(switchName, live);
+				await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+				{
+					AppContext.SetSwitch(switchName, originalValue);
+					var recycler = handler.PlatformView;
+					await recycler.WaitForLayoutOrNonZeroSize();
+					await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+					adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+					var initialNativeCount = adapter.ItemCount;
+					using var observer = new ReplacementObserver();
+					adapter.RegisterAdapterDataObserver(observer);
+					try
+					{
+						if (loop)
+							items.AppendWithIndex("D");
+						else
+							items.AppendWithoutIndex("D");
+						Assert.Equal(expectedCount, earlyCount);
+						Assert.Equal(expectedPosition, earlyPosition);
+						Assert.Equal(4, adapter.ItemsSource.Count);
+						Assert.Equal(3, adapter.GetPositionForItem("D"));
+						if (loop)
+						{
+							Assert.Equal(new[] { "insert:3:1" }, observer.Events);
+							Assert.Equal(initialNativeCount, adapter.ItemCount);
+							await AssertEventually(() => ReferenceEquals(adapter, recycler.GetAdapter()) &&
+								carousel.Position == 0 && Equals(carousel.CurrentItem, "A") &&
+								GetPlatformPosition(handler) is var position && position >= 0 && position % 4 == 0);
+							return;
+						}
+						Assert.Equal(4, adapter.ItemCount);
+
+						items.RemoveWithoutIndex(2);
+						Assert.Equal(new[] { "insert:3:1", "reset" }, observer.Events);
+						Assert.Equal(3, adapter.ItemCount);
+						Assert.Equal(2, adapter.GetPositionForItem("D"));
+						await AssertEventually(() => Equals(carousel.CurrentItem, "A") && carousel.Position == 0);
+					}
+					finally
+					{
+						adapter.UnregisterAdapterDataObserver(observer);
+					}
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, originalValue);
+			}
+		}
+
+		[Theory]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
+		public async Task DisjointMainThreadReplacementKeepsImmediateCarouselLookup(ItemsUpdatingScrollMode mode)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = mode,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				carousel.CurrentItem = "C";
+				await AssertEventually(() => GetPlatformPosition(handler) == 2);
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Task.Run(() => items[0] = "X").GetAwaiter().GetResult();
+					items[1] = "Y";
+					Assert.Equal(1, adapter.GetPositionForItem("Y"));
+					Assert.Equal(new[] { "change:1:1" }, observer.Events);
+					carousel.CurrentItem = "Y";
+					await AssertEventually(() => GetPlatformPosition(handler) == 1 && Equals(carousel.CurrentItem, "Y") &&
+						!adapter.CollectionChangedDispatcher.HasPendingChanges);
+					Assert.Equal(new[] { "change:1:1", "change:0:1" }, observer.Events);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, 0, 0, true)]
+		[InlineData(true, 0, 0, true)]
+		[InlineData(false, 2, 0, false)]
+		[InlineData(true, 2, 0, false)]
+		[InlineData(true, 0, 1, true)]
+		[InlineData(true, 0, 2, false)]
+		[InlineData(true, 0, 0, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, 2, 0, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public async Task DisjointMoveOrRemovalKeepsImmediateCarouselLookup(bool remove, int replacementIndex, int position, bool inline,
+			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = mode,
+				IsScrollAnimated = false,
+				Position = position,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => GetPlatformPosition(handler) == position && Equals(carousel.CurrentItem, items[position]));
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Task.Run(() => items[replacementIndex] = "X").GetAwaiter().GetResult();
+					if (remove)
+						items.RemoveAt(2);
+					else
+						items.Move(1, 2);
+
+					var structuralEvent = remove ? "remove:2:1" : "move:1:2:1";
+					var replacementEvent = $"change:{replacementIndex}:1";
+					Assert.Equal(remove && inline ? 2 : 3, adapter.ItemCount);
+					if (remove && replacementIndex != 2)
+						Assert.Equal(inline ? -1 : 2, adapter.GetPositionForItem("C"));
+					Assert.Equal(!remove && inline ? 2 : 1, adapter.GetPositionForItem("B"));
+					Assert.Equal(inline ? new[] { structuralEvent } : Array.Empty<string>(), observer.Events);
+					var expectedPosition = Math.Min(position, items.Count - 1);
+					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
+						carousel.Position == expectedPosition && GetPlatformPosition(handler) == expectedPosition &&
+						Equals(carousel.CurrentItem, items[expectedPosition]));
+					Assert.Equal(inline ? new[] { structuralEvent, replacementEvent } : new[] { replacementEvent, structuralEvent }, observer.Events);
+					Assert.Equal(items.Count, adapter.ItemCount);
+					for (var i = 0; i < items.Count; i++)
+						Assert.Equal(i, adapter.GetPositionForItem(items[i]));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		sealed class ReplacementObserver : RecyclerView.AdapterDataObserver
+		{
+			public List<string> Events { get; } = new();
+			public override void OnChanged() => Events.Add("reset");
+			public override void OnItemRangeChanged(int positionStart, int itemCount)
+				=> Events.Add($"change:{positionStart}:{itemCount}");
+			public override void OnItemRangeChanged(int positionStart, int itemCount, Java.Lang.Object payload)
+				=> OnItemRangeChanged(positionStart, itemCount);
+			public override void OnItemRangeInserted(int positionStart, int itemCount)
+				=> Events.Add($"insert:{positionStart}:{itemCount}");
+			public override void OnItemRangeRemoved(int positionStart, int itemCount)
+				=> Events.Add($"remove:{positionStart}:{itemCount}");
+			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount)
+				=> Events.Add($"move:{fromPosition}:{toPosition}:{itemCount}");
+		}
+
+		[Theory]
+		[InlineData(3, false)]
+		[InlineData(4, false)]
+		[InlineData(3, true)]
+		public async Task PositionValidatesAgainstQueuedAppend(int position, bool loop)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = loop,
+				ItemsUpdatingScrollMode = loop ? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				await handler.PlatformView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var originalAdapter = handler.PlatformView.GetAdapter();
+				Task.Run(() => items[loop ? 0 : 2] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				if (!loop)
+					Assert.Equal(3, handler.PlatformView.GetAdapter().ItemCount);
+
+				if (position == 4)
+				{
+					Assert.Throws<IndexOutOfRangeException>(() => { carousel.Position = position; });
+					carousel.Position = 0;
+					return;
+				}
+
+				carousel.Position = position;
+				await AssertEventually(() => carousel.Position == 3 &&
+					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) % 4 == 3);
+				if (loop)
+					Assert.NotSame(originalAdapter, handler.PlatformView.GetAdapter());
+			});
+		}
+
+		[Fact]
+		public async Task PositionSelectsFromSnapshotAfterQueuedPrepend()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				await handler.PlatformView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				items.Insert(0, "X");
+				Assert.Equal(3, handler.PlatformView.GetAdapter().ItemCount);
+				carousel.Position = 1;
+				await AssertEventually(() => carousel.Position == 1 &&
+					Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) == 1);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task QueuedSelectionKeepsSelectedItemThroughLaterPrepend(bool fromObserver, bool selectByItem)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<InsertionObservingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var requestedPositions = new List<int>();
+				carousel.ScrollToRequested += (_, args) => requestedPositions.Add(args.Index);
+
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				if (selectByItem)
+					carousel.CurrentItem = "D";
+				else
+					carousel.Position = 3;
+				if (fromObserver)
+					handler.OnNextInsertion = () => items.Insert(0, "X");
+				else
+					items.Insert(0, "X");
+				Assert.Equal(3, recycler.GetAdapter().ItemCount);
+
+				await AssertEventually(() => recycler.GetAdapter().ItemCount == 5 &&
+					carousel.Position == 4 && Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 4);
+				Assert.Contains(3, requestedPositions);
+			});
+		}
+
+		sealed class InsertionObservingCarouselHandler : CarouselViewHandler
+		{
+			InsertionObserver _observer;
+			RecyclerView.Adapter _observedAdapter;
+			public Action OnNextInsertion { get => _observer.Callback; set => _observer.Callback = value; }
+
+			protected override ItemsViewAdapter<CarouselView, IItemsViewSource> CreateAdapter()
+			{
+				StopObserving();
+				var adapter = base.CreateAdapter();
+				_observer = new InsertionObserver();
+				_observedAdapter = adapter;
+				adapter.RegisterAdapterDataObserver(_observer);
+				return adapter;
+			}
+
+			protected override void DisconnectHandler(RecyclerView platformView)
+			{
+				StopObserving();
+				base.DisconnectHandler(platformView);
+			}
+
+			void StopObserving()
+			{
+				if (_observer == null)
+					return;
+				if (!_observedAdapter.IsDisposed())
+					_observedAdapter.UnregisterAdapterDataObserver(_observer);
+				_observer.Dispose();
+				_observer = null;
+				_observedAdapter = null;
+			}
+
+			sealed class InsertionObserver : RecyclerView.AdapterDataObserver
+			{
+				public Action Callback { get; set; }
+
+				public override void OnItemRangeInserted(int positionStart, int itemCount)
+				{
+					var callback = Callback;
+					Callback = null;
+					callback?.Invoke();
+				}
+			}
+		}
+
+		[Fact]
+		public async Task PositionRedirectOverridesQueuedCurrentItemReplay()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+				var redirected = false;
+				carousel.PositionChanged += (_, args) =>
+				{
+					if (!redirected && args.CurrentPosition == 3)
+					{
+						redirected = true;
+						carousel.Position = 1;
+					}
+				};
+
+				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.CurrentItem = "D";
+
+				await AssertEventually(() => redirected && carousel.Position == 1 &&
+					Equals(carousel.CurrentItem, "B") && GetPlatformPosition(handler) == 1);
+				Assert.Contains(1, layout.Targets);
+				Assert.DoesNotContain(3, layout.Targets);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public async Task QueuedSelectionUsesItsReplaySnapshot(bool removeEarlierItem, bool selectByPosition, ItemsUpdatingScrollMode updatingMode)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = updatingMode,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+				var positions = new List<(int Position, int ItemCount)>();
+				carousel.PositionChanged += (_, args) => positions.Add((args.CurrentPosition, recycler.GetAdapter().ItemCount));
+
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				if (selectByPosition)
+					carousel.Position = 3;
+				else
+					carousel.CurrentItem = "D";
+				if (removeEarlierItem)
+					items.RemoveAt(0);
+				else
+					items.Insert(0, "X");
+				Assert.Equal(3, recycler.GetAdapter().ItemCount);
+
+				await AssertEventually(() => layout.Targets.Contains(3) && recycler.GetAdapter().ItemCount == items.Count);
+				if (!selectByPosition)
+					Assert.Contains((3, 4), positions);
+				var expectedPosition = removeEarlierItem ? 2 : 4;
+				await AssertEventually(() => carousel.Position == expectedPosition &&
+					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == expectedPosition);
+				if (removeEarlierItem)
+					Assert.Contains(expectedPosition, layout.Targets);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueuedLoopingSelectionFollowsEarlierRemovalOnExistingAdapter(bool selectByItem)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
+				var adapter = recycler.GetAdapter();
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				if (selectByItem)
+					carousel.CurrentItem = "D";
+				else
+					carousel.Position = 3;
+				items.RemoveAt(0);
+
+				await AssertEventually(() =>
+					carousel.Position == 2 && Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) % items.Count == 2 &&
+					recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) is ItemContentView { View: Label { Text: "D" } });
+				Assert.Same(adapter, recycler.GetAdapter());
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NonloopingAppendSwitchControlsImmediatePositionLookup(bool synchronous)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label { WidthRequest = 100 })
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = recycler.GetAdapter();
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+				AppContext.TryGetSwitch(switchName, out var originalValue);
+				try
+				{
+					Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						items.Add("D");
+						Assert.Equal(synchronous ? 4 : 3, adapter.ItemCount);
+						Assert.Equal(synchronous ? new[] { "insert:3:1" } : Array.Empty<string>(), observer.Events);
+						carousel.Position = adapter.ItemCount - 1;
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+
+					var expectedPosition = synchronous ? 3 : 2;
+					await AssertEventually(() => observer.Events.Count >= 2 && adapter.ItemCount == 4 &&
+						carousel.Position == expectedPosition && Equals(carousel.CurrentItem, items[expectedPosition]) &&
+						GetPlatformPosition(handler) == expectedPosition);
+					Assert.Equal(synchronous ? new[] { "insert:3:1", "change:1:1" } :
+						new[] { "change:1:1", "insert:3:1" }, observer.Events);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task NewScrollSupersedesQueuedSelectionCorrection()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = recycler.GetAdapter();
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+				using var observer = new RemovalObserver(() => carousel.ScrollTo(0, position: ScrollToPosition.Center, animate: false));
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+					items.Add("D");
+					carousel.CurrentItem = "D";
+					items.RemoveAt(0);
+
+					await AssertEventually(() => layout.Targets.IndexOf(3) >= 0 &&
+						layout.Targets.LastIndexOf(0) > layout.Targets.IndexOf(3) &&
+						carousel.Position == 0 && Equals(carousel.CurrentItem, "replacement") && GetPlatformPosition(handler) == 0);
+					Assert.DoesNotContain(2, layout.Targets);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		sealed class RemovalObserver(Action onRemoval) : RecyclerView.AdapterDataObserver
+		{
+			public override void OnItemRangeRemoved(int positionStart, int itemCount) => onRemoval();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueuedCurrentItemScrollsBeforePositionChangedMutatesItems(bool removeEarlierItem)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = recycler.GetAdapter();
+				var scrolls = new List<(int Position, int Count)>();
+				recycler.SetLayoutManager(new ScrollRecordingLayoutManager(recycler.Context,
+					position => scrolls.Add((position, adapter.ItemCount))));
+				var countAfterMutation = 0;
+				carousel.PositionChanged += (_, args) =>
+				{
+					if (args.CurrentPosition == 3 && countAfterMutation == 0)
+					{
+						if (removeEarlierItem)
+							items.RemoveAt(0);
+						else
+							items.Insert(0, "X");
+						countAfterMutation = adapter.ItemCount;
+					}
+				};
+
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.CurrentItem = "D";
+
+				var expectedPosition = removeEarlierItem ? 2 : 4;
+				await AssertEventually(() => carousel.Position == expectedPosition &&
+					Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == expectedPosition);
+				Assert.Equal(4, countAfterMutation);
+				Assert.Contains((3, 4), scrolls);
+				if (removeEarlierItem)
+					Assert.Contains((expectedPosition, items.Count), scrolls);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RebuiltLoopingCarouselKeepsCurrentItemWhenPositionChangedRemovesEarlierItem(bool queueRemoval)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
+				var originalAdapter = recycler.GetAdapter();
+				var removed = false;
+				carousel.PositionChanged += (_, args) =>
+				{
+					if (args.CurrentPosition == 2 && !removed)
+					{
+						removed = true;
+						if (queueRemoval)
+							Task.Run(() => items[1] = "X").GetAwaiter().GetResult();
+						items.RemoveAt(0);
+					}
+				};
+
+				Task.Run(() => items.RemoveAt(0)).GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.CurrentItem = "D";
+
+				await AssertEventually(() =>
+				{
+					var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+					return removed && carousel.Position == 1 && Equals(carousel.CurrentItem, "D") &&
+						GetPlatformPosition(handler) % items.Count == 1 && (cell?.View as Label)?.Text == "D";
+				});
+				Assert.NotSame(originalAdapter, recycler.GetAdapter());
+				Assert.Equal(new[] { queueRemoval ? "X" : "C", "D" }, items);
+			});
+		}
+
+		[Fact]
+		public async Task QueuedCurrentItemFollowsRemovalDuringPositionCorrection()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+				var removed = false;
+				carousel.PositionChanged += (_, args) =>
+				{
+					if (args.CurrentPosition == 4 && !removed)
+					{
+						removed = true;
+						items.RemoveAt(0);
+					}
+				};
+
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.CurrentItem = "D";
+				items.Insert(0, "X");
+
+				await AssertEventually(() =>
+				{
+					var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+					return removed && carousel.Position == 3 && Equals(carousel.CurrentItem, "D") &&
+						GetPlatformPosition(handler) == 3 && (cell?.View as Label)?.Text == "D";
+				});
+				var correction = layout.Targets.IndexOf(4);
+				Assert.True(correction >= 0 && layout.Targets.LastIndexOf(3) > correction);
+				Assert.Equal(new[] { "A", "replacement", "C", "D" }, items);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, false, false, false)]
+		[InlineData(true, false, false, false, false)]
+		[InlineData(false, true, false, false, false)]
+		[InlineData(true, true, false, false, false)]
+		[InlineData(false, false, true, false, false)]
+		[InlineData(true, false, true, false, false)]
+		[InlineData(false, false, true, true, false)]
+		[InlineData(false, false, false, true, false)]
+		[InlineData(false, false, false, true, true)]
+		public async Task QueuedScrollRunsBeforeYoungerObserverMutation(
+			bool removeEarlierItem, bool repeatedTarget, bool scrollToItem, bool removeAfterTarget, bool setPosition)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string> { "A", "B", repeatedTarget ? "D" : "C" };
+			if (setPosition)
+				items.Add("F");
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = removeAfterTarget
+					? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<InsertionObservingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = recycler.GetAdapter();
+				var scrolls = new List<(int Position, int Count)>();
+				recycler.SetLayoutManager(new ScrollRecordingLayoutManager(recycler.Context,
+					position => scrolls.Add((position, adapter.ItemCount))));
+				var mutated = false;
+				handler.OnNextInsertion = () =>
+				{
+					if (removeAfterTarget)
+						items.RemoveAt(setPosition ? 3 : 4);
+					else if (removeEarlierItem)
+						items.RemoveAt(0);
+					else
+						items.Insert(0, "X");
+					mutated = true;
+				};
+
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				if (scrollToItem || removeAfterTarget)
+				{
+					// Keep the observer's edit queued until after the deferred scroll.
+					items.Add("E");
+				}
+				if (setPosition)
+					carousel.Position = 2;
+				else if (scrollToItem)
+					carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+				else
+					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+
+				var expectedPosition = setPosition ? 2 : removeAfterTarget ? 3 : removeEarlierItem ? 2 : 4;
+				await AssertEventually(() => mutated && adapter.ItemCount == items.Count &&
+					carousel.Position == expectedPosition && Equals(carousel.CurrentItem, setPosition ? "C" : "D") &&
+					GetPlatformPosition(handler) == expectedPosition);
+				Assert.Contains(setPosition ? (2, 6) : (3, scrollToItem || removeAfterTarget ? 5 : 4), scrolls);
+				if (removeAfterTarget)
+					Assert.DoesNotContain(scrolls, jump => jump.Count == items.Count && jump.Position != expectedPosition);
+				else
+					Assert.Contains((expectedPosition, items.Count), scrolls);
+			});
+		}
+
+		[Fact]
+		public async Task QueuedLoopingScrollKeepsUnchangedTargetAfterYoungerMove()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+
+				Task.Run(() => items[1] = "R").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+				items.Move(1, 2);
+
+				await AssertEventually(() =>
+				{
+					var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+					return !adapter.CollectionChangedDispatcher.HasPendingChanges &&
+						adapter.ItemsSource.Count == 4 && Equals(adapter.ItemsSource.GetItem(2), "R") &&
+						cell?.View is Label { Text: "D" } &&
+						carousel.Position == 3 && Equals(carousel.CurrentItem, "D");
+				});
+				Assert.Same(adapter, recycler.GetAdapter());
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(false, false, false, true)]
+		public async Task QueuedScrollSurvivesLoopingRebuildAfterReplay(bool repeatsTarget, bool prependAfterRemoval, bool removeTarget, bool scrollToItem)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var third = repeatsTarget ? "D" : "C";
+			var items = new ObservableCollection<string> { "A", "B", third };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<InsertionObservingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				var scrolls = new List<(int Position, int Count)>();
+				if (removeTarget)
+					recycler.SetLayoutManager(new ScrollRecordingLayoutManager(recycler.Context,
+						position => scrolls.Add((position, adapter.ItemsSource.Count))));
+
+				handler.OnNextInsertion = () =>
+				{
+					items.RemoveAt(removeTarget ? 3 : 0);
+					if (prependAfterRemoval)
+						items.Insert(0, "X");
+				};
+
+				Task.Run(() => items[1] = "R").GetAwaiter().GetResult();
+				items.Add("D");
+				if (scrollToItem)
+				{
+					items.Add("E");
+					carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+				}
+				else
+					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+
+				if (removeTarget)
+				{
+					await AssertEventually(() =>
+					{
+						var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+						return !adapter.CollectionChangedDispatcher.HasPendingChanges && items.Count == 3 &&
+							adapter.ItemsSource.Count == 3 && cell?.View is Label { Text: "A" } &&
+							recycler.GetChildAdapterPosition(cell) % items.Count == 0 &&
+							carousel.Position == 0 && Equals(carousel.CurrentItem, "A");
+					});
+					Assert.Same(adapter, recycler.GetAdapter());
+					Assert.Contains(scrolls, scroll => scroll.Count == 4 && scroll.Position % 4 == 3);
+					Assert.All(scrolls, scroll => Assert.True(scroll.Position >= 0));
+					Assert.DoesNotContain(scrolls, scroll => scroll.Count == 3 && scroll.Position % 3 != 0);
+					Assert.Equal(new[] { "A", "R", "C" }, items);
+					return;
+				}
+
+				var expectedPosition = prependAfterRemoval ? 3 : 2;
+				await AssertEventually(() =>
+				{
+					var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+					return recycler.GetAdapter() != adapter && cell?.View is Label { Text: "D" } &&
+						recycler.GetChildAdapterPosition(cell) % items.Count == expectedPosition &&
+						(repeatsTarget || carousel.Position == expectedPosition) && Equals(carousel.CurrentItem, "D");
+				});
+				Assert.Equal(scrollToItem ? new[] { "R", third, "D", "E" } :
+					prependAfterRemoval ? new[] { "X", "R", third, "D" } : new[] { "R", third, "D" }, items);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, "D", 3)]
+		[InlineData(true, "D", 3)]
+		[InlineData(true, "B", 1)]
+		public async Task DirectPlatformScrollDefersQueuedTargetWithoutReenteringScrollHooks(bool useConcretePlatformView, string target, int position)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<AdapterTrackingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = (AdapterTrackingCarouselRecyclerView)handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var args = new ScrollToRequestEventArgs(target, null, ScrollToPosition.Center, false);
+				recycler.TrackedScrollRequest = args;
+
+				Task.Run(() => items[2] = "X").GetAwaiter().GetResult();
+				items.Add("D");
+				Assert.Equal(3, recycler.GetAdapter().ItemCount);
+				if (useConcretePlatformView)
+					((MauiCarouselRecyclerView)recycler).ScrollTo(args);
+				else
+					((IMauiRecyclerView<CarouselView>)recycler).ScrollTo(args);
+
+				await AssertEventually(() => carousel.Position == position && Equals(carousel.CurrentItem, target) &&
+					GetPlatformPosition(handler) == position);
+				Assert.Equal(1, recycler.TrackedPlatformScrolls);
+				Assert.Equal(0, recycler.TrackedRequestHooks);
+			});
+		}
+
+		[Fact]
+		public async Task BackgroundInsertionPolicyRetainsPrecedenceAfterObserverScroll()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label { WidthRequest = 100 })
+			};
+
+			await CreateHandlerAndAddToWindow<InsertionObservingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "0"));
+				carousel.Position = 40;
+				await AssertEventually(() => Equals(carousel.CurrentItem, "40") && GetPlatformPosition(handler) == 40);
+
+				var nativeScrolls = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(nativeScrolls);
+				handler.OnNextInsertion = () =>
+				{
+					items[99] = "replacement";
+					Assert.False(recycler.IsComputingLayout);
+					carousel.ScrollTo(60, position: ScrollToPosition.Center, animate: false);
+				};
+				Task.Run(() =>
+				{
+					items.Add("first append");
+					items.Add("second append");
+				}).GetAwaiter().GetResult();
+
+				await AssertEventually(() => nativeScrolls.Targets.Contains(60) && recycler.GetAdapter().ItemCount == 102 &&
+					carousel.Position == 0 && Equals(carousel.CurrentItem, "0") && GetPlatformPosition(handler) == 0);
+			});
+		}
+
+		[Fact]
+		public async Task NonloopingReplayKeepsSelectedOccurrenceThroughIndexlessInsertion()
+		{
+			SetupBuilder();
+			var items = new LoopingReplayItems { "A", "X", "D", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				await handler.PlatformView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+
+				Task.Run(() => items[3] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.Position = 4;
+				items.PrependWithoutIndex("X");
+
+				await AssertEventually(() => carousel.Position == 5 && Equals(carousel.CurrentItem, "D") &&
+					GetPlatformPosition(handler) == 5);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueuedItemScrollSurvivesLoopingAdapterRebuildOnlyIfTargetRemains(bool removeTarget)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
+				var originalAdapter = recycler.GetAdapter();
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+
+				Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+				// The earlier Add rebuilds from the live source before the queued scroll can run.
+				if (removeTarget)
+					items.RemoveAt(3);
+
+				Assert.Same(originalAdapter, recycler.GetAdapter());
+				var expectedItem = removeTarget ? "replacement" : "D";
+				var expectedPosition = items.IndexOf(expectedItem);
+				await AssertEventually(() =>
+				{
+					var centered = (recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f)
+						as ItemContentView)?.View as Label;
+					return recycler.GetAdapter() != originalAdapter && carousel.Position == expectedPosition &&
+						Equals(carousel.CurrentItem, expectedItem) && centered?.Text == expectedItem;
+				});
+				if (removeTarget)
+					Assert.DoesNotContain(3, layout.Targets);
+				else
+					Assert.Contains(3, layout.Targets);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task LoopingRebuildForQueuedPositionCallsUpdateAdapterOverride(bool prepend, bool repeatedTarget)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+			var items = new ObservableCollection<string> { "A", repeatedTarget ? "D" : "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = prepend ? ItemsUpdatingScrollMode.KeepScrollOffset : ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<AdapterTrackingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = (AdapterTrackingCarouselRecyclerView)handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var originalAdapter = recycler.GetAdapter();
+				ScrollRecordingLayoutManager layout = null;
+				if (repeatedTarget)
+					recycler.SetLayoutManager(layout = new ScrollRecordingLayoutManager(recycler.Context));
+
+				Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.Position = 3;
+				if (prepend)
+					items.Insert(0, "X");
+
+				await AssertEventually(() => recycler.GetAdapter() != originalAdapter && Equals(carousel.CurrentItem, "D") &&
+					(repeatedTarget
+						? layout.Targets.Exists(target => target % items.Count == 4)
+						: carousel.Position == (prepend ? 4 : 3) &&
+							(!prepend || GetPlatformPosition(handler) % items.Count == 4)));
+				Assert.Same(recycler.GetAdapter(), recycler.AdapterSeenByOverride);
+				recycler.Observer.Events.Clear();
+				items.Add("E");
+				await AssertEventually(() => recycler.Observer.Events.Contains($"insert:{(prepend ? 5 : 4)}:1"));
+			});
+		}
+
+		[Theory]
+		[InlineData("MoveDuringCorrectedPosition", 4, "D")]
+		[InlineData("RemoveDuringCorrectedPosition", 3, "D")]
+		[InlineData("IntroduceEarlierDuplicate", 3, "D")]
+		[InlineData("PrependAfterIndexedScroll", 4, "D")]
+		[InlineData("PrependWithoutIndex", 4, "D")]
+		[InlineData("PrependWithoutIndexWithDuplicate", 4, "D")]
+		[InlineData("PrependRepeatedItemWithoutIndex", 5, "D")]
+		[InlineData("PrependRepeatedItemAfterQueuedReplacement", 5, "D")]
+		[InlineData("RemoveWithoutIndex", 1, "D")]
+		[InlineData("RemoveOtherDuplicateWithoutIndex", 1, "D")]
+		[InlineData("MoveWithoutOldIndex", 1, "D")]
+		[InlineData("MoveWithoutOldIndexWithRepeatedTarget", 2, "D")]
+		[InlineData("AmbiguousMoveWithoutOldIndex", 0, "B")]
+		[InlineData("ReplaceWithoutIndexKeepingTarget", 3, "D")]
+		[InlineData("ReplaceWithoutIndexKeepingDuplicateTarget", 3, "D")]
+		[InlineData("GrowReplacementWithoutIndexKeepingDuplicateTarget", 4, "D")]
+		[InlineData("EmptyReplacementWithoutIndexKeepingDuplicateTarget", 2, "D")]
+		[InlineData("InsertAsReplacementWithoutIndexKeepingDuplicateTarget", 4, "D")]
+		[InlineData("ReorderWithinReplacement", 2, "D")]
+		[InlineData("RemoveSelectedDuplicate", 0, "replacement")]
+		public async Task LoopingRebuildRetainsTheRequestedOccurrence(string mutation, int expectedPosition, string expectedItem)
+		{
+			SetupBuilder();
+			var moveDuringCorrection = mutation == "MoveDuringCorrectedPosition";
+			var removeDuringCorrection = mutation == "RemoveDuringCorrectedPosition";
+			var removeTarget = mutation == "RemoveSelectedDuplicate";
+			var removeOtherDuplicate = mutation == "RemoveOtherDuplicateWithoutIndex";
+			var ambiguousMove = mutation == "AmbiguousMoveWithoutOldIndex";
+			var repeatedMove = mutation == "MoveWithoutOldIndexWithRepeatedTarget";
+			var queuedReplacement = mutation == "PrependRepeatedItemAfterQueuedReplacement";
+			var repeatedPrepend = queuedReplacement || mutation == "PrependRepeatedItemWithoutIndex";
+			var replaceKeepingDuplicate = mutation == "ReplaceWithoutIndexKeepingDuplicateTarget";
+			var growReplacement = mutation == "GrowReplacementWithoutIndexKeepingDuplicateTarget";
+			var emptyReplacement = mutation == "EmptyReplacementWithoutIndexKeepingDuplicateTarget";
+			var insertAsReplacement = mutation == "InsertAsReplacementWithoutIndexKeepingDuplicateTarget";
+			var repeatedTarget = repeatedPrepend || repeatedMove || removeOtherDuplicate || replaceKeepingDuplicate || growReplacement || emptyReplacement || insertAsReplacement ||
+				mutation is "IntroduceEarlierDuplicate" or "PrependWithoutIndexWithDuplicate";
+			var items = ambiguousMove
+				? new LoopingReplayItems { "A", "B", "C", "D" }
+				: repeatedMove
+				? new LoopingReplayItems { "A", "B", "D", "C" }
+				: repeatedPrepend
+				? new LoopingReplayItems { "A", queuedReplacement ? "B" : "X", "D", "C" }
+				: new LoopingReplayItems { "A", removeTarget || removeOtherDuplicate || replaceKeepingDuplicate || growReplacement || emptyReplacement || insertAsReplacement ||
+					mutation == "PrependWithoutIndexWithDuplicate" ? "D" : "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = removeTarget || replaceKeepingDuplicate || mutation == "ReplaceWithoutIndexKeepingTarget"
+					? ItemsUpdatingScrollMode.KeepItemsInView
+					: ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) >= 0);
+				var originalAdapter = recycler.GetAdapter();
+				RecyclerView.Adapter adapterDuringCorrection = null;
+				if (moveDuringCorrection || removeDuringCorrection)
+					carousel.PositionChanged += (_, args) =>
+					{
+						if (args.CurrentPosition == 4 && adapterDuringCorrection is null)
+						{
+							adapterDuringCorrection = recycler.GetAdapter();
+							if (removeDuringCorrection)
+								items.RemoveAt(0);
+							else
+								items.Move(0, 1);
+						}
+					};
+
+				if (mutation is "RemoveWithoutIndex" or "MoveWithoutOldIndex" || removeOtherDuplicate || repeatedMove || ambiguousMove)
+				{
+					Task.Run(() => items.RemoveAt(0)).GetAwaiter().GetResult();
+					items.Add("D");
+					carousel.Position = items.Count - 1;
+					if (mutation == "MoveWithoutOldIndex")
+						items.MoveWithoutOldIndex(0, 2);
+					else if (repeatedMove)
+						items.MoveWithoutOldIndex(0, 3);
+					else if (ambiguousMove)
+						items.MoveWithoutOldIndex(2, 3);
+					else
+						items.RemoveWithoutIndex(0);
+				}
+				else
+				{
+					Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
+					items.Add("D");
+					if (queuedReplacement)
+						items[1] = "X";
+					if (mutation == "PrependAfterIndexedScroll")
+					{
+						carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+						items.Insert(0, "X");
+					}
+					else
+					{
+						carousel.Position = items.Count - 1;
+						if (removeTarget)
+							items.RemoveAt(3);
+						else if (moveDuringCorrection || removeDuringCorrection)
+							items.Insert(0, "X");
+						else if (repeatedPrepend || mutation is "PrependWithoutIndex" or "PrependWithoutIndexWithDuplicate")
+							items.PrependWithoutIndex("X");
+						else if (growReplacement)
+							items.GrowReplacementWithoutIndex(2, "X", "Y");
+						else if (emptyReplacement)
+							items.ReplaceWithEmptyRangeWithoutIndex(2);
+						else if (insertAsReplacement)
+							items.InsertAsReplacementWithoutIndex(2, "X");
+						else if (replaceKeepingDuplicate || mutation == "ReplaceWithoutIndexKeepingTarget")
+							items.ReplaceFirstOfPairWithoutIndex(2, "X");
+						else if (mutation == "ReorderWithinReplacement")
+							items.SwapAdjacentWithReplace(2);
+						else
+							items[1] = "D";
+					}
+				}
+
+				Assert.Same(originalAdapter, recycler.GetAdapter());
+				await AssertEventually(() =>
+				{
+					var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+					// Managed loop reporting looks up BindingContext, which cannot distinguish equal occurrences.
+					return recycler.GetAdapter() != originalAdapter && cell?.View is Label label &&
+						recycler.GetChildAdapterPosition(cell) % items.Count == expectedPosition &&
+						(repeatedTarget || carousel.Position == expectedPosition) &&
+						Equals(carousel.CurrentItem, expectedItem) && label.Text == expectedItem;
+				});
+				if (moveDuringCorrection)
+				{
+					Assert.NotNull(adapterDuringCorrection);
+					Assert.Same(adapterDuringCorrection, recycler.GetAdapter());
+					Assert.Equal(new[] { "replacement", "X", "B", "C", "D" }, items);
+				}
+				if (removeDuringCorrection)
+				{
+					Assert.NotNull(adapterDuringCorrection);
+					Assert.Same(adapterDuringCorrection, recycler.GetAdapter());
+					Assert.Equal(new[] { "replacement", "B", "C", "D" }, items);
+				}
+			});
+		}
+
+		sealed class LoopingReplayItems : ObservableCollection<string>
+		{
+			public void MoveWithoutOldIndex(int oldIndex, int newIndex)
+			{
+				var item = Items[oldIndex];
+				Items.RemoveAt(oldIndex);
+				Items.Insert(newIndex, item);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, item, newIndex, -1));
+			}
+
+			public void RemoveWithoutIndex(int index)
+			{
+				var item = Items[index];
+				Items.RemoveAt(index);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, item));
+			}
+
+			public void PrependWithoutIndex(string item)
+			{
+				Items.Insert(0, item);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
+			public void SwapAdjacentWithReplace(int index)
+			{
+				var oldItems = new[] { Items[index], Items[index + 1] };
+				var newItems = new[] { oldItems[1], oldItems[0] };
+				Items[index] = newItems[0];
+				Items[index + 1] = newItems[1];
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newItems, oldItems, index));
+			}
+
+			public void ReplaceFirstOfPairWithoutIndex(int index, string item)
+			{
+				var oldItems = new[] { Items[index], Items[index + 1] };
+				var newItems = new[] { item, oldItems[1] };
+				Items[index] = item;
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newItems, oldItems));
+			}
+
+			public void GrowReplacementWithoutIndex(int index, string first, string second)
+			{
+				var oldItems = new[] { Items[index] };
+				Items[index] = first;
+				Items.Insert(index + 1, second);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, new[] { first, second }, oldItems));
+			}
+
+			public void ReplaceWithEmptyRangeWithoutIndex(int index)
+			{
+				var oldItems = new[] { Items[index] };
+				Items.RemoveAt(index);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, Array.Empty<string>(), oldItems));
+			}
+
+			public void InsertAsReplacementWithoutIndex(int index, string item)
+			{
+				Items.Insert(index, item);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, new[] { item }, Array.Empty<string>()));
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false, false, false, false, false)]
+		[InlineData(true, false, false, false, false, false)]
+		[InlineData(false, true, false, false, false, false)]
+		[InlineData(false, false, true, false, false, false)]
+		[InlineData(false, false, true, true, false, false)]
+		[InlineData(false, false, true, false, true, false)]
+		[InlineData(false, false, true, false, true, true)]
+		public async Task QueuedScrollPreservesCarouselViewOverrideOffset(bool useRequestHook, bool directPlatform,
+			bool concrete, bool synchronousAppend, bool replayOverride, bool prepend)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Position = 40,
+				Loop = false,
+				ItemsUpdatingScrollMode = concrete && !replayOverride ? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label { WidthRequest = 80 })
+			};
+
+			await CreateHandlerAndAddToWindow<AdapterTrackingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = (AdapterTrackingCarouselRecyclerView)handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "40"));
+				var manager = new ScrollOffsetRecordingLayoutManager(recycler.Context, 60);
+				recycler.SetLayoutManager(manager);
+				recycler.CustomScrollIndex = 60;
+				recycler.OffsetInRequestHook = useRequestHook;
+				recycler.OffsetAfterNativeScroll = concrete && !synchronousAppend && !replayOverride;
+
+				Task.Run(() => items[replayOverride ? 0 : 99] = "replacement").GetAwaiter().GetResult();
+				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+				AppContext.TryGetSwitch(switchName, out var originalValue);
+				try
+				{
+					AppContext.SetSwitch(switchName, synchronousAppend);
+					if (prepend)
+						items.Insert(0, "prefix");
+					else if (replayOverride)
+						items.RemoveAt(99);
+					else
+						items.Add("tail");
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, originalValue);
+				}
+				if (concrete)
+				{
+					Assert.Equal(synchronousAppend ? 101 : 100, recycler.GetAdapter().ItemCount);
+					var args = new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false);
+					recycler.TrackedScrollRequest = args;
+					var scrollSwitch = MauiCarouselRecyclerView.ReplayConcretePlatformScrollSwitch;
+					AppContext.TryGetSwitch(scrollSwitch, out var originalScrollValue);
+					try
+					{
+						AppContext.SetSwitch(scrollSwitch, replayOverride);
+						recycler.ScrollTo(args);
+					}
+					finally
+					{
+						AppContext.SetSwitch(scrollSwitch, originalScrollValue);
+					}
+				}
+				else if (directPlatform)
+					((IMauiRecyclerView<CarouselView>)recycler).ScrollTo(new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false));
+				else
+					carousel.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+				Assert.Equal(synchronousAppend || replayOverride ? 1 : 0, recycler.CustomScrolls);
+
+				await AssertEventually(() => recycler.GetAdapter() is ItemsViewAdapter<CarouselView, IItemsViewSource> adapter &&
+					adapter.ItemCount == (replayOverride && !prepend ? 99 : 101) && recycler.CustomScrolls == (replayOverride ? 2 : 1) &&
+					!adapter.CollectionChangedDispatcher.HasPendingChanges);
+				Assert.Equal(24, manager.LastOffset);
+				if (concrete)
+					Assert.Equal(replayOverride ? 2 : 1, recycler.TrackedPlatformScrolls);
+				if (replayOverride)
+					await AssertEventually(() =>
+					{
+						var centered = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f);
+						return centered != null && recycler.GetChildAdapterPosition(centered) == 60 &&
+							carousel.Position == 60 && Equals(carousel.CurrentItem, prepend ? "59" : "60");
+					});
+			});
+		}
+
+		[Fact]
+		public async Task OnScrollToAppliedOnlyReportsExplicitCarouselViewScrolls()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, AdapterTrackingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<AdapterTrackingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = (AdapterTrackingCarouselRecyclerView)handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A") && GetPlatformPosition(handler) == 0);
+				recycler.AppliedScrolls.Clear();
+
+				Task.Run(() => items[1] = "R").GetAwaiter().GetResult();
+				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+				AppContext.TryGetSwitch(switchName, out var originalValue);
+				try
+				{
+					AppContext.SetSwitch(switchName, false);
+					items.Add("D");
+				}
+				finally
+				{
+					AppContext.SetSwitch(switchName, originalValue);
+				}
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				Assert.True(adapter.CollectionChangedDispatcher.HasPendingMainThreadChanges);
+				Assert.Equal(-1, adapter.GetPositionForItem("D"));
+				carousel.CurrentItem = "D";
+				Assert.Equal(0, carousel.Position);
+				await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
+					carousel.Position == 3 && Equals(carousel.CurrentItem, "D") && GetPlatformPosition(handler) == 3);
+				Assert.Empty(recycler.AppliedScrolls);
+
+				carousel.ScrollTo(1, position: ScrollToPosition.Center, animate: false);
+				await AssertEventually(() => GetPlatformPosition(handler) == 1);
+				Assert.Equal((1, 1), Assert.Single(recycler.AppliedScrolls));
+			});
+		}
+
+		sealed class ScrollOffsetRecordingLayoutManager(global::Android.Content.Context context, int target)
+			: LinearLayoutManager(context, LinearLayoutManager.Horizontal, false)
+		{
+			public int LastOffset { get; private set; } = -1;
+
+			public override void ScrollToPositionWithOffset(int position, int offset)
+			{
+				if (position == target)
+					LastOffset = offset;
+				base.ScrollToPositionWithOffset(position, offset);
+			}
+		}
+
+		sealed class AdapterTrackingCarouselHandler : CarouselViewHandler
+		{
+			protected override RecyclerView CreatePlatformView() =>
+				new AdapterTrackingCarouselRecyclerView(Context, GetItemsLayout, CreateAdapter);
+		}
+
+		sealed class AdapterTrackingCarouselRecyclerView(
+			global::Android.Content.Context context, Func<IItemsLayout> getItemsLayout,
+			Func<ItemsViewAdapter<CarouselView, IItemsViewSource>> getAdapter)
+			: MauiCarouselRecyclerView(context, getItemsLayout, getAdapter)
+		{
+			public RecyclerView.Adapter AdapterSeenByOverride { get; private set; }
+			public ReplacementObserver Observer { get; } = new();
+			public int CustomScrollIndex { get; set; } = -1;
+			public int CustomScrolls { get; private set; }
+			public bool OffsetInRequestHook { get; set; }
+			public bool OffsetAfterNativeScroll { get; set; }
+			public ScrollToRequestEventArgs TrackedScrollRequest { get; set; }
+			public int TrackedPlatformScrolls { get; private set; }
+			public int TrackedRequestHooks { get; private set; }
+			public List<(int Index, int Position)> AppliedScrolls { get; } = new();
+
+			public override void ScrollTo(ScrollToRequestEventArgs args)
+			{
+				if (ReferenceEquals(args, TrackedScrollRequest))
+					TrackedPlatformScrolls++;
+				base.ScrollTo(args);
+				if (!OffsetInRequestHook && !OffsetAfterNativeScroll)
+					ApplyOffset(args);
+			}
+
+			protected override void OnScrollToApplied(ScrollToRequestEventArgs args, int position)
+			{
+				AppliedScrolls.Add((args.Index, position));
+				if (OffsetAfterNativeScroll)
+					ApplyOffset(args, position);
+			}
+
+			protected override void ScrollToRequested(object sender, ScrollToRequestEventArgs args)
+			{
+				if (ReferenceEquals(args, TrackedScrollRequest))
+					TrackedRequestHooks++;
+				base.ScrollToRequested(sender, args);
+				if (OffsetInRequestHook)
+					ApplyOffset(args);
+			}
+
+			void ApplyOffset(ScrollToRequestEventArgs args, int? position = null)
+			{
+				if (args.Mode == ScrollToMode.Position && args.Index == CustomScrollIndex &&
+					GetLayoutManager() is LinearLayoutManager manager)
+				{
+					CustomScrolls++;
+					manager.ScrollToPositionWithOffset(position ?? DetermineTargetPosition(args), 24);
+				}
+			}
+
+			public override void UpdateAdapter()
+			{
+				StopObservingAdapter();
+				base.UpdateAdapter();
+				AdapterSeenByOverride = GetAdapter();
+				AdapterSeenByOverride?.RegisterAdapterDataObserver(Observer);
+			}
+
+			protected override void Dispose(bool disposing)
+			{
+				if (disposing)
+				{
+					StopObservingAdapter();
+					Observer.Dispose();
+				}
+				base.Dispose(disposing);
+			}
+
+			void StopObservingAdapter()
+			{
+				if (AdapterSeenByOverride is { } adapter && !adapter.IsDisposed())
+					adapter.UnregisterAdapterDataObserver(Observer);
+				AdapterSeenByOverride = null;
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NewerScrollToSupersedesQueuedPosition(bool byItem)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var layout = new ScrollRecordingLayoutManager(recyclerView.Context);
+				recyclerView.SetLayoutManager(layout);
+
+				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.Position = 3;
+				if (byItem)
+					carousel.ScrollTo("B", position: ScrollToPosition.Center, animate: false);
+				else
+					carousel.ScrollTo(1, position: ScrollToPosition.Center, animate: false);
+
+				await AssertEventually(() => recyclerView.GetAdapter().ItemCount == 4 &&
+					carousel.Position == 1 && Equals(carousel.CurrentItem, "B") && GetPlatformPosition(handler) == 1);
+				Assert.Contains(1, layout.Targets);
+				Assert.DoesNotContain(3, layout.Targets);
+			});
+		}
+
+		[Theory]
+		[InlineData("position-after-current-item", false)]
+		[InlineData("current-item", false)]
+		[InlineData("newer-current-item", false)]
+		[InlineData("scroll-to-item", false)]
+		[InlineData("scroll-to-appended-index", false)]
+		[InlineData("removed-item-after-scroll", false)]
+		[InlineData("position-with-missing-scroll", false)]
+		[InlineData("position-with-missing-scroll", true)]
+		public async Task ExplicitSelectionUsesPendingCollection(string request, bool loop)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = loop,
+				ItemsUpdatingScrollMode = request is "current-item" or "newer-current-item" or "position-after-current-item"
+					? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				ScrollRecordingLayoutManager layout = null;
+				if (request == "position-after-current-item")
+					recycler.SetLayoutManager(layout = new ScrollRecordingLayoutManager(recycler.Context));
+
+				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				if (!loop)
+					Assert.Equal(3, recycler.GetAdapter().ItemCount);
+
+				string expected = "D";
+				switch (request)
+				{
+					case "current-item":
+						carousel.CurrentItem = "D";
+						break;
+					case "newer-current-item":
+						carousel.CurrentItem = "D";
+						items.Add("E");
+						carousel.CurrentItem = expected = "E";
+						break;
+					case "scroll-to-item":
+						carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+						break;
+					case "scroll-to-appended-index":
+						carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+						break;
+					case "removed-item-after-scroll":
+						carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+						carousel.ScrollTo("C", position: ScrollToPosition.Center, animate: false);
+						break;
+					case "position-with-missing-scroll":
+						carousel.Position = 3;
+						carousel.ScrollTo("missing", animate: false);
+						break;
+					case "position-after-current-item":
+						carousel.CurrentItem = "D";
+						carousel.Position = 1;
+						expected = "B";
+						break;
+				}
+
+				var position = items.IndexOf(expected);
+				await AssertEventually(() => carousel.Position == position && Equals(carousel.CurrentItem, expected) &&
+					GetPlatformPosition(handler) % items.Count == position);
+				if (layout != null)
+				{
+					Assert.Contains(1, layout.Targets);
+					Assert.DoesNotContain(3, layout.Targets);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task PositionRejectsRemovedIndexFromStaleAdapterSnapshot()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var layout = new ScrollRecordingLayoutManager(recycler.Context);
+				recycler.SetLayoutManager(layout);
+
+				Task.Run(() => items[2] = "replacement").GetAwaiter().GetResult();
+				items.RemoveAt(2);
+				Assert.Equal(3, recycler.GetAdapter().ItemCount);
+				Assert.Throws<IndexOutOfRangeException>(() => { carousel.Position = 2; });
+				carousel.Position = 0;
+
+				await AssertEventually(() => recycler.GetAdapter().ItemCount == 2);
+				Assert.DoesNotContain(2, layout.Targets);
+			});
+		}
+
+		[Fact]
+		public async Task PositionMappingWithoutPendingChangesDoesNotAllocateReplayCallbacks()
+		{
+			SetupBuilder();
+			var carousel = new CarouselView { Loop = false };
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				var platformCarousel = Assert.IsAssignableFrom<IMauiCarouselRecyclerView>(recycler);
+				Assert.Equal(0, recycler.GetAdapter().ItemCount);
+
+				for (int i = 0; i < 64; i++)
+					platformCarousel.UpdateFromPosition();
+				var start = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 256; i++)
+					platformCarousel.UpdateFromPosition();
+				var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+				Assert.InRange(allocated, 0, 128);
+			});
+		}
+
+		sealed class ScrollRecordingLayoutManager(global::Android.Content.Context context, Action<int> onScroll = null)
+			: LinearLayoutManager(context, LinearLayoutManager.Horizontal, false)
+		{
+			public List<int> Targets { get; } = new();
+
+			public override void ScrollToPosition(int position)
+			{
+				Targets.Add(position);
+				onScroll?.Invoke(position);
+				base.ScrollToPosition(position);
+			}
+		}
+
+		async Task VerifyIndexlessCollectionChange(int beforePosition, string beforeItem, int afterPosition, string afterItem,
+			Action<IndexlessCarouselItems> change, string[] initialItems = null, string expectedNotification = null)
+		{
+			SetupBuilder();
+
+			var items = new IndexlessCarouselItems(initialItems ?? new[] { "A", "B", "C", "D" });
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				Position = beforePosition,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await recyclerView.WaitForLayoutOrNonZeroSize();
+
+				bool ShowsItem(int position, string item)
+				{
+					var cell = recyclerView.FindChildViewUnder(recyclerView.Width / 2f, recyclerView.Height / 2f) as ItemContentView;
+					return carousel.Position == position && Equals(carousel.CurrentItem, item)
+						&& GetPlatformPosition(handler) == position && (cell?.View as Label)?.Text == item;
+				}
+
+				await AssertEventually(() => ShowsItem(beforePosition, beforeItem), message: $"Expected {beforeItem} at position {beforePosition} before the change.");
+				if (expectedNotification == null)
+					change(items);
+				else
+				{
+					var adapter = recyclerView.GetAdapter();
+					using var observer = new ReplacementObserver();
+					adapter.RegisterAdapterDataObserver(observer);
+					try
+					{
+						change(items);
+						Assert.Equal(expectedNotification, Assert.Single(observer.Events));
+					}
+					finally
+					{
+						adapter.UnregisterAdapterDataObserver(observer);
+					}
+				}
+				await AssertEventually(() => ShowsItem(afterPosition, afterItem), message: $"Expected {afterItem} at position {afterPosition} after the change.");
+			});
+		}
+
+		sealed class IndexlessCarouselItems(string[] items) : IEnumerable<string>, INotifyCollectionChanged
+		{
+			readonly List<string> _items = new(items);
+
+			public event NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public void AppendWithoutIndex(string item)
+			{
+				_items.Add(item);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
+			public void AppendWithIndex(string item)
+			{
+				var index = _items.Count;
+				_items.Add(item);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item, index));
+			}
+
+			public void RemoveWithoutIndex(int index)
+			{
+				var item = _items[index];
+				_items.RemoveAt(index);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, item));
+			}
+
+			public void Replace(int index, string item)
+			{
+				var oldItem = _items[index];
+				_items[index] = item;
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, item, oldItem));
+			}
+
+			public void ReplaceRange(int index, int oldCount, params string[] items)
+			{
+				var oldItems = _items.GetRange(index, oldCount);
+				_items.RemoveRange(index, oldCount);
+				_items.InsertRange(index, items);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, items, oldItems));
+			}
+
+			public void InsertFirst(string item)
+			{
+				_items.Insert(0, item);
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item));
+			}
+
+			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
+
+			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 		}
 
 		class CarouselItem

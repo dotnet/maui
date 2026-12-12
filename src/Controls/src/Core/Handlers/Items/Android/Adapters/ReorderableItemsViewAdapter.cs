@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemsSource = ItemsSource;
 			var itemsView = ItemsView;
 
-			if (itemsSource == null || itemsView == null)
+			if (itemsSource == null || itemsView == null || CollectionChangedDispatcher.IsReorderingAhead)
 			{
 				return false;
 			}
@@ -36,6 +36,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (itemsView.IsGrouped)
 			{
+				if (CollectionChangedDispatcher.IsDispatchRequired && !CollectionChangedDispatcher.CanAttemptReorderAhead)
+					return false;
+
 				var (fromGroupIndex, fromIndex) = itemsSource.GetGroupAndIndex(fromPosition);
 				var fromList = itemsSource.GetGroup(fromGroupIndex) as IList;
 				var fromItemsSource = itemsSource.GetGroupItemsViewSource(fromGroupIndex);
@@ -70,17 +73,47 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 				}
 
-				if (fromItemIndex < 0 || fromItemIndex >= fromList.Count)
+				if (fromList == null || fromItemIndex < 0 || fromItemIndex >= fromList.Count)
 				{
 					return false;
 				}
 
-				if (toItemIndex < 0 || toItemIndex > toList.Count)
+				if (toList == null || toItemIndex < 0 || toItemIndex > toList.Count)
 				{
 					return false;
 				}
 
-				if (fromList != null && toList != null)
+				var reorderAhead = CollectionChangedDispatcher.IsDispatchRequired;
+				if (reorderAhead)
+				{
+					if (fromGroupIndex == toGroupIndex)
+					{
+						var canReorder = fromItemsSource is ObservableItemsSource { Snapshot: { } snapshot }
+							? CollectionChangedDispatcher.TryBeginReorderAhead(snapshot, fromItemIndex, toItemIndex)
+							: toItemIndex < fromList.Count && CollectionChangedDispatcher.TryBeginPlainGroupReorderAhead(fromList, fromGroupIndex);
+						if (!canReorder)
+							return false;
+					}
+					else
+					{
+						var canReorder = (fromItemsSource, toItemsSource) switch
+						{
+							(ObservableItemsSource { Snapshot: { } fromSnapshot }, ObservableItemsSource { Snapshot: { } toSnapshot }) =>
+								CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(fromSnapshot, fromItemIndex, toSnapshot, toItemIndex),
+							(ListSource, ListSource) =>
+								CollectionChangedDispatcher.TryBeginPlainGroupReorderAhead(fromList, fromGroupIndex, toList, toGroupIndex),
+							(ListSource, ObservableItemsSource { Snapshot: { } toSnapshot }) =>
+								CollectionChangedDispatcher.TryBeginMixedGroupReorderAhead(fromList, fromGroupIndex, toSnapshot, fromItemIndex, toItemIndex, fromPlain: true),
+							(ObservableItemsSource { Snapshot: { } fromSnapshot }, ListSource) =>
+								CollectionChangedDispatcher.TryBeginMixedGroupReorderAhead(toList, toGroupIndex, fromSnapshot, fromItemIndex, toItemIndex, fromPlain: false),
+							_ => false,
+						};
+						if (!canReorder)
+							return false;
+					}
+				}
+
+				try
 				{
 					var fromItem = fromList[fromItemIndex];
 					SetObserveChanges(fromItemsSource, false);
@@ -94,24 +127,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 
 					NotifyItemMoved(fromPosition, toPosition);
+				}
+				finally
+				{
 					SetObserveChanges(fromItemsSource, true);
 					SetObserveChanges(toItemsSource, true);
-					itemsView.SendReorderCompleted();
-					return true;
+					if (reorderAhead)
+						CollectionChangedDispatcher.EndReorderAhead();
 				}
+				itemsView.SendReorderCompleted();
+				return true;
 			}
 			else if (itemsView.ItemsSource is IList list)
 			{
 				var hasHeader = itemsSource.HasHeader;
 				var fromPositionInSource = hasHeader ? fromPosition - 1 : fromPosition;
 				var toPositionInSource = hasHeader ? toPosition - 1 : toPosition;
+				var reorderAhead = CollectionChangedDispatcher.IsDispatchRequired;
+				if (reorderAhead && (itemsSource is not UngroupedItemsSource { Snapshot: { } snapshot } ||
+					!CollectionChangedDispatcher.TryBeginReorderAhead(snapshot, fromPositionInSource, toPositionInSource)))
+					return false;
 
-				var fromItem = list[fromPositionInSource];
-				SetObserveChanges(itemsSource, false);
-				list.RemoveAt(fromPositionInSource);
-				list.Insert(toPositionInSource, fromItem);
-				NotifyItemMoved(fromPosition, toPosition);
-				SetObserveChanges(itemsSource, true);
+				try
+				{
+					var fromItem = list[fromPositionInSource];
+					SetObserveChanges(itemsSource, false);
+					list.RemoveAt(fromPositionInSource);
+					list.Insert(toPositionInSource, fromItem);
+					NotifyItemMoved(fromPosition, toPosition);
+				}
+				finally
+				{
+					SetObserveChanges(itemsSource, true);
+					if (reorderAhead)
+						CollectionChangedDispatcher.EndReorderAhead();
+				}
 				itemsView.SendReorderCompleted();
 				return true;
 			}
