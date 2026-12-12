@@ -287,7 +287,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return offsets.IsValid;
 		}
 
-		void UpdateGroupTracking(NotifyCollectionChangedEventArgs change = null)
+		void UpdateGroupTracking(NotifyCollectionChangedEventArgs change = null, int resolvedAddIndex = -1)
 		{
 			Dictionary<int, (object Group, ListSource Source)> snapshots = null;
 			if (change is not null && HasDeferredItems && _groupableItemsView is SelectableItemsView { IsItemTapEnabled: true })
@@ -298,7 +298,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						continue;
 
 					var (group, oldIndex) = _displayedGroups[i];
-					var newIndex = MapSourceIndex(oldIndex, change);
+					var newIndex = MapSourceIndex(oldIndex, change, resolvedAddIndex);
 					if (newIndex >= 0)
 						(snapshots ??= new()).Add(newIndex, (group, source));
 				}
@@ -313,7 +313,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (group is IEnumerable list && group is not string) // Exclude string: it implements IEnumerable<char> but is a scalar value, not a group
 				{
 					var source = snapshots is not null && snapshots.TryGetValue(n, out var snapshot) &&
-						(ReferenceEquals(snapshot.Group, group) || (group is ValueType && Equals(snapshot.Group, group)))
+						IsSameGroup(snapshot.Group, group)
 						? snapshot.Source
 						: ItemsSourceFactory.Create(list, _groupableItemsView, this);
 					// Directly wrapped lists and observables can change before this source sees a notification.
@@ -329,12 +329,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		static int MapSourceIndex(int index, NotifyCollectionChangedEventArgs change)
+		static int MapSourceIndex(int index, NotifyCollectionChangedEventArgs change, int resolvedAddIndex = -1)
 		{
 			var oldCount = change.OldItems?.Count ?? 0;
 			var newCount = change.NewItems?.Count ?? 0;
 			var oldIndex = change.OldStartingIndex;
-			var newIndex = change.NewStartingIndex;
+			var newIndex = resolvedAddIndex >= 0 ? resolvedAddIndex : change.NewStartingIndex;
 			if (index < 0 || (oldCount > 0 && oldIndex < 0) || (newCount > 0 && newIndex < 0))
 				return -1;
 
@@ -350,7 +350,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return newCount > 0 && index >= newIndex ? index + newCount : index;
 		}
 
-		void ShiftDisplayedGroupIndices(NotifyCollectionChangedEventArgs change)
+		void ShiftDisplayedGroupIndices(NotifyCollectionChangedEventArgs change, int resolvedAddIndex = -1)
 		{
 			if (!HasDeferredItems)
 				return;
@@ -358,7 +358,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int i = 0; i < _displayedGroups.Count; i++)
 			{
 				var (group, index) = _displayedGroups[i];
-				_displayedGroups[i] = (group, MapSourceIndex(index, change));
+				_displayedGroups[i] = (group, MapSourceIndex(index, change, resolvedAddIndex));
 			}
 		}
 
@@ -423,6 +423,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Add(NotifyCollectionChangedEventArgs args)
 		{
+			if (args.NewItems.Count == 0)
+				return;
+
+			var sourceIndex = args.NewStartingIndex;
+			if (sourceIndex < 0 && (sourceIndex = ResolveAddedRangeIndex(args.NewItems)) < 0)
+			{
+				Reload();
+				return;
+			}
+
 			var count = 0;
 
 			foreach (var item in args.NewItems)
@@ -439,19 +449,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (count == 0)
 			{
-				ShiftDisplayedGroupIndices(args);
+				ShiftDisplayedGroupIndices(args, sourceIndex);
 				return;
 			}
 
-			var groupIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
-			var groupCount = args.NewItems.Count;
 			var previousGroupCount = _groups.Count;
 
-			UpdateGroupTracking(args);
+			UpdateGroupTracking(args, sourceIndex);
+
+			// Source indexes include scalars that do not appear in the displayed groups.
+			var groupIndex = Math.Min(sourceIndex, _groups.Count - 1);
+			while (groupIndex > 0 && _displayedGroups[groupIndex - 1].SourceIndex >= sourceIndex)
+				groupIndex--;
 
 			// Determine the absolute starting position and the number of items in the groups being added
 			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);
-			var itemCount = CountItemsInGroups(groupIndex, groupCount);
+			var itemCount = CountItemsInGroups(groupIndex, count);
 
 			if (itemCount == 0)
 			{
@@ -471,6 +484,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_notifier.NotifyItemRangeInserted(this, absolutePosition, itemCount);
 		}
+
+		int ResolveAddedRangeIndex(IList addedItems)
+		{
+			var start = -1;
+			var first = addedItems[0];
+			var lastPossibleStart = _groupSource.Count - addedItems.Count;
+			for (var i = 0; i <= lastPossibleStart; i++)
+			{
+				if (!IsSameGroup(first, _groupSource[i]))
+					continue;
+
+				if (start >= 0)
+					return -1;
+				start = i;
+			}
+
+			if (start >= 0)
+			{
+				for (var i = 1; i < addedItems.Count; i++)
+				{
+					if (!IsSameGroup(addedItems[i], _groupSource[start + i]))
+						return -1;
+				}
+			}
+			return start;
+		}
+
+		static bool IsSameGroup(object expected, object current) =>
+			ReferenceEquals(expected, current) || (current is ValueType && Equals(expected, current));
 
 		void Remove(NotifyCollectionChangedEventArgs args)
 		{

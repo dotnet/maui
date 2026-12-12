@@ -1549,14 +1549,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(SelectionMode.None, false)]
-		[InlineData(SelectionMode.None, true)]
-		[InlineData(SelectionMode.Multiple, true)]
-		public async Task DeferredGroupSnapshotReuseAfterSiblingAppendRequiresTapOptIn(SelectionMode selectionMode, bool observeTap)
+		[InlineData(SelectionMode.None, false, false)]
+		[InlineData(SelectionMode.None, true, false)]
+		[InlineData(SelectionMode.Multiple, true, false)]
+		[InlineData(SelectionMode.Multiple, true, true)]
+		public async Task DeferredGroupSnapshotReuseAfterSiblingAppendRequiresTapOptIn(SelectionMode selectionMode, bool observeTap, bool indexless)
 		{
 			SetupBuilder();
 			var group = Enumerable.Range(0, 1).Select(_ => new object());
-			var groups = new ObservableCollection<System.Collections.IEnumerable> { group };
+			var groups = new OuterGroupCollection { IndexlessAdd = indexless };
+			groups.Add(group);
 			object commandItem = null;
 			ItemTappedEventArgs tap = null;
 			var collectionView = new CollectionView
@@ -1604,7 +1606,30 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.NotSame(displayed, rebound.View.BindingContext);
 				Assert.Equal(selectionMode == SelectionMode.Multiple, rebound.IsSelected);
 				adapter.OnViewRecycled(rebound);
+
+				if (indexless)
+				{
+					adapter.NotifyItemChanged(0);
+					var visibleRebound = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+					Assert.Same(displayed, visibleRebound.View.BindingContext);
+					Assert.True(visibleRebound.IsSelected);
+					Assert.True(visibleRebound.ItemView.PerformClick());
+					Assert.Empty(collectionView.SelectedItems);
+				}
 			});
+		}
+
+		sealed class OuterGroupCollection : ObservableCollection<System.Collections.IEnumerable>
+		{
+			public bool IndexlessAdd { get; init; }
+
+			protected override void OnCollectionChanged(System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+			{
+				if (IndexlessAdd && e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add)
+					e = new(e.Action, e.NewItems);
+
+				base.OnCollectionChanged(e);
+			}
 		}
 
 		[Fact]
