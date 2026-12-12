@@ -5,7 +5,7 @@ parameters:
   timeoutInMinutes: 120
   useCoreClr: true
   targetFrameworkVersion:
-    tfm: net12.0
+    tfm: net11.0
   project:
     name: name
     desc: Tests

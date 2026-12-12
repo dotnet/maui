@@ -15,6 +15,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using WASDKScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility;
 using WItemsView = Microsoft.UI.Xaml.Controls.ItemsView;
 using WScrollPresenter = Microsoft.UI.Xaml.Controls.Primitives.ScrollPresenter;
@@ -46,6 +47,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	CollectionViewSource? _collectionViewSource;
 	IList? _itemsSource;
 	ItemFactory? _itemFactory;
+	IElementFactory? _nativeItemTemplate;
 
 	FrameworkElement? _emptyView;
 	View? _mauiEmptyView;
@@ -74,6 +76,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	SnapPointsAlignment _snapPointsAlignment;
 	bool _isSnapping; // guard against re-entrant snap from our own ChangeView
 	int _pendingScrollToIndex = -1;
+	int _itemsUpdateScrollGeneration;
 	RoutedEventHandler? _pendingLoadedHandler;
 	protected TItemsView ItemsView => VirtualView;
 	protected TItemsView Element => VirtualView;
@@ -309,6 +312,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		_itemFactory?.CleanUp();
 		_itemFactory = null;
+		_nativeItemTemplate = null;
 
 		// Clean up logical children for empty view, header, and footer to prevent memory leaks
 		if (_mauiEmptyView is not null && _emptyViewDisplayed)
@@ -447,13 +451,21 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Set up the new ItemTemplate
 		if (VirtualView.ItemTemplate is not null)
 		{
+			var platformTemplate = PlatformView.ItemTemplate;
+			if (platformTemplate is not (ItemFactory or DefaultItemFactory))
+			{
+				_nativeItemTemplate = platformTemplate;
+			}
+
 			_itemFactory = new ItemFactory(Element);
 			PlatformView.ItemTemplate = _itemFactory;
 		}
 		else if (PlatformView.ItemTemplate is ItemFactory)
 		{
-			// Preserve WinUI's default ItemContainer template when no MAUI template is set.
-			PlatformView.ItemTemplate = null;
+			// Without a native template to restore, leave it unset only before the repeater exists.
+			PlatformView.ItemTemplate = _nativeItemTemplate ?? (PlatformView is MauiItemsView { ItemsRepeaterControl: null }
+				? null
+				: new DefaultItemFactory(Element));
 		}
 
 		// A CollectionViewSource with no Source does not provide a usable WinUI view.
@@ -516,14 +528,34 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		// Remove all children inside the ItemsSource
 		if (VirtualView is not null && PlatformView is not null)
 		{
-			// CV2 uses ItemContainer + ElementWrapper, not ItemContentControl.
-			// Check both types to handle CV1 and CV2 handlers correctly.
-			foreach (var itemContainer in PlatformView.GetChildren<ItemContainer>())
+			var itemsView = PlatformView;
+			DependencyObject? itemsHost = itemsView is MauiItemsView mauiItemsView
+				? mauiItemsView.ItemsRepeaterControl
+				: itemsView;
+
+			if (itemsHost is not null)
 			{
-				if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView)
+				foreach (var itemContainer in itemsHost.GetChildren<ItemContainer>())
 				{
-					mauiView.DisconnectHandlers();
-					VirtualView.RemoveLogicalChild(mauiView);
+					if (itemContainer?.Child is ElementWrapper wrapper && wrapper.VirtualView is View mauiView &&
+						(!ReferenceEquals(itemsHost, itemsView) || IsOwnedByItemsView(itemContainer, itemsView)))
+					{
+						// An unloaded items view (e.g. a cached Shell page whose ItemsSource is
+						// reset in OnAppearing) reuses these realized wrappers when it loads again,
+						// so keep their views recreatable there (#40414). While loaded, fully
+						// release them so measurement cannot recreate retired content (#40655).
+						if (wrapper.IsLoaded)
+						{
+							wrapper.ReleaseContent();
+						}
+						else
+						{
+							wrapper.DetachContent();
+						}
+
+						mauiView.DisconnectHandlers();
+						VirtualView.RemoveLogicalChild(mauiView);
+					}
 				}
 			}
 
@@ -536,6 +568,18 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				}
 			}
 		}
+	}
+
+	static bool IsOwnedByItemsView(ItemContainer container, WItemsView itemsView)
+	{
+		// A custom template can host another ItemsView alongside its own repeater.
+		for (var parent = VisualTreeHelper.GetParent(container); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+		{
+			if (parent is WItemsView owner)
+				return ReferenceEquals(owner, itemsView);
+		}
+
+		return false;
 	}
 
 	void ItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -573,6 +617,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 	}
 	void OnLayoutUpdated(object? s, object args)
 	{
+		if (!_scrollUpdatePending)
+		{
+			return;
+		}
+
 		if (PlatformView is null)
 		{
 			_scrollUpdatePending = false;
@@ -614,8 +663,19 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		// Capture before forcing layout: layout can run app callbacks (e.g. SizeChanged) that call
+		// ScrollTo, and that explicit scroll must not be overridden by this older collection update.
+		var generation = _itemsUpdateScrollGeneration;
+
 		// Force layout update to ensure items are properly positioned
 		PlatformView.UpdateLayout();
+
+		if (generation != _itemsUpdateScrollGeneration ||
+			((IElementHandler)this).PlatformView is null ||
+			((IElementHandler)this).VirtualView is null)
+		{
+			return;
+		}
 
 		if (VirtualView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView)
 		{
@@ -624,7 +684,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			// Use dispatcher to ensure the scroll happens after layout is fully complete
 			VirtualView.Dispatcher.Dispatch(() =>
 			{
-				if (PlatformView is null || !PlatformView.IsLoaded)
+				if (PlatformView is null || !PlatformView.IsLoaded || generation != _itemsUpdateScrollGeneration)
 				{
 					return;
 				}
@@ -651,6 +711,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				// Use dispatcher to ensure the scroll happens after layout is fully complete
 				VirtualView.Dispatcher.Dispatch(() =>
 				{
+					if (generation != _itemsUpdateScrollGeneration)
+					{
+						return;
+					}
+
 					if (PlatformView is null || !PlatformView.IsLoaded || _pendingScrollToIndex < 0)
 					{
 						_pendingScrollToIndex = -1;
@@ -1718,6 +1783,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 			return;
 		}
 
+		CancelPendingItemsUpdateScroll();
+
 		double offset = double.NaN;
 		switch (args.ScrollToPosition)
 		{
@@ -1750,29 +1817,23 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	}
 
-	// Scrolls to the first or last item the view shows, for StructuredItemsView.ScrollToStart and ScrollToEnd: from the view's
-	// own list, which an items source that can be read only once doesn't give again, and whose groups needn't be lists.
-	internal bool ScrollToEdgeItem(bool end, bool animate)
+	// ItemsUpdatingScrollMode scrolls are deferred until after layout, so they would otherwise run
+	// after a ScrollTo issued in the same turn as the collection change and override it. Other
+	// handlers apply the mode synchronously, letting the later explicit ScrollTo win.
+	void CancelPendingItemsUpdateScroll()
 	{
-		if (_collectionViewSource?.View is not { } view)
+		if (_scrollUpdatePending)
 		{
-			return true;
-		}
-
-		var count = view.Count;
-		for (var step = 0; step < count; step++)
-		{
-			var index = end ? count - 1 - step : step;
-			if (view[index] is not ItemTemplateContext2 { IsHeader: true } and not ItemTemplateContext2 { IsFooter: true })
+			_scrollUpdatePending = false;
+			if (PlatformView is not null)
 			{
-				// A position in no group is an index into the view's own list, group headers and footers included.
-				var position = end ? ScrollToPosition.End : ScrollToPosition.Start;
-				ScrollToRequested(this, new ScrollToRequestEventArgs(index, -1, position, animate));
-				break;
+				PlatformView.LayoutUpdated -= OnLayoutUpdated;
 			}
 		}
 
-		return true;
+		_itemsUpdateScrollGeneration++;
+		_pendingScrollToIndex = -1;
+		_isScrollingForItemsUpdate = false;
 	}
 
 	void PerformScrollTo(WItemsView platformView, int index, double offset, bool animated)

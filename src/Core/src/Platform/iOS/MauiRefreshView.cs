@@ -18,6 +18,9 @@ namespace Microsoft.Maui.Platform
 		bool _originalAlwaysBounceVertical;
 		bool _hasStoredAlwaysBounceVertical;
 		bool _restoreScrollPosition;
+		bool _startRefreshingOnLayout;
+		bool _pendingRefreshQueued;
+		bool _restartRefreshingOnLayout;
 		nfloat _originalY;
 		nfloat _refreshControlHeight;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
@@ -31,6 +34,8 @@ namespace Microsoft.Maui.Platform
 		public MauiRefreshView()
 		{
 			_refreshControl = new UIRefreshControl();
+			// UIRefreshControl throws when it is attached to a scroll view in the Mac idiom.
+			_refreshControl.UsePadIdiomInMacIdiom();
 			_refreshControlParent = this;
 		}
 
@@ -40,16 +45,18 @@ namespace Microsoft.Maui.Platform
 			set
 			{
 				_isRefreshing = value;
+				_startRefreshingOnLayout = false;
 
 				if (_isRefreshing != _refreshControl.Refreshing)
 				{
 					if (_isRefreshing)
 					{
-						// Store the current scroll position when refresh starts
-						StoreCurrentScrollPosition();
-						_restoreScrollPosition = true;
-						TryOffsetRefresh(this, IsRefreshing);
-						_refreshControl.BeginRefreshing();
+						// UIKit drops a refresh that begins before the view is in a window,
+						// so on iOS it starts once, right after the first layout pass inside one
+						if (Window is not null || OperatingSystem.IsMacCatalyst())
+							StartRefreshing(positionIsFinal: true);
+						else
+							_startRefreshingOnLayout = true;
 					}
 					else
 					{
@@ -65,6 +72,100 @@ namespace Microsoft.Maui.Platform
 					}
 				}
 			}
+		}
+
+		public override void MovedToWindow()
+		{
+			base.MovedToWindow();
+
+			if (Window is not null && _startRefreshingOnLayout)
+				SetNeedsLayout();
+
+			// UIKit stops the spinner animation while the view is out of a window, but the control keeps refreshing
+			if (Window is not null && _isRefreshing && _refreshControl.Refreshing && !OperatingSystem.IsMacCatalyst())
+			{
+				_restartRefreshingOnLayout = true;
+				SetNeedsLayout();
+			}
+		}
+
+		public override void LayoutSubviews()
+		{
+			base.LayoutSubviews();
+
+			if (_startRefreshingOnLayout && !_pendingRefreshQueued && Window is not null && _refreshControl.Superview is not null)
+			{
+				_pendingRefreshQueued = true;
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(StartPendingRefresh);
+			}
+
+			if (_restartRefreshingOnLayout && !_pendingRefreshQueued && Window is not null && _refreshControl.Superview is not null)
+			{
+				_pendingRefreshQueued = true;
+				CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(RestartRefreshing);
+			}
+		}
+
+		void RestartRefreshing()
+		{
+			_pendingRefreshQueued = false;
+
+			if (!_restartRefreshingOnLayout || Handle == NativeHandle.Zero || Window is null || _refreshControl.Superview is null)
+				return;
+
+			_restartRefreshingOnLayout = false;
+
+			if (_isRefreshing && _refreshControl.Refreshing && _refreshControlParent is UIScrollView scrollView)
+			{
+				var offset = scrollView.ContentOffset;
+
+				// The spinner only animates again when the control begins from its resting position
+				_refreshControl.EndRefreshing();
+				scrollView.SetContentOffset(new CGPoint(offset.X, -scrollView.AdjustedContentInset.Top), false);
+				_refreshControl.BeginRefreshing();
+				scrollView.SetContentOffset(offset, false);
+			}
+		}
+
+		void StartPendingRefresh()
+		{
+			_pendingRefreshQueued = false;
+
+			if (!_startRefreshingOnLayout || Handle == NativeHandle.Zero || Window is null || _refreshControl.Superview is null)
+				return;
+
+			_startRefreshingOnLayout = false;
+
+			if (!_refreshControl.Refreshing)
+				StartRefreshing(positionIsFinal: false);
+		}
+
+		void StartRefreshing(bool positionIsFinal)
+		{
+			// Store the current scroll position when refresh starts
+			StoreCurrentScrollPosition();
+
+			// On the first layout an unscrolled position isn't final yet, so UIKit settles the scroll view itself when it ends
+			_restoreScrollPosition = positionIsFinal || _originalY > 0;
+
+			if (positionIsFinal)
+			{
+				TryOffsetRefresh(this, true);
+				_refreshControl.BeginRefreshing();
+				return;
+			}
+
+			var scrollView = _refreshControlParent as UIScrollView;
+			var topInset = scrollView?.AdjustedContentInset.Top ?? 0;
+			var restsAtInsetTop = scrollView is not null && topInset > 0 && scrollView.ContentOffset.Y <= -topInset + 0.5;
+
+			// Offsetting before beginning doubles the offset when a deferred refresh starts
+			_refreshControl.BeginRefreshing();
+
+			if (restsAtInsetTop)
+				scrollView!.SetContentOffset(new CGPoint(scrollView.ContentOffset.X, -topInset - _refreshControlHeight), true);
+			else
+				TryOffsetRefresh(this, true);
 		}
 
 		public void UpdateContent(IView? content, IMauiContext? mauiContext)
