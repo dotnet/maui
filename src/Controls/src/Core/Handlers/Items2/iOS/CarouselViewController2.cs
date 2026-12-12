@@ -333,6 +333,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (restoreNatively)
 			{
+				var restoringSource = ItemsSource;
 				// Only rotation raised ScrollToRequested before resize handling existed; keep resize-only and
 				// hook-correction restoration internal so the public event frequency does not increase.
 				var scrollPosition = IsHorizontal
@@ -341,10 +342,50 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 #if MACCATALYST
 				var mauiCollectionView = CollectionView as Items.MauiCollectionView;
-				mauiCollectionView?.ClearPendingScrollRestore();
 #endif
 
-				CollectionView.ScrollToItem(indexPath, scrollPosition, false);
+				for (int attempt = 0; ; attempt++)
+				{
+					bool restoringLoop = carousel.Loop;
+#if MACCATALYST
+					mauiCollectionView?.ClearPendingScrollRestore();
+#endif
+					CollectionView.ScrollToItem(indexPath, scrollPosition, false);
+
+					if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, restoringSource) ||
+						!IsRotatingOrResizing())
+					{
+						return;
+					}
+
+					if (_positionBeforeBoundsChange == position && carousel.Loop == restoringLoop)
+					{
+						break;
+					}
+
+					// Honor the first Scrolled redirect now, but don't let alternating callbacks starve layout.
+					if (attempt != 0)
+					{
+						_isRotating = false;
+						_isResizing = true;
+						CollectionView.SetNeedsLayout();
+						return;
+					}
+
+					position = _positionBeforeBoundsChange;
+					if (position < 0 || position >= restoringSource.ItemCount)
+					{
+						CancelBoundsChangeRestoration();
+						return;
+					}
+
+					indexPath = GetScrollToIndexPath(position);
+					if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
+					{
+						CancelBoundsChangeRestoration();
+						return;
+					}
+				}
 
 #if MACCATALYST
 				mauiCollectionView?.SetPendingScrollRestore((int)indexPath.Section, (int)indexPath.Item, scrollPosition);

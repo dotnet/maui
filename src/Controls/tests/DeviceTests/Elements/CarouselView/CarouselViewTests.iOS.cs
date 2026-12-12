@@ -1609,6 +1609,73 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ScrolledCanRedirectSelectionDuringVerticalBoundsRestoration()
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 2,
+				WidthRequest = 200,
+				HeightRequest = 300,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsSource = items,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 2 && ReferenceEquals(carousel.CurrentItem, items[2]));
+
+				controller.UpdateResizeState();
+				var bounds = collectionView.Bounds;
+				var resizedHeight = bounds.Height - 40;
+				carousel.HeightRequest = (double)resizedHeight;
+				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, resizedHeight);
+				controller.UpdateResizeState();
+				Assert.True(controller.IsRotatingOrResizing());
+				Assert.Equal(2, controller.PositionBeforeBoundsChange);
+
+				var redirected = false;
+				var offsetBeforeRestoration = collectionView.ContentOffset.Y;
+				carousel.Scrolled += (_, _) =>
+				{
+					if (!redirected && controller.IsRotatingOrResizing() &&
+						collectionView.ContentOffset.Y != offsetBeforeRestoration)
+					{
+						redirected = true;
+						carousel.CurrentItem = items[4];
+					}
+				};
+
+				collectionView.SetNeedsLayout();
+				controller.ViewDidLayoutSubviews();
+
+				await AssertEventually(() =>
+				{
+					var cell = collectionView.VisibleCells.OfType<TemplatedCell2>().FirstOrDefault(candidate =>
+						candidate.PlatformHandler?.VirtualView is View view && ReferenceEquals(view.BindingContext, items[4]));
+					if (!redirected || controller.IsRotatingOrResizing() ||
+						carousel.Position != 4 || !ReferenceEquals(carousel.CurrentItem, items[4]) ||
+						cell is null || cell.Hidden)
+					{
+						return false;
+					}
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
+				});
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false, false)]
 		[InlineData(true, false, false)]
