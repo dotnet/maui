@@ -415,6 +415,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Only peek along the paging axis changes the first page's native offset.
 			bool resetNativeOffset = needsResetForSelection || (current is not null &&
 				(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : current.PeekAreaInsets.VerticalThickness) != 0);
+			bool hadPendingScroll = _gotoPosition >= 0 || _scrollToTarget >= 0 ||
+				_positionBeforeBoundsChange >= 0 || _sourceResetDebounceOrigin >= 0;
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			_isUpdating = true;
 			// Pending scroll and restoration targets belong to the old source.
@@ -429,6 +431,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool supportsDeferredSingletonSelection = current is { Loop: false } &&
 				current.PeekAreaInsets.VerticalThickness == 0 &&
 				layout is { Orientation: ItemsLayoutOrientation.Vertical };
+			bool isSettledFullPageVerticalStart = supportsDeferredSingletonSelection &&
+				InitialPositionSet &&
+				CollectionView.Window is not null &&
+				!current.IsScrollAnimated &&
+				current.PeekAreaInsets.HorizontalThickness == 0 &&
+				!hadPendingScroll &&
+				!IsScrollInteractionActive() &&
+				layout is
+				{
+					SnapPointsType: SnapPointsType.Mandatory or SnapPointsType.MandatorySingle,
+					SnapPointsAlignment: SnapPointsAlignment.Start,
+					ItemSpacing: 0
+				};
 			// Multi-item layouts must also account for how snapping affects the first page.
 			bool deferVerticalSelection = supportsDeferredSingletonSelection &&
 				(layout.SnapPointsType == SnapPointsType.None ||
@@ -437,7 +452,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						SnapPointsType: SnapPointsType.Mandatory or SnapPointsType.MandatorySingle,
 						SnapPointsAlignment: SnapPointsAlignment.Center,
 						ItemSpacing: 0
-					});
+					}) ||
+				isSettledFullPageVerticalStart;
 			bool wasReloadingDeferredSelection = _isReloadingDeferredSelection;
 			bool wasDeferringSingletonReloadSelection = _deferSingletonReloadSelection;
 			_isReloadingDeferredSelection |= deferSettledSelection || deferVerticalSelection;
