@@ -118,6 +118,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
+			if (_disposed)
+				return;
+
 			switch (args.Action)
 			{
 				case NotifyCollectionChangedAction.Add:

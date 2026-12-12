@@ -10,6 +10,7 @@ using AndroidX.Core.View;
 using AndroidX.RecyclerView.Widget;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Items;
+using Microsoft.Maui.Dispatching;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -2027,6 +2028,51 @@ namespace Microsoft.Maui.DeviceTests
 				groups[newIndex].Add("Added");
 				Assert.Equal(("Insert", insertionIndex, 1), Assert.Single(notifier.Changes));
 				Assert.Equal("Added", source.GetItem(insertionIndex));
+			});
+		}
+
+		[Theory]
+		[InlineData(0, false)]
+		[InlineData(1, true)]
+		[InlineData(2, false)]
+		public async Task QueuedGroupMoveKeepsLiveOrder(int addedGroups, bool snapshot)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var first = new List<string> { "A" };
+				var groups = new ObservableCollection<IEnumerable<string>>
+				{
+					snapshot ? first.Select(item => item) : first,
+					new List<string> { "B" }
+				};
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				// Keep the UI queue from draining until all three notifications have been posted.
+				var mutations = new Task(() =>
+				{
+					if (addedGroups > 0)
+						groups.Add(new List<string> { "C" });
+					if (addedGroups > 1)
+						groups.Add(new List<string> { "D" });
+					groups.Move(0, 1);
+				});
+				var worker = new System.Threading.Thread(() => mutations.RunSynchronously()) { IsBackground = true };
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(5)));
+				await mutations;
+				Assert.Empty(notifier.Changes);
+
+				await collectionView.Dispatcher.DispatchAsync(() =>
+				{
+					Assert.Equal(new[] { "B", "A", "C", "D" }.Take(2 + addedGroups),
+						Enumerable.Range(0, source.Count).Select(index => (string)source.GetItem(index)));
+					if (addedGroups == 0)
+						Assert.Equal(("Change", 0, 2), Assert.Single(notifier.Changes));
+				}).WaitAsync(System.TimeSpan.FromSeconds(5));
 			});
 		}
 

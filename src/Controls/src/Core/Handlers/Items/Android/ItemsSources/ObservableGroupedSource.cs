@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly ICollectionChangedNotifier _notifier;
 		readonly IList _groupSource;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
+		readonly List<IEnumerable> _groupItems = new List<IEnumerable>();
 		// A non-observable group can change before its removal is reported to RecyclerView.
 		readonly List<int> _groupCounts = new List<int>();
 		readonly bool _hasGroupHeaders;
@@ -275,6 +276,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					var source = CreateGroupSource(list);
 					_groups.Insert(groupIndex, source);
+					_groupItems.Insert(groupIndex, list);
 					_groupCounts.Insert(groupIndex, source.Count);
 					groupIndex++;
 				}
@@ -298,6 +300,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_groupCounts.Clear();
+			_groupItems.Clear();
 		}
 
 		void CollectionChanged(object sender, NotifyCollectionChangedEventArgs args)
@@ -486,6 +489,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_groups[n].Dispose();
 				_groups.RemoveAt(n);
+				_groupItems.RemoveAt(n);
 				_groupCounts.RemoveAt(n);
 			}
 
@@ -549,9 +553,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var previousCount = CountItemsInGroups(start, groupCount);
 			for (int n = start; n < end; n++)
 			{
-				var source = CreateGroupSource((IEnumerable)args.NewItems[n - start]);
+				var group = (IEnumerable)args.NewItems[n - start];
+				var source = CreateGroupSource(group);
 				_groups[n].Dispose();
 				_groups[n] = source;
+				_groupItems[n] = group;
 				_groupCounts[n] = source.Count;
 			}
 
@@ -582,6 +588,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			// A queued Move can arrive after an earlier notification has already read the live order.
+			if (!GroupOrderMatchesSource(args.OldStartingIndex, args.NewStartingIndex, groupCount))
+			{
+				if (!GroupOrderMatchesSource(0, 0, 0))
+					Reload();
+				return;
+			}
+
 			var end = lastStart + groupCount;
 			// A range change cannot publish a size change anywhere in the adapter.
 			for (int n = 0; n < _groups.Count; n++)
@@ -594,16 +608,45 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var movedGroups = _groups.GetRange(args.OldStartingIndex, groupCount);
+			var movedGroupItems = _groupItems.GetRange(args.OldStartingIndex, groupCount);
 			var movedCounts = _groupCounts.GetRange(args.OldStartingIndex, groupCount);
 			_groups.RemoveRange(args.OldStartingIndex, groupCount);
+			_groupItems.RemoveRange(args.OldStartingIndex, groupCount);
 			_groupCounts.RemoveRange(args.OldStartingIndex, groupCount);
 			_groups.InsertRange(args.NewStartingIndex, movedGroups);
+			_groupItems.InsertRange(args.NewStartingIndex, movedGroupItems);
 			_groupCounts.InsertRange(args.NewStartingIndex, movedCounts);
 
 			if (!RefreshGroupSnapshots(0, 0, ref start, ref end))
 			{
 				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), CountItemsInGroups(start, end - start));
 			}
+		}
+
+		bool GroupOrderMatchesSource(int oldStart, int newStart, int count)
+		{
+			for (int n = 0; n < _groupItems.Count; n++)
+			{
+				int trackedIndex;
+				if (n >= newStart && n < newStart + count)
+				{
+					trackedIndex = oldStart + n - newStart;
+				}
+				else
+				{
+					// Translate through the order with the moved range removed.
+					trackedIndex = n < newStart ? n : n - count;
+					if (trackedIndex >= oldStart)
+						trackedIndex += count;
+				}
+
+				var trackedGroup = _groupItems[trackedIndex];
+				var liveGroup = _groupSource[n];
+				if (!ReferenceEquals(trackedGroup, liveGroup) && !(trackedGroup is ValueType && trackedGroup.Equals(liveGroup)))
+					return false;
+			}
+
+			return true;
 		}
 
 		bool HasUnreportedSizeChange(int index)
@@ -633,6 +676,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var rowsChanged = sizeChanged || SnapshotRowsChanged(previous, source);
 					previous.Dispose();
 					_groups[n] = source;
+					_groupItems[n] = group;
 					needsReset |= sizeChanged;
 					if (rowsChanged)
 					{
