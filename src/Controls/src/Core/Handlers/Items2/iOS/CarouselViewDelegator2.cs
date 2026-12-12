@@ -41,7 +41,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void ScrollAnimationEnded(UIScrollView scrollView)
 		{
-			ViewController?.UpdateIsScrolling(false);
+			ViewController?.HandleScrollAnimationEnded(scrollView);
 		}
 
 		public override void DecelerationEnded(UIScrollView scrollView)
@@ -74,7 +74,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var source = viewController?.ItemsSource;
 			if (viewController is null || source is null || source.ItemCount == 0 ||
 				!viewController.UsesOrthogonalSectionScrolling || !viewController.InitialPositionSet ||
-				viewController.IsUpdating() || viewController.IsRotating())
+				viewController.IsUpdating())
 			{
 				return;
 			}
@@ -93,6 +93,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			var previousOffset = _previousSectionOffset ?? offset;
 			_previousSectionOffset = offset;
+			viewController.CancelAnimatedHorizontalSourceResetOnInteraction();
 
 			// A looping source has a copy of the last item before the first one and a copy of the
 			// first item after the last one. They must not count as the end of the items.

@@ -53,9 +53,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
+			if (carouselViewController2.ShouldDeferBoundsRestorationScroll(args))
+			{
+				return;
+			}
+
+			// Only explicit requests cancel restoration; its own request must retain the layout gate.
+			if (!carouselViewController2.IsBoundsRestorationRequest(args))
+			{
+				carouselViewController2.CancelPendingBoundsChangeRestoration();
+				carouselViewController2.CancelAnimatedSourceResetScroll();
+			}
+
 			if (VirtualView?.Loop == true)
 			{
-				var goToIndexPath = carouselViewController2.GetScrollToIndexPath(args.Index);
+				var target = args.Index;
+				if (!args.IsAnimated && carouselViewController2.IsCapturingSourceResetScroll)
+				{
+					if (args.Mode == ScrollToMode.Element)
+					{
+						target = carouselViewController2.GetIndexForItem(args.Item).Row;
+					}
+					else if (args.GroupIndex is not (-1 or 0))
+					{
+						return;
+					}
+
+					if (target < 0 || target >= carouselViewController2.ItemsSource.ItemCount)
+					{
+						return;
+					}
+				}
+
+				// A reentrant scroll can share this wrapper with the enclosing selection scroll.
+				var goToIndexPath = carouselViewController2.GetScrollToIndexPath(target);
 
 				if (!IsIndexPathValid(goToIndexPath))
 				{
@@ -65,6 +96,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				bool IsHorizontal = VirtualView.ItemsLayout.Orientation == ItemsLayoutOrientation.Horizontal;
 				UICollectionViewScrollDirection scrollDirection = IsHorizontal ? UICollectionViewScrollDirection.Horizontal : UICollectionViewScrollDirection.Vertical;
 				var loopScrollPosition = args.ScrollToPosition.ToCollectionViewScrollPosition(scrollDirection);
+
+				carouselViewController2.PrepareLoopScrollTo(args, target, loopScrollPosition);
 
 				// This looping path bypasses the base ScrollToRequested, so it must clear/arm
 				// the MacCatalyst pending restore itself; otherwise this scroll is not protected from
@@ -89,8 +122,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 			else
 			{
-				carouselViewController2.PrepareScrollTo(args);
+				var source = carouselViewController2.ItemsSource;
+				var target = carouselViewController2.PrepareScrollTo(args);
 				base.ScrollToRequested(sender, args);
+				if (target >= 0 && ReferenceEquals(carouselViewController2.ItemsSource, source) &&
+					ReferenceEquals(carouselViewController2.ItemsView, sender))
+				{
+					carouselViewController2.CompleteScrollToAtCurrentDestination(target, args.ScrollToPosition);
+				}
 			}
 		}
 

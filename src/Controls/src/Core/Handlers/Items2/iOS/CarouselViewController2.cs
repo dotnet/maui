@@ -15,18 +15,45 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 	public class CarouselViewController2 : ItemsViewController2<CarouselView>
 	{
 		bool _isRotating = false;
+		bool _orientationChangePending;
+		bool _rotationRequestPendingAfterInteraction;
+		bool _isResizing = false;
+		bool _pagingAxisChanged;
+		bool _animateBoundsSelection;
+		bool _deferredForcedBoundsScroll;
+		UICollectionViewScrollPosition? _boundsScrollToAlignment;
+		CGSize _lastBoundsSize = CGSize.Empty;
+		int _positionBeforeBoundsChange = -1;
+		(Items.IItemsViewSource Source, int Position, object Item)? _boundsSelectionSync;
+		ScrollToRequestEventArgs _boundsRestorationRequest;
+		bool _deferBoundsRestorationScroll;
 		bool _isUpdating = false;
 		bool _isInternalCollectionUpdate = false;
+		bool _isResettingSourceOffset;
+		bool _isReloadingSource;
+		(Items.IItemsViewSource Source, int Position)? _sourceResetPositionSync;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The reset scope holds the source only during synchronous notification or offset repair and restores the previous value in finally.")]
+		(Items.IItemsViewSource Source, bool IsOffsetRepair)? _sourceResetScope;
+		int _sourceResetScrollTarget = -1;
 		int _section = 0;
 		bool _wasDetachedFromWindow = false;
 		int _gotoPosition = -1;
-		// Bounds of an in-flight animated ScrollTo. UIKit reports every page the animation passes
-		// over, so positions strictly between these bounds are transient and must not become Position.
+		bool _gotoPositionIsSourceReset;
+		// Horizontal native callbacks still own selection completion, but explicit requests must cancel the reset target.
+		bool _gotoPositionIsHorizontalSourceReset;
+		bool _sourceResetTargetFromPosition;
+		bool _gotoPositionIsAnimated;
+		// Bounds of an in-flight animated ScrollTo. Non-looping carousels suppress transient
+		// page notifications between these bounds.
 		int _scrollToOrigin = -1;
 		int _scrollToTarget = -1;
+		bool _scrollToIsSourceReset;
+		UICollectionViewScrollPosition _scrollToAlignment;
 		// Native cell callbacks still require loop-index mapping after detachment.
 		CarouselViewLoopManager _carouselViewLoopManager;
 		CancellationTokenSource _scrollDebounce;
+		int _positionDebounceCurrentItem = -1;
+		int _sourceResetDebounceOrigin = -1;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The orientation observer token is removed from NSNotificationCenter in TearDown and Dispose, so it does not root this controller.")]
 		NSObject _orientationObserver;
 		internal int DragStartPosition { get; private set; } = -1;
@@ -87,44 +114,332 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		void DeviceOrientationChanged(NSNotification notification)
 		{
-			if (InitialPositionSet)
+			if (InitialPositionSet && !_isUpdating)
 			{
-				_isRotating = true;
+				// A notification is only a hint; device orientation can change without a layout transition.
+				_orientationChangePending = true;
+			}
+		}
+
+		void CapturePositionBeforeBoundsChange()
+		{
+			// A completed restoration may still be filtering native callbacks, but a new resize needs a fresh target.
+			if (_positionBeforeBoundsChange < 0 || (!_isRotating && !_isResizing))
+			{
+				// On iOS 26 Position can change before its debounced native scroll starts.
+				if (_scrollDebounce is not null && ItemsView is CarouselView carousel &&
+					ItemsSource is { } source && carousel.Position >= 0 && carousel.Position < source.ItemCount &&
+					GetIndexForItem(carousel.CurrentItem).Row is var currentItemPosition &&
+					(_sourceResetDebounceOrigin >= 0 || (currentItemPosition >= 0 && currentItemPosition != carousel.Position)))
+				{
+					_positionBeforeBoundsChange = carousel.Position;
+					_animateBoundsSelection = carousel.AnimatePositionChanges;
+					return;
+				}
+
+				if (_scrollToTarget >= 0)
+				{
+					_positionBeforeBoundsChange = _scrollToTarget;
+					_animateBoundsSelection = true;
+					_boundsScrollToAlignment = _scrollToAlignment;
+					return;
+				}
+
+				// CurrentItem changes leave Position unchanged until the animated scroll completes.
+				_positionBeforeBoundsChange = _gotoPosition >= 0
+					? _gotoPosition
+					: (ItemsView as CarouselView)?.Position ?? -1;
+				_animateBoundsSelection = _gotoPosition >= 0 && _gotoPositionIsAnimated;
 			}
 		}
 
 		public override void ViewWillLayoutSubviews()
 		{
+			UpdateResizeState();
 			base.ViewWillLayoutSubviews();
+
 			UpdateVisualStates();
 		}
 
+		internal void UpdateResizeState()
+		{
+			var boundsSize = CollectionView.Bounds.Size;
+			// Bounds can change without an orientation notification, so detect resizing here as well.
+			if (InitialPositionSet && !_isUpdating && _lastBoundsSize != CGSize.Empty && boundsSize != _lastBoundsSize)
+			{
+				CapturePositionBeforeBoundsChange();
+				_isResizing = true;
+				_pagingAxisChanged |= IsHorizontal
+					? boundsSize.Width != _lastBoundsSize.Width
+					: boundsSize.Height != _lastBoundsSize.Height;
+				_isRotating |= _orientationChangePending;
+				_orientationChangePending = false;
+			}
+
+			_lastBoundsSize = boundsSize;
+		}
 
 		public override async void ViewDidLayoutSubviews()
 		{
 			base.ViewDidLayoutSubviews();
+			bool orientationChangePending = _orientationChangePending;
+			_orientationChangePending = false;
 			await UpdateInitialPosition();
 
-			if (_isRotating)
+			bool restoreBounds = IsRotatingOrResizing();
+			if (_rotationRequestPendingAfterInteraction)
+			{
+				CancelBoundsChangeRestoration();
+				SendRotationScrollRequestWithoutRestoration(deferNativeScroll: true);
+			}
+			else if (restoreBounds)
 			{
 				BoundsSizeChanged();
-				_isRotating = false;
+			}
+			else if (orientationChangePending)
+			{
+				SendRotationScrollRequestWithoutRestoration(IsScrollInteractionActive());
+			}
+		}
+
+		void SendRotationScrollRequestWithoutRestoration(bool deferNativeScroll)
+		{
+			if (InitialPositionSet && ItemsView is CarouselView carousel && carousel.Position >= 0)
+			{
+				// The notification is independent of whether the built-in handler can recenter safely.
+				deferNativeScroll = deferNativeScroll || _gotoPosition >= 0 || _scrollToTarget >= 0 ||
+					_scrollDebounce is not null ||
+					ItemsSource is not { } source || carousel.Position >= source.ItemCount ||
+					carousel.Position != _lastSyncedPosition;
+				SendRotationScrollRequest(carousel, carousel.Position, deferNativeScroll);
+			}
+		}
+
+		void CancelUnavailableBoundsRestoration()
+		{
+			bool notifyRotation = _isRotating;
+			CancelBoundsChangeRestoration();
+			if (notifyRotation)
+			{
+				SendRotationScrollRequestWithoutRestoration(deferNativeScroll: true);
+			}
+		}
+
+		void SendRotationScrollRequest(CarouselView carousel, int position, bool deferNativeScroll = false)
+		{
+			var request = new ScrollToRequestEventArgs(position, -1, Controls.ScrollToPosition.Center, false);
+			var previousRequest = _boundsRestorationRequest;
+			var previousDeferNativeScroll = _deferBoundsRestorationScroll;
+			_boundsRestorationRequest = request;
+			_deferBoundsRestorationScroll = deferNativeScroll;
+			try
+			{
+				carousel.SendScrollToRequested(request);
+			}
+			finally
+			{
+				_boundsRestorationRequest = previousRequest;
+				_deferBoundsRestorationScroll = previousDeferNativeScroll;
 			}
 		}
 
 		void BoundsSizeChanged()
 		{
-			// Re-center the current item after bounds change to ensure proper positioning
-			// This is especially important during device rotation to maintain the correct scroll position
-			if (ItemsView is CarouselView carousel && carousel.Position >= 0)
+			if (ItemsView is not CarouselView carousel || ItemsSource is null || ItemsSource.ItemCount == 0)
 			{
-				carousel.ScrollTo(carousel.Position, position: Microsoft.Maui.Controls.ScrollToPosition.Center, animate: false);
+				CancelUnavailableBoundsRestoration();
+				return;
+			}
+
+			var position = _positionBeforeBoundsChange >= 0
+				? _positionBeforeBoundsChange
+				: carousel.Position;
+			if (position < 0 || position >= ItemsSource.ItemCount)
+			{
+				CancelUnavailableBoundsRestoration();
+				return;
+			}
+
+			if (!_isRotating && !_pagingAxisChanged && !_animateBoundsSelection && !_deferredForcedBoundsScroll &&
+				_gotoPosition < 0 && _scrollToTarget < 0 &&
+				position == carousel.Position &&
+				Equals(ItemsSource[NSIndexPath.FromItemSection(position, _section)], carousel.CurrentItem))
+			{
+				// A cross-axis-only resize does not need to center an already selected page.
+				CancelBoundsChangeRestoration();
+				return;
+			}
+
+			var indexPath = GetScrollToIndexPath(position);
+			if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
+			{
+				CancelUnavailableBoundsRestoration();
+				return;
+			}
+
+			bool restoreNatively = !_isRotating;
+			if (_isRotating)
+			{
+				// Notify listeners of the captured destination without jumping there before replay.
+				var deferNativeScroll = !_pagingAxisChanged && _animateBoundsSelection;
+				SendRotationScrollRequest(carousel, position, deferNativeScroll);
+				if (_positionBeforeBoundsChange >= 0 &&
+					(deferNativeScroll || _deferredForcedBoundsScroll || _positionBeforeBoundsChange != position))
+				{
+					// A hook can reload the loop mapping without changing the logical position.
+					position = _positionBeforeBoundsChange;
+					if (ItemsSource is null || position >= ItemsSource.ItemCount)
+					{
+						CancelBoundsChangeRestoration();
+						return;
+					}
+
+					indexPath = GetScrollToIndexPath(position);
+					if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
+					{
+						CancelBoundsChangeRestoration();
+						return;
+					}
+
+					restoreNatively = true;
+				}
+			}
+
+			if (!_pagingAxisChanged && _animateBoundsSelection)
+			{
+				// Replay after the rotation hook so a selection it redirected can also animate.
+				bool sourceResetFromPosition = carousel.Position == position &&
+					(_sourceResetDebounceOrigin >= 0 || (_gotoPosition == position && _sourceResetTargetFromPosition));
+				bool sourceReset = sourceResetFromPosition ||
+					(_gotoPosition == position && (_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset) &&
+						ItemsSource is { } resetSource &&
+						IsCurrentSourceResetTarget(carousel, resetSource, position, _sourceResetTargetFromPosition));
+				CancelPositionDebounce();
+				var alignment = _boundsScrollToAlignment;
+				CancelBoundsChangeRestoration();
+				if (alignment is { } nativeAlignment)
+				{
+					// Replay the original native request without raising the public event again.
+					ReplayAnimatedScrollToItem(indexPath, nativeAlignment);
+				}
+				else
+				{
+					_gotoPosition = -1;
+					ScrollToPosition(position, carousel.Position, true, forceScroll: true, sourceReset: sourceReset,
+						sourceResetFromPosition: sourceResetFromPosition);
+				}
+				return;
+			}
+
+			if (restoreNatively)
+			{
+				var restoringSource = ItemsSource;
+				// Only rotation raised ScrollToRequested before resize handling existed; keep resize-only and
+				// hook-correction restoration internal so the public event frequency does not increase.
+				var scrollPosition = IsHorizontal
+					? UICollectionViewScrollPosition.CenteredHorizontally
+					: UICollectionViewScrollPosition.CenteredVertically;
+
+#if MACCATALYST
+				var mauiCollectionView = CollectionView as Items.MauiCollectionView;
+#endif
+
+				for (int attempt = 0; ; attempt++)
+				{
+					bool restoringLoop = carousel.Loop;
+#if MACCATALYST
+					mauiCollectionView?.ClearPendingScrollRestore();
+#endif
+					CollectionView.ScrollToItem(indexPath, scrollPosition, false);
+
+					if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, restoringSource) ||
+						!IsRotatingOrResizing())
+					{
+						return;
+					}
+
+					if (_positionBeforeBoundsChange == position && carousel.Loop == restoringLoop)
+					{
+						break;
+					}
+
+					// Honor the first Scrolled redirect now, but don't let alternating callbacks starve layout.
+					if (attempt != 0)
+					{
+						_isRotating = false;
+						_isResizing = true;
+						CollectionView.SetNeedsLayout();
+						return;
+					}
+
+					position = _positionBeforeBoundsChange;
+					if (position < 0 || position >= restoringSource.ItemCount)
+					{
+						CancelBoundsChangeRestoration();
+						return;
+					}
+
+					indexPath = GetScrollToIndexPath(position);
+					if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
+					{
+						CancelBoundsChangeRestoration();
+						return;
+					}
+				}
+
+#if MACCATALYST
+				mauiCollectionView?.SetPendingScrollRestore((int)indexPath.Section, (int)indexPath.Item, scrollPosition);
+#endif
+			}
+
+			// Native restoration is complete. Selection callbacks may now request a different item.
+			_isRotating = false;
+			_isResizing = false;
+			_pagingAxisChanged = false;
+			_animateBoundsSelection = false;
+			_deferredForcedBoundsScroll = false;
+			_boundsScrollToAlignment = null;
+			if (_positionBeforeBoundsChange == position && ItemsSource is { } source && position < source.ItemCount)
+			{
+				if (_sourceResetDebounceOrigin >= 0 && carousel.Position == position)
+				{
+					CancelPositionDebounce();
+				}
+
+				// A PositionChanged redirect must still be able to establish selection in the new source.
+				var sourceReset = _scrollToTarget == position && _scrollToIsSourceReset &&
+					carousel.CurrentItem is null ? source : null;
+				SetScrollTarget(position);
+				var previous = _boundsSelectionSync;
+				_boundsSelectionSync = (source, position, source[NSIndexPath.FromItemSection(position, _section)]);
+				try
+				{
+					SetPosition(position, sourceReset);
+				}
+				finally
+				{
+					_boundsSelectionSync = previous;
+				}
 			}
 		}
+
+		internal virtual void ReplayAnimatedScrollToItem(NSIndexPath indexPath, UICollectionViewScrollPosition alignment) =>
+			CollectionView.ScrollToItem(indexPath, alignment, true);
+
+		internal virtual void ScrollToSelection(NSIndexPath indexPath, UICollectionViewScrollPosition alignment, bool animated) =>
+			CollectionView.ScrollToItem(indexPath, alignment, animated);
 
 		public override void DraggingStarted(UIScrollView scrollView)
 		{
 			DragStartPosition = ItemsView?.Position ?? -1;
+			CancelAnimatedSourceResetScroll();
+			if (_sourceResetDebounceOrigin >= 0)
+			{
+				CancelPositionDebounce();
+			}
+			//	_isDragging = true;
+			CancelBoundsChangeRestoration(preserveRotationRequest: true);
+			ClearScrollToRange();
 			ItemsView?.SetIsDragging(true);
 		}
 
@@ -136,12 +451,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		public override void UpdateItemsSource()
 		{
+			var current = ItemsView;
+			// Only peek along the paging axis changes the first page's native offset.
+			bool resetNativeOffset = current is not null &&
+				(current.Position != 0 ||
+					_gotoPosition >= 0 || _scrollToTarget >= 0 || _positionBeforeBoundsChange >= 0 ||
+					(InitialPositionSet && IsScrollInteractionActive()) ||
+					(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : current.PeekAreaInsets.VerticalThickness) != 0);
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			_isUpdating = true;
-			// Pending scroll target belongs to the old source; clear it.
+			// Pending scroll and restoration targets belong to the old source.
+			CancelPositionDebounce();
+			CancelBoundsChangeRestoration();
 			_gotoPosition = -1;
 			ClearScrollToRange();
-			base.UpdateItemsSource();
+			bool wasReloadingSource = _isReloadingSource;
+			_isReloadingSource = true;
+			try
+			{
+				base.UpdateItemsSource();
+			}
+			finally
+			{
+				_isReloadingSource = wasReloadingSource;
+			}
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);
 			ItemsVersion++;
@@ -149,21 +482,226 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (InitialPositionSet && ItemsView is CarouselView carousel)
 			{
-				carousel.SetValueFromRenderer(CarouselView.CurrentItemProperty, null);
-				carousel.SetValueFromRenderer(CarouselView.PositionProperty, 0);
-				// The Position=0 reset above indirectly sets _gotoPosition via
-				// UpdateFromPosition -> ScrollToPosition(0, oldPos, ...); clear it so later
-				// programmatic Position/CurrentItem changes aren't suppressed.
-				_gotoPosition = -1;
+				var resetSource = ItemsSource;
+				var scrollTarget = NotifyReset(CarouselView.CurrentItemProperty, null);
+				// The null notification can synchronously start a scroll into the replacement source.
+				// Leave that request (or a selection already committed by UIKit) in control.
+				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource))
+				{
+					_isUpdating = false;
+					return;
+				}
 
-				// A new items source means a fresh baseline. Reset the tracked position so the next
-				// re-attach treats a subsequent source swap as a reset (Position 0) rather than a
-				// detached position change. This keeps a new ItemsSource/ViewModel resetting to the
-				// first item, matching Android behavior.
+				if (_gotoPosition >= 0 || _scrollToTarget >= 0 || _sourceResetDebounceOrigin >= 0 ||
+					(carousel.CurrentItem is { } currentItem &&
+						resetSource.ItemCount > 0 &&
+						GetIndexForItem(currentItem).Row == carousel.Position))
+				{
+					// When CurrentItem supersedes Position, detaching before arrival must not
+					// mistake that superseded Position for an edit made while detached.
+					if (InitialPositionSet && _gotoPosition >= 0 &&
+						(_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset) &&
+						!_sourceResetTargetFromPosition)
+					{
+						_lastSyncedPosition = carousel.Position;
+					}
+
+					_isUpdating = false;
+					return;
+				}
+
+				if (CompleteScrollRedirect(scrollTarget))
+				{
+					return;
+				}
+
+				// Position 0 is the new source's baseline, including when a CurrentItem
+				// listener starts an animation that has not updated Position before detach.
 				_lastSyncedPosition = 0;
+				scrollTarget = NotifyReset(CarouselView.PositionProperty, 0);
+
+				// PositionChanged runs before the mapper and can redirect the replacement.
+				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
+					_gotoPosition >= 0 || _scrollToTarget >= 0 || _sourceResetDebounceOrigin >= 0)
+				{
+					_isUpdating = false;
+					return;
+				}
+
+				if (CompleteScrollRedirect(scrollTarget, fromPositionNotification: true))
+				{
+					return;
+				}
+
+				if (resetSource.ItemCount > 0 && carousel.CurrentItem is { } selectedItem &&
+					GetIndexForItem(selectedItem).Row > 0)
+				{
+					_isUpdating = false;
+					return;
+				}
+
+				// Native offset repair must not publish the default selection before the app can redirect it.
+				if (resetSource.ItemCount > 0)
+				{
+					var sourceOffsetRepairTarget = resetNativeOffset || carousel.Loop
+						? RepairNativeOffsetAfterSourceReset(carousel, resetSource)
+						: -1;
+
+					if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource))
+					{
+						_isUpdating = false;
+						return;
+					}
+
+					if (CompleteScrollRedirect(sourceOffsetRepairTarget))
+					{
+						return;
+					}
+
+					// A settled first page may not produce a native scroll callback after reload.
+					CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
+					{
+						if (InitialPositionSet && ReferenceEquals(ItemsView, carousel) &&
+							ReferenceEquals(ItemsSource, resetSource) && carousel.CurrentItem is null &&
+							carousel.Position == 0 && _gotoPosition < 0 && _scrollToTarget < 0 &&
+							_positionBeforeBoundsChange < 0 && !IsScrollInteractionActive())
+						{
+							SetPosition(0);
+						}
+					});
+				}
+
+				int NotifyReset(BindableProperty property, object value)
+				{
+					var previousScope = _sourceResetScope;
+					var previousScrollTarget = _sourceResetScrollTarget;
+					_sourceResetScope = (resetSource, false);
+					_sourceResetScrollTarget = -1;
+					try
+					{
+						if (property == CarouselView.PositionProperty)
+						{
+							WriteSourceResetPosition(carousel, resetSource, (int)value);
+						}
+						else
+						{
+							carousel.SetValueFromRenderer(property, value);
+						}
+						return _sourceResetScrollTarget;
+					}
+					finally
+					{
+						_sourceResetScope = previousScope;
+						_sourceResetScrollTarget = previousScrollTarget;
+					}
+				}
+
+				bool CompleteScrollRedirect(int target, bool fromPositionNotification = false)
+				{
+					if (target < 0 || target >= resetSource.ItemCount)
+					{
+						return false;
+					}
+
+					_isUpdating = false;
+					var previousSync = _boundsSelectionSync;
+					// The logical path may share a wrapper with an enclosing native scroll.
+					var indexPath = NSIndexPath.FromItemSection(target, _section);
+					var item = resetSource[indexPath];
+					_boundsSelectionSync = (resetSource, target, item);
+					try
+					{
+						// A later public ScrollTo can replace a CurrentItem request recorded during the reset.
+						bool supersedesCurrentItem = fromPositionNotification &&
+							carousel.CurrentItem is { } previousItem && !Equals(item, previousItem);
+						SetPosition(target, resetSource, sourceResetFromPosition: supersedesCurrentItem);
+					}
+					finally
+					{
+						_boundsSelectionSync = previousSync;
+					}
+					return true;
+				}
 			}
 
 			_isUpdating = false;
+		}
+
+		void WriteSourceResetPosition(CarouselView carousel, Items.IItemsViewSource source, int position)
+		{
+			var previousSync = _sourceResetPositionSync;
+			_sourceResetPositionSync = (source, position);
+			try
+			{
+				carousel.SetValueFromRenderer(CarouselView.PositionProperty, position);
+			}
+			finally
+			{
+				_sourceResetPositionSync = previousSync;
+			}
+		}
+
+		int RepairNativeOffsetAfterSourceReset(CarouselView carousel, Items.IItemsViewSource source)
+		{
+			// Native layout can report either the old orthogonal offset or page zero.
+			bool wasResettingSourceOffset = _isResettingSourceOffset;
+			var previousScope = _sourceResetScope;
+			var previousScrollTarget = _sourceResetScrollTarget;
+			_isResettingSourceOffset = true;
+			_sourceResetScope = (source, true);
+			_sourceResetScrollTarget = -1;
+			try
+			{
+				CollectionView.LayoutIfNeeded();
+
+				if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, source))
+				{
+					return -1;
+				}
+
+				// Layout itself may have notified a listener, which has already moved the carousel.
+				if (HasSourceResetScrollRedirect())
+				{
+					return _sourceResetScrollTarget;
+				}
+
+				var indexPath = GetScrollToIndexPath(0);
+				if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
+				{
+					return -1;
+				}
+
+				var scrollPosition = IsHorizontal
+					? UICollectionViewScrollPosition.CenteredHorizontally
+					: UICollectionViewScrollPosition.CenteredVertically;
+
+#if MACCATALYST
+				var mauiCollectionView = CollectionView as Items.MauiCollectionView;
+				bool loop = carousel.Loop;
+				mauiCollectionView?.ClearPendingScrollRestore();
+#endif
+
+				CollectionView.ScrollToItem(indexPath, scrollPosition, false);
+
+#if MACCATALYST
+				if (!HasSourceResetScrollRedirect() && ReferenceEquals(ItemsView, carousel) &&
+					ReferenceEquals(ItemsSource, source) && carousel.Loop == loop)
+				{
+					mauiCollectionView?.SetPendingScrollRestore((int)indexPath.Section, (int)indexPath.Item, scrollPosition);
+				}
+#endif
+				return _sourceResetScrollTarget;
+			}
+			finally
+			{
+				_sourceResetScrollTarget = previousScrollTarget;
+				_sourceResetScope = previousScope;
+				_isResettingSourceOffset = wasResettingSourceOffset;
+			}
+
+			bool HasSourceResetScrollRedirect() =>
+				_sourceResetScrollTarget >= 0 || (_scrollToTarget >= 0 && _scrollToIsSourceReset) ||
+				(_gotoPosition >= 0 && (_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset));
 		}
 
 		protected override bool IsHorizontal => ItemsView?.ItemsLayout?.Orientation == ItemsLayoutOrientation.Horizontal;
@@ -233,9 +771,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ResetSectionScrollTracking();
 
 			// Cancel any pending iOS 26 scroll debounce so it can't fire after detach
-			_scrollDebounce?.Cancel();
-			_scrollDebounce?.Dispose();
-			_scrollDebounce = null;
+			CancelPositionDebounce();
 
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			// Remove the block-based observer using the stored token (RemoveObserver(this,...) does not remove block observers).
@@ -245,7 +781,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_orientationObserver = null;
 			}
 			_isUpdating = false;
-			_isRotating = false;
+			CancelBoundsChangeRestoration();
+			_lastBoundsSize = CGSize.Empty;
 			_isInternalCollectionUpdate = false;
 			// Don't let a pending scroll target survive re-attach.
 			_gotoPosition = -1;
@@ -279,6 +816,58 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
+		internal void HandleScrollAnimationEnded(UIScrollView scrollView)
+		{
+			UpdateIsScrolling(false);
+
+			var target = _gotoPosition;
+			if (!_gotoPositionIsSourceReset || target < 0 || !ReferenceEquals(scrollView, CollectionView))
+			{
+				return;
+			}
+
+			bool sourceResetFromPosition = _sourceResetTargetFromPosition;
+			if (ItemsView is not CarouselView carousel || ItemsSource is not { } source ||
+				IsScrollInteractionActive() || !IsCurrentSourceResetTarget(carousel, source, target, sourceResetFromPosition))
+			{
+				CancelAnimatedSourceResetScroll();
+				return;
+			}
+
+			// A clamped edge can be the native destination without producing an integral layout page.
+			if (!_isRotating && !_isResizing && IsAtNativeScrollDestination(target))
+			{
+				SetPosition(target, source, sourceResetFromPosition);
+			}
+		}
+
+		bool IsCurrentSourceResetTarget(CarouselView carousel, Items.IItemsViewSource source, int target, bool sourceResetFromPosition = false)
+		{
+			if (target < 0 || target >= source.ItemCount)
+			{
+				return false;
+			}
+
+			if (sourceResetFromPosition || carousel.CurrentItem is not { } item)
+			{
+				return carousel.Position == target;
+			}
+
+			var indexPath = NSIndexPath.FromItemSection(target, _section);
+			return Equals(source[indexPath], item);
+		}
+
+		internal void CancelAnimatedSourceResetScroll()
+		{
+			if (_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset)
+			{
+				_gotoPosition = -1;
+				_gotoPositionIsSourceReset = false;
+				_gotoPositionIsHorizontalSourceReset = false;
+				_sourceResetTargetFromPosition = false;
+			}
+		}
+
 		internal NSIndexPath GetScrollToIndexPath(int position)
 		{
 			if (ItemsView?.Loop == true && _carouselViewLoopManager != null)
@@ -299,6 +888,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void SectionScrolled(INSCollectionLayoutVisibleItem[] visibleItems, CGPoint offset, CGSize containerSize)
 			=> (Delegator as CarouselViewDelegator2)?.SectionScrolled(visibleItems, offset, containerSize);
+
+		internal void CancelAnimatedHorizontalSourceResetOnInteraction()
+		{
+			// UIKit does not send DraggingStarted for the embedded paging scroller.
+			// Check before the page settles, when the scroller still reports interaction.
+			if (!_isUpdating && _gotoPosition >= 0 && _gotoPositionIsHorizontalSourceReset &&
+				!_isInternalCollectionUpdate && !_isResettingSourceOffset && IsScrollInteractionActive())
+			{
+				CancelAnimatedSourceResetScroll();
+			}
+		}
 
 		internal void ResetSectionScrollTracking()
 			=> (Delegator as CarouselViewDelegator2)?.ResetSectionScrollTracking();
@@ -503,10 +1103,119 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			return _isUpdating;
 		}
 
-		internal bool IsRotating()
+		internal bool IsRotatingOrResizing()
 		{
-			return _isRotating;
+			if (!_isRotating && !_isResizing)
+			{
+				return false;
+			}
+
+			if (IsScrollInteractionActive())
+			{
+				CancelBoundsChangeRestoration(preserveRotationRequest: true);
+				return false;
+			}
+
+			return _isRotating || _isResizing;
 		}
+
+		internal int PositionBeforeBoundsChange => _positionBeforeBoundsChange;
+
+		internal bool HasPendingAnimatedScrollTo => _scrollToTarget >= 0;
+
+		internal bool ShouldIgnorePositionUpdateAfterBoundsChange(int position, bool isRestoredItemVisible)
+		{
+			if (_positionBeforeBoundsChange < 0)
+			{
+				return false;
+			}
+
+			if (ItemsSource is null || _positionBeforeBoundsChange >= ItemsSource.ItemCount)
+			{
+				CancelBoundsChangeRestoration();
+				return false;
+			}
+
+			if (IsScrollInteractionActive())
+			{
+				CancelBoundsChangeRestoration(preserveRotationRequest: true);
+				return false;
+			}
+
+			if (position == _positionBeforeBoundsChange && isRestoredItemVisible)
+			{
+				_positionBeforeBoundsChange = -1;
+				// Let the confirming callback synchronize CurrentItem and complete any pending scroll.
+				return false;
+			}
+
+			return true;
+		}
+
+		internal bool IsScrollInteractionActive()
+		{
+			if (IsScrollViewInteractionActive(CollectionView))
+			{
+				return true;
+			}
+
+			return IsHorizontal && HasActiveEmbeddedScrollView(CollectionView);
+		}
+
+		static bool HasActiveEmbeddedScrollView(UIView view)
+		{
+			var subviews = view.Subviews;
+			for (int i = 0; i < subviews.Length; i++)
+			{
+				var subview = subviews[i];
+				// Item content can contain unrelated scroll views; only inspect the paging container.
+				if (subview is UICollectionReusableView || subview is UICollectionView)
+				{
+					continue;
+				}
+
+				if (subview is UIScrollView scrollView
+					? IsScrollViewInteractionActive(scrollView)
+					: HasActiveEmbeddedScrollView(subview))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		static bool IsScrollViewInteractionActive(UIScrollView scrollView)
+		{
+			var panState = scrollView.PanGestureRecognizer?.State;
+			return scrollView.Tracking || scrollView.Dragging || scrollView.Decelerating ||
+				panState is UIGestureRecognizerState.Began or UIGestureRecognizerState.Changed;
+		}
+
+		void CancelBoundsChangeRestoration(bool preserveRotationRequest = false)
+		{
+			_rotationRequestPendingAfterInteraction = preserveRotationRequest &&
+				(_rotationRequestPendingAfterInteraction || _isRotating || _orientationChangePending);
+			_isRotating = false;
+			_isResizing = false;
+			_orientationChangePending = false;
+			_pagingAxisChanged = false;
+			_animateBoundsSelection = false;
+			_deferredForcedBoundsScroll = false;
+			_boundsScrollToAlignment = null;
+			_positionBeforeBoundsChange = -1;
+		}
+
+		internal void CancelPendingBoundsChangeRestoration()
+		{
+			CancelBoundsChangeRestoration();
+		}
+
+		internal bool IsBoundsRestorationRequest(ScrollToRequestEventArgs request)
+			=> ReferenceEquals(request, _boundsRestorationRequest);
+
+		internal bool ShouldDeferBoundsRestorationScroll(ScrollToRequestEventArgs request)
+			=> _deferBoundsRestorationScroll && IsBoundsRestorationRequest(request);
 
 		internal void UpdateLoop()
 		{
@@ -559,21 +1268,120 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		void ScrollToPosition(int goToPosition, int carouselPosition, bool animate, bool forceScroll = false)
+		void SetScrollTarget(int position, bool animate = false, bool sourceReset = false, bool sourceResetFromPosition = false)
+		{
+			_gotoPosition = position;
+			_gotoPositionIsAnimated = animate;
+			_gotoPositionIsSourceReset = animate && sourceReset && !IsHorizontal;
+			_gotoPositionIsHorizontalSourceReset = animate && sourceReset && IsHorizontal;
+			_sourceResetTargetFromPosition = sourceReset && sourceResetFromPosition;
+			ClearScrollToRange();
+		}
+
+		bool IsAtNativeScrollDestination(int position,
+			UICollectionViewScrollPosition verticalAlignment = UICollectionViewScrollPosition.CenteredVertically)
+		{
+			if (ItemsSource is null || position < 0 || position >= ItemsSource.ItemCount)
+			{
+				return false;
+			}
+
+			return IsAtNativeScrollDestination(GetScrollToIndexPath(position), verticalAlignment);
+		}
+
+		bool IsAtNativeScrollDestination(NSIndexPath indexPath,
+			UICollectionViewScrollPosition verticalAlignment = UICollectionViewScrollPosition.CenteredVertically)
+		{
+			if (CollectionView.CellForItem(indexPath) is not { Hidden: false } cell)
+			{
+				return false;
+			}
+
+			var bounds = cell.Bounds;
+			if (bounds.Width <= 0 || bounds.Height <= 0)
+			{
+				return false;
+			}
+
+			// Horizontal compositional cells live in an embedded scroller.
+			var frame = cell.ConvertRectToView(bounds, CollectionView);
+			var viewport = CollectionView.Bounds;
+			if (IsHorizontal)
+			{
+				return Math.Abs((double)(frame.GetMidX() - viewport.GetMidX())) <= 1;
+			}
+
+			var inset = CollectionView.AdjustedContentInset;
+			if (verticalAlignment == UICollectionViewScrollPosition.None)
+			{
+				return frame.GetMinY() >= viewport.GetMinY() + inset.Top &&
+					frame.GetMaxY() <= viewport.GetMaxY() - inset.Bottom;
+			}
+
+			// The requested alignment can be limited by the vertical scroll range at either edge.
+			double offset = CollectionView.ContentOffset.Y;
+			double minimum = -inset.Top;
+			double maximum = Math.Max(minimum, (double)(CollectionView.ContentSize.Height - viewport.Height + inset.Bottom));
+			double delta;
+			switch (verticalAlignment)
+			{
+				case UICollectionViewScrollPosition.Top:
+					delta = (double)(frame.GetMinY() - viewport.GetMinY() - inset.Top);
+					break;
+				case UICollectionViewScrollPosition.CenteredVertically:
+					delta = (double)(frame.GetMidY() - viewport.GetMidY());
+					break;
+				case UICollectionViewScrollPosition.Bottom:
+					delta = (double)(frame.GetMaxY() - viewport.GetMaxY() + inset.Bottom);
+					break;
+				default:
+					return false;
+			}
+
+			return Math.Abs(offset - Math.Clamp(offset + delta, minimum, maximum)) <= 1;
+		}
+
+		void ScrollToPosition(int goToPosition, int carouselPosition, bool animate, bool forceScroll = false,
+			bool supersedePositionDebounce = false, bool sourceReset = false, bool sourceResetFromPosition = false)
 		{
 			if (ItemsView is not CarouselView carousel)
 			{
 				return;
 			}
 
-			if (ItemsSource is null || ItemsSource.ItemCount == 0 || goToPosition >= ItemsSource.ItemCount)
+			var source = ItemsSource;
+			if (source is null || source.ItemCount == 0 || goToPosition >= source.ItemCount)
 			{
 				return;
+			}
+
+			if (_positionBeforeBoundsChange >= 0)
+			{
+				if (_isRotating || _isResizing)
+				{
+					if (supersedePositionDebounce)
+					{
+						CancelPositionDebounce();
+					}
+
+					_positionBeforeBoundsChange = goToPosition;
+					_animateBoundsSelection = animate && (goToPosition != carouselPosition || forceScroll);
+					_deferredForcedBoundsScroll |= forceScroll;
+					_boundsScrollToAlignment = null;
+					return;
+				}
+
+				if (goToPosition != _positionBeforeBoundsChange)
+				{
+					// A clamped edge can leave the snapshot awaiting a callback after restoration has finished.
+					CancelBoundsChangeRestoration();
+				}
 			}
 
 			if (_gotoPosition == -1 && (goToPosition != carouselPosition || forceScroll))
 			{
 				UICollectionViewScrollPosition uICollectionViewScrollPosition = IsHorizontal ? UICollectionViewScrollPosition.CenteredHorizontally : UICollectionViewScrollPosition.CenteredVertically;
+				// UIKit can return the same managed index path to a reentrant scroll or layout callback.
 				var goToIndexPath = GetScrollToIndexPath(goToPosition);
 
 				if (!LayoutFactory2.IsIndexPathValid(goToIndexPath, CollectionView))
@@ -581,8 +1389,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
-				_gotoPosition = goToPosition;
-				ClearScrollToRange();
+				if (supersedePositionDebounce)
+				{
+					CancelPositionDebounce();
+				}
+
+				// UIKit need not report an animation ending if the replacement target is already reached.
+				animate = animate && (!sourceReset || !IsAtNativeScrollDestination(goToIndexPath));
+				SetScrollTarget(goToPosition, animate, sourceReset, sourceResetFromPosition);
+				if (sourceReset && !animate && _isResettingSourceOffset && IsCapturingSourceResetScroll)
+				{
+					// Complete after repair; a newer request can replace this target during the native scroll.
+					RecordSourceResetScrollTarget(goToPosition);
+				}
 
 				// This scroll (Position/CurrentItem changes, loop toggles) bypasses ScrollToRequested,
 				// so it must clear/arm the MacCatalyst pending restore itself; otherwise it is not
@@ -594,21 +1413,48 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 #endif
 
-				CollectionView.ScrollToItem(goToIndexPath, uICollectionViewScrollPosition, animate);
+				ScrollToSelection(goToIndexPath, uICollectionViewScrollPosition, animate);
 
 #if MACCATALYST
-				if (!animate && CollectionView is Items.MauiCollectionView mauiCVAfter)
+				if (!animate && ReferenceEquals(source, ItemsSource) && ReferenceEquals(carousel, ItemsView) &&
+					CollectionView is Items.MauiCollectionView mauiCVAfter)
 				{
 					mauiCVAfter.SetPendingScrollRestore((int)goToIndexPath.Section, (int)goToIndexPath.Item, uICollectionViewScrollPosition);
 				}
 #endif
+
+				bool IsPendingSelection() =>
+					_gotoPosition == goToPosition && !_gotoPositionIsAnimated &&
+					ReferenceEquals(source, ItemsSource) && ReferenceEquals(carousel, ItemsView);
+
+				if (sourceReset && !animate && IsPendingSelection())
+				{
+					// A nonanimated jump to a clamped vertical edge need not produce a page callback.
+					if (!IsHorizontal)
+					{
+						CollectionView.LayoutIfNeeded();
+					}
+
+					if (IsPendingSelection() && _sourceResetTargetFromPosition == sourceResetFromPosition &&
+						IsCurrentSourceResetTarget(carousel, source, goToPosition, sourceResetFromPosition) &&
+						(IsHorizontal || IsAtNativeScrollDestination(goToIndexPath)))
+					{
+						SetPosition(goToPosition, source, sourceResetFromPosition);
+					}
+				}
 			}
 		}
 
-		internal void SetPosition(int position)
+		internal void SetPosition(int position, Items.IItemsViewSource sourceReset = null, bool sourceResetFromPosition = false)
 		{
-			// Suppress spurious calls from UIKit scroll callbacks during a collection batch update
-			if (_isInternalCollectionUpdate)
+			// Suppress spurious UIKit scroll callbacks while the native source offset is changing.
+			if (_isInternalCollectionUpdate || _isResettingSourceOffset ||
+				(_sourceResetScrollTarget >= 0 && IsNotifyingSourceReset))
+			{
+				return;
+			}
+
+			if (_isReloadingSource)
 			{
 				return;
 			}
@@ -618,7 +1464,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			if (ItemsSource is null || ItemsSource.ItemCount == 0)
+			if (ItemsSource is not { ItemCount: > 0 } source)
 			{
 				return;
 			}
@@ -628,11 +1474,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
+			if (_sourceResetDebounceOrigin >= 0)
+			{
+				if (!IsScrollInteractionActive())
+				{
+					return;
+				}
+
+				// The horizontal paging scroller does not notify our DraggingStarted delegate.
+				CancelPositionDebounce();
+			}
+
 			if (_gotoPosition != -1)
 			{
 				if (position == _gotoPosition)
 				{
 					_gotoPosition = -1;
+					_gotoPositionIsSourceReset = false;
+					_gotoPositionIsHorizontalSourceReset = false;
+					_sourceResetTargetFromPosition = false;
+					if (IsNotifyingSourceReset && _sourceResetPositionSync is { } reset &&
+						ReferenceEquals(reset.Source, source))
+					{
+						// A reentrant Position write would queue behind the reset and could outlive this request.
+						RecordSourceResetScrollTarget(position);
+						return;
+					}
 				}
 				else
 				{
@@ -643,50 +1510,216 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			if (_scrollToTarget != -1 && position != _scrollToOrigin)
 			{
-				if (position != _scrollToTarget && IsStrictlyBetween(position, _scrollToOrigin, _scrollToTarget) && !IsUserScrolling())
+				bool isIntermediate = IsStrictlyBetween(position, _scrollToOrigin, _scrollToTarget) && !IsUserScrolling();
+				if (!isIntermediate)
+				{
+					ClearScrollToRange();
+				}
+				else if (!carousel.Loop)
 				{
 					return;
 				}
-
-				ClearScrollToRange();
 			}
 
+			bool isBoundsSelection = _boundsSelectionSync is { } sync &&
+				ReferenceEquals(sync.Source, source) && sync.Position == position;
 			_lastSyncedPosition = position;
-			ItemsView.SetValueFromRenderer(CarouselView.PositionProperty, position);
+			if (sourceReset is null)
+			{
+				carousel.SetValueFromRenderer(CarouselView.PositionProperty, position);
+			}
+			else
+			{
+				WriteSourceResetPosition(carousel, sourceReset, position);
+			}
+			// PositionChanged can replace or shrink the source, or redirect bounds restoration.
+			if (!ReferenceEquals(source, ItemsSource) || !ReferenceEquals(carousel, ItemsView) ||
+				position < 0 || position >= source.ItemCount || (isBoundsSelection && carousel.Position != position))
+			{
+				return;
+			}
+
+			if (sourceReset is not null && (!ReferenceEquals(sourceReset, source) ||
+				carousel.Position != position || _gotoPosition >= 0 ||
+				_scrollToTarget >= 0))
+			{
+				return;
+			}
+
+			// A Position-owned request can still have the CurrentItem from the superseded request.
+			if (sourceReset is not null && carousel.CurrentItem is not null && !sourceResetFromPosition)
+			{
+				if (IsCurrentSourceResetTarget(carousel, source, position))
+				{
+					UpdateVisualStates();
+				}
+				return;
+			}
+
 			SetCurrentItem(position);
 			UpdateVisualStates();
 		}
 
-		internal void PrepareScrollTo(ScrollToRequestEventArgs args)
+		// The rotation hook is restoring this request, not replacing its source-reset ownership.
+		bool IsRestoringAnimatedSourceReset(ScrollToRequestEventArgs args) =>
+			IsBoundsRestorationRequest(args) && _scrollToIsSourceReset && args.Index == _scrollToTarget;
+
+		internal int PrepareScrollTo(ScrollToRequestEventArgs args)
 		{
+			if (IsRestoringAnimatedSourceReset(args))
+			{
+				return -1;
+			}
+
+			bool supersedesSettledPositionDebounce = _scrollDebounce is not null &&
+				_sourceResetDebounceOrigin < 0 && _gotoPosition < 0 && _scrollToTarget < 0;
 			ClearScrollToRange();
 
-			if (!args.IsAnimated || !InitialPositionSet || ItemsView is not CarouselView carousel || carousel.Loop)
+			if ((!args.IsAnimated && !IsCapturingSourceResetScroll && _sourceResetDebounceOrigin < 0) ||
+				!InitialPositionSet || ItemsView is not CarouselView carousel || carousel.Loop)
 			{
-				return;
+				return -1;
 			}
 
 			if (ItemsSource is null || ItemsSource.ItemCount == 0)
 			{
-				return;
+				return -1;
 			}
 
 			var target = args.Mode == ScrollToMode.Position ? args.Index : GetIndexForItem(args.Item).Row;
-			var origin = carousel.Position;
+			if ((args.Mode == ScrollToMode.Position && args.GroupIndex is not (-1 or 0)) ||
+				target < 0 || target >= ItemsSource.ItemCount)
+			{
+				return -1;
+			}
 
-			if (target < 0 || target >= ItemsSource.ItemCount || origin < 0 || Math.Abs(target - origin) < 2)
+			if (_sourceResetDebounceOrigin >= 0)
+			{
+				CancelPositionDebounce();
+			}
+
+			if (!args.IsAnimated || (target == carousel.Position && IsNotifyingSourceReset))
+			{
+				// The first item's path can share a wrapper with the enclosing offset repair scroll.
+				var indexPath = GetScrollToIndexPath(target);
+				if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
+				{
+					return -1;
+				}
+
+				RecordSourceResetScrollTarget(target);
+				return -1;
+			}
+
+			ClearSourceResetScrollTarget();
+			var alignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection());
+			// A pending Position write can disagree with the settled page. UIKit may skip callbacks
+			// when the explicit request scrolls back to that same native destination.
+			bool alreadyAtDestination = supersedesSettledPositionDebounce && !IsNotifyingSourceReset &&
+				!IsHorizontal &&
+				target == _positionDebounceCurrentItem && target != carousel.Position &&
+				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment);
+			TrackAnimatedScrollTo(target, carousel.Position,
+				alignment);
+			return alreadyAtDestination ? target : -1;
+		}
+
+		internal void CompleteScrollToAtCurrentDestination(int target, ScrollToPosition scrollToPosition)
+		{
+			var alignment = Items.ScrollToPositionExtensions.ToVerticalCollectionViewScrollPosition(scrollToPosition);
+			if (_scrollToTarget == target && _scrollToAlignment == alignment &&
+				!_scrollToIsSourceReset && _scrollDebounce is null && _gotoPosition < 0 && !_isRotating && !_isResizing &&
+				ItemsView is { Loop: false } carousel && carousel.Position == _scrollToOrigin &&
+				!IsHorizontal && !IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment))
+			{
+				SetPosition(target);
+			}
+		}
+
+		internal void PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target, UICollectionViewScrollPosition alignment)
+		{
+			if (IsRestoringAnimatedSourceReset(args))
 			{
 				return;
 			}
 
+			ClearScrollToRange();
+
+			// Only real items can be replayed after resize; leave loop sentinels to UIKit.
+			if (InitialPositionSet && ItemsView is CarouselView carousel &&
+				ItemsSource is { } source && target >= 0 && target < source.ItemCount)
+			{
+				if (_sourceResetDebounceOrigin >= 0)
+				{
+					CancelPositionDebounce();
+				}
+
+				if (args.IsAnimated)
+				{
+					ClearSourceResetScrollTarget();
+					TrackAnimatedScrollTo(target, carousel.Position, alignment);
+				}
+				else
+				{
+					RecordSourceResetScrollTarget(target);
+				}
+			}
+		}
+
+		internal bool IsNotifyingSourceReset =>
+			_sourceResetScope is { IsOffsetRepair: false } scope && ReferenceEquals(scope.Source, ItemsSource);
+
+		internal bool IsCapturingSourceResetScroll =>
+			_sourceResetScope is { } scope && ReferenceEquals(scope.Source, ItemsSource) &&
+			(!scope.IsOffsetRepair || ItemsView is { Loop: true } || OperatingSystem.IsIOSVersionAtLeast(26));
+
+		void RecordSourceResetScrollTarget(int target)
+		{
+			if (IsCapturingSourceResetScroll)
+			{
+				CancelPositionDebounce();
+				_gotoPosition = -1;
+				// UIKit can skip a callback during the reset or when the offset is already correct.
+				_sourceResetScrollTarget = target;
+			}
+		}
+
+		void ClearSourceResetScrollTarget()
+		{
+			if (IsCapturingSourceResetScroll)
+			{
+				_sourceResetScrollTarget = -1;
+			}
+		}
+
+		void TrackAnimatedScrollTo(int target, int origin, UICollectionViewScrollPosition alignment)
+		{
+			if (target == origin)
+			{
+				// The same index in the replacement source is a new selection, even if UIKit
+				// is already at that offset and produces no arrival callback.
+				RecordSourceResetScrollTarget(target);
+				return;
+			}
+
+			if (origin < 0)
+			{
+				return;
+			}
+
+			_gotoPosition = -1;
+			CancelPositionDebounce();
 			_scrollToOrigin = origin;
 			_scrollToTarget = target;
+			_scrollToIsSourceReset = IsCapturingSourceResetScroll;
+			_scrollToAlignment = alignment;
 		}
 
 		void ClearScrollToRange()
 		{
 			_scrollToOrigin = -1;
 			_scrollToTarget = -1;
+			_scrollToIsSourceReset = false;
 		}
 
 		static bool IsStrictlyBetween(int value, int bound1, int bound2) =>
@@ -752,18 +1785,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
+			// The renderer's CurrentItem write maps after its change event, which may have redirected Position.
+			if (_boundsSelectionSync is { } sync && ReferenceEquals(sync.Source, ItemsSource) &&
+				Equals(carousel.CurrentItem, sync.Item))
+			{
+				return;
+			}
+
 			var currentItemIndex = GetIndexForItem(carousel.CurrentItem);
 			if (currentItemIndex.Row < 0)
 			{
 				return;
 			}
 
+			ClearSourceResetScrollTarget();
+			if (_sourceResetDebounceOrigin >= 0)
+			{
+				CancelPositionDebounce();
+			}
+
+			CancelAnimatedSourceResetScroll();
 			if (currentItemIndex.Row == _gotoPosition)
 			{
 				_gotoPosition = -1;
 			}
 
-			ScrollToPosition(currentItemIndex.Row, carousel.Position, carousel.AnimateCurrentItemChanges);
+			// Keep a Position request mapped during CurrentItemChanged, or followed by a native selection update.
+			bool supersedesPositionDebounce = _scrollDebounce is not null &&
+				currentItemIndex.Row != _positionDebounceCurrentItem && currentItemIndex.Row != _lastSyncedPosition;
+			bool sourceReset = IsCapturingSourceResetScroll;
+			ScrollToPosition(currentItemIndex.Row, carousel.Position, carousel.AnimateCurrentItemChanges,
+				forceScroll: sourceReset, supersedePositionDebounce: supersedesPositionDebounce, sourceReset: sourceReset);
 
 			UpdateVisualStates();
 		}
@@ -785,18 +1837,86 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
+			var carouselPosition = carousel.Position;
+
+			int sourceResetOrigin = _sourceResetDebounceOrigin;
+			if ((_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset) &&
+				_gotoPosition >= 0 && carouselPosition != _gotoPosition &&
+				carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount)
+			{
+				// The new request still needs to establish selection in the replacement source.
+				CancelAnimatedSourceResetScroll();
+				sourceResetOrigin = 0;
+			}
+
+			if (_sourceResetPositionSync is { } reset && ReferenceEquals(reset.Source, ItemsSource))
+			{
+				if (carouselPosition == reset.Position)
+				{
+					// The reset owns its renderer write, not the listener's different Position.
+					return;
+				}
+
+				sourceResetOrigin = reset.Position;
+			}
+			else if (IsNotifyingSourceReset && sourceResetOrigin < 0)
+			{
+				// A Position assignment from the null CurrentItem notification also owns the reset.
+				sourceResetOrigin = 0;
+			}
+			else if (sourceResetOrigin < 0 && _sourceResetScope is { IsOffsetRepair: true } &&
+				IsCapturingSourceResetScroll && carousel.CurrentItem is null)
+			{
+				// Native offset repair can raise Scrolled after both reset notifications have returned.
+				sourceResetOrigin = 0;
+			}
+
+			if (sourceResetOrigin >= 0 && (carouselPosition < 0 || carouselPosition >= ItemsSource.ItemCount))
+			{
+				CancelPositionDebounce();
+				return;
+			}
+
+			if (carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount)
+			{
+				ClearSourceResetScrollTarget();
+			}
+
 			var currentItemIndex = GetIndexForItem(carousel.CurrentItem);
 			var currentItemPosition = currentItemIndex.Row;
-			var carouselPosition = carousel.Position;
+
+			if (_boundsSelectionSync is { } sync && ReferenceEquals(sync.Source, ItemsSource))
+			{
+				if (carouselPosition == sync.Position)
+				{
+					return;
+				}
+
+				if (_positionBeforeBoundsChange >= 0 && carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount)
+				{
+					// Keep stale native callbacks from undoing the redirect before the iOS 26 debounce runs.
+					_positionBeforeBoundsChange = carouselPosition;
+				}
+			}
+
+			if (_positionBeforeBoundsChange >= 0 && (_isRotating || _isResizing) &&
+				carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount)
+			{
+				// Restoration can run before the debounced scroll and overwrite the requested Position.
+				_positionBeforeBoundsChange = carouselPosition;
+				_animateBoundsSelection = carousel.AnimatePositionChanges && carouselPosition != currentItemPosition;
+				_boundsScrollToAlignment = null;
+			}
 
 			if (OperatingSystem.IsIOSVersionAtLeast(26))
 			{
-				var old = _scrollDebounce;
-				_scrollDebounce = new CancellationTokenSource();
 				// Cancel any pending position update to prevent race conditions
-				old?.Cancel();
-				old?.Dispose();
-				var token = _scrollDebounce.Token;
+				CancelPositionDebounce();
+				var debounce = new CancellationTokenSource();
+				_scrollDebounce = debounce;
+				_positionDebounceCurrentItem = currentItemPosition;
+				_sourceResetDebounceOrigin = sourceResetOrigin;
+				var token = debounce.Token;
 
 				try
 				{
@@ -808,17 +1928,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						MainThread.BeginInvokeOnMainThread(() =>
 						{
 							// Re-validate state after the delay to avoid operating on stale or disposed views
-							if (!InitialPositionSet)
+							if (!ReferenceEquals(_scrollDebounce, debounce) || token.IsCancellationRequested)
 							{
 								return;
 							}
 
-							if (ItemsView is not CarouselView currentCarousel)
+							_scrollDebounce = null;
+							_sourceResetDebounceOrigin = -1;
+							debounce.Dispose();
+
+							if (!InitialPositionSet || ItemsView is not CarouselView currentCarousel)
 							{
 								return;
 							}
 
-							if (ItemsSource is null || ItemsSource.ItemCount == 0)
+							if (ItemsSource is not { ItemCount: > 0 })
+							{
+								return;
+							}
+
+							if (sourceResetOrigin >= 0 && IsScrollInteractionActive())
 							{
 								return;
 							}
@@ -829,12 +1958,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 							// CurrentItem can be null here (e.g. cleared by UpdateItemsSource during a ViewModel
 							// swap), giving -1. Bailing out avoids a spurious ScrollToPosition that would re-sync
 							// Position and corrupt _lastSyncedPosition, causing the position to drift each cycle.
-							if (updatedCurrentItemPosition < 0)
+							if (updatedCurrentItemPosition < 0 && sourceResetOrigin < 0)
 							{
 								return;
 							}
 
-							ScrollToPosition(updatedCarouselPosition, updatedCurrentItemPosition, currentCarousel.AnimatePositionChanges);
+							ScrollToPosition(updatedCarouselPosition, updatedCurrentItemPosition,
+								currentCarousel.AnimatePositionChanges, forceScroll: sourceResetOrigin >= 0,
+								sourceReset: sourceResetOrigin >= 0, sourceResetFromPosition: sourceResetOrigin >= 0);
 						});
 					}, token);
 				}
@@ -845,10 +1976,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 			else
 			{
-				ScrollToPosition(carouselPosition, currentItemPosition, carousel.AnimatePositionChanges);
+				ScrollToPosition(carouselPosition, currentItemPosition, carousel.AnimatePositionChanges,
+					sourceReset: sourceResetOrigin >= 0, sourceResetFromPosition: sourceResetOrigin >= 0);
 			}
 
 			// SetCurrentItem(carouselPosition);
+		}
+
+		void CancelPositionDebounce()
+		{
+			_scrollDebounce?.Cancel();
+			_scrollDebounce?.Dispose();
+			_scrollDebounce = null;
+			_sourceResetDebounceOrigin = -1;
 		}
 
 		async Task UpdateInitialPosition()
@@ -1044,9 +2184,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					NSNotificationCenter.DefaultCenter.RemoveObserver(_orientationObserver);
 					_orientationObserver = null;
 				}
-				_scrollDebounce?.Cancel();
-				_scrollDebounce?.Dispose();
-				_scrollDebounce = null;
+				CancelPositionDebounce();
 			}
 
 			base.Dispose(disposing);
