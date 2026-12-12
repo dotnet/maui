@@ -4514,8 +4514,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Null(previous.SelectedItem);
 		}
 
-		[Fact]
-		public void ManualIndexDuringRebindingDoesNotWriteToOutgoingIndexSource()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void IndexWriteDuringRebindingDoesNotWriteToOutgoingIndexSource(bool fromHandler)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
@@ -4524,11 +4526,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var previous = new PickerSelectionContext(new[] { "A", "B", "C" }, selectedIndex: 2) { Caption = "First" };
 			picker.BindingContext = previous;
 			var writes = previous.IndexWrites;
-			picker.PropertyChanged += (_, args) =>
+			if (fromHandler)
 			{
-				if (args.PropertyName == nameof(Picker.Title))
-					picker.SelectedIndex = 0;
-			};
+				var handler = AttachPickerReloadHandler(picker, mapItemsSource: false, echoIndexOnReload: false);
+				handler.When(h => h.UpdateValue(nameof(Picker.Title))).Do(_ => ((IPicker)picker).SelectedIndex = 0);
+			}
+			else
+			{
+				picker.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(Picker.Title))
+						picker.SelectedIndex = 0;
+				};
+			}
 			var next = new PickerSelectionContext(new[] { "D", "E" }, selectedIndex: 1) { Caption = "Second" };
 
 			picker.BindingContext = next;
@@ -4536,6 +4546,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(2, previous.SelectedIndex);
 			Assert.Equal(writes, previous.IndexWrites);
 			Assert.Equal((1, (object)"E"), (picker.SelectedIndex, picker.SelectedItem));
+		}
+
+		[Fact]
+		public void HandlerIndexWriteDuringSelectionMappingUpdatesIncomingIndexSource()
+		{
+			var picker = new Picker { Items = { "A", "B", "C" } };
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			var previous = new PickerSelectionContext(null, selectedIndex: 2);
+			picker.BindingContext = previous;
+			var writes = previous.IndexWrites;
+			var handler = AttachPickerReloadHandler(picker, mapItemsSource: false, echoIndexOnReload: false);
+			handler.When(h => h.UpdateValue(nameof(IPicker.SelectedIndex))).Do(_ =>
+			{
+				if (picker.SelectedIndex == 1)
+					((IPicker)picker).SelectedIndex = 0;
+			});
+			var next = new PickerSelectionContext(null, selectedIndex: 1);
+
+			picker.BindingContext = next;
+
+			Assert.Equal(writes, previous.IndexWrites);
+			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 		}
 
 		[Theory]

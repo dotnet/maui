@@ -423,15 +423,8 @@ namespace Microsoft.Maui.Controls
 			if (property == SelectedIndexProperty &&
 				((specificity == SetterSpecificity.FromHandler && _mappingItemsBeforeIndexReattached) ||
 				 (specificity == SetterSpecificity.ManualValueSetter &&
-				  (_reenteredBindingContext || (privateAttributes & SetValuePrivateFlags.Converted) == 0))) &&
-				GetContext(property)?.Bindings.GetValue() is { } outgoingIndex &&
-				outgoingIndex != _reattachedIndexBinding)
-			{
-				var (implicitWrite, independentWrite) = GetSelectionBindingWrites(outgoingIndex, property.DefaultBindingMode);
-				if (implicitWrite)
-					privateAttributes |= independentWrite ? SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates
-						: SetValuePrivateFlags.SkipSourceUpdate;
-			}
+				  (_reenteredBindingContext || (privateAttributes & SetValuePrivateFlags.Converted) == 0))))
+				privateAttributes |= GetOutgoingIndexWriteFlags();
 
 			if (property == SelectedItemProperty)
 			{
@@ -614,6 +607,17 @@ namespace Microsoft.Maui.Controls
 			var specificity = context.Bindings.GetSpecificity();
 			binding.Unapply(fromBindingContextChanged: true);
 			binding.Apply(BindingContext, this, property, fromBindingContextChanged: true, specificity);
+		}
+
+		SetValuePrivateFlags GetOutgoingIndexWriteFlags(bool checkAppliedSource = false)
+		{
+			if (GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not { } binding ||
+				binding == _reattachedIndexBinding || (checkAppliedSource && HasReattachedSelectionSources(binding, BindingContext)))
+				return SetValuePrivateFlags.Default;
+
+			var (implicitWrite, independentWrite) = GetSelectionBindingWrites(binding, SelectedIndexProperty.DefaultBindingMode);
+			return !implicitWrite ? SetValuePrivateFlags.Default :
+				independentWrite ? SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates : SetValuePrivateFlags.SkipSourceUpdate;
 		}
 
 		(bool ImplicitWrite, bool IndependentWrite) GetSelectionBindingWrites(BindingBase binding, BindingMode defaultMode)
@@ -1993,13 +1997,14 @@ namespace Microsoft.Maui.Controls
 			return true;
 		}
 
-		void SetSelectedIndexFromHandler(int selectedIndex)
+		void SetSelectedIndexFromHandler(int selectedIndex, SetValuePrivateFlags flags = SetValuePrivateFlags.Default)
 		{
 			var oldSettingSelectedIndexInternally = _settingSelectedIndexInternally;
 			_settingSelectedIndexInternally = true;
 			try
 			{
-				SetValue(SelectedIndexProperty, selectedIndex, SetterSpecificity.FromHandler);
+				SetValueCore(SelectedIndexProperty, selectedIndex, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource,
+					flags, SetterSpecificity.FromHandler);
 			}
 			finally
 			{
@@ -2064,7 +2069,10 @@ namespace Microsoft.Maui.Controls
 #if ANDROID || WINDOWS
 				var previousIndex = SelectedIndex;
 #endif
-				SetSelectedIndexFromHandler(value);
+				// A mapper can write back before all bindings have switched to the incoming context.
+				SetSelectedIndexFromHandler(value, IsApplyingBindingContext
+					? GetOutgoingIndexWriteFlags(checkAppliedSource: true)
+					: SetValuePrivateFlags.Default);
 #if ANDROID || WINDOWS
 				if (IsApplyingBindingContext && _itemsSourceChangedSinceBindingsCompleted && SelectedIndex != previousIndex)
 				{
