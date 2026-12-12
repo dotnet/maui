@@ -1760,7 +1760,7 @@ namespace Microsoft.Maui.Controls
 				UpdateHandlerItems();
 		}
 
-		void RefreshPendingItemsBeforeCustomItemsSourceMapping(bool stableTwoWayIndex)
+		void RefreshPendingItemsBeforeItemsSourceMapping(bool stableTwoWayIndex)
 		{
 			if (!_handlerItemsPending || Handler is not ElementHandler handler ||
 				!stableTwoWayIndex &&
@@ -1771,6 +1771,10 @@ namespace Microsoft.Maui.Controls
 
 			var itemsSourceMapping = handler._mapper.GetProperty(nameof(ItemsSource));
 			bool refreshItems = handler is not PickerHandler && itemsSourceMapping is not null;
+#if ANDROID
+			// Material maps Items, but has no built-in ItemsSource mapping to refresh them.
+			refreshItems |= handler is IMaterialPickerHandler;
+#endif
 #if ANDROID || IOS || MACCATALYST || WINDOWS
 			if (handler is PickerHandler)
 				refreshItems = !ReferenceEquals(itemsSourceMapping, s_defaultItemsSourceMapping);
@@ -1808,7 +1812,7 @@ namespace Microsoft.Maui.Controls
 						_mappingItemsBeforeIndexReattached = true;
 						try
 						{
-							RefreshPendingItemsBeforeCustomItemsSourceMapping(stableTwoWayIndex: true);
+							RefreshPendingItemsBeforeItemsSourceMapping(stableTwoWayIndex: true);
 							base.UpdateHandlerValue(property, valueChanged);
 						}
 						finally
@@ -1818,7 +1822,7 @@ namespace Microsoft.Maui.Controls
 						return;
 					}
 
-					RefreshPendingItemsBeforeCustomItemsSourceMapping(stableTwoWayIndex);
+					RefreshPendingItemsBeforeItemsSourceMapping(stableTwoWayIndex);
 				}
 
 				_deferredItemsSourceHandler = null;

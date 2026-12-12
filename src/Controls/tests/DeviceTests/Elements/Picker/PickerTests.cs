@@ -731,6 +731,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+#if ANDROID
+		[Fact]
+		public async Task MaterialItemsSourceRefreshesNativeSelectionBeforeLaterTitleBinding()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(TitleSelectionContext.Items));
+			picker.SetBinding(Picker.TitleProperty, nameof(TitleSelectionContext.Caption));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(TitleSelectionContext.Choice), BindingMode.OneWay);
+			picker.BindingContext = new TitleSelectionContext("First", "A");
+
+			await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal("A", handler.PlatformView.Picker.Text);
+				string observedSelection = null;
+				picker.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(Picker.Title))
+						observedSelection = handler.PlatformView.Picker.Text;
+				};
+
+				picker.BindingContext = new TitleSelectionContext("Second", "B");
+
+				Assert.Equal("B", observedSelection);
+				Assert.Equal("B", handler.PlatformView.Picker.Text);
+			}));
+		}
+#endif
+
 		[Fact]
 		public async Task TitleMappingDoesNotRefreshNativeSelectionBeforeSelectedItemBinding()
 		{
