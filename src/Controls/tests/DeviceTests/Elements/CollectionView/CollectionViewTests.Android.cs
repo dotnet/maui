@@ -1988,8 +1988,16 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("Item", itemsView.SelectedItem);
 				Assert.Equal(1, clicks);
 
+				using var listener = new TestRowClickListener();
+				holder.ItemView.SetOnClickListener(listener);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Equal(1, listener.ClickCount);
+
 				itemsView.SelectionMode = SelectionMode.None;
+				Assert.False(holder.ItemView.HasOnClickListeners);
+				Assert.False(holder.ItemView.Clickable);
 				Assert.False(holder.ItemView.PerformClick());
+				Assert.Equal(1, listener.ClickCount);
 				Assert.Equal(1, clicks);
 			});
 		}

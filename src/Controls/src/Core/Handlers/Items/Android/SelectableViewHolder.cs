@@ -42,9 +42,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// Only MAUI row views can identify a replacement listener without invoking it.
 		internal bool CanTrackClickListener => ItemView is ItemContentView or ItemTextView;
 
-		internal void UpdateClickListener(bool enableSelection, bool enableTapFeedback = false)
+			internal void UpdateClickListener(bool enableSelection, bool enableTapFeedback = false, bool clearSelectionListener = false)
 		{
-			if (!_clickListenerInitialized || _isSelectionEnabled != enableSelection)
+				if (clearSelectionListener || !_clickListenerInitialized || _isSelectionEnabled != enableSelection)
 			{
 				var initializing = !_clickListenerInitialized;
 				_clickListenerInitialized = true;
@@ -68,12 +68,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						// A custom row can replace the listener without notifying its holder.
 						_ => !_tapFeedbackEnabled
 					});
-					if (ownsListener)
+					if (clearSelectionListener || ownsListener)
 						ItemView.SetOnClickListener(null);
 
 					// Legacy selection clears clickability; tap-only input restores the original value.
-					if ((initializing || _enabledClickability || (ownsListener && !_tapFeedbackEnabled)) &&
-						!ItemView.HasOnClickListeners)
+					if (clearSelectionListener || ((initializing || _enabledClickability || (ownsListener && !_tapFeedbackEnabled)) &&
+						!ItemView.HasOnClickListeners))
 						ItemView.Clickable = false;
 					_installedClickListener = false;
 					_enabledClickability = false;

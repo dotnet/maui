@@ -93,12 +93,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void UpdateSelectionMode()
 		{
 			var selectionEnabled = ItemsView.SelectionMode != SelectionMode.None;
+			// Selection-only mode changes used to clear even an app-installed row listener.
+			var clearSelectionListener = !selectionEnabled && !ItemsView.IsItemTapEnabled;
 			foreach (var holder in _currentViewHolders)
 			{
 				if (holder.UsesAdapterClickPolicy)
-					UpdateClickListener(holder);
+					UpdateClickListener(holder, clearSelectionListener);
 				else
-					holder.UpdateClickListener(selectionEnabled);
+					holder.UpdateClickListener(selectionEnabled, clearSelectionListener: clearSelectionListener);
 			}
 		}
 
@@ -108,14 +110,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UpdateClickListener(_currentViewHolders[i]);
 		}
 
-		void UpdateClickListener(SelectableViewHolder holder)
+		void UpdateClickListener(SelectableViewHolder holder, bool clearSelectionListener = false)
 		{
 			if (!holder.UsesAdapterClickPolicy)
 				return;
 
 			var enabled = IsClickEnabled(holder);
 			var tapFeedback = ItemsView.IsItemTapEnabled && holder.CanTrackClickListener;
-			holder.UpdateClickListener(enabled, tapFeedback);
+			holder.UpdateClickListener(enabled, tapFeedback, clearSelectionListener: clearSelectionListener && !enabled);
 		}
 
 		internal void MarkPlatformSelection(SelectableItemsView selectableItemsView)
