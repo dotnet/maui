@@ -96,6 +96,34 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task StandaloneMauiWebViewLoadsDataUrlWithoutVirtualView()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var handler = new WebViewHandler();
+				var platformView = new MauiWebView(handler);
+				try
+				{
+					await AttachAndRun(platformView, async () =>
+					{
+						await platformView.EnsureCoreWebView2Async();
+						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+						platformView.NavigationCompleted += (_, args) => navigated.TrySetResult(args.IsSuccess);
+						platformView.LoadUrl("data:text/html,%3Cbody%3Estandalone%20data%3C/body%3E");
+
+						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+						Assert.Equal("\"standalone data\"", await platformView.ExecuteScriptAsync("document.body.innerText"));
+						Assert.Null(((IElementHandler)handler).VirtualView);
+					});
+				}
+				finally
+				{
+					platformView.Close();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
