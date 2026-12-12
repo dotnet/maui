@@ -4709,16 +4709,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("Second", picker.Title);
 		}
 
-		[Fact]
-		public void AutomaticItemClearDoesNotCancelManualPendingIndexDuringRebinding()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(true, true)]
+		public void AutomaticItemClearDoesNotCancelManualPendingIndexDuringRebinding(bool bindItem, bool clearItemAfterIndex = false)
 		{
-			var picker = CreatePickerWithSelectionBindings(Picker.SelectedIndexProperty, bindSelectionFirst: false);
+			var picker = CreatePickerWithSelectionBindings(bindItem ? Picker.SelectedItemProperty : Picker.SelectedIndexProperty,
+				bindSelectionFirst: false);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, selectedIndex: 0) { Caption = "First" };
+			picker.BindingContext = new PickerSelectionContext(new[] { "A" }, selectedItem: "A", selectedIndex: 0) { Caption = "First" };
+			Assert.Equal("A", picker.SelectedItem);
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
+				{
 					picker.SelectedIndex = 3;
+					if (clearItemAfterIndex)
+					{
+						picker.SelectedItem = "Missing";
+						picker.SelectedItem = null;
+					}
+				}
 			};
 			var items = new ObservableCollection<string>();
 
@@ -4730,8 +4742,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				items.Add(item);
 			Assert.Equal(-1, picker.SelectedIndex);
 			items.Add("E");
-			Assert.Equal(3, picker.SelectedIndex);
-			Assert.Equal("E", picker.SelectedItem);
+			Assert.Equal(clearItemAfterIndex ? -1 : 3, picker.SelectedIndex);
+			Assert.Equal(clearItemAfterIndex ? null : "E", picker.SelectedItem);
 		}
 
 		[Theory]

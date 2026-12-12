@@ -487,6 +487,8 @@ namespace Microsoft.Maui.Controls
 			if (specificity == SetterSpecificity.ManualValueSetter)
 			{
 				_manualIndexAfterBindingRequest = _indexRequest is not null;
+				if (GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)
+					_indexRequestedAfterItemChange = _selectedItemChangedWhileApplyingBindingContext;
 				return false;
 			}
 
@@ -1610,7 +1612,9 @@ namespace Microsoft.Maui.Controls
 				indexRequestedAfterItemBinding = false;
 			}
 			var manualIndexAfterBindingRequest = _manualIndexAfterBindingRequest;
-			bool keepManualPendingIndex = false;
+			bool emptyWithPendingIndex = _hasPendingSelectedIndex && SelectedIndex == -1 && SelectedItem is null && Items.Count == 0;
+			bool keepManualPendingIndex = request is null && indexRequestedAfterItemChange && emptyWithPendingIndex &&
+				GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null;
 			_itemsChangedBeforeAbortedBindingContext = false;
 			_itemsSourceChangedSinceBindingsCompleted = false;
 			_itemsSourceReplacedSelection = false;
@@ -1629,7 +1633,7 @@ namespace Microsoft.Maui.Controls
 				if (superseded.Specificity != SetterSpecificity.FromHandler)
 					manualIndexContext.Values.SetValue(superseded.Specificity, superseded.Index.Clamp(-1, Items.Count - 1));
 				request = null;
-				keepManualPendingIndex = _hasPendingSelectedIndex && SelectedIndex == -1 && SelectedItem is null && Items.Count == 0;
+				keepManualPendingIndex = emptyWithPendingIndex;
 			}
 
 			bool reconcileItemAfterDeferredIndex = itemSupersedesIndex && request is { AppliedImmediately: false };
