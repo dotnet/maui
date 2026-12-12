@@ -670,8 +670,10 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.All(requests, request => Assert.Null(request.GetHeader(RequestHeaderName)));
 
 #if ANDROID
-		[Fact]
-		public async Task SecondWebViewWithMauiClientAllowsNativeNavigation()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SecondWebViewWithMauiClientAllowsNativeNavigation(bool withCookies)
 		{
 			SetupBuilder();
 
@@ -680,12 +682,21 @@ namespace Microsoft.Maui.DeviceTests
 			var firstUrl = $"{server.Origin}/first";
 			var nextUrl = $"{server.Origin}/next";
 			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var cookieName = $"MauiSecondary{Guid.NewGuid():N}";
+			var firstUri = new Uri(firstUrl);
+			if (withCookies)
+			{
+				webView.Cookies = new CookieContainer();
+				webView.Cookies.Add(firstUri, new Cookie(cookieName, "old", "/"));
+			}
 			var navigating = new List<string>();
 			webView.Navigating += (_, args) => navigating.Add(args.Url);
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var handler = CreateHandler<WebViewHandler>(webView);
+				if (withCookies)
+					handler.SyncPlatformCookies(firstUrl);
 				using var view = new Platform.MauiWebView(handler, handler.MauiContext!.Context!);
 				using var client = new Platform.MauiWebViewClient(handler);
 				view.SetWebViewClient(client);
@@ -699,9 +710,17 @@ namespace Microsoft.Maui.DeviceTests
 						view.LoadUrl(firstUrl);
 						await first;
 
+						if (withCookies)
+						{
+							Assert.Contains($"{cookieName}=old", Assert.Single(server.RequestsFor("/first")).GetHeader("Cookie"), StringComparison.Ordinal);
+							webView.Cookies!.GetCookies(firstUri)[cookieName]!.Value = "updated";
+						}
+
 						var next = WaitForNavigatedAsync(webView, nextUrl);
 						view.EvaluateJavascript("document.querySelector('a').click()", null);
 						await next;
+						if (withCookies)
+							Assert.Contains($"{cookieName}=updated", Assert.Single(server.RequestsFor("/next")).GetHeader("Cookie"), StringComparison.Ordinal);
 					});
 				}
 				finally

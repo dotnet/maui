@@ -34,8 +34,11 @@ namespace Microsoft.Maui.Platform
 				bool isMainFrame = request?.IsForMainFrame == true;
 				if (isMainFrame)
 					independent.ApproveIndependentNavigation(null);
-				if (virtualView is not IWebView webView || string.IsNullOrWhiteSpace(url) ||
-					webView.Navigating(handler.CurrentNavigationEvent, url))
+				if (virtualView is not IWebView webView || string.IsNullOrWhiteSpace(url))
+					return true;
+
+				handler.SyncPlatformCookies(url);
+				if (webView.Navigating(handler.CurrentNavigationEvent, url))
 					return true;
 
 				if (!ReferenceEquals(elementHandler.PlatformView, platformView) ||
