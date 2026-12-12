@@ -1637,6 +1637,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task GroupedSingleSelectionWithoutTapObserverUsesFirstMatchingPosition()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { new[] { "A", "A" }.Where(_ => true) },
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+				SelectionMode = SelectionMode.Single,
+				SelectedItem = "A"
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var adapter = platform.GetAdapter();
+				var holder = Assert.IsType<TemplatedItemViewHolder>(
+					adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(0)));
+				for (int position = 0; position < 2; position++)
+				{
+					adapter.OnBindViewHolder(holder, position);
+					Assert.Equal("A", holder.View.BindingContext);
+					Assert.Equal(position == 0, holder.IsSelected);
+				}
+				adapter.OnViewRecycled(holder);
+			});
+		}
+
 		sealed class OuterGroupCollection : ObservableCollection<System.Collections.IEnumerable>
 		{
 			public bool IndexlessAdd { get; init; }

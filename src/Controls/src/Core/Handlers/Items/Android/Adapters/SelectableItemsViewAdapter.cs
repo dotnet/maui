@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		HashSet<object> _selectedSet = new HashSet<object>();
 		WeakReference<RecyclerView> _recyclerView;
 		EventHandler<int> _selectableClicked;
+		bool _hasUsedDeferredTapIdentity;
 
 		EventHandler<int> SelectableClickedHandler => _selectableClicked ??= SelectableClicked;
 
@@ -339,10 +340,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryGetBoundItem(SelectableViewHolder holder, int position, out object item)
 		{
-			// An existing selection must still be toggleable after the last tap observer is removed.
-			if (holder is { HasBoundItem: true } && (ItemsView.IsItemTapEnabled || IsBoundItemSelected(holder.BoundItem)) &&
+			// Keep the legacy lookup until opt-in. A projected selection must still be toggleable
+			// after the last observer is removed.
+			if (holder is { HasBoundItem: true } &&
+				(ItemsView.IsItemTapEnabled || (_hasUsedDeferredTapIdentity && IsBoundItemSelected(holder.BoundItem))) &&
 				HasDeferredItems(position))
 			{
+				_hasUsedDeferredTapIdentity = true;
 				item = holder.BoundItem;
 				return true;
 			}
