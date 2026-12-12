@@ -1322,7 +1322,7 @@ namespace Microsoft.Maui.DeviceTests
 					void OnSelectionChanged(object sender, PropertyChangedEventArgs args)
 					{
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
-							selection.Add((shell.CurrentPage, (moreTab.Navigation.ModalStack.FirstOrDefault() as MoreTabModalPage)?.QueryId ?? string.Empty,
+							selection.Add((shell.CurrentPage, (moreTab.Navigation.ModalStack.FirstOrDefault() as MoreTabQueryPage)?.QueryId ?? string.Empty,
 								moreTab.Navigation.ModalStack.Count, detail?.QueryId));
 					}
 					tabs.PropertyChanged += OnSelectionChanged;
