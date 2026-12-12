@@ -3014,6 +3014,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(ScrollToPosition.MakeVisible)]
 		[InlineData(ScrollToPosition.Center)]
 		[InlineData(ScrollToPosition.Start)]
 		[InlineData(ScrollToPosition.End)]
@@ -3056,7 +3057,14 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(items[0], carousel.CurrentItem);
 				Assert.Equal(settledOffset, collectionView.ContentOffset);
 
-				carousel.ScrollTo(0, position: alignment, animate: true);
+				if (alignment == ScrollToPosition.MakeVisible)
+				{
+					carousel.ScrollTo(0);
+				}
+				else
+				{
+					carousel.ScrollTo(0, position: alignment, animate: true);
+				}
 
 				Assert.False(controller.HasPendingAnimatedScrollTo);
 				Assert.Equal(0, carousel.Position);

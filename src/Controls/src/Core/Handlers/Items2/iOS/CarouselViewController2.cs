@@ -1279,8 +1279,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return Math.Abs((double)(frame.GetMidX() - viewport.GetMidX())) <= 1;
 			}
 
-			// The requested alignment can be limited by the vertical scroll range at either edge.
 			var inset = CollectionView.AdjustedContentInset;
+			if (verticalAlignment == UICollectionViewScrollPosition.None)
+			{
+				return frame.GetMinY() >= viewport.GetMinY() + inset.Top &&
+					frame.GetMaxY() <= viewport.GetMaxY() - inset.Bottom;
+			}
+
+			// The requested alignment can be limited by the vertical scroll range at either edge.
 			double offset = CollectionView.ContentOffset.Y;
 			double minimum = -inset.Top;
 			double maximum = Math.Max(minimum, (double)(CollectionView.ContentSize.Height - viewport.Height + inset.Bottom));
