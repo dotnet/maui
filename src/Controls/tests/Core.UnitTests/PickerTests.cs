@@ -5053,9 +5053,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true, true, BindingMode.TwoWay)]
 		[InlineData(true, false, false, BindingMode.TwoWay, false, BindingMode.OneWay)]
 		[InlineData(true, true, false, BindingMode.TwoWay, false, BindingMode.OneWay)]
+		[InlineData(true, true, false, BindingMode.OneWay, false, BindingMode.TwoWay, true)]
 		public void AssignedOrBoundItemsRemovalAfterMixedBindingsReattachPreservesIncomingItem(
 			bool bindItems, bool thirdItem, bool explicitSource = false, BindingMode indexMode = BindingMode.OneWay,
-			bool keepIndexBindingFallback = false, BindingMode itemMode = BindingMode.TwoWay)
+			bool keepIndexBindingFallback = false, BindingMode itemMode = BindingMode.TwoWay, bool changeDisplayBinding = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			if (thirdItem)
@@ -5086,7 +5087,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
+				{
+					if (changeDisplayBinding)
+						picker.ItemDisplayBinding = new Binding(".");
 					items.RemoveAt(0);
+				}
 			};
 
 			var next = new PickerSelectionContext(items, "B", 1) { Caption = "Second" };

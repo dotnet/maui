@@ -992,7 +992,7 @@ namespace Microsoft.Maui.Controls
 
 		void OnItemDisplayBindingChanged(BindingBase oldValue, BindingBase newValue)
 		{
-			ResetItems();
+			ResetItems(displayBindingChanged: true);
 		}
 
 		void OnItemsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
@@ -1457,7 +1457,7 @@ namespace Microsoft.Maui.Controls
 			return newIndex >= 0 ? newIndex : SelectedIndex;
 		}
 
-		void ResetItems(bool itemsSourceChanged = false, bool reconcileInOrder = false)
+		void ResetItems(bool itemsSourceChanged = false, bool reconcileInOrder = false, bool displayBindingChanged = false)
 		{
 			if (ItemsSource == null)
 				return;
@@ -1468,7 +1468,8 @@ namespace Microsoft.Maui.Controls
 			foreach (object item in ItemsSource)
 				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
 
-			if (!reconcileInOrder && DeferItemsUpdateForBindingContext(reset: true, itemsSourceChanged: itemsSourceChanged,
+			if (!reconcileInOrder && !(displayBindingChanged && CanReconcileReattachedSelectionInOrder) &&
+				DeferItemsUpdateForBindingContext(reset: true, itemsSourceChanged: itemsSourceChanged,
 				itemsCountUnchanged: previousCount == Items.Count))
 				return;
 
