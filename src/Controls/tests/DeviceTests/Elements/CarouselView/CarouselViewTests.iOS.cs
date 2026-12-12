@@ -269,6 +269,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, SnapPointsType.Mandatory, SnapPointsAlignment.Start, false, 10)]
 		[InlineData(false, SnapPointsType.Mandatory, SnapPointsAlignment.End)]
 		[InlineData(true, SnapPointsType.Mandatory, SnapPointsAlignment.End)]
+		[InlineData(false, SnapPointsType.Mandatory, SnapPointsAlignment.End, false, 10)]
+		[InlineData(true, SnapPointsType.Mandatory, SnapPointsAlignment.End, false, 10)]
 		public async Task ReplacingVerticalSourceFromNonzeroPositionDefersFirstItemSelection(bool assignCurrentItem,
 			SnapPointsType snapPointsType, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center,
 			bool isScrollAnimated = false, int itemSpacing = 0)
