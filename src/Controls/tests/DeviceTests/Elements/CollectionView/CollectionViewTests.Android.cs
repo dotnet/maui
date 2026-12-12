@@ -2346,8 +2346,10 @@ namespace Microsoft.Maui.DeviceTests
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(collectionView);
 				using var observer = new InsertionObserver();
+				using var removals = new RemovalObserver();
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
+				adapter.RegisterAdapterDataObserver(removals);
 				try
 				{
 					observer.AfterInsertion = () =>
@@ -2369,10 +2371,20 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						recyclerView.SetAdapter(adapter);
 						Assert.Same(adapter, recyclerView.GetAdapter());
+
+						await collectionView.Dispatcher.DispatchAsync(() =>
+						{
+							group.Add("Inserted after reattachment");
+							adapter.NotifyItemInserted(2);
+							groups.RemoveAt(0);
+							Assert.Equal((0, 3), Assert.Single(removals.Removals));
+							Assert.Equal(0, removals.ResetCount);
+						}).WaitAsync(System.TimeSpan.FromSeconds(5));
 					}
 				}
 				finally
 				{
+					adapter.UnregisterAdapterDataObserver(removals);
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
 				}
