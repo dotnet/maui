@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -204,6 +206,222 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, ScrollToPosition.Center, false)]
+		[InlineData(true, ScrollToPosition.Center, false)]
+		[InlineData(true, ScrollToPosition.Center, true)]
+		[InlineData(true, ScrollToPosition.MakeVisible, false)]
+		public async Task ScrollToItemWithLoopDisplaysRequestedItem(bool animate, ScrollToPosition alignment, bool replaceByIndex)
+		{
+			SetupBuilder();
+
+			var items = Enumerable.Range(0, 17).Select(_ => new object()).ToArray();
+			const int targetIndex = 8;
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				HeightRequest = 100,
+				WidthRequest = 300,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			if (replaceByIndex)
+				carousel.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				using var firstIndexPath = Foundation.NSIndexPath.FromItemSection(1, 0);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 0 &&
+					ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					collectionView.CellForItem(firstIndexPath) is TemplatedCell2,
+					message: "The looping carousel did not display the initial item.");
+				await WaitForQueuedInitialPositionPasses();
+
+				var positions = new List<PositionChangedEventArgs>();
+				var currentItems = new List<CurrentItemChangedEventArgs>();
+				carousel.PositionChanged += (_, args) => positions.Add(args);
+				carousel.CurrentItemChanged += (_, args) => currentItems.Add(args);
+
+				await AssertSelection(0, targetIndex, 1, 2, 7);
+				if (animate)
+				{
+					await AssertSelection(targetIndex, 0, 7, 2, 1);
+					if (replaceByIndex)
+					{
+						var start = collectionView.ContentOffset.Y;
+						var pageHeight = collectionView.Bounds.Height;
+						carousel.ScrollTo(items[targetIndex], position: alignment, animate: true);
+						await AssertEventually(() => collectionView.ContentOffset.Y - start > 2 * pageHeight &&
+							collectionView.ContentOffset.Y - start < targetIndex * pageHeight,
+							interval: 10, message: "The item animation did not move past page 2.");
+						Assert.Equal(0, carousel.Position);
+					}
+					else
+					{
+						carousel.ScrollTo(items[4], position: alignment, animate: true);
+						controller.SetPosition(3);
+					}
+					// The native animation can now pass page 2 on its way back to page 1.
+					await AssertSelection(0, 1, 2);
+				}
+
+				async Task AssertSelection(int originIndex, int destinationIndex, params int[] intermediatePositions)
+				{
+					positions.Clear();
+					currentItems.Clear();
+					var destination = items[destinationIndex];
+					if (replaceByIndex && destinationIndex == 1)
+						carousel.ScrollTo(destinationIndex, position: alignment, animate: animate);
+					else
+						carousel.ScrollTo(destination, position: alignment, animate: animate);
+					if (animate)
+					{
+						// Force the exact-page callbacks without relying on animation frame timing.
+						foreach (var position in intermediatePositions)
+						{
+							Assert.True(controller.ShouldSuppressLoopScrollToPosition(position));
+							controller.SetPosition(position);
+						}
+					}
+
+					using var indexPath = Foundation.NSIndexPath.FromItemSection(destinationIndex + 1, 0);
+					await AssertEventually(() => carousel.Position == destinationIndex &&
+						ReferenceEquals(carousel.CurrentItem, destination) &&
+						collectionView.CellForItem(indexPath) is TemplatedCell2 cell &&
+						Array.IndexOf(collectionView.VisibleCells, cell) >= 0 &&
+						cell.PlatformHandler?.VirtualView is Label label &&
+						ReferenceEquals(label.BindingContext, destination),
+						message: "The looping carousel did not display the requested item.");
+
+					var positionChange = Assert.Single(positions);
+					Assert.Equal(originIndex, positionChange.PreviousPosition);
+					Assert.Equal(destinationIndex, positionChange.CurrentPosition);
+					var itemChange = Assert.Single(currentItems);
+					Assert.Same(items[originIndex], itemChange.PreviousItem);
+					Assert.Same(destination, itemChange.CurrentItem);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(0, 7)]
+		[InlineData(15, 9)]
+		public async Task ScrollToItemWithLoopSupersedesPendingPosition(int targetIndex, int intermediateIndex)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+				return;
+
+			SetupBuilder();
+			var items = Enumerable.Range(0, 17).Select(_ => new object()).ToArray();
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				Position = 8,
+				WidthRequest = 300,
+				HeightRequest = 100,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				using var startPath = Foundation.NSIndexPath.FromItemSection(9, 0);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 8 && ReferenceEquals(carousel.CurrentItem, items[8]) &&
+					controller.CollectionView.CellForItem(startPath) is TemplatedCell2);
+				await WaitForQueuedInitialPositionPasses();
+
+				var itemChanges = new List<object>();
+				carousel.CurrentItemChanged += (_, args) => itemChanges.Add(args.CurrentItem);
+				carousel.Position = 16;
+				carousel.ScrollTo(items[targetIndex], position: ScrollToPosition.Center, animate: true);
+				foreach (var position in new[] { 8, intermediateIndex })
+				{
+					Assert.True(controller.ShouldSuppressLoopScrollToPosition(position));
+					controller.SetPosition(position);
+				}
+				Assert.Equal(16, carousel.Position);
+				Assert.Empty(itemChanges);
+
+				using var targetPath = Foundation.NSIndexPath.FromItemSection(targetIndex + 1, 0);
+				await AssertEventually(() => carousel.Position == targetIndex &&
+					ReferenceEquals(carousel.CurrentItem, items[targetIndex]) &&
+					controller.CollectionView.CellForItem(targetPath) is TemplatedCell2 cell &&
+					Array.IndexOf(controller.CollectionView.VisibleCells, cell) >= 0);
+				await Task.Delay(500);
+				Assert.Equal(targetIndex, carousel.Position);
+				Assert.Same(items[targetIndex], Assert.Single(itemChanges));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrollToItemWithLoopSupersedesActivePropertyScroll(bool setPosition)
+		{
+			SetupBuilder();
+			var items = Enumerable.Range(0, 17).Select(_ => new object()).ToArray();
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				HeightRequest = 100,
+				WidthRequest = 300,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				using var initialPath = Foundation.NSIndexPath.FromItemSection(1, 0);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, items[0]) &&
+					collectionView.CellForItem(initialPath) is TemplatedCell2);
+				await WaitForQueuedInitialPositionPasses();
+
+				if (setPosition)
+					carousel.Position = 8;
+				else
+					carousel.CurrentItem = items[8];
+
+				await AssertEventually(() => controller.ShouldSuppressLoopScrollToPosition(2),
+					interval: 10, message: "The property-driven scroll did not become active.");
+
+				var previousPosition = setPosition ? 8 : 0;
+				var previousItem = setPosition ? items[0] : items[8];
+				Assert.Equal(previousPosition, carousel.Position);
+				Assert.Same(previousItem, carousel.CurrentItem);
+				var positionChanges = new List<PositionChangedEventArgs>();
+				var itemChanges = new List<CurrentItemChangedEventArgs>();
+				carousel.PositionChanged += (_, args) => positionChanges.Add(args);
+				carousel.CurrentItemChanged += (_, args) => itemChanges.Add(args);
+
+				carousel.ScrollTo(items[1], position: ScrollToPosition.Center, animate: true);
+				// Simulate a callback from the superseded path without relying on UIKit's frame timing.
+				Assert.True(controller.ShouldSuppressLoopScrollToPosition(2));
+				controller.SetPosition(2);
+				Assert.Empty(positionChanges);
+				Assert.Empty(itemChanges);
+
+				using var targetPath = Foundation.NSIndexPath.FromItemSection(2, 0);
+				await AssertEventually(() => carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, items[1]) &&
+					collectionView.CellForItem(targetPath) is TemplatedCell2 cell &&
+					Array.IndexOf(collectionView.VisibleCells, cell) >= 0);
+				var positionChange = Assert.Single(positionChanges);
+				Assert.Equal(previousPosition, positionChange.PreviousPosition);
+				Assert.Equal(1, positionChange.CurrentPosition);
+				var itemChange = Assert.Single(itemChanges);
+				Assert.Same(previousItem, itemChange.PreviousItem);
+				Assert.Same(items[1], itemChange.CurrentItem);
+			});
+		}
+
 		// https://github.com/dotnet/maui/issues/29544: while an animated ScrollTo passes over items,
 		// UIKit can land a frame exactly on an intermediate page, which reports that page through
 		// SetPosition. Only the requested target must be reported.
@@ -274,8 +492,11 @@ namespace Microsoft.Maui.DeviceTests
 
 		// UIScrollView's Tracking/Dragging/Decelerating are read-only, so the controller's user-scroll
 		// detection is overridden to emulate a drag interrupting an animated ScrollTo.
-		[Fact(DisplayName = "Animated ScrollTo Reports Pages The User Scrolls To")]
-		public async Task AnimatedScrollToReportsPagesTheUserScrollsTo()
+		[Theory(DisplayName = "Animated ScrollTo Reports Pages The User Scrolls To")]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task AnimatedScrollToReportsPagesTheUserScrollsTo(bool loop, bool interruptAtOrigin)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -289,7 +510,7 @@ namespace Microsoft.Maui.DeviceTests
 			var items = new List<string> { "Item 0", "Item 1", "Item 2", "Item 3", "Item 4" };
 			var carouselView = new CarouselView
 			{
-				Loop = false,
+				Loop = loop,
 				HeightRequest = 100,
 				WidthRequest = 300,
 				ItemsSource = items,
@@ -315,9 +536,19 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(0, carouselView.Position);
 				positionChanges.Clear();
 
-				carouselView.ScrollTo(3);
+				if (loop)
+					carouselView.ScrollTo(items[3]);
+				else
+					carouselView.ScrollTo(3);
 
 				controller.UserIsScrolling = true;
+				if (interruptAtOrigin)
+				{
+					controller.SetPosition(0);
+					Assert.Empty(positionChanges);
+					controller.UserIsScrolling = false;
+				}
+
 				controller.SetPosition(1);
 
 				Assert.Equal(new[] { (0, 1) }, positionChanges);
@@ -333,6 +564,329 @@ namespace Microsoft.Maui.DeviceTests
 
 				await Task.Delay(500);
 			});
+		}
+
+		// A horizontal carousel scrolls inside its section's orthogonal scroll view, which never calls
+		// the collection view's Scrolled delegate, so neither event was raised.
+		[Theory(DisplayName = "Horizontal CarouselView Raises Scrolled And RemainingItemsThresholdReached")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalCarouselViewRaisesScrolledAndRemainingItemsThresholdReached(bool loop)
+		{
+			SetupCarouselViewHandler2();
+
+			var carouselView = CreateThresholdCarouselView(loop);
+			int scrolledCount = 0, lastVisibleItemIndex = -1, thresholdReachedCount = 0;
+			carouselView.Scrolled += (_, e) =>
+			{
+				scrolledCount++;
+				lastVisibleItemIndex = e.LastVisibleItemIndex;
+			};
+			carouselView.RemainingItemsThresholdReached += (_, _) => thresholdReachedCount++;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await AssertEventually(() => controller.InitialPositionSet &&
+					controller.CollectionView.VisibleCells.Length > 0,
+					message: "The carousel did not finish its initial layout.");
+				await WaitForQueuedInitialPositionPasses();
+
+				Assert.Equal(0, thresholdReachedCount);
+				scrolledCount = 0;
+
+				carouselView.ScrollTo(3, animate: false);
+				await AssertEventually(() => scrolledCount > 0 && lastVisibleItemIndex == 3,
+					message: $"Scrolled was not raised for item 3 (raised {scrolledCount} times, last visible item {lastVisibleItemIndex}).");
+				Assert.Equal(0, thresholdReachedCount);
+
+				carouselView.ScrollTo(7, animate: false);
+				await AssertEventually(() => thresholdReachedCount > 0,
+					message: $"RemainingItemsThresholdReached was not raised for item 7 (last visible item {lastVisibleItemIndex}).");
+			});
+		}
+
+		// Incremental loading adds items from RemainingItemsThresholdReached. The event must not be
+		// raised during a layout pass, where changing the items corrupted UICollectionView.
+		[Theory(DisplayName = "Horizontal CarouselView Loads Items Incrementally")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalCarouselViewLoadsItemsIncrementally(bool loop)
+		{
+			SetupCarouselViewHandler2();
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 10).Select(i => $"Item {i}"));
+			var carouselView = CreateThresholdCarouselView(loop, items);
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			carouselView.RemainingItemsThresholdReached += (_, _) =>
+			{
+				var start = items.Count;
+				for (int i = start; i < start + 10; i++)
+				{
+					items.Add($"Item {i}");
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				Assert.Equal(10, items.Count);
+
+				carouselView.ScrollTo(7, animate: false);
+				await AssertEventually(() => items.Count == 20, message: $"The items weren't loaded at item 7 ({items.Count} items).");
+				await AssertEventually(() => controller.CollectionView.NumberOfItemsInSection(0) == (loop ? 22 : 20),
+					message: $"The collection view has {controller.CollectionView.NumberOfItemsInSection(0)} items.");
+
+				carouselView.ScrollTo(17, animate: false);
+				await AssertEventually(() => items.Count == 30, message: $"The items weren't loaded at item 17 ({items.Count} items).");
+				await AssertEventually(() => controller.CollectionView.NumberOfItemsInSection(0) == (loop ? 32 : 30),
+					message: $"The collection view has {controller.CollectionView.NumberOfItemsInSection(0)} items.");
+			});
+		}
+
+		// The events are raised after the layout pass that reported the scroll. If the items change
+		// in between, the reported indexes no longer match the items, so the threshold isn't checked.
+		[Theory(DisplayName = "Horizontal CarouselView Drops Threshold Check When Scrolled Changes Items")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalCarouselViewDropsThresholdCheckWhenScrolledChangesItems(bool loop)
+		{
+			SetupCarouselViewHandler2();
+
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 10).Select(i => $"Item {i}"));
+			var carouselView = CreateThresholdCarouselView(loop, items);
+			bool moved = false;
+			int thresholdReachedCount = 0;
+			carouselView.Scrolled += (_, e) =>
+			{
+				if (!moved && e.LastVisibleItemIndex == 7)
+				{
+					moved = true;
+					items.Move(7, 0);
+				}
+			};
+			carouselView.RemainingItemsThresholdReached += (_, _) => thresholdReachedCount++;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+
+				carouselView.ScrollTo(7, animate: false);
+				await AssertEventually(() => moved, message: "Scrolled was not raised for item 7.");
+				await Task.Delay(500);
+
+				Assert.Equal(0, thresholdReachedCount);
+			});
+		}
+
+		// With a peek area, a looping carousel shows the copy of the last item next to the first item
+		// and the copy of the first item next to the last item. Only the real items count.
+		[Fact(DisplayName = "Looping CarouselView With Peek Area Ignores Copied Items For Threshold")]
+		public async Task LoopingCarouselViewWithPeekAreaIgnoresCopiedItemsForThreshold()
+		{
+			SetupCarouselViewHandler2();
+
+			var carouselView = CreateThresholdCarouselView(loop: true);
+			carouselView.PeekAreaInsets = new Thickness(60, 0);
+			ItemsViewScrolledEventArgs lastScrolled = null;
+			int thresholdReachedCount = 0;
+			carouselView.Scrolled += (_, e) => lastScrolled = e;
+			carouselView.RemainingItemsThresholdReached += (_, _) => thresholdReachedCount++;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+
+				carouselView.ScrollTo(1, animate: false);
+				await AssertEventually(() => lastScrolled?.CenterItemIndex == 1, message: "Scrolled was not raised for item 1.");
+
+				carouselView.ScrollTo(0, animate: false);
+				await AssertEventually(() => lastScrolled?.CenterItemIndex == 0, message: "Scrolled was not raised for item 0.");
+				Assert.Equal(9, lastScrolled.FirstVisibleItemIndex);
+				Assert.Equal(0, thresholdReachedCount);
+
+				carouselView.ScrollTo(9, animate: false);
+				await AssertEventually(() => lastScrolled?.CenterItemIndex == 9, message: "Scrolled was not raised for item 9.");
+				Assert.Equal(0, lastScrolled.LastVisibleItemIndex);
+				await AssertEventually(() => thresholdReachedCount > 0,
+					message: "RemainingItemsThresholdReached was not raised for item 9.");
+			});
+		}
+
+		// A handler can replace the carousel layout with one that scrolls the collection view itself.
+		// Its Scrolled delegate calls must still raise the events.
+		[Theory(DisplayName = "Horizontal CarouselView With Custom Flow Layout Raises RemainingItemsThresholdReached")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalCarouselViewWithCustomFlowLayoutRaisesRemainingItemsThresholdReached(bool switchLayout)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView>(_ => new FlowLayoutCarouselViewHandler2 { UseFlowLayout = !switchLayout });
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var carouselView = CreateThresholdCarouselView(loop: false);
+			int scrolledCount = 0, thresholdReachedCount = 0;
+			carouselView.Scrolled += (_, _) => scrolledCount++;
+			carouselView.RemainingItemsThresholdReached += (_, _) => thresholdReachedCount++;
+
+			await CreateHandlerAndAddToWindow<FlowLayoutCarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				if (switchLayout)
+				{
+					Assert.True(controller.UsesOrthogonalSectionScrolling);
+					handler.UseFlowLayout = true;
+					carouselView.ItemTemplate = new DataTemplate(() => new Label());
+					await AssertEventually(() => controller.CollectionView.CollectionViewLayout is UIKit.UICollectionViewFlowLayout &&
+						controller.CollectionView.VisibleCells.Length > 0,
+						message: "The carousel did not install the flow layout.");
+				}
+
+				scrolledCount = thresholdReachedCount = 0;
+				controller.CollectionView.SetContentOffset(new CoreGraphics.CGPoint(300 * 7, 0), false);
+
+				await AssertEventually(() => scrolledCount > 0, message: "Scrolled was not raised.");
+				await AssertEventually(() => thresholdReachedCount > 0,
+					message: "RemainingItemsThresholdReached was not raised for item 7.");
+			});
+		}
+
+		public class FlowLayoutCarouselViewHandler2 : CarouselViewHandler2
+		{
+			public bool UseFlowLayout { get; set; }
+
+			protected override UIKit.UICollectionViewLayout SelectLayout() => UseFlowLayout
+				? new UIKit.UICollectionViewFlowLayout
+				{
+					ScrollDirection = UIKit.UICollectionViewScrollDirection.Horizontal,
+					ItemSize = new CoreGraphics.CGSize(300, 100),
+					MinimumLineSpacing = 0,
+				}
+				: base.SelectLayout();
+		}
+
+		// Swiping past the last or first item lands on a copy of an item, and the carousel then
+		// jumps to the real item. That jump is not a scroll: Scrolled must report one page per swipe.
+		[Fact(DisplayName = "Looping CarouselView Doesn't Report Loop Correction As A Scroll")]
+		public async Task LoopingCarouselViewDoesNotReportLoopCorrectionAsAScroll()
+		{
+			SetupCarouselViewHandler2();
+
+			var carouselView = CreateThresholdCarouselView(loop: true);
+			var scrolled = new List<ItemsViewScrolledEventArgs>();
+			carouselView.Scrolled += (_, e) => scrolled.Add(e);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carouselView, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+
+				// The section scrolls in a scroll view that UIKit adds inside the collection view.
+				var sectionScrollView = FindSectionScrollView(controller.CollectionView);
+				Assert.NotNull(sectionScrollView);
+				var pageWidth = sectionScrollView.Bounds.Width;
+
+				// Rows: 0 is the copy of item 9, 1-10 are items 0-9, 11 is the copy of item 0.
+				// The first report after loading has no earlier offset to compare with.
+				await SwipeToRow(2, expectedItem: 1, expectedDelta: null);
+				await SwipeToRow(1, expectedItem: 0, expectedDelta: -pageWidth);
+				await SwipeToRow(0, expectedItem: 9, expectedDelta: -pageWidth);
+				await SwipeToRow(9, expectedItem: 8, expectedDelta: -pageWidth);
+				await SwipeToRow(10, expectedItem: 9, expectedDelta: pageWidth);
+				await SwipeToRow(11, expectedItem: 0, expectedDelta: pageWidth);
+				await SwipeToRow(2, expectedItem: 1, expectedDelta: pageWidth);
+
+				async Task SwipeToRow(int row, int expectedItem, double? expectedDelta)
+				{
+					// After the loop correction the section is on the real item, so step from there.
+					var currentRow = Math.Round(sectionScrollView.ContentOffset.X / pageWidth);
+					if (expectedDelta is double delta)
+					{
+						Assert.Equal(row - Math.Sign(delta), currentRow);
+					}
+
+					scrolled.Clear();
+					sectionScrollView.SetContentOffset(new CoreGraphics.CGPoint(row * pageWidth, 0), false);
+					await AssertEventually(() => scrolled.Count > 0 && scrolled[^1].CenterItemIndex == expectedItem,
+						message: $"Scrolled was not raised for item {expectedItem} (got {string.Join(", ", scrolled.Select(e => e.CenterItemIndex))}).");
+					await Task.Delay(300);
+
+					Assert.All(scrolled, e => Assert.True(Math.Abs(e.HorizontalDelta) <= pageWidth + 1,
+						$"Scrolled reported a delta of {e.HorizontalDelta} for one page of {pageWidth}."));
+					if (expectedDelta is double totalDelta)
+					{
+						Assert.True(Math.Abs(totalDelta - scrolled.Sum(e => e.HorizontalDelta)) < 1,
+							$"Swiping to row {row} reported deltas [{string.Join(", ", scrolled.Select(e => $"{e.CenterItemIndex}:{e.HorizontalDelta}@{e.HorizontalOffset}"))}], expected {totalDelta} in total.");
+					}
+				}
+			});
+		}
+
+		static UIKit.UIScrollView FindSectionScrollView(UIKit.UIView view)
+		{
+			foreach (var subview in view.Subviews)
+			{
+				if (subview is UIKit.UIScrollView scrollView && subview is not UIKit.UICollectionView)
+				{
+					return scrollView;
+				}
+
+				if (FindSectionScrollView(subview) is { } nested)
+				{
+					return nested;
+				}
+			}
+
+			return null;
+		}
+
+		async Task WaitForInitialPosition(CarouselViewController2 controller)
+		{
+			await AssertEventually(() => controller.InitialPositionSet &&
+				controller.CollectionView.VisibleCells.Length > 0,
+				message: "The carousel did not finish its initial layout.");
+			await WaitForQueuedInitialPositionPasses();
+		}
+
+		void SetupCarouselViewHandler2()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, CarouselViewHandler2>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+		}
+
+		static CarouselView CreateThresholdCarouselView(bool loop, IEnumerable<string> items = null)
+		{
+			items ??= Enumerable.Range(0, 10).Select(i => $"Item {i}").ToList();
+
+			return new CarouselView
+			{
+				Loop = loop,
+				HeightRequest = 100,
+				WidthRequest = 300,
+				RemainingItemsThreshold = 2,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
 		}
 
 		public class UserScrollingCarouselViewHandler2 : CarouselViewHandler2

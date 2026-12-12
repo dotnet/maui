@@ -35,13 +35,6 @@ namespace Microsoft.Maui.Platform
 			base.WillMoveToWindow(window);
 		}
 
-		/// <inheritdoc/>
-		/// <remarks>Adds the items of the context flyout of the text input, or of one of its parents, to the edit menu.</remarks>
-		[System.Runtime.Versioning.SupportedOSPlatform("ios16.0")]
-		[System.Runtime.Versioning.SupportedOSPlatform("maccatalyst16.0")]
-		public override UIMenu? GetEditMenu(UITextRange textRange, UIMenuElement[] suggestedActions) =>
-			ContextFlyoutEditMenu.AddItems(this, base.GetEditMenu(textRange, suggestedActions), suggestedActions);
-
 		public override UITextAlignment TextAlignment
 		{
 			get => base.TextAlignment;
@@ -152,6 +145,44 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
+		public override CGSize SizeThatFits(CGSize size)
+		{
+			var result = base.SizeThatFits(size);
+
+			if (!IsPlaceholderMeasured)
+				return result;
+
+			var constraint = size.Width > 0 && size.Width < nfloat.MaxValue ? size.Width : nfloat.MaxValue;
+			var placeholderWidth = GetPlaceholderSize(constraint).Width + (TextContainer.LineFragmentPadding * 2);
+			var width = (nfloat)Math.Max(result.Width, Math.Min(constraint, placeholderWidth));
+
+			return new CGSize(width, (nfloat)Math.Max(result.Height, GetPlaceholderContentHeight(width)));
+		}
+
+		bool IsPlaceholderMeasured =>
+			AllowAutoGrowth && _placeholderLabel is not null && !_placeholderLabel.Hidden && !string.IsNullOrEmpty(_placeholderLabel.Text);
+
+		CGSize GetPlaceholderSize(nfloat width) =>
+			_placeholderLabel.SizeThatFits(new CGSize(width - (TextContainer.LineFragmentPadding * 2), nfloat.MaxValue));
+
+		nfloat GetPlaceholderContentHeight(nfloat width) =>
+			GetPlaceholderSize(width).Height + TextContainerInset.Top + TextContainerInset.Bottom;
+
+		public override CGSize ContentSize
+		{
+			get => base.ContentSize;
+			set
+			{
+				var changed = base.ContentSize != value;
+				base.ContentSize = value;
+
+				if (changed
+					&& _verticalTextAlignment != Maui.TextAlignment.Start
+					&& Bounds.Height > value.Height * ZoomScale)
+					SetNeedsLayout();
+			}
+		}
+
 		public override void LayoutSubviews()
 		{
 			base.LayoutSubviews();
@@ -210,9 +241,16 @@ namespace Microsoft.Maui.Platform
 		void ShouldCenterVertically()
 		{
 			var contentHeight = ContentSize.Height;
+			if (IsPlaceholderMeasured)
+				contentHeight = (nfloat)Math.Max(contentHeight, GetPlaceholderContentHeight(Bounds.Width));
+
 			var availableSpace = Bounds.Height - contentHeight * ZoomScale;
 			if (availableSpace <= 0)
+			{
+				if (IsPlaceholderMeasured && ContentOffset.Y < 0)
+					ContentOffset = default;
 				return;
+			}
 			ContentOffset = VerticalTextAlignment switch
 			{
 				Maui.TextAlignment.Center => new CGPoint(0, -Math.Max(1, availableSpace / 2)),

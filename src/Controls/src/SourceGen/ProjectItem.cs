@@ -13,15 +13,6 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 
 	public bool EnablePreviewFeatures => Options.IsTrue("build_property.EnablePreviewFeatures");
 
-	public bool EnableHotReload => !Options.IsFalse("build_property.MauiEnableHotReload");
-
-	/// <summary>
-	/// Infers DataTemplate item types from ItemsSource. Set
-	/// <c>MauiXamlInferDataTemplateDataType=false</c> to retain inherited template annotations.
-	/// Explicit x:DataType annotations (including x:Null) always take precedence.
-	/// </summary>
-	public bool InferDataTemplateDataType => !Options.IsFalse("build_property.MauiXamlInferDataTemplateDataType");
-
 	public bool EnableLineInfo
 	{
 		get
@@ -54,6 +45,14 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 		}
 	}
 
+	bool UsesLegacyHotReload
+		=> Options.GetValueOrNull("build_property.MauiXamlHotReload")?.Trim().Equals("Legacy", StringComparison.OrdinalIgnoreCase) == true;
+
+	// Legacy mode must provide a fallback for pages that would otherwise use incremental Hot Reload,
+	// even when the project disables XAML diagnostics.
+	public bool EnableLegacyHotReload
+		=> UsesLegacyHotReload ? EnableDiagnostics || IsIncrementalHotReloadRequested : EnableDiagnostics && !IsIncrementalHotReloadRequested;
+
 	/// <summary>
 	/// Whether to emit <c>XamlComponentRegistry.Register()</c> calls and the
 	/// <c>XamlIncrementalHotReloadHandler.Track()</c> call into the generated
@@ -61,12 +60,12 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 	/// Defaults to <see langword="false"/> until the feature is complete.
 	/// </summary>
 	public bool EnableIncrementalHotReload
+		=> !UsesLegacyHotReload && IsIncrementalHotReloadRequested;
+
+	bool IsIncrementalHotReloadRequested
 	{
 		get
 		{
-			if (!EnableHotReload || string.Equals(Options.GetValueOrNull("build_property.MauiXamlHotReload")?.Trim(), "Legacy", StringComparison.OrdinalIgnoreCase))
-				return false;
-
 			if (Options.IsTrue("build_metadata.additionalfiles.EnableIncrementalHotReload"))
 				return true;
 			if (Options.IsFalse("build_metadata.additionalfiles.EnableIncrementalHotReload"))
@@ -124,23 +123,6 @@ record ProjectItem(AdditionalText AdditionalText, AnalyzerConfigOptions Options)
 				return false;
 			// Default to true for lazy resources (perf improvement)
 			return true;
-		}
-	}
-
-	/// <summary>
-	/// When true, styles with a compile-time TargetType are populated lazily so that NativeAOT can remove
-	/// their setters when the target type is never instantiated. MSBuild defaults <c>MauiXamlTrimmableStyles</c>
-	/// to <c>$(PublishAot)</c>; otherwise styles are created eagerly.
-	/// </summary>
-	public bool TrimmableStyles
-	{
-		get
-		{
-			if (Options.IsTrue("build_metadata.additionalfiles.TrimmableStyles"))
-				return true;
-			if (Options.IsFalse("build_metadata.additionalfiles.TrimmableStyles"))
-				return false;
-			return Options.IsTrue("build_property.MauiXamlTrimmableStyles");
 		}
 	}
 
