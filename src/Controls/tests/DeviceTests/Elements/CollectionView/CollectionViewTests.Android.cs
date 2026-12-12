@@ -886,6 +886,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, typeof(VerticalStackLayout))]
 		[InlineData(false, false, typeof(FooterStack))]
 		[InlineData(false, false, typeof(FooterGrid))]
+		[InlineData(false, false, typeof(ContentView))]
 		[InlineData(false, false, null, true)]
 		[InlineData(false, false, typeof(HorizontalStackLayout), true)]
 		[InlineData(false, false, typeof(VerticalStackLayout), true)]
@@ -913,7 +914,8 @@ namespace Microsoft.Maui.DeviceTests
 				Footer = useRelativeSource ? null : triggerProperty == nameof(VisualElement.Opacity) ? (object)(useExitAction ? 1d : 0.5d) : model,
 				FooterTemplate = new DataTemplate(() =>
 				{
-					Layout footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
+					View footer = footerType == typeof(ContentView) ? new ContentView()
+						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
 						: footerType == typeof(FooterStack) ? new FooterStack()
 						: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
 						: footerType == typeof(FooterGrid) ? new FooterGrid()
@@ -922,7 +924,7 @@ namespace Microsoft.Maui.DeviceTests
 					if (useDescendant)
 					{
 						sizingView = new Grid();
-						footer.Add(sizingView);
+						Assert.IsAssignableFrom<Layout>(footer).Add(sizingView);
 					}
 
 					if (useVisualState)
