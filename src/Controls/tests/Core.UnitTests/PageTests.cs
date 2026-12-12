@@ -372,6 +372,31 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SendApplicationPageDisappearingWhenCallbackDetachesPage()
+		{
+			var app = new PageTestApp();
+			var page = new ContentPage();
+			var window = app.LoadPage(page);
+			int notifications = 0;
+			app.PageDisappearing += (_, disappearingPage) =>
+			{
+				if (disappearingPage == page)
+					notifications++;
+			};
+			page.Disappearing += (_, _) =>
+			{
+				Assert.Equal(0, notifications);
+				window.Page = new ContentPage();
+			};
+
+			page.SendAppearing();
+			page.SendDisappearing();
+
+			Assert.Null(page.Parent);
+			Assert.Equal(1, notifications);
+		}
+
+		[Fact]
 		public void SendAppearing()
 		{
 			var page = new ContentPage();

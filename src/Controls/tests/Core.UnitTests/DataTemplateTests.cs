@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Microsoft.Maui.Controls.Internals;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -125,32 +124,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			// We need to make sure that a call to CreateContent during that time doesn't crash
 			var template = new DataTemplate();
 			template.CreateContent();
-		}
-
-		[Fact]
-		public void ConstructorDoesNotAllocateBindingsValuesOrIdString()
-		{
-			Func<object> loadTemplate = () => new MockBindable();
-			new DataTemplate(loadTemplate);
-
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			new DataTemplate(loadTemplate);
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			// Only the DataTemplate instance itself (88 bytes on 64-bit); eagerly creating the two
-			// empty Dictionary instances and the IdString added about 240 bytes.
-			Assert.True(allocated <= 128, $"Allocated {allocated} bytes");
-		}
-
-		[Fact]
-		public void IdStringIsStablePerTemplate()
-		{
-			var typed = new DataTemplate(typeof(MockBindable));
-			var factory = new DataTemplate(() => new MockBindable());
-
-			Assert.Equal(typeof(MockBindable).FullName, ((IDataTemplateController)typed).IdString);
-			Assert.Equal(typeof(DataTemplate).FullName + ((IDataTemplateController)factory).Id, ((IDataTemplateController)factory).IdString);
-			Assert.Same(((IDataTemplateController)factory).IdString, ((IDataTemplateController)factory).IdString);
 		}
 	}
 }

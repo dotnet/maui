@@ -11,7 +11,9 @@ namespace Microsoft.Maui
 	/// Reflection-based invoker for the legacy SetInvokeJavaScriptTarget overload. Use the JsonSerializerContext overload for NativeAOT-safe dispatch.
 	/// </summary>
 	[RequiresUnreferencedCode("Use SetInvokeJavaScriptTarget<T>(T target, JsonSerializerContext jsonSerializerContext) for trimming and NativeAOT compatibility.")]
+#if !NETSTANDARD
 	[RequiresDynamicCode("Use SetInvokeJavaScriptTarget<T>(T target, JsonSerializerContext jsonSerializerContext) for trimming and NativeAOT compatibility.")]
+#endif
 	internal sealed class ReflectionHybridWebViewInvoker : HybridWebViewInvoker
 	{
 		public ReflectionHybridWebViewInvoker(object target, Type targetType)
