@@ -1099,6 +1099,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ClippedImage", true)]
 	[InlineData("Entry", false)]
 	[InlineData("ClippedEntry", false)]
+#if !MACCATALYST
+	[InlineData("DatePicker", false)]
+	[InlineData("DatePicker", true)]
+	[InlineData("ClippedDatePicker", false)]
+#endif
 	[InlineData("Editor", false)]
 	[InlineData("Editor", true)]
 	[InlineData("Switch", false)]
@@ -1137,6 +1142,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 						Placeholder = "Action",
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
 					},
+#if !MACCATALYST
+					"DatePicker" => new DatePicker(),
+					"ClippedDatePicker" => new DatePicker
+					{
+						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
+					},
+#endif
 					"Editor" => new Editor { Text = "Action" },
 					"Switch" => new Switch(),
 					"CheckBox" => new CheckBox(),
@@ -1210,6 +1222,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				"Image" or "ClippedImage" => Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView),
 				"Entry" or "ClippedEntry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
+#if !MACCATALYST
+				"DatePicker" or "ClippedDatePicker" => Assert.IsType<MauiDatePicker>(Assert.IsType<DatePickerHandler>(itemHandler).PlatformView),
+#endif
 				"Editor" => Assert.IsType<MauiTextView>(Assert.IsType<EditorHandler>(itemHandler).PlatformView),
 				"Switch" => Assert.IsType<UISwitch>(Assert.IsType<SwitchHandler>(itemHandler).PlatformView),
 				"CheckBox" or "ClippedCheckBox" => Assert.IsType<MauiCheckBox>(Assert.IsType<CheckBoxHandler>(itemHandler).PlatformView),
@@ -1219,8 +1234,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
 			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch"
-				or "ClippedImage" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox" or "ClippedProgressBar"
-				|| (control == "Editor" && itemHandler.HasContainer)
+				or "ClippedImage" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox" or "ClippedProgressBar" or "ClippedDatePicker"
+				|| ((control is "Editor" or "DatePicker") && itemHandler.HasContainer)
 				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Same(templateRoot == item ? boundLayout.Handler?.PlatformView : templateRoot.Handler?.PlatformView, nativeRoot.Superview);
 			Assert.Equal(!transparent, nativeItem.Hidden);
@@ -1386,6 +1401,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 	[Theory]
 	[InlineData("Entry")]
+#if !MACCATALYST
+	[InlineData("ClippedDatePicker")]
+#endif
 	[InlineData("Editor")]
 	[InlineData("Switch")]
 	[InlineData("CheckBox")]
@@ -1418,6 +1436,19 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				};
 				itemHandler = new ImageHandler(mapper);
 			}
+#if !MACCATALYST
+			else if (control == "ClippedDatePicker")
+			{
+				var mapper = new PropertyMapper<IDatePicker, IDatePickerHandler>(DatePickerHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+				item = new DatePicker
+				{
+					IsVisible = false,
+					Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
+				};
+				itemHandler = new DatePickerHandler(mapper);
+			}
+#endif
 			else if (control == "Editor")
 			{
 				var mapper = new PropertyMapper<IEditor, IEditorHandler>(EditorHandler.Mapper).TrackFrameworkMappings();
@@ -1476,7 +1507,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			itemHandler.SetMauiContext(handler.MauiContext!);
 			item.Handler = itemHandler;
 			Assert.True(Assert.IsAssignableFrom<UIView>(itemHandler.PlatformView).Hidden);
-			if (control is "ClippedImage" or "ClippedProgressBar")
+			if (control is "ClippedImage" or "ClippedProgressBar" or "ClippedDatePicker")
 				Assert.True(Assert.IsType<WrapperView>(itemHandler.ContainerView).Hidden);
 			Assert.True(nativeSibling.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);

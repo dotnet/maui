@@ -8,9 +8,9 @@ namespace Microsoft.Maui.Controls
 	{
 		internal static new void RemapForControls()
 		{
-			// Adjust the mappings to preserve Controls.DatePicker legacy behaviors
 #if IOS
-			DatePickerHandler.Mapper.ReplaceMapping<DatePicker, IDatePickerHandler>(PlatformConfiguration.iOSSpecific.DatePicker.UpdateModeProperty.PropertyName, MapUpdateMode);
+			PropertyMapper.RegisterFrameworkMappings(DatePickerHandler.Mapper, static mapper =>
+				mapper.ReplaceMapping<DatePicker, IDatePickerHandler>(PlatformConfiguration.iOSSpecific.DatePicker.UpdateModeProperty.PropertyName, MapUpdateMode));
 #endif
 		}
 	}
