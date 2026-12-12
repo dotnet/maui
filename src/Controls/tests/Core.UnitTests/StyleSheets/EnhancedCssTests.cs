@@ -271,6 +271,22 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void RemovingTransformOriginRevealsIndependentAnchorValues()
+		{
+			var label = new Label { StyleClass = ["origin"], AnchorY = 0.7 };
+			CreatePage("label { -maui-anchor-x: 0.2; -maui-anchor-y: 0.3; } .origin { transform-origin: 0,0; }", label);
+			Assert.Equal(0, label.AnchorX);
+			Assert.Equal(0.7, label.AnchorY);
+			Assert.False(label.IsSet(VisualElement.TransformOriginProperty));
+
+			label.ClearValue(VisualElement.AnchorYProperty);
+			Assert.Equal(0, label.AnchorY);
+			label.StyleClass = [];
+			Assert.Equal(0.2, label.AnchorX);
+			Assert.Equal(0.3, label.AnchorY);
+		}
+
+		[Fact]
 		public void TransformNoneRevealsIndependentCssComponent()
 		{
 			var label = new Label();

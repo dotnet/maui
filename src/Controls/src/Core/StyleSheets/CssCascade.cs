@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.ApplicationModel;
+using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls.StyleSheets
 {
@@ -463,6 +464,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			Dictionary<BindableProperty, List<Candidate>>? byProperty = null;
 			Dictionary<BindableProperty, double>? transform = null;
 			var transformChosen = false;
+			var transformOriginChosen = false;
 
 			void Add(BindableProperty property, Candidate candidate)
 			{
@@ -517,6 +519,28 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					foreach (var (component, value) in transform)
 						Add(component, candidate.WithTransformValue(value));
 					transformChosen = true;
+				}
+				else if (name == "transform-origin")
+				{
+					if (transformOriginChosen)
+						continue;
+
+					Point origin;
+					if (IsKeyword(candidate.Value, "inherit") && element.Parent is VisualElement parent)
+					{
+						state.TrackParentProperty(VisualElement.AnchorXProperty);
+						state.TrackParentProperty(VisualElement.AnchorYProperty);
+						origin = new Point(parent.AnchorX, parent.AnchorY);
+					}
+					else if (TryConvert(element, VisualElement.TransformOriginProperty, candidate, parentState, state, out var value)
+						&& value is Point converted)
+						origin = converted;
+					else
+						continue;
+
+					Add(VisualElement.AnchorXProperty, candidate.WithTransformValue(origin.X));
+					Add(VisualElement.AnchorYProperty, candidate.WithTransformValue(origin.Y));
+					transformOriginChosen = true;
 				}
 				else if (stylable.GetProperty(name, inheriting: false) is { } property)
 					Add(property, candidate);
