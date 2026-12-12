@@ -942,8 +942,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else if (!_deliveringBackgroundChange &&
 				(_deliveringMainThreadChange || IsReorderingAhead ||
-				 _collectionView is not { AnchorMode: ScrollAnchorMode.None,
-					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
+				 !UsesSynchronousCollectionMoveCompatibility(snapshot) ||
 				 _pendingMainThreadChangeCount != 0 || _indexedSuffixCount != _pending.Count ||
 				 !ReferenceEquals(snapshot, _indexedSuffixSnapshot) || _orderedRemovalCount != 0 ||
 				 (_collectionView.IsGrouped && GroupedSource?.IsUniqueGroupSnapshot(snapshot) != true)))
@@ -954,6 +953,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var end = Math.Max(change.NewStartingIndex, change.OldStartingIndex) + count;
 			return count > 0 && end <= snapshot.Count && CanOvertake(snapshot, start, end);
 		}
+
+		bool UsesSynchronousCollectionMoveCompatibility(MarshalingObservableCollection snapshot) =>
+			_collectionView is
+			{
+				AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView
+			} ||
+			(_collectionView is
+			{
+				IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView
+			} && HasOnlyBackgroundReplacements(snapshot));
 
 		bool CanDeliverRemovalInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !_deliveringSelection && !IsReorderingAhead &&

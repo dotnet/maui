@@ -2713,11 +2713,15 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, true, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, false, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
-		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundReplacement(ItemsUpdatingScrollMode scrollMode, bool overlap, bool grouped)
+		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundReplacement(ItemsUpdatingScrollMode scrollMode, bool overlap, bool grouped,
+			bool replacementAfter = false)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
@@ -2732,14 +2736,21 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Layout(recycler);
-					Task.Run(() => items[overlap ? 2 : 0] = "x").GetAwaiter().GetResult();
-					items.Move(1, 2);
-					Assert.Equal(overlap ? 1 : 2, adapter.GetPositionForItem("b"));
-					Assert.Equal(overlap ? Array.Empty<string>() : new[] { "move:1:2:1|a,c,b" }, observer.Events);
+					Task.Run(() => items[overlap || replacementAfter ? 2 : 0] = "x").GetAwaiter().GetResult();
+					var move = replacementAfter ? "move:0:1:1|b,a,c" : "move:1:2:1|a,c,b";
+					if (replacementAfter)
+						items.Move(0, 1);
+					else
+						items.Move(1, 2);
+					Assert.Equal(replacementAfter ? 0 : overlap ? 1 : 2, adapter.GetPositionForItem("b"));
+					Assert.Equal(overlap ? Array.Empty<string>() : new[] { move }, observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(overlap
-						? new[] { "change:2:1|a,b,x", "move:1:2:1|a,x,b" }
-						: new[] { "move:1:2:1|a,c,b", "change:0:1|x,c,b" }, observer.Events);
+					Assert.Equal((overlap, replacementAfter) switch
+					{
+						(true, _) => new[] { "change:2:1|a,b,x", "move:1:2:1|a,x,b" },
+						(false, true) => new[] { move, "change:2:1|b,a,x" },
+						_ => new[] { move, "change:0:1|x,c,b" }
+					}, observer.Events);
 					Assert.Equal(items, Items(adapter.ItemsSource));
 					Assert.False(observer.NotifiedDuringLayout);
 				}
@@ -2757,6 +2768,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
 		[InlineData(false, true, ItemsUpdatingScrollMode.KeepItemsInView, true)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView, false)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepLastItemInView, false)]
 		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundInsertion(bool overlap, bool grouped,
 			ItemsUpdatingScrollMode mode, bool inline)
 		{

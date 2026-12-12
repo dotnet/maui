@@ -43,6 +43,8 @@ namespace Microsoft.Maui.Controls
 	/// an indexed ungrouped replacement outside native layout can precede disjoint indexed background replacements
 	/// and trailing insertions. An indexed replacement in a uniquely occurring group can precede disjoint indexed
 	/// background replacements when no other changes are pending.
+	/// An ungrouped move in this mode can also precede indexed background replacements outside the moved range
+	/// when no other changes are pending.
 	/// With <see cref="ScrollAnchorMode.Start"/>, <see cref="ScrollAnchorMode.End"/>, or both, the same switch
 	/// lets an indexed ungrouped replacement outside native layout precede disjoint background replacements
 	/// when only indexed background replacements are pending. With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,
