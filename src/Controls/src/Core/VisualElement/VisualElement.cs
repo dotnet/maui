@@ -1991,7 +1991,8 @@ namespace Microsoft.Maui.Controls
 
 			var effectiveVisibilityChanged = false;
 #if IOS || MACCATALYST
-			using var visibilityRefresh = (propertyName == null || propertyName == IsVisibleProperty.PropertyName)
+			using var visibilityRefresh = RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& (propertyName == null || propertyName == IsVisibleProperty.PropertyName)
 				&& Handler?.PlatformView is UIKit.UIView
 				? Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh()
 				: default;
