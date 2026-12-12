@@ -1766,7 +1766,8 @@ namespace Microsoft.Maui.Controls
 					if (_handlerItemsPending && Handler is ElementHandler materialHandler &&
 						materialHandler is IMaterialPickerHandler &&
 						materialHandler._mapper.GetProperty(nameof(ItemsSource)) is not null &&
-						GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+						(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
+						 (IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count)) &&
 						IsInputOnlySelectionBinding(SelectedIndexProperty))
 					{
 						_deferredItemsSourceHandler = null;

@@ -269,11 +269,15 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 
 #if ANDROID
-		[Fact]
-		public async Task MaterialItemsSourceMappingSeesRefreshedItems()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MaterialItemsSourceMappingSeesRefreshedItems(bool bindItem)
 		{
 			var picker = new Picker { BindingContext = new AncestorIndexContext(["A"], 0) };
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(AncestorIndexContext.Items), BindingMode.OneWay);
+			if (bindItem)
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(AncestorIndexContext.Item), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorIndexContext.Index), BindingMode.OneWay);
 
 			await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
