@@ -149,6 +149,45 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void MarginLonghandRefreshesUnspecifiedSidesWhenImplicitDynamicResourceChanges()
+		{
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			page.Resources["spacing"] = new Thickness(10);
+			page.Resources.Add(new Controls.Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = View.MarginProperty, Value = new DynamicResource("spacing") } },
+			});
+			page.Resources.Add(StyleSheet.FromString("label { margin-left: 1; }"));
+			Assert.Equal(new Thickness(1, 10, 10, 10), label.Margin);
+
+			page.Resources["spacing"] = new Thickness(20);
+			Assert.Equal(new Thickness(1, 20, 20, 20), label.Margin);
+		}
+
+		[Fact]
+		public void MarginLonghandRefreshesUnspecifiedSidesWhenBasedOnChangesUnderLocalValue()
+		{
+			static Controls.Style MarginStyle(double margin) => new Controls.Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = View.MarginProperty, Value = new Thickness(margin) } },
+			};
+
+			var label = new Label();
+			var implicitStyle = new Controls.Style(typeof(Label)) { BasedOn = MarginStyle(10) };
+			var page = new ContentPage { Content = label };
+			page.Resources.Add(implicitStyle);
+			page.Resources.Add(StyleSheet.FromString("label { margin-left: 1; }"));
+			Assert.Equal(new Thickness(1, 10, 10, 10), label.Margin);
+
+			label.Margin = new Thickness(99);
+			implicitStyle.BasedOn = MarginStyle(20);
+			Assert.Equal(new Thickness(99), label.Margin);
+			label.ClearValue(View.MarginProperty);
+			Assert.Equal(new Thickness(1, 20, 20, 20), label.Margin);
+		}
+
+		[Fact]
 		public void ExplicitInheritRefreshesWhenTheParentValueChanges()
 		{
 			var label = new Label();

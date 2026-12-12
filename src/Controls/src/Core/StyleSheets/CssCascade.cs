@@ -605,16 +605,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				if (element.GetContext(property) is { } context)
 				{
 					// Fill unspecified sides without baking a higher-priority value into the CSS slot.
-					var values = context.Values;
-					var topKey = values.GetSpecificity();
-					var nextKey = values.GetClearedSpecificity();
-					var implicitStyle = new SetterSpecificity(SetterSpecificity.StyleImplicit, 0, 0, 0);
-					if (topKey < winner && topKey != oldSpecificity && values.GetValue() is Thickness topValue)
-						fallback = topValue;
-					else if (nextKey < winner && nextKey != oldSpecificity && values.GetClearedValue() is Thickness nextValue)
-						fallback = nextValue;
-					else if (values.GetValue(implicitStyle) is Thickness implicitValue)
-						fallback = implicitValue;
+					if (context.Values.GetValueBelow(winner, oldSpecificity) is Thickness underlying)
+						fallback = underlying;
 				}
 			}
 			applied = new AppliedValue(winner, new Thickness(left ?? fallback.Left, top ?? fallback.Top,
