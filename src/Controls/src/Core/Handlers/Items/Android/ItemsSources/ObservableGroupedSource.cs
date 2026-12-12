@@ -275,6 +275,57 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (matchingGroup >= 0)
 				_groupCounts[matchingGroup] += change;
+			else if (change > 1)
+				ReconcileSpanningNativeInsertion(position, change);
+		}
+
+		void ReconcileSpanningNativeInsertion(int position, int count)
+		{
+			var offset = HasHeader ? 1 : 0;
+			var firstGroup = -1;
+			var remaining = count;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var oldCount = _groupCounts[n];
+				var oldEnd = offset + oldCount;
+				if (position > oldEnd)
+				{
+					offset = oldEnd;
+					continue;
+				}
+
+				var growth = CanReconcileNativeCount(group) ? group.Count - oldCount : 0;
+				if (position == oldEnd && growth <= 0 && firstGroup < 0)
+				{
+					offset = oldEnd;
+					continue;
+				}
+
+				var newEnd = oldEnd + growth;
+				var inserted = Math.Min(remaining, newEnd - position);
+				if (growth < 0 || inserted != growth
+					|| position < offset + (group.HasHeader ? 1 : 0)
+					|| position + inserted > newEnd - (group.HasFooter ? 1 : 0))
+					return;
+
+				if (firstGroup < 0)
+					firstGroup = n;
+
+				remaining -= inserted;
+				if (remaining == 0)
+				{
+					// Publish only after accounting for the entire range without crossing a surviving row.
+					for (int index = firstGroup; index <= n; index++)
+					{
+						if (CanReconcileNativeCount(_groups[index]))
+							_groupCounts[index] = _groups[index].Count;
+					}
+					return;
+				}
+
+				offset = position = newEnd;
+			}
 		}
 
 		void ReconcileNativeGroupRemoval(int position, int count)

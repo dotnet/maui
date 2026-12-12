@@ -1832,6 +1832,75 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task RemovingGroupsAfterNativeInsertionAcrossGroupsUsesPublishedCounts(bool emptyGroupBetween)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var second = new List<string> { "Second" };
+				var groups = new ObservableCollection<List<string>> { first, second, new() { "Survivor" } };
+				if (emptyGroupBetween)
+					groups.Insert(1, new());
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					first.Add("Added to first");
+					second.Insert(0, "Added to second");
+					adapter.NotifyItemRangeInserted(1, 2);
+
+					groups.Remove(second);
+					groups.Remove(first);
+					Assert.Equal(new[] { (2, 2), (0, 2) }, observer.Removals);
+					Assert.Equal(1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SpanningNativeInsertionDoesNotReconcileAcrossDecorations()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var second = new List<string> { "Second" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label())
+				};
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				first.Add("Added to first");
+				second.Insert(0, "Added to second");
+				source.ReconcileNativeGroupCount(2, 2);
+
+				groups.Remove(first);
+				Assert.Equal(("Remove", 0, 3), Assert.Single(notifier.Changes));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task NativeAndManagedInsertionsBothPublishGroupCounts(bool reentrant)
 		{
 			SetupBuilder();
