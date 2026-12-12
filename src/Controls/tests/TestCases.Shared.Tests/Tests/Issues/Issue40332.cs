@@ -96,22 +96,6 @@ public class Issue40332 : _IssuesUITest
 		WaitForLog("Command:A;Tapped:A@3/G2");
 	}
 
-	[TestCase("ModeSingle")]
-	[TestCase("ModeMultiple")]
-	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
-	public void ChildPointerActionsDoNotActivateTheCollectionWithSelectionEnabled(string mode)
-	{
-		ResetPage();
-		App.Tap("UseItems2WithCommandAndEvent");
-		App.Tap(mode);
-
-		ClickRowElement("InnerB");
-		ClickRowElement("GestureC");
-		ClickRowElement("ItemA");
-
-		WaitForLog("Inner:B;Gesture:C;Selection:A;Command:A;Tapped:A@0");
-	}
-
 	void ClickRowElement(string automationId)
 	{
 		ClickRowElement(App.WaitForElementAndGetRect(automationId));
@@ -210,15 +194,49 @@ public class Issue40332 : _IssuesUITest
 #endif
 	}
 
-	[Test]
+	[TestCase("ModeNone", "")]
+	[TestCase("ModeSingle", "Selection:A;")]
+	[TestCase("ModeMultiple", "Selection:A;")]
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
-	public void ItemTappedIsNotRaisedWhenAControlInsideTheItemHandlesTheTap()
+	public void ChildPointerActionsDoNotActivateTheCollection(string mode, string selectionLog)
 	{
 		ResetPage();
-		App.Tap("ModeNone");
+		EnableChildPointerScenario();
+		App.Tap(mode);
 
-		App.Tap("InnerB");
-		WaitForLog("Inner:B");
+		ActivateAtCenter("InnerB");
+		ActivateAtCenter("GestureC");
+		ActivateAtCenter("ItemA");
+		WaitForLog($"Inner:B;Gesture:C;{selectionLog}Command:A;Tapped:A@0");
+	}
+
+	void EnableChildPointerScenario()
+	{
+#if WINDOWS
+		App.Tap("UseItems2WithCommandAndEvent");
+#else
+		App.Tap("UseCommandAndEvent");
+#endif
+	}
+
+	void ActivateAtCenter(string automationId)
+	{
+		var (x, y) = GetPointerCenter(automationId);
+#if WINDOWS || MACCATALYST
+		App.Click(x, y);
+#else
+		App.TapCoordinates(x, y);
+#endif
+	}
+
+	(int X, int Y) GetPointerCenter(string automationId)
+	{
+		var bounds = App.WaitForElementAndGetRect(automationId);
+#if WINDOWS
+		return GetScreenCenter(bounds);
+#else
+		return (bounds.CenterX(), bounds.CenterY());
+#endif
 	}
 
 	[Test]

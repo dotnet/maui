@@ -59,7 +59,6 @@ public class Issue40332 : ContentPage
 					Children = { label, button }
 				};
 				grid.SetColumn(button, 1);
-#if WINDOWS
 				var gestureLabel = new Label { Text = "Gesture", Padding = new Thickness(12), VerticalOptions = LayoutOptions.Center };
 				gestureLabel.SetBinding(AutomationIdProperty, new Binding(".", stringFormat: "Gesture{0}"));
 				gestureLabel.SetBinding(SemanticProperties.DescriptionProperty, new Binding(".", stringFormat: "Gesture{0}"));
@@ -69,7 +68,6 @@ public class Issue40332 : ContentPage
 				grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 				grid.SetColumn(gestureLabel, 2);
 				grid.Children.Add(gestureLabel);
-#endif
 				return grid;
 			}),
 			GroupHeaderTemplate = new DataTemplate(() =>
@@ -142,6 +140,7 @@ public class Issue40332 : ContentPage
 								}),
 							}
 						},
+						CreateButton("UseCommandAndEvent", () => _collectionView.ItemTappedCommand = new Command(p => Log($"Command:{p}"))),
 #if WINDOWS
 						new HorizontalStackLayout
 						{
