@@ -1093,6 +1093,41 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void HotReloadContentTakesPrecedenceOverRegisteredEnhancedRules()
+		{
+			const string path = "HotReload/enhanced.css";
+			const string hotReloadSwitch = "Microsoft.Maui.RuntimeFeature.IsHotReloadEnabled";
+			var assembly = typeof(EnhancedCssTests).Assembly;
+			StyleSheet.RegisterCompiledEnhancedCss(StyleSheet.GetCompiledKey(assembly, path),
+				() => [new CompiledCssRule("label", [new("color", "red")])], []);
+
+			object instance = null;
+			var previousHotReload = RuntimeFeature.IsHotReloadEnabled;
+			AppContext.SetSwitch(hotReloadSwitch, true);
+			var previousProvider = ResourceLoader.ResourceProvider2;
+			try
+			{
+				ResourceLoader.ResourceProvider2 = query =>
+				{
+					instance = query.Instance;
+					return new ResourceLoader.ResourceLoadingResponse { ResourceContent = "label { color: blue; }" };
+				};
+				var sheet = StyleSheet.FromResource(path, assembly);
+				var label = new Label();
+				var page = new ContentPage { Content = label };
+				page.Resources.Add(sheet);
+
+				Assert.Same(sheet, instance);
+				Assert.Equal(Colors.Blue, label.TextColor);
+			}
+			finally
+			{
+				ResourceLoader.ResourceProvider2 = previousProvider;
+				AppContext.SetSwitch(hotReloadSwitch, previousHotReload);
+			}
+		}
+
+		[Fact]
 		public void ImportBudgetLeavesTheRootRulesInSourceOrder()
 		{
 			const string root = "ImportBudget/app.css";
