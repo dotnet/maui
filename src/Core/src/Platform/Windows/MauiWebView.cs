@@ -94,62 +94,62 @@ namespace Microsoft.Maui.Platform
 			NavigateToString(htmlWithScript);
 		}
 
-		public async void LoadUrl(string? url) => await LoadUrlAsync(url, null);
+		public void LoadUrl(string? url) => LoadUrlAsync(url, null).FireAndForget();
 
-		async void IWebViewRequestDelegate.LoadUrl(string? url, IReadOnlyDictionary<string, string>? headers) =>
-			await LoadUrlAsync(url, headers);
+		void IWebViewRequestDelegate.LoadUrl(string? url, IReadOnlyDictionary<string, string>? headers) =>
+			LoadUrlAsync(url, headers).FireAndForget();
 
 		internal async Task LoadUrlAsync(string? url, IReadOnlyDictionary<string, string>? headers)
 		{
 			var version = ++_loadVersion;
-			var view = GetVirtualView();
-			if (_disconnected)
-				return;
-
-			var headerSnapshot = WebViewRequestHeaderScope.Snapshot(headers);
-			_loadHasHeaders = headerSnapshot is not null;
-			Uri uri = new Uri(url ?? string.Empty, UriKind.RelativeOrAbsolute);
 			WebViewHandler? handler = null;
-			_handler?.TryGetTarget(out handler);
-			var attachedView = ((IElementHandler?)handler)?.PlatformView as WebView2;
-			bool isLocal = IsLocalAppDirUrl(url ?? string.Empty);
-			bool isHostless = uri.IsAbsoluteUri && uri.Host.Length == 0;
-			bool isHttp = uri.IsAbsoluteUri && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
-			bool allowDuringCreation = headerSnapshot is null && view is not null &&
-				(view.Cookies is null || isHostless);
-			bool nativeManaged = headerSnapshot is null && view is not null && attachedView is not null &&
-				!ReferenceEquals(attachedView, this);
-
-			bool OwnsSecondaryLoad() =>
-				!_disconnected && _loadVersion == version &&
-				ReferenceEquals(((IElementHandler?)handler)?.PlatformView, attachedView) &&
-				ReferenceEquals(((IElementHandler?)handler)?.VirtualView, view);
-
-			if (isLocal)
-			{
-				await EnsureCoreWebView2Async();
-				if (nativeManaged ? !OwnsSecondaryLoad() : !IsCurrentLoad(version, view, allowDuringCreation))
-					return;
-
-				var coreWebView = GetCoreWebView2ForNavigation();
-				if (coreWebView is null)
-					return;
-
-				coreWebView.SetVirtualHostNameToFolderMapping(
-					LocalHostName,
-					ApplicationPath,
-					Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
-
-				if (!uri.IsAbsoluteUri)
-					uri = new Uri(LocalScheme + url, UriKind.RelativeOrAbsolute);
-			}
-
-			bool allowStandaloneNavigation = view is null && headerSnapshot is null &&
-				isHostless && (uri.IsFile || uri.Scheme == "data" ||
-					string.Equals(uri.AbsoluteUri, "about:blank", StringComparison.OrdinalIgnoreCase));
-
 			try
 			{
+				if (_disconnected)
+					return;
+
+				_handler?.TryGetTarget(out handler);
+				var view = ((IElementHandler?)handler)?.VirtualView as IWebView;
+				var headerSnapshot = WebViewRequestHeaderScope.Snapshot(headers);
+				_loadHasHeaders = headerSnapshot is not null;
+				var uri = new Uri(url ?? string.Empty, UriKind.RelativeOrAbsolute);
+				var attachedView = ((IElementHandler?)handler)?.PlatformView as WebView2;
+				bool isLocal = IsLocalAppDirUrl(url ?? string.Empty);
+				bool isHostless = uri.IsAbsoluteUri && uri.Host.Length == 0;
+				bool isHttp = uri.IsAbsoluteUri && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+				bool allowDuringCreation = headerSnapshot is null && view is not null &&
+					(view.Cookies is null || isHostless);
+				bool nativeManaged = headerSnapshot is null && view is not null && attachedView is not null &&
+					!ReferenceEquals(attachedView, this);
+
+				bool OwnsSecondaryLoad() =>
+					!_disconnected && _loadVersion == version &&
+					ReferenceEquals(((IElementHandler?)handler)?.PlatformView, attachedView) &&
+					ReferenceEquals(((IElementHandler?)handler)?.VirtualView, view);
+
+				if (isLocal)
+				{
+					await EnsureCoreWebView2Async();
+					if (nativeManaged ? !OwnsSecondaryLoad() : !IsCurrentLoad(version, view, allowDuringCreation))
+						return;
+
+					var coreWebView = GetCoreWebView2ForNavigation();
+					if (coreWebView is null)
+						return;
+
+					coreWebView.SetVirtualHostNameToFolderMapping(
+						LocalHostName,
+						ApplicationPath,
+						Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
+
+					if (!uri.IsAbsoluteUri)
+						uri = new Uri(LocalScheme + url, UriKind.RelativeOrAbsolute);
+				}
+
+				bool allowStandaloneNavigation = view is null && headerSnapshot is null &&
+					isHostless && (uri.IsFile || uri.Scheme == "data" ||
+						string.Equals(uri.AbsoluteUri, "about:blank", StringComparison.OrdinalIgnoreCase));
+
 				if (handler is not null && headerSnapshot is not null && !IsUriWithLocalScheme(uri))
 				{
 					await EnsureCoreWebView2Async();
@@ -191,7 +191,15 @@ namespace Microsoft.Maui.Platform
 			}
 			catch (Exception exc)
 			{
-				Debug.WriteLine(nameof(MauiWebView), $"Failed to load: {uri} {exc}");
+				if (_loadVersion == version)
+					_loadHasHeaders = false;
+
+				var logger = handler?.MauiContext?.CreateLogger<WebViewHandler>() ??
+					IPlatformApplication.Current?.Services.CreateLogger<WebViewHandler>();
+				if (logger is not null)
+					logger.LogWarning(exc, "Failed to load the WebView URL.");
+				else
+					Trace.TraceWarning("Failed to load the WebView URL: {0}", exc);
 			}
 		}
 

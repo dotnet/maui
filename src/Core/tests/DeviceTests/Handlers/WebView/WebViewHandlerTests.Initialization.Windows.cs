@@ -97,6 +97,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RequestDelegateLogsMalformedUrlWithoutNavigating()
+		{
+			var logger = new WebViewInitializationLogger();
+			EnsureHandlerCreated(builder =>
+				builder.Services.AddSingleton<ILogger<WebViewHandler>>(logger));
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(new WebViewStub());
+				var platformView = Assert.IsType<MauiWebView>(handler.PlatformView);
+				try
+				{
+					const string malformedUrl = "https://[";
+					var headers = new Dictionary<string, string> { ["X-Maui-Test"] = "value" };
+					var originalSource = platformView.Source;
+					((IWebViewRequestDelegate)platformView).LoadUrl(malformedUrl, headers);
+
+					Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning &&
+						entry.Exception is UriFormatException);
+					Assert.Equal(originalSource, platformView.Source);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+					platformView.Close();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task StandaloneMauiWebViewLoadsDataUrlWithoutVirtualView()
 		{
 			await InvokeOnMainThreadAsync(async () =>
