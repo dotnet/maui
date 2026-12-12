@@ -916,9 +916,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
 				 _pendingMainThreadChangeCount != 0 || _indexedSuffixCount != _pending.Count ||
 				 !ReferenceEquals(snapshot, _indexedSuffixSnapshot) || _orderedRemovalCount != 0 ||
-				 (_collectionView.IsGrouped && ((_collectionView.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset &&
-					_orderedAddIndices is { Count: > 0 }) ||
-					GroupedSource?.IsUniqueGroupSnapshot(snapshot) != true))))
+				 (_collectionView.IsGrouped && GroupedSource?.IsUniqueGroupSnapshot(snapshot) != true)))
 				return false;
 
 			var start = Math.Min(change.NewStartingIndex, change.OldStartingIndex);
