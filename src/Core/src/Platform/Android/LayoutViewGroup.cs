@@ -7,6 +7,7 @@ using Android.Views;
 using Android.Widget;
 using AndroidX.Core.View;
 using Microsoft.Maui.Graphics;
+using ARect = Android.Graphics.Rect;
 using Rectangle = Microsoft.Maui.Graphics.Rect;
 using Size = Microsoft.Maui.Graphics.Size;
 
@@ -22,6 +23,7 @@ namespace Microsoft.Maui.Platform
 		// future or subclass override is respected rather than hardcoding true.
 		public override bool HasOverlappingRendering => Alpha >= 1.0f && base.HasOverlappingRendering;
 
+		readonly ARect _clipRect = new();
 		readonly Context _context;
 		bool _didSafeAreaEdgeConfigurationChange = true;
 		bool _isInsetListenerSet;
@@ -58,20 +60,7 @@ namespace Microsoft.Maui.Platform
 		protected override void OnAttachedToWindow()
 		{
 			base.OnAttachedToWindow();
-			PlatformFocusTracker.Observe(this);
 			_isInsetListenerSet = MauiWindowInsetListenerExtensions.TrySetMauiWindowInsetListener(this, _context);
-		}
-
-		protected override void OnFocusChanged(bool gainFocus, FocusSearchDirection direction, global::Android.Graphics.Rect? previouslyFocusedRect)
-		{
-			var notifyBeforeNative = PlatformFocusTracker.NotifyBeforeNativeFocusCallback(gainFocus);
-			if (notifyBeforeNative)
-				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
-
-			base.OnFocusChanged(gainFocus, direction, previouslyFocusedRect);
-
-			if (!notifyBeforeNative && !PlatformFocusTracker.HasWindowFocusObserver(this))
-				PlatformFocusTracker.OnFocusChanged(this, gainFocus);
 		}
 
 		protected override void OnDetachedFromWindow()
@@ -106,7 +95,7 @@ namespace Microsoft.Maui.Platform
 		// apply to ViewHandlerExtensions.MeasureVirtualView
 		protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
 		{
-			if (CrossPlatformLayout is null)
+			if (CrossPlatformMeasure == null)
 			{
 				base.OnMeasure(widthMeasureSpec, heightMeasureSpec);
 				return;
@@ -148,7 +137,7 @@ namespace Microsoft.Maui.Platform
 		// apply to ViewHandlerExtensions.MeasureVirtualView
 		protected override void OnLayout(bool changed, int l, int t, int r, int b)
 		{
-			if (CrossPlatformLayout is null)
+			if (CrossPlatformArrange == null || _context == null)
 			{
 				return;
 			}
@@ -171,8 +160,9 @@ namespace Microsoft.Maui.Platform
 
 			if (ClipsToBounds)
 			{
-				// One JNI call, without a Rect peer per view
-				PlatformInterop.SetClipBounds(this, 0, 0, r - l, b - t);
+				_clipRect.Right = r - l;
+				_clipRect.Bottom = b - t;
+				ClipBounds = _clipRect;
 			}
 			else
 			{
