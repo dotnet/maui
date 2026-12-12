@@ -90,6 +90,29 @@ namespace Microsoft.Maui.DeviceTests
 				AppContext.SetSwitch(switchName, originalValue);
 			}
 		}
+
+		[Fact]
+		public async Task RightExecuteActionsUseOnlyTheFirstDeclaredAction()
+		{
+			SetupBuilder();
+			var rightItems = new SwipeItems
+			{
+				new SwipeItem { Text = "Favorite" },
+				new SwipeItem { Text = "Delete" }
+			};
+			rightItems.Mode = SwipeMode.Execute;
+
+			var swipeView = new SwipeView
+			{
+				Content = new Label { Text = "Row" },
+				RightItems = rightItems
+			};
+
+			await AttachAndRun<SwipeViewHandler>(swipeView, handler =>
+			{
+				Assert.Equal("Favorite", Assert.Single(handler.PlatformView.RightItems).Text);
+			});
+		}
 #endif
 
 #if !WINDOWS
