@@ -110,11 +110,11 @@ namespace Microsoft.Maui.Controls
             UpdateLeftBarButtonItem();
         }
 
-        public override UIViewController ChildViewControllerForHomeIndicatorAutoHidden =>
-            (Child?.Handler as IPlatformViewHandler)?.ViewController ?? this;
+        public override UIViewController? ChildViewControllerForHomeIndicatorAutoHidden =>
+            (Child?.Handler as IPlatformViewHandler)?.ViewController ?? base.ChildViewControllerForHomeIndicatorAutoHidden;
 
-        public override UIViewController ChildViewControllerForStatusBarHidden() =>
-            (Child?.Handler as IPlatformViewHandler)?.ViewController ?? this;
+        public override UIViewController? ChildViewControllerForStatusBarHidden() =>
+            (Child?.Handler as IPlatformViewHandler)?.ViewController ?? base.ChildViewControllerForStatusBarHidden();
 
 #if !MACCATALYST
         public override UIViewController ChildViewControllerForStatusBarStyle() =>
@@ -216,12 +216,6 @@ namespace Microsoft.Maui.Controls
             UpdateLeftBarButtonItem();
 
             base.ViewWillAppear(animated);
-        }
-
-        public override void ViewDidAppear(bool animated)
-        {
-            base.ViewDidAppear(animated);
-            TabbedPage.OnNavigationChildAppeared(Child, this);
         }
 
         public override void ViewWillLayoutSubviews()
@@ -817,11 +811,9 @@ namespace Microsoft.Maui.Controls
 
         void OnToolbarItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == ToolbarItem.IsVisibleProperty.PropertyName ||
-                (sender is ToolbarItem { IsVisible: true } &&
-                    (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
-                     e.PropertyName == MenuItem.TextProperty.PropertyName ||
-                     e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName)))
+            if (e.PropertyName == MenuItem.IsEnabledProperty.PropertyName ||
+                e.PropertyName == MenuItem.TextProperty.PropertyName ||
+                e.PropertyName == MenuItem.IconImageSourceProperty.PropertyName)
             {
                 if (!_toolbarUpdatePending)
                 {
@@ -878,8 +870,6 @@ namespace Microsoft.Maui.Controls
             {
                 item.PropertyChanged += OnToolbarItemPropertyChanged;
                 _trackedToolbarItems.Add(item);
-                if (!item.IsVisible)
-                    continue;
 
                 if (item.Order == ToolbarItemOrder.Secondary)
                 {

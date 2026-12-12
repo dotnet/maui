@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections;
+using System.IO;
 using System.Threading;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
@@ -12,16 +13,22 @@ namespace Microsoft.Maui.Resizetizer
 	/// Base class for tasks that need long-running cancellable asynchronous tasks 
 	/// that don't block the UI thread in the IDE.
 	/// </summary>
-	public class AsyncTask : Task, ICancelableTask, IMultiThreadableTask
+	public class AsyncTask : Task, ICancelableTask
 	{
 		readonly CancellationTokenSource cts = new CancellationTokenSource();
-		readonly Queue eventQueue = new Queue();
-		readonly object eventlock = new object();
-		readonly int uiThreadId;
-		bool cancellationRequested;
-		bool cancellationSignaled;
-		bool completed;
-		int disposed;
+		readonly Queue logMessageQueue = new Queue();
+		readonly Queue warningMessageQueue = new Queue();
+		readonly Queue errorMessageQueue = new Queue();
+		readonly Queue customMessageQueue = new Queue();
+		readonly ManualResetEvent logDataAvailable = new ManualResetEvent(false);
+		readonly ManualResetEvent errorDataAvailable = new ManualResetEvent(false);
+		readonly ManualResetEvent warningDataAvailable = new ManualResetEvent(false);
+		readonly ManualResetEvent customDataAvailable = new ManualResetEvent(false);
+		readonly ManualResetEvent taskCancelled = new ManualResetEvent(false);
+		readonly ManualResetEvent completed = new ManualResetEvent(false);
+		bool isRunning = true;
+		object eventlock = new object();
+		int uiThreadId = 0;
 
 		/// <summary>
 		/// Indicates if the task will yield the node during tool execution.
@@ -34,16 +41,10 @@ namespace Microsoft.Maui.Resizetizer
 		public CancellationToken CancellationToken => cts.Token;
 
 		/// <summary>
-		/// The per-project environment provided by MSBuild. Use it to resolve relative paths and
-		/// read environment variables instead of the process-wide working directory and environment.
+		/// Gets the current working directory for the task, which is captured at task 
+		/// creation time from <see cref="Directory.GetCurrentDirectory"/>.
 		/// </summary>
-		public TaskEnvironment TaskEnvironment { get; set; } = TaskEnvironment.Fallback;
-
-		/// <summary>
-		/// Gets the directory relative paths are resolved against: the project directory provided
-		/// by <see cref="TaskEnvironment"/>.
-		/// </summary>
-		protected string WorkingDirectory => TaskEnvironment.ProjectDirectory;
+		protected string WorkingDirectory { get; private set; }
 
 		[Obsolete("Do not use the Log.LogXXXX from within your Async task as it will Lock the Visual Studio UI. Use the this.LogXXXX methods instead.")]
 		private new TaskLoggingHelper Log => base.Log;
@@ -54,17 +55,11 @@ namespace Microsoft.Maui.Resizetizer
 		public AsyncTask()
 		{
 			YieldDuringToolExecution = false;
+			WorkingDirectory = Directory.GetCurrentDirectory();
 			uiThreadId = Thread.CurrentThread.ManagedThreadId;
 		}
 
-		public void Cancel()
-		{
-			lock (eventlock)
-			{
-				cancellationRequested = true;
-				Monitor.Pulse(eventlock);
-			}
-		}
+		public void Cancel() => taskCancelled.Set();
 
 		protected void Complete(System.Threading.Tasks.Task task)
 		{
@@ -76,14 +71,7 @@ namespace Microsoft.Maui.Resizetizer
 			Complete();
 		}
 
-		public void Complete()
-		{
-			lock (eventlock)
-			{
-				completed = true;
-				Monitor.Pulse(eventlock);
-			}
-		}
+		public void Complete() => completed.Set();
 
 		public void LogDebugTaskItems(string message, string[] items)
 		{
@@ -131,7 +119,7 @@ namespace Microsoft.Maui.Resizetizer
 					senderName: null,
 					importance: importance
 			);
-			EnqueueMessage(data);
+			EnqueueMessage(logMessageQueue, data, logDataAvailable);
 		}
 
 		public void LogError(string message) => LogCodedError(code: null, subcategory: null, message: message, file: null, lineNumber: 0);
@@ -176,7 +164,7 @@ namespace Microsoft.Maui.Resizetizer
 					helpKeyword: null,
 					senderName: null
 			);
-			EnqueueMessage(data);
+			EnqueueMessage(errorMessageQueue, data, errorDataAvailable);
 		}
 
 		public void LogWarning(string message) => LogCodedWarning(code: null, message: message, file: null, lineNumber: 0);
@@ -220,7 +208,7 @@ namespace Microsoft.Maui.Resizetizer
 					helpKeyword: null,
 					senderName: null
 			);
-			EnqueueMessage(data);
+			EnqueueMessage(warningMessageQueue, data, warningDataAvailable);
 		}
 
 		public void LogCustomBuildEvent(CustomBuildEventArgs e)
@@ -232,73 +220,40 @@ namespace Microsoft.Maui.Resizetizer
 				return;
 #pragma warning restore 618
 			}
-			EnqueueMessage(e);
+			EnqueueMessage(customMessageQueue, e, customDataAvailable);
 		}
 
 		public override bool Execute()
 		{
-			try
-			{
-				WaitForCompletion();
+			WaitForCompletion();
 #pragma warning disable 618
-				return !Log.HasLoggedErrors;
+			return !Log.HasLoggedErrors;
 #pragma warning restore 618
-			}
-			finally
+		}
+
+		private void EnqueueMessage(Queue queue, object item, ManualResetEvent resetEvent)
+		{
+			lock (queue.SyncRoot)
 			{
-				DisposeCancellationTokenSource();
+				queue.Enqueue(item);
+				lock (eventlock)
+				{
+					if (isRunning)
+						resetEvent.Set();
+				}
 			}
 		}
 
-		void EnqueueMessage(object item)
+		private void LogInternal<T>(Queue queue, Action<T> action, ManualResetEvent resetEvent)
 		{
-			lock (eventlock)
+			lock (queue.SyncRoot)
 			{
-				eventQueue.Enqueue(item);
-				Monitor.Pulse(eventlock);
-			}
-		}
-
-		void LogInternal(object args)
-		{
-			switch (args)
-			{
-				case BuildMessageEventArgs message:
-#pragma warning disable 618
-					Log.LogMessage(message.Importance, message.Message);
-#pragma warning restore 618
-					break;
-				case BuildErrorEventArgs error:
-#pragma warning disable 618
-					Log.LogError(
-						subcategory: error.Subcategory,
-						errorCode: error.Code,
-						helpKeyword: null,
-						file: error.File,
-						lineNumber: error.LineNumber,
-						columnNumber: error.ColumnNumber,
-						endLineNumber: error.EndLineNumber,
-						endColumnNumber: error.EndColumnNumber,
-						message: error.Message);
-#pragma warning restore 618
-					break;
-				case BuildWarningEventArgs warning:
-#pragma warning disable 618
-					Log.LogWarning(
-						subcategory: warning.Subcategory,
-						warningCode: warning.Code,
-						helpKeyword: null,
-						file: warning.File,
-						lineNumber: warning.LineNumber,
-						columnNumber: warning.ColumnNumber,
-						endLineNumber: warning.EndLineNumber,
-						endColumnNumber: warning.EndColumnNumber,
-						message: warning.Message);
-#pragma warning restore 618
-					break;
-				case CustomBuildEventArgs custom:
-					BuildEngine.LogCustomEvent(custom);
-					break;
+				while (queue.Count > 0)
+				{
+					var args = (T)queue.Dequeue();
+					action(args);
+				}
+				resetEvent.Reset();
 			}
 		}
 
@@ -314,55 +269,95 @@ namespace Microsoft.Maui.Resizetizer
 				((IBuildEngine3)BuildEngine).Reacquire();
 		}
 
-		protected void DisposeCancellationTokenSource()
-		{
-			if (Interlocked.Exchange(ref disposed, 1) == 0)
-				cts.Dispose();
-		}
-
 		protected void WaitForCompletion()
 		{
-			while (true)
+			WaitHandle[] handles = new WaitHandle[] {
+				logDataAvailable,
+				errorDataAvailable,
+				warningDataAvailable,
+				customDataAvailable,
+				taskCancelled,
+				completed,
+			};
+			try
 			{
-				object queuedEvent = null;
-				var signalCancellation = false;
-				var isCompleted = false;
-
-				lock (eventlock)
+				while (isRunning)
 				{
-					while (eventQueue.Count == 0 && !cancellationRequested && !completed)
-						Monitor.Wait(eventlock);
-
-					if (cancellationRequested && !cancellationSignaled)
+					var index = (WaitHandleIndex)System.Threading.WaitHandle.WaitAny(handles, TimeSpan.FromMilliseconds(10));
+					switch (index)
 					{
-						cancellationSignaled = true;
-						signalCancellation = true;
-					}
-
-					if (eventQueue.Count > 0)
-					{
-						queuedEvent = eventQueue.Dequeue();
-					}
-					else
-					{
-						isCompleted = completed;
+						case WaitHandleIndex.LogDataAvailable:
+							LogInternal<BuildMessageEventArgs>(logMessageQueue, (e) =>
+							{
+#pragma warning disable 618
+								Log.LogMessage(e.Importance, e.Message);
+#pragma warning restore 618
+							}, logDataAvailable);
+							break;
+						case WaitHandleIndex.ErrorDataAvailable:
+							LogInternal<BuildErrorEventArgs>(errorMessageQueue, (e) =>
+							{
+#pragma warning disable 618
+								Log.LogError(subcategory: null,
+								  errorCode: e.Code,
+								  helpKeyword: null,
+								  file: e.File,
+								  lineNumber: e.LineNumber,
+								  columnNumber: e.ColumnNumber,
+								  endLineNumber: e.EndLineNumber,
+								  endColumnNumber: e.EndColumnNumber,
+								  message: e.Message);
+#pragma warning restore 618
+							}, errorDataAvailable);
+							break;
+						case WaitHandleIndex.WarningDataAvailable:
+							LogInternal<BuildWarningEventArgs>(warningMessageQueue, (e) =>
+							{
+#pragma warning disable 618
+								Log.LogWarning(subcategory: null,
+								  warningCode: e.Code,
+								  helpKeyword: null,
+								  file: e.File,
+								  lineNumber: e.LineNumber,
+								  columnNumber: e.ColumnNumber,
+								  endLineNumber: e.EndLineNumber,
+								  endColumnNumber: e.EndColumnNumber,
+								  message: e.Message);
+#pragma warning restore 618
+							}, warningDataAvailable);
+							break;
+						case WaitHandleIndex.CustomDataAvailable:
+							LogInternal<CustomBuildEventArgs>(customMessageQueue, (e) =>
+							{
+								BuildEngine.LogCustomEvent(e);
+							}, customDataAvailable);
+							break;
+						case WaitHandleIndex.TaskCancelled:
+							Cancel();
+							cts.Cancel();
+							isRunning = false;
+							break;
+						case WaitHandleIndex.Completed:
+							isRunning = false;
+							break;
 					}
 				}
 
-				if (signalCancellation)
-				{
-					cts.Cancel();
-				}
-
-				if (queuedEvent is not null)
-				{
-					LogInternal(queuedEvent);
-					continue;
-				}
-
-				if (isCompleted)
-					return;
 			}
+			finally
+			{
+
+			}
+		}
+
+		private enum WaitHandleIndex
+		{
+			LogDataAvailable,
+			ErrorDataAvailable,
+			WarningDataAvailable,
+			CustomDataAvailable,
+			TaskCancelled,
+			Completed,
 		}
 	}
 }

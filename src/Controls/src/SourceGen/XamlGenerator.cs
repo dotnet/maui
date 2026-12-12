@@ -1,9 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Xml;
@@ -88,27 +86,44 @@ public class XamlGenerator : IIncrementalGenerator
 			.Select(GetSource)
 			.WithTrackingName(TrackingNames.XamlSourceProviderForCB);
 
-		var csharpParseOptionsProvider = initContext.CompilationProvider
-			.Select(static (compilation, _) => compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions)
-			.WithComparer(CSharpParseOptionsReferenceComparer.Instance);
+		var markedAttributeNamesInReferencesProvider = referenceCompilationProvider
+			.Select(static (compilation, ct) => GeneratedBindablePropertyDeclarations.GetMarkedAttributeNamesInReferences(compilation, ct))
+			.WithTrackingName(TrackingNames.MarkedAttributeNamesInReferencesProvider);
 
-		var xamlCodeBehindSyntaxProvider = xamlSourceProviderForCB
-			.Select(static (provider, _) => provider.source)
-			.WithComparer(StringComparer.Ordinal)
-			.Where(static source => source is not null)
-			.Select(static (source, _) => source!)
-			.Combine(csharpParseOptionsProvider)
-			.Select(static (pair, ct) => CSharpSyntaxTree.ParseText(pair.Left, options: pair.Right, cancellationToken: ct));
+		var generatedBindablePropertyStubsProvider = initContext.CompilationProvider
+			.Combine(markedAttributeNamesInReferencesProvider)
+			.Select(static (pair, ct) => GeneratedBindablePropertyDeclarations.GetStubDeclarations(pair.Left, pair.Right, ct))
+			.WithTrackingName(TrackingNames.GeneratedBindablePropertyStubsProvider);
 
-		var compilationWithCodeBehindProvider = xamlCodeBehindSyntaxProvider
-			.Collect()
-			.WithComparer(SyntaxTreeSequenceComparer.Instance)
-			.Combine(initContext.CompilationProvider)
-			.WithComparer(CodeBehindCompilationInputComparer.Instance)
-			.Select(static (t, ct) =>
+		initContext.RegisterSourceOutput(generatedBindablePropertyStubsProvider, static (context, declarations) =>
+		{
+			foreach (var problem in declarations.Problems)
 			{
-				ct.ThrowIfCancellationRequested();
-				return t.Item2.AddSyntaxTrees(t.Item1);
+				var location = Location.Create(problem.FilePath, problem.Span, problem.LineSpan);
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.UnrecognizedGeneratedMemberAccessibility, location, problem.AttributeName, problem.ArgumentName, problem.Value));
+			}
+		});
+
+		var compilationWithCodeBehindProvider = xamlSourceProviderForCB
+			.Collect()
+			.Combine(initContext.CompilationProvider)
+			.Combine(generatedBindablePropertyStubsProvider)
+			.Select(static (tuple, ct) =>
+			{
+				var t = tuple.Left;
+				var compilation = GeneratedBindablePropertyDeclarations.AddStubs(t.Right, tuple.Right, ct);
+				var options = compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions;
+				foreach (var (source, xamlItem, diagnostics) in t.Left)
+				{
+					ct.ThrowIfCancellationRequested();
+
+					if (source is not null)
+					{
+						var tree = CSharpSyntaxTree.ParseText(source, options: options, cancellationToken: ct);
+						compilation = compilation.AddSyntaxTrees(tree);
+					}
+				}
+				return compilation;
 			})
 			.WithTrackingName(TrackingNames.CompilationWithCodeBehindProvider);
 
@@ -268,7 +283,8 @@ public class XamlGenerator : IIncrementalGenerator
 						// Instead, keep the last few generations, newest first: a throwaway run with different XAML
 						// advances the cache to a generation the app never got, so UpdateComponent() patches each live
 						// instance from the generation it is at (https://github.com/dotnet/maui/issues/36937).
-						// An empty diff (a revert to the previous state, or a formatting/comment-only edit) needs
+						// An empty diff (a revert to the previous state, or a formatting/comment-only edit that moves no
+						// element when diagnostics are enabled, see XamlTreeDiff.SourceInfoChanges) needs
 						// no patch for instances at the previous generation, but still does for older ones.
 						var newKey = parsedNewRoot is null || effectiveNewIds is null ? null : NodeIdHelper.ComputeGenerationKey(xamlItem.Xaml!, parsedNewRoot, effectiveNewIds);
 						var baselines = new List<XamlHotReloadState.GenerationSnapshot>();
@@ -295,8 +311,10 @@ public class XamlGenerator : IIncrementalGenerator
 						{
 							freshIds = NodeIdHelper.AssignIds(parsedNewRoot, 0, out freshNextId);
 						}
-						XamlHotReloadState.Update(assemblyName, targetFramework, stateKey, xamlItem.Xaml!, parsedNewRoot, freshIds, freshNextId, 0, xamlItem.ProjectItem.HotReloadSessionToken);
-						ucCode = UpdateComponentCodeWriter.GenerateUpdateComponent(rootType, accessModifier, (string?)null);
+						XamlHotReloadState.Update(assemblyName, targetFramework, stateKey, xamlItem.Xaml!, parsedNewRoot, freshIds, freshNextId, 0, xamlItem.ProjectItem.HotReloadSessionToken, requiresReload: true);
+						// The empty UpdateComponent() is not dispatched; the companion signal tells the runtime that
+						// live instances were left at the previous XAML (https://github.com/dotnet/maui/issues/40605).
+						ucCode = GenerateStructuralResetUpdateComponent(xamlItem, rootType, accessModifier, assemblyName, targetFramework, stateKey);
 					}
 				}
 				else if (hadPreviousEntry
@@ -313,6 +331,15 @@ public class XamlGenerator : IIncrementalGenerator
 					// (https://github.com/dotnet/maui/issues/36937). The baselines are left untouched, so the
 					// output only depends on the inputs, never on evaluation order.
 					ucCode = GenerateUpdateComponentFromBaselines(xamlItem, ucRootType!, ucAccessModifier, assemblyName, targetFramework, stateKey, compilation, xmlnsCache, typeCache, sourceProductionContext);
+				}
+				else if (hadPreviousEntry
+					&& previousXaml == xamlItem.Xaml
+					&& canEmitUC
+					&& XamlHotReloadState.GetRequiresReload(assemblyName, targetFramework, stateKey, xamlItem.ProjectItem.HotReloadSessionToken))
+				{
+					// Same XAML as a structural-change generation: re-emit its output, so the signal doesn't
+					// change (and isn't reported again) on a re-evaluation or a C#-only edit.
+					ucCode = GenerateStructuralResetUpdateComponent(xamlItem, ucRootType!, ucAccessModifier, assemblyName, targetFramework, stateKey);
 				}
 				else if (!hadPreviousEntry && xamlItem.ProjectItem.EnableIncrementalHotReload && xamlItem.Xaml is not null)
 				{
@@ -457,114 +484,6 @@ $"""
 			=> value.GlobalUsings.GetHashCode();
 	}
 
-	sealed class SyntaxTreeSequenceComparer : IEqualityComparer<ImmutableArray<SyntaxTree>>
-	{
-		public static SyntaxTreeSequenceComparer Instance { get; } = new();
-
-		public bool Equals(ImmutableArray<SyntaxTree> x, ImmutableArray<SyntaxTree> y)
-		{
-			if (x.Length != y.Length)
-				return false;
-
-			for (var index = 0; index < x.Length; index++)
-			{
-				if (!ReferenceEquals(x[index], y[index]))
-					return false;
-			}
-
-			return true;
-		}
-
-		public int GetHashCode(ImmutableArray<SyntaxTree> trees)
-		{
-			var hashCode = 0;
-			foreach (var tree in trees)
-				hashCode = (hashCode * 31) + RuntimeHelpers.GetHashCode(tree);
-			return hashCode;
-		}
-	}
-
-	sealed class CSharpParseOptionsReferenceComparer : IEqualityComparer<CSharpParseOptions?>
-	{
-		public static CSharpParseOptionsReferenceComparer Instance { get; } = new();
-
-		public bool Equals(CSharpParseOptions? x, CSharpParseOptions? y)
-			=> ReferenceEquals(x, y);
-
-		public int GetHashCode(CSharpParseOptions? options)
-			=> options is null ? 0 : RuntimeHelpers.GetHashCode(options);
-	}
-
-	sealed class CodeBehindCompilationInputComparer : IEqualityComparer<(ImmutableArray<SyntaxTree> SyntaxTrees, Compilation Compilation)>
-	{
-		public static CodeBehindCompilationInputComparer Instance { get; } = new();
-
-		public bool Equals(
-			(ImmutableArray<SyntaxTree> SyntaxTrees, Compilation Compilation) x,
-			(ImmutableArray<SyntaxTree> SyntaxTrees, Compilation Compilation) y)
-			=> SyntaxTreeSequenceComparer.Instance.Equals(x.SyntaxTrees, y.SyntaxTrees)
-				&& CompilationInputComparer.Instance.Equals(x.Compilation, y.Compilation);
-
-		public int GetHashCode((ImmutableArray<SyntaxTree> SyntaxTrees, Compilation Compilation) input)
-			=> (SyntaxTreeSequenceComparer.Instance.GetHashCode(input.SyntaxTrees) * 31)
-				+ CompilationInputComparer.Instance.GetHashCode(input.Compilation);
-	}
-
-	sealed class CompilationInputComparer
-	{
-		public static CompilationInputComparer Instance { get; } = new();
-
-		public bool Equals(Compilation x, Compilation y)
-		{
-			if (ReferenceEquals(x, y))
-				return true;
-
-			if (x.AssemblyName != y.AssemblyName
-				|| !Equals(x.Options, y.Options)
-				|| !x.References.SequenceEqual(y.References))
-				return false;
-
-			var leftTrees = x.SyntaxTrees.ToImmutableArray();
-			var rightTrees = y.SyntaxTrees.ToImmutableArray();
-			if (leftTrees.Length != rightTrees.Length)
-				return false;
-
-			for (var index = 0; index < leftTrees.Length; index++)
-			{
-				var left = leftTrees[index];
-				var right = rightTrees[index];
-				if (ReferenceEquals(left, right))
-					continue;
-				if (left.FilePath != right.FilePath
-					|| !Equals(left.Options, right.Options))
-					return false;
-
-				var leftText = left.GetText();
-				var rightText = right.GetText();
-				if (leftText.Encoding != rightText.Encoding
-					|| leftText.ChecksumAlgorithm != rightText.ChecksumAlgorithm
-					|| !leftText.ContentEquals(rightText))
-					return false;
-			}
-
-			return true;
-		}
-
-		public int GetHashCode(Compilation compilation)
-		{
-			var hashCode = StringComparer.Ordinal.GetHashCode(compilation.AssemblyName ?? string.Empty);
-			hashCode = (hashCode * 31) + compilation.Options.GetHashCode();
-			foreach (var reference in compilation.References)
-				hashCode = (hashCode * 31) + reference.GetHashCode();
-			foreach (var tree in compilation.SyntaxTrees)
-			{
-				hashCode = (hashCode * 31) + StringComparer.Ordinal.GetHashCode(tree.FilePath);
-				hashCode = (hashCode * 31) + tree.Options.GetHashCode();
-			}
-			return hashCode;
-		}
-	}
-
 	private static string GetHintName(ProjectItem? projectItem, string suffix)
 	{
 		if (projectItem?.RelativePath is not string relativePath)
@@ -572,12 +491,27 @@ $"""
 			throw new InvalidOperationException("Project item or target path is null");
 		}
 
-		var prefix = Path.GetDirectoryName(relativePath).Replace(Path.DirectorySeparatorChar, '_').Replace(':', '_');
+		return GetUniqueHintName(relativePath, projectItem.Kind, suffix);
+	}
+
+	static readonly char[] FlattenedPathChars = ['_', ':'];
+
+	// Directory separators are flattened to '_' to keep generated file names readable, which on its
+	// own maps "Views/Foo.xaml" and "Views_Foo.xaml" to the same name, and Roslyn rejects duplicate
+	// hint names (https://github.com/dotnet/maui/issues/41440). Reserve the "__" prefix for hashed
+	// names so that a path containing a literal hash cannot collide with them.
+	internal static string GetUniqueHintName(string? path, string? kind, string suffix)
+	{
+		const string hashedPrefix = "__";
+		var prefix = Path.GetDirectoryName(path)?.Replace(Path.DirectorySeparatorChar, '_').Replace(':', '_');
 		if (!string.IsNullOrEmpty(prefix))
 			prefix += "_";
-		var fileNameNoExtension = Path.GetFileNameWithoutExtension(relativePath);
-		var kind = projectItem.Kind.ToLowerInvariant() ?? "unknown-kind";
-		return $"{prefix}{fileNameNoExtension}.{kind}.{suffix}.cs";
+		var fileNameNoExtension = Path.GetFileNameWithoutExtension(path);
+		var stem = prefix + fileNameNoExtension;
+		var kindSuffix = kind?.ToLowerInvariant() ?? "unknown-kind";
+		if (path is not null && (path.IndexOfAny(FlattenedPathChars) >= 0 || stem.StartsWith(hashedPrefix, StringComparison.Ordinal)))
+			return $"{hashedPrefix}{stem}.{Crc64.ComputeHashString(path.Replace(Path.DirectorySeparatorChar, '/'))}.{kindSuffix}.{suffix}.cs";
+		return $"{stem}.{kindSuffix}.{suffix}.cs";
 	}
 
 	private static string? GenerateGlobalXmlns(SourceProductionContext sourceProductionContext, AssemblyAttributes xmlnsCache)
@@ -724,6 +658,19 @@ $"""
 		return UpdateComponentCodeWriter.GenerateUpdateComponent(rootType, accessModifier, current.Key, defaultPatchBody, baselinePatches);
 	}
 
+	static string GenerateStructuralResetUpdateComponent(
+		XamlProjectItemForIC xamlItem,
+		INamedTypeSymbol rootType,
+		string accessModifier,
+		string assemblyName,
+		string targetFramework,
+		string stateKey)
+		=> UpdateComponentCodeWriter.GenerateStructuralResetUpdateComponent(
+			rootType,
+			accessModifier,
+			XamlHotReloadState.GetGenerationKey(assemblyName, targetFramework, stateKey, xamlItem.ProjectItem!.HotReloadSessionToken)
+				?? xamlItem.Xaml!.Replace("\r\n", "\n"));
+
 	static bool HasSyntaxErrors(string? generatedCode, Compilation compilation, CancellationToken cancellationToken)
 	{
 		if (generatedCode is null)
@@ -838,7 +785,7 @@ $"""
 	static void GenerateCssCodeBehind(ProjectItem projItem, SourceProductionContext sourceProductionContext)
 	{
 		var sb = new StringBuilder();
-		var hintName = $"{(string.IsNullOrEmpty(Path.GetDirectoryName(projItem.TargetPath)) ? "" : Path.GetDirectoryName(projItem.TargetPath) + Path.DirectorySeparatorChar)}{Path.GetFileNameWithoutExtension(projItem.TargetPath)}.{projItem.Kind.ToLowerInvariant()}.sg.cs".Replace(Path.DirectorySeparatorChar, '_');
+		var hintName = GetUniqueHintName(projItem.TargetPath, projItem.Kind, "sg");
 
 		if (projItem.ManifestResourceName != null && projItem.TargetPath != null)
 		{
