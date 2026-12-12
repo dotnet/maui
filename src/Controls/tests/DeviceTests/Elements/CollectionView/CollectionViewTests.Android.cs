@@ -1616,6 +1616,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(2, null)]
+		[InlineData(1, null)]
+		[InlineData(2, true)]
+		[InlineData(2, false)]
+		public async Task RemovingGroupsAfterSplitSingleNativeInsertionsUsesPublishedCounts(int secondPosition, bool? managedBefore)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var second = new List<string> { "Second" };
+				var groups = new ObservableCollection<IEnumerable<string>> { first, second };
+				var managed = new ObservableCollection<string> { "Managed" };
+				if (managedBefore is bool before)
+					groups.Insert(before ? 0 : groups.Count, managed);
+
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var insertions = new InsertionObserver();
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(insertions);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					first.Add("Added to first");
+					second.Insert(0, "Added to second");
+					adapter.NotifyItemInserted(managedBefore == true ? 2 : 1);
+					if (managedBefore.HasValue)
+						managed.Add("Managed insertion");
+					adapter.NotifyItemInserted(secondPosition + (managedBefore == true ? 2 : 0));
+
+					if (managedBefore is bool beforeGroups)
+						Assert.Equal(beforeGroups ? (1, 1) : (4, 1), insertions.Insertions[1]);
+
+					groups.Remove(first);
+					groups.Remove(second);
+					var removalStart = managedBefore == true ? 2 : 0;
+					Assert.Equal(new[] { (removalStart, 2), (removalStart, 2) }, observer.Removals);
+					Assert.Equal(managedBefore.HasValue ? 2 : 0, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(insertions);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
