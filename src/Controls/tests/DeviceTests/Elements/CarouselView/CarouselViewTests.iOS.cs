@@ -2615,6 +2615,7 @@ namespace Microsoft.Maui.DeviceTests
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
 				var collectionView = controller.CollectionView;
 				await AssertEventually(() => controller.InitialPositionSet && carousel.CurrentItem is "First");
+				await WaitForQueuedInitialPositionPasses();
 
 				var pendingScroll = typeof(CarouselViewController2).GetField("_gotoPosition", BindingFlags.Instance | BindingFlags.NonPublic);
 				Assert.NotNull(pendingScroll);
