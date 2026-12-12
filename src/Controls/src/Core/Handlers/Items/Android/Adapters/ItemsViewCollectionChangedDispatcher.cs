@@ -869,7 +869,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !_deliveringSelection && !IsReorderingAhead &&
 			_indexScroll is null &&
 			_collectionView is { AnchorMode: ScrollAnchorMode.None } &&
-			_collectionView.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView &&
+			(_collectionView.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView ||
+			 _collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView }) &&
 			(!_collectionView.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true)) &&
 			change is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems.Count: > 0 } &&
 			change.OldStartingIndex <= snapshot.Count - change.OldItems!.Count &&

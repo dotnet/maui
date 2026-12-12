@@ -43,8 +43,9 @@ namespace Microsoft.Maui.Controls
 	/// and trailing insertions.
 	/// With <see cref="ScrollAnchorMode.End"/>, the same switch lets an indexed ungrouped replacement precede
 	/// disjoint background replacements when only indexed background replacements are pending.
-	/// Other edits can still wait behind queued changes. Examples include removals with
-	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and grouped moves behind queued appends.
+	/// An ungrouped removal with <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and
+	/// <see cref="ScrollAnchorMode.None"/> can also precede indexed background replacements entirely before the
+	/// removed range. Other edits can still wait behind queued changes, including grouped moves behind queued appends.
 	/// Until delivery, adapter lookups reflect the previous snapshot, and adapter notifications can arrive in a
 	/// different order than before.
 	/// A scroll called directly on the Android platform view may be deferred. Custom platform views should move

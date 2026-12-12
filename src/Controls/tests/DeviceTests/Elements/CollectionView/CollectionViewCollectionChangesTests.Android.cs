@@ -2381,6 +2381,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(2, false, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
 		[InlineData(0, true, ItemsUpdatingScrollMode.KeepItemsInView, false)]
 		[InlineData(2, false, ItemsUpdatingScrollMode.KeepItemsInView, false)]
+		[InlineData(0, true, ItemsUpdatingScrollMode.KeepLastItemInView, false)]
+		[InlineData(2, false, ItemsUpdatingScrollMode.KeepLastItemInView, false)]
 		[InlineData(0, true, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
 		[InlineData(2, false, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
 		public Task MainThreadRemovalOvertakesOnlyUnaffectedBackgroundReplacement(int replacedIndex, bool inline, ItemsUpdatingScrollMode scrollMode, bool grouped)
