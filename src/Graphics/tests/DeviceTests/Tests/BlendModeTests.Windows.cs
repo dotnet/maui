@@ -38,10 +38,13 @@ public class BlendModeTests
 		AssertPixel(pixels, 9, 9, 0, 255, 0, 255);
 	}
 
-	[Fact]
-	public void NormalShadowAndFollowingDrawPreserveNativeBackground()
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public void NormalShadowAndFollowingDrawPreserveNativeBackground(bool win2D, bool setSizeAfterDrawing)
 	{
-		var pixels = Draw(false, WColors.Blue, canvas =>
+		var pixels = Draw(win2D, WColors.Blue, canvas =>
 		{
 			canvas.SetShadow(new SizeF(1, 1), 1, Colors.Black);
 			canvas.FillColor = Colors.Red;
@@ -49,11 +52,19 @@ public class BlendModeTests
 			canvas.SetShadow(SizeF.Zero, 0, Colors.Black);
 			canvas.FillColor = Colors.Lime;
 			canvas.FillRectangle(7, 7, 3, 3);
-		});
+			if (setSizeAfterDrawing)
+			{
+				canvas.BlendMode = BlendMode.Multiply;
+				canvas.FillColor = Colors.Blue;
+				canvas.FillRectangle(0, 0, 1, 1);
+			}
+		}, setSizeAfterDrawing);
 
 		AssertPixel(pixels, 3, 3, 255, 0, 0, 255);
 		AssertPixel(pixels, 8, 8, 0, 255, 0, 255);
 		AssertPixel(pixels, 11, 0, 0, 0, 255, 255);
+		if (setSizeAfterDrawing)
+			AssertPixel(pixels, 0, 0, 0, 0, 0, 255);
 	}
 
 	[Theory]
@@ -117,7 +128,7 @@ public class BlendModeTests
 		Assert.InRange((int)pixels[offset + 3], alpha - 1, alpha + 1);
 	}
 
-	static byte[] Draw(bool win2D, global::Windows.UI.Color background, Action<ICanvas> draw)
+	static byte[] Draw(bool win2D, global::Windows.UI.Color background, Action<ICanvas> draw, bool setSizeAfterDrawing = false)
 	{
 		using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), 12, 12, 96);
 		using (var session = target.CreateDrawingSession())
@@ -125,16 +136,29 @@ public class BlendModeTests
 			session.Clear(background);
 			if (win2D)
 			{
-				using var canvas = new W2DCanvas { Session = session, CanvasSize = new WSize(12, 12) };
+				using var canvas = new W2DCanvas { Session = session };
+				DrawBeforeSizing(canvas);
+				canvas.CanvasSize = new WSize(12, 12);
 				draw(canvas);
 			}
 			else
 			{
-				using var canvas = new PlatformCanvas { Session = session, CanvasSize = new WSize(12, 12) };
+				using var canvas = new PlatformCanvas { Session = session };
+				DrawBeforeSizing(canvas);
+				canvas.CanvasSize = new WSize(12, 12);
 				draw(canvas);
 			}
 		}
 		return target.GetPixelBytes();
+
+		void DrawBeforeSizing(ICanvas canvas)
+		{
+			if (!setSizeAfterDrawing)
+				return;
+
+			canvas.FillColor = Colors.Red;
+			canvas.FillRectangle(0, 0, 1, 1);
+		}
 	}
 
 	static void AssertPixel(byte[] pixels, int x, int y, int red, int green, int blue, int alpha)

@@ -21,7 +21,6 @@ namespace Microsoft.Maui.Graphics.Platform
 	internal sealed class PlatformBlendRenderer : IDisposable
 	{
 		readonly CanvasDrawingSession _target;
-		readonly WSize _size;
 		readonly List<CanvasActiveLayer> _layers = new List<CanvasActiveLayer>();
 		readonly List<ICanvasImage> _effects = new List<ICanvasImage>();
 		CanvasCommandList _recording;
@@ -34,15 +33,14 @@ namespace Microsoft.Maui.Graphics.Platform
 		CanvasSolidColorBrush _coverageBrush;
 		bool _hasBlendResult;
 
-		internal PlatformBlendRenderer(CanvasDrawingSession target, WSize size)
+		internal PlatformBlendRenderer(CanvasDrawingSession target)
 		{
 			_target = target;
-			_size = size;
 			_recording = new CanvasCommandList(target);
 			_recordingSession = _recording.CreateDrawingSession();
 		}
 
-		internal void Draw(Action<CanvasDrawingSession> draw, Action<CanvasDrawingSession, ICanvasBrush> drawCoverage, PlatformCanvasState state)
+		internal void Draw(Action<CanvasDrawingSession> draw, Action<CanvasDrawingSession, ICanvasBrush> drawCoverage, PlatformCanvasState state, WSize size)
 		{
 			if (state.BlendMode == BlendMode.Normal && !_hasBlendResult)
 			{
@@ -55,7 +53,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 
 			// Rasterize effects immediately: their input bitmap is reused by later draws.
-			EnsureDestination();
+			EnsureDestination(size);
 			if (state.BlendMode == BlendMode.Normal)
 			{
 				if (_hasBlendResult)
@@ -199,27 +197,23 @@ namespace Microsoft.Maui.Graphics.Platform
 			_ => null
 		};
 
-		CanvasRenderTarget CreateTarget()
-		{
-			if (_size.Width <= 0 || _size.Height <= 0 || double.IsNaN(_size.Width) || double.IsNaN(_size.Height) ||
-				double.IsInfinity(_size.Width) || double.IsInfinity(_size.Height))
-			{
-				throw new InvalidOperationException("Set CanvasSize to a finite, positive size before drawing with blend modes.");
-			}
+		CanvasRenderTarget CreateTarget() => new CanvasRenderTarget(_target, _destination.Size);
 
-			return new CanvasRenderTarget(_target, _size);
-		}
-
-		void EnsureDestination()
+		void EnsureDestination(WSize size)
 		{
 			if (_destination is not null)
 			{
 				return;
 			}
 
+			if (size.Width <= 0 || size.Height <= 0 || !double.IsFinite(size.Width) || !double.IsFinite(size.Height))
+			{
+				throw new InvalidOperationException("Set CanvasSize to a finite, positive size before drawing with blend modes.");
+			}
+
+			_destination = new CanvasRenderTarget(_target, size);
 			_recordingSession.Dispose();
 			_recordingSession = null;
-			_destination = CreateTarget();
 			using (var session = _destination.CreateDrawingSession())
 			{
 				session.Clear(WColors.Transparent);

@@ -788,11 +788,12 @@ namespace Microsoft.Maui.Graphics.Platform
 
 		private void Draw(Action<CanvasDrawingSession> drawingAction, Action<CanvasDrawingSession, ICanvasBrush> coverageAction)
 		{
-			_blendRenderer ??= new PlatformBlendRenderer(_session, BlendSurfaceSize ?? _canvasSize);
+			_blendRenderer ??= new PlatformBlendRenderer(_session);
 			_blendRenderer.Draw(
 				session => DrawWithEffects(drawingAction, session),
 				(session, brush) => DrawWithEffects(s => coverageAction(s, brush), session, coverage: true),
-				CurrentState);
+				CurrentState,
+				BlendSurfaceSize ?? _canvasSize);
 		}
 
 		private void DrawWithEffects(Action<CanvasDrawingSession> drawingAction, CanvasDrawingSession session, bool coverage = false)
