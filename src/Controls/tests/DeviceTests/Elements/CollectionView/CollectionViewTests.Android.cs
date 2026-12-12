@@ -2303,6 +2303,32 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingOrMovingGroupsBeforeIgnoredTrailingScalarPublishesRangeChange(bool move)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<object> { new List<string> { "First" }, new List<string> { "Second" }, "ignored" };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				if (move)
+					groups.Move(0, 1);
+				else
+					groups[0] = new List<string> { "Replacement" };
+
+				Assert.Equal(("Change", 0, move ? 2 : 1), Assert.Single(notifier.Changes));
+				Assert.Equal(2, source.Count);
+				Assert.Equal(move ? "Second" : "Replacement", source.GetItem(0));
+				Assert.Equal(move ? "First" : "Second", source.GetItem(1));
+			});
+		}
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public async Task QueuedRemovalReconcilesSurvivingGroups(bool moveGroup)

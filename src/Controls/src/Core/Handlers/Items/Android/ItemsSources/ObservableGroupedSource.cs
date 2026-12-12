@@ -613,29 +613,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var start = args.NewStartingIndex;
 			var groupCount = args.NewItems.Count;
 			if (start < 0 || start != args.OldStartingIndex || groupCount != args.OldItems.Count
-				|| start > _groups.Count - groupCount || _groupSource.Count != _groups.Count)
+				|| start > _groups.Count - groupCount || _groupSource.Count < _groups.Count
+				|| !OnlyScalarsFollow(_groups.Count))
 			{
 				Reload();
 				return;
 			}
 
-			for (int n = 0; n < groupCount; n++)
-			{
-				if (args.OldItems[n] is not IEnumerable or string || args.NewItems[n] is not IEnumerable or string)
-				{
-					Reload();
-					return;
-				}
-			}
-
 			var end = start + groupCount;
 			for (int n = 0; n < _groups.Count; n++)
 			{
-				if ((n < start || n >= end) && HasUnreportedSizeChange(n))
+				if (n >= start && n < end)
 				{
-					Reload();
-					return;
+					if (args.NewItems[n - start] is IEnumerable and not string
+						&& SameGroup(_groupItems[n], args.OldItems[n - start])
+						&& SameGroup(args.NewItems[n - start], _groupSource[n]))
+					{
+						continue;
+					}
 				}
+				else if (SameGroup(_groupItems[n], _groupSource[n]) && !HasUnreportedSizeChange(n))
+				{
+					continue;
+				}
+
+				Reload();
+				return;
 			}
 
 			var previousCount = CountItemsInGroups(start, groupCount);
@@ -670,7 +673,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var groupCount = args.NewItems.Count;
 			var start = Math.Min(args.OldStartingIndex, args.NewStartingIndex);
 			var lastStart = Math.Max(args.OldStartingIndex, args.NewStartingIndex);
-			if (start < 0 || lastStart > _groups.Count - groupCount || _groupSource.Count != _groups.Count)
+			if (start < 0 || lastStart > _groups.Count - groupCount || _groupSource.Count < _groups.Count
+				|| !OnlyScalarsFollow(_groups.Count))
 			{
 				Reload();
 				return;
