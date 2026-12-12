@@ -15,6 +15,48 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewTests
 	{
+		[Theory]
+		[InlineData("example.test", "example.test", true)]
+		[InlineData("example.test", "notexample.test", false)]
+		[InlineData("example.test", "sub.example.test", false)]
+		[InlineData(".example.test", "EXAMPLE.TEST", true)]
+		[InlineData(".example.test", "sub.example.test", true)]
+		[InlineData(".example.test", "notexample.test", false)]
+		[InlineData(".sub.example.test", "example.test", false)]
+		public void AppleCookieScopeMatchesOnlyItsHostOrDomain(string cookieDomain, string host, bool matches)
+		{
+			Assert.Equal(matches, WebViewHandler.CookieMatchesHost(cookieDomain, host));
+		}
+
+		[Fact]
+		public async Task UnrelatedAppleCookieDoesNotFailFirstHostSynchronization()
+		{
+			SetupBuilder();
+
+			var cookieName = $"MauiCookie{Guid.NewGuid():N}";
+			var domain = $"{Guid.NewGuid():N}.example.test";
+			var matching = new Uri($"https://{domain}/");
+			var unrelated = new Uri($"https://not{domain}/");
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
+				using var stored = new NSHttpCookie(new Cookie(cookieName, "stored", "/", domain));
+				await store.SetCookieAsync(stored);
+				try
+				{
+					Assert.True(await handler.SyncPlatformCookiesAsync(unrelated.AbsoluteUri));
+					Assert.Null(webView.Cookies.GetCookies(unrelated)[cookieName]);
+					Assert.True(await handler.SyncPlatformCookiesAsync(matching.AbsoluteUri));
+					Assert.Equal("stored", webView.Cookies.GetCookies(matching)[cookieName]?.Value);
+				}
+				finally
+				{
+					await store.DeleteCookieAsync(stored);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ClearingSourceDoesNotDiscardPendingPlainCookieBackedUrl()
 		{

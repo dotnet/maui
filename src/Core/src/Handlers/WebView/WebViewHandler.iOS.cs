@@ -595,16 +595,21 @@ namespace Microsoft.Maui.Handlers
 				string domain = uriForCookies.Host;
 				foreach (var cookie in _initialCookiesLoaded)
 				{
-					// we don't care that much about this being accurate
-					// the cookie container will split the cookies up more correctly
-					if (!cookie.Domain.Contains(domain, StringComparison.Ordinal) && !domain.Contains(cookie.Domain, StringComparison.Ordinal))
-						continue;
-
-					existingCookies.Add(cookie);
+					if (CookieMatchesHost(cookie.Domain, domain))
+						existingCookies.Add(cookie);
 				}
 			}
 
 			return existingCookies;
+		}
+
+		internal static bool CookieMatchesHost(string domain, string host)
+		{
+			if (domain.StartsWith('.'))
+				return domain.Length > 1 && (host.AsSpan().Equals(domain.AsSpan(1), StringComparison.OrdinalIgnoreCase) ||
+					host.EndsWith(domain, StringComparison.OrdinalIgnoreCase));
+
+			return string.Equals(host, domain, StringComparison.OrdinalIgnoreCase);
 		}
 
 		static async Task SetCookie(WKWebView platformView, List<Cookie> cookies, Func<bool> isCurrentLoad)
