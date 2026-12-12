@@ -43,7 +43,7 @@ internal sealed class AsyncBindingOperation<T>
 	}
 
 	// Like other binding callbacks, delivery exceptions surface on the dispatcher rather than in an unobserved Task.
-	internal async void Observe(Task<T>? task)
+	internal async void Observe(Task<T>? task, bool allowMissingPath = true)
 	{
 		if (task is null)
 			return;
@@ -65,7 +65,7 @@ internal sealed class AsyncBindingOperation<T>
 			ObserveDiscardedFault(task);
 			return;
 		}
-		catch (Exception ex) when (Context is not null
+		catch (Exception ex) when (allowMissingPath && Context is not null
 			&& ex is AsyncBindingContext.MissingReceiverException or AsyncBindingContext.MissingIndexException)
 		{
 			Complete();
@@ -82,7 +82,7 @@ internal sealed class AsyncBindingOperation<T>
 		_ = task.ContinueWith(static faulted => _ = faulted.Exception, CancellationToken.None,
 			TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
-	internal void Observe(Task task) => Observe(Completion(task));
+	internal void Observe(Task task) => Observe(Completion(task), allowMissingPath: false);
 
 	static async Task<T> Completion(Task task)
 	{

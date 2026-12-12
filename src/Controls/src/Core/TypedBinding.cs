@@ -804,7 +804,11 @@ namespace Microsoft.Maui.Controls.Internals
 			_contextGetter = other._contextGetter;
 			_asyncSetter = other._asyncSetter;
 			_asyncListenerCount = other._asyncListenerCount;
+			UsesSourceBindingContext = other.UsesSourceBindingContext;
 		}
+
+		/// <summary>Indicates that generated write-back targets the explicit source's current binding context.</summary>
+		public bool UsesSourceBindingContext { get; init; }
 
 		private protected override Type SourceType => typeof(TSource);
 
@@ -1180,7 +1184,8 @@ namespace Microsoft.Maui.Controls.Internals
 			var weakBinding = new WeakReference<TypedBinding<TSource, TProperty>>(this);
 			var weakTarget = new WeakReference<BindableObject>(target);
 			var weakSource = new WeakReference<object>(sourceObject);
-			var pending = new AsyncBindingOperation<TProperty>(target.Dispatcher, (operation, _, error) =>
+			var dispatcher = target.Dispatcher;
+			var pending = new AsyncBindingOperation<TProperty>(dispatcher, (operation, _, error) =>
 			{
 				if (operation.IsStopped || !weakBinding.TryGetTarget(out var binding)
 					|| binding._version != version || binding._write != write || !ReferenceEquals(binding._pendingSetter, operation)
@@ -1188,12 +1193,46 @@ namespace Microsoft.Maui.Controls.Internals
 					return;
 				binding._pendingSetter = null;
 				weakSource.TryGetTarget(out var currentSource);
+				if (operation.Context?.Stop() is { } detachError)
+					binding.ReportSetterException(detachError, currentSource, currentTarget, property);
+				if (binding._version != version || binding._write != write)
+					return;
 				if (error != null)
 					binding.ReportSetterException(error, currentSource, currentTarget, property);
 				else if (currentSource != null && binding.GetRealizedMode(property) == BindingMode.TwoWay)
 					binding.Apply();
 			});
 			_pendingSetter = pending;
+			if (UsesSourceBindingContext && sourceObject is BindableObject owner)
+			{
+				var projectedSource = new WeakReference<object>(owner.BindingContext);
+				pending.Context = new AsyncBindingContext(1, () =>
+				{
+					if (weakSource.TryGetTarget(out var currentSource) && currentSource is BindableObject currentOwner
+						&& projectedSource.TryGetTarget(out var previous)
+						&& ReferenceEquals(currentOwner.BindingContext, previous))
+						return;
+
+					dispatcher.DispatchIfRequired(() =>
+					{
+						if (!weakBinding.TryGetTarget(out var binding) || !weakTarget.TryGetTarget(out var currentTarget)
+							|| !ReferenceEquals(binding._pendingSetter, pending))
+							return;
+						binding._pendingSetter = null;
+						binding._write++;
+						if (pending.Stop() is { } error)
+							binding.ReportSetterException(error, currentSource, currentTarget, property);
+					});
+				}, error =>
+				{
+					if (weakBinding.TryGetTarget(out var binding) && weakTarget.TryGetTarget(out var currentTarget))
+					{
+						weakSource.TryGetTarget(out var currentSource);
+						binding.ReportSetterException(error, currentSource, currentTarget, property);
+					}
+				}, observe: true);
+				pending.Context.Listen(owner, nameof(BindableObject.BindingContext));
+			}
 			try
 			{
 				pending.Observe(_asyncSetter(source, value, pending.Token) ?? Task.CompletedTask);

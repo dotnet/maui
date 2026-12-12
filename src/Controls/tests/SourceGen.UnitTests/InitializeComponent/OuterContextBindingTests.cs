@@ -75,9 +75,14 @@ public class Model : INotifyPropertyChanged
 	public void SetName(string? value) => Name = value;
 	public System.Threading.Tasks.Task<string?> NameTask => System.Threading.Tasks.Task.FromResult(Name);
 	public bool SetterTokenCanBeCanceled { get; private set; }
+	public System.Threading.CancellationToken SetterToken { get; private set; }
+	public System.Threading.Tasks.Task? PendingWrite { get; set; }
 	public System.Threading.Tasks.Task Save(string? value, System.Threading.CancellationToken token)
 	{
 		SetterTokenCanBeCanceled = token.CanBeCanceled;
+		SetterToken = token;
+		if (PendingWrite is not null)
+			return PendingWrite;
 		Name = value;
 		return System.Threading.Tasks.Task.CompletedTask;
 	}
@@ -367,13 +372,22 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 		page.BindingContext = first;
 		var entry = Assert.IsType<Entry>(collection.ItemTemplate.CreateContent());
 		Assert.Equal("first", entry.Text);
+		var completion = new System.Threading.Tasks.TaskCompletionSource();
+		modelType.GetProperty("PendingWrite")!.SetValue(first, completion.Task);
+		entry.Text = "pending";
+		var pendingToken = Assert.IsType<System.Threading.CancellationToken>(modelType.GetProperty("SetterToken")!.GetValue(first));
+		Assert.True(pendingToken.CanBeCanceled);
+		name.SetValue(first, "refresh");
+		Assert.False(pendingToken.IsCancellationRequested);
 		page.BindingContext = null;
+		Assert.True(pendingToken.IsCancellationRequested);
+		completion.SetResult();
 		Assert.Equal("missing", entry.Text);
 		page.BindingContext = second;
 		Assert.Equal("second", entry.Text);
 		entry.Text = "edited";
 		Assert.Equal("edited", name.GetValue(second));
-		Assert.Equal("first", name.GetValue(first));
+		Assert.Equal("refresh", name.GetValue(first));
 		Assert.True(Assert.IsType<bool>(modelType.GetProperty("SetterTokenCanBeCanceled")!.GetValue(second)));
 	}
 

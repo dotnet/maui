@@ -1903,6 +1903,10 @@ static class SetPropertyHelpers
 		binding += ")";
 		if (bindBack is null)
 			binding += " { Mode = global::Microsoft.Maui.Controls.BindingMode.OneWay }";
+		else if (parentContextOwnerType is not null
+			&& compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
+				?.GetMembers("UsesSourceBindingContext").Length > 0)
+			binding += " { UsesSourceBindingContext = true }";
 		return true;
 	}
 
