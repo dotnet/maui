@@ -1031,13 +1031,15 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task UntemplatedGroupingPrunesRemovedSelectionBeforeLoading()
 		{
 			SetupBuilderCollectionView2();
-			var survivor = new object();
+			const int rowCount = 128;
+			var comparisons = 0;
+			var survivors = Enumerable.Range(0, rowCount).Select(i => (object)new CountingSelectionRow(i, () => comparisons++)).ToArray();
 			var removed = new object();
 			var sibling = new ObservableCollection<object> { removed };
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
-				ItemsSource = new[] { new ObservableCollection<object> { survivor }, sibling },
+				ItemsSource = new IEnumerable<object>[] { survivors, sibling },
 				SelectionMode = SelectionMode.Multiple
 			};
 			collectionView.ItemTapped += (_, _) => { };
@@ -1046,13 +1048,27 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
 				Assert.False(handler.PlatformView.IsLoaded);
-				collectionView.SelectedItems.Add(survivor);
-				collectionView.SelectedItems.Add(removed);
+				collectionView.UpdateSelectedItems(survivors.Append(removed).ToList());
 
+				comparisons = 0;
 				sibling.Clear();
 
-				Assert.Same(survivor, Assert.Single(collectionView.SelectedItems));
+				Assert.InRange(comparisons, 0, rowCount * 4);
+				Assert.Equal(survivors, collectionView.SelectedItems);
 			});
+		}
+
+		sealed class CountingSelectionRow(int id, Action compare)
+		{
+			int Id => id;
+
+			public override bool Equals(object obj)
+			{
+				compare();
+				return obj is CountingSelectionRow other && Id == other.Id;
+			}
+
+			public override int GetHashCode() => Id;
 		}
 
 		[Fact]

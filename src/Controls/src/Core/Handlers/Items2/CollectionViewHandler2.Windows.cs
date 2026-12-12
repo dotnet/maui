@@ -757,7 +757,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				break;
 			case SelectionMode.Multiple:
 				var selectedItems = itemsView.SelectedItems;
-				var survivingItems = selectedItems.Where(rows.Contains).ToList();
+				if (selectedItems.Count == 0)
+					break;
+
+				var survivingItems = selectedItems.Count == 1
+					? selectedItems.Where(rows.Contains).ToList()
+					: selectedItems.Where(rows.ToHashSet().Contains).ToList();
 				if (survivingItems.Count != selectedItems.Count)
 					itemsView.UpdateSelectedItems(survivingItems);
 				break;
