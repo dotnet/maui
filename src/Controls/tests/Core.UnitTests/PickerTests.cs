@@ -5320,14 +5320,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void TypedAncestorTwoWayItemRetainsNotificationOrderOnlyWhenImplicitItemsStayPut(bool replaceItems)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(true, true, "D")]
+		public void TypedAncestorTwoWayItemRetainsNotificationOrderOnlyWhenImplicitItemsStayPut(bool replaceItems,
+			bool bindItemsLast = false, string nextChoice = "B")
 		{
 			string[] items = ["A", "B"];
 			var previous = new PickerSelectionContext(items, "A");
-			var next = new PickerSelectionContext(replaceItems ? ["B", "C"] : items, "B");
+			var next = new PickerSelectionContext(replaceItems ? [nextChoice, "C"] : items, nextChoice);
 			var picker = new Picker();
 			var parent = new ContentView { BindingContext = previous, Content = picker };
-			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			if (!bindItemsLast)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
@@ -5336,16 +5341,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Mode = BindingMode.TwoWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 			});
+			if (bindItemsLast)
+				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			var writes = previous.ItemWrites;
 
 			parent.BindingContext = next;
 
-			var incoming = (replaceItems ? 0 : 1, (object)"B");
+			var incoming = (replaceItems ? 0 : 1, (object)nextChoice);
 			Assert.Equal(new[] { replaceItems ? incoming : (0, (object)"A"), incoming }, observed);
 			Assert.Equal(incoming, (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal(writes, previous.ItemWrites);
-			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(nextChoice, next.SelectedItem);
 		}
 
 		[Theory]

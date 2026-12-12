@@ -817,16 +817,16 @@ namespace Microsoft.Maui.Controls
 			if (property == SelectedItemProperty)
 			{
 				// With stable items and no index binding, the index mapping only follows the item update.
+				// If a later binding changes the items, completion refreshes the ancestor selection first.
 				if ((itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
 					 HasAncestorElementSource(itemsSourceBinding) || HasTemplatedParentSource(itemsSourceBinding) ||
-					 IsIndependentItemsSourceMultiBinding(itemsSourceBinding) ||
-					 (IsImplicitBinding(itemsSourceBinding) && itemsSourceBinding == _reattachedItemsSourceBinding)) &&
+					 IsIndependentItemsSourceMultiBinding(itemsSourceBinding) || IsImplicitBinding(itemsSourceBinding)) &&
 					!_itemsSourceChangedSinceBindingsCompleted &&
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 					GetTwoWayTypedAncestorItemBinding() is not null &&
 					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
-						allowStableItemsMappingCustomization: itemsSourceBinding is null))
+						allowStableItemsMappingCustomization: itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding)))
 					return false;
 
 				bool selectionNeedsRefresh = HasTypedAncestorSource(GetContext(property)?.Bindings.GetValue())
