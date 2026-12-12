@@ -47,10 +47,15 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		{
 			var page = new ContentPage { Content = content };
 			page.Resources.Add(sheet);
+			return (AttachWindow(page, width, height), page);
+		}
+
+		static Window AttachWindow(ContentPage page, double width, double height)
+		{
 			var window = new Window(page);
 			((MockApplication)Application.Current).AddWindow(window);
 			((IWindow)window).FrameChanged(new Rect(0, 0, width, height));
-			return (window, page);
+			return window;
 		}
 
 		static ContentPage CreatePage(string css, View content)
@@ -1308,6 +1313,44 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 
 			Application.Current.UserAppTheme = AppTheme.Light;
 			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
+		public void ApplicationStyleSheetUsesEachWindowsWidthAndUpdatesBothOnThemeChanges()
+		{
+			var app = Application.Current;
+			app.UserAppTheme = AppTheme.Light;
+			app.Resources.Add(StyleSheet.FromString("""
+				label { color: red; }
+				@media (min-width: 768px) { label { opacity: 0.5; } }
+				@media (prefers-color-scheme: dark) { label { color: blue; } }
+				"""));
+
+			var wideLabel = new Label();
+			var wideWindow = AttachWindow(new ContentPage { Content = wideLabel }, 1024, 768);
+			Assert.Equal(0.5, wideLabel.Opacity);
+
+			var narrowLabel = new Label();
+			var narrowWindow = AttachWindow(new ContentPage { Content = narrowLabel }, 500, 768);
+			Assert.Equal(0.5, wideLabel.Opacity);
+			Assert.Equal(1, narrowLabel.Opacity);
+			Assert.Equal(Colors.Red, wideLabel.TextColor);
+			Assert.Equal(Colors.Red, narrowLabel.TextColor);
+
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Equal(Colors.Blue, wideLabel.TextColor);
+			Assert.Equal(Colors.Blue, narrowLabel.TextColor);
+			Assert.Equal(0.5, wideLabel.Opacity);
+			Assert.Equal(1, narrowLabel.Opacity);
+
+			((IWindow)narrowWindow).FrameChanged(new Rect(0, 0, 800, 768));
+			((IWindow)wideWindow).FrameChanged(new Rect(0, 0, 500, 768));
+			Assert.Equal(0.5, narrowLabel.Opacity);
+			Assert.Equal(1, wideLabel.Opacity);
+
+			app.UserAppTheme = AppTheme.Light;
+			Assert.Equal(Colors.Red, wideLabel.TextColor);
+			Assert.Equal(Colors.Red, narrowLabel.TextColor);
 		}
 
 		[Fact]
