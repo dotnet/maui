@@ -39,6 +39,34 @@ public partial class CollectionViewTests
 	}
 
 	[Theory]
+	[InlineData(false, 3)]
+	[InlineData(true, 4)]
+	public async Task RemovingOrReplacingLiveGroupKeepsOffsetsDisabledWhenAnotherSurvives(bool replace, int expectedCount)
+	{
+		SetupBuilder();
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var snapshotGroup = new ObservableCollection<string> { "a", "b" };
+			var survivingGroup = new List<string> { "e" };
+			var groups = new ObservableCollection<IEnumerable> { snapshotGroup, new List<string> { "c" }, survivingGroup };
+			var view = new CollectionView { IsGrouped = true, ItemsSource = groups };
+			using var source = new ObservableGroupedSource(view, new MockCollectionChangedNotifier(), view.Dispatcher);
+
+			if (replace)
+				groups[1] = new ObservableCollection<string> { "d" };
+			else
+				groups.RemoveAt(1);
+
+			Assert.False(source.TryGetGroupOffsets(out _));
+			Assert.Equal(expectedCount, source.Count);
+			survivingGroup.Add("f");
+			Assert.Equal(expectedCount + 1, source.Count);
+			Assert.Equal((groups.Count - 1, 1), source.GetGroupAndIndex(expectedCount));
+			Assert.Equal("f", source.GetItem(expectedCount));
+		});
+	}
+
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public async Task NonListSourceCountAndPositionsFollowChanges(bool observeChanges)
