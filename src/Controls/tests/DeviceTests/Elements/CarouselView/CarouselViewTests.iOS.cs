@@ -2968,6 +2968,63 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task AnimatedScrollToSettledPageSupersedesPendingPosition()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
+			SetupCarouselViewHandler2();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var indicator = new IndicatorView();
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				WidthRequest = 200,
+				HeightRequest = 300,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsSource = items,
+				IndicatorView = indicator,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				PeekAreaInsets = Thickness.Zero,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				var collectionView = controller.CollectionView;
+				using var firstIndexPath = controller.GetScrollToIndexPath(0);
+				Assert.NotNull(collectionView.CellForItem(firstIndexPath));
+				var settledOffset = collectionView.ContentOffset;
+				Assert.Same(items[0], carousel.CurrentItem);
+
+				carousel.Position = 3;
+				Assert.Equal(3, indicator.Position);
+				Assert.Same(items[0], carousel.CurrentItem);
+				Assert.Equal(settledOffset, collectionView.ContentOffset);
+
+				carousel.ScrollTo(0, position: ScrollToPosition.Center, animate: true);
+
+				Assert.False(controller.HasPendingAnimatedScrollTo);
+				Assert.Equal(0, carousel.Position);
+				Assert.Equal(0, indicator.Position);
+				Assert.Same(items[0], carousel.CurrentItem);
+				Assert.Equal(settledOffset, collectionView.ContentOffset);
+
+				carousel.ScrollTo(2, position: ScrollToPosition.Center, animate: true);
+
+				Assert.True(controller.HasPendingAnimatedScrollTo);
+				Assert.Same(items[0], carousel.CurrentItem);
+				await AssertEventually(() => !controller.HasPendingAnimatedScrollTo &&
+					carousel.Position == 2 && indicator.Position == 2 && ReferenceEquals(carousel.CurrentItem, items[2]));
+			});
+		}
+
 #if MACCATALYST
 		[Fact]
 		public async Task VerticalBoundsRestorationRearmsNativeScrollRestoreForSelectedItem()

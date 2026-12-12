@@ -1496,31 +1496,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool IsRestoringAnimatedSourceReset(ScrollToRequestEventArgs args) =>
 			IsBoundsRestorationRequest(args) && _scrollToIsSourceReset && args.Index == _scrollToTarget;
 
-		internal void PrepareScrollTo(ScrollToRequestEventArgs args)
+		internal int PrepareScrollTo(ScrollToRequestEventArgs args)
 		{
 			if (IsRestoringAnimatedSourceReset(args))
 			{
-				return;
+				return -1;
 			}
 
+			bool supersedesSettledPositionDebounce = _scrollDebounce is not null &&
+				_sourceResetDebounceOrigin < 0 && _gotoPosition < 0 && _scrollToTarget < 0;
 			ClearScrollToRange();
 
 			if ((!args.IsAnimated && !IsNotifyingSourceReset && _sourceResetDebounceOrigin < 0) ||
 				!InitialPositionSet || ItemsView is not CarouselView carousel || carousel.Loop)
 			{
-				return;
+				return -1;
 			}
 
 			if (ItemsSource is null || ItemsSource.ItemCount == 0)
 			{
-				return;
+				return -1;
 			}
 
 			var target = args.Mode == ScrollToMode.Position ? args.Index : GetIndexForItem(args.Item).Row;
 			if ((args.Mode == ScrollToMode.Position && args.GroupIndex is not (-1 or 0)) ||
 				target < 0 || target >= ItemsSource.ItemCount)
 			{
-				return;
+				return -1;
 			}
 
 			if (_sourceResetDebounceOrigin >= 0)
@@ -1533,16 +1535,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				using var indexPath = GetScrollToIndexPath(target);
 				if (!LayoutFactory2.IsIndexPathValid(indexPath, CollectionView))
 				{
-					return;
+					return -1;
 				}
 
 				RecordSourceResetScrollTarget(target);
-				return;
+				return -1;
 			}
 
 			ClearSourceResetScrollTarget();
+			var alignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection());
+			// A pending Position write can disagree with the settled page. UIKit may skip callbacks
+			// when the explicit request scrolls back to that same native destination.
+			bool alreadyAtDestination = supersedesSettledPositionDebounce && !IsNotifyingSourceReset &&
+				!IsHorizontal && alignment == UICollectionViewScrollPosition.CenteredVertically &&
+				target == _positionDebounceCurrentItem && target != carousel.Position &&
+				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target);
 			TrackAnimatedScrollTo(target, carousel.Position,
-				Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection()));
+				alignment);
+			return alreadyAtDestination ? target : -1;
+		}
+
+		internal void CompleteScrollToAtCurrentDestination(int target)
+		{
+			if (_scrollToTarget == target && _scrollToAlignment == UICollectionViewScrollPosition.CenteredVertically &&
+				!_scrollToIsSourceReset && _scrollDebounce is null && _gotoPosition < 0 && !_isRotating && !_isResizing &&
+				ItemsView is { Loop: false } carousel && carousel.Position == _scrollToOrigin &&
+				!IsHorizontal && !IsScrollInteractionActive() && IsAtNativeScrollDestination(target))
+			{
+				SetPosition(target);
+			}
 		}
 
 		internal void PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target, UICollectionViewScrollPosition alignment)

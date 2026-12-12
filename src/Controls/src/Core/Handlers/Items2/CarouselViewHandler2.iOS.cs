@@ -122,8 +122,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 			else
 			{
-				carouselViewController2.PrepareScrollTo(args);
+				var source = carouselViewController2.ItemsSource;
+				var target = carouselViewController2.PrepareScrollTo(args);
 				base.ScrollToRequested(sender, args);
+				if (target >= 0 && ReferenceEquals(carouselViewController2.ItemsSource, source) &&
+					ReferenceEquals(carouselViewController2.ItemsView, sender))
+				{
+					carouselViewController2.CompleteScrollToAtCurrentDestination(target);
+				}
 			}
 		}
 
