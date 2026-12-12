@@ -2774,6 +2774,36 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0, next.IndexWrites);
 		}
 
+		[Theory]
+		[InlineData(1, 0, "B")]
+		[InlineData(0, 0, "B")]
+		[InlineData(2, 1, "C")]
+		public void MutationOfReplacementListPreservesSelectionOnlyForRepeatedBoundIndex(int requested, int expected, string item)
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var previous = new PickerSelectionContext(new[] { "A", "B", "C", "D" }, "B", 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					items.RemoveAt(0);
+			};
+			var next = new PickerSelectionContext(items, "B", requested) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			Assert.Equal((expected, (object)item), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(item, next.SelectedItem);
+			Assert.Equal(requested, next.SelectedIndex);
+			Assert.Equal("B", previous.SelectedItem);
+		}
+
 		[Fact]
 		public void ClearingItemsSourceAfterIndexBindingUsesRequestedIndexForInlineItems()
 		{
