@@ -16,9 +16,13 @@ namespace Microsoft.Maui.Platform
 		float _lastTouchY;
 		volatile bool _detachPending;
 		string? _approvedIndependentUrl;
+		int? _decidingPlainNavigationVersion;
 		int? _deferredLayoutNavigationVersion;
 
-		internal bool DefersLayoutPage => _deferredLayoutNavigationVersion == _handler.NavigationVersion;
+		internal bool DefersLayoutPage(IWebView webView) =>
+			_decidingPlainNavigationVersion == _handler.NavigationVersion ||
+			(_deferredLayoutNavigationVersion == _handler.NavigationVersion &&
+				webView is IWebViewSourceChangeState { QueuedSourceChanges: not null });
 
 		internal void EndLayoutPageDeferral() => _deferredLayoutNavigationVersion = null;
 
@@ -206,16 +210,17 @@ namespace Microsoft.Maui.Platform
 			var navigationVersion = _handler.BeginNavigation();
 			var headerSnapshot = headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
 			bool canceled;
-			var previousDeferredLayoutVersion = _deferredLayoutNavigationVersion;
-			_deferredLayoutNavigationVersion = headerSnapshot is null ? navigationVersion : null;
+			var previousDecidingPlainNavigationVersion = _decidingPlainNavigationVersion;
+			_decidingPlainNavigationVersion = headerSnapshot is null ? navigationVersion : null;
+			var sourceChanges = view as IWebViewSourceChangeState;
+			bool hadQueuedSourceChange = sourceChanges?.QueuedSourceChanges is { Count: > 0 };
 			try
 			{
 				canceled = _handler.NavigatingCanceled(url);
 			}
 			finally
 			{
-				if (_handler.NavigationVersion == navigationVersion)
-					_deferredLayoutNavigationVersion = previousDeferredLayoutVersion;
+				_decidingPlainNavigationVersion = previousDecidingPlainNavigationVersion;
 			}
 
 			if (!ReferenceEquals(handler.PlatformView, this) || !ReferenceEquals(handler.VirtualView, view) ||
@@ -240,8 +245,9 @@ namespace Microsoft.Maui.Platform
 				else
 				{
 					_handler.RequestHeaders?.BeginOtherNavigation();
-					// BindableObject can apply a reentrant Source setter after LoadUrlCore returns.
-					_deferredLayoutNavigationVersion = navigationVersion;
+					// Only a clear queued during Navigating may defer the layout page after this call returns.
+					if (!hadQueuedSourceChange && sourceChanges?.QueuedSourceChanges is { ClearsSource: true })
+						_deferredLayoutNavigationVersion = navigationVersion;
 					LoadUrl(requestUrl);
 				}
 			}

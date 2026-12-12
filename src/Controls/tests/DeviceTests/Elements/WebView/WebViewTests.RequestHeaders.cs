@@ -380,6 +380,41 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task ClearingSourceOutsideNavigatingRequestsLayoutPage(bool clearFromPropertyChanged)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => new RecordingWebViewHandler())));
+
+			const string url = "https://example.test/plain";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun<RecordingWebViewHandler>(webView, handler =>
+			{
+				var platformView = Assert.IsType<RecordingMauiWebView>(handler.PlatformView);
+				Assert.False(platformView.CanGoBack());
+				Assert.False(platformView.CanGoForward());
+
+				if (clearFromPropertyChanged)
+				{
+					webView.PropertyChanged += (_, args) =>
+					{
+						if (args.PropertyName == nameof(WebView.Source) && webView.Source is not null)
+							webView.Source = null;
+					};
+				}
+
+				webView.Source = new UrlWebViewSource { Url = url };
+				if (!clearFromPropertyChanged)
+					webView.Source = null;
+
+				Assert.Null(webView.Source);
+				Assert.Equal(new[] { url, "about:blank" }, platformView.PlainLoads.TakeLast(2));
+				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task ClearingSourceDuringNavigatingDoesNotCancelPlainLoad(bool withHistory)
 		{
 			SetupBuilder();
@@ -832,7 +867,15 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class RecordingMauiWebView(WebViewHandler handler, global::Android.Content.Context context) : Platform.MauiWebView(handler, context)
 		{
 			public string? RequestedUrl { get; private set; }
+			public List<string> PlainLoads { get; } = new();
 			public IDictionary<string, string>? RequestHeaders { get; private set; }
+
+			public override void LoadUrl(string url)
+			{
+				PlainLoads.Add(url);
+				if (url == "about:blank")
+					base.LoadUrl(url);
+			}
 
 			public override void LoadUrl(string url, IDictionary<string, string>? additionalHttpHeaders)
 			{

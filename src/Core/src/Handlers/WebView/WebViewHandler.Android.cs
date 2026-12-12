@@ -277,7 +277,7 @@ namespace Microsoft.Maui.Handlers
 
 			var platformView = handler.PlatformView;
 			// Clearing Source inside Navigating must not replace an otherwise accepted plain request.
-			if (webView.Source is null && platformView is MauiWebView { DefersLayoutPage: true })
+			if (webView.Source is null && platformView is MauiWebView pendingView && pendingView.DefersLayoutPage(webView))
 				return;
 
 			var webViewDelegate = platformView as IWebViewDelegate;
