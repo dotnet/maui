@@ -162,9 +162,17 @@ namespace Microsoft.Maui.Platform
 			var lastUrl = request.Url?.ToString() ?? string.Empty;
 			var webViewHandler = platformView == webView ? handler as WebViewHandler : null;
 			var navigationVersion = mauiWebView?.NavigationVersion ?? webViewHandler?.SourceNavigationVersion;
-			var issuingScope = navigationAction.TargetFrame?.MainFrame == true && webViewHandler is not null
-				? mauiWebView?.GetHeaderPolicyScope(request, navigationAction.NavigationType == WKNavigationType.Other)
-				: null;
+			WebViewRequestHeaderScope? issuingScope = null;
+			if (navigationAction.TargetFrame?.MainFrame == true && webViewHandler?.RequestHeaders is not null && mauiWebView is not null &&
+				navigationAction.NavigationType == WKNavigationType.Other)
+			{
+				WKNavigation? navigation = null;
+#if IOS || MACCATALYST
+				if (OperatingSystem.IsIOSVersionAtLeast(27) || OperatingSystem.IsMacCatalystVersionAtLeast(27))
+					navigation = navigationAction.MainFrameNavigation;
+#endif
+				issuingScope = mauiWebView.GetHeaderPolicyScope(request, navigation);
+			}
 
 			// The request loaded again without leaked request headers, in place of the one cancelled below:
 			// Navigating was already raised for this URL, so it is not raised a second time.

@@ -104,6 +104,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ApplePolicyUsesTheIssuingNavigationWhileAnotherIsProvisional()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler(new WebViewStub { NavigatingDelegate = (_, _) => true });
+				try
+				{
+					var platformView = Assert.IsType<MauiWKWebView>(handler.PlatformView);
+					handler.GetOrCreateRequestHeaders();
+					var headers = new Dictionary<string, string> { ["X-Maui-Test"] = "value" };
+					using var firstUrl = new NSUrl("https://first.example/");
+					using var firstRequest = MauiWKWebView.CreateRequest(firstUrl, headers);
+					var first = Assert.IsType<WKNavigation>(platformView.LoadRequest(firstRequest));
+					platformView.OnProvisionalNavigationStarted(first);
+
+					using var replacementUrl = new NSUrl("https://second.example/");
+					using var replacementRequest = MauiWKWebView.CreateRequest(replacementUrl, headers);
+					var replacement = Assert.IsType<WKNavigation>(platformView.LoadRequest(replacementRequest));
+
+					var replacementScope = platformView.GetHeaderPolicyScope(replacementRequest, replacement);
+					Assert.NotNull(replacementScope);
+					Assert.True(replacementScope.IsAllowed(replacementUrl.AbsoluteString));
+					var provisionalScope = platformView.GetHeaderPolicyScope(replacementRequest, first);
+					Assert.NotNull(provisionalScope);
+					Assert.False(provisionalScope.IsAllowed(replacementUrl.AbsoluteString));
+					Assert.Same(provisionalScope, platformView.GetHeaderPolicyScope(replacementRequest, null));
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Theory(DisplayName = "HtmlWebViewSource BaseUrl With A Scheme Is The Document Base URL")]
 		[InlineData("https://example.com/")]
 		[InlineData("https://example.com/content/")]

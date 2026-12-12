@@ -397,10 +397,10 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		internal WebViewRequestHeaderScope? GetHeaderPolicyScope(NSUrlRequest request, bool isProgrammatic)
+		internal WebViewRequestHeaderScope? GetHeaderPolicyScope(NSUrlRequest request, WKNavigation? navigation)
 		{
-			if (!isProgrammatic)
-				return null;
+			if (navigation is not null)
+				return FindHeaderScope(navigation.Handle, remove: false);
 
 			if (_provisionalNavigation is null && _initialHeaderPolicies is { Count: > 0 } policies)
 			{
