@@ -437,16 +437,22 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
 				await loaded;
-				await AssertPageTextAsync(webView, "authorized");
 				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 1);
+				await AssertAuthorizedPageAsync();
 
 				var reloaded = WaitForNavigatedAsync(webView, pageUrl);
 				webView.Reload();
 				await reloaded;
 
-				await AssertPageTextAsync(webView, "authorized");
 				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 2);
+				await AssertAuthorizedPageAsync();
 			});
+
+			async Task AssertAuthorizedPageAsync()
+			{
+				var text = await webView.EvaluateJavaScriptAsync("document.getElementById('authorization-result')?.textContent");
+				Assert.Equal("authorized", text);
+			}
 		}
 
 		[Fact]
@@ -607,7 +613,7 @@ namespace Microsoft.Maui.DeviceTests
 		static LoopbackHttpResponse HeaderGatedRoutes(RecordedRequest request) => request.Path switch
 		{
 			"/protected" => request.GetHeader(RequestHeaderName) == RequestHeaderValue
-				? LoopbackHttpResponse.Html("authorized")
+				? LoopbackHttpResponse.Html("<p id='authorization-result'>authorized</p>")
 				: LoopbackHttpResponse.Unauthorized(),
 			"/redirect-same-origin" => LoopbackHttpResponse.Redirect("/protected"),
 			_ => LoopbackHttpResponse.NotFound(),
