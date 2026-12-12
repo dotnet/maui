@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Internals;
 
@@ -78,8 +79,25 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			var quote = family.Length > 0 ? family[0] : '\0';
 			if (quote == '"' || quote == '\'')
 			{
-				var end = family.IndexOf(quote.ToString(), 1, StringComparison.Ordinal);
-				return end > 0 ? family.Substring(1, end - 1) : family.Substring(1);
+				StringBuilder? unescaped = null;
+				var start = 1;
+				var end = start;
+				for (; end < family.Length && family[end] != quote; end++)
+				{
+					if (family[end] != '\\' || end + 1 == family.Length)
+						continue;
+
+					var escaped = family[end + 1];
+					if (escaped == quote || escaped == '\\')
+					{
+						(unescaped ??= new StringBuilder()).Append(family, start, end - start).Append(escaped);
+						start = end + 2;
+					}
+					end++;
+				}
+				return unescaped == null
+					? family.Substring(1, end - 1)
+					: unescaped.Append(family, start, end - start).ToString();
 			}
 			var comma = family.IndexOf(",", StringComparison.Ordinal);
 			return (comma < 0 ? family : family.Substring(0, comma)).Trim();

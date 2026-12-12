@@ -594,6 +594,18 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(family, label.FontFamily);
 		}
 
+		[Theory]
+		[InlineData("""font-family: "A\"B, C", fallback;""", """A"B, C""")]
+		[InlineData("""font: 16 'A\'B', fallback;""", "A'B")]
+		[InlineData("""font-family: "A\\", fallback;""", "A\\")]
+		public void QuotedFontFamilyHonorsEscapes(string declaration, string expected)
+		{
+			var label = new Label();
+			CreatePage($"label {{ {declaration} }}", label);
+
+			Assert.Equal(expected, label.FontFamily);
+		}
+
 		[Fact]
 		public void CustomPropertiesFollowClassChanges()
 		{
