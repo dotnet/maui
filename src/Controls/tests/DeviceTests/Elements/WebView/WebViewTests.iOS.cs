@@ -239,7 +239,7 @@ namespace Microsoft.Maui.DeviceTests
 			webView.Cookies.Add(new Uri(firstUrl), new Cookie(previousCookie, "old", "/"));
 			var replacement = new CookieContainer();
 			var cookieName = $"MauiReplacement{Guid.NewGuid():N}";
-			replacement.Add(new Uri(url), new Cookie(cookieName, "ready", "/"));
+			replacement.Add(new Uri(url), new Cookie(cookieName, "replacement", "/"));
 
 			await AttachAndRun<WebViewHandler>(webView, async handler =>
 			{
@@ -607,7 +607,12 @@ namespace Microsoft.Maui.DeviceTests
 					await load;
 					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
 					if (withDestinationCookie)
-						Assert.Contains($"{cookieName}=ready", Assert.Single(server.RequestsFor("/plain")).GetHeader("Cookie"));
+					{
+						var cookie = Assert.Single(server.RequestsFor("/plain")).GetHeader("Cookie");
+						Assert.Contains($"{cookieName}={(replaceContainer ? "replacement" : "ready")}", cookie);
+						if (replaceContainer)
+							Assert.DoesNotContain($"{cookieName}=ready", cookie);
+					}
 				});
 			});
 		}
