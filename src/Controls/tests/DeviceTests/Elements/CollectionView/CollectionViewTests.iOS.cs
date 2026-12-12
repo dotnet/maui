@@ -418,37 +418,46 @@ namespace Microsoft.Maui.DeviceTests
 					return GetTemplateFrame().HasValue;
 				}, message: "The EmptyViewTemplate root should be attached directly.");
 
-				double GetEdgeOffset(bool leading)
+				double GetEdgeOffset(bool atEnd)
 				{
 					var inset = platformView.AdjustedContentInset;
-					var left = -(double)inset.Left;
-					var right = Math.Max(left, (double)(platformView.ContentSize.Width - platformView.Bounds.Width + inset.Right));
-					bool atRight = leading == (expectedDirection == UIUserInterfaceLayoutDirection.RightToLeft);
-					return atRight ? right : left;
+					var start = -(double)inset.Left;
+					return atEnd
+						? Math.Max(start, (double)(platformView.ContentSize.Width - platformView.Bounds.Width + inset.Right))
+						: start;
 				}
 
 				bool IsSupplementaryVisible(NSString kind) =>
 					Array.Exists(platformView.GetVisibleSupplementaryViews(kind), view => !view.Hidden
 						&& view.ConvertRectToView(view.Bounds, platformView).IntersectsWith(platformView.Bounds));
 
-				void ScrollToEdge(bool leading)
+				void ScrollToEdge(bool atEnd)
 				{
-					platformView.SetContentOffset(new CGPoint(GetEdgeOffset(leading), -platformView.AdjustedContentInset.Top), false);
+					platformView.SetContentOffset(new CGPoint(GetEdgeOffset(atEnd), -platformView.AdjustedContentInset.Top), false);
 					platformView.SetNeedsLayout();
 					platformView.LayoutIfNeeded();
 				}
 
 				var headerKind = UICollectionElementKindSectionKey.Header;
 				var footerKind = UICollectionElementKindSectionKey.Footer;
+				bool headerAtEnd = false;
 				await AssertEventually(() =>
 				{
-					// UIKit only replaces estimated widths for realized supplementary views.
-					ScrollToEdge(leading: true);
+					platformView.LayoutIfNeeded();
+					var layout = platformView.CollectionViewLayout;
+					var header = GetGlobalSupplementaryAttributes(layout, headerKind);
+					if (header is null)
+						return false;
 
-					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, headerKind);
+					// Choose the native endpoint from the layout's header position, not MAUI flow direction.
+					var midpoint = (GetEdgeOffset(atEnd: false) + GetEdgeOffset(atEnd: true) + (double)platformView.Bounds.Width) / 2;
+					headerAtEnd = (double)header.Frame.MidX > midpoint;
+					ScrollToEdge(atEnd: headerAtEnd);
+
+					header = GetGlobalSupplementaryAttributes(layout, headerKind);
 					return IsSupplementaryVisible(headerKind)
 						&& header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1;
-				}, message: "The header should self-size at the logical leading edge.");
+				}, message: "The header should self-size at its native scroll edge.");
 
 				bool TemplateFollowsHeader(UICollectionViewLayoutAttributes header, CGRect frame) =>
 					header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
@@ -484,7 +493,7 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => AtCollectionOffset(() =>
 				{
 					// Bring the footer onscreen so UIKit replaces its estimated width.
-					ScrollToEdge(leading: false);
+					ScrollToEdge(atEnd: !headerAtEnd);
 					controller.LayoutEmptyView();
 					platformView.LayoutIfNeeded();
 
@@ -496,8 +505,8 @@ namespace Microsoft.Maui.DeviceTests
 						&& footer is not null
 						&& Math.Abs((double)footer.Frame.Width - supplementaryWidth) < 1
 						&& header.Frame.Width + footer.Frame.Width >= platformView.Bounds.Width
-						&& Math.Abs(GetEdgeOffset(leading: true) - GetEdgeOffset(leading: false)) > 1
-						&& Math.Abs((double)platformView.ContentOffset.X - GetEdgeOffset(leading: false)) < 1
+						&& GetEdgeOffset(atEnd: true) - GetEdgeOffset(atEnd: false) > 1
+						&& Math.Abs((double)platformView.ContentOffset.X - GetEdgeOffset(atEnd: !headerAtEnd)) < 1
 						&& IsSupplementaryVisible(footerKind)
 						&& Math.Abs((double)(footer.Frame.X - frame.Right)) < 1
 						&& platformView.ContentSize.Width >= footer.Frame.Right - 1;
