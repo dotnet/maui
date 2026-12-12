@@ -59,8 +59,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (ItemsSource is ObservableGroupedSource groupedSource && _attachedRecyclerViews++ == 0)
 			{
 				groupedSource.UpdateGroupCounts();
-				_groupCountObserver = new GroupCountObserver(groupedSource);
-				RegisterAdapterDataObserver(_groupCountObserver);
+				if (_groupCountObserver == null)
+				{
+					_groupCountObserver = new GroupCountObserver(this);
+					RegisterAdapterDataObserver(_groupCountObserver);
+				}
 			}
 		}
 
@@ -68,10 +71,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_groupCountObserver != null && --_attachedRecyclerViews == 0)
 			{
-				StopObservingGroupCounts();
+				// Detachment can be called from an observer while AndroidX is walking its
+				// observer list by index. Don't remove a second observer from that dispatch.
+				ItemsView.Dispatcher.Dispatch(StopObservingDetachedGroupCounts);
 			}
 
 			base.OnDetachedFromRecyclerView(recyclerView);
+		}
+
+		void StopObservingDetachedGroupCounts()
+		{
+			if (_attachedRecyclerViews == 0)
+				StopObservingGroupCounts();
 		}
 
 		void StopObservingGroupCounts()
@@ -211,20 +222,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		sealed class GroupCountObserver : RecyclerView.AdapterDataObserver
 		{
-			readonly ObservableGroupedSource _source;
+			readonly ItemsViewAdapter<TItemsView, TItemsViewSource> _adapter;
 
-			public GroupCountObserver(ObservableGroupedSource source) => _source = source;
+			public GroupCountObserver(ItemsViewAdapter<TItemsView, TItemsViewSource> adapter) => _adapter = adapter;
 
-			public override void OnChanged() => _source.UpdateGroupCounts();
+			ObservableGroupedSource ActiveSource => _adapter._attachedRecyclerViews != 0
+				&& _adapter.ItemsSource is ObservableGroupedSource source ? source : null;
+
+			public override void OnChanged() => ActiveSource?.UpdateGroupCounts();
 
 			public override void OnItemRangeInserted(int positionStart, int itemCount) =>
-				_source.ReconcileNativeGroupCount(positionStart, itemCount);
+				ActiveSource?.ReconcileNativeGroupCount(positionStart, itemCount);
 
 			public override void OnItemRangeRemoved(int positionStart, int itemCount) =>
-				_source.ReconcileNativeGroupCount(positionStart, -itemCount);
+				ActiveSource?.ReconcileNativeGroupCount(positionStart, -itemCount);
 
 			public override void OnItemRangeMoved(int fromPosition, int toPosition, int itemCount) =>
-				_source.ReconcileNativeGroupMove(fromPosition, toPosition, itemCount);
+				ActiveSource?.ReconcileNativeGroupMove(fromPosition, toPosition, itemCount);
 		}
 	}
 }
