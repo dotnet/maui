@@ -1390,6 +1390,17 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		class ChangeObserver : RecyclerView.AdapterDataObserver
+		{
+			public int ResetCount;
+			public readonly List<(int Index, int Count)> Changes = new();
+
+			public override void OnChanged() => ResetCount++;
+
+			public override void OnItemRangeChanged(int positionStart, int itemCount) =>
+				Changes.Add((positionStart, itemCount));
+		}
+
 		// Forces the RecyclerView to measure and lay itself out at 500×500 dp, then
 		// returns the ViewHolder at position 0. Centralises boilerplate shared by all
 		// click-listener tests so each test stays focused on its assertion.
@@ -2423,6 +2434,47 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal((action, index, count), Assert.Single(notifier.Changes));
 				Assert.Equal("New", source.GetItem(1));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UnchangedIndexlessRepeatedGroupRefreshCanOptIntoFirstRangeObserverCallback(bool enabled)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string switchName = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				var group = new List<string> { "Unchanged" };
+				var groups = new IndexlessGroupCollection { group, group };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					System.AppContext.SetSwitch(switchName, enabled);
+					groups.RefreshWithoutIndex(group);
+
+					if (enabled)
+						Assert.Equal((0, 1), Assert.Single(observer.Changes));
+					else
+						Assert.Empty(observer.Changes);
+					Assert.Equal(enabled ? 0 : 1, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
 			});
 		}
 

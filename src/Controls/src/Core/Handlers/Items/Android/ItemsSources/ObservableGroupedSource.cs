@@ -949,7 +949,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (matched == newItems.Count)
 				{
 					if (start >= 0)
-						return -1;
+					{
+						// Legacy indexless single-group refreshes notified only the first match.
+						return newItems.Count == 1
+							&& AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh", out var enabled)
+							&& enabled ? start : -1;
+					}
 					start = n;
 				}
 			}
