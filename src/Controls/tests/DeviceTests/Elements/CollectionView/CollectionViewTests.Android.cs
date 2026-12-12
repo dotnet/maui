@@ -1539,9 +1539,9 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(0.5f, nativeChild.Alpha);
 					container.RequestLayout();
 
-					await AssertEventually(() => container.ChildCount == 1);
+					await AssertEventually(() => ReferenceEquals(side.Parent, collection));
+					Assert.Equal(1, container.ChildCount);
 					Assert.Same(nativeChild, container.GetChildAt(0));
-					Assert.Same(collection, side.Parent);
 					Assert.Same(adapter.SideContext, side.BindingContext);
 					Assert.Contains(side, logicalChildren);
 					Assert.Equal(logicalChildCount, logicalChildren.Count);
