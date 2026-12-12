@@ -172,12 +172,13 @@ namespace Microsoft.Maui.Controls
 		static bool OverridesHandlerUpdateValue(IElementHandler handler)
 		{
 			var handlerType = handler.GetType();
-			if (!s_handlerUpdateDispatch.TryGetValue(handlerType, out var dispatch))
-				dispatch = s_handlerUpdateDispatch.GetValue(handlerType,
-					_ => new(new Action<string>(handler.UpdateValue).Method.DeclaringType != typeof(ElementHandler)));
-
-			return dispatch.HasOverride;
+			return (s_handlerUpdateDispatch.TryGetValue(handlerType, out var dispatch)
+				? dispatch : GetOrCreateHandlerUpdateDispatch(handlerType, handler)).HasOverride;
 		}
+
+		static HandlerUpdateDispatch GetOrCreateHandlerUpdateDispatch(Type type, IElementHandler handler) =>
+			s_handlerUpdateDispatch.GetValue(type,
+				_ => new(new Action<string>(handler.UpdateValue).Method.DeclaringType != typeof(ElementHandler)));
 
 		void UpdateCollectionViewAccessibilityTraits()
 		{
