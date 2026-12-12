@@ -5796,11 +5796,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void TypedWritableAncestorItemRetainsNotificationOrderWithIndependentItems(bool ancestorContextItems)
+		[InlineData(true, true)]
+		public void TypedWritableAncestorSelectionRetainsNotificationOrderWithIndependentItems(bool ancestorContextItems, bool bindIndex = false)
 		{
 			var picker = new Picker();
-			var previous = new PickerSelectionContext(null, "A");
-			var next = new PickerSelectionContext(null, "B");
+			var previous = new PickerSelectionContext(null, "A", 0);
+			var next = new PickerSelectionContext(null, "B", 1);
 			var host = new ItemsTemplateHost
 			{
 				Options = new ObservableCollection<string> { "A", "B" },
@@ -5817,12 +5818,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					: RelativeBindingSource.TemplatedParent));
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
-			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
-				model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
-			{
-				Mode = BindingMode.TwoWay,
-				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
-			});
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext));
+			if (bindIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
+					model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
+				{ Mode = BindingMode.TwoWay, Source = source });
+			else
+				picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+					model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
+				{ Mode = BindingMode.TwoWay, Source = source });
 			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 
 			host.BindingContext = next;
@@ -5831,6 +5835,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal("A", previous.SelectedItem);
 			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(0, previous.SelectedIndex);
+			Assert.Equal(1, next.SelectedIndex);
 			GC.KeepAlive(owner);
 		}
 
