@@ -586,6 +586,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, nameof(Picker.ItemsSource), true, false, true)]
 #if ANDROID
 		[InlineData(true)]
+		[InlineData(true, nameof(IPicker.SelectedIndex), false, false, false, false, true)]
 		[InlineData(true, nameof(IPicker.Items))]
 		[InlineData(true, nameof(Picker.ItemsSource))]
 		[InlineData(true, nameof(IPicker.Items), true)]
@@ -596,7 +597,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, nameof(IPicker.Items), true, true, false, true)]
 #endif
 		public async Task PickerHandlersPreserveAncestorIndexOrderWithEquivalentItems(bool material, string customMapping = null,
-			bool changesSelection = false, bool bindItem = false, bool alsoAppendItems = false, bool clearSelectedItem = false)
+			bool changesSelection = false, bool bindItem = false, bool alsoAppendItems = false, bool clearSelectedItem = false,
+			bool replacementKeepsSelection = false)
 		{
 			var picker = new Picker();
 			var parent = new ContentView
@@ -622,9 +624,9 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 				observed.Clear();
-				parent.BindingContext = new AncestorIndexContext(["A", "B"], 1);
+				parent.BindingContext = new AncestorIndexContext(["A", replacementKeepsSelection ? "D" : "B"], 1);
 				Assert.Equal(changesSelection ? (1, (object)"B") : (0, (object)"A"), Assert.Single(observed));
-				Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+				Assert.Equal((1, (object)(replacementKeepsSelection ? "D" : "B")), (picker.SelectedIndex, picker.SelectedItem));
 			}
 
 #if ANDROID
@@ -654,7 +656,7 @@ namespace Microsoft.Maui.DeviceTests
 					try
 					{
 						ChangeContext();
-						Assert.Equal("B", handler.PlatformView.Picker.Text);
+						Assert.Equal(replacementKeepsSelection ? "D" : "B", handler.PlatformView.Picker.Text);
 						if (customMapping is not null)
 							Assert.Equal(1, customCalls);
 					}
