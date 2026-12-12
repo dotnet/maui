@@ -23,6 +23,12 @@ namespace Microsoft.Maui.Controls
 	/// On Android, a nonlooping carousel with an observable non-<see cref="IList"/> source can retain the legacy
 	/// insertion callback for an ambiguous indexless add delivered synchronously outside native layout, when applying
 	/// that insertion to the previous snapshot produces the new snapshot. Otherwise an ambiguous add refreshes the adapter.
+	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, a UI-thread
+	/// append may wait behind a background replacement, so a <see cref="Position"/> calculated from the adapter's
+	/// count immediately after appending may still refer to the previous last item.
+	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled", true)</c>
+	/// restores immediate insertion outside native layout when only indexed background replacements in the
+	/// same collection are queued. The insertion notification then precedes those replacement notifications.
 	/// </remarks>
 #if IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Items2.CarouselViewHandler2))]

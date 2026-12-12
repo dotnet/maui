@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly IDispatcher _dispatcher;
 		readonly Action _drain;
 		readonly CollectionView? _collectionView;
+		readonly CarouselView? _carouselView;
 		enum PendingKind { FollowUp, Selection, BackgroundChange, MainThreadChange, ReentrantReplacement }
 
 		readonly Queue<(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change, MarshalingObservableCollection? Snapshot)> _pending = new();
@@ -43,11 +44,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		volatile bool _disposed;
 		internal event Action? Disposed;
 
-		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher, CollectionView? collectionView = null)
+		public ItemsViewCollectionChangedDispatcher(IDispatcher dispatcher, ItemsView? itemsView = null)
 		{
 			_dispatcher = dispatcher;
 			_drain = Drain;
-			_collectionView = collectionView;
+			_collectionView = itemsView as CollectionView;
+			_carouselView = itemsView as CarouselView;
 		}
 
 		// Summarize unordered shifts and mixed-group edits once per backlog instead of
@@ -713,7 +715,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool UsesSynchronousAppendCompatibilityMode =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None,
-				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView };
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
+			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
 
 		bool HasOnlyBackgroundReplacements(MarshalingObservableCollection snapshot) =>
 			_pendingMainThreadChangeCount == 0 &&
@@ -728,7 +731,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			HasOnlyBackgroundReplacements(snapshot) &&
 			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled &&
 			UsesSynchronousAppendCompatibilityMode &&
-			(_collectionView is { IsGrouped: false } ||
+			(_carouselView is not null || _collectionView is { IsGrouped: false } ||
 			 (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true));
 
 		bool CanDeliverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)

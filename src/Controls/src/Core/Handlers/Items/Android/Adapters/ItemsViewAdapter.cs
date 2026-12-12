@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected internal ItemsViewAdapter(TItemsView itemsView, Func<View, Context, ItemContentView> createItemContentView = null)
 		{
 			ItemsView = itemsView ?? throw new ArgumentNullException(nameof(itemsView));
-			CollectionChangedDispatcher = new ItemsViewCollectionChangedDispatcher(itemsView.Dispatcher, itemsView as CollectionView);
+			CollectionChangedDispatcher = new ItemsViewCollectionChangedDispatcher(itemsView.Dispatcher, itemsView);
 
 			UpdateUsingItemTemplate();
 
