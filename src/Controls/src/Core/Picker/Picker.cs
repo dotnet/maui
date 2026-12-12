@@ -735,11 +735,14 @@ namespace Microsoft.Maui.Controls
 		bool CanApplyIndexWithFixedIndependentItemSource(int index, int itemCount, BindingMode indexMode)
 		{
 			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
+			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+			bool inputOnly = indexMode is BindingMode.OneWay or BindingMode.OneTime;
 			return !_itemsChangedWhileApplyingBindingContext && HasOnlyIndependentSources(itemBinding) &&
-				(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null ||
-				 (HasExplicitItemsSourceBinding && !_itemsSourceChangedSinceBindingsCompleted &&
+				(itemsBinding is null ||
+				 ((HasExplicitSource(itemsBinding) || (inputOnly && HasSelfSource(itemsBinding))) &&
+				  !_itemsSourceChangedSinceBindingsCompleted &&
 				  !_itemsChangedBeforeAbortedBindingContext && index >= -1 && index < itemCount &&
-				  (indexMode is BindingMode.OneWay or BindingMode.OneTime || HasExplicitSource(itemBinding))));
+				  (inputOnly || HasExplicitSource(itemBinding))));
 		}
 
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>

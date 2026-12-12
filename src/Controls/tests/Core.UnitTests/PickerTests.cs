@@ -2208,9 +2208,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, BindingMode.TwoWay)]
 		[InlineData(false, BindingMode.OneWay, true)]
 		[InlineData(false, BindingMode.TwoWay, true)]
-		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding(bool useAncestor, BindingMode indexMode, bool bindItems = false)
+		[InlineData(false, BindingMode.OneWay, false, true)]
+		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding(bool useAncestor, BindingMode indexMode, bool bindItems = false,
+			bool bindSelfItems = false)
 		{
-			var picker = new Picker();
+			var picker = bindSelfItems
+				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
+				: new Picker();
 			var host = new PickerOptionsHost { Content = picker, Choice = "A" };
 			var source = useAncestor ? (object)new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)) : host;
 			picker.SetBinding(Picker.SelectedIndexProperty, "Index", indexMode);
@@ -2220,6 +2224,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (bindItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
 					source: new PickerSelectionContext(new[] { "A", "B" })));
+			else if (bindSelfItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay,
+					source: RelativeBindingSource.Self));
 			else
 			{
 				picker.Items.Add("A");
