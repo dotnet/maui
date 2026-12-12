@@ -510,8 +510,8 @@ namespace Microsoft.Maui.DeviceTests
 			public int IndexWrites { get; private set; }
 			public string Item
 			{
-				get => index >= 0 ? items[index] : null;
-				set => Index = Array.IndexOf(items, value);
+				get => index >= 0 ? Items[index] : null;
+				set => Index = Array.IndexOf(Items, value);
 			}
 
 			public int Index
