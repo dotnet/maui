@@ -365,8 +365,9 @@ namespace Microsoft.Maui.Controls
 				{
 					return ((IsInputOnlySelectionBinding(SelectedIndexProperty) || CanReconcileWithAppliedIndex(indexBinding)) &&
 							itemBinding is null) ||
-						(indexIsUnbound && (CanReconcileWithReattachedItem ||
-							(itemBinding is MultiBinding multiBinding && HasOnlyIndependentSources(multiBinding))));
+						(indexIsUnbound && CanReconcileWithReattachedItem) ||
+						((indexIsUnbound || CanReconcileWithAppliedIndex(indexBinding)) &&
+						 itemBinding is MultiBinding multiBinding && HasOnlyIndependentSources(multiBinding));
 				}
 
 				if (itemBinding is null &&
@@ -518,7 +519,7 @@ namespace Microsoft.Maui.Controls
 			bool applyImmediately = itemCount > 0 &&
 				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
 				 CanApplyInputOnlySelectionInOrder || CanUseRebuiltItemsForSelectionInOrder ||
-				 CanApplyIndexWithFixedIndependentItemSource(index, itemCount, indexMode)) &&
+				 CanApplyIndexWithFixedIndependentItemSource(index, itemCount)) &&
 				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
 			_indexRequestVersion = unchecked(_indexRequestVersion + 1);
@@ -737,21 +738,17 @@ namespace Microsoft.Maui.Controls
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
 			HasOnlyIndependentSources(GetContext(SelectedIndexProperty)?.Bindings.GetValue(), this);
 
-		bool CanApplyIndexWithFixedIndependentItemSource(int index, int itemCount, BindingMode indexMode)
+		bool CanApplyIndexWithFixedIndependentItemSource(int index, int itemCount)
 		{
 			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-			bool inputOnly = indexMode is BindingMode.OneWay or BindingMode.OneTime;
 			return !_itemsChangedWhileApplyingBindingContext && HasOnlyIndependentSources(itemBinding, this) &&
 				(itemsBinding is null ||
 				 ((HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
 				   HasAncestorElementSource(itemsBinding) || HasTemplatedParentSource(itemsBinding) ||
 				   IsIndependentItemsSourceMultiBinding(itemsBinding)) &&
 				  !_itemsSourceChangedSinceBindingsCompleted &&
-				  !_itemsChangedBeforeAbortedBindingContext && index >= -1 && index < itemCount &&
-				  (inputOnly || HasExplicitSource(itemBinding) || HasSelfSource(itemBinding) ||
-				   HasAncestorElementSource(itemBinding) || HasTemplatedParentSource(itemBinding) ||
-				   HasAncestorContextSource(itemBinding))));
+				  !_itemsChangedBeforeAbortedBindingContext && index >= -1 && index < itemCount));
 		}
 
 		bool IsInputOnlySelectionBinding(BindableProperty property) =>

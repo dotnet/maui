@@ -2337,9 +2337,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.OneWay, false, false, false, false, false, true)]
 		[InlineData(false, BindingMode.TwoWay, false, false, false, false, false, true)]
 		[InlineData(false, BindingMode.TwoWay, true, false, false, false, false, false, true)]
+		[InlineData(false, BindingMode.TwoWay, true, false, false, false, false, false, false, true)]
 		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding(bool useAncestor, BindingMode indexMode, bool bindItems = false,
 			bool bindSelfItems = false, bool bindAncestorItems = false, bool bindTemplatedItems = false, bool useAncestorContext = false,
-			bool bindMultiItems = false, bool bindSelfItem = false)
+			bool bindMultiItems = false, bool bindSelfItem = false, bool bindMultiItem = false)
 		{
 			var picker = bindSelfItems || bindSelfItem
 				? new SelfSelectionPicker { Choice = "A", Options = new ObservableCollection<string> { "A", "B" } }
@@ -2354,8 +2355,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				host.BindingContext = host;
 			picker.SetBinding(Picker.SelectedIndexProperty, "Index", indexMode);
 			picker.SetBinding(Picker.TitleProperty, "Caption");
-			picker.SetBinding(Picker.SelectedItemProperty,
-				new Binding(nameof(PickerOptionsHost.Choice), BindingMode.TwoWay, source: source));
+			var itemBinding = new Binding(nameof(PickerOptionsHost.Choice), BindingMode.TwoWay, source: source);
+			picker.SetBinding(Picker.SelectedItemProperty, bindMultiItem
+				? new MultiBinding { Bindings = [itemBinding], Mode = BindingMode.TwoWay, Converter = new PickerItemConverter() }
+				: itemBinding);
 			if (bindMultiItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
 				{
