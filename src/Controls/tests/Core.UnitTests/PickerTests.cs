@@ -4339,6 +4339,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void OutputItemMultiBindingReconcilesRemovalAfterReattaching()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			{
+				Mode = BindingMode.OneWayToSource,
+				Bindings = [new Binding(nameof(PickerSelectionContext.SelectedItem))],
+				Converter = new PickerItemConverter()
+			});
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			picker.ItemsSource = items;
+			var previous = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "First" };
+			picker.BindingContext = previous;
+			Assert.Equal("B", previous.SelectedItem);
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var next = new PickerSelectionContext(null, selectedIndex: 1) { Caption = "Second" };
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal((0, "B"), (next.SelectedIndex, next.SelectedItem));
+			Assert.Equal((1, "B"), (previous.SelectedIndex, previous.SelectedItem));
+		}
+
+		[Fact]
 		public void ManualIndexDuringRebindingWritesToAlreadyAttachedOutputOnlyItemBinding()
 		{
 			var picker = new Picker();
