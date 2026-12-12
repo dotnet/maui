@@ -2,6 +2,7 @@
 using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Microsoft.Maui.Dispatching;
 
 namespace Microsoft.Maui.Controls.Internals
@@ -73,6 +74,7 @@ namespace Microsoft.Maui.Controls.Internals
 	/// them alone, because the later walk read the objects of the path after it. The subscriptions don't change while an
 	/// event accessor runs, because its user code can't tell which of the registrations of a handler it is changing: an
 	/// apply or unapply during an accessor is deferred, and <see cref="Settle"/> completes it once the accessor returns.
+	/// By default, listeners of typed bindings that observe the same object can share a handler on it.
 	/// </remarks>
 	internal sealed class TypedBindingSubscriptions
 	{
@@ -81,8 +83,17 @@ namespace Microsoft.Maui.Controls.Internals
 		// this bound in practice: the binding then stops following the path and reports it, instead of blocking the thread.
 		const int MaxDeferredUpdates = 100_000;
 
+		const string DisablePropertyChangedHandlerSharingSwitch = "Microsoft.Maui.Controls.DisableCompiledBindingPropertyChangedHandlerSharing";
+
+#if DEBUG
+		// Unit tests can compact the shared list between the two snapshot reads without timing the race.
+		[ThreadStatic]
+		internal static Action? SharedDispatchBetweenSnapshotReads;
+#endif
+
 		readonly WeakReference<TypedBindingSubscriptions> _owner;
 		readonly Action _notify;
+		readonly bool _disableHandlerSharing;
 		Listener?[] _listeners;
 
 		// The boxed value types that the listeners are registered on, by position. Nothing else references a box, but its
@@ -114,6 +125,7 @@ namespace Microsoft.Maui.Controls.Internals
 
 		public TypedBindingSubscriptions(int capacity, Action notify)
 		{
+			_disableHandlerSharing = AppContext.TryGetSwitch(DisablePropertyChangedHandlerSharingSwitch, out var disabled) && disabled;
 			_owner = new WeakReference<TypedBindingSubscriptions>(this);
 			_notify = notify;
 			_listeners = capacity > 0 ? new Listener?[capacity] : Array.Empty<Listener?>();
@@ -354,7 +366,7 @@ namespace Microsoft.Maui.Controls.Internals
 			_accessors++;
 			try
 			{
-				listener.Attach(source, propertyName);
+				listener.Attach(source, propertyName, _disableHandlerSharing);
 			}
 			catch (Exception ex)
 			{
@@ -450,20 +462,34 @@ namespace Microsoft.Maui.Controls.Internals
 			// ignored.
 			const byte Removing = 4;
 
-			readonly WeakReference<TypedBindingSubscriptions> _owner;
-			readonly PropertyChangedEventHandler _handler;
+			// A new listener looks for other listeners of its object, and shares their handler. When it finds none, it adds its
+			// own, which the next listener of the object finds.
+			const byte Look = 0;
 
-			// The object that the handler is, or was last, registered on.
+			// Other listeners observed the object of the listener: it adds a handler that the next listeners share.
+			const byte Share = 1;
+
+			// No other listener observed the object of the listener: it adds its own handler without looking for others.
+			const byte Alone = 2;
+
+			readonly WeakReference<TypedBindingSubscriptions> _owner;
+
+			// The handler that the listener adds itself.
+			PropertyChangedEventHandler? _handler;
+
+			// The object that the listener observes, or last observed: the weak reference of the listener, or of its shared
+			// subscription.
 			WeakReference<INotifyPropertyChanged>? _source;
+
+			// The shared subscription that the listener is in, or whose removal threw.
+			SharedSubscription? _shared;
+			long _sharedGeneration;
 			EventHandler? _bindingContextChanged;
 			byte _state;
+			byte _mode;
 			bool _listensToBindingContext;
 
-			public Listener(WeakReference<TypedBindingSubscriptions> owner)
-			{
-				_owner = owner;
-				_handler = OnPropertyChanged;
-			}
+			public Listener(WeakReference<TypedBindingSubscriptions> owner) => _owner = owner;
 
 			public string? PropertyName { get; set; }
 
@@ -477,18 +503,38 @@ namespace Microsoft.Maui.Controls.Internals
 			public bool IsListeningTo(object? part) =>
 				_state == Attached && _source is { } source && source.TryGetTarget(out var target) && ReferenceEquals(target, part);
 
-			public void Attach(INotifyPropertyChanged source, string propertyName)
-			{
-				if (_source is null)
-					_source = new WeakReference<INotifyPropertyChanged>(source);
-				else
-					_source.SetTarget(source);
-				PropertyName = propertyName;
+			// True while the handler of the listener itself is registered on source.
+			public bool HasOwnHandlerOn(object source) =>
+				_state == Attached && _shared is null && _source is { } own && own.TryGetTarget(out var target) && ReferenceEquals(target, source);
 
+			// The position of the listener in the list of its shared subscription.
+			public int Slot { get; set; }
+
+			public long SharedGeneration => Volatile.Read(ref _sharedGeneration);
+
+			// Old snapshots can still contain this listener after its current slot is removed.
+			public void InvalidateSharedSlot() => Interlocked.Increment(ref _sharedGeneration);
+
+			// Another listener of the object registered a handler, which the listener shares when it observes an object again.
+			public void ShareNextTime()
+			{
+				if (_mode == Look)
+					_mode = Share;
+			}
+
+			public void Attach(INotifyPropertyChanged source, string propertyName, bool disableHandlerSharing)
+			{
+				PropertyName = propertyName;
 				_state = Adding;
 				try
 				{
-					source.PropertyChanged += _handler;
+					// Every walk boxes a value type again, so its listener can't find it.
+					if (disableHandlerSharing || _mode == Alone || source is ValueType)
+						AddOwnHandler(source);
+					else
+					{
+						SharedSubscription.Attach(source, this, _mode == Share);
+					}
 				}
 				catch
 				{
@@ -504,15 +550,40 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 			}
 
+			public void AddOwnHandler(INotifyPropertyChanged source)
+			{
+				if (_source is null)
+					_source = new WeakReference<INotifyPropertyChanged>(source);
+				else
+					_source.SetTarget(source);
+
+				source.PropertyChanged += _handler ??= OnPropertyChanged;
+			}
+
+			// The listener joins a shared subscription, or registers it. It runs before user code, so that the listener can
+			// leave it when the event accessor throws.
+			public void Enter(SharedSubscription shared, WeakReference<INotifyPropertyChanged> source)
+			{
+				_shared = shared;
+				_source = source;
+				_mode = Share;
+			}
+
 			// The box of a value type is passed by the binding, which keeps it, because the weak reference doesn't.
 			public void Detach(INotifyPropertyChanged? box)
 			{
 				if (_state == Detached)
 					return;
 
+				_state = Removing;
+				if (_shared is not null)
+				{
+					LeaveShared();
+					return;
+				}
+
 				// Until the handler is removed: the finalizer of the binding passes the box of a value type that nothing else
 				// references, which the weak reference no longer returns.
-				_state = Removing;
 				var source = box;
 				if (source is null && (_source is null || !_source.TryGetTarget(out source)))
 					return;
@@ -526,14 +597,53 @@ namespace Microsoft.Maui.Controls.Internals
 
 				source.PropertyChanged -= _handler;
 				_state = Detached;
+
+				// No other listener found the object while the listener observed it.
+				if (_mode == Look && source is not ValueType)
+					_mode = Alone;
 			}
 
-			void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
+			[MethodImpl(MethodImplOptions.NoInlining)]
+			void LeaveShared()
 			{
-				var propertyName = e.PropertyName;
-				if (string.IsNullOrEmpty(propertyName) || string.Equals(propertyName, PropertyName, StringComparison.Ordinal)
-					|| IsIndexerNotification(propertyName))
+				var shared = _shared!;
+				if (_listensToBindingContext)
+				{
+					_listensToBindingContext = false;
+					if (_source!.TryGetTarget(out var observed) && observed is BindableObject bindable)
+						bindable.BindingContextChanged -= _bindingContextChanged;
+				}
+
+				if (!shared.WasShared)
+					_mode = Alone;
+
+				// Until the handler is removed: the listener stays in the subscription, which it removes again next time.
+				shared.Remove(this);
+
+				// The weak reference of the subscription observes the next object that the subscription is registered on.
+				_shared = null;
+				_source = null;
+				_state = Detached;
+			}
+
+			[MethodImpl(MethodImplOptions.AggressiveInlining)]
+			public void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
+			{
+				if (MatchesProperty(e.PropertyName))
 					OnChanged(sender);
+			}
+
+			public void OnSharedPropertyChanged(object? sender, PropertyChangedEventArgs e, long generation)
+			{
+				if (MatchesProperty(e.PropertyName) && generation == SharedGeneration)
+					OnChanged(sender);
+			}
+
+			bool MatchesProperty(string? propertyName)
+			{
+				return string.IsNullOrEmpty(propertyName)
+					|| string.Equals(propertyName, PropertyName, StringComparison.Ordinal)
+					|| IsIndexerNotification(propertyName);
 			}
 
 			bool IsIndexerNotification(string propertyName) =>
@@ -563,6 +673,355 @@ namespace Microsoft.Maui.Controls.Internals
 				}
 				catch (Exception)
 				{
+				}
+			}
+		}
+
+		/// <summary>
+		/// One <see cref="INotifyPropertyChanged.PropertyChanged"/> handler on an object, shared by listeners of typed bindings.
+		/// </summary>
+		/// <remarks>
+		/// <para>
+		/// The bindings of an item template, or of a page, observe the same objects. Every handler that is added to or removed
+		/// from an event copies the list of handlers, so when a recycled row gets its next item, adding and removing a handler
+		/// for each binding of the row costs time and memory in proportion to the square of their number. A shared handler
+		/// moves once.
+		/// </para>
+		/// <para>
+		/// A thread finds the shared subscriptions, and the listeners with a handler of their own, that it used last. The first
+		/// listener of an object adds its own handler, as before. The next one registers a shared subscription, which the
+		/// later ones join, and which the first one joins when it observes an object again. A listener that observed an object
+		/// alone adds its own handler from then on, so an object that one binding observes costs what it did.
+		/// </para>
+		/// <para>
+		/// The listeners are notified in the order in which they joined, at the position of the shared handler in the handlers
+		/// of the object. A notification reaches the listeners that were in the subscription when the shared handler started,
+		/// unless they left. A listener added by an earlier event handler can receive that same notification.
+		/// Listeners are added by the thread that registered the handler, and removed by any thread.
+		/// </para>
+		/// </remarks>
+		sealed class SharedSubscription
+		{
+			// No listeners and no handler. The thread that freed it reuses it.
+			const byte Free = 0;
+
+			// The first listener is adding the handler. No other listener joins.
+			const byte Adding = 1;
+
+			const byte Attached = 2;
+
+			// Adding the handler threw, so it may or may not be registered. No other listener joins.
+			const byte Uncertain = 3;
+
+			// The last listener left, and is removing the handler.
+			const byte Removing = 4;
+
+			// Removing the handler threw. The listener that removed it tries again.
+			const byte NotRemoved = 5;
+
+			// The number of shared subscriptions and listeners with a handler of their own that a thread finds.
+			const int RecentCount = 16;
+
+			[ThreadStatic]
+			static ThreadSubscriptions? t_subscriptions;
+
+			readonly Lock _lock = new();
+			readonly WeakReference<INotifyPropertyChanged> _source = new(null!);
+			Registration? _registration;
+
+			// A listener that leaves empties its slot. A full list is copied without the empty slots into a new list, so that a
+			// notification that is running keeps reading the list, and the count, that it started with.
+			ListenerList _list = new(4);
+			int _live;
+
+			// The thread that registered the handler, which adds the listeners.
+			int _thread;
+			byte _state;
+
+			// The listeners are in the slots below Count. A copy gets its count before it is published, and the count of a list
+			// that was replaced no longer grows, so a notification reads a consistent list and count.
+			sealed class ListenerList(int length)
+			{
+				public readonly ListenerSlot[] Items = new ListenerSlot[length];
+				public int Count;
+			}
+
+			// While the registration is live a slot is appended once; removal only clears its reference.
+			struct ListenerSlot(Listener listener, long generation)
+			{
+				public Listener? Listener = listener;
+				public readonly long Generation = generation;
+			}
+
+			// An event may still hold a snapshot of a removed delegate. A distinct target identifies each registration
+			// even if the subscription is reused by the same source, or the publisher raises the event with a custom sender.
+			sealed class Registration(SharedSubscription subscription)
+			{
+				PropertyChangedEventHandler? _handler;
+
+				public PropertyChangedEventHandler Handler => _handler ??= OnPropertyChanged;
+
+				void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
+					subscription.OnPropertyChanged(this, sender, e);
+			}
+
+			// More than one listener observed the object.
+			public bool WasShared { get; private set; }
+
+			/// <summary>
+			/// Adds <paramref name="listener"/> to a shared subscription on <paramref name="source"/> that this thread used
+			/// recently, or registers one, or adds the own handler of the listener.
+			/// </summary>
+			/// <param name="source">The object that the listener observes.</param>
+			/// <param name="listener">The listener, which isn't in a subscription.</param>
+			/// <param name="share">
+			/// <see langword="true"/> to register a shared subscription when there's none, rather than the own handler of the listener.
+			/// </param>
+			/// <remarks>Throws what the event accessor throws, once the listener can remove what was added.</remarks>
+			public static void Attach(INotifyPropertyChanged source, Listener listener, bool share)
+			{
+				var thread = t_subscriptions ??= new ThreadSubscriptions();
+				var recent = thread.Recent;
+				Listener? alone = null;
+				for (var i = 0; i < recent.Length; i++)
+				{
+					var entry = recent[i].Entry;
+					if (entry is null)
+						break;
+
+					if (entry is SharedSubscription shared)
+					{
+						if (shared._state == Attached && shared.TryJoin(source, listener, thread.Id))
+						{
+							recent[i].Used = thread.Tick();
+							return;
+						}
+					}
+					else if (alone is null && entry is Listener previous && previous.HasOwnHandlerOn(source))
+					{
+						// A shared subscription on the object, which a later listener registered, is joined instead.
+						alone = previous;
+					}
+				}
+
+				if (alone is null && !share)
+				{
+					listener.AddOwnHandler(source);
+					thread.Use(listener);
+					return;
+				}
+
+				alone?.ShareNextTime();
+				thread.Rent().Register(source, listener, thread, wasShared: alone is not null);
+			}
+
+			/// <summary>Removes <paramref name="listener"/>, and the handler after the last listener.</summary>
+			/// <remarks>
+			/// Throws what the event accessor throws. The handler then stays registered, nothing joins the subscription, and the
+			/// listener that removed it tries again.
+			/// </remarks>
+			public void Remove(Listener listener)
+			{
+				lock (_lock)
+				{
+					var slot = listener.Slot;
+					var list = _list;
+					if ((uint)slot < (uint)list.Count && ReferenceEquals(list.Items[slot].Listener, listener))
+					{
+						listener.InvalidateSharedSlot();
+						Volatile.Write(ref list.Items[slot].Listener, null);
+						_live--;
+					}
+
+					if (_live > 0 || _state is not (Attached or Uncertain or NotRemoved))
+						return;
+
+					_state = Removing;
+				}
+
+				if (_source.TryGetTarget(out var source))
+				{
+					try
+					{
+						source.PropertyChanged -= _registration!.Handler;
+					}
+					catch
+					{
+						Volatile.Write(ref _state, NotRemoved);
+						throw;
+					}
+				}
+
+				// Nothing else uses the subscription until it is registered again. Its weak reference doesn't keep the object.
+				Volatile.Write(ref _registration, null);
+				_list.Count = 0;
+				Volatile.Write(ref _state, Free);
+				if (t_subscriptions is { } thread && thread.Id == _thread)
+					thread.Return(this);
+			}
+
+			// No other thread uses a free subscription.
+			void Register(INotifyPropertyChanged source, Listener listener, ThreadSubscriptions thread, bool wasShared)
+			{
+				_thread = thread.Id;
+				_source.SetTarget(source);
+				WasShared = wasShared;
+				listener.Enter(this, _source);
+				listener.Slot = 0;
+				_list.Items[0] = new(listener, listener.SharedGeneration);
+				_list.Count = 1;
+				_live = 1;
+				var registration = new Registration(this);
+				Volatile.Write(ref _registration, registration);
+				Volatile.Write(ref _state, Adding);
+				try
+				{
+					source.PropertyChanged += registration.Handler;
+				}
+				catch
+				{
+					Volatile.Write(ref _state, Uncertain);
+					throw;
+				}
+
+				Volatile.Write(ref _state, Attached);
+				thread.Use(this);
+			}
+
+			bool TryJoin(INotifyPropertyChanged source, Listener listener, int thread)
+			{
+				if (_thread != thread || !_source.TryGetTarget(out var target) || !ReferenceEquals(target, source))
+					return false;
+
+				lock (_lock)
+				{
+					// The finalizer of a binding removed the last listener.
+					if (_state != Attached)
+						return false;
+
+					listener.Enter(this, _source);
+					Add(listener);
+					WasShared = true;
+				}
+
+				return true;
+			}
+
+			// Requires the lock.
+			void Add(Listener listener)
+			{
+				var list = _list;
+				var count = list.Count;
+				if (count == list.Items.Length)
+				{
+					var copy = new ListenerList(_live < count / 2 ? count : count * 2);
+					count = 0;
+					foreach (var entry in list.Items)
+					{
+						if (entry.Listener is { } member)
+						{
+							member.Slot = count;
+							copy.Items[count++] = entry;
+						}
+					}
+
+					// The listener joins the copy before it is published. A notification that started with the previous list
+					// keeps reading it, so it doesn't reach the listener.
+					listener.Slot = count;
+					copy.Items[count] = new(listener, listener.SharedGeneration);
+					copy.Count = count + 1;
+					Volatile.Write(ref _list, copy);
+					_live++;
+					return;
+				}
+
+				listener.Slot = count;
+				list.Items[count] = new(listener, listener.SharedGeneration);
+				Volatile.Write(ref list.Count, count + 1);
+				_live++;
+			}
+
+			void OnPropertyChanged(Registration registration, object? sender, PropertyChangedEventArgs e)
+			{
+				if (!ReferenceEquals(Volatile.Read(ref _registration), registration))
+					return;
+
+				// The count belongs to the list that was read, so a listener that joined a compacted copy isn't notified.
+				var list = Volatile.Read(ref _list);
+#if DEBUG
+				SharedDispatchBetweenSnapshotReads?.Invoke();
+#endif
+				var count = Volatile.Read(ref list.Count);
+				var listeners = list.Items;
+				for (var i = 0; i < count; i++)
+				{
+					ref var slot = ref listeners[i];
+					if (Volatile.Read(ref slot.Listener) is { } listener)
+					{
+						var generation = slot.Generation;
+						if (!ReferenceEquals(Volatile.Read(ref _registration), registration))
+							return;
+
+						listener.OnSharedPropertyChanged(sender, e, generation);
+					}
+				}
+			}
+
+			// A shared subscription or a listener with a handler of its own, and when the thread last used it.
+			struct RecentEntry
+			{
+				public object? Entry;
+				public int Used;
+			}
+
+			// The shared subscriptions, and the listeners with a handler of their own, that a thread used last, which the next
+			// listeners of their objects find, and the free subscriptions that it reuses.
+			sealed class ThreadSubscriptions
+			{
+				public readonly int Id = Environment.CurrentManagedThreadId;
+				public readonly RecentEntry[] Recent = new RecentEntry[RecentCount];
+				readonly SharedSubscription?[] _free = new SharedSubscription?[8];
+				int _freeCount;
+				int _clock;
+
+				public int Tick() => ++_clock;
+
+				// Marks entry as used, or adds it in place of the entry that was used least recently.
+				public void Use(object entry)
+				{
+					var recent = Recent;
+					var oldest = 0;
+					for (var i = 0; i < recent.Length; i++)
+					{
+						var current = recent[i].Entry;
+						if (current is null || ReferenceEquals(current, entry))
+						{
+							oldest = i;
+							break;
+						}
+
+						if (recent[i].Used < recent[oldest].Used)
+							oldest = i;
+					}
+
+					recent[oldest].Entry = entry;
+					recent[oldest].Used = Tick();
+				}
+
+				public SharedSubscription Rent()
+				{
+					if (_freeCount == 0)
+						return new SharedSubscription();
+
+					var subscription = _free[--_freeCount]!;
+					_free[_freeCount] = null;
+					return subscription;
+				}
+
+				public void Return(SharedSubscription subscription)
+				{
+					if (_freeCount < _free.Length)
+						_free[_freeCount++] = subscription;
 				}
 			}
 		}

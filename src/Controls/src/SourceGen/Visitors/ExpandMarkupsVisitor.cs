@@ -7,6 +7,8 @@ using Microsoft.Maui.Controls.Xaml;
 
 namespace Microsoft.Maui.Controls.SourceGen;
 
+internal sealed record ParentContextSource(bool HasArguments);
+
 class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 {
 	record XmlLineInfoProvider(IXmlLineInfo XmlLineInfo) : IXmlLineInfoProvider
@@ -109,6 +111,17 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			name => TryResolveMarkupExtensionType(name, markupnode.NamespaceResolver),
 			name => CanResolveAsProperty(name, thisType, dataType));
 
+		// In element form this can also be a C# identifier, including a globally imported static member.
+		var isParentContextSource = Context.ProjectItem.EnablePreviewFeatures
+			&& propertyName.LocalName == "Source"
+			&& CSharpExpressionHelpers.IsBareIdentifier(markupString)
+			&& CSharpExpressionHelpers.ParseBareIdentifier(markupString) is (null, "ParentContext")
+			&& markupnode.NamespaceResolver.LookupNamespace("") is XamlParser.MauiUri or XamlParser.MauiGlobalUri
+			&& parentElement.XmlType.TryResolveTypeSymbol(null, Context.Compilation, Context.XmlnsCache, Context.TypeCache, out var parentType)
+			&& SymbolEqualityComparer.Default.Equals(parentType, Context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.BindingExtension"))
+			&& !TryResolveMarkupExtensionType("ParentContext", markupnode.NamespaceResolver)
+			&& (thisType is null || !MemberResolver.HasMember(thisType, "ParentContext", includeMethods: false, Context.Compilation));
+
 		// A trailing ", BindBack=Method" clause is not part of the C# expression
 		string? bindBack = null;
 		if (CSharpExpressionHelpers.TrySplitBindBack(markupString, out var withoutBindBack, out var splitBindBack))
@@ -135,7 +148,7 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 				classification.Name));
 		}
 
-		if (classification.IsExpression)
+		if (classification.IsExpression && !isParentContextSource)
 		{
 			// Async lambda event handlers are not supported
 			if (CSharpExpressionHelpers.IsAsyncLambdaEventHandler(markupString))
@@ -409,7 +422,16 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			var xmltype = new XmlType(namespaceuri, name + "Extension", typeArguments);
 
 			if (!xmltype.TryResolveTypeSymbol(null, contextProvider!.Context.Compilation, contextProvider!.Context.XmlnsCache, contextProvider!.Context.TypeCache, out _))
+			{
 				xmltype = new XmlType(namespaceuri, name, typeArguments);
+				if (name == "ParentContext"
+					&& namespaceuri is XamlParser.MauiUri or XamlParser.MauiGlobalUri
+					&& !xmltype.TryResolveTypeSymbol(null, contextProvider.Context.Compilation, contextProvider.Context.XmlnsCache, contextProvider.Context.TypeCache, out _))
+				{
+					return new ValueNode(new ParentContextSource(childnodes.Count > 0),
+						nsResolver, xmlLineInfo?.LineNumber ?? -1, xmlLineInfo?.LinePosition ?? -1);
+				}
+			}
 
 			if (xmltype == null)
 				throw new NotSupportedException();

@@ -212,6 +212,7 @@ namespace Microsoft.Maui.Controls.Handlers
                     OnTabReselected(sections[position]);
                 }
             };
+            _tabbedViewManager.ShouldReselectMoreTab = static () => RuntimeFeature.IsShellTabReselectionEnabled;
 
             // Wire "More" bottom sheet creation so consumers can override CreateMoreBottomSheet
             // to provide a custom overflow UI (matching legacy ShellItemRenderer).
@@ -433,6 +434,10 @@ namespace Microsoft.Maui.Controls.Handlers
         /// </summary>
         protected virtual void OnTabReselected(ShellSection shellSection)
         {
+            if (((IElementHandler)this).VirtualView is ShellItem shellItem)
+            {
+                shellItem.SendTabReselectedAsync(shellSection).FireAndForget(this);
+            }
         }
 
         /// <summary>
