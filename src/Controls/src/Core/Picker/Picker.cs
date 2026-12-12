@@ -769,7 +769,8 @@ namespace Microsoft.Maui.Controls
 			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
 				(itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
 				 (!_itemsSourceChangedSinceBindingsCompleted && (HasSelfSource(itemsSourceBinding) ||
-				  HasAncestorElementSource(itemsSourceBinding) || HasTemplatedParentSource(itemsSourceBinding))) ||
+				  HasAncestorElementSource(itemsSourceBinding) || HasTemplatedParentSource(itemsSourceBinding) ||
+				  IsIndependentItemsSourceMultiBinding(itemsSourceBinding))) ||
 				 (IsImplicitBinding(itemsSourceBinding) && (itemsSourceBinding == _reattachedItemsSourceBinding ||
 				  GetContext(property)?.Bindings.GetValue() is TypedBindingBase))) &&
 				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&

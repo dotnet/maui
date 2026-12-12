@@ -5273,8 +5273,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(nextItem, picker.SelectedItem);
 		}
 
-		[Fact]
-		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithTemplatedItems()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithIndependentItems(bool useComposite)
 		{
 			var picker = new Picker();
 			var parent = new PickerOptionsHost
@@ -5282,8 +5284,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				BindingContext = new PickerSelectionContext(null, "A", 0),
 				ControlTemplate = new ControlTemplate(() => picker)
 			};
-			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
-				source: RelativeBindingSource.TemplatedParent));
+			picker.SetBinding(Picker.ItemsSourceProperty, useComposite
+				? new MultiBinding
+				{
+					Bindings = [new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay, source: parent)],
+					Converter = new PickerItemConverter(),
+					Mode = BindingMode.OneWay
+				}
+				: new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay, source: RelativeBindingSource.TemplatedParent));
 			var observed = new List<(int Index, object Item)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
