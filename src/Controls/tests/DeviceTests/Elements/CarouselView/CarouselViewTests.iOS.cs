@@ -795,7 +795,14 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task SourceReplacementFromLastPagePreservesAnimatedCurrentItemRedirect()
 		{
-			SetupBuilder();
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, ReplayTrackingCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
 			var carousel = new CarouselView
@@ -809,30 +816,40 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 
-			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
 			{
-				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
 				await AssertEventually(() => controller.InitialPositionSet &&
 					carousel.Position == 4 && ReferenceEquals(carousel.CurrentItem, items[4]));
 
 				bool redirected = false;
+				var intermediatePage = new TaskCompletionSource<(int Before, int After, object CurrentItem)>(
+					TaskCreationOptions.RunContinuationsAsynchronously);
 				carousel.CurrentItemChanged += (_, e) =>
 				{
 					if (!redirected && ReferenceEquals(e.CurrentItem, replacement[0]))
 					{
 						redirected = true;
+						// Inject the page when the native animation starts, not on a later UI turn.
+						controller.SelectionScrollStarted = indexPath =>
+						{
+							if (indexPath.Item != 3 || !controller.SelectionScrolls[^1].Animated)
+								return;
+
+							controller.SelectionScrollStarted = null;
+							var positionBeforeIntermediatePage = carousel.Position;
+							controller.SetPosition(1);
+							intermediatePage.TrySetResult((positionBeforeIntermediatePage, carousel.Position, carousel.CurrentItem));
+						};
 						carousel.CurrentItem = replacement[3];
 					}
 				};
 
 				carousel.ItemsSource = replacement;
-				Assert.True(redirected);
-				Assert.Equal(0, carousel.Position);
-
-				// Simulate an intermediate native page before the animated redirect completes.
-				controller.SetPosition(1);
-				Assert.Equal(0, carousel.Position);
-				Assert.Same(replacement[3], carousel.CurrentItem);
+				var (before, after, currentItem) = await intermediatePage.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(0, before);
+				Assert.Equal(0, after);
+				Assert.Same(replacement[3], currentItem);
 				await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, replacement[3]));
 			});
 		}
