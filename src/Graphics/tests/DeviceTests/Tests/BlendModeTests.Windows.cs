@@ -82,7 +82,7 @@ public class BlendModeTests
 	public void PlusDarkerKeepsShadowOpacitySeparateFromCoverage(bool win2D, int backgroundGray)
 	{
 		const int shadowAlpha = 128;
-		const int x = 9;
+		const int x = 10;
 		const int y = 6;
 
 		var reference = Draw(win2D, WColors.Transparent, canvas => DrawShadow(canvas, Colors.White));
@@ -94,11 +94,19 @@ public class BlendModeTests
 			canvas.FillColor = Color.FromRgb(backgroundGray, backgroundGray, backgroundGray);
 			canvas.FillRectangle(0, 0, 12, 12);
 			canvas.BlendMode = BlendMode.PlusDarker;
-			canvas.FillColor = Colors.Black;
-			canvas.FillRectangle(1, 2, 4, 8);
+			DrawShadow(canvas, Color.FromRgba(0, 0, 0, shadowAlpha));
 		});
 
-		AssertGrayPixel(pixels, 9, 6, 64, 255);
+		var coverage = coverageAlpha / 255f;
+		var expectedGray = (int)MathF.Round(Math.Max(0, backgroundGray - shadowAlpha) * coverage + backgroundGray * (1 - coverage));
+		AssertGrayPixel(pixels, x, y, expectedGray, 255);
+
+		static void DrawShadow(ICanvas canvas, Color shadowColor)
+		{
+			canvas.SetShadow(new SizeF(6, 0), 3, shadowColor);
+			canvas.FillColor = Colors.Black;
+			canvas.FillRectangle(1, 2, 4, 8);
+		}
 	}
 
 	static void AssertGrayPixel(byte[] pixels, int x, int y, int gray, int alpha)
