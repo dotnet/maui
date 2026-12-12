@@ -2303,6 +2303,17 @@ namespace Microsoft.Maui.DeviceTests
 				(view, _) => view.ScrollTo(index, position: ScrollToPosition.Start, animate: false), reachesAppend);
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task DirectPlatformScrollToQueuedAppendWaitsForSnapshot(bool byIndex) =>
+			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepScrollOffset, (view, item) =>
+			{
+				var recycler = (IMauiRecyclerView<ReorderableItemsView>)view.Handler.PlatformView;
+				recycler.ScrollTo(byIndex ? new ScrollToRequestEventArgs(100, -1, ScrollToPosition.Start, false) :
+					new ScrollToRequestEventArgs(item, null, ScrollToPosition.Start, false));
+			}, reachesAppend: true);
+
+		[Theory]
 		[InlineData(-2, false, false)]
 		[InlineData(-2, true, false)]
 		[InlineData(-2, false, true)]
@@ -3248,9 +3259,10 @@ namespace Microsoft.Maui.DeviceTests
 		};
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task QueuedScrollCallsCollectionViewOverrideOnceWithItsOffset(bool useRequestHook)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task QueuedScrollCallsCollectionViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var view = CreateCollectionView(items);
@@ -3264,8 +3276,17 @@ namespace Microsoft.Maui.DeviceTests
 				Layout(recycler);
 
 				Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
-				items.Add("tail");
-				view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+				if (directPlatform)
+				{
+					items.Insert(0, "prefix");
+					((IMauiRecyclerView<ReorderableItemsView>)recycler).ScrollTo(
+						new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false));
+				}
+				else
+				{
+					items.Add("tail");
+					view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+				}
 				Assert.Equal(0, recycler.CustomScrolls);
 
 				await DispatchBarrier(view);

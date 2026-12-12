@@ -674,16 +674,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var position = DetermineTargetPosition(args);
 			var isItem = position >= 0 && position < adapter.ItemCount &&
 				!adapter.ItemsSource.IsHeader(position) && !adapter.ItemsSource.IsFooter(position);
-			return CanRetryScroll(args, position, isItem, adapter) && TryQueueScroll(adapter, args, ++_nextScrollRequest);
+			return CanRetryScroll(args, position, isItem, adapter) &&
+				TryQueueScroll(adapter, args, ++_nextScrollRequest, fromPlatform);
 		}
 
-		void ReplayScroll(ScrollToRequestEventArgs args, long requestId)
+		void ReplayScroll(ScrollToRequestEventArgs args, long requestId, bool fromPlatform)
 		{
 			var previous = _replayingScroll;
 			_replayingScroll = (args, requestId);
 			try
 			{
-				ScrollToRequested(ItemsView, args);
+				if (fromPlatform)
+					ScrollTo(args);
+				else
+					ScrollToRequested(ItemsView, args);
 			}
 			finally
 			{
@@ -691,7 +695,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		bool TryQueueScroll(TAdapter adapter, ScrollToRequestEventArgs args, long requestId)
+		bool TryQueueScroll(TAdapter adapter, ScrollToRequestEventArgs args, long requestId, bool fromPlatform)
 		{
 			var layoutGeneration = _itemsLayoutGeneration;
 			var grouped = adapter.ItemsSource as ObservableGroupedSource;
@@ -715,22 +719,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							{
 								var adjusted = index == args.Index ? args :
 									new ScrollToRequestEventArgs(index, args.GroupIndex, args.ScrollToPosition, args.IsAnimated);
-								ReplayScroll(adjusted, requestId);
+								ReplayScroll(adjusted, requestId, fromPlatform);
 							}
 						});
 						return;
 					}
 
-					if (grouped is not null && TryTrackGroupedIndexScroll(adapter, grouped, args, requestId, layoutGeneration))
+					if (grouped is not null && TryTrackGroupedIndexScroll(adapter, grouped, args, requestId, layoutGeneration, fromPlatform))
 						return;
 				}
 
-				ReplayScroll(args, requestId);
+				ReplayScroll(args, requestId, fromPlatform);
 			}, ordersSelection: tracksIndex);
 		}
 
 		bool TryTrackGroupedIndexScroll(TAdapter adapter, ObservableGroupedSource grouped, ScrollToRequestEventArgs args,
-			long requestId, long layoutGeneration)
+			long requestId, long layoutGeneration, bool fromPlatform)
 		{
 			var position = args.GroupIndex < 0 ? GetAdapterPositionFromFlatDataIndex(args.Index, grouped) :
 				GetAdapterPositionFromGroupedIndex(args.GroupIndex, args.Index, grouped);
@@ -752,7 +756,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 
 				var adjusted = new ScrollToRequestEventArgs(index, currentGroupIndex, args.ScrollToPosition, args.IsAnimated);
-				ReplayScroll(adjusted, requestId);
+				ReplayScroll(adjusted, requestId, fromPlatform);
 			});
 			return true;
 		}
