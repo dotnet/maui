@@ -241,6 +241,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		internal bool CountRequiresEnumeration => _itemsSource is not IList;
+
 		internal int ItemsCount()
 		{
 			if (_itemsSource is IList list)

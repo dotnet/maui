@@ -539,7 +539,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var end = start + groupCount;
 			for (int n = 0; n < _groups.Count; n++)
 			{
-				if ((n < start || n >= end) && _groups[n].Count != _groupCounts[n])
+				if ((n < start || n >= end) && HasUnreportedSizeChange(n))
 				{
 					Reload();
 					return;
@@ -586,7 +586,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// A range change cannot publish a size change anywhere in the adapter.
 			for (int n = 0; n < _groups.Count; n++)
 			{
-				if (_groups[n].Count != _groupCounts[n])
+				if (HasUnreportedSizeChange(n))
 				{
 					Reload();
 					return;
@@ -604,6 +604,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), CountItemsInGroups(start, end - start));
 			}
+		}
+
+		bool HasUnreportedSizeChange(int index)
+		{
+			var group = _groups[index];
+			return group is not ObservableItemsSource { ObserveChanges: true, CountRequiresEnumeration: true }
+				&& group.Count != _groupCounts[index];
 		}
 
 		// Returns true if a snapshot changed size and a full refresh was published.

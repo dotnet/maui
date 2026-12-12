@@ -2396,6 +2396,60 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, 1, 2)]
+		[InlineData(false, 2, 2)]
+		[InlineData(true, 2, 1)]
+		public async Task MovingOrReplacingGroupsDoesNotReenumerateObservableGroup(bool replace, int observableIndex, int changedCount)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var observable = new EnumerationCountingItems("Observable");
+				var groups = new ObservableCollection<IEnumerable<string>>
+				{
+					new List<string> { "First" },
+					new List<string> { "Second" }
+				};
+				groups.Insert(observableIndex, observable);
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+				var initialCount = observable.EnumerationCount;
+
+				if (replace)
+					groups[0] = new List<string> { "Replacement" };
+				else
+					groups.Move(1, 0);
+
+				Assert.Equal(("Change", 0, changedCount), Assert.Single(notifier.Changes));
+				Assert.Equal(initialCount, observable.EnumerationCount);
+			});
+		}
+
+		[Fact]
+		public async Task MovingObservableGroupStillDetectsSilentShrinkInSwappedGroup()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var plain = new List<string> { "Plain" };
+				var groups = new ObservableCollection<IEnumerable<string>> { plain, new EnumerationCountingItems("Observable") };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				plain.Clear();
+				groups.Move(1, 0);
+
+				Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
+				Assert.Equal(1, source.Count);
+				Assert.Equal("Observable", source.GetItem(0));
+			});
+		}
+
 		sealed class EnumerationCountingItems : IEnumerable<string>, INotifyCollectionChanged
 		{
 			readonly string[] _items;
