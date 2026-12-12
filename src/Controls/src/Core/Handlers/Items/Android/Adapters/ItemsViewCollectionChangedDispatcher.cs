@@ -58,7 +58,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		sealed class IndexedBacklog
 		{
 			readonly Dictionary<MarshalingObservableCollection, ChildBacklog> _children = new();
-			readonly List<ChildBacklog> _unverified = new();
+			readonly HashSet<ChildBacklog> _unverified = new();
 			int _unsupported;
 			int _nonUnique;
 			int _shiftCount;
@@ -66,6 +66,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			bool _groupMembershipChanged;
 
 			internal bool HasMoves => _moveCount != 0;
+			internal int UnverifiedChildCount => _unverified.Count;
 
 			internal int ShiftRecordCount
 			{
@@ -141,6 +142,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (child.Count == 0)
 				{
 					_children.Remove(snapshot!);
+					_unverified.Remove(child);
 					if (child.IsNonUnique)
 						_nonUnique--;
 				}
@@ -185,12 +187,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_groupMembershipChanged = false;
 				}
 				else
-					for (int i = 0; i < _unverified.Count; i++)
-					{
-						var other = _unverified[i];
-						if (other.Count != 0)
-							VerifyGroup(other);
-					}
+					foreach (var other in _unverified)
+						VerifyGroup(other);
 				_unverified.Clear();
 
 				void VerifyGroup(ChildBacklog other)
@@ -283,6 +281,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				lock (_pending)
 					return _indexedBacklog?.ShiftRecordCount ?? 0;
+			}
+		}
+
+		internal int PendingUnverifiedChildCount
+		{
+			get
+			{
+				lock (_pending)
+					return _indexedBacklog?.UnverifiedChildCount ?? 0;
 			}
 		}
 

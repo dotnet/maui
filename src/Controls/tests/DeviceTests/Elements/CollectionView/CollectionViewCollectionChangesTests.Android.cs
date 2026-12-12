@@ -1940,6 +1940,48 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public void CompletedChildBacklogsAreReleasedWhileGroupChangesKeepArriving()
+		{
+			const int deliveryCount = 128;
+			var first = new ObservableCollection<int> { 0, 1 };
+			var second = new ObservableCollection<int> { 2, 3 };
+			var view = CreateCollectionView(new[] { first, second });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
+			using var collectionDispatcher = new ItemsViewCollectionChangedDispatcher(dispatcher, view);
+			using var groupedSource = new ObservableGroupedSource(view, null, collectionDispatcher);
+			var firstSnapshot = ((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(0)).Snapshot;
+			var secondSnapshot = ((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(1)).Snapshot;
+			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
+			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, 4, 0, 0);
+			var delivered = 0;
+
+			void QueueReplacement(MarshalingObservableCollection snapshot) => changeDispatcher.DispatchChange(() =>
+			{
+				if (++delivered <= deliveryCount - 2)
+				{
+					QueueReplacement(snapshot);
+					Assert.InRange(collectionDispatcher.PendingUnverifiedChildCount, 1, 2);
+				}
+			}, true, replacement, snapshot);
+
+			QueueReplacement(firstSnapshot);
+			QueueReplacement(secondSnapshot);
+			dispatcher.IsDispatchRequired = false;
+			var replaced = false;
+			changeDispatcher.DispatchChange(() => replaced = true, true,
+				new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, 5, 1, 1), firstSnapshot);
+			Assert.True(replaced);
+
+			dispatcher.IsDispatchRequired = true;
+			dispatcher.RunPending();
+			Assert.Equal(deliveryCount, delivered);
+			Assert.Equal(0, collectionDispatcher.PendingUnverifiedChildCount);
+		}
+
+		[Fact]
 		public void DeliveredBacklogShiftsStayBoundedWithoutOvertakeQueries()
 		{
 			const int deliveryCount = 256;
