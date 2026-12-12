@@ -1510,7 +1510,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					else
 						ApplyScrollTo(adjusted, position);
 				}
-				else if (scroll != null)
+				else
 				{
 					_scrollToCounter++;
 				}
