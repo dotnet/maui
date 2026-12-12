@@ -2643,20 +2643,21 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task IndexlessRepeatedGroupRefreshPreservesFirstRangeObserverCallbackUnlessOptedOut(bool enabled, bool replaceReference)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public async Task IndexlessRepeatedGroupRefreshPreservesFirstRangeObserverCallbackUnlessOptedOut(bool enabled, bool replaceReference, bool legacy)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var switchName = replaceReference
-					? "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh"
-					: "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				const string switchName = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
 				var group = new List<string> { "Unchanged" };
 				var replacement = new List<string> { group[0] };
 				var groups = replaceReference
@@ -2672,12 +2673,13 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					System.AppContext.SetSwitch(switchName, enabled);
+					System.AppContext.SetSwitch(legacySwitch, legacy);
 					if (replaceReference)
 						groups.ReplaceWithoutIndex(0, replacement);
 					else
 						groups.RefreshWithoutIndex(group);
 
-					var rangeChanged = replaceReference ? enabled : !enabled;
+					var rangeChanged = !enabled;
 					if (rangeChanged)
 						Assert.Equal((0, 1), Assert.Single(observer.Changes));
 					else
@@ -2688,6 +2690,7 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					System.AppContext.SetSwitch(switchName, previousValue);
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
 				}

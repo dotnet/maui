@@ -1297,12 +1297,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return -1;
 
 			var legacy = AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh", out var enabled) && enabled;
+			var strict = AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh", out var strictEnabled) && strictEnabled;
+			// Keep the servicing default for verified, undecorated single-group replacements.
+			var compatibleSingleGroup = newItems.Count == 1 && !HasHeader && !HasFooter && !_hasGroupHeaders && !_hasGroupFooters && !strict;
 			var changesReferences = false;
 			for (int n = 0; n < newItems.Count; n++)
 			{
 				if (!SameGroup(oldItems[n], newItems[n]))
 				{
-					if (!legacy)
+					if (strict || !legacy && !compatibleSingleGroup)
 						return -1;
 
 					changesReferences = true;
@@ -1313,9 +1316,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// Unchanged, undecorated single-group refreshes historically notified
 				// the first occurrence. The strict switch opts in to a full reset.
-				var firstMatch = !changesReferences && (legacy || !HasHeader && !HasFooter
-					&& !_hasGroupHeaders && !_hasGroupFooters
-					&& !(AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh", out var strict) && strict));
+				var firstMatch = !changesReferences && !strict && (legacy || compatibleSingleGroup);
 				var start = -1;
 				for (int n = 0; n < _groupItems.Count; n++)
 				{
