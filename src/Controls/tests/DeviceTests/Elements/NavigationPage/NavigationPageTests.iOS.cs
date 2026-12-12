@@ -91,6 +91,87 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// https://github.com/dotnet/maui/issues/41703
+		// UIKit uses the BackBarButtonItem of the page below the current one as the back
+		// button, so the current page's label must end up on that item.
+		[Fact]
+		public async Task BackButtonAccessibilityLabelComesFromCurrentPage()
+		{
+			SetupBuilder();
+			var page1 = new ContentPage { Title = "Page 1" };
+			var navPage = new NavigationPage(page1);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(page1);
+				var navController = Assert.IsAssignableFrom<UINavigationController>(
+					(navPage.Handler as IPlatformViewHandler)?.ViewController);
+
+				string GetBackButtonAccessibilityLabel() =>
+					navController.NavigationBar.BackItem?.BackBarButtonItem?.AccessibilityLabel;
+
+				var page2 = new ContentPage { Title = "Page 2" };
+				NavigationPage.SetBackButtonAccessibilityLabel(page2, "Go back to page one");
+				await navPage.PushAsync(page2);
+				await OnNavigatedToAsync(page2);
+				await AssertEventually(() => GetBackButtonAccessibilityLabel() == "Go back to page one",
+					message: $"Back button label was '{GetBackButtonAccessibilityLabel()}' after pushing Page 2.");
+
+				NavigationPage.SetBackButtonAccessibilityLabel(page2, "Return to page one");
+				await AssertEventually(() => GetBackButtonAccessibilityLabel() == "Return to page one",
+					message: $"Back button label was '{GetBackButtonAccessibilityLabel()}' after changing it on Page 2.");
+
+				var page3 = new ContentPage { Title = "Page 3" };
+				await navPage.PushAsync(page3);
+				await OnNavigatedToAsync(page3);
+				await AssertEventually(() => string.IsNullOrEmpty(GetBackButtonAccessibilityLabel()),
+					message: $"Page 3 has no label, but its back button label was '{GetBackButtonAccessibilityLabel()}'.");
+
+				await navPage.PopAsync();
+				await OnNavigatedToAsync(page2);
+				await AssertEventually(() => GetBackButtonAccessibilityLabel() == "Return to page one",
+					message: $"Back button label was '{GetBackButtonAccessibilityLabel()}' after popping back to Page 2.");
+
+				navPage.Navigation.InsertPageBefore(new ContentPage { Title = "Page 1.5" }, page2);
+				await AssertEventually(() => navController.NavigationBar.BackItem?.Title == "Page 1.5" && GetBackButtonAccessibilityLabel() == "Return to page one",
+					message: $"Back button label was '{GetBackButtonAccessibilityLabel()}' after inserting a page below Page 2.");
+			});
+		}
+
+		// https://github.com/dotnet/maui/issues/41703
+		[Fact]
+		public async Task BackButtonAccessibilityLabelKeepsBackButtonTitle()
+		{
+			SetupBuilder();
+			var page1 = new ContentPage();
+			NavigationPage.SetBackButtonTitle(page1, "Home");
+			var navPage = new NavigationPage(page1) { Title = "App" };
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(page1);
+				var navController = Assert.IsAssignableFrom<UINavigationController>(
+					(navPage.Handler as IPlatformViewHandler)?.ViewController);
+
+				UIBarButtonItem GetBackButton() => navController.NavigationBar.BackItem?.BackBarButtonItem;
+
+				var page2 = new ContentPage { Title = "Page 2" };
+				NavigationPage.SetBackButtonAccessibilityLabel(page2, "Go back");
+				await navPage.PushAsync(page2);
+				await OnNavigatedToAsync(page2);
+				await AssertEventually(() => GetBackButton()?.Title == "Home" && GetBackButton()?.AccessibilityLabel == "Go back",
+					message: $"Back button was '{GetBackButton()?.Title}' / '{GetBackButton()?.AccessibilityLabel}' with a BackButtonTitle on Page 1.");
+
+				page1.ClearValue(NavigationPage.BackButtonTitleProperty);
+				await AssertEventually(() => GetBackButton()?.Title == "App" && GetBackButton()?.AccessibilityLabel == "Go back",
+					message: $"Back button was '{GetBackButton()?.Title}' / '{GetBackButton()?.AccessibilityLabel}' after clearing the BackButtonTitle on Page 1.");
+
+				page1.Title = "First";
+				await AssertEventually(() => GetBackButton()?.Title == "First" && GetBackButton()?.AccessibilityLabel == "Go back",
+					message: $"Back button was '{GetBackButton()?.Title}' / '{GetBackButton()?.AccessibilityLabel}' after changing the title of Page 1.");
+			});
+		}
+
 		// Handler-only: exercises NavigationViewHandler's programmatic pop path via
 		// PopViewController(animated:false). NavigationRenderer doesn't reliably fire
 		// NavigatedTo through this path (verified: times out), so this test is
@@ -538,17 +619,13 @@ namespace Microsoft.Maui.DeviceTests
 					original.Post(item.Callback, item.State);
 			}
 		}
-		static bool NativeShouldPopItem(UINavigationController controller)
-		{
-			// SAFETY: the handles belong to live managed wrappers rooted by controller for the duration of the call,
-			// and the signature matches navigationBar:shouldPopItem: (BOOL return, two object arguments).
-			return unsafe (SendShouldPopItem(controller.Handle, Selector.GetHandle("navigationBar:shouldPopItem:"),
-				controller.NavigationBar.Handle, controller.NavigationBar.TopItem.Handle));
-		}
+		static bool NativeShouldPopItem(UINavigationController controller) =>
+			SendShouldPopItem(controller.Handle, Selector.GetHandle("navigationBar:shouldPopItem:"),
+				controller.NavigationBar.Handle, controller.NavigationBar.TopItem.Handle);
 
 		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
 		[return: MarshalAs(UnmanagedType.I1)]
-		static unsafe extern bool SendShouldPopItem(IntPtr receiver, IntPtr selector, IntPtr navigationBar, IntPtr item);
+		static extern bool SendShouldPopItem(IntPtr receiver, IntPtr selector, IntPtr navigationBar, IntPtr item);
 
 		sealed class BackHandlingPage : ContentPage
 		{

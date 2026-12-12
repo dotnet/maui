@@ -49,8 +49,8 @@ class AppiumAppleStepperActions : ICommandExecutionGroup
 		if (stepper is null)
 			return CommandResponse.FailedEmptyResponse;
 
-		// Mac2 on Tahoe reverses child order; prefer UIKit's action identifiers.
-		var increment = AppiumQuery.ByAccessibilityId($"{elementId}-Increment").FindElements(stepper, _appiumApp).FirstOrDefault();
+		// Prefer UIKit's action identifiers before relying on accessibility child order.
+		var increment = FindActionButton(stepper, elementId, "Increment");
 		if (increment is not null)
 		{
 			increment.Tap();
@@ -81,7 +81,7 @@ class AppiumAppleStepperActions : ICommandExecutionGroup
 		if (stepper is null)
 			return CommandResponse.FailedEmptyResponse;
 
-		var decrement = AppiumQuery.ByAccessibilityId($"{elementId}-Decrement").FindElements(stepper, _appiumApp).FirstOrDefault();
+		var decrement = FindActionButton(stepper, elementId, "Decrement");
 		if (decrement is not null)
 		{
 			decrement.Tap();
@@ -97,6 +97,12 @@ class AppiumAppleStepperActions : ICommandExecutionGroup
 		}
 
 		return CommandResponse.SuccessEmptyResponse;
+	}
+
+	IUIElement? FindActionButton(AppiumElement stepper, string elementId, string action)
+	{
+		var button = AppiumQuery.ByAccessibilityId($"{elementId}-{action}").FindElements(stepper, _appiumApp).FirstOrDefault();
+		return button ?? AppiumQuery.ByAccessibilityId(action).FindElements(stepper, _appiumApp).FirstOrDefault();
 	}
 
 	static AppiumElement? GetAppiumElement(object element) =>
