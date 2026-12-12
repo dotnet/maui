@@ -435,18 +435,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool supportsDeferredSingletonSelection = current is { Loop: false } &&
 				current.PeekAreaInsets.VerticalThickness == 0 &&
 				layout is { Orientation: ItemsLayoutOrientation.Vertical };
-			bool isSettledFullPageVerticalEdge = supportsDeferredSingletonSelection &&
+			bool isSettledVertical = supportsDeferredSingletonSelection &&
 				InitialPositionSet &&
 				CollectionView.Window is not null &&
 				current.PeekAreaInsets.HorizontalThickness == 0 &&
 				!hadPendingScroll &&
-				!IsScrollInteractionActive() &&
-				layout is
-				{
-					SnapPointsType: SnapPointsType.Mandatory or SnapPointsType.MandatorySingle,
-					SnapPointsAlignment: SnapPointsAlignment.Start or SnapPointsAlignment.End,
-					ItemSpacing: 0
-				};
+				!IsScrollInteractionActive();
 			// Multi-item layouts must also account for how snapping affects the first page.
 			bool deferVerticalSelection = supportsDeferredSingletonSelection &&
 				(layout.SnapPointsType == SnapPointsType.None ||
@@ -456,7 +450,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						SnapPointsAlignment: SnapPointsAlignment.Center,
 						ItemSpacing: 0
 					}) ||
-				isSettledFullPageVerticalEdge;
+				(isSettledVertical && layout is
+				{
+					SnapPointsType: SnapPointsType.Mandatory or SnapPointsType.MandatorySingle,
+					SnapPointsAlignment: SnapPointsAlignment.Start or SnapPointsAlignment.End,
+					ItemSpacing: 0
+				}) ||
+				(isSettledVertical && !current.IsScrollAnimated && layout is
+				{
+					SnapPointsType: SnapPointsType.MandatorySingle,
+					SnapPointsAlignment: SnapPointsAlignment.Center,
+					ItemSpacing: > 0
+				});
 			bool wasReloadingDeferredSelection = _isReloadingDeferredSelection;
 			bool wasDeferringSingletonReloadSelection = _deferSingletonReloadSelection;
 			_isReloadingDeferredSelection |= deferSettledSelection || deferVerticalSelection;

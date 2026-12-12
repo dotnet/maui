@@ -173,8 +173,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ReplacingSpacedVerticalMandatorySingleMultiItemUsesSynchronousFallback()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingSpacedVerticalMandatorySingleDefersFirstItemSelection(bool redirect)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second" };
@@ -203,10 +205,39 @@ namespace Microsoft.Maui.DeviceTests
 					carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, items[1]) &&
 					!controller.IsScrollInteractionActive());
 
-				carousel.ItemsSource = replacement;
+				var changes = new List<object>();
+				var commandItems = new List<object>();
+				carousel.CurrentItemChanged += (_, e) => changes.Add(e.CurrentItem);
+				carousel.CurrentItemChangedCommand = new Command(() => commandItems.Add(carousel.CurrentItem));
 
+				carousel.ItemsSource = replacement;
+				Assert.Null(carousel.CurrentItem);
 				Assert.Equal(0, carousel.Position);
-				Assert.Same(replacement[0], carousel.CurrentItem);
+				Assert.Equal(new object[] { null }, changes);
+				Assert.Equal(new object[] { null }, commandItems);
+
+				var destination = redirect ? 2 : 0;
+				if (redirect)
+				{
+					carousel.CurrentItem = replacement[destination];
+				}
+
+				var collectionView = controller.CollectionView;
+				var indexPath = controller.GetScrollToIndexPath(destination);
+				await AssertEventually(() =>
+				{
+					if (carousel.Position != destination || !ReferenceEquals(carousel.CurrentItem, replacement[destination]) ||
+						collectionView.CellForItem(indexPath) is not TemplatedCell2 cell || cell.Hidden ||
+						cell.PlatformHandler?.VirtualView is not View view || !ReferenceEquals(view.BindingContext, replacement[destination]))
+					{
+						return false;
+					}
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
+				});
+				Assert.Equal(new object[] { null, replacement[destination] }, changes);
+				Assert.Equal(new object[] { null, replacement[destination] }, commandItems);
 			});
 		}
 
