@@ -746,10 +746,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = groupIndex + groupCount - 1; n >= groupIndex; n--)
 			{
 				_groups[n].Dispose();
-				_groups.RemoveAt(n);
-				_groupItems.RemoveAt(n);
-				_groupCounts.RemoveAt(n);
 			}
+			_groups.RemoveRange(groupIndex, groupCount);
+			_groupItems.RemoveRange(groupIndex, groupCount);
+			_groupCounts.RemoveRange(groupIndex, groupCount);
 
 			var refreshStart = _groups.Count;
 			var refreshEnd = 0;
