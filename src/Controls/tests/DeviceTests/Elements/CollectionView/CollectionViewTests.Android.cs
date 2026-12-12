@@ -1971,6 +1971,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("ambiguous", "Reset", -1, 0)]
 		[InlineData("ambiguous range", "Reset", -1, 0)]
 		[InlineData("inconsistent", "Reset", -1, 0)]
+		[InlineData("interleaved scalar", "Reset", -1, 0)]
 		public async Task AddingIndexlessGroupsUsesInsertionOnlyForUniqueRange(string scenario, string action, int index, int count)
 		{
 			SetupBuilder();
@@ -1979,7 +1980,10 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var first = new List<string> { "First" };
 				var added = scenario is "ambiguous" or "ambiguous range" ? first : new List<string> { "Added" };
-				var groups = new IndexlessGroupCollection { first, new List<string> { "Last" } };
+				var groups = new IndexlessGroupCollection { first };
+				if (scenario == "interleaved scalar")
+					groups.Add("ignored");
+				groups.Add(new List<string> { "Last" });
 				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
 				var notifier = new MockCollectionChangedNotifier();
 				using var source = new ObservableGroupedSource(collectionView, notifier);
@@ -1998,9 +2002,9 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class IndexlessGroupCollection : ObservableCollection<IEnumerable<string>>
+		sealed class IndexlessGroupCollection : ObservableCollection<object>
 		{
-			public void InsertWithoutIndex(int index, IEnumerable<string>[] groups, IEnumerable<string>[] reportedGroups)
+			public void InsertWithoutIndex(int index, IEnumerable<string>[] groups, IEnumerable<string>[] reportedGroups = null)
 			{
 				foreach (var group in groups)
 					Items.Insert(index++, group);
@@ -2089,14 +2093,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task InsertingBeforeIgnoredTrailingScalarKeepsItemsInView()
+		[Theory]
+		[InlineData(false, 1)]
+		[InlineData(true, 1)]
+		[InlineData(true, 2)]
+		public async Task InsertingBeforeIgnoredTrailingScalarKeepsItemsInView(bool indexless, int count)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var groups = new ObservableCollection<object> { new List<string> { "First" }, "ignored" };
+				var groups = new IndexlessGroupCollection { new List<string> { "First" }, "ignored" };
 				var collectionView = new CollectionView
 				{
 					IsGrouped = true,
@@ -2116,9 +2123,13 @@ namespace Microsoft.Maui.DeviceTests
 					observer.Insertions.Clear();
 					observer.ResetCount = 0;
 
-					groups.Insert(0, new List<string> { "Added" });
+					var added = new List<string> { "Added" };
+					if (indexless)
+						groups.InsertWithoutIndex(0, count == 1 ? [added] : [added, new List<string> { "Another" }]);
+					else
+						groups.Insert(0, added);
 
-					Assert.Equal((0, 1), Assert.Single(observer.Insertions));
+					Assert.Equal((0, count), Assert.Single(observer.Insertions));
 					Assert.Equal(0, observer.ResetCount);
 					var request = Assert.Single(recyclerView.Requests);
 					Assert.Equal(0, request.Index);

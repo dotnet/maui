@@ -452,15 +452,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int FindAddedGroupRange(IList addedGroups)
 		{
 			var start = -1;
-			var lastStart = _groupSource.Count - addedGroups.Count;
-			for (int n = 0; n < _groupSource.Count; n++)
+			// Only starts in the expected group prefix are valid; the caller checks the rest of the source.
+			var lastStart = Math.Min(_groupItems.Count, _groupSource.Count - addedGroups.Count);
+			for (int n = 0; n <= lastStart; n++)
 			{
-				if (_groupSource[n] is not IEnumerable or string)
-					return -1;
-
-				if (n > lastStart)
-					continue;
-
 				int offset = 0;
 				for (; offset < addedGroups.Count; offset++)
 				{
