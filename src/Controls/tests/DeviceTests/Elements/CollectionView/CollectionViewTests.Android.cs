@@ -3868,8 +3868,11 @@ namespace Microsoft.Maui.DeviceTests
 
 					groups.RemoveAt(0);
 					Assert.Equal(new[] { (0, 1), (0, 2) }, observer.Removals);
-					Assert.Equal(0, observer.ResetCount);
 					Assert.Equal(2, adapter.ItemCount);
+
+					groups.RemoveAt(0);
+					Assert.Equal(new[] { (0, 1), (0, 2), (0, 2) }, observer.Removals);
+					Assert.Equal(0, observer.ResetCount);
 				}
 				finally
 				{
@@ -4045,6 +4048,13 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(0, observer.ResetCount);
 					Assert.Equal((0, removedRows), Assert.Single(observer.Removals));
 					Assert.Equal(moves ? 5 : decorated ? 3 : 1, adapter.ItemCount);
+
+					if (moves)
+					{
+						groups.RemoveAt(1);
+						Assert.Equal(new[] { (0, 1), (3, 2) }, observer.Removals);
+						Assert.Equal(0, observer.ResetCount);
+					}
 				}
 				finally
 				{
