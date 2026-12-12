@@ -158,9 +158,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(0d, box.Rotation);
 
 			var i = 0;
-			sb.Commit(box, "foo", length: 100, repeat: () => ++i < 2);
+			var finishedCount = 0;
+			var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-			await Task.Delay(1000);
+			// Finished is raised after every cycle; the animation is over only once repeat has declined
+			// another cycle.
+			sb.Commit(box, "foo", length: 100,
+				finished: (_, _) =>
+				{
+					finishedCount++;
+					if (i >= 2)
+						completed.TrySetResult();
+				},
+				repeat: () => ++i < 2);
+
+			await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Equal(2, i);
+			Assert.Equal(2, finishedCount);
 			Assert.Equal(2, animcount);
 		}
 
