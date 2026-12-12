@@ -123,7 +123,7 @@ public static class AsyncBindingExpression
 				Track(SyntaxFactory.IdentifierName(receiver), GetIndexerDependency(node, node.ArgumentList)),
 				(BracketedArgumentListSyntax)Visit(node.ArgumentList)!);
 			return node.Parent is ConditionalAccessExpressionSyntax conditional
-				? RewriteIndexAccess(node, node.ArgumentList, access, model.GetTypeInfo(conditional.Expression).Type)
+				? RewriteIndexAccess(node, node.ArgumentList, access, conditional.Expression)
 				: access;
 		}
 
@@ -229,19 +229,19 @@ public static class AsyncBindingExpression
 
 			rewritten = rewritten.WithExpression(Track(rewritten.Expression, GetIndexerDependency(node, node.ArgumentList),
 				required: receiverType is { IsReferenceType: true }));
-			return RewriteIndexAccess(node, node.ArgumentList, rewritten, receiverType);
+			return RewriteIndexAccess(node, node.ArgumentList, rewritten, node.Expression);
 		}
 
 		ExpressionSyntax RewriteIndexAccess(ExpressionSyntax node, BracketedArgumentListSyntax arguments,
-			ElementAccessExpressionSyntax rewritten, ITypeSymbol? receiverType)
+			ElementAccessExpressionSyntax rewritten, ExpressionSyntax receiver)
 		{
-			if (!_canReadIndex || !_trackDependencies || receiverType is not { IsReferenceType: true }
+			if (!_canReadIndex || !_trackDependencies || model.GetTypeInfo(receiver).Type is not { IsReferenceType: true } receiverType
 				|| arguments.Arguments.Count != 1 || arguments.Arguments[0].NameColon is not null)
 				return rewritten;
 
 			var resultType = model.GetTypeInfo(node).Type;
 			if (resultType is null or { IsRefLikeType: true } or IPointerTypeSymbol or IFunctionPointerTypeSymbol
-				|| !IsAwaitedRead(node, resultType.IsReferenceType))
+				|| !(IsAwaitedRead(node, resultType.IsReferenceType) || IsReadAfterAwait(node, receiver, resultType, receiverType is IArrayTypeSymbol)))
 				return rewritten;
 
 			var keyType = model.GetSymbolInfo(node).Symbol switch
@@ -279,6 +279,46 @@ public static class AsyncBindingExpression
 				{contextName}.ReadIndex{typeArguments}(
 					{rewritten.Expression}!, {key}, static ({receiverName}, {keyName}) => {receiverName}[{keyName}])
 				""").WithTriviaFrom(node);
+		}
+
+		static bool IsReadAfterAwait(ExpressionSyntax node, ExpressionSyntax receiver, ITypeSymbol resultType, bool isArray)
+		{
+			while (receiver is not AwaitExpressionSyntax)
+			{
+				var inner = receiver switch
+				{
+					ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
+					PostfixUnaryExpressionSyntax suppress when suppress.IsKind(SyntaxKind.SuppressNullableWarningExpression) => suppress.Operand,
+					MemberAccessExpressionSyntax member => member.Expression,
+					ElementAccessExpressionSyntax index => index.Expression,
+					InvocationExpressionSyntax invocation => invocation.Expression,
+					ConditionalAccessExpressionSyntax conditional => conditional.Expression,
+					_ => null,
+				};
+				if (inner is null)
+					return false;
+				receiver = inner;
+			}
+
+			// A helper call returns a value; it cannot replace an array element used as a variable.
+			while (node.Parent is ParenthesizedExpressionSyntax
+				or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression })
+				node = (ExpressionSyntax)node.Parent;
+			while (node.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax tuple })
+				node = tuple;
+
+			return node.Parent switch
+			{
+				AssignmentExpressionSyntax assignment when assignment.Left == node => false,
+				ArgumentSyntax { RefKindKeyword.RawKind: not 0 } or RefExpressionSyntax => false,
+				PrefixUnaryExpressionSyntax unary when unary.IsKind(SyntaxKind.PreIncrementExpression)
+					|| unary.IsKind(SyntaxKind.PreDecrementExpression) || unary.IsKind(SyntaxKind.AddressOfExpression) => false,
+				PostfixUnaryExpressionSyntax unary when unary.IsKind(SyntaxKind.PostIncrementExpression)
+					|| unary.IsKind(SyntaxKind.PostDecrementExpression) => false,
+				MemberAccessExpressionSyntax member when isArray && resultType.IsValueType && member.Expression == node => false,
+				ConditionalAccessExpressionSyntax conditional when isArray && resultType.IsValueType && conditional.Expression == node => false,
+				_ => true,
+			};
 		}
 
 		bool IsAwaitedRead(ExpressionSyntax expression, bool canFollowMemberAccess)

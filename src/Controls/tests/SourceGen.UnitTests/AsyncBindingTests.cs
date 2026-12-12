@@ -55,6 +55,13 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 				IndexedUsers[0] = faulted ? new User { NameTask = Task.FromException<string>(new System.Collections.Generic.KeyNotFoundException("producer fault")) } : new User();
 				PropertyChanged?.Invoke(this, new(nameof(IndexedUsers)));
 			}
+			public Task<User[]> AwaitedUsers { get; private set; } = Task.FromResult(Array.Empty<User>());
+			public void RestoreAwaitedUser(bool faulted)
+			{
+				AwaitedUsers = faulted ? Task.FromException<User[]>(new IndexOutOfRangeException("producer fault"))
+					: Task.FromResult(new[] { new User { Name = "restored" } });
+				PropertyChanged?.Invoke(this, new(nameof(AwaitedUsers)));
+			}
 			public User User { get; } = new();
 			public string Name => User.Name;
 			public bool Active => true;
@@ -813,6 +820,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{= await IndexedValues?[0]}", null, "RestoreIndex")]
 	[InlineData("{Binding Path=await IndexedUsers[0].NameTask, FallbackValue=pending}", "pending", "RestoreIndexedUser")]
 	[InlineData("{= await IndexedUsers[0].NameTask}", null, "RestoreIndexedUser")]
+	[InlineData("{Binding Path=(await AwaitedUsers)[0].Name, FallbackValue=pending}", "pending", "RestoreAwaitedUser")]
+	[InlineData("{= (await AwaitedUsers)[0].Name}", null, "RestoreAwaitedUser")]
 	public void GeneratedMissingPathKeepsFallbackWithoutMaskingProducerFault(string expression, string? fallback, string restoreMethod)
 	{
 		var failures = new System.Collections.Generic.List<string>();
@@ -856,7 +865,9 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[MetadataUpdateTheory]
 	[InlineData("{Binding Path=await IndexedValues[0], FallbackValue=pending}", "pending")]
 	[InlineData("{= await IndexedValues[0]}", null)]
-	public void HotReloadRecoversMissingAsyncIndex(string expression, string? fallback)
+	[InlineData("{Binding Path=(await AwaitedUsers)[0].Name, FallbackValue=pending}", "pending", "RestoreAwaitedUser")]
+	[InlineData("{= (await AwaitedUsers)[0].Name}", null, "RestoreAwaitedUser")]
+	public void HotReloadRecoversMissingAsyncIndex(string expression, string? fallback, string restoreMethod = "RestoreIndex")
 	{
 		using var harness = new XamlHotReloadTestHarness(nameof(HotReloadRecoversMissingAsyncIndex), "Test.TestPage", ModelCode);
 		var generation = harness.Generate(PageXaml("literal"), PageXaml(expression));
@@ -867,7 +878,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			page.BindingContext = model;
 			live.ApplyUpdate<ContentPage>(1);
 			Assert.Equal(fallback, Assert.IsType<Entry>(page.Content).Text);
-			model.GetType().GetMethod("RestoreIndex")!.Invoke(model, [false]);
+			model.GetType().GetMethod(restoreMethod)!.Invoke(model, [false]);
 			Assert.Equal("restored", Assert.IsType<Entry>(page.Content).Text);
 		});
 	}

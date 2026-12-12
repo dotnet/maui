@@ -283,6 +283,34 @@ public class AsyncBindingTests
 		Assert.Equal("first,token:second", RunScenario(source, sibling));
 	}
 
+	[Theory]
+	[InlineData("string", "\"initial\"", "(await vm.Values)[0] = \"written\"", "")]
+	[InlineData("Cell", "new Cell { Text = \"initial\" }", "(await vm.Values)[0].Set(\"written\")", ".Text")]
+	public void ExplicitAsyncGetterCanWriteAnAwaitedArrayElement(string type, string initial, string write, string member)
+	{
+		var source = $$"""
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public struct Cell
+			{
+				public string Text;
+				public string Set(string value) => Text = value;
+			}
+			public sealed class VM { public Task<{{type}}[]> Values { get; } = Task.FromResult(new[] { {{initial}} }); }
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => {{write}});
+					return label.Text + "," + vm.Values.Result[0]{{member}};
+				}
+			}
+			""";
+		Assert.Equal("written,written", RunScenario(source));
+	}
+
 	[Fact]
 	public void ExplicitAsyncGetterKeepsFallbackWhenReceiverIsMissing()
 	{
@@ -323,9 +351,22 @@ public class AsyncBindingTests
 	[InlineData("Task<string>[]", "[]", "[value]", "IndexOutOfRangeException", true, ".ConfigureAwait(false)")]
 	[InlineData("Dictionary<int, Task<string>>", "new()", "new() { [0] = value }", "KeyNotFoundException", false, ".ConfigureAwait(false)")]
 	[InlineData("ValueTask<string>[]", "[]", "[new ValueTask<string>(value)]", "IndexOutOfRangeException", false, ".ConfigureAwait(false)")]
-	public void ExplicitAsyncGetterDistinguishesMissingIndexFromFaults(string collection, string empty, string restored, string exception, bool create, string continuation = "")
+	[InlineData("string[]", "Task.FromResult(Array.Empty<string>())", "Wrap(value)", "IndexOutOfRangeException", true, "", "(await vm.Values)")]
+	[InlineData("string[]", "Task.FromResult(Array.Empty<string>())", "Wrap(value)", "IndexOutOfRangeException", true, "", "(await vm.Factory)()")]
+	public void ExplicitAsyncGetterDistinguishesMissingIndexFromFaults(string collection, string empty, string restored, string exception, bool create, string continuation = "", string? awaitedReceiver = null)
 	{
-		var getter = "static async (VM vm) => await vm.Values[await vm.GetKey()]" + continuation;
+		var getter = awaitedReceiver is not null
+			? $"static async (VM vm) => {awaitedReceiver}[await vm.GetKey()]"
+			: "static async (VM vm) => await vm.Values[await vm.GetKey()]" + continuation;
+		var collectionType = awaitedReceiver is not null ? $"Task<{collection}>" : collection;
+		var factory = awaitedReceiver is null ? "" : """
+			public Task<Func<string[]>> Factory => ReadFactory();
+			async Task<Func<string[]>> ReadFactory()
+			{
+				var values = await Values;
+				return () => values;
+			}
+			""";
 		var bind = create
 			? $"entry.SetBinding(Entry.TextProperty, Binding.Create({getter}, fallbackValue: \"pending\"));"
 			: $"entry.SetBinding(Entry.TextProperty, {getter}, fallbackValue: \"pending\");";
@@ -337,14 +378,17 @@ public class AsyncBindingTests
 			using Microsoft.Maui.Controls;
 			public sealed class VM : INotifyPropertyChanged
 			{
-				public {{collection}} Values { get; private set; } = {{empty}};
+				public {{collectionType}} Values { get; private set; } = {{empty}};
+				{{factory}}
 				public event PropertyChangedEventHandler? PropertyChanged;
 				public bool FailKey { get; set; }
 				public Task<int> GetKey() => FailKey ? Task.FromException<int>(new {{exception}}("key fault")) : Task.FromResult(0);
+				static async Task<string[]> Wrap(Task<string> value) => [await value];
 				public void SetValue(Task<string> value)
 				{
 					Values = {{restored}};
 					PropertyChanged?.Invoke(this, new(nameof(Values)));
+					{{(awaitedReceiver is not null ? "PropertyChanged?.Invoke(this, new(nameof(Factory)));" : "")}}
 				}
 			}
 			public static class Scenario
