@@ -257,6 +257,81 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task StockTabUpdatesPreserveNativeValuesAndEnabledBinding() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
+			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
+			var model = new NavigationViewItemViewModel
+			{
+				Content = "Initial tab",
+				IsEnabled = true,
+				AccessibilityView = AccessibilityView.Control,
+				BadgeText = "1",
+				BadgeBackground = modelBrush,
+				BadgeForeground = modelBrush
+			};
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => Equals(item.Content, "Initial tab") && item.IsEnabled &&
+					NativeAutomationProperties.GetAccessibilityView(item) == AccessibilityView.Control &&
+					ReferenceEquals(badge.Background, modelBrush) && ReferenceEquals(badge.Foreground, modelBrush));
+
+				item.ClearValue(WNavigationViewItem.ContentProperty);
+				item.Content = "Brand tab";
+				item.ClearValue(NativeAutomationProperties.AccessibilityViewProperty);
+				NativeAutomationProperties.SetAccessibilityView(item, AccessibilityView.Raw);
+				var brand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
+				badge.ClearValue(UI.Xaml.Controls.InfoBadge.BackgroundProperty);
+				badge.Background = brand;
+				badge.ClearValue(UI.Xaml.Controls.InfoBadge.ForegroundProperty);
+				badge.Foreground = brand;
+				var enabledSource = new UI.Xaml.Controls.Button { IsEnabled = false };
+				var enabledProperty = WNavigationViewItem.IsEnabledProperty;
+				item.SetBinding(enabledProperty, new UI.Xaml.Data.Binding
+				{
+					Source = enabledSource,
+					Path = new UI.Xaml.PropertyPath(nameof(enabledSource.IsEnabled)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+				await AssertEventually(() => !item.IsEnabled);
+
+				model.Content = "Renamed tab";
+				model.IsEnabled = false;
+				model.IsEnabled = true;
+				model.BadgeBackground = null;
+				model.BadgeForeground = null;
+				AssertOverrides();
+
+				item.DataContext = null;
+				AssertOverrides();
+				item.DataContext = new NavigationViewItemViewModel
+				{
+					Content = "Replacement tab",
+					IsEnabled = true,
+					BadgeBackground = modelBrush,
+					BadgeForeground = modelBrush
+				};
+				AssertOverrides();
+				enabledSource.IsEnabled = true;
+				await AssertEventually(() => item.IsEnabled);
+
+				void AssertOverrides()
+				{
+					Assert.Equal("Brand tab", item.Content);
+					Assert.Equal(AccessibilityView.Raw, NativeAutomationProperties.GetAccessibilityView(item));
+					Assert.NotNull(item.GetBindingExpression(enabledProperty));
+					Assert.False(item.IsEnabled);
+					Assert.Same(brand, badge.Background);
+					Assert.Same(brand, badge.Foreground);
+				}
+			}, MauiContext);
+		});
+
+		[Fact]
 		public Task StockTabBadgeUpdatesPreserveNativeColorBindings() => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();
@@ -264,6 +339,14 @@ namespace Microsoft.Maui.DeviceTests
 			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
 			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
 			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
+			var styleBackground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+			var styleForeground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Yellow);
+			var background = UI.Xaml.Controls.InfoBadge.BackgroundProperty;
+			var foreground = UI.Xaml.Controls.InfoBadge.ForegroundProperty;
+			var style = new UI.Xaml.Style(typeof(UI.Xaml.Controls.InfoBadge));
+			style.Setters.Add(new UI.Xaml.Setter(background, styleBackground));
+			style.Setters.Add(new UI.Xaml.Setter(foreground, styleForeground));
+			badge.Style = style;
 			var model = new NavigationViewItemViewModel
 			{
 				BadgeText = "1",
@@ -275,10 +358,19 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await AssertEventually(() => ReferenceEquals(badge.Background, modelBrush) &&
 					ReferenceEquals(badge.Foreground, modelBrush));
+				model.BadgeBackground = null;
+				model.BadgeForeground = null;
+				Assert.Null(badge.GetBindingExpression(background));
+				Assert.Null(badge.GetBindingExpression(foreground));
+				Assert.Same(styleBackground, badge.Background);
+				Assert.Same(styleForeground, badge.Foreground);
+				model.BadgeBackground = modelBrush;
+				model.BadgeForeground = modelBrush;
+				await AssertEventually(() => ReferenceEquals(badge.Background, modelBrush) &&
+					ReferenceEquals(badge.Foreground, modelBrush));
+
 				var brand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
 				var source = new UI.Xaml.Controls.ContentControl { Background = brand, Foreground = brand };
-				var background = UI.Xaml.Controls.InfoBadge.BackgroundProperty;
-				var foreground = UI.Xaml.Controls.InfoBadge.ForegroundProperty;
 				badge.SetBinding(background, new UI.Xaml.Data.Binding
 				{
 					Source = source,

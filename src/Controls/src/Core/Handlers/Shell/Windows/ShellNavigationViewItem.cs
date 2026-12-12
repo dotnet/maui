@@ -17,6 +17,7 @@ namespace Microsoft.Maui.Controls.Platform
 		NavigationViewItemViewModel _viewModel;
 		ShellFlyoutItemView _flyoutItemView;
 		TemplateValueSource _templateBackground, _templateContent, _templateAccessibilityView, _templateIsEnabled;
+		TemplateValueSource _templateBadgeBackground, _templateBadgeForeground;
 		long _flyoutSelectionToken;
 		bool _trackingItem;
 		bool _updatingItem;
@@ -31,6 +32,7 @@ namespace Microsoft.Maui.Controls.Platform
 			Unloaded += OnUnloaded;
 			DataContextChanged += OnDataContextChanged;
 			RegisterPropertyChangedCallback(IsSelectedProperty, OnIsSelectedChanged);
+			RegisterPropertyChangedCallback(InfoBadgeProperty, OnInfoBadgeChanged);
 		}
 
 		void OnLoaded(object sender, RoutedEventArgs e)
@@ -77,6 +79,12 @@ namespace Microsoft.Maui.Controls.Platform
 		{
 			if (_trackingItem && UsesFrameworkTemplate)
 				SetViewModel(args.NewValue as NavigationViewItemViewModel);
+		}
+
+		void OnInfoBadgeChanged(DependencyObject sender, DependencyProperty property)
+		{
+			_templateBadgeBackground = null;
+			_templateBadgeForeground = null;
 		}
 
 		void SetViewModel(NavigationViewItemViewModel viewModel, bool refresh = false)
@@ -174,22 +182,20 @@ namespace Microsoft.Maui.Controls.Platform
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeVisibility))
 						badge.Visibility = _viewModel?.BadgeVisibility ?? WVisibility.Collapsed;
 
-					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeBackground)) &&
-						badge.GetBindingExpression(BackgroundProperty) is null)
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeBackground))
 					{
 						if (_viewModel?.BadgeBackground is { } background)
-							badge.Background = background;
+							TemplateValueSource.Update(ref _templateBadgeBackground, badge, BackgroundProperty, background);
 						else
-							badge.ClearValue(BackgroundProperty);
+							TemplateValueSource.Clear(ref _templateBadgeBackground, badge, BackgroundProperty);
 					}
 
-					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeForeground)) &&
-						badge.GetBindingExpression(ForegroundProperty) is null)
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeForeground))
 					{
 						if (_viewModel?.BadgeForeground is { } foreground)
-							badge.Foreground = foreground;
+							TemplateValueSource.Update(ref _templateBadgeForeground, badge, ForegroundProperty, foreground);
 						else
-							badge.ClearValue(ForegroundProperty);
+							TemplateValueSource.Clear(ref _templateBadgeForeground, badge, ForegroundProperty);
 					}
 				}
 			}
