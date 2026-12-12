@@ -381,6 +381,73 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ReplacementNullCurrentItemPositionRedirectCentersRequestedItem() =>
 			AssertReplacementPositionRedirectCentersRequestedItem(fromScrollCompletion: false, target: 3, fromNullCurrentItem: true);
 
+		[Fact]
+		public async Task SourceOffsetRepairPositionRedirectCentersReplacementItem()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
+			SetupCarouselViewHandler2();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var indicator = new IndicatorView();
+			const int target = 3;
+			var carousel = new CarouselView
+			{
+				Loop = true,
+				Position = 2,
+				WidthRequest = 200,
+				HeightRequest = 300,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				PeekAreaInsets = Thickness.Zero,
+				IsScrollAnimated = false,
+				ItemsSource = items,
+				IndicatorView = indicator,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				Assert.Same(items[2], carousel.CurrentItem);
+				var collectionView = controller.CollectionView;
+				bool redirected = false;
+				carousel.Scrolled += (_, _) =>
+				{
+					if (!redirected && carousel.CurrentItem is null && carousel.Position == 0)
+					{
+						redirected = true;
+						carousel.Position = target;
+					}
+				};
+
+				carousel.ItemsSource = replacement;
+				Assert.True(redirected, "Native offset repair did not raise Scrolled with the replacement selection still unset.");
+				Assert.Equal(target, carousel.Position);
+				Assert.Null(carousel.CurrentItem);
+
+				using var targetPath = controller.GetScrollToIndexPath(target);
+				await AssertEventually(() =>
+				{
+					if (carousel.Position != target || indicator.Position != target ||
+						!ReferenceEquals(carousel.CurrentItem, replacement[target]) ||
+						collectionView.CellForItem(targetPath) is not TemplatedCell2 { Hidden: false } cell ||
+						cell.PlatformHandler?.VirtualView is not View view || !ReferenceEquals(view.BindingContext, replacement[target]))
+					{
+						return false;
+					}
+
+					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
+				}, message: "The Position redirect did not bring the requested replacement item into view.");
+			});
+		}
+
 		[Theory]
 		[InlineData(3, false, false, false, false, false, true, 0)]
 		[InlineData(4, true, false, false, false, false, true, 0)]

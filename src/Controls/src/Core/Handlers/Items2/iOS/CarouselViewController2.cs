@@ -32,8 +32,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isResettingSourceOffset;
 		bool _isReloadingSource;
 		(Items.IItemsViewSource Source, int Position)? _sourceResetPositionSync;
-		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "NotifyReset holds the source only during synchronous notification and restores the previous value in finally, including on reentry or exception.")]
-		Items.IItemsViewSource _sourceResetNotificationSource;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The reset scope holds the source only during synchronous notification or offset repair and restores the previous value in finally.")]
+		(Items.IItemsViewSource Source, bool IsOffsetRepair)? _sourceResetScope;
 		int _sourceResetScrollTarget = -1;
 		int _section = 0;
 		bool _wasDetachedFromWindow = false;
@@ -564,9 +564,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				int NotifyReset(BindableProperty property, object value)
 				{
-					var previousNotificationSource = _sourceResetNotificationSource;
+					var previousScope = _sourceResetScope;
 					var previousScrollTarget = _sourceResetScrollTarget;
-					_sourceResetNotificationSource = resetSource;
+					_sourceResetScope = (resetSource, false);
 					_sourceResetScrollTarget = -1;
 					try
 					{
@@ -582,7 +582,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					}
 					finally
 					{
-						_sourceResetNotificationSource = previousNotificationSource;
+						_sourceResetScope = previousScope;
 						_sourceResetScrollTarget = previousScrollTarget;
 					}
 				}
@@ -631,7 +631,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			// Native layout can report either the old orthogonal offset or page zero.
 			bool wasResettingSourceOffset = _isResettingSourceOffset;
+			var previousScope = _sourceResetScope;
 			_isResettingSourceOffset = true;
+			_sourceResetScope = (source, true);
 			try
 			{
 				CollectionView.LayoutIfNeeded();
@@ -668,6 +670,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 			finally
 			{
+				_sourceResetScope = previousScope;
 				_isResettingSourceOffset = wasResettingSourceOffset;
 			}
 		}
@@ -1621,7 +1624,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		}
 
 		internal bool IsNotifyingSourceReset =>
-			_sourceResetNotificationSource is not null && ReferenceEquals(_sourceResetNotificationSource, ItemsSource);
+			_sourceResetScope is { IsOffsetRepair: false } scope && ReferenceEquals(scope.Source, ItemsSource);
 
 		void RecordSourceResetScrollTarget(int target)
 		{
@@ -1812,6 +1815,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			else if (IsNotifyingSourceReset && sourceResetOrigin < 0)
 			{
 				// A Position assignment from the null CurrentItem notification also owns the reset.
+				sourceResetOrigin = 0;
+			}
+			else if (sourceResetOrigin < 0 && _sourceResetScope is { IsOffsetRepair: true } scope &&
+				ReferenceEquals(scope.Source, ItemsSource) && carousel.CurrentItem is null &&
+				OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				// Native offset repair can raise Scrolled after both reset notifications have returned.
 				sourceResetOrigin = 0;
 			}
 
