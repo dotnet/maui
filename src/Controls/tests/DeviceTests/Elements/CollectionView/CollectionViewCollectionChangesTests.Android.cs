@@ -1931,9 +1931,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset)]
-		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
-		public Task MainThreadGroupedReplacementOvertakesBackgroundReplacementInAnotherGroup(ItemsUpdatingScrollMode scrollMode)
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
+		public Task MainThreadGroupedReplacementOvertakesOnlyDisjointBackgroundReplacement(
+			ItemsUpdatingScrollMode scrollMode, bool sameGroup, bool overlap)
 		{
 			var first = new ObservableCollection<string> { "a", "b" };
 			var second = new ObservableCollection<string> { "c", "d" };
@@ -1949,12 +1952,13 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Layout(recycler);
-					Task.Run(() => second[0] = "x").GetAwaiter().GetResult();
+					Task.Run(() => (sameGroup ? first : second)[sameGroup && !overlap ? 1 : 0] = "x").GetAwaiter().GetResult();
 					first[0] = "y";
-					Assert.Equal(0, adapter.GetPositionForItem("y"));
-					Assert.Equal(new[] { "change:0:1|y,b,c,d" }, observer.Events);
+					Assert.Equal(overlap ? -1 : 0, adapter.GetPositionForItem("y"));
+					Assert.Equal(overlap ? Array.Empty<string>() : new[] { "change:0:1|y,b,c,d" }, observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(new[] { "change:0:1|y,b,c,d", "change:2:1|y,b,x,d" }, observer.Events);
+					Assert.Equal(overlap ? new[] { "change:0:1|x,b,c,d", "change:0:1|y,b,c,d" } :
+						new[] { "change:0:1|y,b,c,d", sameGroup ? "change:1:1|y,x,c,d" : "change:2:1|y,b,x,d" }, observer.Events);
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
 				}

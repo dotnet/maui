@@ -710,8 +710,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{ IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } ||
 			(!IsReorderingAhead &&
 			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } &&
-			 _indexedSuffixSnapshot is { IsGroupedRoot: false } other && !ReferenceEquals(snapshot, other) &&
-			 HasOnlyBackgroundReplacements(other));
+			 _indexedSuffixSnapshot is { IsGroupedRoot: false } other && HasOnlyBackgroundReplacements(other) &&
+			 GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true);
 
 		bool UsesSynchronousAppendCompatibilityMode =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None,
