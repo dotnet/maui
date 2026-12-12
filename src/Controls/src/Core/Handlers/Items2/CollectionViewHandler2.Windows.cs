@@ -282,9 +282,11 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		ItemTappedEventArgs CreateGroupedTap(GroupedItemTemplateCollection2.GroupEntry group, int projectedIndex)
 		{
 			var source = itemsView.ItemsSource;
-			var itemIndex = GetGroupedItemIndex(source, GroupedRows, group, item, projectedIndex, index, out var matchedGroup);
-			// A deferred enumerable can materialize new group objects every time it is read.
-			if (!matchedGroup && source is not null and not ICollection and not INotifyCollectionChanged &&
+			var itemIndex = GetGroupedItemIndex(source, GroupedRows, group, item, projectedIndex, index,
+				out var matchedGroup, out var hasGroupAtSourceIndex);
+			// Even a notifying deferred enumerable can materialize new group objects every time it is read.
+			if (!matchedGroup && source is not null and not ICollection &&
+				(source is not INotifyCollectionChanged || hasGroupAtSourceIndex) &&
 				group.Group is not INotifyCollectionChanged)
 			{
 				itemIndex = index + group.ItemIndexAdjustment;
@@ -312,20 +314,27 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	}
 
 	static int GetGroupedItemIndex(IEnumerable? groups, GroupedItemTemplateCollection2? projection,
-		GroupedItemTemplateCollection2.GroupEntry group, object? item, int snapshotIndex, int rowIndex, out bool matchedGroup)
+		GroupedItemTemplateCollection2.GroupEntry group, object? item, int snapshotIndex, int rowIndex,
+		out bool matchedGroup, out bool hasGroupAtSourceIndex)
 	{
 		matchedGroup = false;
+		hasGroupAtSourceIndex = false;
 		if (groups is null)
 			return -1;
 
 		var offset = 0;
 		var hasKnownOffset = true;
 		var groupIndex = -1;
+		var sourceIndex = -1;
 		var occurrence = group.Occurrence;
 		foreach (var candidate in groups)
 		{
+			sourceIndex++;
 			if (candidate is not IEnumerable items || candidate is string)
 				continue;
+
+			if (sourceIndex == group.SourceIndex)
+				hasGroupAtSourceIndex = true;
 
 			// Match ListView's flattened index, including one header row per group.
 			offset++;

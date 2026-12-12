@@ -515,6 +515,75 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task NotifyingDeferredOuterSourceReportsDisplayedGroupedItemIndex(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			var groups = new List<Func<IEnumerable>> { () => new[] { "A", "B" } };
+			var source = new NotifyingDeferredOuterSource(groups);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = source,
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count == 1);
+				Assert.Equal("B", taps[0].Item);
+				Assert.Equal(2, taps[0].ItemIndex);
+
+				groups.Insert(0, () => new[] { "prefix" });
+				source.Reset();
+				handler.ReportItemTapped(2);
+				await AssertEventually(() => taps.Count == 2);
+				Assert.Equal("B", taps[1].Item);
+				Assert.Equal(4, taps[1].ItemIndex);
+			});
+		}
+
+		[Fact]
+		public async Task NotifyingDeferredOuterSourceDoesNotReportIndexForSilentlyRemovedGroup()
+		{
+			SetupBuilderCollectionView2();
+			var group = new List<string> { "A" };
+			var groups = new List<Func<IEnumerable>> { () => group };
+			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = new NotifyingDeferredOuterSource(groups) };
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				groups.Clear();
+				handler.ReportItemTapped(0);
+				await AssertEventually(() => taps.Count == 1);
+				var tap = Assert.Single(taps);
+				Assert.Same(group, tap.Group);
+				Assert.Equal("A", tap.Item);
+				Assert.Equal(-1, tap.ItemIndex);
+			});
+		}
+
+		sealed class NotifyingDeferredOuterSource(List<Func<IEnumerable>> groups) : IEnumerable, INotifyCollectionChanged
+		{
+			public event NotifyCollectionChangedEventHandler? CollectionChanged;
+
+			public IEnumerator GetEnumerator()
+			{
+				foreach (var group in groups)
+					yield return group();
+			}
+
+			public void Reset() =>
+				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task DeferredGroupedItemTappedDoesNotSearchEveryProjectedGroupForEachMiss(bool templated)
 		{
 			SetupBuilderCollectionView2();
