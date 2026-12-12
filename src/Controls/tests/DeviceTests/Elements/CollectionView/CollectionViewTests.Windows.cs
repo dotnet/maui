@@ -466,7 +466,12 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public async Task LegacyHorizontalListIsScrollableDuringInitialLayoutIssue32579()
 		{
-			SetupBuilder();
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, CollectionViewHandler>();
+				handlers.AddHandler<Image, ImageHandler>();
+			}));
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
