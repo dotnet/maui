@@ -415,11 +415,40 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() =>
 				{
 					platformView.LayoutIfNeeded();
+					return GetTemplateFrame().HasValue;
+				}, message: "The EmptyViewTemplate root should be attached directly.");
 
-					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, UICollectionElementKindSectionKey.Header);
-					return header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
-						&& GetTemplateFrame().HasValue;
-				}, message: "The header should self-size and the EmptyViewTemplate root should be attached directly.");
+				double GetEdgeOffset(bool leading)
+				{
+					var inset = platformView.AdjustedContentInset;
+					var left = -(double)inset.Left;
+					var right = Math.Max(left, (double)(platformView.ContentSize.Width - platformView.Bounds.Width + inset.Right));
+					bool atRight = leading == (expectedDirection == UIUserInterfaceLayoutDirection.RightToLeft);
+					return atRight ? right : left;
+				}
+
+				bool IsSupplementaryVisible(NSString kind) =>
+					Array.Exists(platformView.GetVisibleSupplementaryViews(kind), view => !view.Hidden
+						&& view.ConvertRectToView(view.Bounds, platformView).IntersectsWith(platformView.Bounds));
+
+				void ScrollToEdge(bool leading)
+				{
+					platformView.SetContentOffset(new CGPoint(GetEdgeOffset(leading), -platformView.AdjustedContentInset.Top), false);
+					platformView.SetNeedsLayout();
+					platformView.LayoutIfNeeded();
+				}
+
+				var headerKind = UICollectionElementKindSectionKey.Header;
+				var footerKind = UICollectionElementKindSectionKey.Footer;
+				await AssertEventually(() =>
+				{
+					// UIKit only replaces estimated widths for realized supplementary views.
+					ScrollToEdge(leading: true);
+
+					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, headerKind);
+					return IsSupplementaryVisible(headerKind)
+						&& header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1;
+				}, message: "The header should self-size at the logical leading edge.");
 
 				bool TemplateFollowsHeader(UICollectionViewLayoutAttributes header, CGRect frame) =>
 					header is not null && Math.Abs((double)header.Frame.Width - supplementaryWidth) < 1
@@ -448,29 +477,28 @@ namespace Microsoft.Maui.DeviceTests
 					platformView.LayoutIfNeeded();
 					controller.LayoutEmptyView();
 
-					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, UICollectionElementKindSectionKey.Header);
+					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, headerKind);
 					return GetTemplateFrame() is CGRect frame && TemplateFollowsHeader(header, frame);
 				}), message: "In an offset collection the direct template should start after the sized header at collection-local Y=0.");
 
 				await AssertEventually(() => AtCollectionOffset(() =>
 				{
 					// Bring the footer onscreen so UIKit replaces its estimated width.
-					var inset = platformView.AdjustedContentInset;
-					var endOffset = Math.Max(-(double)inset.Left, (double)(platformView.ContentSize.Width - platformView.Bounds.Width + inset.Right));
-					platformView.SetContentOffset(new CGPoint(endOffset, -inset.Top), false);
-					platformView.SetNeedsLayout();
-					platformView.LayoutIfNeeded();
+					ScrollToEdge(leading: false);
 					controller.LayoutEmptyView();
+					platformView.LayoutIfNeeded();
 
 					var layout = platformView.CollectionViewLayout;
-					var header = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
-					var footer = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer);
+					var header = GetGlobalSupplementaryAttributes(layout, headerKind);
+					var footer = GetGlobalSupplementaryAttributes(layout, footerKind);
 
 					return GetTemplateFrame() is CGRect frame && TemplateFollowsHeader(header, frame)
 						&& footer is not null
 						&& Math.Abs((double)footer.Frame.Width - supplementaryWidth) < 1
 						&& header.Frame.Width + footer.Frame.Width >= platformView.Bounds.Width
-						&& endOffset > -inset.Left && footer.Frame.IntersectsWith(platformView.Bounds)
+						&& Math.Abs(GetEdgeOffset(leading: true) - GetEdgeOffset(leading: false)) > 1
+						&& Math.Abs((double)platformView.ContentOffset.X - GetEdgeOffset(leading: false)) < 1
+						&& IsSupplementaryVisible(footerKind)
 						&& Math.Abs((double)(footer.Frame.X - frame.Right)) < 1
 						&& platformView.ContentSize.Width >= footer.Frame.Right - 1;
 				}), message: "Horizontal EmptyView should reserve the template root's requested width even without free viewport space.");
