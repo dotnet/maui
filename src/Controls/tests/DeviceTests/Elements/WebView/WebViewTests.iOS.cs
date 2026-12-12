@@ -261,7 +261,7 @@ namespace Microsoft.Maui.DeviceTests
 				var request = Assert.Single(server.RequestsFor("/replacement-cookies"));
 				Assert.Equal(RequestHeaderValue, request.GetHeader(RequestHeaderName));
 				var cookieHeader = request.GetHeader("Cookie");
-				Assert.Contains($"{cookieName}=ready", cookieHeader);
+				Assert.Contains($"{cookieName}=replacement", cookieHeader);
 				Assert.DoesNotContain($"{previousCookie}=", cookieHeader);
 			});
 		}
