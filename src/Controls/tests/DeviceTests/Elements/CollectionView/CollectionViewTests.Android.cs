@@ -1888,6 +1888,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ManagedInsertionDoesNotPublishSilentGrowthInPreviousGroup()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var plain = new List<string> { "Plain" };
+				var managed = new ObservableEnumerableGroup();
+				var groups = new ObservableCollection<IEnumerable<string>> { plain, managed };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var insertions = new InsertionObserver();
+				using var removals = new RemovalObserver();
+				adapter.RegisterAdapterDataObserver(insertions);
+				adapter.RegisterAdapterDataObserver(removals);
+
+				try
+				{
+					recyclerView.SetAdapter(adapter);
+					plain.Add("Unreported");
+					managed.Add("Managed");
+					Assert.Equal((1, 1), Assert.Single(insertions.Insertions));
+
+					groups.RemoveAt(0);
+					Assert.Equal((0, 1), Assert.Single(removals.Removals));
+					Assert.Equal(0, insertions.ResetCount);
+				}
+				finally
+				{
+					recyclerView.SetAdapter(null);
+					adapter.UnregisterAdapterDataObserver(insertions);
+					adapter.UnregisterAdapterDataObserver(removals);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task GroupCountsTrackAdapterAttachmentLifetime()
 		{
 			SetupBuilder();
