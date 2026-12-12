@@ -1925,6 +1925,16 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				HasStableIds = true;
 			}
+
+			public RecyclerView.AdapterDataObserver ObserverBeforeGroupTracking { get; set; }
+
+			public override void OnAttachedToRecyclerView(RecyclerView recyclerView)
+			{
+				if (ObserverBeforeGroupTracking is { } observer)
+					RegisterAdapterDataObserver(observer);
+
+				base.OnAttachedToRecyclerView(recyclerView);
+			}
 		}
 
 		[Theory]
@@ -2255,6 +2265,68 @@ namespace Microsoft.Maui.DeviceTests
 					firstView.SetAdapter(null);
 					secondView.SetAdapter(null);
 					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task GroupedAdapterCanChangeStableIdsImmediatelyAfterDetachment()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new ObservableCollection<List<string>> { new() { "Initial" } }
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				recyclerView.SetAdapter(adapter);
+				recyclerView.SetAdapter(null);
+
+				adapter.HasStableIds = false;
+				Assert.False(adapter.HasStableIds);
+			});
+		}
+
+		[Fact]
+		public async Task GroupedAdapterCanDetachFromObserverThatUnregistersItself()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var group = new List<string> { "Initial" };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new ObservableCollection<List<string>> { group }
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var observer = new InsertionObserver();
+				using var adapter = new StableIdGroupedAdapter(collectionView) { ObserverBeforeGroupTracking = observer };
+				recyclerView.SetAdapter(adapter);
+				var registered = true;
+				try
+				{
+					observer.AfterInsertion = () =>
+					{
+						adapter.UnregisterAdapterDataObserver(observer);
+						registered = false;
+						recyclerView.SetAdapter(null);
+					};
+					group.Add("Inserted");
+					adapter.NotifyItemInserted(1);
+					Assert.Single(observer.Insertions);
+					Assert.Null(recyclerView.GetAdapter());
+				}
+				finally
+				{
+					recyclerView.SetAdapter(null);
+					if (registered)
+						adapter.UnregisterAdapterDataObserver(observer);
 				}
 			});
 		}
