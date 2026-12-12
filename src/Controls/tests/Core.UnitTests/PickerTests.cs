@@ -3548,13 +3548,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(true, true)]
-		public void ExplicitTwoWayIndexReconcilesRemovalBeforeCollectionObservers(bool sharedContextItems, bool useTypedIndex = false)
+		[InlineData(false, false, true)]
+		[InlineData(false, true, true)]
+		public void ExplicitTwoWayIndexReconcilesRemovalBeforeCollectionObservers(bool sharedContextItems, bool useTypedIndex = false,
+			bool selfItems = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var indexSource = new PickerSelectionContext(null, selectedIndex: 1);
-			var picker = new Picker();
-			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
-				source: sharedContextItems ? null : new PickerSelectionContext(items)));
+			var picker = selfItems ? new SelfSelectionPicker { Options = items } : new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, selfItems
+				? new Binding(nameof(SelfSelectionPicker.Options), BindingMode.OneWay, source: RelativeBindingSource.Self)
+				: new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+					source: sharedContextItems ? null : new PickerSelectionContext(items)));
 			picker.SetBinding(Picker.SelectedIndexProperty, useTypedIndex
 				? new TypedBinding<PickerSelectionContext, int>(model => (model.SelectedIndex, true),
 					(model, index) => model.SelectedIndex = index, null) { Source = indexSource, Mode = BindingMode.TwoWay }

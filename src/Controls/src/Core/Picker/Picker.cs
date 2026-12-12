@@ -367,8 +367,10 @@ namespace Microsoft.Maui.Controls
 					HasAppliedExplicitSource(indexBinding))
 					return true;
 
-				if (itemBinding is null && HasExplicitSource(itemsBinding) && HasExplicitSource(indexBinding) &&
-					!_hasPendingSelectedIndex && indexBinding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay)
+				if (itemBinding is null && !_hasPendingSelectedIndex &&
+					indexBinding?.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
+					((HasExplicitSource(itemsBinding) && HasExplicitSource(indexBinding)) ||
+					 (HasSelfSource(itemsBinding) && HasAppliedExplicitSource(indexBinding))))
 					return true;
 
 				if (HasExplicitItemsSourceBinding || HasAncestorItemsSourceBinding ||
