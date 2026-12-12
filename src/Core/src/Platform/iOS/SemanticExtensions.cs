@@ -388,9 +388,18 @@ namespace Microsoft.Maui.Platform
 
 			var defaults = s_contentSemanticsDefaults.GetValue(platformView, static native => new(native));
 			defaults.SetContent(view, semantics.IsHeading);
-			platformView.AccessibilityLabel = semantics.Description;
-			platformView.AccessibilityHint = semantics.Hint;
-			ApplyContentRole(platformView, view, defaults, explicitRole);
+			if (HasSemanticText(semantics) || view is IContentViewAccessibility { HasAccessibleGesture: true })
+			{
+				platformView.AccessibilityLabel = semantics.Description;
+				platformView.AccessibilityHint = semantics.Hint;
+				ApplyContentRole(platformView, view, defaults, explicitRole);
+			}
+			else
+			{
+				// A heading trait alone does not make a container a leaf.
+				defaults.RestoreRoleAndText(platformView, explicitRole);
+				RecheckMatchingAutomationRole(platformView, view, explicitRole, platformView.IsAccessibilityElement);
+			}
 			UpdateSemanticsHeading(platformView, semantics.IsHeading || defaults.IsHeading);
 		}
 
@@ -536,7 +545,10 @@ namespace Microsoft.Maui.Platform
 			view is IContentView and not ILayout && platformView is not (UIControl or SemanticSwitchContentView);
 
 		static bool HasContentSemantics(Semantics semantics) =>
-			semantics.IsHeading || !string.IsNullOrWhiteSpace(semantics.Description) || !string.IsNullOrWhiteSpace(semantics.Hint);
+			semantics.IsHeading || HasSemanticText(semantics);
+
+		static bool HasSemanticText(Semantics semantics) =>
+			!string.IsNullOrWhiteSpace(semantics.Description) || !string.IsNullOrWhiteSpace(semantics.Hint);
 
 		internal static bool CanRefreshContentSemantics(IViewHandler handler) =>
 			handler.VirtualView is { } view && handler.PlatformView is UIView platformView
@@ -1047,11 +1059,16 @@ namespace Microsoft.Maui.Platform
 
 			public void Restore(UIView platformView, bool? explicitRole)
 			{
+				RestoreRoleAndText(platformView, explicitRole);
+				UpdateSemanticsHeading(platformView, IsHeading);
+			}
+
+			public void RestoreRoleAndText(UIView platformView, bool? explicitRole)
+			{
 				platformView.AccessibilityLabel = _label;
 				platformView.AccessibilityHint = _hint;
 				platformView.ShouldGroupAccessibilityChildren = _groupsChildren;
 				platformView.IsAccessibilityElement = explicitRole ?? IsAccessibilityElement;
-				UpdateSemanticsHeading(platformView, IsHeading);
 			}
 		}
 

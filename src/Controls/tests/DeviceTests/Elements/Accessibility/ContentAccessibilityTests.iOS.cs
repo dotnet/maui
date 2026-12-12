@@ -4916,6 +4916,31 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task HeadingWithoutTextDoesNotHideChildActions() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var action = new Button { Text = "Action" };
+			var host = new ContentView { Content = action };
+			SemanticProperties.SetHeadingLevel(host, SemanticHeadingLevel.Level1);
+			var native = CreateHandler<ContentViewHandler>(host).PlatformView;
+			var nativeAction = Assert.IsAssignableFrom<UIView>(action.Handler?.PlatformView);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(nativeAction.IsAccessibilityElement);
+			Assert.True((native.AccessibilityTraits & UIAccessibilityTrait.Header) != 0);
+
+			SemanticProperties.SetDescription(host, "Actions");
+			Assert.True(native.IsAccessibilityElement);
+			host.ClearValue(SemanticProperties.DescriptionProperty);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True((native.AccessibilityTraits & UIAccessibilityTrait.Header) != 0);
+
+			AutomationProperties.SetIsInAccessibleTree(host, true);
+			Assert.True(native.IsAccessibilityElement);
+			host.ClearValue(AutomationProperties.IsInAccessibleTreeProperty);
+			Assert.False(native.IsAccessibilityElement);
+		});
+
+	[Fact]
 	public async Task HeadingRetainsAnAccessibleFocusStop()
 	{
 		var border = new Border { Content = new Button { Text = "Child action" } };
