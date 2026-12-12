@@ -108,6 +108,105 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task ClearingStockTabModelRestoresStyleBackground() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var styleBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
+			var property = WNavigationViewItem.BackgroundProperty;
+			var style = new UI.Xaml.Style(typeof(Controls.Platform.ShellNavigationViewItem));
+			style.Setters.Add(new UI.Xaml.Setter(property, styleBrush));
+			item.Style = style;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(item.Background, styleBrush));
+				var model = new NavigationViewItemViewModel { IsEnabled = true, UnselectedBackground = modelBrush };
+				item.DataContext = model;
+				await AssertEventually(() => ReferenceEquals(item.Background, modelBrush));
+
+				item.DataContext = null;
+				Assert.Null(item.GetBindingExpression(property));
+				Assert.Same(styleBrush, item.Background);
+
+				item.DataContext = model;
+				await AssertEventually(() => ReferenceEquals(item.Background, modelBrush));
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabSelectionPreservesLiteralBackground() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var brand = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Red);
+			item.DataContext = new NavigationViewItemViewModel
+			{
+				IsEnabled = true,
+				SelectedBackground = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue),
+				UnselectedBackground = brand
+			};
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(item.Background, brand));
+				item.ClearValue(WNavigationViewItem.BackgroundProperty);
+				item.Background = brand;
+				item.IsSelected = true;
+				Assert.Same(brand, item.Background);
+				item.DataContext = null;
+				Assert.Same(brand, item.Background);
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabKeepsNativeIconAndAccessibilityBindings() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { IsEnabled = true, Icon = new UI.Xaml.Controls.SymbolIcon() };
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(item.Icon, model.Icon));
+				var brandIcon = new UI.Xaml.Controls.SymbolIcon();
+				var source = new UI.Xaml.Controls.ContentControl { Tag = brandIcon, Content = AccessibilityView.Raw };
+				item.SetBinding(WNavigationViewItem.IconProperty, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Tag))
+				});
+				item.SetBinding(NativeAutomationProperties.AccessibilityViewProperty, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Content))
+				});
+				await AssertEventually(() => ReferenceEquals(item.Icon, brandIcon) &&
+					NativeAutomationProperties.GetAccessibilityView(item) == AccessibilityView.Raw);
+
+				model.Icon = new UI.Xaml.Controls.SymbolIcon();
+				model.AccessibilityView = AccessibilityView.Control;
+				Assert.Same(brandIcon, item.Icon);
+				Assert.Equal(AccessibilityView.Raw, NativeAutomationProperties.GetAccessibilityView(item));
+
+				item.DataContext = null;
+				Assert.NotNull(item.GetBindingExpression(WNavigationViewItem.IconProperty));
+				Assert.NotNull(item.GetBindingExpression(NativeAutomationProperties.AccessibilityViewProperty));
+				item.DataContext = new NavigationViewItemViewModel { IsEnabled = true };
+				Assert.Same(brandIcon, item.Icon);
+				Assert.Equal(AccessibilityView.Raw, NativeAutomationProperties.GetAccessibilityView(item));
+
+				var updatedIcon = new UI.Xaml.Controls.SymbolIcon();
+				source.Tag = updatedIcon;
+				source.Content = AccessibilityView.Control;
+				await AssertEventually(() => ReferenceEquals(item.Icon, updatedIcon) &&
+					NativeAutomationProperties.GetAccessibilityView(item) == AccessibilityView.Control);
+			}, MauiContext);
+		});
+
+		[Fact]
 		public Task StockTabUpdatesPreserveNativeContentBinding() => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();

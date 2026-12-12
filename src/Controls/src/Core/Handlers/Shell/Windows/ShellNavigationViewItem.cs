@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls.Platform
 	{
 		NavigationViewItemViewModel _viewModel;
 		ShellFlyoutItemView _flyoutItemView;
+		TemplateValueSource _templateBackground;
 		long _flyoutSelectionToken;
 		bool _trackingItem;
 		bool _updatingItem;
@@ -130,28 +131,30 @@ namespace Microsoft.Maui.Controls.Platform
 				{
 					if (GetBindingExpression(ContentProperty) is null)
 						ClearValue(ContentProperty);
-					ClearValue(IconProperty);
-					if (GetBindingExpression(BackgroundProperty) is null)
-						ClearValue(BackgroundProperty);
+					if (GetBindingExpression(IconProperty) is null)
+						ClearValue(IconProperty);
+					TemplateValueSource.Clear(ref _templateBackground, this, BackgroundProperty);
 					ClearValue(IsEnabledProperty);
 					ClearValue(IsSelectedProperty);
 					ClearValue(WAutomationProperties.AutomationIdProperty);
-					ClearValue(WAutomationProperties.AccessibilityViewProperty);
+					if (GetBindingExpression(WAutomationProperties.AccessibilityViewProperty) is null)
+						ClearValue(WAutomationProperties.AccessibilityViewProperty);
 				}
 				else
 				{
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.AutomationId))
 						WAutomationProperties.SetAutomationId(this, _viewModel.AutomationId);
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.AccessibilityView))
+					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.AccessibilityView)) &&
+						GetBindingExpression(WAutomationProperties.AccessibilityViewProperty) is null)
 						WAutomationProperties.SetAccessibilityView(this, _viewModel.AccessibilityView);
 					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.Content)) &&
 						GetBindingExpression(ContentProperty) is null)
 						Content = _viewModel.Content;
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Icon))
+					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.Icon)) &&
+						GetBindingExpression(IconProperty) is null)
 						Icon = _viewModel.Icon;
-					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.Background)) &&
-						GetBindingExpression(BackgroundProperty) is null)
-						Background = _viewModel.Background;
+					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Background))
+						TemplateValueSource.Update(ref _templateBackground, this, BackgroundProperty, _viewModel.Background);
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsEnabled))
 						IsEnabled = _viewModel.IsEnabled;
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsSelected))
