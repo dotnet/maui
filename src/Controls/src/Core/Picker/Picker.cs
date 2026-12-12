@@ -360,6 +360,14 @@ namespace Microsoft.Maui.Controls
 				if (itemBinding is null && IsInputOnlySelectionBinding(SelectedIndexProperty))
 					return true;
 
+				if (itemBinding is null && _indexRequest is null && !_itemsSourceChangedSinceBindingsCompleted &&
+					!_itemsChangedBeforeAbortedBindingContext && itemsBinding == _reattachedItemsSourceBinding &&
+					IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext) &&
+					CanReconcileWithReattachedIndex(indexBinding) &&
+					indexBinding is TypedBindingBase { Source: not (null or RelativeBindingSource) } typedIndex &&
+					typedIndex.HasAppliedSource(typedIndex.Source))
+					return true;
+
 				if (itemBinding is null && HasExplicitSource(itemsBinding) && HasExplicitSource(indexBinding) &&
 					!_hasPendingSelectedIndex && indexBinding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay)
 					return true;

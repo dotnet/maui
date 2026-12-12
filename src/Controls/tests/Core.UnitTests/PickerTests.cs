@@ -3539,24 +3539,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.KeepAlive(contextHost);
 		}
 
-		[Fact]
-		public void ExplicitTwoWayIndexReconcilesRemovalBeforeCollectionObservers()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ExplicitTwoWayIndexReconcilesRemovalBeforeCollectionObservers(bool sharedContextItems)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var indexSource = new PickerSelectionContext(null, selectedIndex: 1);
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
-				source: new PickerSelectionContext(items)));
-			picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay,
-				source: indexSource));
+				source: sharedContextItems ? null : new PickerSelectionContext(items)));
+			picker.SetBinding(Picker.SelectedIndexProperty, sharedContextItems
+				? new TypedBinding<PickerSelectionContext, int>(model => (model.SelectedIndex, true),
+					(model, index) => model.SelectedIndex = index, null) { Source = indexSource, Mode = BindingMode.TwoWay }
+				: new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay, source: indexSource));
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
-			picker.BindingContext = new PickerSelectionContext(null) { Caption = "First" };
+			picker.BindingContext = new PickerSelectionContext(items) { Caption = "First" };
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			var observed = ObserveRemovalDuringContextChange(picker, items);
 			var sourceIndexes = new List<int>();
 			items.CollectionChanged += (_, _) => sourceIndexes.Add(indexSource.SelectedIndex);
 
-			picker.BindingContext = new PickerSelectionContext(null) { Caption = "Second" };
+			picker.BindingContext = new PickerSelectionContext(items) { Caption = "Second" };
 
 			Assert.Equal((0, "B"), Assert.Single(observed));
 			Assert.Equal(0, Assert.Single(sourceIndexes));
