@@ -875,10 +875,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal bool TryScrollToGroupHeader(int? groupIndex, object group, bool animate)
 		{
 			if (!IsAttachedToWindow || !IsLaidOut ||
-				ItemsViewAdapter is null || ItemsViewAdapter.ItemsSource is not ObservableGroupedSource source ||
-				GetAdapter() != ItemsViewAdapter)
+				ItemsViewAdapter is not { ItemsSource: ObservableGroupedSource source } adapter ||
+				GetAdapter() != adapter)
 				return false;
 
+			var requestId = ++_nextScrollRequest;
+			if (adapter.CollectionChangedDispatcher.HasPendingChanges)
+			{
+				var layoutGeneration = _itemsLayoutGeneration;
+				if (adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+				{
+					if (requestId > _lastAcceptedScrollRequest && IsAttachedToWindow &&
+						CanReplayScroll(adapter, layoutGeneration) &&
+						!ScrollToGroupHeader(source, groupIndex, group, animate, requestId))
+						System.Diagnostics.Debug.WriteLine("Unable to scroll to the requested group header.");
+				}, ordersSelection: true))
+					return true;
+			}
+
+			return ScrollToGroupHeader(source, groupIndex, group, animate, requestId);
+		}
+
+		bool ScrollToGroupHeader(ObservableGroupedSource source, int? groupIndex, object group, bool animate, long requestId)
+		{
 			int position = source.GetGroupHeaderPosition(groupIndex, group);
 			if (position < 0)
 				return false;
@@ -891,7 +910,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ScrollToAdapterPosition(position, animate, horizontalRtl
 				? Microsoft.Maui.Controls.ScrollToPosition.End
 				: Microsoft.Maui.Controls.ScrollToPosition.Start, Microsoft.Maui.Controls.ScrollToPosition.Start,
-				isTarget: true, requestId: ++_nextScrollRequest, isGroupHeader: true);
+				isTarget: true, requestId: requestId, isGroupHeader: true);
 
 			return true;
 		}
