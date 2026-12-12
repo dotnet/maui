@@ -209,6 +209,7 @@ namespace Microsoft.Maui.Controls
 			bool deferGlobalRouteUntilMoreTabIsSelected =
 				navigationRequest.Request.GlobalRoutes.Count > 0 &&
 				nextActiveSection != currentShellSection &&
+				_shell.Handler != null &&
 				IsTargetInMoreTab(shellItem, nextActiveSection);
 
 			bool preparesRetainedMoreStack = false;

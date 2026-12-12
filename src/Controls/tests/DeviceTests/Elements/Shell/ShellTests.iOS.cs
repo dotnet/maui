@@ -1024,6 +1024,51 @@ namespace Microsoft.Maui.DeviceTests
 
 #if !MACCATALYST
 #nullable enable annotations
+		[Fact]
+		public Task MoreTabAbsoluteRoutePreparesDestinationBeforeSelectionWithoutShellHandler() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				const string detailRoute = "unattached-more-tab-detail";
+				const string subRoute = "unattached-more-tab-sub";
+				Routing.RegisterRoute(detailRoute, typeof(ContentPage));
+				Routing.RegisterRoute(subRoute, typeof(MoreTabQueryPage));
+				try
+				{
+					var shell = new Shell();
+					AddMoreTabs(shell);
+					Assert.Null(shell.Handler);
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.Items[5];
+					Assert.Same(tabs.Items[0], tabs.CurrentItem);
+					var selection = new List<(Page Page, string? QueryId)>();
+					tabs.PropertyChanged += OnSelectionChanged;
+					try
+					{
+						await shell.GoToAsync($"//MoreTabs/Tab6/{detailRoute}/{subRoute}?id=destination", false)
+							.WaitAsync(TimeSpan.FromSeconds(5));
+
+						var observed = Assert.Single(selection);
+						Assert.Same(Assert.IsType<MoreTabQueryPage>(shell.CurrentPage), observed.Page);
+						Assert.Equal("destination", observed.QueryId);
+					}
+					finally
+					{
+						tabs.PropertyChanged -= OnSelectionChanged;
+					}
+
+					void OnSelectionChanged(object sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
+							selection.Add((shell.CurrentPage, (shell.CurrentPage as MoreTabQueryPage)?.QueryId));
+					}
+				}
+				finally
+				{
+					Routing.UnRegisterRoute(subRoute);
+					Routing.UnRegisterRoute(detailRoute);
+				}
+			});
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
