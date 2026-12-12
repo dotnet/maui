@@ -378,7 +378,7 @@ namespace Microsoft.Maui.DeviceTests
 						handler.SetVirtualView(webView);
 						platformView.LoadHtml("<html><body>connected</body></html>", null);
 						var url = await navigating.Task.WaitAsync(TimeSpan.FromSeconds(10));
-						Assert.StartsWith("data:text/html", url);
+						Assert.StartsWith("data:text/html", url, StringComparison.Ordinal);
 					}
 					finally
 					{
