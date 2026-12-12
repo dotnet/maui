@@ -580,11 +580,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_groupSource[n] is IEnumerable group and not string and not IList and not INotifyCollectionChanged)
 				{
 					var source = CreateGroupSource(group);
-					_groups[n].Dispose();
+					var previous = _groups[n];
+					var sizeChanged = source.Count != _groupCounts[n];
+					var rowsChanged = sizeChanged || SnapshotRowsChanged(previous, source);
+					previous.Dispose();
 					_groups[n] = source;
-					needsReset |= source.Count != _groupCounts[n];
-					start = Math.Min(start, n);
-					end = Math.Max(end, n + 1);
+					needsReset |= sizeChanged;
+					if (rowsChanged)
+					{
+						start = Math.Min(start, n);
+						end = Math.Max(end, n + 1);
+					}
 				}
 			}
 
@@ -595,6 +601,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return needsReset;
+		}
+
+		static bool SnapshotRowsChanged(IItemsViewSource previous, IItemsViewSource current)
+		{
+			var end = current.Count - (current.HasFooter ? 1 : 0);
+			for (int index = current.HasHeader ? 1 : 0; index < end; index++)
+			{
+				var oldItem = previous.GetItem(index);
+				var newItem = current.GetItem(index);
+				if (!ReferenceEquals(oldItem, newItem) && !(newItem is ValueType && newItem.Equals(oldItem)))
+					return true;
+			}
+
+			return false;
 		}
 
 		void NotifyRefreshedRows(int start, int end)

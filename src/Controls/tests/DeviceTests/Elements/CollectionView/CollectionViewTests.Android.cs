@@ -1906,6 +1906,52 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public async Task OuterGroupChangeRebindsOnlyWhenSnapshotRowChanges(bool add, bool replaceWithEqualRow)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var original = new SnapshotRow(1);
+				var snapshot = new Queue<SnapshotRow>(new[] { original });
+				var other = new[] { new SnapshotRow(2) };
+				var groups = new ObservableCollection<IEnumerable<SnapshotRow>> { snapshot };
+				if (!add)
+					groups.Add(other);
+
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				var expectedRow = original;
+				if (replaceWithEqualRow)
+				{
+					snapshot.Dequeue();
+					expectedRow = new SnapshotRow(1);
+					snapshot.Enqueue(expectedRow);
+				}
+
+				if (add)
+					groups.Add(other);
+				else
+					groups.RemoveAt(1);
+
+				var outerChange = (add ? "Insert" : "Remove", 1, 1);
+				if (replaceWithEqualRow)
+					Assert.Equal(new[] { outerChange, ("Change", 0, 1) }, notifier.Changes);
+				else
+					Assert.Equal(outerChange, Assert.Single(notifier.Changes));
+				Assert.Same(expectedRow, source.GetItem(0));
+			});
+		}
+
+		sealed record SnapshotRow(int Id);
+
+		[Theory]
 		[InlineData(1, 3, 6)]
 		[InlineData(3, 1, 3)]
 		public async Task MovingObservableGroupKeepsIncrementalNotifications(int oldIndex, int newIndex, int insertionIndex)
