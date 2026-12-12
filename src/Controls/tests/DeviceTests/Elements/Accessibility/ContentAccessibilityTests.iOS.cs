@@ -1099,14 +1099,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ClippedImage", true)]
 	[InlineData("Entry", false)]
 	[InlineData("ClippedEntry", false)]
-#if !MACCATALYST
 	[InlineData("DatePicker", false)]
 	[InlineData("DatePicker", true)]
 	[InlineData("ClippedDatePicker", false)]
 	[InlineData("TimePicker", false)]
 	[InlineData("TimePicker", true)]
 	[InlineData("ClippedTimePicker", false)]
-#endif
 	[InlineData("Editor", false)]
 	[InlineData("Editor", true)]
 	[InlineData("Switch", false)]
@@ -1145,7 +1143,6 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 						Placeholder = "Action",
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
 					},
-#if !MACCATALYST
 					"DatePicker" => new DatePicker(),
 					"ClippedDatePicker" => new DatePicker
 					{
@@ -1156,7 +1153,6 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					{
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
 					},
-#endif
 					"Editor" => new Editor { Text = "Action" },
 					"Switch" => new Switch(),
 					"CheckBox" => new CheckBox(),
@@ -1230,7 +1226,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				"Image" or "ClippedImage" => Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(itemHandler).PlatformView),
 				"Entry" or "ClippedEntry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
-#if !MACCATALYST
+#if MACCATALYST
+				"DatePicker" or "ClippedDatePicker" => Assert.IsType<UIDatePicker>(Assert.IsType<DatePickerHandler>(itemHandler).PlatformView),
+				"TimePicker" or "ClippedTimePicker" => Assert.IsType<UIDatePicker>(Assert.IsType<TimePickerHandler>(itemHandler).PlatformView),
+#else
 				"DatePicker" or "ClippedDatePicker" => Assert.IsType<MauiDatePicker>(Assert.IsType<DatePickerHandler>(itemHandler).PlatformView),
 				"TimePicker" or "ClippedTimePicker" => Assert.IsType<MauiTimePicker>(Assert.IsType<TimePickerHandler>(itemHandler).PlatformView),
 #endif
@@ -1253,6 +1252,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			if (transparent)
 				Assert.Equal(0d, (double)nativeRoot.Alpha);
 
+#if MACCATALYST
+			// UIDatePicker can expose its segments rather than itself by default.
+			if (item is VisualElement picker && picker is DatePicker or TimePicker)
+				AutomationProperties.SetIsInAccessibleTree(picker, true);
+#endif
 			var transparentItem = transparent ? Assert.IsAssignableFrom<VisualElement>(item) : null;
 			if (transparentItem is not null)
 				transparentItem.Opacity = 1;
@@ -1411,10 +1415,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 	[Theory]
 	[InlineData("Entry")]
-#if !MACCATALYST
 	[InlineData("ClippedDatePicker")]
 	[InlineData("TimePicker")]
-#endif
 	[InlineData("Editor")]
 	[InlineData("Switch")]
 	[InlineData("CheckBox")]
@@ -1447,7 +1449,6 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				};
 				itemHandler = new ImageHandler(mapper);
 			}
-#if !MACCATALYST
 			else if (control == "ClippedDatePicker")
 			{
 				var mapper = new PropertyMapper<IDatePicker, IDatePickerHandler>(DatePickerHandler.Mapper).TrackFrameworkMappings();
@@ -1466,7 +1467,6 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				item = new TimePicker { IsVisible = false };
 				itemHandler = new TimePickerHandler(mapper);
 			}
-#endif
 			else if (control == "Editor")
 			{
 				var mapper = new PropertyMapper<IEditor, IEditorHandler>(EditorHandler.Mapper).TrackFrameworkMappings();
