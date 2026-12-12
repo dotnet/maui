@@ -648,7 +648,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// the scroll starts once the view is laid out, as an animated ScrollToStart or ScrollToEnd does.
 				if (isItem && (ScrollHelper.IsJumpPending || _scrollAnchor?.IsJumpPending == true))
 				{
-					ScrollHelper.AnimateScrollOnceLaidOut(() => AnimateScrollToItem(position, args.ScrollToPosition));
+					ScrollHelper.AnimateScrollOnceLaidOut(() =>
+					{
+						AnimateScrollToItem(position, args.ScrollToPosition);
+						if (args is not ItemsUpdateScrollRequest)
+							OnScrollToApplied(args, position);
+					});
+					return;
 				}
 				else
 				{
@@ -672,7 +678,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				ScrollHelper.JumpScrollToPosition(position, args.ScrollToPosition);
 			}
+
+			if (args is not ItemsUpdateScrollRequest)
+				OnScrollToApplied(args, position);
 		}
+
+		/// <summary>Called after an explicit scroll is issued to the native view, including after deferred collection changes.</summary>
+		/// <remarks>The native view might not have laid out the target or completed the scroll yet.</remarks>
+		/// <param name="args">The scroll request as applied, with any index adjusted for collection changes.</param>
+		/// <param name="position">The resolved native adapter position.</param>
+		protected virtual void OnScrollToApplied(ScrollToRequestEventArgs args, int position) { }
 
 		internal virtual bool TryDeferScroll(ScrollToRequestEventArgs args, bool fromPlatform = false)
 			=> TryDeferCollectionViewScroll(args, fromPlatform ? ScrollEntry.PlatformInterface : ScrollEntry.ItemsView);

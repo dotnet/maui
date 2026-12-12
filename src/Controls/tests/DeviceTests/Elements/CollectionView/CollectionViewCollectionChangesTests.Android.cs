@@ -3681,31 +3681,45 @@ namespace Microsoft.Maui.DeviceTests
 		};
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		public Task QueuedScrollCallsCollectionViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		public Task QueuedScrollCallsCollectionViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform, bool concrete)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
-			var view = CreateCollectionView(items);
+			var otherGroup = new ObservableCollection<string> { "separate group" };
+			var view = CreateCollectionView(concrete ? new[] { items, otherGroup } : items);
+			view.IsGrouped = concrete;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
 			view.AnchorMode = ScrollAnchorMode.None;
-			return WithRecyclerView(view, async (handler, _) =>
+			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = Assert.IsType<OffsetCollectionRecyclerView>(handler.PlatformView);
 				recycler.OffsetInRequestHook = useRequestHook;
+				recycler.OffsetAfterNativeScroll = concrete;
 				var manager = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
 				Layout(recycler);
 
-				Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
-				if (directPlatform)
+				if (concrete)
 				{
+					Task.Run(() => otherGroup[0] = "replacement").GetAwaiter().GetResult();
+					items.Add("tail");
+					Assert.Equal(101, adapter.ItemCount);
+					var args = new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false);
+					recycler.TrackedScrollRequest = args;
+					recycler.ScrollTo(args);
+				}
+				else if (directPlatform)
+				{
+					Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
 					items.Insert(0, "prefix");
 					((IMauiRecyclerView<ReorderableItemsView>)recycler).ScrollTo(
 						new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false));
 				}
 				else
 				{
+					Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
 					items.Add("tail");
 					view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
 				}
@@ -3715,6 +3729,8 @@ namespace Microsoft.Maui.DeviceTests
 				Layout(recycler);
 				Assert.Equal(1, recycler.CustomScrolls);
 				Assert.Equal(24, manager.FindViewByPosition(60)?.Top);
+				if (concrete)
+					Assert.Equal(1, recycler.TrackedPlatformScrolls);
 			}, useOffsetHandler: true);
 		}
 
@@ -3730,6 +3746,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public int CustomScrolls { get; private set; }
 			public bool OffsetInRequestHook { get; set; }
+			public bool OffsetAfterNativeScroll { get; set; }
 			public ScrollToRequestEventArgs TrackedScrollRequest { get; set; }
 			public int TrackedPlatformScrolls { get; private set; }
 
@@ -3738,8 +3755,14 @@ namespace Microsoft.Maui.DeviceTests
 				if (ReferenceEquals(args, TrackedScrollRequest))
 					TrackedPlatformScrolls++;
 				base.ScrollTo(args);
-				if (!OffsetInRequestHook)
+				if (!OffsetInRequestHook && !OffsetAfterNativeScroll)
 					ApplyOffset(args);
+			}
+
+			protected override void OnScrollToApplied(ScrollToRequestEventArgs args, int position)
+			{
+				if (OffsetAfterNativeScroll)
+					ApplyOffset(args, position);
 			}
 
 			protected override void ScrollToRequested(object sender, ScrollToRequestEventArgs args)
@@ -3749,12 +3772,12 @@ namespace Microsoft.Maui.DeviceTests
 					ApplyOffset(args);
 			}
 
-			void ApplyOffset(ScrollToRequestEventArgs args)
+			void ApplyOffset(ScrollToRequestEventArgs args, int? position = null)
 			{
 				if (args.Index == 60 && GetLayoutManager() is LinearLayoutManager manager)
 				{
 					CustomScrolls++;
-					manager.ScrollToPositionWithOffset(DetermineTargetPosition(args), 24);
+					manager.ScrollToPositionWithOffset(position ?? DetermineTargetPosition(args), 24);
 				}
 			}
 		}
