@@ -488,6 +488,48 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 
 #if ANDROID
+		[Fact]
+		public async Task CancelingLinkWhileClearingSourceLoadsLayoutPage()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path == "/start"
+				? "<a href='/link'>Continue</a>"
+				: request.Path));
+			var startUrl = $"{server.Origin}/start";
+			var linkUrl = $"{server.Origin}/link";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = startUrl },
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var loaded = WaitForNavigatedAsync(webView, startUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				Assert.False(handler.PlatformView.CanGoBack());
+				Assert.False(handler.PlatformView.CanGoForward());
+
+				webView.Navigating += (_, args) =>
+				{
+					if (args.Url == linkUrl)
+					{
+						webView.Source = null;
+						args.Cancel = true;
+					}
+				};
+
+				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
+				// MAUI deliberately suppresses Navigated for the synthetic layout page.
+				await AssertHelpers.AssertEventually(() => handler.PlatformView.Url == "about:blank",
+					timeout: (int)RequestHeadersTimeout.TotalMilliseconds, message: "The canceled link did not leave the layout page visible.");
+				Assert.Null(webView.Source);
+				Assert.Empty(server.RequestsFor("/link"));
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
