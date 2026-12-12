@@ -92,20 +92,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				groupedDispatcher.GroupedSource = this;
 		}
 
-		internal bool HasUniqueGroup(IEnumerable collection)
-		{
-			var found = false;
-			foreach (var group in _groups)
-			{
-				if (group is not ObservableItemsSource source || !ReferenceEquals(source.OriginalCollection, collection))
-					continue;
-				if (found)
-					return false;
-				found = true;
-			}
-			return found;
-		}
-
 		internal bool IsUniqueGroupSnapshot(MarshalingObservableCollection snapshot) => GetUniqueGroupIndex(snapshot) >= 0;
 
 		internal bool IsUniquePlainGroup(IList list, int index)

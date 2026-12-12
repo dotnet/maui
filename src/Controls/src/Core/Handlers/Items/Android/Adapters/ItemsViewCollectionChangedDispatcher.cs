@@ -350,7 +350,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			MarshalingObservableCollection toSnapshot, int to, int lastEndpointGroup)
 		{
 			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped ||
-				!grouped.HasUniqueGroup(fromSnapshot.OriginalCollection) || !grouped.HasUniqueGroup(toSnapshot.OriginalCollection) ||
+				!grouped.IsUniqueGroupSnapshot(fromSnapshot) || !grouped.IsUniqueGroupSnapshot(toSnapshot) ||
 				(uint)from >= (uint)fromSnapshot.Count || (uint)to > (uint)toSnapshot.Count)
 				return false;
 
