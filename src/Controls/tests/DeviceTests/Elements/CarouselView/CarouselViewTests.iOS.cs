@@ -1567,6 +1567,15 @@ namespace Microsoft.Maui.DeviceTests
 			public List<UICollectionViewScrollPosition> ReplayedAlignments { get; } = new();
 			public List<(int Item, UICollectionViewScrollPosition Alignment, bool Animated)> SelectionScrolls { get; } = new();
 			public Action<NSIndexPath> SelectionScrollStarted { get; set; }
+			public bool SuppressLayoutCompletion { get; set; }
+
+			public override void ViewDidLayoutSubviews()
+			{
+				if (!SuppressLayoutCompletion)
+				{
+					base.ViewDidLayoutSubviews();
+				}
+			}
 
 			internal override void ReplayAnimatedScrollToItem(NSIndexPath indexPath, UICollectionViewScrollPosition alignment)
 			{
@@ -2616,13 +2625,26 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task SelectionChangeAfterResizeCaptureRestoresRequestedSelection(bool loop, bool useCurrentItem)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		public async Task ResizeRestoresSelectionWithAnimationOnlyForFreshRequests(bool loop, bool useCurrentItem, bool requestBeforeCapture)
 		{
-			SetupBuilder();
+			if (requestBeforeCapture && !OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CarouselView, ReplayTrackingCarouselViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
 
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var indicator = new IndicatorView();
@@ -2638,31 +2660,39 @@ namespace Microsoft.Maui.DeviceTests
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 
-			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			await CreateHandlerAndAddToWindow<ReplayTrackingCarouselViewHandler>(carousel, async handler =>
 			{
-				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var controller = Assert.IsType<ReplayTrackingCarouselViewController>(handler.Controller);
 				var collectionView = controller.CollectionView;
+				await WaitForInitialPosition(controller);
 				await AssertEventually(() => controller.InitialPositionSet &&
 					carousel.Position == 0 &&
 					ReferenceEquals(carousel.CurrentItem, items[0]));
+				controller.SelectionScrolls.Clear();
 
 				var pendingScroll = typeof(CarouselViewController2).GetField("_gotoPosition", BindingFlags.Instance | BindingFlags.NonPublic);
 				Assert.NotNull(pendingScroll);
 
 				controller.UpdateResizeState();
+				if (requestBeforeCapture)
+				{
+					controller.SuppressLayoutCompletion = true;
+					carousel.Position = 3;
+				}
+
 				var bounds = collectionView.Bounds;
 				var resizedWidth = bounds.Width - 40;
 				carousel.WidthRequest = (double)resizedWidth;
 				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, resizedWidth, bounds.Height);
 				controller.UpdateResizeState();
 				Assert.True(controller.IsRotatingOrResizing());
-				Assert.Equal(0, controller.PositionBeforeBoundsChange);
+				Assert.Equal(requestBeforeCapture ? 3 : 0, controller.PositionBeforeBoundsChange);
 
 				if (useCurrentItem)
 				{
 					carousel.CurrentItem = items[3];
 				}
-				else
+				else if (!requestBeforeCapture)
 				{
 					carousel.Position = 3;
 				}
@@ -2673,20 +2703,39 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(3, controller.PositionBeforeBoundsChange);
 				Assert.Equal(-1, (int)pendingScroll.GetValue(controller));
 
+				if (requestBeforeCapture)
+				{
+					var debounce = typeof(CarouselViewController2).GetField("_scrollDebounce", BindingFlags.Instance | BindingFlags.NonPublic);
+					Assert.NotNull(debounce);
+					Assert.NotNull(debounce.GetValue(controller));
+					await AssertEventually(() => debounce.GetValue(controller) is null);
+					Assert.True(controller.IsRotatingOrResizing());
+					controller.SuppressLayoutCompletion = false;
+				}
+
 				collectionView.SetNeedsLayout();
 				collectionView.LayoutIfNeeded();
-				controller.ViewDidLayoutSubviews();
-				collectionView.CollectionViewLayout.InvalidateLayout();
-				collectionView.LayoutIfNeeded();
+				if (controller.IsRotatingOrResizing())
+				{
+					controller.ViewDidLayoutSubviews();
+				}
 
 				if (!useCurrentItem && OperatingSystem.IsIOSVersionAtLeast(26))
 				{
 					// Verify the selection also survives the deferred Position mapper.
 					await Task.Delay(200);
-					collectionView.LayoutIfNeeded();
 				}
 
 				int nativeItem = loop ? 4 : 3;
+				var animatedScroll = (nativeItem, UICollectionViewScrollPosition.CenteredHorizontally, true);
+				if (requestBeforeCapture)
+				{
+					Assert.DoesNotContain(animatedScroll, controller.SelectionScrolls);
+				}
+				else
+				{
+					Assert.Contains(animatedScroll, controller.SelectionScrolls);
+				}
 				await AssertEventually(() => controller.PositionBeforeBoundsChange == -1 &&
 					(int)pendingScroll.GetValue(controller) == -1 &&
 					carousel.Position == 3 &&
