@@ -474,11 +474,32 @@ namespace Microsoft.Maui.Controls.Handlers
             }
         }
 
-        // Installed by the CellAdapter constructor: context action modes only exist once a compatibility ListView adapter does.
-        internal static Action<AView?>? ActiveActionModeCloser { get; set; }
+        internal static void CloseActiveActionModes(AView? view)
+        {
+            if (view is global::Android.Widget.ListView listView)
+            {
+                // Unwrap HeaderViewListAdapter — ListViewRenderer adds header/footer views
+                var adapter = listView.Adapter;
+                if (adapter is HeaderViewListAdapter headerAdapter)
+                {
+                    adapter = headerAdapter.WrappedAdapter;
+                }
 
-        internal static void CloseActiveActionModes(AView? view) =>
-            ActiveActionModeCloser?.Invoke(view);
+                if (adapter is Compatibility.CellAdapter cellAdapter)
+                {
+                    cellAdapter.CloseContextActions();
+                }
+                return;
+            }
+
+            if (view is ViewGroup viewGroup)
+            {
+                for (int i = 0; i < viewGroup.ChildCount; i++)
+                {
+                    CloseActiveActionModes(viewGroup.GetChildAt(i));
+                }
+            }
+        }
 
         public override void OnDestroyView()
         {
@@ -512,6 +533,12 @@ namespace Microsoft.Maui.Controls.Handlers
             if (_shellContent?.FindParentOfType<Shell>() is null)
             {
                 _rootPage?.DisconnectHandlers();
+            }
+            else if (_rootPage is Shell nestedShell &&
+                HandlerProperties.GetDisconnectPolicy(nestedShell) != HandlerDisconnectPolicy.Manual)
+            {
+                // Its child fragments belong to the view being destroyed, not the next host.
+                nestedShell.Handler?.DisconnectHandler();
             }
 
             if (_subscribedToNavigationRequested)

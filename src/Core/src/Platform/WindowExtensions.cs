@@ -15,6 +15,7 @@ namespace Microsoft.Maui.Platform
 {
 	public static partial class WindowExtensions
 	{
+#if !NETSTANDARD2_0
 		internal static IReadOnlyList<IWindow> GetWindows()
 		{
 			if (IPlatformApplication.Current is not IPlatformApplication platformApplication)
@@ -25,5 +26,6 @@ namespace Microsoft.Maui.Platform
 
 			return application.Windows;
 		}
+#endif
 	}
 }

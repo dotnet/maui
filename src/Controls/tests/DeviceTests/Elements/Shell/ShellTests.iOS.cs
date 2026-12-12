@@ -161,6 +161,23 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		protected async Task OpenFlyout(ShellRenderer shellRenderer, TimeSpan? timeOut = null)
+		{
+			var flyoutView = GetFlyoutPlatformView(shellRenderer);
+			shellRenderer.Shell.FlyoutIsPresented = true;
+
+			await AssertEventually(() => flyoutView.Frame.X == 0, timeOut?.Milliseconds ?? 1000);
+
+			return;
+		}
+
+		protected UIView GetFlyoutPlatformView(ShellRenderer shellRenderer)
+		{
+			var vcs = shellRenderer.ViewController;
+			var flyoutContent = vcs.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().First();
+			return flyoutContent.View;
+		}
+
 #if !MACCATALYST
 		[Fact(DisplayName = "Page Adjust When Top Tabs Are Present")]
 		public async Task PageAdjustsWhenTopTabsArePresent()
@@ -634,17 +651,13 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		static bool ShellHandlerNativeShouldPopItem(UINavigationController controller)
-		{
-			// SAFETY: the handles belong to live managed wrappers rooted by controller for the duration of the call,
-			// and the signature matches navigationBar:shouldPopItem: (BOOL return, two object arguments).
-			return unsafe (SendShellHandlerShouldPopItem(controller.Handle, Selector.GetHandle("navigationBar:shouldPopItem:"),
-				controller.NavigationBar.Handle, controller.NavigationBar.TopItem.Handle));
-		}
+		static bool ShellHandlerNativeShouldPopItem(UINavigationController controller) =>
+			SendShellHandlerShouldPopItem(controller.Handle, Selector.GetHandle("navigationBar:shouldPopItem:"),
+				controller.NavigationBar.Handle, controller.NavigationBar.TopItem.Handle);
 
 		[DllImport(Constants.ObjectiveCLibrary, EntryPoint = "objc_msgSend")]
 		[return: MarshalAs(UnmanagedType.I1)]
-		static unsafe extern bool SendShellHandlerShouldPopItem(IntPtr receiver, IntPtr selector, IntPtr navigationBar, IntPtr item);
+		static extern bool SendShellHandlerShouldPopItem(IntPtr receiver, IntPtr selector, IntPtr navigationBar, IntPtr item);
 
 		[Fact(DisplayName = "Cancel BackButton Navigation")]
 		public async Task CancelBackButtonNavigation()
@@ -845,16 +858,6 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		protected async Task OpenFlyout(ShellRenderer shellRenderer, TimeSpan? timeOut = null)
-		{
-			var flyoutView = GetFlyoutPlatformView(shellRenderer);
-			shellRenderer.Shell.FlyoutIsPresented = true;
-
-			await AssertEventually(() => flyoutView.Frame.X == 0, timeOut?.Milliseconds ?? 1000);
-
-			return;
-		}
-
 		internal Graphics.Rect GetFrameRelativeToFlyout(ShellRenderer shellRenderer, IView view)
 		{
 			var platformView = (view.Handler as IPlatformViewHandler).PlatformView;
@@ -866,13 +869,6 @@ namespace Microsoft.Maui.DeviceTests
 			var platformView = GetFlyoutPlatformView(renderer);
 			Assert.Equal(result, platformView.Frame.X == 0);
 			return Task.CompletedTask;
-		}
-
-		protected UIView GetFlyoutPlatformView(ShellRenderer shellRenderer)
-		{
-			var vcs = shellRenderer.ViewController;
-			var flyoutContent = vcs.ChildViewControllers.OfType<ShellFlyoutContentRenderer>().First();
-			return flyoutContent.View;
 		}
 
 		internal Graphics.Rect GetFlyoutFrame(ShellRenderer shellRenderer)
