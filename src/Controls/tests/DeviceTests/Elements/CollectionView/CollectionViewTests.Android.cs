@@ -1014,7 +1014,11 @@ namespace Microsoft.Maui.DeviceTests
 		public Task VerticalEmptyViewWaitsForFooterHeightFromBoundIsEnabledOnDisabledParent() =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(FooterContentViewWithDisabledHeight));
 
-		async Task AssertVerticalEmptyViewWaitsForInheritedFooterHeight(Type footerType)
+		[Fact]
+		public Task VerticalEmptyViewWaitsForFooterHeightFromChildTrigger() =>
+			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(ContentView), triggerOnChild: true);
+
+		async Task AssertVerticalEmptyViewWaitsForInheritedFooterHeight(Type footerType, bool triggerOnChild = false)
 		{
 			SetupBuilder();
 			bool useBoundZeroHeight = footerType == typeof(FooterContentView) || footerType == typeof(HorizontalFooterStack);
@@ -1040,9 +1044,15 @@ namespace Microsoft.Maui.DeviceTests
 						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
 						: footerType == typeof(Grid) ? new Grid()
 						: new ContentView();
+					View triggerTarget = footer;
+					if (triggerOnChild)
+					{
+						triggerTarget = new Grid();
+						Assert.IsType<ContentView>(footer).Content = triggerTarget;
+					}
 					if (!useBoundIsEnabled)
 					{
-						footer.Triggers.Add(new Trigger(footerType)
+						triggerTarget.Triggers.Add(new Trigger(triggerTarget.GetType())
 						{
 							Property = VisualElement.IsEnabledProperty,
 							Value = false,
@@ -1060,7 +1070,9 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 					Assert.True(footer.IsEnabled);
-					Assert.Equal(useBoundZeroHeight ? 0d : -1d, footer.HeightRequest);
+					if (triggerOnChild)
+						Assert.True(triggerTarget.IsEnabled);
+					Assert.Equal(useBoundZeroHeight ? 0d : -1d, triggerTarget.HeightRequest);
 					if (useBoundZeroHeight)
 						Assert.Equal(-1d, footer.MinimumHeightRequest);
 					return footer;
@@ -1088,7 +1100,14 @@ namespace Microsoft.Maui.DeviceTests
 				var realizedFooter = Assert.IsAssignableFrom<View>(footerHolder.View);
 				Assert.False(realizedFooter.IsEnabled);
 				Assert.Equal(useBoundIsEnabled, realizedFooter.GetIsBound(VisualElement.IsEnabledProperty));
-				if (useBoundZeroHeight)
+				if (triggerOnChild)
+				{
+					Assert.Equal(-1d, realizedFooter.HeightRequest);
+					var child = Assert.IsType<Grid>(Assert.IsType<ContentView>(realizedFooter).Content);
+					Assert.False(child.IsEnabled);
+					Assert.Equal(48d, child.HeightRequest);
+				}
+				else if (useBoundZeroHeight)
 				{
 					Assert.Equal(0d, realizedFooter.HeightRequest);
 					Assert.Equal(48d, realizedFooter.MinimumHeightRequest);
