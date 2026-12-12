@@ -244,7 +244,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					if (fromPosition >= offset + (group.HasHeader ? 1 : 0)
 						&& fromPosition < end - (group.HasFooter ? 1 : 0)
-						&& CanReconcileNativeCount(group) && group.Count == _groupCounts[n] - 1)
+						&& CanReconcileNativeCount(group) && group.Count < _groupCounts[n])
 						fromGroup = n;
 					break;
 				}
@@ -263,7 +263,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var end = offset + _groupCounts[n] - (n == fromGroup ? 1 : 0);
 				if (n != fromGroup && toPosition >= offset + (group.HasHeader ? 1 : 0)
 					&& toPosition <= end - (group.HasFooter ? 1 : 0)
-					&& CanReconcileNativeCount(group) && group.Count == _groupCounts[n] + 1)
+					&& CanReconcileNativeCount(group) && group.Count > _groupCounts[n])
 				{
 					if (toGroup >= 0)
 						return;
@@ -276,6 +276,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (toGroup >= 0)
 			{
+				// The live lists may include further transfers that have not been published yet.
 				_groupCounts[fromGroup]--;
 				_groupCounts[toGroup]++;
 			}
