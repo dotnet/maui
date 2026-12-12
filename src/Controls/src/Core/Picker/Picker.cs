@@ -436,7 +436,7 @@ namespace Microsoft.Maui.Controls
 				((specificity == SetterSpecificity.FromHandler && _mappingItemsBeforeIndexReattached) ||
 				 (specificity == SetterSpecificity.ManualValueSetter &&
 				  (_reenteredBindingContext || (privateAttributes & SetValuePrivateFlags.Converted) == 0))))
-				privateAttributes |= GetOutgoingIndexWriteFlags();
+				privateAttributes |= GetOutgoingIndexWriteFlags(checkAppliedSource: specificity == SetterSpecificity.ManualValueSetter);
 
 			if (property == SelectedItemProperty)
 			{

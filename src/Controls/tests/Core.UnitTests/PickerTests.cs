@@ -4814,6 +4814,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ManualIndexInIncomingIndexCallbackUpdatesIncomingSource(bool typed)
+		{
+			var items = new[] { "A", "B", "C" };
+			var previous = new PickerSelectionContext(items, selectedIndex: 0);
+			var next = new PickerSelectionContext(items, selectedIndex: 1);
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, typed
+				? new TypedBinding<PickerSelectionContext, int>(model => (model.SelectedIndex, true),
+					(model, index) => model.SelectedIndex = index, null) { Mode = BindingMode.TwoWay }
+				: new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay));
+			picker.BindingContext = previous;
+			picker.SelectedIndexChanged += (_, _) =>
+			{
+				if (picker.SelectedIndex == 1)
+					picker.SelectedIndex = 2;
+			};
+
+			picker.BindingContext = next;
+
+			Assert.Equal((2, (object)"C"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(2, next.SelectedIndex);
+			Assert.Equal(0, previous.SelectedIndex);
+		}
+
+		[Theory]
 		[InlineData(0, 2, 2)]
 		[InlineData(-1, 2, -1)]
 		[InlineData(0, 1, 0)]
