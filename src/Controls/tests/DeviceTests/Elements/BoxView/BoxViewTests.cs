@@ -63,6 +63,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task TranslucentColorIsNotDrawnOverBackgroundColor()
+		{
+			var boxView = new BoxView
+			{
+				BackgroundColor = Colors.Black,
+				Color = Color.FromRgba(255, 0, 0, 128)
+			};
+			var grid = new Grid
+			{
+				BackgroundColor = Colors.White,
+				HeightRequest = 100,
+				WidthRequest = 100,
+				Children = { boxView }
+			};
+
+			await CreateHandlerAsync<BoxViewHandler>(boxView);
+
+			// Capture the opaque parent and allow for rounding in the native alpha blend.
+			await ValidateHasColor(grid, Color.FromRgb(255, 127, 127), typeof(LayoutHandler), tolerance: 0.02);
+		}
+
+		[Fact]
 		[Description("The Opacity property of a BoxView should match with native Opacity")]
 		public async Task VerifyBoxViewOpacityProperty()
 		{
