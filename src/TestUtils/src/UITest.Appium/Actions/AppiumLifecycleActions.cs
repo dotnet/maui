@@ -18,6 +18,8 @@ namespace UITest.Appium
 		const string RefreshCommand = "refresh";
 
 		protected readonly AppiumApp _app;
+		readonly Func<ProcessStartInfo, CommandResponse> _runTermination;
+		readonly Func<string, bool> _isWindowsImageAbsent;
 
 		readonly List<string> _commands = new()
 		{
@@ -33,8 +35,16 @@ namespace UITest.Appium
 		};
 
 		public AppiumLifecycleActions(AppiumApp app)
+			: this(app, RunTermination)
+		{
+		}
+
+		internal AppiumLifecycleActions(AppiumApp app, Func<ProcessStartInfo, CommandResponse> runTermination,
+			Func<string, bool>? isWindowsImageAbsent = null)
 		{
 			_app = app;
+			_runTermination = runTermination;
+			_isWindowsImageAbsent = isWindowsImageAbsent ?? IsWindowsImageAbsent;
 		}
 
 		public bool IsCommandSupported(string commandName)
@@ -59,20 +69,30 @@ namespace UITest.Appium
 			};
 		}
 
-		CommandResponse LaunchApp(IDictionary<string, object> parameters)
+		CommandResponse LaunchApp(IDictionary<string, object> parameters, bool alreadyStopped = false)
 		{
 			if (_app?.Driver is null)
 				return CommandResponse.FailedEmptyResponse;
 
+			var directLaunch = _app.Config.GetProperty<bool>("DirectLaunch");
+			var args = _app.Config.GetProperty<Dictionary<string, string>>("TestConfigurationArgs") ?? new Dictionary<string, string>();
+			if (directLaunch &&
+				parameters.TryGetValue("testName", out var target) && target is string testName)
+			{
+				if (_app.GetTestDevice() == TestDevice.Windows &&
+					(!args.TryGetValue("test", out var previousTarget) || previousTarget != testName))
+					throw new InvalidOperationException("Changing a Windows startup target requires a new driver session.");
+
+				args["test"] = testName;
+				_app.Config.SetProperty("TestConfigurationArgs", args);
+			}
+
+			if (directLaunch && (_app.GetTestDevice() is TestDevice.iOS or TestDevice.Mac) &&
+				!alreadyStopped)
+				RequireSuccessfulClose(parameters);
+
 			if (_app.GetTestDevice() == TestDevice.Mac)
-			{		
-				var args = _app.Config.GetProperty<Dictionary<string, string>>("TestConfigurationArgs") ?? new Dictionary<string, string>();
-
-				if (args.ContainsKey("test") && parameters.ContainsKey("testName") && parameters["testName"] is string testName && !string.IsNullOrEmpty(testName))
-				{
-					args["test"] = testName;
-				}
-
+			{
 				_app.Driver.ExecuteScript("macos: launchApp", new Dictionary<string, object>
 				{
 					{ "bundleId", _app.GetAppId() },
@@ -89,16 +109,15 @@ namespace UITest.Appium
 			}
 			else if (_app.Driver is IOSDriver iOSDriver)
 			{
-				var args = _app.Config.GetProperty<Dictionary<string, string>>("TestConfigurationArgs") ?? new Dictionary<string, string>();
 				iOSDriver.ExecuteScript("mobile: launchApp", new Dictionary<string, object>
 				{
 					{ "bundleId", _app.GetAppId() },
 					{ "environment", args },
 				});
 			}
-			else if (_app is AppiumAndroidApp androidApp)
+			else if (_app.GetTestDevice() == TestDevice.Android)
 			{
-				androidApp.ActivateApp();
+				AppiumAndroidApp.ActivateApp(_app, forceRestart: directLaunch);
 			}
 			else
 			{
@@ -119,8 +138,8 @@ namespace UITest.Appium
 			}
 			else
 			{
-				if (_app is AppiumAndroidApp androidApp)
-					androidApp.ActivateApp();
+				if (_app.GetTestDevice() == TestDevice.Android)
+					AppiumAndroidApp.ActivateApp(_app);
 				else
 					_app.Driver.ActivateApp(_app.GetAppId());
 
@@ -149,10 +168,26 @@ namespace UITest.Appium
 			if (_app?.Driver is null)
 				return CommandResponse.FailedEmptyResponse;
 
-			CloseApp(parameters);
-			LaunchApp(parameters);
+			if (_app.GetTestDevice() == TestDevice.Android)
+			{
+				// am start -S stops the old process and starts with the current intent extras.
+				AppiumAndroidApp.ActivateApp(_app, forceRestart: true);
+				return CommandResponse.SuccessEmptyResponse;
+			}
+
+			if (_app.Config.GetProperty<bool>("DirectLaunch"))
+				RequireSuccessfulClose(parameters);
+			else
+				CloseApp(parameters);
+			LaunchApp(parameters, alreadyStopped: true);
 
 			return CommandResponse.SuccessEmptyResponse;
+		}
+
+		void RequireSuccessfulClose(IDictionary<string, object> parameters)
+		{
+			if (CloseApp(parameters).Result != CommandResponseResult.Success)
+				throw new InvalidOperationException("App termination failed; refusing to relaunch with stale startup state.");
 		}
 
 		CommandResponse CloseApp(IDictionary<string, object> parameters)
@@ -168,7 +203,7 @@ namespace UITest.Appium
 			catch (Exception)
 			{
 				// App might be too locked up to even report state — try force close
-				return ForceCloseApp(parameters);
+				return ForceCloseAppAndWaitForMac(parameters);
 			}
 
 			// Try normal Appium termination with a timeout to prevent hanging when app is unresponsive
@@ -182,6 +217,8 @@ namespace UITest.Appium
 						{
 							{ "bundleId", _app.GetAppId() },
 						});
+						if (_app.Config.GetProperty<bool>("DirectLaunch") && !WaitForNotRunning())
+							throw new InvalidOperationException("macOS termination did not reach NotRunning.");
 					}
 					else if (_app.Driver is WindowsDriver windowsDriver)
 					{
@@ -189,14 +226,13 @@ namespace UITest.Appium
 					}
 					else
 					{
-						_app.Driver.TerminateApp(_app.GetAppId());
+						if (!_app.Driver.TerminateApp(_app.GetAppId()) && _app.AppState != ApplicationState.NotRunning)
+							throw new InvalidOperationException("Appium could not terminate the app.");
 					}
 				});
 
 				if (closeTask.Wait(TimeSpan.FromSeconds(15)))
-				{
 					return CommandResponse.SuccessEmptyResponse;
-				}
 
 				// Normal close timed out — app is likely unresponsive, use force close
 				Debug.WriteLine(">>>>> CloseApp timed out after 15s, falling back to ForceCloseApp");
@@ -207,7 +243,50 @@ namespace UITest.Appium
 				Debug.WriteLine($">>>>> CloseApp threw an exception, falling back to ForceCloseApp: {ex.Message}");
 			}
 
-			return ForceCloseApp(parameters);
+			return ForceCloseAppAndWaitForMac(parameters);
+		}
+
+		CommandResponse ForceCloseAppAndWaitForMac(IDictionary<string, object> parameters)
+		{
+			if (_app.GetTestDevice() != TestDevice.Mac || !_app.Config.GetProperty<bool>("DirectLaunch"))
+				return ForceCloseApp(parameters);
+
+			try
+			{
+				var closeTask = Task.Run(() =>
+				{
+					var result = ForceCloseApp(parameters);
+					if (result.Result != CommandResponseResult.Success)
+						return result;
+
+					return WaitForNotRunning()
+						? CommandResponse.SuccessEmptyResponse
+						: CommandResponse.FailedEmptyResponse;
+				});
+
+				return closeTask.Wait(TimeSpan.FromSeconds(15))
+					? closeTask.Result
+					: CommandResponse.FailedEmptyResponse;
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($">>>>> Mac force close verification failed: {ex.Message}");
+				return CommandResponse.FailedEmptyResponse;
+			}
+		}
+
+		bool WaitForNotRunning()
+		{
+			var timeout = Stopwatch.StartNew();
+			while (timeout.Elapsed < TimeSpan.FromSeconds(5))
+			{
+				if (_app.AppState == ApplicationState.NotRunning)
+					return true;
+
+				Thread.Sleep(100);
+			}
+
+			return _app.AppState == ApplicationState.NotRunning;
 		}
 
 		/// <summary>
@@ -228,7 +307,7 @@ namespace UITest.Appium
 					if (!string.IsNullOrEmpty(udid))
 					{
 						Debug.WriteLine($">>>>> ForceCloseApp: xcrun simctl terminate {udid} {appId}");
-						using var process = Process.Start(new ProcessStartInfo
+						return _runTermination(new ProcessStartInfo
 						{
 							FileName = "xcrun",
 							ArgumentList = { "simctl", "terminate", udid, appId },
@@ -236,12 +315,6 @@ namespace UITest.Appium
 							RedirectStandardError = true,
 							UseShellExecute = false,
 						});
-						if (process is not null && !process.WaitForExit(10000))
-						{
-							Debug.WriteLine(">>>>> ForceCloseApp: xcrun simctl terminate timed out, killing process");
-							try { process.Kill(); } catch { }
-						}
-						return CommandResponse.SuccessEmptyResponse;
 					}
 					else
 					{
@@ -251,27 +324,17 @@ namespace UITest.Appium
 				else if (testDevice == TestDevice.Android)
 				{
 					Debug.WriteLine($">>>>> ForceCloseApp: adb shell am force-stop {appId}");
-					using var process = Process.Start(new ProcessStartInfo
-					{
-						FileName = "adb",
-						ArgumentList = { "shell", "am", "force-stop", appId },
-						RedirectStandardOutput = true,
-						RedirectStandardError = true,
-						UseShellExecute = false,
-					});
-					if (process is not null && !process.WaitForExit(10000))
-					{
-						Debug.WriteLine(">>>>> ForceCloseApp: adb force-stop timed out, killing process");
-						try { process.Kill(); } catch { }
-					}
-					return CommandResponse.SuccessEmptyResponse;
+					var startInfo = CreateAdbStartInfo();
+					foreach (var argument in new[] { "shell", "am", "force-stop", appId })
+						startInfo.ArgumentList.Add(argument);
+					return _runTermination(startInfo);
 				}
 				else if (testDevice == TestDevice.Mac)
 				{
 					// Use pkill -9 instead of osascript "tell app to quit" because a hung app
 					// won't process the cooperative Apple Event from osascript.
 					Debug.WriteLine($">>>>> ForceCloseApp: macOS force-kill for {appId}");
-					using var process = Process.Start(new ProcessStartInfo
+					return _runTermination(new ProcessStartInfo
 					{
 						FileName = "pkill",
 						ArgumentList = { "-9", "-f", appId },
@@ -279,30 +342,26 @@ namespace UITest.Appium
 						RedirectStandardError = true,
 						UseShellExecute = false,
 					});
-					if (process is not null && !process.WaitForExit(10000))
-					{
-						Debug.WriteLine(">>>>> ForceCloseApp: pkill timed out, killing process");
-						try { process.Kill(); } catch { }
-					}
-					return CommandResponse.SuccessEmptyResponse;
 				}
 				else if (testDevice == TestDevice.Windows)
 				{
-					Debug.WriteLine($">>>>> ForceCloseApp: Windows taskkill for {appId}");
-					using var process = Process.Start(new ProcessStartInfo
+					var appPath = _app.Config.GetProperty<string>("AppPath");
+					var imageName = appPath?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true
+						? Path.GetFileName(appPath.Replace('\\', '/'))
+						: $"{appId}.exe";
+					Debug.WriteLine($">>>>> ForceCloseApp: Windows taskkill for {imageName}");
+					var result = _runTermination(new ProcessStartInfo
 					{
 						FileName = "taskkill",
-						ArgumentList = { "/F", "/IM", $"{appId}.exe" },
+						ArgumentList = { "/F", "/IM", imageName },
 						RedirectStandardOutput = true,
 						RedirectStandardError = true,
 						UseShellExecute = false,
 					});
-					if (process is not null && !process.WaitForExit(10000))
-					{
-						Debug.WriteLine(">>>>> ForceCloseApp: taskkill timed out, killing process");
-						try { process.Kill(); } catch { }
-					}
-					return CommandResponse.SuccessEmptyResponse;
+					// taskkill also fails when the process has already exited.
+					return result.Result != CommandResponseResult.Success && _isWindowsImageAbsent(imageName)
+						? CommandResponse.SuccessEmptyResponse
+						: result;
 				}
 			}
 			catch (Exception ex)
@@ -311,6 +370,42 @@ namespace UITest.Appium
 			}
 
 			return CommandResponse.FailedEmptyResponse;
+		}
+
+		static bool IsWindowsImageAbsent(string imageName)
+		{
+			if (!OperatingSystem.IsWindows())
+				return false;
+
+			var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(imageName));
+			foreach (var process in processes)
+				process.Dispose();
+
+			return processes.Length == 0;
+		}
+
+		static CommandResponse RunTermination(ProcessStartInfo startInfo)
+		{
+			using var process = Process.Start(startInfo);
+			if (process is null)
+				return CommandResponse.FailedEmptyResponse;
+
+			process.OutputDataReceived += static (_, _) => { };
+			process.ErrorDataReceived += static (_, _) => { };
+			process.BeginOutputReadLine();
+			process.BeginErrorReadLine();
+			if (!process.WaitForExit(10000))
+			{
+				try
+				{ process.Kill(); }
+				catch { }
+				Debug.WriteLine($"Termination command timed out: {startInfo.FileName}");
+				return CommandResponse.FailedEmptyResponse;
+			}
+
+			if (process.ExitCode != 0)
+				Debug.WriteLine($"Termination command failed: {startInfo.FileName}, exit code {process.ExitCode}");
+			return process.ExitCode == 0 ? CommandResponse.SuccessEmptyResponse : CommandResponse.FailedEmptyResponse;
 		}
 
 		/// <summary>
@@ -333,7 +428,9 @@ namespace UITest.Appium
 			if (_app.GetTestDevice() != TestDevice.Android)
 			{
 				ForceCloseApp(parameters);
-				try { LaunchApp(parameters); } catch (Exception ex) { Debug.WriteLine($">>>>> RecoverFromCrash relaunch failed: {ex.Message}"); }
+				try
+				{ LaunchApp(parameters); }
+				catch (Exception ex) { Debug.WriteLine($">>>>> RecoverFromCrash relaunch failed: {ex.Message}"); }
 				return CommandResponse.SuccessEmptyResponse;
 			}
 
@@ -362,16 +459,14 @@ namespace UITest.Appium
 				catch (Exception ex)
 				{
 					Debug.WriteLine($">>>>> RecoverFromCrash launch failed, falling back to adb: {ex.Message}");
-					var args = _app.Config.GetProperty<Dictionary<string, string>>("TestConfigurationArgs");
-					if (args is not null && args.TryGetValue("TEST_CONFIGURATION_ARGS", out var configurationArgs) && !string.IsNullOrEmpty(configurationArgs))
+					var arguments = new List<string> { "shell", "am", "start", "-W", "-S", "-n", $"{appId}/{appId}.MainActivity" };
+					var configuration = _app.Config.GetProperty<Dictionary<string, string>>("TestConfigurationArgs");
+					if (configuration is not null)
 					{
-						RunAdb("shell", "am", "start", "-W", "-n", $"{appId}/{appId}.MainActivity",
-							"--es", "TEST_CONFIGURATION_ARGS", configurationArgs);
+						foreach (var argument in configuration.Where(pair => pair.Key is "test" or "TEST_CONFIGURATION_ARGS"))
+							arguments.AddRange(new[] { "--es", argument.Key, StartupArguments.QuoteAndroidShell(argument.Value) });
 					}
-					else
-					{
-						RunAdb("shell", "monkey", "-p", appId, "-c", "android.intent.category.LAUNCHER", "1");
-					}
+					RunAdb(arguments.ToArray());
 				}
 
 				return CommandResponse.SuccessEmptyResponse;
@@ -384,21 +479,33 @@ namespace UITest.Appium
 			return CommandResponse.FailedEmptyResponse;
 		}
 
+		ProcessStartInfo CreateAdbStartInfo()
+		{
+			var startInfo = new ProcessStartInfo
+			{
+				FileName = "adb",
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false,
+			};
+			var udid = _app.Config.GetProperty<string>("Udid");
+			if (!string.IsNullOrEmpty(udid))
+			{
+				startInfo.ArgumentList.Add("-s");
+				startInfo.ArgumentList.Add(udid);
+			}
+			return startInfo;
+		}
+
 		/// <summary>
 		/// Runs an <c>adb</c> command with a hard timeout so a wedged emulator can't hang the
 		/// test run. Best-effort: failures are logged and swallowed.
 		/// </summary>
-		static void RunAdb(params string[] args)
+		void RunAdb(params string[] args)
 		{
 			try
 			{
-				var psi = new ProcessStartInfo
-				{
-					FileName = "adb",
-					RedirectStandardOutput = true,
-					RedirectStandardError = true,
-					UseShellExecute = false,
-				};
+				var psi = CreateAdbStartInfo();
 				foreach (var a in args)
 					psi.ArgumentList.Add(a);
 
@@ -414,7 +521,9 @@ namespace UITest.Appium
 					if (!process.WaitForExit(15000))
 					{
 						Debug.WriteLine($">>>>> RunAdb timed out: adb {string.Join(' ', args)}");
-						try { process.Kill(); } catch { /* best effort */ }
+						try
+						{ process.Kill(); }
+						catch { /* best effort */ }
 					}
 				}
 			}
