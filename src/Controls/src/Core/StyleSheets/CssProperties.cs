@@ -32,10 +32,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			var type = property.ReturnType;
 			if (type == typeof(double) || type == typeof(float) || type == typeof(int)
-				|| type == typeof(Thickness) || type == typeof(CornerRadius)
+				|| type == typeof(Thickness) || type == typeof(CornerRadius) || type == typeof(DoubleCollection)
 				|| (name == "border-radius" && property == Border.StrokeShapeProperty))
 			{
-				value = CssValueResolver.ResolveUnits(value);
+				value = CssValueResolver.ResolveUnits(value, commaSeparated: type == typeof(DoubleCollection));
 				if (value.IndexOf("calc(", StringComparison.OrdinalIgnoreCase) >= 0)
 				{
 					MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: invalid calc() in '{name}: {value}' is ignored.");

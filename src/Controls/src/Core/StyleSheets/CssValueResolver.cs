@@ -13,19 +13,19 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// space-separated part of the value (e.g. <c>margin: 0.5rem 1rem</c>). Parts that aren't lengths are kept as they are.
 		/// <c>rem</c> and <c>em</c> are relative to a 16-unit font size.
 		/// </summary>
-		public static string ResolveUnits(string value)
+		public static string ResolveUnits(string value, bool commaSeparated = false)
 		{
 			if (string.IsNullOrEmpty(value))
 				return value;
 
 			var remaining = value.AsSpan().Trim();
-			var first = ReadShorthandToken(ref remaining);
+			var first = ReadShorthandToken(ref remaining, commaSeparated);
 			if (remaining.TrimStart().IsEmpty)
-				return ResolveUnitsOfPart(value);
+				return commaSeparated ? ResolveUnitsOfPart(first.ToString()) : ResolveUnitsOfPart(value);
 
 			var parts = new System.Collections.Generic.List<string> { ResolveUnitsOfPart(first.ToString()) };
 			while (!remaining.TrimStart().IsEmpty)
-				parts.Add(ResolveUnitsOfPart(ReadShorthandToken(ref remaining).ToString()));
+				parts.Add(ResolveUnitsOfPart(ReadShorthandToken(ref remaining, commaSeparated).ToString()));
 			return string.Join(" ", parts);
 		}
 
@@ -142,15 +142,20 @@ namespace Microsoft.Maui.Controls.StyleSheets
 #endif
 				NumberStyles.Float, CultureInfo.InvariantCulture, out result);
 
-		internal static ReadOnlySpan<char> ReadShorthandToken(ref ReadOnlySpan<char> value)
+		internal static ReadOnlySpan<char> ReadShorthandToken(ref ReadOnlySpan<char> value, bool commaSeparated = false)
 		{
 			value = value.TrimStart();
+			if (commaSeparated)
+			{
+				while (!value.IsEmpty && value[0] == ',')
+					value = value.Slice(1).TrimStart();
+			}
 			int depth = 0;
 			int end = 0;
 			for (; end < value.Length; end++)
 			{
 				char c = value[end];
-				if (depth == 0 && char.IsWhiteSpace(c))
+				if (depth == 0 && (char.IsWhiteSpace(c) || (commaSeparated && c == ',')))
 					break;
 				if (c == '(')
 					depth++;

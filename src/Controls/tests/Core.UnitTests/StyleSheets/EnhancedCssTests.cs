@@ -935,6 +935,17 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Theory]
+		[InlineData("1rem 2px")]
+		[InlineData("1rem,calc(3px - 1px)")]
+		[InlineData("1rem,\t,calc(3px - 1px)")]
+		public void StrokeDashArrayAcceptsCssLengths(string value)
+		{
+			var border = new Border();
+			CreatePage($"border {{ stroke-dasharray: {value}; }}", border);
+			Assert.Equal(new double[] { 16, 2 }, border.StrokeDashArray);
+		}
+
+		[Theory]
 		[InlineData("16px/1.5 Arial")]
 		[InlineData("16px / 1.5 Arial")]
 		[InlineData("16px/ 1.5 Arial")]
