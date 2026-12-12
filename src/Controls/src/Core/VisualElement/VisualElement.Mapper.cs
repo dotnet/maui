@@ -3,6 +3,7 @@ using System;
 using Microsoft.Maui.Controls.Compatibility;
 using Microsoft.Maui.Handlers;
 #if IOS || MACCATALYST
+using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Platform;
 using UIKit;
 #endif
@@ -139,14 +140,45 @@ namespace Microsoft.Maui.Controls
 		void UpdateSemanticsFromMapper()
 		{
 			UpdateSemantics();
-			Handler?.UpdateValue(nameof(IView.Semantics));
-
+#if IOS || MACCATALYST
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IContentView
+				&& Handler is ElementHandler handler && OverridesHandlerUpdateValue(handler))
+			{
+				// The override can change UIKit accessibility after the base mapper returns.
+				using var refresh = Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh();
+				((IElementHandler)handler).UpdateValue(nameof(IView.Semantics));
+				if (ReferenceEquals(Handler, handler) && ReferenceEquals(handler.VirtualView, this)
+					&& handler.PlatformView is UIView native)
+					Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(native);
+			}
+			else
+#endif
+			{
+				Handler?.UpdateValue(nameof(IView.Semantics));
+			}
 #if IOS || MACCATALYST
 			UpdateCollectionViewAccessibilityTraits();
 #endif
 		}
 
 #if IOS || MACCATALYST
+		static readonly ConditionalWeakTable<Type, HandlerUpdateDispatch> s_handlerUpdateDispatch = new();
+
+		sealed class HandlerUpdateDispatch(bool hasOverride)
+		{
+			internal bool HasOverride { get; } = hasOverride;
+		}
+
+		static bool OverridesHandlerUpdateValue(IElementHandler handler)
+		{
+			var handlerType = handler.GetType();
+			if (!s_handlerUpdateDispatch.TryGetValue(handlerType, out var dispatch))
+				dispatch = s_handlerUpdateDispatch.GetValue(handlerType,
+					_ => new(new Action<string>(handler.UpdateValue).Method.DeclaringType != typeof(ElementHandler)));
+
+			return dispatch.HasOverride;
+		}
+
 		void UpdateCollectionViewAccessibilityTraits()
 		{
 			if (this.FindParentOfType<CollectionView>() is not CollectionView collectionView ||

@@ -4915,6 +4915,48 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task AncestorRoleUsesFinalSemanticsUpdateOverride(bool hideBranch) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			var childHandler = CreateHandler<ExcludeAfterSemanticsContentViewHandler>(child);
+			var host = new ContentView { Content = child };
+			SemanticProperties.SetDescription(host, "Parent");
+			var native = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+
+			childHandler.HideBranch = hideBranch;
+			SemanticProperties.SetHint(child, "Child hint");
+
+			Assert.Equal(hideBranch, childHandler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(hideBranch, childHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class ExcludeAfterSemanticsContentViewHandler : ContentViewHandler
+	{
+		public bool? HideBranch { get; set; }
+
+		public override void UpdateValue(string property)
+		{
+			base.UpdateValue(property);
+			if (property == nameof(IView.Semantics) && HideBranch is { } hideBranch)
+			{
+				if (hideBranch)
+					PlatformView.AccessibilityElementsHidden = true;
+				else
+					PlatformView.IsAccessibilityElement = false;
+			}
+		}
+	}
+
 	[Fact]
 	public Task HeadingWithoutTextDoesNotHideChildActions() =>
 		InvokeOnMainThreadAsync(() =>
