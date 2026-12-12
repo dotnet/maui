@@ -2459,8 +2459,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task PositionChangedCanRedirectResizedSourceReplacementScroll()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PositionChangedCanRedirectResizedSourceReplacementScroll(bool rotate)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -2516,6 +2518,14 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Null(carousel.CurrentItem);
 				Assert.Equal(0, carousel.Position);
 
+				int rotationRequestIndex = -1;
+				carousel.ScrollToRequested += (_, args) => rotationRequestIndex = args.Index;
+				if (rotate)
+				{
+					Foundation.NSNotificationCenter.DefaultCenter.PostNotificationName(
+						UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+				}
+
 				var bounds = collectionView.Bounds;
 				var resizedHeight = bounds.Height - 40;
 				carousel.HeightRequest = (double)resizedHeight;
@@ -2527,6 +2537,7 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.LayoutIfNeeded();
 				controller.ViewDidLayoutSubviews();
 				await AssertEventually(() => redirected);
+				Assert.Equal(rotate ? 3 : -1, rotationRequestIndex);
 				Assert.Equal(2, carousel.Position);
 
 				var indexPath = controller.GetScrollToIndexPath(2);
@@ -2541,7 +2552,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
 					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
-				});
+				}, message: "The redirected selection was not completed in the native carousel.");
 			});
 		}
 

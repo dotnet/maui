@@ -1498,6 +1498,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal void PrepareScrollTo(ScrollToRequestEventArgs args)
 		{
+			// The rotation hook is restoring this request, not replacing its source-reset ownership.
+			if (IsBoundsRestorationRequest(args) && _scrollToIsSourceReset && args.Index == _scrollToTarget)
+			{
+				return;
+			}
+
 			ClearScrollToRange();
 
 			if ((!args.IsAnimated && !IsNotifyingSourceReset && _sourceResetDebounceOrigin < 0) ||
