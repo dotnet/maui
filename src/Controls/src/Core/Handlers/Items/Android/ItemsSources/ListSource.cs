@@ -40,6 +40,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool WrapsList(object list) => ReferenceEquals(_itemsSource, list);
 
+		internal IList WrappedList => _itemsSource;
+
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }
 

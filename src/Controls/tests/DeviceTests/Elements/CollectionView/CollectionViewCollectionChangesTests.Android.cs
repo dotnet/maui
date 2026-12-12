@@ -2493,12 +2493,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public Task QueuedGroupedIndexScrollRequiresTheOriginalPlainListOccurrence(bool retainsGroup)
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public Task QueuedGroupedIndexScrollRequiresTheOriginalPlainListOccurrence(bool retainsGroup, bool bulk)
 		{
 			var first = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
-			var groups = new ObservableCollection<List<string>> { first };
+			var second = new List<string> { "second" };
+			var groups = new RangeObservableCollection<List<string>> { first };
+			if (bulk)
+				groups.Add(second);
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
@@ -2512,7 +2517,13 @@ namespace Microsoft.Maui.DeviceTests
 					onInsert: _ =>
 					{
 						if (++insertions == 2)
-							groups[0] = retainsGroup ? first : first.ToList();
+						{
+							var replacement = retainsGroup ? first : first.ToList();
+							if (bulk)
+								groups.ReplaceRange(0, 2, replacement, second);
+							else
+								groups[0] = replacement;
+						}
 					});
 				recycler.SetAdapter(null);
 				adapter.RegisterAdapterDataObserver(observer);
@@ -2526,7 +2537,9 @@ namespace Microsoft.Maui.DeviceTests
 					view.ScrollTo(60, 0, ScrollToPosition.Start, animate: false);
 
 					await DispatchBarrier(view);
-					Assert.Equal(new[] { "insert:100:1|count=101", "insert:101:1|count=102", "change:0:100|count=102" }, observer.Events);
+					Assert.Equal(bulk
+						? new[] { "insert:101:1|count=102", "insert:102:1|count=103", "change:0:101|count=103" }
+						: new[] { "insert:100:1|count=101", "insert:101:1|count=102", "change:0:100|count=102" }, observer.Events);
 					Layout(recycler);
 					Assert.Equal(retainsGroup ? 60 : 0,
 						Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager()).FindFirstVisibleItemPosition());

@@ -666,17 +666,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			DisposeUnusedGroupSnapshots(snapshots);
 		}
 
-		Dictionary<IEnumerable, Queue<ObservableItemsSource>> CaptureGroupSnapshots(int index, int count)
+		Dictionary<IEnumerable, Queue<IItemsViewSource>> CaptureGroupSnapshots(int index, int count, bool includePlainLists = false)
 		{
-			var snapshots = new Dictionary<IEnumerable, Queue<ObservableItemsSource>>(ReferenceEqualityComparer.Instance);
+			var snapshots = new Dictionary<IEnumerable, Queue<IItemsViewSource>>(ReferenceEqualityComparer.Instance);
 			for (int n = index; n < index + count; n++)
 			{
 				var source = _groups[n];
-				if (source is ObservableItemsSource observable && observable.OriginalCollection is { } group)
+				var group = source switch
+				{
+					ObservableItemsSource observable => observable.OriginalCollection,
+					ListSource list when includePlainLists => list.WrappedList,
+					_ => null,
+				};
+				if (group is not null)
 				{
 					if (!snapshots.TryGetValue(group, out var matches))
-						snapshots.Add(group, matches = new Queue<ObservableItemsSource>());
-					matches.Enqueue(observable);
+						snapshots.Add(group, matches = new Queue<IItemsViewSource>());
+					matches.Enqueue(source);
 				}
 				else
 				{
@@ -687,12 +693,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return snapshots;
 		}
 
-		IItemsViewSource ReuseOrCreateGroupSource(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots, IEnumerable group,
+		IItemsViewSource ReuseOrCreateGroupSource(Dictionary<IEnumerable, Queue<IItemsViewSource>> snapshots, IEnumerable group,
 			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
 			=> snapshots.TryGetValue(group, out var matches) && matches.TryDequeue(out var source)
 				? source : CreateGroupSource(group, prepared);
 
-		static void DisposeUnusedGroupSnapshots(Dictionary<IEnumerable, Queue<ObservableItemsSource>> snapshots)
+		static void DisposeUnusedGroupSnapshots<TSource>(Dictionary<IEnumerable, Queue<TSource>> snapshots) where TSource : IItemsViewSource
 		{
 			foreach (var remaining in snapshots.Values)
 			{
@@ -872,7 +878,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return InsertGroups(newIndex, newGroups, prepared);
 			}
 
-			var snapshots = CaptureGroupSnapshots(oldIndex, oldCount);
+			var snapshots = CaptureGroupSnapshots(oldIndex, oldCount, includePlainLists: true);
 			_groups.RemoveRange(oldIndex, oldCount);
 			_groupOffsets.Invalidate();
 			var sources = new IItemsViewSource[newGroups.Count];
