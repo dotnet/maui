@@ -28,7 +28,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected SelectableViewHolder(global::Android.Views.View itemView, bool isSelectionEnabled = true) : base(itemView)
 		{
-			UpdateClickListener(isSelectionEnabled);
+			// A holder constructed with selection disabled has always cleared native row clicks.
+			UpdateClickListener(isSelectionEnabled, clearSelectionListener: !isSelectionEnabled);
 		}
 
 		internal bool UsesAdapterClickPolicy { get; init; }
@@ -42,11 +43,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// Only MAUI row views can identify a replacement listener without invoking it.
 		internal bool CanTrackClickListener => ItemView is ItemContentView or ItemTextView;
 
-			internal void UpdateClickListener(bool enableSelection, bool enableTapFeedback = false, bool clearSelectionListener = false)
+		internal void UpdateClickListener(bool enableSelection, bool enableTapFeedback = false, bool clearSelectionListener = false)
 		{
-				if (clearSelectionListener || !_clickListenerInitialized || _isSelectionEnabled != enableSelection)
+			if (clearSelectionListener || !_clickListenerInitialized || _isSelectionEnabled != enableSelection)
 			{
-				var initializing = !_clickListenerInitialized;
 				_clickListenerInitialized = true;
 				_isSelectionEnabled = enableSelection;
 				if (enableSelection)
@@ -72,7 +72,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						ItemView.SetOnClickListener(null);
 
 					// Legacy selection clears clickability; tap-only input restores the original value.
-					if (clearSelectionListener || ((initializing || _enabledClickability || (ownsListener && !_tapFeedbackEnabled)) &&
+					if (clearSelectionListener || ((_enabledClickability || (ownsListener && !_tapFeedbackEnabled)) &&
 						!ItemView.HasOnClickListeners))
 						ItemView.Clickable = false;
 					_installedClickListener = false;

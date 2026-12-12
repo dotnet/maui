@@ -1357,6 +1357,24 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task DisablingSelectionAtHolderConstructionClearsExistingRowListener() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				using var view = new ItemContentView(global::Android.App.Application.Context);
+				using var listener = new TestRowClickListener();
+				view.SetOnClickListener(listener);
+				Assert.True(view.Clickable);
+				Assert.True(view.HasOnClickListeners);
+
+				using var holder = new TemplatedItemViewHolder(view, new DataTemplate(() => new Label()), isSelectionEnabled: false);
+
+				Assert.False(view.Clickable);
+				Assert.False(view.HasOnClickListeners);
+				Assert.False(view.PerformClick());
+				Assert.Equal(0, listener.ClickCount);
+			});
+
 		sealed class TestSelectableHolder(global::Android.Views.View view, bool isSelectionEnabled = false) : SelectableViewHolder(view, isSelectionEnabled)
 		{
 		}
