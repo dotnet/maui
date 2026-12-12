@@ -739,7 +739,7 @@ namespace Microsoft.Maui.Controls
 			bool inputOnly = indexMode is BindingMode.OneWay or BindingMode.OneTime;
 			return !_itemsChangedWhileApplyingBindingContext && HasOnlyIndependentSources(itemBinding, this) &&
 				(itemsBinding is null ||
-				 ((HasExplicitSource(itemsBinding) || (inputOnly && HasSelfSource(itemsBinding))) &&
+				 ((HasExplicitSource(itemsBinding) || (inputOnly && (HasSelfSource(itemsBinding) || HasAncestorElementSource(itemsBinding)))) &&
 				  !_itemsSourceChangedSinceBindingsCompleted &&
 				  !_itemsChangedBeforeAbortedBindingContext && index >= -1 && index < itemCount &&
 				  (inputOnly || HasExplicitSource(itemBinding))));
