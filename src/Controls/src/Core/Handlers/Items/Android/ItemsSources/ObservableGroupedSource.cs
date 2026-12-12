@@ -485,9 +485,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryReconcileNativeInsertThenRemove(int insertion, int inserted, int removal, int removed)
 		{
-			if (_hasGroupHeaders || _hasGroupFooters)
-				return false;
-
 			var offset = HasHeader ? 1 : 0;
 			var match = -1;
 			var netChange = inserted - removed;

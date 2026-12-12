@@ -3834,6 +3834,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData("undecorated", 2)]
 		[InlineData("decorated start", 4)]
+		[InlineData("decorated footer grow", 4)]
+		[InlineData("decorated footer shrink", 3)]
 		[InlineData("ambiguous moves", 0)]
 		public async Task RemovingGroupAfterNativeBatchUsesPublishedCounts(string scenario, int removedRows)
 		{
@@ -3843,7 +3845,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var moves = scenario == "ambiguous moves";
 				var decorated = scenario.StartsWith("decorated", System.StringComparison.Ordinal);
-				var first = moves
+				var first = moves || scenario == "decorated footer shrink"
 					? new List<string> { "A0", "A1" } : new List<string> { "A" };
 				var second = moves ? new List<string> { "B0", "B1", "B2" } : new List<string> { "B" };
 				var third = new List<string> { "C" };
@@ -3881,6 +3883,20 @@ namespace Microsoft.Maui.DeviceTests
 						adapter.NotifyItemRangeInserted(1, 2);
 						adapter.NotifyItemRemoved(3);
 					}
+					else if (scenario == "decorated footer grow")
+					{
+						first.AddRange(["X", "Y"]);
+						first.RemoveAt(2);
+						adapter.NotifyItemRangeInserted(2, 2);
+						adapter.NotifyItemRemoved(3);
+					}
+					else if (scenario == "decorated footer shrink")
+					{
+						first.Add("X");
+						first.RemoveRange(1, 2);
+						adapter.NotifyItemInserted(3);
+						adapter.NotifyItemRangeRemoved(2, 2);
+					}
 					else
 					{
 						first.AddRange(["X", "Y"]);
@@ -3892,8 +3908,8 @@ namespace Microsoft.Maui.DeviceTests
 					observer.Removals.Clear();
 					Assert.Equal(0, observer.ResetCount);
 					groups.RemoveAt(0);
-					Assert.Equal(moves || decorated ? 1 : 0, observer.ResetCount);
-					if (moves || decorated)
+					Assert.Equal(moves ? 1 : 0, observer.ResetCount);
+					if (moves)
 						Assert.Empty(observer.Removals);
 					else
 						Assert.Equal((0, removedRows), Assert.Single(observer.Removals));
