@@ -366,7 +366,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			_virtualView = _tempElement is null ? null : new(_tempElement);
 			_tempElement = null;
 
-			if (((IElementHandler)this).PlatformView is PlatformView platformView)
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& ((IElementHandler)this).PlatformView is PlatformView platformView)
 			{
 				using var refresh = ContentSemantics.BeginContentRoleRefresh();
 				ContentSemantics.RefreshContentSemantics(this);
