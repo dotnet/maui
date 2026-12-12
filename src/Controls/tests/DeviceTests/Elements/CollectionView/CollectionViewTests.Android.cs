@@ -4167,10 +4167,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, true, 1)]
-		[InlineData(true, false, 3)]
-		[InlineData(false, true, 3)]
-		public async Task NativeRangeChangesMustCoverBothShiftedGroupBoundaries(bool firstRange, bool lastRange, int removedRows)
+		[InlineData(true, true, null, 1)]
+		[InlineData(true, false, null, 3)]
+		[InlineData(false, true, null, 3)]
+		[InlineData(true, true, false, 1)]
+		[InlineData(true, true, true, 1)]
+		public async Task NativeRangeChangesMustCoverBothShiftedGroupBoundaries(bool firstRange, bool lastRange, bool? insertBefore, int removedRows)
 		{
 			SetupBuilder();
 
@@ -4178,27 +4180,44 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var first = new List<string> { "A", "B", "C" };
 				var second = new List<string> { "D" };
-				var groups = new ObservableCollection<List<string>> { first, second };
+				var observed = new ObservableCollection<string> { "Observed" };
+				var groups = new ObservableCollection<IList<string>> { first, second };
+				if (insertBefore == true)
+					groups.Insert(0, observed);
+				else if (insertBefore == false)
+					groups.Add(observed);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
 				using var observer = new RemovalObserver();
+				using var insertions = new InsertionObserver();
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
+				adapter.RegisterAdapterDataObserver(insertions);
 				try
 				{
 					second.AddRange(first.GetRange(1, 2));
 					first.RemoveRange(1, 2);
+					var offset = insertBefore == true ? 1 : 0;
 					if (firstRange)
-						adapter.NotifyItemRangeChanged(1, 1);
+						adapter.NotifyItemRangeChanged(offset + 1, 1);
+					if (insertBefore.HasValue)
+					{
+						observed.Add("Inserted");
+						Assert.Equal((insertBefore == true ? 1 : 5, 1), Assert.Single(insertions.Insertions));
+						if (insertBefore == true)
+							offset++;
+					}
 					if (lastRange)
-						adapter.NotifyItemRangeChanged(2, 2);
+						adapter.NotifyItemRangeChanged(offset + 2, 2);
 
-					groups.RemoveAt(0);
-					Assert.Equal((0, removedRows), Assert.Single(observer.Removals));
+					groups.RemoveAt(insertBefore == true ? 1 : 0);
+					Assert.Equal((offset, removedRows), Assert.Single(observer.Removals));
 					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(insertBefore.HasValue ? 5 : 3, adapter.ItemCount);
 				}
 				finally
 				{
+					adapter.UnregisterAdapterDataObserver(insertions);
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
 				}

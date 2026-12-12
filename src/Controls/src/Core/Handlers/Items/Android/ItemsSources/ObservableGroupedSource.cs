@@ -435,9 +435,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupCount(int position, int change)
 		{
-			_pendingNativeRangeChange = null;
-			if (change == 0 || _notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
+			if (change == 0)
 				return;
+
+			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
+			{
+				if (_pendingNativeRangeChange is not { } range || position >= range.End)
+					return;
+
+				// Preserve already published rows when a disjoint managed update shifts them.
+				var shiftedStart = (long)range.Start + change;
+				if ((long)position - Math.Min(change, 0) <= range.Start && shiftedStart is >= 0 and <= int.MaxValue)
+					_pendingNativeRangeChange = ((int)shiftedStart, range.End + change);
+				else
+					_pendingNativeRangeChange = null;
+				return;
+			}
+
+			_pendingNativeRangeChange = null;
 
 			var unreconciled = _unreconciledNativeInsertion;
 			_unreconciledNativeInsertion = null;
