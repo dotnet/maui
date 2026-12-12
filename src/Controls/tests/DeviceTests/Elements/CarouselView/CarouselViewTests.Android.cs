@@ -1051,10 +1051,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(true, true, false)]
-		[InlineData(false, false, true)]
-		public async Task QueuedIndexScrollSurvivesLoopingRebuildAfterReplay(bool repeatsTarget, bool prependAfterRemoval, bool removeTarget)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(false, false, false, true)]
+		public async Task QueuedScrollSurvivesLoopingRebuildAfterReplay(bool repeatsTarget, bool prependAfterRemoval, bool removeTarget, bool scrollToItem)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1097,7 +1098,13 @@ namespace Microsoft.Maui.DeviceTests
 
 				Task.Run(() => items[1] = "R").GetAwaiter().GetResult();
 				items.Add("D");
-				carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
+				if (scrollToItem)
+				{
+					items.Add("E");
+					carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+				}
+				else
+					carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: false);
 
 				if (removeTarget)
 				{
@@ -1125,7 +1132,8 @@ namespace Microsoft.Maui.DeviceTests
 						recycler.GetChildAdapterPosition(cell) % items.Count == expectedPosition &&
 						(repeatsTarget || carousel.Position == expectedPosition) && Equals(carousel.CurrentItem, "D");
 				});
-				Assert.Equal(prependAfterRemoval ? new[] { "X", "R", third, "D" } : new[] { "R", third, "D" }, items);
+				Assert.Equal(scrollToItem ? new[] { "R", third, "D", "E" } :
+					prependAfterRemoval ? new[] { "X", "R", third, "D" } : new[] { "R", third, "D" }, items);
 			});
 		}
 

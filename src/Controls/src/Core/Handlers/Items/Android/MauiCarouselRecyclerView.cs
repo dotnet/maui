@@ -488,14 +488,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						else if (HasPendingItemRequest())
 						{
 							var pending = _pendingItemRequest;
-							if (pending.Scroll is { Mode: ScrollToMode.Position } scroll)
+							if (pending.TracksReplayedIndex || pending.Scroll is { Mode: ScrollToMode.Position })
 							{
 								rebuiltScrollIndex = pending.TracksReplayedIndex
 									? ItemsViewAdapter.CollectionChangedDispatcher.GetTrackedIndexAfterPendingChanges(snapshot)
-									: GetRebuildIndex(items, pending.Replay, scroll.Index, pending.Item, snapshot);
+									: GetRebuildIndex(items, pending.Replay, pending.Scroll.Index, pending.Item, snapshot);
 								if (pending.TracksReplayedIndex &&
 									(!TryGetItemAt(items, rebuiltScrollIndex, out var item) ||
-									 !ItemsViewCollectionChangedDispatcher.SameSnapshotItem(item, pending.Item)))
+									 !ItemsViewCollectionChangedDispatcher.SameSnapshotItem(item, pending.TrackedItem)))
 									rebuiltScrollIndex = -1;
 								preserveItem = rebuiltScrollIndex >= 0;
 							}
@@ -1275,7 +1275,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (ItemsViewAdapter == adapter && ReferenceEquals(_pendingItemRequest, request))
 					ReplayPendingItemRequest(rebuiltAdapter);
 			};
-			if (!dispatcher.TryDispatchAfterPendingChanges(request.Replay, ordersSelection: scroll == null || scroll.Mode == ScrollToMode.Position))
+			if (!dispatcher.TryDispatchAfterPendingChanges(request.Replay,
+				ordersSelection: scroll == null || scroll.Mode == ScrollToMode.Position || Carousel.Loop))
 				return false;
 
 			_pendingPosition = null;
@@ -1312,10 +1313,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var scroll = pending.Scroll;
-			if (rebuiltScrollIndex >= 0 && scroll.Index != rebuiltScrollIndex)
-				scroll = new ScrollToRequestEventArgs(rebuiltScrollIndex, scroll.GroupIndex, scroll.ScrollToPosition, scroll.IsAnimated);
+			var positionRequest = scroll;
+			if (rebuiltScrollIndex >= 0 && (scroll.Mode == ScrollToMode.Element || scroll.Index != rebuiltScrollIndex))
+				positionRequest = new ScrollToRequestEventArgs(rebuiltScrollIndex, scroll.GroupIndex, scroll.ScrollToPosition, scroll.IsAnimated);
+			if (scroll?.Mode == ScrollToMode.Position)
+				scroll = positionRequest;
 
-			var position = scroll != null ? DetermineTargetPosition(scroll) :
+			var position = positionRequest != null ? DetermineTargetPosition(positionRequest) :
 				ItemsViewAdapter.ItemsSource.GetPosition(pending.Item);
 			if (position < 0 && rebuiltScrollIndex >= 0 && rebuiltScrollIndex < ItemsViewAdapter.ItemsSource.Count)
 				position = LoopedPosition(ItemsViewAdapter.ItemsSource.Count) + rebuiltScrollIndex;
@@ -1333,32 +1337,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_isInternalPositionUpdate = false;
 				ReplayApplicationScroll(scroll, position, pending.Entry);
 				// Include collection edits queued by observers of the initial jump.
-				if (scroll.Mode == ScrollToMode.Position &&
-					IsReplayTargetCurrent(adapter, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter) &&
+				if (IsReplayTargetCurrent(adapter, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter) &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
 				{
-					if (Carousel.Loop && adapter.ItemsSource is ObservableItemsSource { Snapshot: { } snapshot } &&
-						(uint)scroll.Index < (uint)snapshot.Count)
+					if (Carousel.Loop && adapter.ItemsSource is ObservableItemsSource { Snapshot: { Count: > 0 } snapshot })
 					{
 						// A younger edit can discard this adapter before layout consumes the jump.
 						var count = snapshot.Count;
-						var index = scroll.Index;
+						var index = scroll.Mode == ScrollToMode.Position ? scroll.Index :
+							rebuiltScrollIndex >= 0 ? rebuiltScrollIndex : position % count;
+						if ((uint)index >= (uint)count)
+							return;
+						var item = scroll.Mode == ScrollToMode.Position ? pending.Item : snapshot[index];
 						pending.TracksReplayedIndex = true;
+						pending.TrackedItem = item;
 						_pendingItemRequest = pending;
-						adapter.CollectionChangedDispatcher.TrackIndexScroll(snapshot, index, pending.Item, mapped =>
+						adapter.CollectionChangedDispatcher.TrackIndexScroll(snapshot, index, item, mapped =>
 						{
 							if (!ReferenceEquals(_pendingItemRequest, pending))
 								return;
 
 							if ((uint)mapped < (uint)snapshot.Count &&
-								ItemsViewCollectionChangedDispatcher.SameSnapshotItem(snapshot[mapped], pending.Item) &&
+								ItemsViewCollectionChangedDispatcher.SameSnapshotItem(snapshot[mapped], item) &&
 								(mapped != index || snapshot.Count != count))
 								ReplayPendingItemRequest(rebuiltAdapter: false, mapped);
 							else
 								_pendingItemRequest = null;
 						}, reportMissing: true);
 					}
-					else
+					else if (scroll.Mode == ScrollToMode.Position)
 						KeepReplayTarget(adapter, scroll.Index, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter,
 							scroll, entry: pending.Entry);
 				}
@@ -1531,6 +1538,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			public int ItemCounter { get; } = itemCounter;
 			public ScrollEntry Entry { get; } = entry;
 			public bool TracksReplayedIndex { get; set; }
+			public object TrackedItem { get; set; }
 			public Action Replay { get; set; }
 		}
 
