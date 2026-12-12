@@ -201,16 +201,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData("appdir-subresource-test.html")]
-		[InlineData("https://appdir/appdir-subresource-test.html")]
-		public async Task SecondNativeManagedMauiWebViewLoadsAppDir(string url)
+		[InlineData("appdir-subresource-test.html", false)]
+		[InlineData("https://appdir/appdir-subresource-test.html", false)]
+		[InlineData("appdir-subresource-test.html", true)]
+		public async Task SecondNativeManagedMauiWebViewLoadsAppDir(string url, bool withCookies)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var handler = CreateHandler(new WebViewStub());
+				var absoluteUri = new Uri("https://appdir/appdir-subresource-test.html");
+				var cookieName = $"MauiAppDir{Guid.NewGuid():N}";
+				var webView = new Controls.WebView();
+				if (withCookies)
+				{
+					webView.Cookies = new CookieContainer();
+					webView.Cookies.Add(absoluteUri, new Cookie(cookieName, "present", "/"));
+				}
+				var handler = CreateHandler(webView);
 				var secondView = new MauiWebView(handler);
 				try
 				{
+					if (withCookies)
+						await AttachAndRun(handler.PlatformView, async () => await handler.PlatformView.EnsureCoreWebView2Async());
+
 					await AttachAndRun(secondView, async () =>
 					{
 						var navigated = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -219,7 +231,12 @@ namespace Microsoft.Maui.DeviceTests
 						secondView.LoadUrl(url);
 
 						Assert.True(await navigated.Task.WaitAsync(TimeSpan.FromSeconds(10)));
-						Assert.Equal(new Uri("https://appdir/appdir-subresource-test.html"), secondView.Source);
+						Assert.Equal(absoluteUri, secondView.Source);
+						if (withCookies)
+						{
+							var cookies = await secondView.CoreWebView2.CookieManager.GetCookiesAsync(absoluteUri.AbsoluteUri);
+							Assert.Equal("present", Assert.Single(cookies, cookie => cookie.Name == cookieName).Value);
+						}
 					});
 				}
 				finally
