@@ -480,6 +480,10 @@ namespace Microsoft.Maui.DeviceTests
 		public Task SourceOffsetRepairPositionRedirectCentersReplacementItem() =>
 			AssertSourceOffsetRepairRedirectCentersReplacementItem(scrollToMode: null);
 
+		[Fact]
+		public Task NonLoopingSourceOffsetRepairPositionRedirectCentersReplacementItem() =>
+			AssertSourceOffsetRepairRedirectCentersReplacementItem(scrollToMode: null, loop: false, useNegativePeek: true);
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -500,18 +504,19 @@ namespace Microsoft.Maui.DeviceTests
 		[Fact]
 		public Task SourceOffsetRepairAllowsReentrantScrollToFirstPage() =>
 			AssertSourceOffsetRepairRedirectCentersReplacementItem(
-				ScrollToMode.Position, loop: false, target: 0, macCatalystFirstPageRepair: true);
+				ScrollToMode.Position, loop: false, target: 0, useNegativePeek: true);
 #endif
 
 		async Task AssertSourceOffsetRepairRedirectCentersReplacementItem(
 			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true, int target = 3,
-			bool macCatalystFirstPageRepair = false)
+			bool useNegativePeek = false)
 		{
-			if (!macCatalystFirstPageRepair && !loop && !OperatingSystem.IsIOSVersionAtLeast(26))
+			if (!useNegativePeek && !loop && !OperatingSystem.IsIOSVersionAtLeast(26))
 			{
 				return;
 			}
 
+			bool clampedFirstPage = useNegativePeek && target == 0;
 			bool debouncesPositionRedirect = scrollToMode is null && !useCurrentItem && OperatingSystem.IsIOSVersionAtLeast(26);
 			SetupCarouselViewHandler2();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -526,7 +531,7 @@ namespace Microsoft.Maui.DeviceTests
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
-				PeekAreaInsets = macCatalystFirstPageRepair ? new Thickness(0, -20) : Thickness.Zero,
+				PeekAreaInsets = useNegativePeek ? new Thickness(0, -20) : Thickness.Zero,
 				IsScrollAnimated = false,
 				ItemsSource = items,
 				IndicatorView = indicator,
@@ -573,7 +578,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Assert.Null(carousel.CurrentItem);
 				}
-				else if (!macCatalystFirstPageRepair)
+				else if (!clampedFirstPage)
 				{
 					Assert.Same(replacement[target], carousel.CurrentItem);
 				}
@@ -590,7 +595,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 
 					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
-					return macCatalystFirstPageRepair || Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
+					return clampedFirstPage || Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
 				}, message: "The redirect did not bring the requested replacement item into view.");
 				if (!debouncesPositionRedirect)
 				{

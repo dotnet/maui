@@ -1719,8 +1719,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_sourceResetScope is { IsOffsetRepair: false } scope && ReferenceEquals(scope.Source, ItemsSource);
 
 		internal bool IsCapturingSourceResetScroll =>
-			_sourceResetScope is { } scope && ReferenceEquals(scope.Source, ItemsSource) &&
-			(!scope.IsOffsetRepair || ItemsView is { Loop: true } || OperatingSystem.IsIOSVersionAtLeast(26));
+			_sourceResetScope is { } scope && ReferenceEquals(scope.Source, ItemsSource);
 
 		void RecordSourceResetScrollTarget(int target)
 		{
