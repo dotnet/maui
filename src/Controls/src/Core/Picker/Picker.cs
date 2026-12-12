@@ -863,12 +863,13 @@ namespace Microsoft.Maui.Controls
 			if (!IsInputOnlySelectionBinding(property))
 			{
 				// A standalone index over stable items has no other selection binding to write to.
+				// Without an ItemsSource binding, there is no automatic reload to check.
 				if (!_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedWhileApplyingBindingContext &&
 					!_itemsChangedBeforeAbortedBindingContext &&
 					GetStandaloneTwoWayTypedAncestorIndexBinding() is not null &&
-					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
-						allowStableItemsMappingCustomization: itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
-							HasSelfSource(itemsSourceBinding)))
+					(itemsSourceBinding is null ||
+					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
+						allowStableItemsMappingCustomization: HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding))))
 					return false;
 
 				return true;

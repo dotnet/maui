@@ -5472,10 +5472,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
 		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public void TypedAncestorTwoWayIndexPreservesNotificationOrderWithStableItems(bool bindItemsLast, bool replaceItems)
+		[InlineData(true, false, true)]
+		[InlineData(true, false, true, true)]
+		[InlineData(false, true)]
+		[InlineData(false, true, false, false, true)]
+		public void TypedAncestorTwoWayIndexPreservesNotificationOrderWithStableItems(
+			bool implicitItems, bool attachIndependentHandler, bool bindItemsLast = false, bool replaceItems = false,
+			bool assignItemsSource = false)
 		{
 			string[] items = ["A", "B"];
 			var previous = new PickerSelectionContext(items, selectedIndex: 0);
@@ -5483,8 +5487,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var picker = new Picker();
 			var parent = new ContentView { BindingContext = previous, Content = picker };
 			void BindItems() => picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
-			if (!bindItemsLast)
+			if (implicitItems && !bindItemsLast)
 				BindItems();
+			if (assignItemsSource)
+				picker.ItemsSource = items;
+			else if (!implicitItems)
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
+			if (attachIndependentHandler)
+				new IndependentPickerHandler(new PropertyMapper<IPicker, IViewHandler>()).SetVirtualView(picker);
 
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
@@ -5494,7 +5507,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Mode = BindingMode.TwoWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 			});
-			if (bindItemsLast)
+			if (implicitItems && bindItemsLast)
 				BindItems();
 			var writes = previous.IndexWrites;
 
