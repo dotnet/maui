@@ -38,6 +38,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int Count => _itemsSource.Count + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 
+		internal bool WrapsList(object list) => ReferenceEquals(_itemsSource, list);
+
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }
 

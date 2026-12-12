@@ -844,8 +844,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Match only within the replaced range and consume each old snapshot at most once.
 			if (oldCount == 1 && newGroups.Count == 1)
 			{
-				if (_groups[oldIndex] is ObservableItemsSource single &&
-					ReferenceEquals(single.OriginalCollection, newGroups[0]))
+				var single = _groups[oldIndex];
+				if ((single is ObservableItemsSource observable && ReferenceEquals(observable.OriginalCollection, newGroups[0])) ||
+					(single is ListSource list && list.WrapsList(newGroups[0])))
 				{
 					if (oldIndex != newIndex)
 					{
