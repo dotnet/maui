@@ -631,6 +631,27 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void AcyclicVariableExpansionRespectsWorkBudget()
+		{
+			var variables = new Dictionary<string, string> { ["--v0"] = "x" };
+			for (var i = 1; i <= 15; i++)
+				variables[$"--v{i}"] = $"var(--v{i - 1})var(--v{i - 1})";
+
+			Assert.Equal(new string('x', 8), CssVariableResolver.Resolve("var(--v3)", variables));
+			Assert.Null(CssVariableResolver.Resolve("var(--v15)", variables));
+		}
+
+		[Fact]
+		public void AcyclicVariableExpansionRespectsLengthBudget()
+		{
+			var chunk = new string('x', 33 * 1024);
+			var variables = new Dictionary<string, string> { ["--chunk"] = chunk };
+
+			Assert.Equal(chunk, CssVariableResolver.Resolve("var(--chunk)", variables));
+			Assert.Null(CssVariableResolver.Resolve("var(--chunk)var(--chunk)", variables));
+		}
+
+		[Fact]
 		public void QuotedTextInAnUnusedVariableFallbackIsNotACycle()
 		{
 			var label = new Label();
