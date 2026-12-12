@@ -1830,9 +1830,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task RemovingGroupsAfterNativeInsertionAcrossGroupsUsesPublishedCounts(bool emptyGroupBetween)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task RemovingGroupsAfterNativeInsertionAcrossGroupsUsesPublishedCounts(bool emptyGroupBetween, bool split)
 		{
 			SetupBuilder();
 
@@ -1854,11 +1855,15 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					first.Add("Added to first");
 					second.Insert(0, "Added to second");
+					if (split)
+						second.Insert(1, "Added in second notification");
 					adapter.NotifyItemRangeInserted(1, 2);
+					if (split)
+						adapter.NotifyItemInserted(3);
 
 					groups.Remove(second);
 					groups.Remove(first);
-					Assert.Equal(new[] { (2, 2), (0, 2) }, observer.Removals);
+					Assert.Equal(new[] { (2, split ? 3 : 2), (0, 2) }, observer.Removals);
 					Assert.Equal(1, adapter.ItemCount);
 				}
 				finally

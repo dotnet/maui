@@ -307,6 +307,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			// A range at a shared boundary can publish the first group's tail and part of the next group.
+			if (change > 1 && TryReconcileSpanningNativeInsertion(position, change))
+				return;
+
 			var offset = HasHeader ? 1 : 0;
 			var matchingGroup = -1;
 			for (int n = 0; n < _groups.Count; n++)
@@ -334,11 +338,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (matchingGroup >= 0)
 				_groupCounts[matchingGroup] += change;
-			else if (change > 1)
-				ReconcileSpanningNativeInsertion(position, change);
 		}
 
-		void ReconcileSpanningNativeInsertion(int position, int count)
+		bool TryReconcileSpanningNativeInsertion(int position, int count)
 		{
 			var offset = HasHeader ? 1 : 0;
 			var firstGroup = -1;
@@ -363,28 +365,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				var newEnd = oldEnd + growth;
 				var inserted = Math.Min(remaining, newEnd - position);
-				if (growth < 0 || inserted != growth
+				if (growth < 0 || inserted > growth
 					|| position < offset + (group.HasHeader ? 1 : 0)
 					|| position + inserted > newEnd - (group.HasFooter ? 1 : 0))
-					return;
-
-				if (firstGroup < 0)
-					firstGroup = n;
+					return false;
 
 				remaining -= inserted;
 				if (remaining == 0)
 				{
-					// Publish only after accounting for the entire range without crossing a surviving row.
-					for (int index = firstGroup; index <= n; index++)
+					if (firstGroup < 0)
+						return false;
+
+					// Earlier groups must have published all their growth to reach the next group.
+					// The final group can still have more rows to publish in a subsequent callback.
+					for (int index = firstGroup; index < n; index++)
 					{
 						if (CanReconcileNativeCount(_groups[index]))
 							_groupCounts[index] = _groups[index].Count;
 					}
-					return;
+					_groupCounts[n] += inserted;
+					return true;
 				}
+
+				if (firstGroup < 0)
+					firstGroup = n;
 
 				offset = position = newEnd;
 			}
+
+			return false;
 		}
 
 		void ReconcileNativeGroupRemoval(int position, int count)
