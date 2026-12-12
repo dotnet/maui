@@ -1148,7 +1148,6 @@ namespace Microsoft.Maui.Controls.Handlers
         {
             if (!_hasUsedAdaptiveTabs ||
                 ((IElementHandler)this).VirtualView is not ShellItem { CurrentItem: { } current } item ||
-                current.Stack.Count <= 1 ||
                 RendererForShellContent(current) is not ShellSectionHandler.ShellSectionHandlerAdapter renderer)
                 return;
 

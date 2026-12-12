@@ -540,7 +540,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		void ReconcileMoreNavigationStack()
 		{
 			if (_disposed || _disconnected || !_hasUsedAdaptiveTabs ||
-				ShellItem?.CurrentItem is not { } current || current.Stack.Count <= 1 ||
+				ShellItem?.CurrentItem is not { } current ||
 				RendererForShellContent(current) is not ShellSectionRenderer renderer)
 				return;
 

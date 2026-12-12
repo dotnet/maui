@@ -50,7 +50,19 @@ namespace Microsoft.Maui.Controls.Platform
 		internal static bool ReconcileMoreNavigationStack(this UITabBarController controller, UINavigationController section,
 			UIViewController root, IReadOnlyList<Page> pages, bool useMore)
 		{
-			if (pages.Count <= 1 || pages[^1]?.Handler is not IPlatformViewHandler { ViewController: { } top })
+			if (pages.Count == 0)
+				return false;
+
+			var top = root;
+			if (pages.Count == 1)
+			{
+				// More may still own the root after the last detail is popped from a transferred stack.
+				if (useMore || section.TopViewController is not null)
+					return false;
+			}
+			else if (pages[^1]?.Handler is IPlatformViewHandler { ViewController: { } detail })
+				top = detail;
+			else
 				return false;
 
 			var more = controller.MoreNavigationController;

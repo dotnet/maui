@@ -101,11 +101,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy, bool resizeAutomatic)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public async Task AdaptiveSidebarOverflowSectionKeepsOwnNavigationStack(bool useShellHandlerHierarchy, bool resizeAutomatic, bool returnWithRootOnly)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(18) && !OperatingSystem.IsMacCatalystVersionAtLeast(18))
 				return;
@@ -159,6 +163,19 @@ namespace Microsoft.Maui.DeviceTests
 				backSender.SendAction(Assert.IsType<UIAction>(nativeDetail.NavigationItem.BackAction));
 				await AssertEventually(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
 					more.TopViewController == nativeRoot);
+
+				if (returnWithRootOnly)
+				{
+					if (resizeAutomatic)
+						controller.TraitOverrides.RemoveTrait<UITraitHorizontalSizeClass>();
+					else
+						Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
+
+					await AssertEventually(() => navigation.TopViewController == nativeRoot);
+					Assert.Same(navigation, controller.SelectedViewController);
+					Assert.DoesNotContain(nativeRoot, more.ViewControllers);
+					return;
+				}
 
 				var nextDetail = new ContentPage { Title = "Next detail" };
 				int backCalls = 0;
