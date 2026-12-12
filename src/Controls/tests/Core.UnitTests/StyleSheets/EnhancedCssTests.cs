@@ -1272,6 +1272,15 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(new SolidColorBrush(Colors.Red), border.Stroke);
 		}
 
+		[Fact]
+		public void BorderShorthandAcceptsSpacedFunctionalColors()
+		{
+			var border = new Border();
+			CreatePage("border { border: 1px solid rgb(255, 0, 0); }", border);
+			Assert.Equal(1, border.StrokeThickness);
+			Assert.Equal(new SolidColorBrush(Colors.Red), border.Stroke);
+		}
+
 		[Theory]
 		[InlineData("2px none red")]
 		[InlineData("hidden 2px red")]
