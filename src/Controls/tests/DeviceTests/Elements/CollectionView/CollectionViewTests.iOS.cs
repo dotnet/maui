@@ -2186,6 +2186,50 @@ namespace Microsoft.Maui.DeviceTests
 			public IEnumerator GetEnumerator() => _items.Select(_ => new object()).GetEnumerator();
 		}
 
+		[Fact]
+		public async Task MovingTwoItemsToTheEndReloadsTheVisibleRange()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>()));
+			var items = new RangeMovableItems { "A", "B", "C", "D", "E" };
+			var collectionView = new CollectionView { ItemsSource = items };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.Controller.CollectionView;
+				await AssertEventually(() => platform.VisibleCells.Length == 5);
+				Assert.Equal("B", GetLabel(1));
+
+				items.MoveRange(oldIndex: 1, newIndex: 3, count: 2);
+
+				await AssertEventually(() => GetLabel(1) == "D" && GetLabel(4) == "C");
+				Assert.Equal(new[] { "A", "D", "E", "B", "C" }, Enumerable.Range(0, 5).Select(GetLabel));
+
+				string GetLabel(int row)
+				{
+					using var index = NSIndexPath.FromItemSection(row, 0);
+					return (platform.CellForItem(index) as DefaultCell2)?.Label.Text;
+				}
+			});
+		}
+
+		sealed class RangeMovableItems : ObservableCollection<string>
+		{
+			public void MoveRange(int oldIndex, int newIndex, int count)
+			{
+				var moved = new List<string>(count);
+				for (int i = 0; i < count; i++)
+				{
+					moved.Add(Items[oldIndex]);
+					Items.RemoveAt(oldIndex);
+				}
+				for (int i = 0; i < count; i++)
+					Items.Insert(newIndex + i, moved[i]);
+
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, moved, newIndex, oldIndex));
+			}
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
