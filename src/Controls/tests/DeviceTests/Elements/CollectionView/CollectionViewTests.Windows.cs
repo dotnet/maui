@@ -1393,6 +1393,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DisconnectHandlerAllowsRemovingLastItemTapObserver(bool useItems2, bool useCommand)
+		{
+			if (useItems2)
+				SetupBuilderCollectionView2();
+			else
+				SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { new[] { "Item" } }
+			};
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+			if (useCommand)
+				collectionView.ItemTappedCommand = new Command(() => { });
+			else
+				collectionView.ItemTapped += OnTap;
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				IElementHandler handler = useItems2
+					? CreateHandler<CollectionViewHandler2>(collectionView)
+					: CreateHandler<CollectionViewHandler>(collectionView);
+				collectionView.HandlerChanging += (_, args) =>
+				{
+					if (args.NewHandler is not null)
+						return;
+
+					if (useCommand)
+						collectionView.ItemTappedCommand = null;
+					else
+						collectionView.ItemTapped -= OnTap;
+				};
+
+				handler.DisconnectHandler();
+
+				Assert.Null(collectionView.Handler);
+				Assert.Null(handler.PlatformView);
+				Assert.False(collectionView.IsItemTapEnabled);
+			});
+		}
+
 		sealed class NativeClickCollectionViewHandler : CollectionViewHandler
 		{
 			public NativeClickCollectionViewHandler() { }

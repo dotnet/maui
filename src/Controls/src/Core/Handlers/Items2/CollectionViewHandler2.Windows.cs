@@ -109,6 +109,9 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	internal static void MapIsItemTapEnabled(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 	{
+		if (((IElementHandler)handler).PlatformView is null)
+			return;
+
 		if (handler.HasUntemplatedGroupedRows && handler.GroupedRows is { } rows && rows.ObservesChanges != itemsView.IsItemTapEnabled)
 		{
 			handler.UpdateItemsSourcePreservingViewport();
@@ -134,10 +137,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// </summary>
 	void UpdateItemInvokedEnabled()
 	{
-		if (PlatformView is null || ItemsView is null)
+		if (((IElementHandler)this).PlatformView is not WItemsView platformView || ItemsView is null)
 			return;
 
-		_itemInvokedOverride.Update(PlatformView, WItemsView.IsItemInvokedEnabledProperty, ItemsView.IsItemTapEnabled);
+		_itemInvokedOverride.Update(platformView, WItemsView.IsItemInvokedEnabledProperty, ItemsView.IsItemTapEnabled);
 	}
 
 	// The rows shown by the platform view, indexed like its item containers (see UpdatePlatformSelection)

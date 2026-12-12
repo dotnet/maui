@@ -110,7 +110,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		partial void UpdateIsItemTapEnabled(SelectableItemsView itemsView)
 		{
-			if (ListViewBase is ListViewBase listViewBase)
+			if (((IElementHandler)this).PlatformView is ListViewBase listViewBase)
 			{
 				if (!itemsView.IsItemTapEnabled)
 					ClearItemPointer();
