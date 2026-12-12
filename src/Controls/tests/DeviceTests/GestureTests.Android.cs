@@ -1,8 +1,13 @@
+using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.Reflection;
 using System.Threading.Tasks;
 using Android.Views;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
@@ -55,6 +60,50 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Contains(GestureStatus.Started, statuses);
 				Assert.Null(boxView.Parent);
+			});
+		}
+
+		[Fact]
+		public async Task InputTransparentLayoutPassesTapsToParent()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Grid, LayoutHandler>());
+			});
+
+			var child = new Grid { InputTransparent = true };
+			var layout = new Grid { WidthRequest = 100, HeightRequest = 100, Children = { child } };
+			var parentTaps = 0;
+			var childTaps = 0;
+			layout.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => parentTaps++) });
+			child.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => childTaps++) });
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var platformChild = child.ToPlatform();
+
+				// Tap counts alone do not exercise Android's native clickable fallback.
+				Assert.False(platformChild.ContextClickable);
+				await AssertTapCounts(1, 0);
+
+				child.InputTransparent = false;
+				Assert.True(platformChild.ContextClickable);
+				await AssertTapCounts(1, 1);
+
+				child.InputTransparent = true;
+				Assert.False(platformChild.ContextClickable);
+				await AssertTapCounts(2, 1);
+
+				async Task AssertTapCounts(int expectedParentTaps, int expectedChildTaps)
+				{
+					var (platformLayout, x, y) = await GetDispatchTarget(layout);
+					long downTime = global::Android.OS.SystemClock.UptimeMillis();
+					DispatchTouchEvent(platformLayout, downTime, downTime, MotionEventActions.Down, x, y);
+					DispatchTouchEvent(platformLayout, downTime, downTime + 50, MotionEventActions.Up, x, y);
+
+					Assert.Equal(expectedParentTaps, parentTaps);
+					Assert.Equal(expectedChildTaps, childTaps);
+				}
 			});
 		}
 
@@ -188,6 +237,89 @@ namespace Microsoft.Maui.DeviceTests
 			label.GestureRecognizers.Add(longPress);
 
 			return (layout, longPressedCounts);
+		}
+
+		[Fact(DisplayName = "Attached Views Only Create The Gesture Handlers They Need")]
+		public async Task AttachedViewsOnlyCreateNeededGestureHandlers()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<BoxView, BoxViewHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+				});
+			});
+
+			var plainView = new BoxView();
+			var tapView = new BoxView { GestureRecognizers = { new TapGestureRecognizer() } };
+			var layout = new Grid { plainView, tapView };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, handler =>
+			{
+				Assert.True(plainView.ToPlatform().IsAttachedToWindow);
+				Assert.True(tapView.ToPlatform().IsAttachedToWindow);
+
+				var gestureManagerField = typeof(Controls.View).GetField("_gestureManager", BindingFlags.Instance | BindingFlags.NonPublic);
+				Assert.NotNull(gestureManagerField);
+				var plainGestures = (GestureManager)gestureManagerField.GetValue(plainView);
+				Assert.Null(plainGestures?.GesturePlatformManager);
+
+				var tapGestures = Assert.IsType<GestureManager>(gestureManagerField.GetValue(tapView));
+				var platformManager = Assert.IsType<GesturePlatformManager>(tapGestures.GesturePlatformManager);
+				var dropHandlerField = typeof(GesturePlatformManager).GetField("_dragAndDropGestureHandler", BindingFlags.Instance | BindingFlags.NonPublic);
+				var pointerHandlerField = typeof(GesturePlatformManager).GetField("_pointerGestureHandler", BindingFlags.Instance | BindingFlags.NonPublic);
+
+				Assert.False(Assert.IsType<Lazy<DragAndDropGestureHandler>>(dropHandlerField?.GetValue(platformManager)).IsValueCreated);
+				Assert.False(Assert.IsType<Lazy<PointerGestureHandler>>(pointerHandlerField?.GetValue(platformManager)).IsValueCreated);
+			});
+		}
+
+		[Fact(DisplayName = "Tap Gesture Added After The Handler Connects Is Handled")]
+		public async Task TapGestureAddedAfterConnectIsHandled()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<BoxView, BoxViewHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+				});
+			});
+
+			var boxView = new BoxView { WidthRequest = 100, HeightRequest = 100, Color = Colors.Red };
+			var layout = new Grid { boxView };
+			var taps = 0;
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var platformView = boxView.ToPlatform();
+				await platformView.WaitForLayoutOrNonZeroSize();
+
+				var tapGesture = new TapGestureRecognizer();
+				tapGesture.Tapped += (sender, e) => taps++;
+				var composite = (INotifyCollectionChanged)((IGestureController)boxView).CompositeGestureRecognizers;
+				platformView.ContextClickable = false;
+				bool? contextClickableOnRemoval = null;
+				composite.CollectionChanged += (_, args) =>
+				{
+					if (args.Action == NotifyCollectionChangedAction.Remove)
+						contextClickableOnRemoval = platformView.ContextClickable;
+				};
+				boxView.GestureRecognizers.Add(tapGesture);
+
+				Assert.True(platformView.Focusable);
+				Assert.True(platformView.ContextClickable);
+
+				long downTime = global::Android.OS.SystemClock.UptimeMillis();
+				DispatchTouchEvent(platformView, downTime, downTime, MotionEventActions.Down, 50, 50);
+				DispatchTouchEvent(platformView, downTime, downTime + 50, MotionEventActions.Up, 50, 50);
+
+				await AssertHelpers.AssertEventually(() => taps == 1);
+
+				boxView.GestureRecognizers.Remove(tapGesture);
+				Assert.Equal(false, contextClickableOnRemoval);
+			});
 		}
 
 		static async Task<(global::Android.Views.View PlatformLayout, float X, float Y)> GetDispatchTarget(Grid layout)

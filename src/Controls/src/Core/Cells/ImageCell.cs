@@ -8,7 +8,7 @@ namespace Microsoft.Maui.Controls
 #if WINDOWS
 	[WinRT.GeneratedBindableCustomProperty(new[] { nameof(ImageSource), nameof(Text), nameof(Detail), nameof(TextColor), nameof(DetailColor), nameof(RenderHeight), nameof(IsEnabled), nameof(AutomationId) }, new Type[] { })]
 #endif
-	public partial class ImageCell : TextCell
+	public partial class ImageCell : TextCell, ImageSource.IBindingContextConsumer
 	{
 		/// <summary>Bindable property for <see cref="ImageSource"/>.</summary>
 		public static readonly BindableProperty ImageSourceProperty = BindableProperty.Create(nameof(ImageSource), typeof(ImageSource), typeof(ImageCell), null,

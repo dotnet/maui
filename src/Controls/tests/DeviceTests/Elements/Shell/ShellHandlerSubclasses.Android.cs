@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Android.Graphics.Drawables;
 using AndroidX.AppCompat.Graphics.Drawable;
@@ -22,6 +23,7 @@ using Xunit;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using AView = Android.Views.View;
 using AViewStates = Android.Views.ViewStates;
+using ImportantForAccessibility = Android.Views.ImportantForAccessibility;
 using NativeShellHandler = Microsoft.Maui.Controls.Handlers.ShellHandler;
 
 namespace Microsoft.Maui.DeviceTests
@@ -147,6 +149,10 @@ namespace Microsoft.Maui.DeviceTests
 				var shellHandler = Assert.IsType<StartupTrackingShellHandler>(shell.Handler);
 				var itemHandler = Assert.IsType<ShellItemHandler>(item.Handler);
 				var sectionHandler = Assert.IsType<ShellSectionHandler>(section.Handler);
+				var sectionPager = sectionHandler.ViewPager;
+				Assert.NotNull(sectionPager);
+				Assert.True(sectionPager.IsAttachedToWindow);
+				Assert.Equal(ImportantForAccessibility.No, sectionPager.ImportantForAccessibility);
 
 				Assert.Null(itemHandler._tabbedViewManager);
 				Assert.Null(itemHandler._shellItemAdapter);
@@ -161,6 +167,8 @@ namespace Microsoft.Maui.DeviceTests
 				item.Items.Add(secondSection);
 				section.Items.Add(secondContent);
 
+				Assert.Same(sectionPager, sectionHandler.ViewPager);
+				Assert.Equal(ImportantForAccessibility.Yes, sectionPager.ImportantForAccessibility);
 				Assert.NotNull(itemHandler._tabbedViewManager);
 				Assert.NotNull(sectionHandler.ContentTabLayout);
 				var bottomBackground = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
@@ -180,6 +188,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				item.Items.Remove(secondSection);
 				section.Items.Remove(secondContent);
+				Assert.Same(sectionPager, sectionHandler.ViewPager);
+				Assert.Equal(ImportantForAccessibility.No, sectionPager.ImportantForAccessibility);
 				Assert.Equal(AViewStates.Gone, topTabsContainer.Visibility);
 				item.Items.Add(secondSection);
 				section.Items.Add(secondContent);
@@ -335,6 +345,50 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(2, shellHandler.BottomNavAppearanceTrackerCreationCount);
 				var background = Assert.IsType<ColorChangeRevealDrawable>(itemHandler.BottomNavigationView.Background);
 				Assert.Equal(expectedTabBackground.ToPlatform(), background.EndColor);
+			});
+		}
+
+		[Fact]
+		public async Task ShellContainersDoNotGroupPageContentForTalkBack()
+		{
+			SetupBuilder();
+
+			var label = new Label { Text = "First" };
+			var tapLayout = new VerticalStackLayout { new Label { Text = "Tap" } };
+			tapLayout.GestureRecognizers.Add(new TapGestureRecognizer());
+			var describedLayout = new VerticalStackLayout { new Label { Text = "Described" } };
+			SemanticProperties.SetDescription(describedLayout, "Group");
+			var page = new ContentPage
+			{
+				Content = new VerticalStackLayout
+				{
+					new VerticalStackLayout { label, new Label { Text = "Second" } },
+					tapLayout,
+					describedLayout
+				}
+			};
+			var shell = await CreateShellAsync(shell => shell.Items.Add(new ShellContent { Content = page }));
+
+			await CreateHandlerAndAddToWindow(shell, async () =>
+			{
+				await OnLoadedAsync(page);
+
+				// TalkBack sees the navigation layout as a ScrollView and reads each of its important
+				// children as one item, so an important Shell container would swallow every Label (#36304).
+				var importantContainers = new List<string>();
+				for (var parent = ((AView)label.Handler.PlatformView).Parent as AView;
+					parent is not null && parent.Id != Resource.Id.navigation_layout;
+					parent = parent.Parent as AView)
+				{
+					if (parent.IsImportantForAccessibility)
+						importantContainers.Add(parent.GetType().Name);
+				}
+
+				Assert.Empty(importantContainers);
+
+				// Layouts with a gesture or a description stay a single TalkBack item.
+				Assert.True(((AView)tapLayout.Handler.PlatformView).IsImportantForAccessibility);
+				Assert.True(((AView)describedLayout.Handler.PlatformView).IsImportantForAccessibility);
 			});
 		}
 

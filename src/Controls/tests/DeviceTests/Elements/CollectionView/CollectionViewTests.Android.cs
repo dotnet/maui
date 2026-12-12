@@ -23,6 +23,130 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class CollectionViewTests : ControlsHandlerTestBase
 	{
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task DisconnectingOwnerDuringBindRemovesUnwrappedNativeContent(bool rebind)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler>(collectionView);
+				var root = new Grid { Shadow = new Shadow { Brush = Brush.Black } };
+				using var content = new ItemContentView(ownerHandler.PlatformView.Context);
+				using var holder = new TemplatedItemViewHolder(content, new DataTemplate(() => root));
+				AView underlying = null;
+
+				void DisconnectOwner()
+				{
+					var handler = Assert.IsAssignableFrom<IPlatformViewHandler>(root.Handler);
+					var wrapper = Assert.IsType<WrapperView>(handler.ContainerView);
+					underlying = handler.PlatformView;
+					Assert.Same(content, wrapper.Parent);
+					Assert.Same(wrapper, underlying.Parent);
+					((IElementHandler)ownerHandler).DisconnectHandler();
+					Assert.Same(content, underlying.Parent);
+				}
+
+				if (rebind)
+				{
+					holder.Bind("First", collectionView);
+					holder.Recycle(collectionView);
+					root.BindingContextChanged += (_, _) => DisconnectOwner();
+				}
+				else
+				{
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, root))
+							DisconnectOwner();
+					};
+				}
+
+				holder.Bind("Next", collectionView);
+
+				Assert.NotNull(underlying);
+				Assert.Null(underlying.Parent);
+				Assert.Equal(0, content.ChildCount);
+				Assert.Null(holder.View);
+				Assert.Null(root.Handler);
+			});
+		}
+
+		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		public async Task DisconnectingOwnerDuringFirstBindAbandonsCell(bool adoptTemplate, bool duringRealization)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView();
+				var ownerHandler = CreateHandler<CollectionViewHandler>(collectionView);
+				var child = new Label { Text = "Item" };
+				var root = new Grid { child };
+				var destination = adoptTemplate ? new Grid() : null;
+				var destinationHandler = destination is not null ? CreateHandler<LayoutHandler>(destination) : null;
+				using var content = new ItemContentView(ownerHandler.PlatformView.Context);
+				using var holder = new TemplatedItemViewHolder(content, new DataTemplate(() => root));
+				IElementHandler rootHandler = null;
+				IElementHandler childHandler = null;
+				void DisconnectOwner()
+				{
+					if (child.Handler is null || childHandler is not null)
+						return;
+
+					rootHandler = root.Handler;
+					childHandler = child.Handler;
+					if (destination is not null)
+					{
+						if (!duringRealization)
+						{
+							collectionView.RemoveLogicalChild(root);
+							content.RemoveView(root.ToPlatform(MauiContext));
+						}
+						destination.Add(root);
+					}
+					((IElementHandler)ownerHandler).DisconnectHandler();
+				}
+
+				if (duringRealization)
+					child.HandlerChanged += (_, _) => DisconnectOwner();
+				else
+					collectionView.ChildAdded += (_, args) =>
+					{
+						if (ReferenceEquals(args.Element, root))
+							DisconnectOwner();
+					};
+
+				holder.Bind("Item", collectionView);
+
+				Assert.NotNull(rootHandler);
+				Assert.NotNull(childHandler);
+				Assert.Null(collectionView.Handler);
+				Assert.Null(holder.View);
+				Assert.Equal(0, content.ChildCount);
+				Assert.Same(destination, root.Parent);
+				if (adoptTemplate)
+				{
+					Assert.Same(rootHandler, root.Handler);
+					Assert.Same(childHandler, child.Handler);
+					Assert.Same(destinationHandler.PlatformView, root.ToPlatform(MauiContext).Parent);
+					destination.DisconnectHandlers();
+				}
+				else
+				{
+					Assert.Null(root.Handler);
+					Assert.Null(child.Handler);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureAllItems)]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureFirstItem)]
 		[InlineData(ItemsLayoutOrientation.Horizontal, ItemSizingStrategy.MeasureAllItems)]
@@ -201,6 +325,112 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(header.Height > 0, "Header should be arranged");
 					Assert.True(footer.Height > 0, "Footer should be arranged");
 				});
+		}
+
+		[Theory]
+		[InlineData(0, false)]
+		[InlineData(1, false)]
+		[InlineData(2, false)]
+		[InlineData(0, true)]
+		[InlineData(1, true)]
+		[InlineData(2, true)]
+		public async Task EmptyViewFillsHeightAfterSwitchingToHorizontalLayout(int headerFooterKind, bool gridLayout)
+		{
+			SetupBuilder();
+
+			static Grid Header() => new Grid { WidthRequest = 45, HeightRequest = 35 };
+			static Grid Footer() => new Grid { WidthRequest = 65, HeightRequest = 50 };
+			IItemsLayout ItemsLayout(ItemsLayoutOrientation orientation) => gridLayout
+				? new GridItemsLayout(2, orientation)
+				: new LinearItemsLayout(orientation);
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 220,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Vertical),
+				EmptyView = new Grid { BackgroundColor = Colors.LightGray }
+			};
+
+			if (headerFooterKind == 1)
+			{
+				collectionView.HeaderTemplate = new DataTemplate(Header);
+				collectionView.FooterTemplate = new DataTemplate(Footer);
+			}
+			else if (headerFooterKind == 2)
+			{
+				collectionView.Header = "Header";
+				collectionView.Footer = "Footer";
+			}
+			else
+			{
+				collectionView.Header = Header();
+				collectionView.Footer = Footer();
+			}
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new ContentPage { Content = collectionView }, async _ =>
+			{
+				var recyclerView = Assert.IsType<CollectionViewHandler>(collectionView.Handler).PlatformView;
+
+				async Task AssertEmptyViewHeight(bool horizontal)
+				{
+					await WaitForIssue40308Frames(recyclerView);
+					Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
+
+					var empty = Assert.IsType<EmptyViewContentView>(
+						recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView);
+					Assert.True(recyclerView.Height > 0);
+					// This fix covers height only: horizontal EmptyView keeps its existing viewport width,
+					// so a nonzero-width header still places the footer beyond the initial viewport.
+					Assert.InRange(System.Math.Abs(recyclerView.Width - empty.Width), 0, 2);
+
+					if (horizontal)
+					{
+						Assert.Equal(0, empty.Top);
+						Assert.InRange(System.Math.Abs(recyclerView.Height - empty.Bottom), 0, 2);
+						Assert.InRange(System.Math.Abs(recyclerView.Height - empty.Height), 0, 2);
+						var content = Assert.IsType<Grid>(collectionView.EmptyView);
+						Assert.InRange(System.Math.Abs(collectionView.Height - content.Height), 0, 1);
+					}
+					else
+					{
+						Assert.InRange(empty.Height, 1, recyclerView.Height - 1);
+						if (headerFooterKind != 2)
+						{
+							int expectedHeight = recyclerView.Height - (int)recyclerView.Context.ToPixels(85);
+							Assert.InRange(System.Math.Abs(expectedHeight - empty.Height), 0, 2);
+						}
+					}
+				}
+
+				await AssertEmptyViewHeight(false);
+
+				collectionView.ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Horizontal);
+				await AssertEmptyViewHeight(true);
+
+				int previousHeight = recyclerView.Height;
+				int resizedHeight = (int)recyclerView.Context.ToPixels(180);
+				Assert.True(System.Math.Abs(previousHeight - resizedHeight) > 2);
+				collectionView.HeightRequest = 180;
+				await AssertEventually(() => recyclerView.Height != previousHeight
+					&& System.Math.Abs(recyclerView.Height - resizedHeight) <= 2);
+				await AssertEmptyViewHeight(true);
+
+				collectionView.ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Vertical);
+				await AssertEmptyViewHeight(false);
+
+				collectionView.ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Horizontal);
+				await AssertEmptyViewHeight(true);
+
+				collectionView.ItemsSource = new[] { "Item" };
+				await WaitForIssue40308Frames(recyclerView);
+				Assert.IsNotType<EmptyViewAdapter>(recyclerView.GetAdapter());
+
+				collectionView.ItemsSource = null;
+				await AssertEmptyViewHeight(true);
+			});
 		}
 
 		[Fact(DisplayName = "CollectionView accessibility item count excludes Header and Footer")]

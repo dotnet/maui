@@ -115,6 +115,86 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ClearingMapPinsDoesNotDetachPinsOwnedByAnotherMap()
+		{
+			var firstMap = new Map();
+			var secondMap = new Map();
+			var pin = new Pin { Label = "Shared" };
+
+			firstMap.Pins.Add(pin);
+			secondMap.Pins.Add(pin);
+
+			firstMap.Pins.Clear();
+
+			Assert.Same(secondMap, pin.Parent);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingMapPinsAllowsReentrantPinAddition(bool wasInClearedCollection)
+		{
+			var context = new object();
+			var map = new Map { BindingContext = context };
+			var pin = new Pin { Label = "Original" };
+			var replacement = new Pin { Label = "Replacement" };
+			map.Pins.Add(pin);
+			if (wasInClearedCollection)
+				map.Pins.Add(replacement);
+
+			bool addedReplacement = false;
+			pin.BindingContextChanged += (_, _) =>
+			{
+				if (!addedReplacement && pin.Parent is null)
+				{
+					addedReplacement = true;
+					map.Pins.Add(replacement);
+				}
+			};
+
+			map.Pins.Clear();
+
+			Assert.True(addedReplacement);
+			Assert.Same(replacement, Assert.Single(map.Pins));
+			Assert.Same(map, replacement.Parent);
+			Assert.Same(context, replacement.BindingContext);
+			Assert.Null(pin.Parent);
+		}
+
+		[Fact]
+		public void RemovingDuplicatePinKeepsParentAndImageBindingUntilFinalRemoval()
+		{
+			var item = new PinTests.PinItem();
+			var source = new FontImageSource { Glyph = "X" };
+			source.SetBinding(FontImageSource.ColorProperty, nameof(PinTests.PinItem.Color));
+			var pin = new Pin { Label = "Duplicate", ImageSource = source };
+			var map = new Map { BindingContext = item };
+
+			map.Pins.Add(pin);
+			map.Pins.Add(pin);
+
+			map.Pins.Remove(pin);
+
+			Assert.Single(map.Pins);
+			Assert.Same(map, pin.Parent);
+			Assert.Same(item, pin.BindingContext);
+			Assert.Same(item, source.BindingContext);
+			Assert.Equal(Colors.Blue, source.Color);
+			item.Select();
+			Assert.Equal(Colors.Red, source.Color);
+
+			map.Pins.Remove(pin);
+
+			Assert.Empty(map.Pins);
+			Assert.Null(pin.Parent);
+			Assert.Null(pin.BindingContext);
+			Assert.Null(source.BindingContext);
+			var finalColor = source.Color;
+			item.SetSelected(false);
+			Assert.Equal(finalColor, source.Color);
+		}
+
+		[Fact]
 		public void VisibleRegionDoubleSetShouldntTriggerChange()
 		{
 			var map = new Map();
