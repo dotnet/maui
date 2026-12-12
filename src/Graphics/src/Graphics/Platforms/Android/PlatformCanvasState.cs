@@ -7,6 +7,8 @@ namespace Microsoft.Maui.Graphics.Platform
 	public class PlatformCanvasState : CanvasState, IBlurrableCanvas
 	{
 		public float Alpha { get; set; } = 1;
+		internal BlendMode? BlendOverride { get; set; }
+		internal BlendMode BlendMode => BlendOverride ?? BlendMode.Normal;
 
 		// Each paint is created from the shared defaults, and the deferred values below are applied to it,
 		// only when it's first used. A paint that isn't valid may still hold a Java paint to be reused.
@@ -65,6 +67,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		void CopyPlatformStateFrom(PlatformCanvasState prototype)
 		{
 			Alpha = prototype.Alpha;
+			BlendOverride = prototype.BlendOverride;
 			_strokeColor = prototype._strokeColor;
 			_fillColor = prototype._fillColor;
 			_fontColor = prototype._fontColor;
@@ -319,14 +322,14 @@ namespace Microsoft.Maui.Graphics.Platform
 			get
 			{
 				if (!_fontPaintIsValid)
-					return CreateFontPaint();
-
-				if (_typefaceInvalid)
+					CreateFontPaint();
+				else if (_typefaceInvalid)
 				{
 					_fontPaint.SetTypeface(_font?.ToTypeface() ?? Typeface.Default);
 					_typefaceInvalid = false;
 				}
 
+				ApplyBlendOverride(_fontPaint);
 				return _fontPaint;
 			}
 
@@ -466,6 +469,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				var a = (int)(_strokeColor.Alpha * 255f * Alpha);
 
 				paint.SetARGB(a, r, g, b);
+				ApplyBlendOverride(paint);
 				return paint;
 			}
 		}
@@ -482,6 +486,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				var a = (int)(_fillColor.Alpha * 255f * Alpha);
 
 				paint.SetARGB(a, r, g, b);
+				ApplyBlendOverride(paint);
 				return paint;
 			}
 		}
@@ -561,7 +566,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		public global::Android.Graphics.Paint GetImagePaint(float sx, float sy)
 		{
 			var imagePaint = GetShadowPaint(sx, sy);
-			if (imagePaint == null && Alpha < 1)
+			if (imagePaint == null && (Alpha < 1 || BlendMode != BlendMode.Normal))
 			{
 				imagePaint = new global::Android.Graphics.Paint();
 				imagePaint.SetARGB(255, 0, 0, 0);
@@ -569,6 +574,9 @@ namespace Microsoft.Maui.Graphics.Platform
 				imagePaint.AntiAlias = true;
 				imagePaint.Alpha = (int)(Alpha * 255f);
 			}
+
+			if (imagePaint is not null)
+				ApplyBlendOverride(imagePaint);
 
 			return imagePaint;
 		}
@@ -579,7 +587,7 @@ namespace Microsoft.Maui.Graphics.Platform
 		/// <returns><see langword="false"/> if images are drawn without a paint, as when <see cref="GetImagePaint"/> returns <see langword="null"/>.</returns>
 		internal bool ConfigureImagePaint(ref global::Android.Graphics.Paint paint)
 		{
-			if (!_shadowed && Alpha >= 1)
+			if (!_shadowed && Alpha >= 1 && BlendMode == BlendMode.Normal)
 				return false;
 
 			if (paint is null)
@@ -593,7 +601,14 @@ namespace Microsoft.Maui.Graphics.Platform
 			if (_shadowed)
 				paint.SetShadowLayer(_shadowBlur, _shadowX, _shadowY, _shadowColor);
 			paint.Alpha = (int)(Alpha * 255f);
+			ApplyBlendOverride(paint);
 			return true;
+		}
+
+		void ApplyBlendOverride(global::Android.Graphics.Paint paint)
+		{
+			if (BlendOverride is BlendMode mode)
+				PlatformBlendModes.Apply(paint, mode);
 		}
 
 		public void SetScale(float sx, float sy)
@@ -628,6 +643,7 @@ namespace Microsoft.Maui.Graphics.Platform
 			_font = null;
 			_fontSize = 10f;
 			Alpha = 1;
+			BlendOverride = null;
 			_scaleX = 1;
 			_scaleY = 1;
 		}

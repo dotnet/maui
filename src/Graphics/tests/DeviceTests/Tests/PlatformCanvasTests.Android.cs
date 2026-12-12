@@ -18,6 +18,41 @@ public class PlatformCanvasTests
 	static readonly float DefaultTextSize = new global::Android.Text.TextPaint().TextSize;
 
 	[Fact]
+	public void ViewAttachmentAllocatesNoMoreThanPublicCanvasAttachment()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+			return;
+
+		using var bitmap = Bitmap.CreateBitmap(1, 1, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new PlatformCanvas();
+
+		MeasureAttachment(forView: false);
+		MeasureAttachment(forView: true);
+		long directBytes = MeasureAttachment(forView: false);
+		long viewBytes = MeasureAttachment(forView: true);
+
+		Assert.True(viewBytes <= directBytes, $"A view attachment allocated up to {viewBytes} bytes; a public attachment allocated up to {directBytes} bytes.");
+
+		long MeasureAttachment(bool forView)
+		{
+			long bytes = 0;
+			for (int i = 0; i < 16; i++)
+			{
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				if (forView)
+					canvas.BeginDraw(androidCanvas, 1, 1);
+				else
+					canvas.Canvas = androidCanvas;
+				bytes = Math.Max(bytes, GC.GetAllocatedBytesForCurrentThread() - before);
+				// Detaching flushes a deferred recording; only measure attachment.
+				canvas.Canvas = null;
+			}
+			return bytes;
+		}
+	}
+
+	[Fact]
 	public void SavingRestoringAndResettingStatesReusesThem()
 	{
 		using var bitmap = Bitmap.CreateBitmap(1, 1, Bitmap.Config.Argb8888);
