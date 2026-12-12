@@ -28,6 +28,7 @@ namespace Microsoft.Maui.DeviceTests
 #pragma warning disable CS0618 // Register the compatibility controls under test.
 			handlers.AddHandler<Controls.ListView, ListViewRenderer>();
 			handlers.AddHandler<TableView, TableViewRenderer>();
+			handlers.AddHandler<TextCell, TextCellRenderer>();
 #pragma warning restore CS0618
 		}));
 
