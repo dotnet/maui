@@ -3457,6 +3457,32 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task LayoutReplacementOfDecorativeViewsDoesNotProbeExistingChildren() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var layout = new VerticalStackLayout { sentinel };
+			for (int i = 0; i < 32; i++)
+				layout.Add(new BoxView());
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			nativeSentinel.HiddenReads = 0;
+			for (int i = 1; i < layout.Count; i++)
+				layout[i] = new BoxView();
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			layout[1] = new Button { Text = "Action" };
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			layout[1] = new BoxView();
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+
+	[Fact]
 	public Task DirectSemanticsMappingRefreshesAncestorRole() =>
 		InvokeOnMainThreadAsync(() =>
 		{

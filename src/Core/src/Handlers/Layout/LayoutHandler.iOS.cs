@@ -359,13 +359,30 @@ namespace Microsoft.Maui.Handlers
 			_ = MauiContext ?? throw new InvalidOperationException($"{nameof(MauiContext)} should have been set by base class.");
 
 			var existing = PlatformView.Subviews[index];
+			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
+			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
+			bool removedDecoration = useContentHierarchy && GetType() == typeof(LayoutHandler)
+				&& PlatformView.GetType() == typeof(LayoutView)
+				&& IsShapeWithoutWindowCallbacks(existing)
+				&& !Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, existing);
 			existing.RemoveFromSuperview();
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
-			PlatformView.InsertSubview(child.ToPlatform(MauiContext), targetIndex);
+			var nativeChild = child.ToPlatform(MauiContext);
+			bool addsDecoration = removedDecoration && targetIndex == index
+				&& (uint)index < (uint)VirtualView.Count && ReferenceEquals(VirtualView[index], child)
+				&& nativeChild.Superview is null && IsShapeWithoutWindowCallbacks(nativeChild)
+				&& IsStockDecorativeCandidate(child, nativeChild);
+			PlatformView.InsertSubview(nativeChild, targetIndex);
 			PlatformView.SetNeedsLayout();
 			PlatformView.InvalidateAncestorsMeasures();
-			Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
+			if (!addsDecoration || callbackVersion != Platform.SemanticExtensions.HandlerLifecycleCallbackVersion
+				|| Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, nativeChild))
+				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
+
+		static bool IsShapeWithoutWindowCallbacks(PlatformView view) =>
+			view is Platform.MauiShapeView { HasMovedToWindowListeners: false }
+			&& view.GetType() == typeof(Platform.MauiShapeView);
 
 		public void UpdateZIndex(IView child)
 		{

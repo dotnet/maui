@@ -285,6 +285,7 @@ namespace Microsoft.Maui.Handlers
 					nameof(ILayoutHandler.Add) => ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultAddCommand),
 					nameof(ILayoutHandler.Insert) => ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultInsertCommand),
 					nameof(ILayoutHandler.Remove) => ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultRemoveCommand),
+					nameof(ILayoutHandler.Update) => ReferenceEquals(_commandMapper?.GetCommand(command), LayoutHandler.DefaultUpdateCommand),
 					_ => false,
 				};
 				_commandMapper?.Invoke(this, VirtualView, command, args);
