@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using CoreGraphics;
 using Foundation;
 using Microsoft.Extensions.Logging;
+using ObjCRuntime;
 using UIKit;
 using WebKit;
 
@@ -28,7 +29,7 @@ namespace Microsoft.Maui.Platform
 		List<(WKNavigation Navigation, WebViewRequestHeaderScope Scope)>? _headerNavigations;
 		(string? Url, WebViewRequestHeaderScope Scope)? _initialHeaderPolicy;
 		bool _overlappingHeaderPolicies;
-		WKNavigation? _provisionalNavigation;
+		NativeHandle? _provisionalNavigation;
 		readonly WeakReference<WebViewHandler> _handler;
 
 		public MauiWKWebView(WebViewHandler handler)
@@ -347,8 +348,8 @@ namespace Microsoft.Maui.Platform
 		{
 			if (_headerNavigations is not null)
 			{
-				_provisionalNavigation = navigation;
-				ClearInitialHeaderPolicy(FindHeaderScope(navigation, remove: false));
+				_provisionalNavigation = navigation.Handle;
+				ClearInitialHeaderPolicy(FindHeaderScope(navigation.Handle, remove: false));
 			}
 		}
 
@@ -374,10 +375,11 @@ namespace Microsoft.Maui.Platform
 
 		internal WebViewRequestHeaderScope? TakeHeaderScope(WKNavigation? navigation)
 		{
-			if (navigation is not null && _provisionalNavigation?.Handle == navigation.Handle)
+			var navigationHandle = navigation?.Handle;
+			if (navigationHandle is not null && _provisionalNavigation == navigationHandle)
 				_provisionalNavigation = null;
 
-			var scope = FindHeaderScope(navigation, remove: true);
+			var scope = FindHeaderScope(navigationHandle, remove: true);
 			ClearInitialHeaderPolicy(scope);
 			return scope;
 		}
@@ -391,7 +393,7 @@ namespace Microsoft.Maui.Platform
 			}
 		}
 
-		WebViewRequestHeaderScope? FindHeaderScope(WKNavigation? navigation, bool remove)
+		WebViewRequestHeaderScope? FindHeaderScope(NativeHandle? navigation, bool remove)
 		{
 			if (navigation is null || _headerNavigations is not { } navigations)
 				return null;
@@ -399,7 +401,7 @@ namespace Microsoft.Maui.Platform
 			for (int i = 0; i < navigations.Count; i++)
 			{
 				var pending = navigations[i];
-				if (pending.Navigation.Handle != navigation.Handle)
+				if (pending.Navigation.Handle != navigation.Value)
 					continue;
 
 				if (remove)
