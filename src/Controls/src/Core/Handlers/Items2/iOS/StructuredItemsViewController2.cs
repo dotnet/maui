@@ -275,7 +275,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var desiredWidth = MeasureEmptyViewWidth(bounds.Size);
 			var width = Math.Max(0, Math.Max(bounds.Width - layout.HeaderWidth - layout.FooterWidth, desiredWidth));
 
-			return new CGRect(layout.HeaderWidth, 0, width, bounds.Height);
+			return new CGRect(layout.GetHorizontalEmptyViewX((nfloat)width), 0, width, bounds.Height);
 		}
 
 		public override void ViewWillLayoutSubviews()

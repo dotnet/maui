@@ -742,7 +742,7 @@ internal static class LayoutFactory2
 			nfloat headerWidth = 0, footerWidth = 0;
 			if (IsEmptyViewAttached)
 			{
-				foreach (var attributes in GetAllBaseAttributes())
+				foreach (var attributes in GetBaseAttributes(GetHorizontalEmptyViewContentSize(_emptyViewWidth)))
 				{
 					if (IsSupplementary(attributes, HeaderKind))
 						headerWidth = attributes.Frame.Width;
@@ -797,19 +797,39 @@ internal static class LayoutFactory2
 			attributes.RepresentedElementCategory == UICollectionElementCategory.SupplementaryView
 			&& attributes.RepresentedElementKind == kind;
 
-		UICollectionViewLayoutAttributes[] GetAllBaseAttributes() =>
-			base.LayoutAttributesForElementsInRect(new CGRect(CGPoint.Empty, base.CollectionViewContentSize)) ?? Array.Empty<UICollectionViewLayoutAttributes>();
+		bool IsRightToLeft =>
+			CollectionView?.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
 
-		UICollectionViewLayoutAttributes AdjustFooter(UICollectionViewLayoutAttributes attributes)
+		CGSize GetHorizontalEmptyViewContentSize(nfloat width)
+		{
+			var contentSize = base.CollectionViewContentSize;
+			return new CGSize(Math.Max(contentSize.Width, HeaderWidth + width + FooterWidth),
+				Math.Max(contentSize.Height, CollectionView?.Bounds.Height ?? 0));
+		}
+
+		internal nfloat GetHorizontalEmptyViewX(nfloat width) =>
+			IsRightToLeft ? GetHorizontalEmptyViewContentSize(width).Width - HeaderWidth - width : HeaderWidth;
+
+		UICollectionViewLayoutAttributes[] GetBaseAttributes(CGSize size) =>
+			base.LayoutAttributesForElementsInRect(new CGRect(CGPoint.Empty, size)) ?? Array.Empty<UICollectionViewLayoutAttributes>();
+
+		UICollectionViewLayoutAttributes AdjustSupplementaryPosition(UICollectionViewLayoutAttributes attributes, nfloat? rightEdge)
 		{
 			var frame = attributes.Frame;
-			var footerX = HeaderWidth + _emptyViewWidth;
-			if (_emptyViewWidth <= 0 || frame.X == footerX || !IsSupplementary(attributes, FooterKind))
+			nfloat x;
+			if (IsSupplementary(attributes, FooterKind))
+				x = rightEdge is { } right ? right - HeaderWidth - _emptyViewWidth - frame.Width : HeaderWidth + _emptyViewWidth;
+			else if (rightEdge is { } leading && IsSupplementary(attributes, HeaderKind))
+				x = leading - frame.Width;
+			else
+				return attributes;
+
+			if (frame.X == x)
 				return attributes;
 
 			// Base attributes may be cached, so adjust a copy.
 			var adjusted = (UICollectionViewLayoutAttributes)attributes.Copy();
-			adjusted.Frame = new CGRect(footerX, frame.Y, frame.Width, frame.Height);
+			adjusted.Frame = new CGRect(x, frame.Y, frame.Width, frame.Height);
 			return adjusted;
 		}
 
@@ -818,11 +838,13 @@ internal static class LayoutFactory2
 			if (_emptyViewWidth <= 0)
 				return base.LayoutAttributesForElementsInRect(rect) ?? Array.Empty<UICollectionViewLayoutAttributes>();
 
-			// Only the header and footer exist; query all content so the moved footer isn't missed.
+			// Query the expanded extent before filtering so moved boundary items can be realized.
+			var size = GetHorizontalEmptyViewContentSize(_emptyViewWidth);
+			nfloat? rightEdge = IsRightToLeft ? size.Width : null;
 			var result = new List<UICollectionViewLayoutAttributes>(2);
-			foreach (var attributes in GetAllBaseAttributes())
+			foreach (var attributes in GetBaseAttributes(size))
 			{
-				var adjusted = AdjustFooter(attributes);
+				var adjusted = AdjustSupplementaryPosition(attributes, rightEdge);
 				if (adjusted.Frame.IntersectsWith(rect))
 					result.Add(adjusted);
 			}
@@ -833,7 +855,8 @@ internal static class LayoutFactory2
 		public override UICollectionViewLayoutAttributes LayoutAttributesForSupplementaryView(NSString kind, NSIndexPath indexPath)
 		{
 			var attributes = base.LayoutAttributesForSupplementaryView(kind, indexPath);
-			return attributes is null ? attributes! : AdjustFooter(attributes);
+			return attributes is null || _emptyViewWidth <= 0 ? attributes! : AdjustSupplementaryPosition(attributes,
+				IsRightToLeft ? GetHorizontalEmptyViewContentSize(_emptyViewWidth).Width : null);
 		}
 
 		public override bool ShouldInvalidateLayoutForBoundsChange(CGRect newBounds)
@@ -1056,9 +1079,7 @@ internal static class LayoutFactory2
 
 					if (_emptyViewWidth > 0)
 					{
-						var contentSize = base.CollectionViewContentSize;
-						return new CGSize(Math.Max(contentSize.Width, HeaderWidth + _emptyViewWidth + FooterWidth),
-							Math.Max(contentSize.Height, CollectionView.Bounds.Height));
+						return GetHorizontalEmptyViewContentSize(_emptyViewWidth);
 					}
 
 					if (hasGlobalHeaders || hasGroupHeaders)
