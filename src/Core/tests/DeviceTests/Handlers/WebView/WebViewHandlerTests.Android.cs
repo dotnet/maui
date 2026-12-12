@@ -155,6 +155,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task SecondNativeManagedMauiWebViewLoadsWhenNavigatingClearsSource()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string url = "https://example.test/second";
+				var webView = new Controls.WebView();
+				var handler = CreateHandler(webView);
+				try
+				{
+					using var view = new DelegateLoadTrackingMauiWebView(handler, handler.MauiContext!.Context!);
+					using var client = new WebViewClient();
+					view.SetWebViewClient(client);
+					webView.Source = new Controls.HtmlWebViewSource { Html = "<p>primary</p>" };
+					webView.Navigating += (_, args) =>
+					{
+						if (args.Url == url)
+							webView.Source = null;
+					};
+
+					((IWebViewDelegate)view).LoadUrl(url);
+
+					Assert.Null(webView.Source);
+					Assert.Equal(url, view.RequestedUrl);
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task SecondNativeManagedMauiWebViewClearsCookiesForVisitedHost()
 		{
 			await InvokeOnMainThreadAsync(() =>

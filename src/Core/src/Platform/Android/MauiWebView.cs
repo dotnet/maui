@@ -192,7 +192,8 @@ namespace Microsoft.Maui.Platform
 
 					if (!nativeManagedView.Navigating(_handler.CurrentNavigationEvent, url) &&
 						ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
-						_handler.SourceVersion == version && attachedView.IsAlive() && this.IsAlive())
+						(_handler.SourceVersion == version || nativeManagedView.Source is null) &&
+						attachedView.IsAlive() && this.IsAlive())
 					{
 						var requestUrl = ResolveUrl(url);
 						ApproveIndependentNavigation(requestUrl);
