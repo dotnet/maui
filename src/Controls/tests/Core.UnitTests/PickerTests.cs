@@ -2374,9 +2374,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.TwoWay, false, false, false, false, false, true)]
 		[InlineData(false, BindingMode.TwoWay, true, false, false, false, false, false, true)]
 		[InlineData(false, BindingMode.TwoWay, true, false, false, false, false, false, false, true)]
+		[InlineData(false, BindingMode.OneWay, false, false, false, false, false, false, false, false, true)]
 		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding(bool useAncestor, BindingMode indexMode, bool bindItems = false,
 			bool bindSelfItems = false, bool bindAncestorItems = false, bool bindTemplatedItems = false, bool useAncestorContext = false,
-			bool bindMultiItems = false, bool bindSelfItem = false, bool bindMultiItem = false)
+			bool bindMultiItems = false, bool bindSelfItem = false, bool bindMultiItem = false, bool bindAncestorContextItems = false)
 		{
 			var picker = bindSelfItems || bindSelfItem
 				? new SelfSelectionPicker { Choice = "A", Options = new ObservableCollection<string> { "A", "B" } }
@@ -2387,7 +2388,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			object source = bindSelfItem ? RelativeBindingSource.Self : useAncestorContext
 				? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerOptionsHost))
 				: useAncestor ? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)) : host;
-			if (useAncestorContext)
+			if (bindAncestorContextItems)
+				host.BindingContext = new PickerOptionsHost();
+			else if (useAncestorContext)
 				host.BindingContext = host;
 			picker.SetBinding(Picker.SelectedIndexProperty, "Index", indexMode);
 			picker.SetBinding(Picker.TitleProperty, "Caption");
@@ -2411,6 +2414,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else if (bindAncestorItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
+			else if (bindAncestorContextItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerOptionsHost))));
 			else if (bindTemplatedItems)
 			{
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
