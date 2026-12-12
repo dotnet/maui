@@ -169,6 +169,37 @@ public class Issue40332 : _IssuesUITest
 		});
 #endif
 
+#if WINDOWS || MACCATALYST
+	[TestCase("ModeSingle")]
+	[TestCase("ModeMultiple")]
+	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
+	public void DoubleClickActivatesBothTapsWithSelectionEnabled(string mode)
+	{
+		ResetPage();
+		App.Tap("UseCommandAndEvent");
+		App.Tap(mode);
+
+		DoubleClickRow("ItemC");
+		// A later activation flushes queued delivery; native selection order can differ.
+		ActivateAtCenter("ItemA");
+		Assert.That(App.WaitForTextToBePresentInElement("EventLog", "Tapped:A@0"), Is.True);
+		var log = App.FindElement("EventLog").GetText() ?? string.Empty;
+		Assert.That(log["Log:".Length..].Split(';').Where(entry => !entry.StartsWith("Selection:", StringComparison.Ordinal)),
+			Is.EqualTo(new[] { "Command:C", "Tapped:C@2", "Command:C", "Tapped:C@2", "Command:A", "Tapped:A@0" }));
+	}
+
+	void DoubleClickRow(string automationId)
+	{
+#if WINDOWS
+		var (x, y) = GetPointerCenter(automationId);
+		App.DoubleClickCoordinates(x, y);
+#else
+		App.WaitForElement(automationId);
+		App.DoubleClick(automationId);
+#endif
+	}
+#endif
+
 	[Test]
 	[ShardedTestCategory(UITestCategories.CollectionView, shard: 1)]
 	public void ItemTappedFollowsSelectionAndDeselectionInSelectionModeMultiple()
