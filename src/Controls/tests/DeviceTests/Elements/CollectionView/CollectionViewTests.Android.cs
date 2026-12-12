@@ -705,6 +705,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.InputTransparent), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false)]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(FooterGrid))]
@@ -715,6 +716,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.Background), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.Background), false, typeof(ContentView), true)]
+		[InlineData(null, nameof(VisualElement.TranslationY), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(VisualElement.ZIndex), false)]
@@ -786,7 +791,12 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.IsAssignableFrom<Layout>(footer).Add(child);
 					}
 					else if (addEmptyChild)
-						Assert.IsAssignableFrom<Layout>(footer).Add(new Grid());
+					{
+						if (footer is ContentView contentView)
+							contentView.Content = new Grid();
+						else
+							Assert.IsAssignableFrom<Layout>(footer).Add(new Grid());
+					}
 					if (addPaintOnlyTrigger)
 					{
 						footer.Triggers.Add(new Trigger(typeof(Grid))
@@ -816,7 +826,7 @@ namespace Microsoft.Maui.DeviceTests
 					else if (footerBinding == nameof(VisualElement.Opacity))
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
 					else if (footerBinding == nameof(VisualElement.InputTransparent))
-						footer.SetBinding(VisualElement.InputTransparentProperty, new Binding(".", source: false));
+						footer.SetBinding(VisualElement.InputTransparentProperty, new Binding(".", source: addEmptyChild));
 					else if (footerBinding == nameof(VisualElement.IsEnabled))
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
 					else if (footerBinding == nameof(VisualElement.BackgroundColor))
@@ -989,6 +999,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, null, true)]
 		[InlineData(false, false, typeof(HorizontalStackLayout), true)]
 		[InlineData(false, false, typeof(VerticalStackLayout), true)]
+		[InlineData(false, false, typeof(ContentView), true)]
 		[InlineData(false, false, null, false, nameof(VisualElement.IsEnabled))]
 		[InlineData(false, false, null, false, nameof(VisualElement.Opacity))]
 		[InlineData(false, false, null, false, nameof(VisualElement.Opacity), FooterTriggerMode.EnterAction)]
@@ -1026,7 +1037,10 @@ namespace Microsoft.Maui.DeviceTests
 					if (useDescendant)
 					{
 						sizingView = new Grid();
-						Assert.IsAssignableFrom<Layout>(footer).Add(sizingView);
+						if (footer is ContentView contentView)
+							contentView.Content = sizingView;
+						else
+							Assert.IsAssignableFrom<Layout>(footer).Add(sizingView);
 					}
 
 					if (useVisualState)

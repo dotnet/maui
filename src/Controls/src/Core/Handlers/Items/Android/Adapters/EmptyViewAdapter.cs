@@ -686,7 +686,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
 							property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
-							IsPresentationProperty(property)) && HasExplicitSource(binding)),
+							IsPresentationOrTransformProperty(property)) &&
+						HasExplicitSource(binding)),
+				// InputTransparent can cascade, so only exempt it for an empty child without states or triggers.
+				ContentView { Content: Grid { Count: 0 } child, ControlTemplate: null } contentView
+					when element.GetType() == typeof(ContentView) && child.GetType() == typeof(Grid) &&
+						(!child.IsSet(Grid.RowDefinitionsProperty) || child.RowDefinitions.Count == 0) &&
+						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						IsPresentationOrTransformProperty(property) && HasExplicitSource(binding)),
 				// A subclass can react to inheriting a disabled state when attached.
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
 					when !HasStatesOrTriggers(contentView) =>
@@ -764,6 +772,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			property == VisualElement.OpacityProperty ||
 			property == VisualElement.InputTransparentProperty ||
 			property == VisualElement.BackgroundColorProperty;
+
+		static bool IsPresentationOrTransformProperty(BindableProperty property) =>
+			IsPresentationProperty(property) ||
+			property == VisualElement.BackgroundProperty ||
+			IsTransformProperty(property);
 
 		static bool IsTransformProperty(BindableProperty property) =>
 			property == VisualElement.TranslationXProperty ||
