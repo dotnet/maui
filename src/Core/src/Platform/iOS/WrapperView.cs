@@ -137,6 +137,25 @@ namespace Microsoft.Maui.Platform
 			base.WillRemoveSubview(uiview);
 		}
 
+		/// <inheritdoc/>
+		/// <remarks>A passive clip wrapper or retained stock wrapper preserves its content view's pass-through behavior.</remarks>
+		public override UIView? HitTest(CGPoint point, UIEvent? uievent)
+		{
+			var hitView = base.HitTest(point, uievent);
+			if (hitView is not null && Equals(hitView) &&
+				Shadow is null && Border is null &&
+				FirstSubview is ContentView { ShouldPassThroughSelfHit: true } &&
+				(Clip is not null || GetType() == typeof(WrapperView)) &&
+				BackgroundColor is null &&
+				GestureRecognizers is not { Length: > 0 } &&
+				Interactions is not { Length: > 0 })
+			{
+				return null;
+			}
+
+			return hitView;
+		}
+
 		public override void LayoutSubviews()
 		{
 			base.LayoutSubviews();

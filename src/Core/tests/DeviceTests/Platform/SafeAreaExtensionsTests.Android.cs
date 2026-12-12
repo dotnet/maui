@@ -51,6 +51,31 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SoftInputDoesNotApplySystemBarInsets()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var context = MauiProgram.DefaultContext;
+				var (screenWidth, screenHeight) = GetScreenSize(context);
+				using var view = new PositionedView(context, 0);
+				view.Layout(0, 0, screenWidth, screenHeight);
+
+				using var builder = new WindowInsetsCompat.Builder();
+				using var systemBars = AInsets.Of(30, TopInset, 50, 40);
+				using var insets = builder
+					.SetInsets(WindowInsetsCompat.Type.SystemBars(), systemBars)
+					.Build();
+				using var remainingInsets = SafeAreaExtensions.ApplyAdjustedSafeAreaInsetsPx(
+					insets, new SafeAreaLayoutStub { Regions = SafeAreaRegions.SoftInput }, context, view);
+
+				Assert.Equal(0, view.PaddingLeft);
+				Assert.Equal(0, view.PaddingTop);
+				Assert.Equal(0, view.PaddingRight);
+				Assert.Equal(0, view.PaddingBottom);
+			});
+		}
+
 		const int ImeBottom = 800;
 
 		[Theory]

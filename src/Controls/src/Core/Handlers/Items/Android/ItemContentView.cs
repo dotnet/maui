@@ -29,7 +29,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ClickOn() => CallOnClick();
 
-		AView PlatformView => Content?.ContainerView ?? Content?.PlatformView;
+		internal (AView Container, AView Platform) NativeContent =>
+			(Content?.ContainerView, Content?.PlatformView);
 
 		internal Func<Size?> RetrieveStaticSize
 		{
@@ -37,10 +38,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			set => _retrieveStaticSize = new WeakReference(value);
 		}
 
-		internal void RealizeContent(View view, ItemsView itemsView)
+		internal (AView Container, AView Platform) RealizeContent(View view, ItemsView itemsView, IElementHandler expectedOwner = null)
 		{
-			Content = CreateHandler(view, itemsView);
-			var platformView = PlatformView;
+			var handler = CreateHandler(view, itemsView);
+			if (expectedOwner is not null && !ReferenceEquals(itemsView.Handler, expectedOwner))
+				return default;
+
+			Content = handler;
+			var nativeContent = NativeContent;
+			var platformView = nativeContent.Container ?? nativeContent.Platform;
 
 			//make sure we don't belong to a previous Holder
 			platformView.RemoveFromParent();
@@ -50,21 +56,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				visualElement.MeasureInvalidated += ElementMeasureInvalidated;
 			}
+
+			return nativeContent;
 		}
 
-		internal void Recycle()
+		internal void Recycle(View realizedView = null, (AView Container, AView Platform) nativeContent = default)
 		{
-			if (View is VisualElement visualElement)
+			if ((realizedView ?? View) is VisualElement visualElement)
 			{
 				visualElement.MeasureInvalidated -= ElementMeasureInvalidated;
 			}
 
-			var platformView = PlatformView;
+			var attachedView = nativeContent.Container ?? nativeContent.Platform ?? Content?.ContainerView ?? Content?.PlatformView;
 
-			if (platformView != null)
-			{
-				RemoveView(platformView);
-			}
+			// Disconnecting a wrapped handler can replace the wrapper with its underlying view.
+			if (attachedView?.Parent == this)
+				RemoveView(attachedView);
+			if (!ReferenceEquals(nativeContent.Platform, attachedView) && nativeContent.Platform?.Parent == this)
+				RemoveView(nativeContent.Platform);
 
 			Content = null;
 			_pixelSize = null;

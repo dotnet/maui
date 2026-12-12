@@ -270,8 +270,8 @@ namespace Microsoft.Maui.Controls.Platform
 			if (Control is not AView platformView)
 				return;
 
-			// A disabled clickable view still consumes touches, which would block the parent's gestures
-			if (_isEnabled && platformView is not RecyclerView && ViewConsumesTouchSequence())
+			// Native clickability can consume touches that should pass through to the parent.
+			if (_isEnabled && !_inputTransparent && platformView is not RecyclerView && ViewConsumesTouchSequence())
 			{
 				_contextClickableDefaultValue ??= platformView.ContextClickable;
 				platformView.ContextClickable = true;
@@ -450,7 +450,10 @@ namespace Microsoft.Maui.Controls.Platform
 		internal void UpdateProperty(string? propertyName)
 		{
 			if (propertyName == VisualElement.InputTransparentProperty.PropertyName)
+			{
 				UpdateInputTransparent();
+				UpdateContextClickable();
+			}
 			else if (propertyName == VisualElement.IsEnabledProperty.PropertyName)
 				UpdateIsEnabled();
 		}
