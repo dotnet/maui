@@ -347,24 +347,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal bool TryBeginCrossGroupReorderAhead(MarshalingObservableCollection fromSnapshot, int from,
-			MarshalingObservableCollection toSnapshot, int to, int lastEndpointGroup)
+			MarshalingObservableCollection toSnapshot, int to)
 		{
 			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped ||
-				!grouped.IsUniqueGroupSnapshot(fromSnapshot) || !grouped.IsUniqueGroupSnapshot(toSnapshot) ||
 				(uint)from >= (uint)fromSnapshot.Count || (uint)to > (uint)toSnapshot.Count)
 				return false;
 
 			lock (_pending)
 			{
+				var fromGroup = grouped.GetUniqueGroupIndex(fromSnapshot);
+				var toGroup = grouped.GetUniqueGroupIndex(toSnapshot);
+				if (fromGroup < 0 || toGroup < 0)
+					return false;
+
+				var lastEndpointGroup = Math.Max(fromGroup, toGroup);
+				// For a forward drag the target row is immediately before the insertion index.
+				var destinationMoveBoundary = toGroup > fromGroup ? to - 1 : to;
 				foreach (var pending in _pending)
 				{
 					// The remove and insert shift local indices at and after each endpoint.
 					if (pending.Snapshot is not { IsGroupedRoot: false } snapshot || pending.Change is not { } change)
 						return false;
-					if (IsIndexedMove(change) &&
-						!ReferenceEquals(snapshot, fromSnapshot) && !ReferenceEquals(snapshot, toSnapshot) &&
-						grouped.IsUniqueGroupSnapshot(snapshot))
-						continue;
+					if (IsIndexedMove(change))
+					{
+						if (ReferenceEquals(snapshot, toSnapshot)
+							? Math.Max(change.OldStartingIndex, change.NewStartingIndex) + change.NewItems!.Count <= destinationMoveBoundary
+							: !ReferenceEquals(snapshot, fromSnapshot) && grouped.IsUniqueGroupSnapshot(snapshot))
+							continue;
+						return false;
+					}
 					if (!IsIndexedReplacement(change))
 					{
 						// Shifts strictly after both endpoint groups leave the adapter move positions unchanged.

@@ -99,8 +99,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						var canReorder = (fromItemsSource, toItemsSource) switch
 						{
 							(ObservableItemsSource { Snapshot: { } fromSnapshot }, ObservableItemsSource { Snapshot: { } toSnapshot }) =>
-								CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(fromSnapshot, fromItemIndex, toSnapshot, toItemIndex,
-									Math.Max(fromGroupIndex, toGroupIndex)),
+								CollectionChangedDispatcher.TryBeginCrossGroupReorderAhead(fromSnapshot, fromItemIndex, toSnapshot, toItemIndex),
 							(ListSource, ListSource) =>
 								CollectionChangedDispatcher.TryBeginPlainGroupReorderAhead(fromList, fromGroupIndex, toList, toGroupIndex),
 							(ListSource, ObservableItemsSource { Snapshot: { } toSnapshot }) =>

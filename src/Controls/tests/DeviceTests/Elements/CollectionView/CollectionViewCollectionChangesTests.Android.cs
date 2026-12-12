@@ -1259,6 +1259,50 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(1, true)]
+		[InlineData(2, false)]
+		[InlineData(3, false)]
+		public Task ObservableCrossGroupReorderOvertakesOnlyMovesBeforeForwardTarget(int moveTo, bool movesInline)
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var second = new ObservableCollection<string> { "c", "d", "e", "f" };
+			var view = CreateCollectionView(new[] { first, second });
+			view.IsGrouped = view.CanReorderItems = view.CanMixGroups = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var completed = 0;
+			view.ReorderCompleted += (_, _) => completed++;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, movesInline ? 2 : 1);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => second.Move(0, moveTo)).GetAwaiter().GetResult();
+
+					Assert.Equal(movesInline, adapter.OnItemMove(0, 4));
+					Assert.Equal(movesInline ? 1 : 0, completed);
+					Assert.Equal(movesInline ? new[] { "move:0:4:1|b,c,d,e,a,f" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(moveTo switch
+					{
+						1 => new[] { "move:0:4:1|b,c,d,e,a,f", "move:1:2:1|b,d,c,e,a,f" },
+						2 => new[] { "move:2:4:1|a,b,d,e,c,f" },
+						_ => new[] { "move:2:5:1|a,b,d,e,f,c" },
+					}, observer.Events);
+					Assert.Equal(first.Concat(second), Items(adapter.ItemsSource));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, true, false)]
 		[InlineData(1, false, false)]
 		[InlineData(2, false, false)]
@@ -1377,6 +1421,29 @@ namespace Microsoft.Maui.DeviceTests
 			// Even a backlog local to this occurrence cannot make a shared source safe to mutate.
 			dispatcher.IsDispatchRequired = false;
 			Assert.False(collectionDispatcher.TryBeginReorderAhead(snapshot, 0, 1));
+			dispatcher.RunPending();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void NativeCrossGroupReorderRejectsRepeatedEndpointSnapshot(bool repeatDestination)
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var second = new ObservableCollection<string> { "c", "d" };
+			var view = CreateCollectionView(new[] { first, second, repeatDestination ? second : first });
+			view.IsGrouped = true;
+			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
+			using var collectionDispatcher = new ItemsViewCollectionChangedDispatcher(dispatcher);
+			using var source = new ObservableGroupedSource(view, null, collectionDispatcher);
+			var from = ((ObservableItemsSource)source.GetGroupItemsViewSource(0)).Snapshot;
+			var to = ((ObservableItemsSource)source.GetGroupItemsViewSource(1)).Snapshot;
+			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
+			changeDispatcher.DispatchChange(() => { }, true,
+				new(NotifyCollectionChangedAction.Replace, "x", "c", 0), to);
+
+			dispatcher.IsDispatchRequired = false;
+			Assert.False(collectionDispatcher.TryBeginCrossGroupReorderAhead(from, 0, to, 1));
 			dispatcher.RunPending();
 		}
 
