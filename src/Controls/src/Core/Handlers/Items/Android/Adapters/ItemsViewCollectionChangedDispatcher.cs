@@ -929,9 +929,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool CanDeliverMoveInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{
-			if (_collectionView is null || snapshot.IsGroupedRoot || !IsIndexedMove(change))
+			if (snapshot.IsGroupedRoot || !IsIndexedMove(change))
 				return false;
-			if (!_deliveringBackgroundChange &&
+			if (_collectionView is null)
+			{
+				if (!UsesSynchronousCarouselStructuralCompatibility(snapshot))
+					return false;
+			}
+			else if (!_deliveringBackgroundChange &&
 				(_deliveringMainThreadChange || IsReorderingAhead ||
 				 _collectionView is not { AnchorMode: ScrollAnchorMode.None,
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
@@ -949,13 +954,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool CanDeliverRemovalInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !_deliveringSelection && !IsReorderingAhead &&
 			_indexScroll is null &&
-			_collectionView is { AnchorMode: ScrollAnchorMode.None } &&
-			(_collectionView.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView ||
-			 _collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView }) &&
-			(!_collectionView.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true)) &&
 			change is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems.Count: > 0 } &&
 			change.OldStartingIndex <= snapshot.Count - change.OldItems!.Count &&
+			((_collectionView is { AnchorMode: ScrollAnchorMode.None } &&
+			  (_collectionView.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView ||
+			   _collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView }) &&
+			  (!_collectionView.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true))) ||
+			 // The deferred replacement callback must still be able to read the current position.
+			 (_carouselView?.Position < snapshot.Count - change.OldItems.Count && UsesSynchronousCarouselStructuralCompatibility(snapshot))) &&
 			HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex;
+
+		bool UsesSynchronousCarouselStructuralCompatibility(MarshalingObservableCollection snapshot) =>
+			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+			!_deliveringMainThreadChange && !_deliveringBackgroundChange && !IsReorderingAhead &&
+			_indexScroll is null && _pendingSelectionCount == 0 && HasOnlyBackgroundReplacements(snapshot);
 
 		void Enqueue(Action action, PendingKind kind, NotifyCollectionChangedEventArgs? change, MarshalingObservableCollection? snapshot)
 		{

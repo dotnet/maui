@@ -37,6 +37,9 @@ namespace Microsoft.Maui.Controls
 	/// In a nonlooping carousel using <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
 	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, an indexed UI-thread replacement outside native layout
 	/// can precede disjoint indexed background replacements without enabling the switch.
+	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, an indexed UI-thread move can also precede
+	/// disjoint indexed background replacements, and an indexed removal can precede replacements before the removed
+	/// range if the current position remains valid. Changes still wait during native layout or pending selection replay.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, this switch also
 	/// restores tail appends under the same queue conditions. This lets a subsequent direct platform scroll to an
 	/// existing item run synchronously, preserving an existing <c>ScrollTo</c> override's post-scroll effects.

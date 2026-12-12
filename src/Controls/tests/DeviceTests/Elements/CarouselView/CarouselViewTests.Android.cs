@@ -421,6 +421,64 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, 0, 0, true)]
+		[InlineData(true, 0, 0, true)]
+		[InlineData(false, 2, 0, false)]
+		[InlineData(true, 2, 0, false)]
+		[InlineData(true, 0, 1, true)]
+		[InlineData(true, 0, 2, false)]
+		public async Task DisjointMoveOrRemovalKeepsImmediateCarouselLookup(bool remove, int replacementIndex, int position, bool inline)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				Position = position,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => GetPlatformPosition(handler) == position && Equals(carousel.CurrentItem, items[position]));
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Task.Run(() => items[replacementIndex] = "X").GetAwaiter().GetResult();
+					if (remove)
+						items.RemoveAt(2);
+					else
+						items.Move(1, 2);
+
+					var structuralEvent = remove ? "remove:2:1" : "move:1:2:1";
+					var replacementEvent = $"change:{replacementIndex}:1";
+					Assert.Equal(remove && inline ? 2 : 3, adapter.ItemCount);
+					Assert.Equal(!remove && inline ? 2 : 1, adapter.GetPositionForItem("B"));
+					Assert.Equal(inline ? new[] { structuralEvent } : Array.Empty<string>(), observer.Events);
+					var expectedPosition = Math.Min(position, items.Count - 1);
+					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
+						carousel.Position == expectedPosition && GetPlatformPosition(handler) == expectedPosition &&
+						Equals(carousel.CurrentItem, items[expectedPosition]));
+					Assert.Equal(inline ? new[] { structuralEvent, replacementEvent } : new[] { replacementEvent, structuralEvent }, observer.Events);
+					Assert.Equal(items.Count, adapter.ItemCount);
+					for (var i = 0; i < items.Count; i++)
+						Assert.Equal(i, adapter.GetPositionForItem(items[i]));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		sealed class ReplacementObserver : RecyclerView.AdapterDataObserver
 		{
 			public List<string> Events { get; } = new();
