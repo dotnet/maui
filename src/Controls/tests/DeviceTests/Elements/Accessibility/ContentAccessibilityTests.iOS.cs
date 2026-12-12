@@ -3323,6 +3323,39 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task DirectSemanticsMappingRefreshesAncestorRole() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var grid = new Grid();
+			SemanticProperties.SetHint(grid, "Child");
+			var view = new ContentView { Content = grid };
+			SemanticProperties.SetDescription(view, "Actions");
+			var gridHandler = CreateHandler<DirectSemanticsLayoutHandler>(grid);
+			var handler = CreateHandler<ContentViewHandler>(view);
+
+			Assert.Same(gridHandler, grid.Handler);
+			Assert.True(gridHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			SemanticProperties.SetHint(grid, null);
+
+			Assert.False(gridHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class DirectSemanticsLayoutHandler : LayoutHandler
+	{
+		public override void UpdateValue(string property)
+		{
+			if (property == nameof(IView.Semantics) && VirtualView is { } view)
+				ViewHandler.MapSemantics(this, view);
+			else
+				base.UpdateValue(property);
+		}
+	}
+
+	[Fact]
 	public async Task PositiveOpacityChangesDoNotRefreshAncestorSemantics()
 	{
 		var button = new Button { Text = "Action" };

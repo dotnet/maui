@@ -153,7 +153,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				bool wasAccessibleLeaf = UsesOnlyFrameworkMappings
 					&& Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
-				_mapper?.UpdateProperty(this, VirtualView, property);
+				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 				// App mappings and custom providers can change other branches without changing this leaf's role.
 				if (!wasAccessibleLeaf || !ReferenceEquals(platformView, PlatformView)
 					|| !Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView)

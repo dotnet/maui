@@ -688,8 +688,10 @@ namespace Microsoft.Maui.Handlers
 			MappingSemantics(handler, view);
 			((PlatformView?)handler.PlatformView)?.UpdateSemantics(view);
 #if __IOS__ || MACCATALYST
-			// Independent handlers may not have a post-mapping path.
-			if (handler is not (ElementHandler or IRefreshesContentRolesAfterMapping)
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& handler is not IRefreshesContentRolesAfterMapping
+				&& !(handler is ElementHandler && (handler.IsMappingProperties()
+					|| Platform.SemanticExtensions.IsMappingContentRole(handler, nameof(IView.Semantics))))
 				&& handler.PlatformView is PlatformView platformView)
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(platformView);
 #endif
