@@ -2106,20 +2106,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(false, true)]
 		[InlineData(false, false, true)]
-		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false, bool useSelf = false)
+		[InlineData(false, false, false, true)]
+		[InlineData(false, false, false, false, true)]
+		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false,
+			bool useSelf = false, bool bindSelfItems = false, bool useTemplatedParent = false)
 		{
 			var picker = new SelfSelectionPicker();
-			var source = new PickerOptionsHost { Content = picker, Index = 0 };
+			var source = new PickerOptionsHost { Index = 0 };
+			if (useTemplatedParent)
+				source.ControlTemplate = new ControlTemplate(() => picker);
+			else
+				source.Content = picker;
+			if (bindSelfItems)
+			{
+				picker.Options = new ObservableCollection<string> { "A", "B" };
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options),
+					BindingMode.OneWay, source: RelativeBindingSource.Self));
+			}
 			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
 			picker.SetBinding(Picker.TitleProperty, "Caption");
 			picker.SetBinding(Picker.SelectedIndexProperty,
 				new Binding(nameof(PickerOptionsHost.Index), BindingMode.TwoWay, source: useAncestor
 					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))
-					: useSelf ? RelativeBindingSource.Self : source));
+					: useSelf ? RelativeBindingSource.Self : useTemplatedParent ? RelativeBindingSource.TemplatedParent : source));
 			if (bindItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
 					source: new PickerSelectionContext(new[] { "A", "B" })));
-			else
+			else if (!bindSelfItems)
 			{
 				picker.Items.Add("A");
 				picker.Items.Add("B");

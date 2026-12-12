@@ -729,7 +729,8 @@ namespace Microsoft.Maui.Controls
 			  (HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding)))) &&
 			IsInputOnlySelectionBinding(SelectedItemProperty) &&
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } binding &&
-			(HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding));
+			(HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding) ||
+			 HasTemplatedParentSource(binding));
 
 		bool CanApplyIndexWithFixedIndependentItemSource(int index, int itemCount, BindingMode indexMode)
 		{
