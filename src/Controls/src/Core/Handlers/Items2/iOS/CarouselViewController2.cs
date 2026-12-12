@@ -1383,6 +1383,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				// UIKit need not report an animation ending if the replacement target is already reached.
 				animate = animate && (!sourceReset || !IsAtNativeScrollDestination(goToIndexPath));
 				SetScrollTarget(goToPosition, animate, sourceReset, sourceResetFromPosition);
+				if (sourceReset && !animate && _isResettingSourceOffset && IsCapturingSourceResetScroll)
+				{
+					// Complete after repair; a newer request can replace this target during the native scroll.
+					RecordSourceResetScrollTarget(goToPosition);
+				}
 
 				// This scroll (Position/CurrentItem changes, loop toggles) bypasses ScrollToRequested,
 				// so it must clear/arm the MacCatalyst pending restore itself; otherwise it is not
@@ -1643,7 +1648,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		internal bool IsCapturingSourceResetScroll =>
 			_sourceResetScope is { } scope && ReferenceEquals(scope.Source, ItemsSource) &&
-			(!scope.IsOffsetRepair || ItemsView is { Loop: true });
+			(!scope.IsOffsetRepair || ItemsView is { Loop: true } || OperatingSystem.IsIOSVersionAtLeast(26));
 
 		void RecordSourceResetScrollTarget(int target)
 		{
@@ -1785,7 +1790,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Keep a Position request mapped during CurrentItemChanged, or followed by a native selection update.
 			bool supersedesPositionDebounce = _scrollDebounce is not null &&
 				currentItemIndex.Row != _positionDebounceCurrentItem && currentItemIndex.Row != _lastSyncedPosition;
-			bool sourceReset = IsNotifyingSourceReset;
+			bool sourceReset = IsCapturingSourceResetScroll;
 			ScrollToPosition(currentItemIndex.Row, carousel.Position, carousel.AnimateCurrentItemChanges,
 				forceScroll: sourceReset, supersedePositionDebounce: supersedesPositionDebounce, sourceReset: sourceReset);
 
