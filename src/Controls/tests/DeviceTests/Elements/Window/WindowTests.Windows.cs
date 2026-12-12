@@ -476,11 +476,12 @@ namespace Microsoft.Maui.DeviceTests
 							xmlns:maui="using:Microsoft.Maui.Platform"
 							TargetType="maui:WindowRootView">
 							<Grid x:Name="AppTitleBarContainer">
-								<ContentControl x:Name="AppTitleBarContentControl" Tag="{containerTag}" MinHeight="42" Content="Title">
+								<ContentControl x:Name="AppTitleBarContentControl" Tag="{containerTag}" Content="Title">
 									<ContentControl.ContentTemplate>
 										<DataTemplate>
-											<Grid x:Name="{gridName}" Margin="3">
-												<TextBlock x:Name="AppTitle" Text="Native title" Foreground="Red" />
+											<Grid x:Name="{gridName}">
+												<Image x:Name="AppFontIcon" />
+												<TextBlock x:Name="AppTitle" />
 											</Grid>
 										</DataTemplate>
 									</ContentControl.ContentTemplate>
@@ -496,20 +497,26 @@ namespace Microsoft.Maui.DeviceTests
 						root.AppTitleBar is Microsoft.UI.Xaml.Controls.Grid { IsLoaded: true });
 					var grid = Assert.IsType<Microsoft.UI.Xaml.Controls.Grid>(root.AppTitleBar);
 					var text = Assert.IsType<Microsoft.UI.Xaml.Controls.TextBlock>(grid.FindName("AppTitle"));
+					var icon = Assert.IsType<Microsoft.UI.Xaml.Controls.Image>(grid.FindName("AppFontIcon"));
+					var initialForeground = text.Foreground;
+					var foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Blue);
+					root.WindowTitleIconVisibility = Microsoft.UI.Xaml.Visibility.Visible;
 
 					root.WindowTitle = "Updated title";
-					root.WindowTitleForeground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Blue);
+					root.WindowTitleForeground = foreground;
 					root.WindowTitleMargin = new Microsoft.UI.Xaml.Thickness(7);
 					root.WindowTitleBarContentControlMinHeight = 51;
 					root.WindowTitleBarContentControlVisibility = Microsoft.UI.Xaml.Visibility.Collapsed;
+					root.WindowTitleIconVisibility = Microsoft.UI.Xaml.Visibility.Collapsed;
 
-					Assert.Equal(updatesGrid ? "Updated title" : "Native title", text.Text);
-					Assert.Equal(updatesGrid ? Microsoft.UI.Colors.Blue : Microsoft.UI.Colors.Red,
-						Assert.IsType<Microsoft.UI.Xaml.Media.SolidColorBrush>(text.Foreground).Color);
-					Assert.Equal(new Microsoft.UI.Xaml.Thickness(updatesGrid ? 7 : 3), grid.Margin);
-					Assert.Equal(updatesGrid ? 42d : 51d, root.AppTitleBarContentControl.MinHeight);
+					Assert.Equal(updatesGrid ? "Updated title" : string.Empty, text.Text);
+					Assert.Same(updatesGrid ? foreground : initialForeground, text.Foreground);
+					Assert.Equal(new Microsoft.UI.Xaml.Thickness(updatesGrid ? 7 : 0), grid.Margin);
+					Assert.Equal(updatesGrid ? 0d : 51d, root.AppTitleBarContentControl.MinHeight);
 					Assert.Equal(updatesGrid ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed,
 						root.AppTitleBarContentControl.Visibility);
+					Assert.Equal(updatesGrid ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible,
+						icon.Visibility);
 				}, MauiContext);
 			});
 
