@@ -3067,6 +3067,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task IndexedRootMoveRefreshesMaterializedGroups(bool countChanges, bool refreshOutsideRange)
+		{
+			var rows = new List<string> { "a", "b" };
+			var trailingRows = new List<string> { "last" };
+			var groups = new ObservableCollection<IEnumerable<string>> { rows.Where(_ => true), new[] { "c" } };
+			if (refreshOutsideRange)
+				groups.Add(trailingRows.Where(_ => true));
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 1);
+				Layout(recycler);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					rows[0] = "x";
+					if (countChanges)
+						rows.Add("d");
+					if (refreshOutsideRange)
+						trailingRows[0] = "z";
+					groups.Move(0, 1);
+
+					Assert.Equal(1, adapter.GetPositionForItem("x"));
+					Assert.Equal(new[]
+					{
+						countChanges ? "reset|c,x,b,d" :
+						refreshOutsideRange ? "change:0:4|c,x,b,z" : "change:0:3|c,x,b"
+					}, observer.Events);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+
+				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
 		[InlineData(true, false, false, false, false)]
 		[InlineData(false, false, false, false, false)]
 		[InlineData(true, true, false, false, false)]

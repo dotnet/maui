@@ -952,14 +952,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var start = Math.Min(args.OldStartingIndex, args.NewStartingIndex);
 			var end = Math.Max(args.OldStartingIndex, args.NewStartingIndex) + args.NewItems.Count;
 
-			var itemCount = CountItemsInGroups(start, end - start);
-			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
-
 			var movedGroups = _groups.GetRange(args.OldStartingIndex, args.NewItems.Count);
 			_groups.RemoveRange(args.OldStartingIndex, args.NewItems.Count);
 			_groups.InsertRange(args.NewStartingIndex, movedGroups);
+
+			// Refresh the same enumerable groups as a full rebuild without losing the child snapshots.
+			var countChanged = false;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (_groups[n] is not ListSource { HasLiveCount: false } list)
+					continue;
+				var previousCount = list.Count;
+				list.RefreshMaterializedItems();
+				countChanged |= list.Count != previousCount;
+				start = Math.Min(start, n);
+				end = Math.Max(end, n + 1);
+			}
+
 			_groupOffsets.Invalidate();
-			_notifier.NotifyItemRangeChanged(this, absolutePosition, itemCount);
+			if (countChanged)
+				_notifier.NotifyDataSetChanged();
+			else
+				_notifier.NotifyItemRangeChanged(this, GetAbsolutePosition(_groups[start], 0), CountItemsInGroups(start, end - start));
 		}
 
 		int GetAbsolutePosition(IItemsViewSource group, int indexInGroup)
