@@ -844,10 +844,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(typeof(Grid))]
 		[InlineData(typeof(ContentView))]
 		[InlineData(typeof(FooterContentView))]
+		[InlineData(typeof(HorizontalFooterStack))]
 		public async Task VerticalEmptyViewWaitsForFooterHeightFromInheritedIsEnabledTrigger(Type footerType)
 		{
 			SetupBuilder();
-			bool useBoundZeroHeight = footerType == typeof(FooterContentView);
+			bool useBoundZeroHeight = footerType == typeof(FooterContentView) || footerType == typeof(HorizontalFooterStack);
 			var triggerSetter = useBoundZeroHeight ? VisualElement.MinimumHeightRequestProperty : VisualElement.HeightRequestProperty;
 			var empty = new Grid();
 			double? firstHeight = null;
@@ -863,7 +864,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = Array.Empty<string>(),
 				FooterTemplate = new DataTemplate(() =>
 				{
-					View footer = useBoundZeroHeight ? new FooterContentView()
+					View footer = footerType == typeof(HorizontalFooterStack) ? new HorizontalFooterStack()
+						: footerType == typeof(FooterContentView) ? new FooterContentView()
 						: footerType == typeof(Grid) ? new Grid()
 						: new ContentView();
 					footer.Triggers.Add(new Trigger(footerType)
