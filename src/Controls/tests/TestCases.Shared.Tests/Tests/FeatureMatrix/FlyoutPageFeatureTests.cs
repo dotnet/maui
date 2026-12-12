@@ -226,10 +226,28 @@ public class FlyoutPageFeatureTests : _GalleryUITest
 	[Category(UITestCategories.FlyoutPage)]
 	public void VerifyFlyoutPage_Title()
 	{
-#if MACCATALYST
-		App.WaitForElement("CloseFlyoutButton");
-		App.Tap("CloseFlyoutButton");
-#endif
+		if (Device == TestDevice.Mac)
+		{
+			const string closeFlyoutButton = "CloseFlyoutButton";
+			const string detailPageLabel = "DetailPageLabel";
+			IUIElement? closeButton = null;
+			App.WaitForElement(() =>
+			{
+				closeButton = FindDisplayedElement(closeFlyoutButton);
+				return closeButton ?? FindDisplayedElement(detailPageLabel);
+			}, "Neither the flyout nor the detail page was visible.");
+
+			if (closeButton is not null)
+			{
+				App.Tap(closeFlyoutButton);
+				App.WaitForNoElement(() => FindDisplayedElement(closeFlyoutButton), "The flyout did not close.");
+				App.WaitForElement(() => FindDisplayedElement(detailPageLabel), "The detail page was not visible after closing the flyout.");
+			}
+
+			IUIElement? FindDisplayedElement(string id) =>
+				App.FindElements(id).FirstOrDefault(element => element.IsDisplayed());
+		}
+
 		App.WaitForElement(Options);
 		App.Tap(Options);
 		App.WaitForElement(TitleEntry);
