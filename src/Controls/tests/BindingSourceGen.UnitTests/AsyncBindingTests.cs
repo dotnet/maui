@@ -12,6 +12,7 @@ public class AsyncBindingTests
 {
 	[Theory]
 	[InlineData("(await vm.ReadAsync()) is { Active: true }")]
+	[InlineData("(await vm.ReadAsync()) is VM(true)")]
 	[InlineData("(await vm.ReadItemsAsync()) is []")]
 	public void ExplicitAsyncGetterRejectsUnobservablePattern(string patternTest)
 	{
@@ -23,6 +24,7 @@ public class AsyncBindingTests
 			public class VM
 			{
 				public bool Active => true;
+				public void Deconstruct(out bool active) => active = Active;
 				public Task<VM> ReadAsync() => Task.FromResult(this);
 				public Task<ObservableCollection<string>> ReadItemsAsync() => Task.FromResult(new ObservableCollection<string>());
 			}

@@ -1764,7 +1764,12 @@ static class SetPropertyHelpers
 			return false;
 		if (isAsync && AsyncBindingExpression.FindUntrackedPattern(syntax) is { } pattern)
 		{
-			var kind = pattern is ListPatternSyntax ? "list" : "property";
+			var kind = pattern switch
+			{
+				ListPatternSyntax => "list",
+				PositionalPatternClauseSyntax => "positional",
+				_ => "property",
+			};
 			error = $"Explicit asynchronous bindings cannot observe members read by a {kind} pattern. Read the members directly instead.";
 			return true;
 		}

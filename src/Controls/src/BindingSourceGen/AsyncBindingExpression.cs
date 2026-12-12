@@ -21,7 +21,7 @@ public static class AsyncBindingExpression
 			LocalFunctionStatementSyntax callback => !IsStaticCallback(callback.Modifiers),
 			_ => true,
 		}).FirstOrDefault(static node =>
-			node is PropertyPatternClauseSyntax { Subpatterns.Count: > 0 } or ListPatternSyntax);
+			node is PropertyPatternClauseSyntax { Subpatterns.Count: > 0 } or PositionalPatternClauseSyntax or ListPatternSyntax);
 
 	static bool IsStaticCallback(SyntaxTokenList modifiers) => modifiers.Any(SyntaxKind.StaticKeyword);
 

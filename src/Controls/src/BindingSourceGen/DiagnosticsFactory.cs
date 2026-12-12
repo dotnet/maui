@@ -137,7 +137,7 @@ internal static class DiagnosticsFactory
 	static readonly DiagnosticDescriptor AsyncGetterUsesUnsupportedPatternDescriptor = new(
 		id: "BSG0015",
 		title: "Asynchronous getter uses an unobservable pattern",
-		messageFormat: "Generated asynchronous bindings cannot observe members read by a property or list pattern. Read the members directly in the binding expression instead.",
+		messageFormat: "Generated asynchronous bindings cannot observe members read by a property, positional, or list pattern. Read the members directly in the binding expression instead.",
 		category: "Usage",
 		defaultSeverity: DiagnosticSeverity.Error,
 		isEnabledByDefault: true);

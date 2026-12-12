@@ -29,6 +29,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		namespace Test;
 		public class User : INotifyPropertyChanged
 		{
+			public void Deconstruct(out string name, out bool active) => (name, active) = (Name, true);
 			public Task<string> NameTask { get; init; } = Task.FromResult("restored");
 			string name = "ready";
 			public string Name { get => name; set { name = value; PropertyChanged?.Invoke(this, new(nameof(Name))); } }
@@ -443,6 +444,8 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{Binding Path=(await GetUserDataAsync(ct)) is { Name: 'ready' }}", "property")]
 	[InlineData("{= (await GetItemsAsync()) is []}", "list")]
 	[InlineData("{Binding Path=(await GetItemsAsync()) is []}", "list")]
+	[InlineData("{= (await GetUserDataAsync(ct)) is ('ready', true)}", "positional")]
+	[InlineData("{Binding Path=(await GetUserDataAsync(ct)) is (&quot;ready&quot;, true)}", "positional")]
 	public void ExplicitAsyncGetterRejectsUnobservablePattern(string expression, string patternKind)
 	{
 		var code = ModelCode.Replace("public string Name => User.Name;", """
