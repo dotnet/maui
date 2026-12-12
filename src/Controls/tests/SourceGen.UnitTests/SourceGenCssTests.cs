@@ -454,16 +454,18 @@ namespace Test
 		Assert.Contains("\"label .secondary\"", compiled, StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void EnhancedCssReportsIgnoredRulesAsInformation()
+	[Theory]
+	[InlineData("label::before")]
+	[InlineData("label:not(#)")]
+	public void EnhancedCssReportsIgnoredRulesAsInformation(string invalidSelector)
 	{
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
-			new AdditionalCssFile("Partial.css", "label { color: red; }\nlabel::before { color: blue; }", TargetPath: "Partial.css", Enhanced: true));
+			new AdditionalCssFile("Partial.css", $"label {{ color: red; }}\n{invalidSelector} {{ color: blue; }}", TargetPath: "Partial.css", Enhanced: true));
 
 		var diagnostic = Assert.Single(result.Diagnostics);
 		Assert.Equal("MAUIG1051", diagnostic.Id);
 		Assert.Equal(DiagnosticSeverity.Info, diagnostic.Severity);
-		Assert.Contains("label::before", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+		Assert.Contains(invalidSelector, diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 		Assert.Equal(1, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
 	}
 

@@ -55,6 +55,18 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			return page;
 		}
 
+		[Theory]
+		[InlineData("label:not(#)")]
+		[InlineData("label:not(#, .excluded)")]
+		public void EmptyIdInNegationDoesNotMatch(string selector)
+		{
+			var label = new Label();
+			CreatePage($"{selector} {{ opacity: 0.5; }} label {{ color: blue; }}", label);
+
+			Assert.Equal(1, label.Opacity);
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
 		[Fact]
 		public void CssOnlyHoverTracksPointerEntryAndExit()
 		{

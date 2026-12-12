@@ -73,7 +73,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					case '#':
 						reader.Read();
 						var id = reader.ReadName();
-						if (id == null)
+						if (id == null || (enhanced && id.Length == 0))
 							return Invalid;
 						expectsCompound = false;
 						setCurrentSelector(new And(), new Id(id));
