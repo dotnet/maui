@@ -28,7 +28,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ITimePicker.TextColor)] = MapTextColor,
 			[nameof(ITimePicker.Time)] = MapTime,
 			[nameof(ITimePicker.IsOpen)] = MapIsOpen,
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<ITimePicker, ITimePickerHandler> CommandMapper = new(ViewCommandMapper)
 		{

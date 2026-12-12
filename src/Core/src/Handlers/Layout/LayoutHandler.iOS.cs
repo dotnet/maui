@@ -198,6 +198,14 @@ namespace Microsoft.Maui.Handlers
 							&& ReferenceEquals(datePickerHandler.ContainerView, childPlatformView)
 							&& ReferenceEquals(datePicker.Superview, childPlatformView)))
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+				|| (child.Handler is TimePickerHandler timePickerHandler && timePickerHandler.GetType() == typeof(TimePickerHandler)
+					&& TimePickerHandler.PlatformViewFactory is null && timePickerHandler.UsesOnlyFrameworkMappings
+					&& timePickerHandler.PlatformView is { } timePicker && timePicker.GetType() == typeof(Platform.MauiTimePicker)
+					&& (ReferenceEquals(timePicker, childPlatformView)
+						|| (childPlatformView.GetType() == typeof(WrapperView)
+							&& ReferenceEquals(timePickerHandler.ContainerView, childPlatformView)
+							&& ReferenceEquals(timePicker.Superview, childPlatformView)))
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
 #endif
 				|| (child.Handler is EditorHandler editorHandler && editorHandler.GetType() == typeof(EditorHandler)
 					&& EditorHandler.PlatformViewFactory is null && editorHandler.UsesOnlyFrameworkMappings

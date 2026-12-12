@@ -1103,6 +1103,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("DatePicker", false)]
 	[InlineData("DatePicker", true)]
 	[InlineData("ClippedDatePicker", false)]
+	[InlineData("TimePicker", false)]
+	[InlineData("TimePicker", true)]
+	[InlineData("ClippedTimePicker", false)]
 #endif
 	[InlineData("Editor", false)]
 	[InlineData("Editor", true)]
@@ -1145,6 +1148,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 #if !MACCATALYST
 					"DatePicker" => new DatePicker(),
 					"ClippedDatePicker" => new DatePicker
+					{
+						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
+					},
+					"TimePicker" => new TimePicker(),
+					"ClippedTimePicker" => new TimePicker
 					{
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
 					},
@@ -1224,6 +1232,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"Entry" or "ClippedEntry" => Assert.IsType<MauiTextField>(Assert.IsType<EntryHandler>(itemHandler).PlatformView),
 #if !MACCATALYST
 				"DatePicker" or "ClippedDatePicker" => Assert.IsType<MauiDatePicker>(Assert.IsType<DatePickerHandler>(itemHandler).PlatformView),
+				"TimePicker" or "ClippedTimePicker" => Assert.IsType<MauiTimePicker>(Assert.IsType<TimePickerHandler>(itemHandler).PlatformView),
 #endif
 				"Editor" => Assert.IsType<MauiTextView>(Assert.IsType<EditorHandler>(itemHandler).PlatformView),
 				"Switch" => Assert.IsType<UISwitch>(Assert.IsType<SwitchHandler>(itemHandler).PlatformView),
@@ -1235,7 +1244,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			};
 			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch"
 				or "ClippedImage" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox" or "ClippedProgressBar" or "ClippedDatePicker"
-				|| ((control is "Editor" or "DatePicker") && itemHandler.HasContainer)
+				or "ClippedTimePicker"
+				|| ((control is "Editor" or "DatePicker" or "TimePicker") && itemHandler.HasContainer)
 				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Same(templateRoot == item ? boundLayout.Handler?.PlatformView : templateRoot.Handler?.PlatformView, nativeRoot.Superview);
 			Assert.Equal(!transparent, nativeItem.Hidden);
@@ -1403,6 +1413,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Entry")]
 #if !MACCATALYST
 	[InlineData("ClippedDatePicker")]
+	[InlineData("TimePicker")]
 #endif
 	[InlineData("Editor")]
 	[InlineData("Switch")]
@@ -1447,6 +1458,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
 				};
 				itemHandler = new DatePickerHandler(mapper);
+			}
+			else if (control == "TimePicker")
+			{
+				var mapper = new PropertyMapper<ITimePicker, ITimePickerHandler>(TimePickerHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+				item = new TimePicker { IsVisible = false };
+				itemHandler = new TimePickerHandler(mapper);
 			}
 #endif
 			else if (control == "Editor")
