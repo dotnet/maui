@@ -240,10 +240,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_groupOffsets.Invalidate();
 			if (_dispatcher == null)
+			{
 				Reload();
-			else
-				// The child snapshot is current; rebuilding siblings would discard their queued changes.
-				_notifier.NotifyDataSetChanged(itemsInserted);
+				return;
+			}
+
+			// Refresh the enumerables without discarding queued changes to observable siblings.
+			RefreshMaterializedGroups();
+			_notifier.NotifyDataSetChanged(itemsInserted);
 		}
 
 		public void NotifyItemChanged(IItemsViewSource group, int localIndex)
@@ -753,8 +757,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var groupIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
 			var previousGroupCount = _groups.Count;
+			var countChanged = RefreshMaterializedGroups();
 			var absolutePosition = AdjustPositionForHeader(CountItemsInGroups(0, groupIndex));
 			var itemCount = InsertGroups(groupIndex, args.NewItems, prepared);
+
+			if (countChanged)
+			{
+				_notifier.NotifyDataSetChanged(itemsInserted: itemCount > 0);
+				return;
+			}
 
 			if (itemCount == 0)
 			{
@@ -799,6 +810,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var previousGroupCount = _groups.Count;
 			RemoveGroups(groupIndex, groupCount);
 
+			if (RefreshMaterializedGroups())
+			{
+				_notifier.NotifyDataSetChanged();
+				return;
+			}
+
 			if (itemCount == 0)
 			{
 				if (previousGroupCount > 0 && GroupCount == 0)
@@ -816,6 +833,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_notifier.NotifyItemRangeRemoved(this, absolutePosition, itemCount);
+		}
+
+		bool RefreshMaterializedGroups()
+		{
+			var countChanged = false;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (_groups[n] is not ListSource { HasLiveCount: false } list)
+					continue;
+
+				var previousCount = list.Count;
+				list.RefreshMaterializedItems();
+				countChanged |= list.Count != previousCount;
+			}
+
+			if (countChanged)
+				_groupOffsets.Invalidate();
+			return countChanged;
 		}
 
 		void RemoveGroups(int index, int count)

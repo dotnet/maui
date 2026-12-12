@@ -3142,6 +3142,71 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(NotifyCollectionChangedAction.Add, false, "insert:0:1|sibling,x,b,tail", 1)]
+		[InlineData(NotifyCollectionChangedAction.Add, true, "reset|sibling,x,b,c,tail", 1)]
+		[InlineData(NotifyCollectionChangedAction.Remove, false, "remove:0:1|x,b,tail", 0)]
+		[InlineData(NotifyCollectionChangedAction.Remove, true, "reset|x,b,c,tail", 0)]
+		[InlineData(NotifyCollectionChangedAction.Reset, true, "reset|x,b,c,tail", 0)]
+		public Task GroupChangesRefreshSurvivingMaterializedGroups(
+			NotifyCollectionChangedAction action, bool countChanges, string expectedNotification, int expectedPosition)
+		{
+			var rows = new List<string> { "a", "b" };
+			var sibling = new ObservableCollection<string> { "sibling" };
+			var tail = new ObservableCollection<string> { "tail" };
+			var groups = new ObservableCollection<IEnumerable<string>> { rows.Where(_ => true), tail };
+			if (action != NotifyCollectionChangedAction.Add)
+				groups.Insert(0, sibling);
+
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var originalGroup = source.GetGroupItemsViewSource(groups.Count - 2);
+				var originalTail = source.GetGroupItemsViewSource(groups.Count - 1);
+				using var observer = new RecordingObserver(recycler, source, 1);
+				Layout(recycler);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					rows[0] = "x";
+					if (countChanges)
+						rows.Add("c");
+
+					switch (action)
+					{
+						case NotifyCollectionChangedAction.Add:
+							groups.Insert(0, sibling);
+							break;
+						case NotifyCollectionChangedAction.Remove:
+							groups.RemoveAt(0);
+							break;
+						default:
+							sibling.Clear();
+							break;
+					}
+
+					Assert.Same(originalGroup, source.GetGroupItemsViewSource(groups.Count - 2));
+					Assert.Same(originalTail, source.GetGroupItemsViewSource(groups.Count - 1));
+					Assert.Equal(expectedPosition, adapter.GetPositionForItem("x"));
+					Assert.Equal(expectedNotification, Assert.Single(observer.Events));
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+
+				return Task.CompletedTask;
+			});
+		}
+
+		[Theory]
 		[InlineData(true, false, false, false, false)]
 		[InlineData(false, false, false, false, false)]
 		[InlineData(true, true, false, false, false)]
