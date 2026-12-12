@@ -50,9 +50,10 @@ namespace Microsoft.Maui.Controls
 	/// different order than before.
 	/// A scroll called directly on the Android platform view may be deferred. Custom platform views should move
 	/// effects that must run after the native scroll from their <c>ScrollTo</c> override to <c>OnScrollToApplied</c>;
-	/// the original <c>ScrollTo</c> override is not called again when a direct request is replayed.
-	/// After a supported synchronous append, a direct jump to an existing item can run without replay, preserving
-	/// an existing <c>ScrollTo</c> override's post-scroll effects.
+	/// by default, the original <c>ScrollTo</c> override is not called again when a direct request is replayed.
+	/// If an existing override can run more than once for the same request, set
+	/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidItemsViewPlatformScrollOverrideReplayEnabled", true)</c>
+	/// to call it again when the deferred scroll is applied.
 	/// </remarks>
 #if IOS || MACCATALYST
 	[ElementHandler(typeof(Handlers.Items2.CollectionViewHandler2))]

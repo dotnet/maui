@@ -4000,28 +4000,50 @@ namespace Microsoft.Maui.DeviceTests
 		};
 
 		[Theory]
-		[InlineData(false, false, false, false)]
-		[InlineData(true, false, false, false)]
-		[InlineData(false, true, false, false)]
-		[InlineData(false, false, true, false)]
-		[InlineData(false, false, true, true)]
-		public Task QueuedScrollCallsCollectionViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform, bool concrete, bool synchronousAppend)
+		[InlineData(false, false, false, false, false)]
+		[InlineData(true, false, false, false, false)]
+		[InlineData(false, true, false, false, false)]
+		[InlineData(false, false, true, false, false)]
+		[InlineData(false, false, true, true, false)]
+		[InlineData(false, false, true, false, true)]
+		public Task QueuedScrollPreservesCollectionViewOverrideOffset(bool useRequestHook, bool directPlatform,
+			bool concrete, bool synchronousAppend, bool replayOverride)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var otherGroup = new ObservableCollection<string> { "separate group" };
-			var view = CreateCollectionView(concrete ? new[] { items, otherGroup } : items);
-			view.IsGrouped = concrete;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+			var grouped = concrete && !replayOverride;
+			var view = CreateCollectionView(grouped ? new[] { items, otherGroup } : items);
+			view.IsGrouped = grouped;
+			view.ItemsUpdatingScrollMode = replayOverride ? ItemsUpdatingScrollMode.KeepScrollOffset : ItemsUpdatingScrollMode.KeepItemsInView;
 			view.AnchorMode = ScrollAnchorMode.None;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = Assert.IsType<OffsetCollectionRecyclerView>(handler.PlatformView);
 				recycler.OffsetInRequestHook = useRequestHook;
-				recycler.OffsetAfterNativeScroll = concrete && !synchronousAppend;
+				recycler.OffsetAfterNativeScroll = concrete && !synchronousAppend && !replayOverride;
 				var manager = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
 				Layout(recycler);
 
-				if (concrete)
+				if (replayOverride)
+				{
+					Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
+					items.Insert(0, "prefix");
+					Assert.Equal(100, adapter.ItemCount);
+					var args = new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false);
+					recycler.TrackedScrollRequest = args;
+					var switchName = OffsetCollectionRecyclerView.ReplayConcretePlatformScrollSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, true);
+						recycler.ScrollTo(args);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+				}
+				else if (concrete)
 				{
 					Task.Run(() => otherGroup[0] = "replacement").GetAwaiter().GetResult();
 					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
@@ -4053,11 +4075,11 @@ namespace Microsoft.Maui.DeviceTests
 					items.Add("tail");
 					view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
 				}
-				Assert.Equal(synchronousAppend ? 1 : 0, recycler.CustomScrolls);
+				Assert.Equal(synchronousAppend || replayOverride ? 1 : 0, recycler.CustomScrolls);
 
 				await DispatchBarrier(view);
 				Layout(recycler);
-				Assert.Equal(1, recycler.CustomScrolls);
+				Assert.Equal(replayOverride ? 2 : 1, recycler.CustomScrolls);
 				Assert.Equal(24, manager.FindViewByPosition(60)?.Top);
 				if (concrete)
 					Assert.Equal(1, recycler.TrackedPlatformScrolls);

@@ -589,11 +589,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public virtual void ScrollTo(ScrollToRequestEventArgs args)
 		{
 			if (!(_replayingScroll is { } replay && ReferenceEquals(replay.Args, args)) &&
-				TryDeferCollectionViewScroll(args, ScrollEntry.ConcretePlatform))
+				TryDeferCollectionViewScroll(args, ReplayConcretePlatformScrollOverride
+					? ScrollEntry.ConcretePlatformOverride : ScrollEntry.ConcretePlatform))
 				return;
 
 			ApplyScrollTo(args);
 		}
+
+		internal const string ReplayConcretePlatformScrollSwitch =
+			"Microsoft.Maui.RuntimeFeature.IsAndroidItemsViewPlatformScrollOverrideReplayEnabled";
+
+		internal static bool ReplayConcretePlatformScrollOverride =>
+			AppContext.TryGetSwitch(ReplayConcretePlatformScrollSwitch, out var enabled) && enabled;
 
 		void ApplyScrollTo(ScrollToRequestEventArgs args)
 		{
@@ -693,7 +700,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal virtual bool TryDeferScroll(ScrollToRequestEventArgs args, bool fromPlatform = false)
 			=> TryDeferCollectionViewScroll(args, fromPlatform ? ScrollEntry.PlatformInterface : ScrollEntry.ItemsView);
 
-		enum ScrollEntry { ItemsView, PlatformInterface, ConcretePlatform }
+		enum ScrollEntry { ItemsView, PlatformInterface, ConcretePlatform, ConcretePlatformOverride }
 
 		bool TryDeferCollectionViewScroll(ScrollToRequestEventArgs args, ScrollEntry entry)
 		{
@@ -716,7 +723,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (entry == ScrollEntry.ConcretePlatform)
 					ApplyScrollTo(args);
-				else if (entry == ScrollEntry.PlatformInterface)
+				else if (entry is ScrollEntry.PlatformInterface or ScrollEntry.ConcretePlatformOverride)
 					ScrollTo(args);
 				else
 					ScrollToRequested(ItemsView, args);

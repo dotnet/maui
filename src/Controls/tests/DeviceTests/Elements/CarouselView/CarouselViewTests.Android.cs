@@ -1649,12 +1649,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false)]
-		[InlineData(true, false, false, false)]
-		[InlineData(false, true, false, false)]
-		[InlineData(false, false, true, false)]
-		[InlineData(false, false, true, true)]
-		public async Task QueuedScrollCallsCarouselViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform, bool concrete, bool synchronousAppend)
+		[InlineData(false, false, false, false, false, false)]
+		[InlineData(true, false, false, false, false, false)]
+		[InlineData(false, true, false, false, false, false)]
+		[InlineData(false, false, true, false, false, false)]
+		[InlineData(false, false, true, true, false, false)]
+		[InlineData(false, false, true, false, true, false)]
+		[InlineData(false, false, true, false, true, true)]
+		public async Task QueuedScrollPreservesCarouselViewOverrideOffset(bool useRequestHook, bool directPlatform,
+			bool concrete, bool synchronousAppend, bool replayOverride, bool prepend)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1667,7 +1670,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = items,
 				Position = 40,
 				Loop = false,
-				ItemsUpdatingScrollMode = concrete ? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = concrete && !replayOverride ? ItemsUpdatingScrollMode.KeepItemsInView : ItemsUpdatingScrollMode.KeepScrollOffset,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label { WidthRequest = 80 })
 			};
@@ -1681,15 +1684,20 @@ namespace Microsoft.Maui.DeviceTests
 				recycler.SetLayoutManager(manager);
 				recycler.CustomScrollIndex = 60;
 				recycler.OffsetInRequestHook = useRequestHook;
-				recycler.OffsetAfterNativeScroll = concrete && !synchronousAppend;
+				recycler.OffsetAfterNativeScroll = concrete && !synchronousAppend && !replayOverride;
 
-				Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
+				Task.Run(() => items[replayOverride ? 0 : 99] = "replacement").GetAwaiter().GetResult();
 				const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
 				AppContext.TryGetSwitch(switchName, out var originalValue);
 				try
 				{
 					AppContext.SetSwitch(switchName, synchronousAppend);
-					items.Add("tail");
+					if (prepend)
+						items.Insert(0, "prefix");
+					else if (replayOverride)
+						items.RemoveAt(99);
+					else
+						items.Add("tail");
 				}
 				finally
 				{
@@ -1700,21 +1708,37 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(synchronousAppend ? 101 : 100, recycler.GetAdapter().ItemCount);
 					var args = new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false);
 					recycler.TrackedScrollRequest = args;
-					recycler.ScrollTo(args);
+					var scrollSwitch = MauiCarouselRecyclerView.ReplayConcretePlatformScrollSwitch;
+					AppContext.TryGetSwitch(scrollSwitch, out var originalScrollValue);
+					try
+					{
+						AppContext.SetSwitch(scrollSwitch, replayOverride);
+						recycler.ScrollTo(args);
+					}
+					finally
+					{
+						AppContext.SetSwitch(scrollSwitch, originalScrollValue);
+					}
 				}
 				else if (directPlatform)
 					((IMauiRecyclerView<CarouselView>)recycler).ScrollTo(new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false));
 				else
 					carousel.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
-				Assert.Equal(synchronousAppend ? 1 : 0, recycler.CustomScrolls);
+				Assert.Equal(synchronousAppend || replayOverride ? 1 : 0, recycler.CustomScrolls);
 
 				await AssertEventually(() => recycler.GetAdapter() is ItemsViewAdapter<CarouselView, IItemsViewSource> adapter &&
-					adapter.ItemCount == 101 && recycler.CustomScrolls == 1 &&
+					adapter.ItemCount == (replayOverride && !prepend ? 99 : 101) && recycler.CustomScrolls == (replayOverride ? 2 : 1) &&
 					!adapter.CollectionChangedDispatcher.HasPendingChanges);
 				Assert.Equal(24, manager.LastOffset);
-				Assert.Equal(1, recycler.CustomScrolls);
 				if (concrete)
-					Assert.Equal(1, recycler.TrackedPlatformScrolls);
+					Assert.Equal(replayOverride ? 2 : 1, recycler.TrackedPlatformScrolls);
+				if (replayOverride)
+					await AssertEventually(() =>
+					{
+						var centered = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f);
+						return centered != null && recycler.GetChildAdapterPosition(centered) == 60 &&
+							carousel.Position == 60 && Equals(carousel.CurrentItem, prepend ? "59" : "60");
+					});
 			});
 		}
 

@@ -305,7 +305,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (TryDeferScroll(args, ScrollEntry.ConcretePlatform))
+			if (TryDeferScroll(args, ReplayConcretePlatformScrollOverride
+				? ScrollEntry.ConcretePlatformOverride : ScrollEntry.ConcretePlatform))
 				return;
 
 			var position = DetermineTargetPosition(args);
@@ -1419,7 +1420,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		enum ScrollEntry { ItemsView, PlatformInterface, ConcretePlatform }
+		enum ScrollEntry { ItemsView, PlatformInterface, ConcretePlatform, ConcretePlatformOverride }
 
 		void ReplayApplicationScroll(ScrollToRequestEventArgs scroll, int position, ScrollEntry entry)
 		{
@@ -1433,7 +1434,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_replayingApplicationScroll = (scroll, position);
 			try
 			{
-				if (entry == ScrollEntry.PlatformInterface)
+				if (entry is ScrollEntry.PlatformInterface or ScrollEntry.ConcretePlatformOverride)
 					ScrollTo(scroll);
 				else
 					ScrollToRequested(ItemsView, scroll);
