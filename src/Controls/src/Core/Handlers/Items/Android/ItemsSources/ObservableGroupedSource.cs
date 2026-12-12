@@ -477,8 +477,57 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void Replace(NotifyCollectionChangedEventArgs args)
 		{
-			// Rebuilding all groups publishes their live counts, so it requires a full refresh.
-			Reload();
+			var start = args.NewStartingIndex;
+			var groupCount = args.NewItems.Count;
+			if (start < 0 || start != args.OldStartingIndex || groupCount != args.OldItems.Count
+				|| start > _groups.Count - groupCount || _groupSource.Count != _groups.Count)
+			{
+				Reload();
+				return;
+			}
+
+			for (int n = 0; n < groupCount; n++)
+			{
+				if (args.OldItems[n] is not IEnumerable or string || args.NewItems[n] is not IEnumerable or string)
+				{
+					Reload();
+					return;
+				}
+			}
+
+			var end = start + groupCount;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if ((n < start || n >= end) && _groups[n].Count != _groupCounts[n])
+				{
+					Reload();
+					return;
+				}
+			}
+
+			var previousCount = CountItemsInGroups(start, groupCount);
+			for (int n = start; n < end; n++)
+			{
+				var source = CreateGroupSource((IEnumerable)args.NewItems[n - start]);
+				_groups[n].Dispose();
+				_groups[n] = source;
+				_groupCounts[n] = source.Count;
+			}
+
+			var refreshStart = start;
+			var refreshEnd = end;
+			if (RefreshGroupSnapshots(start, groupCount, ref refreshStart, ref refreshEnd))
+			{
+				return;
+			}
+
+			if (previousCount != CountItemsInGroups(start, groupCount))
+			{
+				_notifier.NotifyDataSetChanged();
+				return;
+			}
+
+			NotifyRefreshedRows(refreshStart, refreshEnd);
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)

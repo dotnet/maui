@@ -2058,28 +2058,71 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ReplacingGroupPublishesRebuiltGroupCounts()
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		public async Task ReplacingGroupUsesRangeChangeOnlyForConsistentCounts(bool changeReplacementSize, bool changeSuffixSize, bool changeOldSize)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
+				var first = new List<string> { "First" };
 				var last = new List<string> { "Last" };
-				var groups = new ObservableCollection<IList<string>> { new List<string> { "First" }, last };
+				var replacement = new List<string> { "Replacement" };
+				var groups = new ObservableCollection<IList<string>> { first, last };
 				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
 				var notifier = new MockCollectionChangedNotifier();
 				using var source = new ObservableGroupedSource(collectionView, notifier);
 
-				last.Clear();
-				groups[0] = new List<string> { "Replacement", "Added" };
-				Assert.Equal(("Reset", -1, 0), Assert.Single(notifier.Changes));
-				Assert.Equal(2, source.Count);
-				Assert.Equal("Added", source.GetItem(1));
+				if (changeSuffixSize)
+					last.Clear();
+				if (changeReplacementSize)
+					replacement.Add("Added");
+				if (changeOldSize)
+					first.Add("Unreported");
+				groups[0] = replacement;
+
+				Assert.Equal(changeReplacementSize || changeSuffixSize ? ("Reset", -1, 0) : ("Change", 0, 1),
+					Assert.Single(notifier.Changes));
+				Assert.Equal(replacement.Count + last.Count, source.Count);
+				Assert.Equal("Replacement", source.GetItem(0));
 				notifier.Changes.Clear();
 
 				groups.RemoveAt(0);
-				Assert.Equal(("Remove", 0, 2), Assert.Single(notifier.Changes));
+				Assert.Equal(("Remove", 0, replacement.Count), Assert.Single(notifier.Changes));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReplacingGroupRefreshesSurvivingEnumerableSnapshot(bool changeSize)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var snapshot = new Queue<string>(new[] { "Old" });
+				var groups = new ObservableCollection<IEnumerable<string>>
+				{
+					snapshot, new List<string> { "Middle" }, new List<string> { "Last" }
+				};
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier) { HasHeader = true };
+
+				snapshot.Dequeue();
+				snapshot.Enqueue("New");
+				if (changeSize)
+					snapshot.Enqueue("Added");
+				groups[2] = new List<string> { "Replacement" };
+
+				Assert.Equal(changeSize ? ("Reset", -1, 0) : ("Change", 1, 3), Assert.Single(notifier.Changes));
+				Assert.Equal("New", source.GetItem(1));
+				Assert.Equal("Replacement", source.GetItem(source.Count - 1));
 			});
 		}
 
