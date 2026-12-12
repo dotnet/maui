@@ -167,7 +167,13 @@ namespace Microsoft.Maui.Handlers
 			if (property == nameof(IView.Opacity) && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& this is IViewHandler opacityHandler && PlatformView is UIKit.UIView opacityView)
 			{
-				if (!ReferenceEquals(_mapper?.GetProperty(property), ViewHandler.DefaultOpacityMapping))
+				var opacityMapping = _mapper?.GetProperty(property);
+				bool isDefaultOpacityMapping = ReferenceEquals(opacityMapping, ViewHandler.DefaultOpacityMapping);
+#if IOS
+				isDefaultOpacityMapping |= ReferenceEquals(opacityMapping, LabelHandler.DefaultLabelOpacityMapping)
+					&& IsStockLabel(opacityView);
+#endif
+				if (!isDefaultOpacityMapping)
 				{
 					Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 					RefreshAncestorContentRoles();
@@ -176,6 +182,7 @@ namespace Microsoft.Maui.Handlers
 
 				bool wasNonTransparent = Platform.SemanticExtensions.IsNonTransparent(opacityHandler, opacityView);
 				bool wasAccessibilityElement = opacityView.IsAccessibilityElement;
+				bool wasExcludedLabel = IsExcludedStockLabel(opacityView);
 				bool mayCrossZero = !wasNonTransparent || (VirtualView is IView view && (float)view.Opacity <= 0);
 				bool wasAccessible = mayCrossZero && wasNonTransparent
 					&& Platform.SemanticExtensions.IsAccessibleSubtree(opacityHandler, opacityView);
@@ -192,10 +199,12 @@ namespace Microsoft.Maui.Handlers
 								? Platform.SemanticExtensions.IsAccessibleSubtree(opacityHandler, updatedView)
 								: wasAccessible));
 						bool isAccessibilityElement = updatedView.IsAccessibilityElement;
-						// A stable native leaf hides its provider; a container can change its entries at any alpha.
+						// A stable leaf or excluded stock label hides its provider. Other containers can
+						// change their entries at any alpha.
 						if (changesAccessibleSubtree
 							|| (wasNonTransparent && isNonTransparent && wasAccessibilityElement != isAccessibilityElement)
-							|| Platform.SemanticExtensions.HasCustomContentRoleProvider(wasAccessibilityElement && isAccessibilityElement
+							|| Platform.SemanticExtensions.HasCustomContentRoleProvider((wasAccessibilityElement && isAccessibilityElement)
+								|| (wasExcludedLabel && IsExcludedStockLabel(updatedView))
 								? updatedView.Superview : updatedView))
 							RefreshAncestorContentRoles();
 					}

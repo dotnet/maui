@@ -46,6 +46,11 @@ namespace Microsoft.Maui.Handlers
 #endif
 		}.TrackFrameworkMappings();
 
+#if IOS
+		internal static readonly System.Action<IElementHandler, IElement>? DefaultLabelOpacityMapping =
+			Mapper.GetProperty(nameof(ILabel.Opacity));
+#endif
+
 		public static CommandMapper<ILabel, ILabelHandler> CommandMapper = new(ViewCommandMapper)
 		{
 		};

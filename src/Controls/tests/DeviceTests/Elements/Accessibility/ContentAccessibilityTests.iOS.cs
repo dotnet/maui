@@ -3515,28 +3515,65 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
-	[Fact]
-	public async Task PositiveOpacityChangesDoNotRefreshAncestorSemantics()
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public async Task PositiveOpacityChangesDoNotRefreshAncestorSemantics(bool useLabel, bool excluded)
 	{
-		var button = new Button { Text = "Action" };
-		var view = new ContentView { Content = button };
+		View child = useLabel ? new Label { Text = "Action" } : new Button { Text = "Action" };
+		if (excluded)
+			AutomationProperties.SetExcludedWithChildren(child, true);
+		var view = new ContentView { Content = child };
 		SemanticProperties.SetDescription(view, "Actions");
 		var handler = await CreateHandlerAsync<CountingContentViewHandler>(view);
 
 		await InvokeOnMainThreadAsync(() =>
 		{
+			var nativeChild = Assert.IsAssignableFrom<UIView>(child.Handler?.PlatformView);
 			var count = handler.SemanticsUpdates;
-			button.Opacity = 0.5;
-			button.Opacity = 0.25;
+			Assert.Equal(excluded, handler.PlatformView.IsAccessibilityElement);
+			child.Opacity = 0.5;
+			child.Opacity = 0.25;
+			Assert.Equal(0.25, (double)nativeChild.Alpha);
 			Assert.Equal(count, handler.SemanticsUpdates);
-			button.Opacity = 0;
-			Assert.Equal(count + 1, handler.SemanticsUpdates);
+			child.Opacity = 0;
+			Assert.Equal(0d, (double)nativeChild.Alpha);
+			Assert.Equal(excluded ? count : count + 1, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
-			button.Opacity = 1;
-			Assert.Equal(count + 2, handler.SemanticsUpdates);
-			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			child.Opacity = 1;
+			Assert.Equal(excluded ? count : count + 2, handler.SemanticsUpdates);
+			Assert.Equal(excluded, handler.PlatformView.IsAccessibilityElement);
 		});
 	}
+
+#if IOS
+	[Fact]
+	public Task FactoryCreatedLabelOpacityStillRefreshesAncestorSemantics() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var originalFactory = LabelHandler.PlatformViewFactory;
+			try
+			{
+				LabelHandler.PlatformViewFactory = _ => new MauiLabel();
+				var label = new Label { Text = "Action" };
+				var view = new ContentView { Content = label };
+				SemanticProperties.SetDescription(view, "Actions");
+				var handler = CreateHandler<CountingContentViewHandler>(view);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				var count = handler.SemanticsUpdates;
+
+				label.Opacity = 0.5;
+
+				Assert.Equal(0.5, (double)Assert.IsType<MauiLabel>(label.Handler?.PlatformView).Alpha);
+				Assert.Equal(count + 1, handler.SemanticsUpdates);
+			}
+			finally
+			{
+				LabelHandler.PlatformViewFactory = originalFactory;
+			}
+		});
+#endif
 
 	[Fact]
 	public Task ExcludedLabelSemanticsChangesDoNotRefreshAncestor() =>
