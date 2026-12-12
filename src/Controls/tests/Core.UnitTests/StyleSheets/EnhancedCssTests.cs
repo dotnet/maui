@@ -931,6 +931,23 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void IndependentlyLoadedSheetsDoNotShareMutableBrushes()
+		{
+			const string css = "label { background: red; }";
+			var first = new Label();
+			var second = new Label();
+			CreatePage(css, first);
+			CreatePage(css, second);
+
+			Assert.IsType<SolidColorBrush>(first.Background).Color = Colors.Blue;
+			Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(second.Background).Color);
+
+			var third = new Label();
+			CreatePage(css, third);
+			Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(third.Background).Color);
+		}
+
+		[Fact]
 		public void FirstChildIsReevaluatedWhenSiblingsChange()
 		{
 			var first = new Label();
