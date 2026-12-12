@@ -48,7 +48,12 @@ namespace Microsoft.Maui.Controls
 				var context = legacyPicker.BindingContext;
 				var index = legacyPicker.SelectedIndex;
 				handler.UpdateValue(nameof(IPicker.Items));
-				if (ReferenceEquals(context, legacyPicker.BindingContext) && index != legacyPicker.SelectedIndex)
+				bool selectionChanged = index != legacyPicker.SelectedIndex;
+#if WINDOWS
+				selectionChanged |= ReferenceEquals(handler, legacyPicker.Handler) &&
+					handler is PickerHandler { PlatformView: { } platformView } && index != platformView.SelectedIndex;
+#endif
+				if (ReferenceEquals(context, legacyPicker.BindingContext) && selectionChanged)
 					legacyPicker._itemsSourceReplacedSelection = true;
 				return;
 			}

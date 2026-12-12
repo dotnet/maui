@@ -252,11 +252,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, true)]
 		[InlineData(true, false, true, true)]
 		[InlineData(true, false, true, true, true)]
+		[InlineData(false, false, true, false, false, true, false, true, true)]
+		[InlineData(false, false, true, false, true, true, false, true)]
+		[InlineData(false, false, true, false, false, true, false, true, false, true)]
 #endif
 		public async Task TypedAncestorIndexPreservesNotificationOrderWithEquivalentItems(bool equivalentItems,
 			bool customItemsMapping = false, bool customSelectedIndexMapping = false, bool bindItem = false,
 			bool customIndexChangesSelection = false, bool customItemsChangesSelection = true, bool useConcreteSetter = false,
-			bool replacementKeepsSelection = false, bool instanceMapperOnly = false)
+			bool replacementKeepsSelection = false, bool instanceMapperOnly = false, bool customIndexChangesNativeSelection = false)
 		{
 			var picker = new Picker();
 			var parent = new ContentView
@@ -306,6 +309,20 @@ namespace Microsoft.Maui.DeviceTests
 							{
 								stockMapping(h, view);
 								echoes++;
+#if WINDOWS
+								if (customIndexChangesNativeSelection && echoes == 1)
+								{
+									handler.UpdatingItemSource = true;
+									try
+									{
+										handler.PlatformView.SelectedIndex = -1;
+									}
+									finally
+									{
+										handler.UpdatingItemSource = false;
+									}
+								}
+#endif
 								if ((customItemsMapping && customItemsChangesSelection) || (customIndexChangesSelection && echoes == 1))
 								{
 									if (useConcreteSetter)
@@ -335,10 +352,13 @@ namespace Microsoft.Maui.DeviceTests
 						parent.BindingContext = next;
 
 					var expected = (equivalentItems || replacementKeepsSelection) && !(customItemsMapping && customItemsChangesSelection) &&
-						!customIndexChangesSelection ? (0, (object)"A") :
+						!customIndexChangesSelection && !customIndexChangesNativeSelection ? (0, (object)"A") :
 						(1, (object)(equivalentItems ? "B" : "D"));
 					Assert.Equal(expected, Assert.Single(observed));
 					Assert.Equal(1, picker.SelectedIndex);
+#if WINDOWS
+					Assert.Equal(1, handler.PlatformView.SelectedIndex);
+#endif
 				});
 				Assert.Equal(equivalentItems ? "B" : "D", await GetPlatformControlText(handler.PlatformView));
 			});

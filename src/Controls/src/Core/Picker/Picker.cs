@@ -1195,7 +1195,7 @@ namespace Microsoft.Maui.Controls
 				{
 					var index = SelectedIndex;
 					reconcileEquivalentItemsInOrder = HaveEquivalentItems(oldValue, newValue) ||
-						(CanReconcileEquivalentItemsInOrder() && indexBinding is TypedBindingBase &&
+						(CanReconcileEquivalentItemsInOrderForRetainedSlot() && indexBinding is TypedBindingBase &&
 						 (itemBinding is null || itemBinding is TypedBindingBase) &&
 						 index >= 0 && oldValue is not null && index < oldValue.Count &&
 						 newValue is not null && index < newValue.Count && Equals(oldValue[index], newValue[index]) &&
@@ -1224,6 +1224,16 @@ namespace Microsoft.Maui.Controls
 				_itemsResetAfterIndexRequest = IsApplyingBindingContext;
 				_reconcileCollectionAfterIndex = false;
 			}
+		}
+
+		bool CanReconcileEquivalentItemsInOrderForRetainedSlot()
+		{
+#if WINDOWS
+			// MapItemsSource verifies that the reload preserves both managed and native selection.
+			return CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true);
+#else
+			return CanReconcileEquivalentItemsInOrder();
+#endif
 		}
 
 		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false, bool skipIndexMappingCheck = false,
