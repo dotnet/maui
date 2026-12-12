@@ -64,6 +64,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		[InlineData(true, true)]
 		[InlineData(true, true, true)]
+		[InlineData(false, true)]
 		public async Task PickerPreservesWritableAncestorSelectionOrderWithStableItems(bool bindIndex, bool wrapIndexMapper = false,
 			bool assignItemsSource = false)
 		{
