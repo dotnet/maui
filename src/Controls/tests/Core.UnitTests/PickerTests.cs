@@ -3484,6 +3484,29 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.KeepAlive(contextHost);
 		}
 
+		[Fact]
+		public void ExplicitTwoWayIndexReconcilesRemovalBeforeCollectionObservers()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var indexSource = new PickerSelectionContext(null, selectedIndex: 1);
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay,
+				source: new PickerSelectionContext(items)));
+			picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay,
+				source: indexSource));
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "First" };
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var sourceIndexes = new List<int>();
+			items.CollectionChanged += (_, _) => sourceIndexes.Add(indexSource.SelectedIndex);
+
+			picker.BindingContext = new PickerSelectionContext(null) { Caption = "Second" };
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal(0, Assert.Single(sourceIndexes));
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
