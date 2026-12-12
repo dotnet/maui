@@ -28,6 +28,28 @@ static class SetPropertyHelpers
 		if (propertyName.Equals(XmlName._CreateContent))
 			return; //already handled
 
+		if (valueNode is ValueNode { Value: ParentContextSource parentContext } sourceNode)
+		{
+			if (propertyName.LocalName != "Source"
+				|| sourceNode.Parent is not ElementNode bindingNode
+				|| !SymbolEqualityComparer.Default.Equals(parentVar.Type, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.BindingExtension")))
+			{
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+					LocationCreate(context.ProjectItem.RelativePath!, sourceNode, "ParentContext"),
+					"'ParentContext' is supported only as Binding.Source inside an inline DataTemplate."));
+			}
+			else if (KnownMarkups.TryResolveParentContext(bindingNode, parentContext, context, out var owner, out _, out var error))
+			{
+				writer.WriteLine($"{parentVar.ValueAccessor}.Source = {owner!.ValueAccessor};");
+			}
+			else
+			{
+				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
+					LocationCreate(context.ProjectItem.RelativePath!, sourceNode, "ParentContext"), error));
+			}
+			return;
+		}
+
 		//TODO I believe ContentProperty should be resolved here
 		var localName = propertyName.LocalName;
 		bool attached = false;
