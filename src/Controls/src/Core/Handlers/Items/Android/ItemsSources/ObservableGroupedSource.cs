@@ -236,6 +236,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		internal void ReconcileNativeGroupCount(int position, int change)
+		{
+			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
+				return;
+
+			var offset = HasHeader ? 1 : 0;
+			var matchingGroup = -1;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				var oldCount = _groupCounts[n];
+				var firstRow = offset + (group.HasHeader ? 1 : 0);
+				var endRow = offset + oldCount - (group.HasFooter ? 1 : 0);
+				// Only attribute a direct notification to an unambiguous group. An observable
+				// group can have its own managed notification waiting in the dispatcher.
+				if (position >= firstRow && position <= endRow + Math.Min(change, 0)
+					&& group is not ObservableItemsSource { ObserveChanges: true }
+					&& group.Count == oldCount + change)
+				{
+					if (matchingGroup >= 0)
+						return;
+
+					matchingGroup = n;
+				}
+
+				offset += oldCount;
+				if (offset > position)
+					break;
+			}
+
+			if (matchingGroup >= 0)
+				_groupCounts[matchingGroup] += change;
+		}
+
 		void AdjustGroupCount(IItemsViewSource group, int change)
 		{
 			var groupIndex = _groups.IndexOf(group);

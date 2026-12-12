@@ -216,6 +216,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			public GroupCountObserver(ObservableGroupedSource source) => _source = source;
 
 			public override void OnChanged() => _source.UpdateGroupCounts();
+
+			public override void OnItemRangeInserted(int positionStart, int itemCount) =>
+				_source.ReconcileNativeGroupCount(positionStart, itemCount);
+
+			public override void OnItemRangeRemoved(int positionStart, int itemCount) =>
+				_source.ReconcileNativeGroupCount(positionStart, -itemCount);
 		}
 	}
 }
