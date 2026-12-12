@@ -1079,15 +1079,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false, -1)]
-		[InlineData(false, false, -1)]
-		[InlineData(true, true, -1)]
-		[InlineData(false, true, -1)]
-		[InlineData(true, false, 0)]
-		[InlineData(false, false, 0)]
-		[InlineData(true, false, 1)]
-		[InlineData(false, false, 1)]
-		public Task GroupedMixedReorderOvertakesOnlyUnrelatedBackgroundReplacement(bool fromPlain, bool replaceEndpoint, int repeatedGroup)
+		[InlineData(true, false, -1, false)]
+		[InlineData(false, false, -1, false)]
+		[InlineData(true, true, -1, false)]
+		[InlineData(false, true, -1, false)]
+		[InlineData(true, false, 0, false)]
+		[InlineData(false, false, 0, false)]
+		[InlineData(true, false, 1, false)]
+		[InlineData(false, false, 1, false)]
+		[InlineData(true, false, -1, true)]
+		[InlineData(false, false, -1, true)]
+		public Task GroupedMixedReorderOvertakesOnlyDisjointBackgroundEdits(bool fromPlain, bool replaceEndpoint, int repeatedGroup, bool append)
 		{
 			IList<string> first = fromPlain ? new List<string> { "a", "b" } : new ObservableCollection<string> { "a", "b" };
 			IList<string> second = fromPlain ? new ObservableCollection<string> { "c", "d" } : new List<string> { "c", "d" };
@@ -1111,14 +1113,21 @@ namespace Microsoft.Maui.DeviceTests
 					var pending = replaceEndpoint ? (fromPlain ? second : first) : other;
 					var pendingIndex = replaceEndpoint ? (fromPlain ? 2 : 0) : 4;
 					var movesInline = !replaceEndpoint && repeatedGroup < 0;
-					Task.Run(() => pending[0] = "x").GetAwaiter().GetResult();
+					Task.Run(() =>
+					{
+						if (append)
+							other.Add("x");
+						else
+							pending[0] = "x";
+					}).GetAwaiter().GetResult();
 					Assert.Equal(movesInline, adapter.OnItemMove(0, 2));
 					Assert.Equal(movesInline ? 1 : 0, completed);
 					Assert.Equal(movesInline ? new[] { "move:0:2:1|b,c,a,d,e,f" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					var finalItems = groups.SelectMany(group => group).ToArray();
 					Assert.Equal(finalItems, Items(adapter.ItemsSource));
-					Assert.Equal($"change:{pendingIndex}:1|{string.Join(",", finalItems)}", observer.Events[^1]);
+					var update = append ? "insert:6" : $"change:{pendingIndex}";
+					Assert.Equal($"{update}:1|{string.Join(",", finalItems)}", observer.Events[^1]);
 					Assert.Equal(movesInline ? 2 : 1, observer.Events.Count);
 				}
 				finally

@@ -67,6 +67,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			internal void InvalidateGroupMembership() => _groupMembershipChanged = true;
 
+			internal bool OnlyUnrelatedGroups(ObservableGroupedSource grouped, int lastEndpointGroup,
+				MarshalingObservableCollection? endpoint)
+			{
+				if (_unsupported != 0)
+					return false;
+
+				VerifyGroups(grouped);
+				if (_nonUnique != 0 || (endpoint is not null && _children.ContainsKey(endpoint)))
+					return false;
+				if (_shiftCount == 0)
+					return true;
+
+				foreach (var child in _children.Values)
+				{
+					if (child.ShiftCount != 0 && grouped.GetUniqueGroupIndex(child.Snapshot) <= lastEndpointGroup)
+						return false;
+				}
+				return true;
+			}
+
 			static bool IsSupported(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change) =>
 				snapshot is { IsGroupedRoot: false } && change is not null &&
 				(change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
@@ -123,6 +143,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return _children.Count == 0 || (_children.Count == 1 &&
 						_children.TryGetValue(snapshot, out var onlyChild) && onlyChild.CanOvertake(start, end));
 
+				VerifyGroups(grouped);
+				_children.TryGetValue(snapshot, out var child);
+				if (!allowOtherGroupShifts && _shiftCount != (child?.ShiftCount ?? 0))
+				{
+					if (reorderGroupIndex < 0)
+						return false;
+					foreach (var other in _children.Values)
+						if (!ReferenceEquals(other, child) && other.ShiftCount != 0 &&
+							grouped.GetUniqueGroupIndex(other.Snapshot) <= reorderGroupIndex)
+							return false;
+				}
+				if (child is null)
+					return _nonUnique == 0 && grouped.IsUniqueGroupSnapshot(snapshot);
+				if (_children.Count > 1 && _nonUnique != 0)
+					return false;
+				return child.MoveCount == 0 && child.CanOvertake(start, end);
+			}
+
+			void VerifyGroups(ObservableGroupedSource grouped)
+			{
 				if (_groupMembershipChanged)
 				{
 					// Root edits can change which wrappers are unique, but not the queued edits on each wrapper.
@@ -139,22 +179,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							VerifyGroup(other);
 					}
 				_unverified.Clear();
-
-				_children.TryGetValue(snapshot, out var child);
-				if (!allowOtherGroupShifts && _shiftCount != (child?.ShiftCount ?? 0))
-				{
-					if (reorderGroupIndex < 0)
-						return false;
-					foreach (var other in _children.Values)
-						if (!ReferenceEquals(other, child) && other.ShiftCount != 0 &&
-							grouped.GetUniqueGroupIndex(other.Snapshot) <= reorderGroupIndex)
-							return false;
-				}
-				if (child is null)
-					return _nonUnique == 0 && grouped.IsUniqueGroupSnapshot(snapshot);
-				if (_children.Count > 1 && _nonUnique != 0)
-					return false;
-				return child.MoveCount == 0 && child.CanOvertake(start, end);
 
 				void VerifyGroup(ChildBacklog other)
 				{
@@ -328,15 +352,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			int from, int to, bool fromPlain)
 		{
 			if (!CanAttemptReorderAhead || GroupedSource is not { } grouped || plain is INotifyCollectionChanged ||
-				!grouped.IsUniquePlainGroup(plain, plainGroupIndex) || !grouped.IsUniqueGroupSnapshot(observable) ||
+				!grouped.IsUniquePlainGroup(plain, plainGroupIndex) ||
+				grouped.GetUniqueGroupIndex(observable) is not (>= 0 and var observableGroupIndex) ||
 				(fromPlain ? (uint)to > (uint)observable.Count : (uint)from >= (uint)observable.Count))
 				return false;
 
 			var item = fromPlain ? plain[from] : observable[from];
 			lock (_pending)
 			{
-				if (_indexedSuffixSnapshot is not { IsGroupedRoot: false } other || ReferenceEquals(other, observable) ||
-					!HasOnlyBackgroundReplacements(other) || !grouped.IsUniqueGroupSnapshot(other))
+				if (!OnlyUnrelatedGroupsForReorder(grouped, Math.Max(plainGroupIndex, observableGroupIndex), observable))
 					return false;
 
 				_reorderAhead = fromPlain
@@ -344,6 +368,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					: (observable, null, item, from, to, Delivered: 0);
 				return true;
 			}
+		}
+
+		bool OnlyUnrelatedGroupsForReorder(ObservableGroupedSource grouped, int lastEndpointGroup,
+			MarshalingObservableCollection? endpoint = null)
+		{
+			if (_pendingMainThreadChangeCount != 0 || _pending.Count != _pendingChangeCount)
+				return false;
+			if (_pending.Count == 0)
+				return true;
+			if (_indexedSuffixCount == _pending.Count && _indexedSuffixSnapshot is { IsGroupedRoot: false } sibling)
+			{
+				var index = grouped.GetUniqueGroupIndex(sibling);
+				return index >= 0 && !ReferenceEquals(sibling, endpoint) &&
+					(index > lastEndpointGroup || (_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0));
+			}
+			return GetIndexedBacklog().OnlyUnrelatedGroups(grouped, lastEndpointGroup, endpoint);
 		}
 
 		internal void EndReorderAhead()
@@ -939,13 +979,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
-			if (_indexedBacklog is null)
-			{
-				_indexedBacklog = new IndexedBacklog();
-				foreach (var pending in _pending)
-					_indexedBacklog.Enqueue(pending.Snapshot, pending.Change);
-			}
-			return _indexedBacklog.CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end,
+			return GetIndexedBacklog().CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end,
 				allowOtherGroupShifts, reorderGroupIndex, replacementsOnly);
 
 			bool CanOvertakeOtherGroup(MarshalingObservableCollection? other) =>
@@ -954,6 +988,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				grouped.IsUniqueGroupSnapshot(snapshot) && grouped.IsUniqueGroupSnapshot(other) &&
 				(allowOtherGroupShifts || (_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0) ||
 					(reorderGroupIndex >= 0 && grouped.GetUniqueGroupIndex(other) > reorderGroupIndex));
+		}
+
+		IndexedBacklog GetIndexedBacklog()
+		{
+			if (_indexedBacklog is null)
+			{
+				_indexedBacklog = new IndexedBacklog();
+				foreach (var pending in _pending)
+					_indexedBacklog.Enqueue(pending.Snapshot, pending.Change);
+			}
+			return _indexedBacklog;
 		}
 
 		static bool IsIndexedMove(NotifyCollectionChangedEventArgs change) =>
