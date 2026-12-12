@@ -1626,11 +1626,14 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ScrolledCanRedirectSelectionDuringVerticalBoundsRestoration()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ScrolledCanRedirectSelectionDuringVerticalBoundsRestoration(bool redirectTwice)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var indicator = new IndicatorView();
 			var carousel = new CarouselView
 			{
 				Loop = false,
@@ -1640,6 +1643,7 @@ namespace Microsoft.Maui.DeviceTests
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
 				ItemsSource = items,
+				IndicatorView = indicator,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -1649,6 +1653,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
 				var collectionView = controller.CollectionView;
+				await WaitForInitialPosition(controller);
 				await AssertEventually(() => controller.InitialPositionSet &&
 					carousel.Position == 2 && ReferenceEquals(carousel.CurrentItem, items[2]));
 
@@ -1661,35 +1666,75 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(controller.IsRotatingOrResizing());
 				Assert.Equal(2, controller.PositionBeforeBoundsChange);
 
-				var redirected = false;
-				var offsetBeforeRestoration = collectionView.ContentOffset.Y;
+				var redirects = 0;
+				var previousOffset = collectionView.ContentOffset.Y;
+				using var retryIndexPath = controller.GetScrollToIndexPath(4);
 				carousel.Scrolled += (_, _) =>
 				{
-					if (!redirected && controller.IsRotatingOrResizing() &&
-						collectionView.ContentOffset.Y != offsetBeforeRestoration)
+					if (!controller.IsRotatingOrResizing())
 					{
-						redirected = true;
+						return;
+					}
+
+					var offset = collectionView.ContentOffset.Y;
+					if (redirects == 0 && offset != previousOffset)
+					{
+						redirects++;
+						previousOffset = offset;
 						carousel.CurrentItem = items[4];
+					}
+					else if (redirectTwice && redirects == 1 && offset > previousOffset && IsAtRetryOffset())
+					{
+						redirects++;
+						carousel.CurrentItem = items[1];
 					}
 				};
 
 				collectionView.SetNeedsLayout();
 				controller.ViewDidLayoutSubviews();
 
-				await AssertEventually(() =>
+				var finalPosition = redirectTwice ? 1 : 4;
+				if (redirectTwice)
 				{
-					var cell = collectionView.VisibleCells.OfType<TemplatedCell2>().FirstOrDefault(candidate =>
-						candidate.PlatformHandler?.VirtualView is View view && ReferenceEquals(view.BindingContext, items[4]));
-					if (!redirected || controller.IsRotatingOrResizing() ||
-						carousel.Position != 4 || !ReferenceEquals(carousel.CurrentItem, items[4]) ||
-						cell is null || cell.Hidden)
+					Assert.Equal(2, redirects);
+					Assert.True(controller.IsRotatingOrResizing(), "The second redirect must wait for another layout pass.");
+					Assert.Equal(finalPosition, controller.PositionBeforeBoundsChange);
+					Assert.False(IsCentered(finalPosition));
+					controller.ViewDidLayoutSubviews();
+				}
+
+				await AssertEventually(() => redirects == (redirectTwice ? 2 : 1) &&
+					!controller.IsRotatingOrResizing() &&
+					carousel.Position == finalPosition && indicator.Position == finalPosition &&
+					ReferenceEquals(carousel.CurrentItem, items[finalPosition]) && IsCentered(finalPosition));
+
+				bool IsAtRetryOffset()
+				{
+					if (collectionView.CollectionViewLayout.LayoutAttributesForItem(retryIndexPath) is not { } attributes)
+					{
+						return false;
+					}
+
+					var inset = collectionView.AdjustedContentInset;
+					double minimum = -inset.Top;
+					double maximum = Math.Max(minimum, (double)(collectionView.ContentSize.Height - collectionView.Bounds.Height + inset.Bottom));
+					double centered = attributes.Frame.GetMidY() - collectionView.Bounds.Height / 2;
+					return Math.Abs((double)collectionView.ContentOffset.Y - Math.Clamp(centered, minimum, maximum)) <= 1;
+				}
+
+				bool IsCentered(int position)
+				{
+					using var indexPath = controller.GetScrollToIndexPath(position);
+					if (collectionView.CellForItem(indexPath) is not TemplatedCell2 { Hidden: false } cell ||
+						cell.PlatformHandler?.VirtualView is not View view ||
+						!ReferenceEquals(view.BindingContext, items[position]))
 					{
 						return false;
 					}
 
 					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
 					return Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
-				});
+				}
 			});
 		}
 
