@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -1156,33 +1157,82 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (newItems.Count == 0)
 				return -1;
 
+			var legacy = AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh", out var enabled) && enabled;
+			var changesReferences = false;
 			for (int n = 0; n < newItems.Count; n++)
 			{
 				if (!SameGroup(oldItems[n], newItems[n]))
-					return -1;
-			}
-
-			var start = -1;
-			for (int n = 0; n <= _groupItems.Count - newItems.Count; n++)
-			{
-				int matched = 0;
-				while (matched < newItems.Count && SameGroup(newItems[matched], _groupItems[n + matched]))
-					matched++;
-
-				if (matched == newItems.Count)
 				{
-					if (start >= 0)
-					{
-						// Legacy indexless single-group refreshes notified only the first match.
-						return newItems.Count == 1
-							&& AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh", out var enabled)
-							&& enabled ? start : -1;
-					}
-					start = n;
+					if (!legacy)
+						return -1;
+
+					changesReferences = true;
 				}
 			}
 
-			return start;
+			if (newItems.Count == 1)
+			{
+				var start = -1;
+				for (int n = 0; n < _groupItems.Count; n++)
+				{
+					if (SameGroup(oldItems[0], _groupItems[n])
+						&& (!changesReferences || SameGroup(newItems[0], _groupSource[n])))
+					{
+						if (legacy && !changesReferences)
+							return n;
+						if (start >= 0)
+							return -1;
+						start = n;
+					}
+				}
+
+				return start;
+			}
+
+			if (newItems.Count > _groupItems.Count)
+				return -1;
+
+			// A prefix table avoids rescanning repeated group references for every start.
+			var replacementItems = changesReferences ? newItems : null;
+			var prefixes = ArrayPool<int>.Shared.Rent(newItems.Count);
+			try
+			{
+				prefixes[0] = 0;
+				for (int n = 1; n < newItems.Count; n++)
+					prefixes[n] = AdvanceRefreshMatch(oldItems, replacementItems,
+						prefixes, prefixes[n - 1], oldItems[n], changesReferences ? newItems[n] : null);
+
+				var start = -1;
+				var matched = 0;
+				for (int n = 0; n < _groupItems.Count; n++)
+				{
+					matched = AdvanceRefreshMatch(oldItems, replacementItems,
+						prefixes, matched, _groupItems[n], changesReferences ? _groupSource[n] : null);
+					if (matched == newItems.Count)
+					{
+						if (start >= 0)
+							return -1;
+						start = n - matched + 1;
+						matched = prefixes[matched - 1];
+					}
+				}
+				return start;
+			}
+			finally
+			{
+				ArrayPool<int>.Shared.Return(prefixes);
+			}
+		}
+
+		static int AdvanceRefreshMatch(IList oldItems, IList newItems, int[] prefixes, int matched, object oldGroup, object newGroup)
+		{
+			while (!SameGroup(oldItems[matched], oldGroup) || newItems != null && !SameGroup(newItems[matched], newGroup))
+			{
+				if (matched == 0)
+					return 0;
+				matched = prefixes[matched - 1];
+			}
+			return matched + 1;
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)

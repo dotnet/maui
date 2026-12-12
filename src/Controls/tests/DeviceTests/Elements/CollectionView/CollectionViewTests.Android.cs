@@ -2450,6 +2450,23 @@ namespace Microsoft.Maui.DeviceTests
 			public void RefreshWithoutIndex(object group, object oldGroup = null) =>
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, group, oldGroup ?? group));
 
+			public void RefreshRangeWithoutIndex(IList groups) =>
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, groups, groups));
+
+			public void ReplaceWithoutIndex(int index, object group)
+			{
+				var oldGroup = Items[index];
+				Items[index] = group;
+				RefreshWithoutIndex(group, oldGroup);
+			}
+
+			public void ReplaceRangeWithoutIndex(int index, IList oldGroups, IList newGroups)
+			{
+				for (int n = 0; n < newGroups.Count; n++)
+					Items[index + n] = newGroups[n];
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newGroups, oldGroups));
+			}
+
 			public void RemoveGroups(int index, int count)
 			{
 				var removed = new object[count];
@@ -2491,9 +2508,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task UnchangedIndexlessRepeatedGroupRefreshCanOptIntoFirstRangeObserverCallback(bool enabled)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task UnchangedIndexlessRepeatedGroupRefreshCanOptIntoFirstRangeObserverCallback(bool enabled, bool replaceReference)
 		{
 			SetupBuilder();
 
@@ -2502,7 +2521,10 @@ namespace Microsoft.Maui.DeviceTests
 				const string switchName = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				var group = new List<string> { "Unchanged" };
-				var groups = new IndexlessGroupCollection { group, group };
+				var replacement = new List<string> { group[0] };
+				var groups = replaceReference
+					? new IndexlessGroupCollection { group, replacement, group }
+					: new IndexlessGroupCollection { group, group };
 				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(collectionView);
@@ -2513,14 +2535,17 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					System.AppContext.SetSwitch(switchName, enabled);
-					groups.RefreshWithoutIndex(group);
+					if (replaceReference)
+						groups.ReplaceWithoutIndex(0, replacement);
+					else
+						groups.RefreshWithoutIndex(group);
 
 					if (enabled)
 						Assert.Equal((0, 1), Assert.Single(observer.Changes));
 					else
 						Assert.Empty(observer.Changes);
 					Assert.Equal(enabled ? 0 : 1, observer.ResetCount);
-					Assert.Equal(2, adapter.ItemCount);
+					Assert.Equal(replaceReference ? 3 : 2, adapter.ItemCount);
 				}
 				finally
 				{
