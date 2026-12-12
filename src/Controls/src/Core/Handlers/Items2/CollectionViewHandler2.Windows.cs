@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Linq;
 using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.UI.Xaml.Controls;
@@ -683,8 +684,15 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	void PlatformSelectionChanged(WItemsView sender, ItemsViewSelectionChangedEventArgs args)
 	{
 		if (_ignorePlatformSelectionChange ||
-			!ReferenceEquals(((IElementHandler)this).PlatformView, sender) ||
-			_platformSelectionUpdateQueued)
+			!ReferenceEquals(((IElementHandler)this).PlatformView, sender))
+			return;
+
+		QueuePlatformSelectionUpdate(sender);
+	}
+
+	void QueuePlatformSelectionUpdate(WItemsView sender)
+	{
+		if (_platformSelectionUpdateQueued)
 			return;
 
 		_platformSelectionUpdateQueued = true;
@@ -698,6 +706,61 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}))
 		{
 			_platformSelectionUpdateQueued = false;
+		}
+	}
+
+	internal void ResetUntemplatedGroupedRows(GroupedItemTemplateCollection2 rows, Action notifyReset)
+	{
+		if (!HasUntemplatedGroupedRows || !ReferenceEquals(GroupedRows, rows) || _ignorePlatformSelectionChange ||
+			((IElementHandler)this).PlatformView is not WItemsView platformView ||
+			((IElementHandler)this).VirtualView is not SelectableItemsView
+			{ SelectionMode: SelectionMode.Single or SelectionMode.Multiple } itemsView)
+		{
+			notifyReset();
+			return;
+		}
+
+		_ignorePlatformSelectionChange = true;
+		try
+		{
+			notifyReset();
+		}
+		finally
+		{
+			_ignorePlatformSelectionChange = false;
+		}
+
+		if (ReferenceEquals(GroupedRows, rows) && ReferenceEquals(((IElementHandler)this).PlatformView, platformView) &&
+			ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+		{
+			// Publish only the restored selection, which excludes rows removed by the reset.
+			if (platformView.IsLoaded)
+			{
+				UpdatePlatformSelection();
+				QueuePlatformSelectionUpdate(platformView);
+			}
+			else
+			{
+				_selectionDirty = true;
+				PruneUnloadedGroupedSelection(itemsView, rows);
+			}
+		}
+	}
+
+	static void PruneUnloadedGroupedSelection(SelectableItemsView itemsView, GroupedItemTemplateCollection2 rows)
+	{
+		// Native selection cannot be applied until Loaded; remove stale managed items now.
+		switch (itemsView.SelectionMode)
+		{
+			case SelectionMode.Single when itemsView.SelectedItem is { } selected && !rows.Contains(selected):
+				itemsView.SelectedItem = null;
+				break;
+			case SelectionMode.Multiple:
+				var selectedItems = itemsView.SelectedItems;
+				var survivingItems = selectedItems.Where(rows.Contains).ToList();
+				if (survivingItems.Count != selectedItems.Count)
+					itemsView.UpdateSelectedItems(survivingItems);
+				break;
 		}
 	}
 

@@ -640,7 +640,17 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		_suppressNotifications = false;
 
 		UpdateGroupSubscriptions(currentGroups);
-		OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+		if (_itemTemplate is null && _container.TryGetTarget(out var container) &&
+			container is CollectionView { Handler: CollectionViewHandler2 handler })
+		{
+			handler.ResetUntemplatedGroupedRows(this, NotifyReset);
+		}
+		else
+		{
+			NotifyReset();
+		}
+
+		void NotifyReset() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 	}
 
 	/// <summary>

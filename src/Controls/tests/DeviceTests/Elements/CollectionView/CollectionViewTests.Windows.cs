@@ -965,7 +965,10 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(displayedRow, item)));
 
 				if (repeatedGroup)
+				{
 					groups.RemoveAt(0);
+					Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+				}
 				groups.Insert(0, new[] { new GeneratedRow(2) });
 				Assert.Equal(3, rows.Count);
 				Assert.Same(displayedRow, rows[2]);
@@ -975,9 +978,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(displayedRow, tap.Item);
 				Assert.Same(group, tap.Group);
 				Assert.Equal(4, tap.ItemIndex);
+				Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+				Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
 
 				groups.Refresh();
 				Assert.NotSame(displayedRow, rows[2]);
+				await AssertEventually(() => collectionView.SelectedItems.Count == 0);
+				Assert.Empty(handler.PlatformView.SelectedItems);
 			});
 		}
 
@@ -1006,13 +1013,45 @@ namespace Microsoft.Maui.DeviceTests
 				var displayedRow = rows[0];
 				var displayedDeferredRow = rows[1];
 				collectionView.SelectedItems.Add(displayedRow);
-				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(displayedRow, item)));
+				collectionView.SelectedItems.Add(rows[2]);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Count() == 2);
 
 				sibling.Clear();
 
 				Assert.Equal(2, rows.Count);
 				Assert.Same(displayedRow, rows[0]);
 				Assert.Same(displayedDeferredRow, rows[1]);
+				Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
+				await AssertEventually(() => collectionView.SelectedItems.Count == 1);
+				Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		[Fact]
+		public async Task UntemplatedGroupingPrunesRemovedSelectionBeforeLoading()
+		{
+			SetupBuilderCollectionView2();
+			var survivor = new object();
+			var removed = new object();
+			var sibling = new ObservableCollection<object> { removed };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { new ObservableCollection<object> { survivor }, sibling },
+				SelectionMode = SelectionMode.Multiple
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				Assert.False(handler.PlatformView.IsLoaded);
+				collectionView.SelectedItems.Add(survivor);
+				collectionView.SelectedItems.Add(removed);
+
+				sibling.Clear();
+
+				Assert.Same(survivor, Assert.Single(collectionView.SelectedItems));
 			});
 		}
 
