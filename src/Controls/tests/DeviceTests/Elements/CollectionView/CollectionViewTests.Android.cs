@@ -1100,6 +1100,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ReleasingFrameworkClickRestoresCustomRowClickPolicy(bool tapOnly)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler<CollectionView, InitiallyClickableRowCollectionViewHandler>();
+			}));
+
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "Item" },
+				ItemTemplate = new DataTemplate(() => new Label()),
+				SelectionMode = tapOnly ? SelectionMode.None : SelectionMode.Single,
+				ItemTappedCommand = tapOnly ? new Command(() => { }) : null
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<InitiallyClickableRowCollectionViewHandler>(collectionView);
+				var row = LayoutAndGetViewHolder(handler.PlatformView).ItemView;
+				Assert.True(row.Clickable);
+				Assert.True(row.HasOnClickListeners);
+
+				if (tapOnly)
+					collectionView.ItemTappedCommand = null;
+				else
+					collectionView.SelectionMode = SelectionMode.None;
+
+				Assert.False(row.HasOnClickListeners);
+				Assert.Equal(tapOnly, row.Clickable);
+			});
+		}
+
+		class InitiallyClickableRowCollectionViewHandler : CollectionViewHandler
+		{
+			protected override ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> CreateAdapter() =>
+				new(VirtualView, (_, context) => new ItemContentView(context) { Clickable = true });
+		}
+
 		[Fact(DisplayName = "CollectionView SelectionMode None → Single attaches click listeners")]
 		public async Task SelectionModeNoneToSingleAttachesClickListeners()
 		{

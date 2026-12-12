@@ -71,7 +71,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (ownsListener)
 						ItemView.SetOnClickListener(null);
 
-					if ((initializing || _enabledClickability) && !ItemView.HasOnClickListeners)
+					// Legacy selection clears clickability; tap-only input restores the original value.
+					if ((initializing || _enabledClickability || (ownsListener && !_tapFeedbackEnabled)) &&
+						!ItemView.HasOnClickListeners)
 						ItemView.Clickable = false;
 					_installedClickListener = false;
 					_enabledClickability = false;
