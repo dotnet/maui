@@ -5769,6 +5769,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				[value, Binding.DoNothing];
 		}
 
+		sealed class PickerCaptionContext(IList<string> items, string selectedItem, int selectedIndex, string caption)
+			: PickerSelectionContext(items, selectedItem, selectedIndex), INotifyPropertyChanged
+		{
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public string AuxiliaryCaption
+			{
+				get => caption;
+				set
+				{
+					caption = value;
+					PropertyChanged?.Invoke(this, new(nameof(AuxiliaryCaption)));
+				}
+			}
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
@@ -5787,14 +5803,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			IList<string> items = equivalentReplacement ? new[] { "A", "B" } : new ObservableCollection<string> { "A", "B" };
 			var picker = new Picker();
+			var previous = new PickerCaptionContext(items, "A", 0, "Outgoing");
 			var parent = new ContentView
 			{
-				BindingContext = new PickerSelectionContext(items, "A", 0),
+				BindingContext = previous,
 				Content = picker
 			};
 			if (!bindItemsLast)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			var observed = new List<(int Index, object Item)>();
+			var observedCaptions = new List<object>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
 				typeof(PickerSelectionContext));
@@ -5808,9 +5826,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				itemBinding = new MultiBinding
 				{
 					Bindings = useImplicitAuxiliary
-						? [itemBinding, new Binding(nameof(PickerSelectionContext.Caption), BindingMode.OneWay)]
+						? [itemBinding, new Binding(nameof(PickerCaptionContext.AuxiliaryCaption), BindingMode.OneWay)]
 						: [itemBinding],
-					Converter = new PickerItemConverter(),
+					Converter = new PickerItemConverter(observe: useImplicitAuxiliary ? values => observedCaptions.Add(values[1]) : null),
 					Mode = BindingMode.OneWay
 				};
 			picker.SetBinding(Picker.SelectedItemProperty, itemBinding);
@@ -5828,12 +5846,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var incomingItem = replaceItems && !equivalentReplacement ? "C" : "B";
 			var nextItems = replaceItems ? new[] { retainSelectedSlot ? "A" : "D", incomingItem } : items;
-			parent.BindingContext = new PickerSelectionContext(nextItems, incomingItem, 1);
+			var next = new PickerCaptionContext(nextItems, incomingItem, 1, "Incoming");
+			parent.BindingContext = next;
 
-			Assert.Equal(retainSelectedSlot && !useImplicitAuxiliary ? (0, (object)"A") : (1, (object)"C"), Assert.Single(observed));
+			Assert.Equal(retainSelectedSlot ? (0, (object)"A") : (1, (object)"C"), Assert.Single(observed));
 			Assert.Equal((1, (object)incomingItem), selectionAfterAncestorCallbacks);
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal(incomingItem, picker.SelectedItem);
+			if (useImplicitAuxiliary)
+			{
+				Assert.Contains("Incoming", observedCaptions);
+				observedCaptions.Clear();
+				next.AuxiliaryCaption = "Updated";
+				previous.AuxiliaryCaption = "Stale";
+				Assert.Equal("Updated", Assert.Single(observedCaptions));
+			}
 		}
 
 		[Theory]
@@ -6400,9 +6427,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(explicitBinding ? "C" : "B", picker.SelectedItem);
 		}
 
-		sealed class PickerItemConverter(int sourceIndex = 0, bool skipOtherSources = false) : IMultiValueConverter
+		sealed class PickerItemConverter(int sourceIndex = 0, bool skipOtherSources = false, Action<object[]> observe = null) : IMultiValueConverter
 		{
-			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) => values[sourceIndex];
+			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+			{
+				observe?.Invoke(values);
+				return values[sourceIndex];
+			}
 
 			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
 				skipOtherSources
