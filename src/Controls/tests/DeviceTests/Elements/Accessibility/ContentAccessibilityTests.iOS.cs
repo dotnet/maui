@@ -1083,6 +1083,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Slider", false)]
 	[InlineData("Slider", true)]
 	[InlineData("ClippedSlider", false)]
+	[InlineData("ActivityIndicator", false)]
+	[InlineData("ActivityIndicator", true)]
 	public Task BindableLayoutExcludedStockItemsDoNotRescanAncestorAndRecoverTheirRole(string control, bool transparent) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1104,13 +1106,16 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
 					},
 					"Slider" => new Slider(),
+					"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
 					"ClippedSlider" => new Slider
 					{
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
 					},
 					_ => new Button { Text = "Action" },
 				};
-				if (templateItem is Image)
+				if (templateItem is ActivityIndicator)
+					SemanticProperties.SetDescription(templateItem, "Loading");
+				else if (templateItem is Image)
 					SemanticProperties.SetDescription(templateItem, "Image item");
 				else if (templateItem is CheckBox)
 					SemanticProperties.SetDescription(templateItem, "CheckBox item");
@@ -1162,6 +1167,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"Switch" => Assert.IsType<UISwitch>(Assert.IsType<SwitchHandler>(itemHandler).PlatformView),
 				"CheckBox" or "ClippedCheckBox" => Assert.IsType<MauiCheckBox>(Assert.IsType<CheckBoxHandler>(itemHandler).PlatformView),
 				"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(Assert.IsType<SliderHandler>(itemHandler).PlatformView),
+				"ActivityIndicator" => Assert.IsType<MauiActivityIndicator>(Assert.IsType<ActivityIndicatorHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
 			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ClippedSlider" or "ClippedCheckBox"
@@ -1246,6 +1252,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Switch")]
 	[InlineData("CheckBox")]
 	[InlineData("Slider")]
+	[InlineData("ActivityIndicator")]
 	public Task HiddenStockControlWithCustomMappingStillRefreshesAncestorAccessibilityRole(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1279,6 +1286,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
 				item = new Slider { IsVisible = false };
 				itemHandler = new SliderHandler(mapper);
+			}
+			else if (control == "ActivityIndicator")
+			{
+				var mapper = new PropertyMapper<IActivityIndicator, IActivityIndicatorHandler>(ActivityIndicatorHandler.Mapper).TrackFrameworkMappings();
+				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
+				item = new ActivityIndicator { IsRunning = true, IsVisible = false };
+				itemHandler = new ActivityIndicatorHandler(mapper);
 			}
 			else if (control == "CheckBox")
 			{

@@ -29,7 +29,7 @@ namespace Microsoft.Maui.Handlers
 			[nameof(IActivityIndicator.Height)] = MapHeight,
 			[nameof(IActivityIndicator.Background)] = MapBackground,
 #endif
-		};
+		}.TrackFrameworkMappings();
 
 		public static CommandMapper<IActivityIndicator, IActivityIndicatorHandler> CommandMapper = new(ViewCommandMapper);
 

@@ -208,6 +208,14 @@ namespace Microsoft.Maui.Handlers
 					&& (ReferenceEquals(sliderHandler.PlatformView, childPlatformView)
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(sliderHandler.ContainerView, childPlatformView)))
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
+				|| (child.Handler is ActivityIndicatorHandler activityIndicatorHandler
+					&& activityIndicatorHandler.GetType() == typeof(ActivityIndicatorHandler)
+					&& ActivityIndicatorHandler.PlatformViewFactory is null
+					&& activityIndicatorHandler.UsesOnlyFrameworkMappings
+					&& ReferenceEquals(activityIndicatorHandler.PlatformView, childPlatformView)
+					&& childPlatformView.GetType() == typeof(Platform.MauiActivityIndicator)
+					&& (child.Visibility != Visibility.Visible || child.Opacity <= 0)
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView));
 		}
 
