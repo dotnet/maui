@@ -313,6 +313,13 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal(calls, page.GetType().GetProperty("Loads")!.GetValue(page));
 	}
 
+	[Fact]
+	public void ExplicitAwaitProbeAvoidsPatternVariableCollision()
+	{
+		var (page, _, _) = Compile("{= (await Value) is var __result ? __result : 'empty'}");
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
 	[Theory]
 	[InlineData("{Binding Path=await Read(Prefix, ct)}")]
 	[InlineData("{= await Read(Prefix, ct)}")]

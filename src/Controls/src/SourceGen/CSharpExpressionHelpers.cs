@@ -4258,11 +4258,15 @@ static class CSharpExpressionHelpers
 		var captures = hasCaptures
 			? string.Join("\n", localCaptures.Select(capture => $"var {capture.CaptureVariable} = __root.{capture.InvocationExpression};"))
 			: string.Empty;
+		var expressionTokens = SyntaxFactory.ParseExpression(analysis.TransformedExpression).DescendantTokens();
+		var resultName = "__result";
+		while (expressionTokens.Any(token => token.ValueText == resultName))
+			resultName += "_";
 		var probe = $$"""
 			static {{(isAsync ? "async global::System.Threading.Tasks.Task" : "void")}} __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} __source, global::System.Threading.CancellationToken ct{{rootParameter}})
 			{
 				{{captures}}
-				{{contextualType?.ToFQDisplayString() ?? "var"}} __result = {{analysis.TransformedExpression}};
+				{{contextualType?.ToFQDisplayString() ?? "var"}} {{resultName}} = {{analysis.TransformedExpression}};
 			}
 			""";
 		if (pageDeclaration is not null && compilation.ContainsSyntaxTree(pageDeclaration.SyntaxTree)
