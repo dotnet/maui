@@ -531,6 +531,42 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 	}
 
+	internal int FindGroupHeaderIndex(int? groupIndex, object? group) =>
+		_groupHeaderTemplate is null ? -1 : FindItemIndex(groupIndex, null, group, null);
+
+	internal int FindItemIndex(int? groupIndex, int? itemIndex, object? group, object? item)
+	{
+		int start = 0;
+		int headerCount = _groupHeaderTemplate is null ? 0 : 1;
+		int footerCount = _groupFooterTemplate is null ? 0 : 1;
+		foreach (var entry in _groupEntries)
+		{
+			int itemStart = start + headerCount;
+			int itemEnd = itemStart + entry.ItemCount;
+			if (groupIndex is int index ? index == entry.SourceIndex : Equals(entry.Group, group))
+			{
+				if (itemIndex is int position)
+					return (uint)position < (uint)entry.ItemCount ? itemStart + position : -1;
+
+				if (item is null)
+					return headerCount != 0 || entry.ItemCount > 0 ? start : -1;
+
+				for (int i = itemStart; i < itemEnd; i++)
+				{
+					var row = Items[i];
+					if (Equals(_itemTemplate is not null && row is ItemTemplateContext2 context ? context.Item : row, item))
+						return i;
+				}
+
+				return -1;
+			}
+
+			start = itemEnd + footerCount;
+		}
+
+		return -1;
+	}
+
 	void OnGroupItemsChanged(object group, NotifyCollectionChangedEventArgs e)
 	{
 		if (!_groupSubscriptions.TryGetValue(group, out var subscription))

@@ -1,8 +1,12 @@
 #nullable disable
 using System;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using CoreFoundation;
 using CoreGraphics;
 using Foundation;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Platform;
 using ObjCRuntime;
 using UIKit;
 
@@ -23,6 +27,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Transient: cleared (set to null) immediately after it is invoked, so it is not retained.")]
 		Action _scrollAnimationEndedCallback;
+		int _groupHeaderScrollVersion;
+		bool _groupHeaderScrollCorrectionPending;
+		int? _executingGroupHeaderRequest;
+		(int Request, int ScrolledDepth)? _groupHeaderLookup;
 
 		public GroupableItemsViewController2(TItemsView groupableItemsView, UICollectionViewLayout layout)
 			: base(groupableItemsView, layout)
@@ -228,6 +236,278 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_scrollAnimationEndedCallback = callback;
 		}
 
+		internal void CancelGroupHeaderScroll()
+		{
+			_groupHeaderScrollVersion++;
+			_scrollAnimationEndedCallback = null;
+			_groupHeaderScrollCorrectionPending = false;
+		}
+
+		internal bool TryScrollToGroupHeader(int? groupIndex, object group, bool animate)
+		{
+			if (ItemsSource is not Items.ObservableGroupedSource source ||
+				CollectionView is not { Window: not null, Bounds.IsEmpty: false } collectionView)
+				return false;
+
+			int section = groupIndex ?? source.IndexOfGroup(group);
+			if ((uint)section >= (uint)source.GroupCount)
+				return false;
+
+			var layout = collectionView.CollectionViewLayout;
+			using var initialPath = NSIndexPath.FromItemSection(0, section);
+			var targetGroup = source.Group(initialPath);
+			var template = ItemsView.GroupHeaderTemplate;
+			const int maxCorrections = 16;
+			int corrections = 0;
+			bool retryAfterHeaderLoad = false;
+			int preflightRequest = CurrentScrollRequest;
+			int preflightVersion = _groupHeaderScrollVersion;
+
+			bool hasHeader = TryGetCurrentHeaderFrame(out var initialFrame, preflight: true);
+			if (preflightRequest != CurrentScrollRequest || preflightVersion != _groupHeaderScrollVersion)
+				return true;
+			if (!hasHeader)
+				return false;
+
+			int request = StartScrollRequest();
+			ScrollingToEdge(null);
+			int version = _groupHeaderScrollVersion;
+
+#if MACCATALYST
+			if (collectionView is Items.MauiCollectionView mauiCollectionView)
+				mauiCollectionView.ClearPendingScrollRestore();
+#endif
+			ScrollToHeaderFrame(initialFrame, animate, stopPreviousAnimation: true);
+			return true;
+
+			bool IsCurrentRequest() => version == _groupHeaderScrollVersion && IsLatestScrollRequest(request);
+
+			bool IsCurrentTarget(NSIndexPath path)
+			{
+				if (ItemsSource != source ||
+					collectionView.Window is null || collectionView.CollectionViewLayout != layout ||
+					!ReferenceEquals(template, ItemsView.GroupHeaderTemplate) ||
+					collectionView.Bounds.IsEmpty || section >= source.GroupCount || section >= collectionView.NumberOfSections())
+					return false;
+
+				var currentGroup = source.Group(path);
+				return targetGroup is ValueType ? Equals(targetGroup, currentGroup) : ReferenceEquals(targetGroup, currentGroup);
+			}
+
+			bool TryGetCurrentHeaderFrame(out CGRect frame, bool preflight = false)
+			{
+				var previousLookup = _groupHeaderLookup;
+				_groupHeaderLookup = (CurrentScrollRequest, ScrolledNotificationDepth);
+				try
+				{
+					return FindHeaderFrame(out frame, preflight);
+				}
+				finally
+				{
+					_groupHeaderLookup = previousLookup;
+				}
+			}
+
+			bool FindHeaderFrame(out CGRect frame, bool preflight)
+			{
+				frame = default;
+				LayoutGroupHeaderIfNeeded(collectionView);
+
+				using var path = NSIndexPath.FromItemSection(0, section);
+				if (!IsCurrentTarget(path))
+					return false;
+
+				var kind = UICollectionElementKindSectionKey.Header;
+				var header = collectionView.GetSupplementaryView(kind, path);
+				if (header is TemplatedCell2 { PlatformHandler.VirtualView.Visibility: Visibility.Collapsed })
+					return false;
+
+				var resolvedFrame = header?.Frame
+					?? collectionView.GetLayoutAttributesForSupplementaryElement(kind, path)?.Frame;
+				if (resolvedFrame is not { IsEmpty: false } headerFrame)
+					return false;
+
+				// Offscreen attributes still have a nonzero estimate for headers that measure to zero.
+				if (preflight && header is null && template is not null)
+				{
+					var offsetBeforeProbe = collectionView.ContentOffset;
+					bool hasExtent = HasOffscreenHeaderExtent(collectionView, template, targetGroup, headerFrame.Size, out retryAfterHeaderLoad);
+					// A lifecycle callback can set the native offset without issuing a managed scroll request.
+					if (preflightRequest == CurrentScrollRequest && preflightVersion == _groupHeaderScrollVersion &&
+						collectionView.ContentOffset != offsetBeforeProbe)
+						CancelGroupHeaderScroll();
+
+					if (!hasExtent || !IsCurrentTarget(path))
+						return false;
+				}
+
+				frame = headerFrame;
+				return true;
+			}
+
+			void ScrollToHeaderFrame(CGRect headerFrame, bool animated, bool stopPreviousAnimation = false)
+			{
+				if (!IsCurrentRequest())
+					return;
+
+				bool animating;
+				var previousRequest = _executingGroupHeaderRequest;
+				_executingGroupHeaderRequest = request;
+				try
+				{
+					// Stop the previous animation even if the requested header is already aligned.
+					if (stopPreviousAnimation)
+						StopScrollAnimation(request);
+
+					if (!IsCurrentRequest())
+						return;
+
+					var offset = GetGroupHeaderOffset(collectionView, headerFrame);
+					var current = collectionView.ContentOffset;
+					if (Math.Abs((double)(offset.X - current.X)) <= 0.5 &&
+						Math.Abs((double)(offset.Y - current.Y)) <= 0.5)
+						return;
+
+					// Re-resolve offscreen estimates after UIKit realizes cells at the new offset.
+					animating = ScrollToGroupHeaderOffset(offset, animated, request);
+				}
+				finally
+				{
+					_executingGroupHeaderRequest = previousRequest;
+				}
+
+				if (!IsCurrentRequest())
+					return;
+
+				if (animating)
+					SetScrollAnimationEndedCallback(QueueCorrection);
+				else
+					QueueCorrection();
+			}
+
+			void QueueCorrection()
+			{
+				if (!IsCurrentRequest())
+					return;
+
+				_groupHeaderScrollCorrectionPending = true;
+				DispatchQueue.MainQueue.DispatchAsync(CorrectOffset);
+			}
+
+			void CorrectOffset()
+			{
+				if (!IsCurrentRequest())
+					return;
+
+				_groupHeaderScrollCorrectionPending = false;
+				if (corrections++ < maxCorrections)
+				{
+					bool hasCurrentFrame = TryGetCurrentHeaderFrame(out var frame);
+					if (!IsCurrentRequest())
+						return;
+
+					if (hasCurrentFrame)
+					{
+						ScrollToHeaderFrame(frame, animated: false);
+						return;
+					}
+
+					// The first layout at the destination may just have queued the real header's Loaded event.
+					if (retryAfterHeaderLoad)
+					{
+						retryAfterHeaderLoad = false;
+						QueueCorrection();
+						return;
+					}
+				}
+
+				Debug.WriteLine("Unable to finish aligning the requested group header.");
+			}
+		}
+
+		bool HasOffscreenHeaderExtent(UICollectionView collectionView, DataTemplate template, object group,
+			CGSize estimatedSize, out bool needsLoaded)
+		{
+			needsLoaded = false;
+			var itemsView = ItemsView;
+			var mauiContext = itemsView.FindMauiContext();
+			if (mauiContext is null || template.CreateContent(group, itemsView) is not View header)
+				return false;
+
+			// Match the supplementary cell's binding and handler setup before measuring.
+			try
+			{
+				header.BindingContext = group;
+				var platformHeader = header.ToPlatform(mauiContext);
+				header.Parent = itemsView;
+				if (collectionView.Window is not { } window || platformHeader.Superview is not null)
+					return false;
+
+				bool hadExtent = HasExtent(header, estimatedSize);
+				// Loaded can give the header an extent or collapse a previously measurable header.
+				using var host = new UIView { Hidden = true };
+				try
+				{
+					window.AddSubview(host);
+					host.AddSubview(platformHeader);
+					VisualElement.RefreshPlatformLoadedStatusForSubtree(header);
+					bool hasExtent = HasExtent(header, estimatedSize);
+					needsLoaded = hasExtent && !hadExtent;
+					return hasExtent;
+				}
+				finally
+				{
+					platformHeader.RemoveFromSuperview();
+					host.RemoveFromSuperview();
+				}
+			}
+			finally
+			{
+				header.Parent = null;
+				header.BindingContext = null;
+				header.DisconnectHandlers();
+			}
+		}
+
+		bool HasExtent(IView header, CGSize estimatedSize) =>
+			header.Visibility != Visibility.Collapsed &&
+			(ScrollDirection == UICollectionViewScrollDirection.Vertical
+				? header.Measure(estimatedSize.Width, double.PositiveInfinity).Height > 0
+				: header.Measure(double.PositiveInfinity, estimatedSize.Height).Width > 0);
+
+		internal override void NativeScrolled(bool reenteredScrolled)
+		{
+			// Both preflight and correction layout can raise Scrolled. A scroll from that callback
+			// takes precedence, unlike the layout notification that raised it.
+			if ((reenteredScrolled && _groupHeaderLookup is { } lookup &&
+				 lookup.Request == CurrentScrollRequest && ScrolledNotificationDepth > lookup.ScrolledDepth) ||
+				(!IsInScrollLayout &&
+				 ((_groupHeaderScrollCorrectionPending && !IsExecutingNativeScrollRequest) ||
+				  (reenteredScrolled && _executingGroupHeaderRequest == CurrentScrollRequest))))
+				CancelGroupHeaderScroll();
+		}
+
+		CGPoint GetGroupHeaderOffset(UICollectionView collectionView, CGRect frame)
+		{
+			var inset = collectionView.AdjustedContentInset;
+			var bounds = collectionView.Bounds;
+			var contentSize = collectionView.ContentSize;
+			var offset = collectionView.ContentOffset;
+
+			if (GetScrollDirection() == UICollectionViewScrollDirection.Vertical)
+			{
+				double min = -inset.Top;
+				double max = Math.Max(min, contentSize.Height - bounds.Height + inset.Bottom);
+				return new CGPoint((double)offset.X, Math.Clamp((double)(frame.Y - inset.Top), min, max));
+			}
+
+			double horizontalMin = -inset.Left;
+			double horizontalMax = Math.Max(horizontalMin, contentSize.Width - bounds.Width + inset.Right);
+			bool rtl = collectionView.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft;
+			double leading = rtl ? frame.X + frame.Width - bounds.Width + inset.Right : frame.X - inset.Left;
+			return new CGPoint(Math.Clamp(leading, horizontalMin, horizontalMax), (double)offset.Y);
+		}
+
 		internal void HandleScrollAnimationEnded()
 		{
 			// Ending an earlier scroll can synchronously start a newer animation from Scrolled.
@@ -249,7 +529,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal override void ScrollingToEdge(Action animationEnded)
 		{
 			base.ScrollingToEdge(animationEnded);
-			SetScrollAnimationEndedCallback(animationEnded);
+			if (animationEnded is null)
+				CancelGroupHeaderScroll();
+			else
+				SetScrollAnimationEndedCallback(animationEnded);
 		}
 
 

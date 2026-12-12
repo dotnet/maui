@@ -1835,6 +1835,47 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void ReassigningVisualElementDoesNotAllocate()
+		{
+			var label = new Label();
+			var groups = new VisualStateGroupList();
+			var group = new VisualStateGroup { Name = CommonStatesGroupName };
+
+			var allocated = long.MaxValue;
+			for (var attempt = 0; attempt < 6; attempt++)
+			{
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				for (var i = 0; i < 100; i++)
+				{
+					groups.VisualElement = label;
+					groups.VisualElement = null;
+					group.VisualElement = label;
+					group.VisualElement = null;
+				}
+
+				if (attempt > 0)
+					allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+			}
+
+			Assert.Equal(0, allocated);
+			group.VisualElement = label;
+			Assert.Same(label, group.VisualElement);
+		}
+
+		[Fact]
+		public void CloningDoesNotDetachTheSourceGroups()
+		{
+			var label = new Label();
+			var source = CreateTestStateGroups();
+			VisualStateManager.SetVisualStateGroups(label, source);
+
+			var clone = (VisualStateGroupList)source.Clone();
+
+			Assert.Same(label, source[0].VisualElement);
+			Assert.Null(clone[0].VisualElement);
+		}
+
+		[Fact]
 		public void GoToStateDoesNotAllocate()
 		{
 			var label = new Label();

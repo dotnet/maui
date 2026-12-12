@@ -60,6 +60,22 @@ jobs:
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(number) } });
               core.info(`#${number}: no Autopilot activity since ${new Date(last).toISOString()}; resumed.`);
             }
+            // A loop stopped by removing s/autopilot-running (by hand, or when no further step ran) leaves its step label
+            // behind and nothing else: replace it with s/autopilot-paused and say how to resume, so the PR shows its state.
+            const STEP = /^s\/autopilot-(reviewing|fixing|testing|retrying|rate-limited|waiting-for-registry)$/;
+            for (const pr of prs.filter(p => !p.labels.some(l => l.name === 's/autopilot-running') && p.labels.some(l => STEP.test(l.name)))) {
+              const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: pr.number, per_page: 100 });
+              const tests = comments.filter(c => isBot(c.user) && (c.body || '').includes(`<!-- review-run-tests-head: ${pr.head.sha} -->`)).pop();
+              if ((tests?.body || '').includes('<!-- review-run-tests-state: running -->')) continue;
+              for (const l of pr.labels.filter(l => STEP.test(l.name)))
+                await github.rest.issues.removeLabel({ ...repo, issue_number: pr.number, name: l.name }).catch(() => {});
+              await github.rest.issues.createLabel({ ...repo, name: 's/autopilot-paused', color: 'C5DEF5',
+                description: 'MAUI Autopilot paused; /review autopilot resumes' }).catch(() => {});
+              await github.rest.issues.addLabels({ ...repo, issue_number: pr.number, labels: ['s/autopilot-paused'] });
+              await github.rest.issues.createComment({ ...repo, issue_number: pr.number,
+                body: '## MAUI Autopilot \u2014 Paused\n\nThe loop was stopped before it finished. Comment `/review autopilot` to resume.\n\n<!-- maui-expert-autopilot-status -->' });
+              core.info(`#${pr.number}: stale Autopilot step label; marked paused.`);
+            }
             // Start queued loops (oldest PR first) while fewer than MAX_LOOPS run. The loop's requester is the
             // maintainer whose /review autopilot queued it.
             const MAX_LOOPS = 20;
