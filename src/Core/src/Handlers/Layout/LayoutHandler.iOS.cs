@@ -90,11 +90,11 @@ namespace Microsoft.Maui.Handlers
 
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			bool useContentHierarchy = RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
-			int handlerChangedCallbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerChangedCallbackVersion : 0;
+			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
 			var childPlatformView = child.ToPlatform(MauiContext);
-			// HandlerChanged callbacks can mutate an already attached branch during ToPlatform.
+			// Handler lifecycle callbacks can mutate an already attached branch during ToPlatform.
 			bool canSkipDecorativeInsertion = useContentHierarchy
-				&& handlerChangedCallbackVersion == Platform.SemanticExtensions.HandlerChangedCallbackVersion
+				&& callbackVersion == Platform.SemanticExtensions.HandlerLifecycleCallbackVersion
 				&& (uint)targetIndex < (uint)VirtualView.Count
 				&& (index.HasValue ? targetIndex == index.Value : targetIndex == VirtualView.Count - 1)
 				&& ReferenceEquals(VirtualView[targetIndex], child)

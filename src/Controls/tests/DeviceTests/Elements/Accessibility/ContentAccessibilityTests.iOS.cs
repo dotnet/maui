@@ -2146,9 +2146,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task DecorativeAppendRefreshesRoleAfterHandlerChangedCallback(bool nested) =>
+	[InlineData("Changed", false)]
+	[InlineData("Changed", true)]
+	[InlineData("Changing", false)]
+	[InlineData("Changing", true)]
+	[InlineData("ChangingOverride", false)]
+	[InlineData("ChangingOverride", true)]
+	[InlineData("ChangedOverride", false)]
+	[InlineData("ChangedOverride", true)]
+	public Task DecorativeAppendRefreshesRoleAfterHandlerLifecycleCallback(string callback, bool nested) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sibling = new BoxView();
@@ -2160,20 +2166,41 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(nativeHost.IsAccessibilityElement);
 			Assert.False(nativeSibling.IsAccessibilityElement);
 
-			var decoration = new BoxView();
-			decoration.HandlerChanged += ExposeSibling;
+			BoxView decoration = callback is "ChangingOverride" or "ChangedOverride"
+				? new HandlerLifecycleBoxView(callback == "ChangingOverride", ExposeSibling) : new BoxView();
+			if (callback == "Changing")
+				decoration.HandlerChanging += (_, args) =>
+				{
+					if (args.NewHandler is not null)
+						ExposeSibling();
+				};
+			else if (callback == "Changed")
+				decoration.HandlerChanged += (_, _) => ExposeSibling();
 			layout.Add(nested ? new Grid { decoration } : decoration);
 
 			Assert.True(nativeSibling.IsAccessibilityElement);
 			Assert.False(nativeHost.IsAccessibilityElement);
 			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
 
-			void ExposeSibling(object? sender, EventArgs args)
-			{
-				decoration.HandlerChanged -= ExposeSibling;
-				nativeSibling.IsAccessibilityElement = true;
-			}
+			void ExposeSibling() => nativeSibling.IsAccessibilityElement = true;
 		});
+
+	sealed class HandlerLifecycleBoxView(bool changing, Action exposeSibling) : BoxView
+	{
+		protected override void OnHandlerChanging(HandlerChangingEventArgs args)
+		{
+			base.OnHandlerChanging(args);
+			if (changing && args.NewHandler is not null)
+				exposeSibling();
+		}
+
+		protected override void OnHandlerChanged()
+		{
+			base.OnHandlerChanged();
+			if (!changing && Handler is not null)
+				exposeSibling();
+		}
+	}
 
 	[Fact]
 	public Task DecorativeShapeAppendRefreshesRoleAfterCustomPlatformViewFactory() =>

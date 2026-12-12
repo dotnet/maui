@@ -1194,33 +1194,47 @@ namespace Microsoft.Maui.Controls
 		private protected virtual void OnHandlerChangedCore()
 		{
 			EffectControlProvider = (Handler != null) ? this : null;
-			if (HandlerChanged is { } handlerChanged)
-			{
+			var handlerChanged = HandlerChanged;
 #if IOS || MACCATALYST
-				if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
-				{
-					foreach (var callback in Delegate.EnumerateInvocationList(handlerChanged))
-					{
-						// Every stock View has the built-in gesture lifecycle subscriber.
-						if (callback.Target is not Platform.GestureManager)
-						{
-							Microsoft.Maui.Platform.SemanticExtensions.NotifyHandlerChangedCallback();
-							break;
-						}
-					}
-				}
+			TrackHandlerLifecycleCallbacks(handlerChanged);
 #endif
-				handlerChanged(this, EventArgs.Empty);
-			}
-
+			handlerChanged?.Invoke(this, EventArgs.Empty);
 			OnHandlerChanged();
 		}
 
 		private protected virtual void OnHandlerChangingCore(HandlerChangingEventArgs args)
 		{
-			HandlerChanging?.Invoke(this, args);
+			var handlerChanging = HandlerChanging;
+#if IOS || MACCATALYST
+			TrackHandlerLifecycleCallbacks(handlerChanging);
+#endif
+			handlerChanging?.Invoke(this, args);
 			OnHandlerChanging(args);
 		}
+
+#if IOS || MACCATALYST
+		void TrackHandlerLifecycleCallbacks(Delegate callbacks)
+		{
+			if (!RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+				return;
+
+			// A derived control can override either virtual hook, even with no event subscribers.
+			if (GetType().Assembly != typeof(Element).Assembly)
+			{
+				Microsoft.Maui.Platform.SemanticExtensions.NotifyHandlerLifecycleCallback();
+				return;
+			}
+
+			foreach (var callback in Delegate.EnumerateInvocationList(callbacks))
+			{
+				if (callback.Target is not Platform.GestureManager)
+				{
+					Microsoft.Maui.Platform.SemanticExtensions.NotifyHandlerLifecycleCallback();
+					break;
+				}
+			}
+		}
+#endif
 
 		IElementHandler _previousHandler;
 		void SetHandler(IElementHandler newHandler)

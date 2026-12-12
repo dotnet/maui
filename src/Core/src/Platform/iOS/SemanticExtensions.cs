@@ -55,11 +55,11 @@ namespace Microsoft.Maui.Platform
 		[ThreadStatic]
 		static bool s_roleBeforeAutomationCustomization;
 		[ThreadStatic]
-		static int s_handlerChangedCallbackVersion;
+		static int s_handlerLifecycleCallbackVersion;
 
-		internal static int HandlerChangedCallbackVersion => s_handlerChangedCallbackVersion;
+		internal static int HandlerLifecycleCallbackVersion => s_handlerLifecycleCallbackVersion;
 
-		internal static void NotifyHandlerChangedCallback() => s_handlerChangedCallbackVersion++;
+		internal static void NotifyHandlerLifecycleCallback() => s_handlerLifecycleCallbackVersion++;
 
 		internal const string ExcludedWithChildrenPropertyName = "ExcludedWithChildren";
 
