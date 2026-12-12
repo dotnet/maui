@@ -1762,7 +1762,8 @@ namespace Microsoft.Maui.Controls
 						!ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
 						(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
 						 (IsInputOnlySelectionBinding(SelectedItemProperty) && SelectedIndex >= 0 && SelectedIndex < Items.Count)) &&
-						HasUnboundOrInputOnlyIndex)
+						(HasUnboundOrInputOnlyIndex ||
+						 HasExplicitSource(GetContext(SelectedIndexProperty)?.Bindings.GetValue())))
 					{
 						_deferredItemsSourceHandler = null;
 						UpdateHandlerItems();
