@@ -1321,6 +1321,53 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task BindableLayoutExcludedSearchBarsDoNotRescanAncestor(bool transparent) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<bool>();
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var layout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new SearchBar
+			{
+				IsVisible = transparent,
+				Opacity = transparent ? 0 : 1,
+			}));
+			BindableLayout.SetItemsSource(layout, items);
+			var host = new ContentView { Content = new VerticalStackLayout { sentinel, layout } };
+			SemanticProperties.SetDescription(host, "Search");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			int updates = handler.SemanticsUpdates;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			nativeSentinel.HiddenReads = 0;
+			for (int i = 0; i < 32; i++)
+				items.Add(false);
+
+			Assert.Equal(32, layout.Count);
+			Assert.All(layout.Children, item =>
+			{
+				var searchBar = Assert.IsType<SearchBarHandler>(item.Handler);
+				Assert.Equal(!transparent, searchBar.PlatformView.Hidden);
+				if (transparent)
+					Assert.Equal(0d, (double)searchBar.PlatformView.Alpha);
+			});
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+
+			nativeSentinel.HiddenReads = 0;
+			while (items.Count > 0)
+				items.RemoveAt(items.Count - 1);
+
+			Assert.Empty(layout.Children);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+
 	[Fact]
 	public Task ActivityIndicatorRunningStateRefreshesAncestorAccessibilityRole() =>
 		InvokeOnMainThreadAsync(() =>

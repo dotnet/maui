@@ -15,6 +15,11 @@ namespace Microsoft.Maui.Controls
 
 		internal static new void RemapForControls()
 		{
+			PropertyMapper.RegisterFrameworkMappings(SearchBarHandler.Mapper, static _ => RemapSearchBarForControls());
+		}
+
+		static void RemapSearchBarForControls()
+		{
 			// Adjust the mappings to preserve Controls.SearchBar legacy behaviors
 #if IOS
 			SearchBarHandler.Mapper.ReplaceMapping<SearchBar, ISearchBarHandler>(PlatformConfiguration.iOSSpecific.SearchBar.SearchBarStyleProperty.PropertyName, MapSearchBarStyle);

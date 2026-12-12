@@ -226,6 +226,14 @@ namespace Microsoft.Maui.Handlers
 						|| (childPlatformView.GetType() == typeof(WrapperView)
 							&& ReferenceEquals(entryHandler.ContainerView, childPlatformView)))
 					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+				|| (child.Handler is SearchBarHandler searchBarHandler && searchBarHandler.GetType() == typeof(SearchBarHandler)
+					&& SearchBarHandler.PlatformViewFactory is null && searchBarHandler.UsesOnlyFrameworkMappings
+					&& searchBarHandler.PlatformView is { } searchBar && searchBar.GetType() == typeof(Platform.MauiSearchBar)
+					&& (ReferenceEquals(searchBar, childPlatformView)
+						|| (childPlatformView.GetType() == typeof(WrapperView)
+							&& ReferenceEquals(searchBarHandler.ContainerView, childPlatformView)
+							&& ReferenceEquals(searchBar.Superview, childPlatformView)))
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is PickerHandler pickerHandler && pickerHandler.GetType() == typeof(PickerHandler)
 					&& PickerHandler.PlatformViewFactory is null && pickerHandler.UsesOnlyFrameworkMappings
 					&& pickerHandler.PlatformView is { } picker && picker.GetType() == typeof(Platform.MauiPicker)
