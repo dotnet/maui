@@ -87,7 +87,7 @@ static class BindingExtensionInlining
 	{
 		// Runtime C# expressions must keep their original property assignment order.
 		if (value is ValueNode literal)
-			return literal.Value is not Expression && propertyName != "Converter";
+			return literal.Value is not Expression and not ParentContextSource && propertyName != "Converter";
 
 		if (value is not ElementNode element)
 			return false;
