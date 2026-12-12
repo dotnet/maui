@@ -350,7 +350,7 @@ namespace Microsoft.Maui.Controls
 					return true;
 
 				if (itemsBinding is null && itemBinding is null && CanReconcileWithReattachedIndex(indexBinding) &&
-					GetStandaloneTwoWayTypedAncestorIndexBinding(out _)?.HasOutgoingBindingContextSource(this) != true)
+					!HasOutgoingTwoWayTypedAncestorIndexBinding())
 					return true;
 
 				if (HasTwoInputOnlySelectionBindings)
@@ -518,8 +518,7 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 			// A composite's cached value is not a request from the incoming ancestor.
-			if (binding is MultiBinding &&
-				GetStandaloneTwoWayTypedAncestorIndexBinding(out _)?.HasOutgoingBindingContextSource(this) == true)
+			if (binding is MultiBinding && HasOutgoingTwoWayTypedAncestorIndexBinding())
 				return true;
 
 			// Apply in binding order when the linked selection cannot write to the outgoing
@@ -583,8 +582,7 @@ namespace Microsoft.Maui.Controls
 			}
 			else if (property == SelectedIndexProperty)
 			{
-				if (GetStandaloneTwoWayTypedAncestorIndexBinding(out var indexBinding) is { } ancestorIndex &&
-					binding == indexBinding && ancestorIndex.HasOutgoingBindingContextSource(this))
+				if (binding == GetContext(property)?.Bindings.GetValue() && HasOutgoingTwoWayTypedAncestorIndexBinding())
 					return;
 
 				_reattachedIndexBinding = binding;
@@ -911,8 +909,12 @@ namespace Microsoft.Maui.Controls
 				 !IsImplicitBinding(itemsBinding)))
 				return null;
 
-			return GetTwoWayTypedAncestorSelectionBinding(binding, SelectedIndexProperty);
+			return GetTwoWayTypedAncestorSelectionBinding(binding, SelectedIndexProperty, allowMultipleWritableChildren: true);
 		}
+
+		bool HasOutgoingTwoWayTypedAncestorIndexBinding() =>
+			GetStandaloneTwoWayTypedAncestorIndexBinding(out var binding) is not null &&
+			GetSelectionBindingWrites(binding, SelectedIndexProperty.DefaultBindingMode).ImplicitWrite;
 
 		bool HasIndependentAncestorContextSource(BindingBase binding) =>
 			HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(this);
@@ -1160,7 +1162,7 @@ namespace Microsoft.Maui.Controls
 				  _indexRequest is not { AppliedImmediately: false } &&
 				  (CanReconcileWithReattachedIndex(indexBinding) ||
 				   (GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null && CanReconcileWithReattachedOutputIndex(indexBinding))) &&
-				  GetStandaloneTwoWayTypedAncestorIndexBinding(out _)?.HasOutgoingBindingContextSource(this) != true;
+				  !HasOutgoingTwoWayTypedAncestorIndexBinding();
 		}
 
 		bool CanReconcileReattachedSelectionOnItemsSource =>
@@ -1730,7 +1732,7 @@ namespace Microsoft.Maui.Controls
 
 			if ((itemsChanged || _itemsSourceChangedSinceBindingsCompleted) &&
 				GetStandaloneTwoWayTypedAncestorIndexBinding(out var indexSelection) is { } ancestorIndex &&
-				ancestorIndex.HasOutgoingBindingContextSource(this))
+				GetSelectionBindingWrites(indexSelection, SelectedIndexProperty.DefaultBindingMode).ImplicitWrite)
 			{
 				var context = GetContext(SelectedIndexProperty);
 				var specificity = context.Bindings.GetSpecificity();

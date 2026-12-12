@@ -5639,15 +5639,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, true, true, false, true)]
 		[InlineData(false, false, false, false, false, true, true)]
 		[InlineData(true, false, true, true, false, true, true)]
+		[InlineData(false, false, false, false, false, true, false, true)]
+		[InlineData(true, false, true, true, false, true, false, true)]
 		public void TypedAncestorTwoWayIndexPreservesNotificationOrderWithStableItems(
 			bool implicitItems, bool attachIndependentHandler, bool bindItemsLast = false, bool replaceItems = false,
-			bool assignItemsSource = false, bool composite = false, bool useAuxiliary = false)
+			bool assignItemsSource = false, bool composite = false, bool useAuxiliary = false, bool twoWritableChildren = false)
 		{
 			string[] items = ["A", "B"];
 			var previous = new PickerSelectionContext(items, selectedIndex: 0);
 			var next = new PickerSelectionContext(replaceItems ? ["C", "D"] : items, selectedIndex: 1);
 			var picker = new Picker();
 			var parent = new ContentView { BindingContext = previous, Content = picker };
+			var owner = twoWritableChildren && replaceItems
+				? new ContentView { BindingContext = new PickerSelectionContext(null, selectedIndex: 0), Content = parent }
+				: null;
 			void BindItems() => picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			if (implicitItems && !bindItemsLast)
 				BindItems();
@@ -5663,19 +5668,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
-			BindingBase indexBinding = new TypedBinding<PickerSelectionContext, int>(
+			TypedBinding<PickerSelectionContext, int> BindIndex(int ancestorLevel = 1) => new(
 				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
 			{
 				Mode = BindingMode.TwoWay,
-				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
+					typeof(PickerSelectionContext), ancestorLevel)
 			};
+			BindingBase indexBinding = BindIndex(owner is null ? 1 : 2);
 			if (composite)
 				indexBinding = new MultiBinding
 				{
 					Bindings = useAuxiliary
 						? [indexBinding, new Binding(nameof(PickerSelectionContext.Caption), BindingMode.OneWay, source: previous)]
-						: [indexBinding],
-					Converter = new PickerItemConverter(skipOtherSources: true),
+						: twoWritableChildren ? [indexBinding, BindIndex()] : [indexBinding],
+					Converter = new PickerItemConverter(sourceIndex: owner is null ? 0 : 1, skipOtherSources: !twoWritableChildren),
 					Mode = BindingMode.TwoWay
 				};
 			picker.SetBinding(Picker.SelectedIndexProperty, indexBinding);
@@ -5693,6 +5700,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SelectedIndex = 0;
 			Assert.Equal(0, next.SelectedIndex);
 			Assert.Equal(writes, previous.IndexWrites);
+			GC.KeepAlive(owner);
 		}
 
 		[Theory]
