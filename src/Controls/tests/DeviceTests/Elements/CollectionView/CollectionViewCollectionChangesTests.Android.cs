@@ -2817,6 +2817,58 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task QueuedElementScrollTracksItsRowThroughAnInsertionObserver(bool grouped, bool insertEqual)
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 4, recordItems: false,
+					onFirstInsert: _ =>
+					{
+						if (insertEqual)
+							items.Insert(0, "60");
+						else
+							items.RemoveAt(0);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					var manager = new ReentrantLayoutManager(recycler.Context, () => { });
+					recycler.SetLayoutManager(manager);
+					Layout(recycler);
+
+					Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
+					items.Add("D");
+					items.Add("E");
+					view.ScrollTo("60", position: ScrollToPosition.Start, animate: false);
+
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "change:99:1|count=100", "insert:100:1|count=101",
+						"insert:101:1|count=102", insertEqual ? "insert:0:1|count=103" : "remove:0:1|count=101" }, observer.Events);
+					Layout(recycler);
+					var expected = insertEqual ? 61 : 59;
+					Assert.Equal(expected, manager.FindFirstVisibleItemPosition());
+					Assert.Equal("60", adapter.ItemsSource.GetItem(expected));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(true, false, false, false)]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, true, false, false)]

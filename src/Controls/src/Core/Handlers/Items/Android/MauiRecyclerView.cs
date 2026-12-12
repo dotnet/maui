@@ -64,7 +64,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		long _nextScrollRequest;
 		long _lastAcceptedScrollRequest;
 		long _itemsLayoutGeneration;
-		(ScrollToRequestEventArgs Args, long RequestId)? _replayingScroll;
+		(ScrollToRequestEventArgs Args, long RequestId, int? Position)? _replayingScroll;
 
 		CollectionViewAccessibilityMetadata _accessibilityMetadata;
 
@@ -600,9 +600,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (ItemsView == null)
 				return;
 
-			var requestId = _replayingScroll is { } replay && ReferenceEquals(replay.Args, args) ? replay.RequestId :
+			var replay = _replayingScroll is { } queued && ReferenceEquals(queued.Args, args) ? queued : default;
+			var requestId = replay.Args != null ? replay.RequestId :
 				args is ItemsUpdateScrollRequest ? 0 : ++_nextScrollRequest;
-			var position = DetermineTargetPosition(args);
+			var position = replay.Position ?? DetermineTargetPosition(args);
 			var adapter = ItemsViewAdapter;
 			var isItem = position >= 0 && position < adapter.ItemCount &&
 				!adapter.ItemsSource.IsHeader(position) && !adapter.ItemsSource.IsFooter(position);
@@ -707,10 +708,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				TryQueueScroll(adapter, args, ++_nextScrollRequest, entry);
 		}
 
-		void ReplayScroll(ScrollToRequestEventArgs args, long requestId, ScrollEntry entry)
+		void ReplayScroll(ScrollToRequestEventArgs args, long requestId, ScrollEntry entry, int? position = null)
 		{
 			var previous = _replayingScroll;
-			_replayingScroll = (args, requestId);
+			_replayingScroll = (args, requestId, position);
 			try
 			{
 				if (entry == ScrollEntry.ConcretePlatform)
@@ -731,50 +732,64 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var layoutGeneration = _itemsLayoutGeneration;
 			var grouped = adapter.ItemsSource as ObservableGroupedSource;
 			var snapshot = (adapter.ItemsSource as UngroupedItemsSource)?.Snapshot;
-			var tracksIndex = args.Mode == ScrollToMode.Position && (snapshot is not null || grouped is not null);
+			var tracksTarget = snapshot is not null || grouped is not null;
 			return adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
 			{
 				// Resolve after older mutations and their scroll adjustments, without overriding a newer accepted scroll.
 				if (requestId <= _lastAcceptedScrollRequest || !CanReplayScroll(adapter, layoutGeneration))
 					return;
 
-				if (tracksIndex)
+				if (tracksTarget)
 				{
-					if (snapshot is not null && args.Index >= 0 && args.Index < snapshot.Count)
+					if (snapshot is not null)
 					{
-						var item = snapshot[args.Index];
-						adapter.CollectionChangedDispatcher.TrackIndexScroll(snapshot, args.Index, item, index =>
+						var originalIndex = args.Mode == ScrollToMode.Position ? args.Index :
+							DetermineTargetPosition(args) - (adapter.ItemsSource.HasHeader ? 1 : 0);
+						if ((uint)originalIndex < (uint)snapshot.Count)
 						{
-							if (requestId > _lastAcceptedScrollRequest && CanReplayScroll(adapter, layoutGeneration) &&
-								index < snapshot.Count && ItemsViewCollectionChangedDispatcher.SameSnapshotItem(snapshot[index], item))
+							var item = snapshot[originalIndex];
+							adapter.CollectionChangedDispatcher.TrackIndexScroll(snapshot, originalIndex, item, index =>
 							{
-								var adjusted = index == args.Index ? args :
-									new ScrollToRequestEventArgs(index, args.GroupIndex, args.ScrollToPosition, args.IsAnimated);
-								ReplayScroll(adjusted, requestId, entry);
-							}
-						});
-						return;
+								if (requestId > _lastAcceptedScrollRequest && CanReplayScroll(adapter, layoutGeneration) &&
+									(uint)index < (uint)snapshot.Count && ItemsViewCollectionChangedDispatcher.SameSnapshotItem(snapshot[index], item))
+								{
+									if (args.Mode == ScrollToMode.Element)
+										ReplayScroll(args, requestId, entry, index + (adapter.ItemsSource.HasHeader ? 1 : 0));
+									else
+									{
+										var adjusted = index == args.Index ? args :
+											new ScrollToRequestEventArgs(index, args.GroupIndex, args.ScrollToPosition, args.IsAnimated);
+										ReplayScroll(adjusted, requestId, entry);
+									}
+								}
+							});
+							return;
+						}
 					}
 
-					if (grouped is not null && TryTrackGroupedIndexScroll(adapter, grouped, args, requestId, layoutGeneration, entry))
+					if (grouped is not null && TryTrackGroupedScroll(adapter, grouped, args, requestId, layoutGeneration, entry))
 						return;
 				}
 
 				ReplayScroll(args, requestId, entry);
-			}, ordersSelection: tracksIndex);
+			}, ordersSelection: tracksTarget);
 		}
 
-		bool TryTrackGroupedIndexScroll(TAdapter adapter, ObservableGroupedSource grouped, ScrollToRequestEventArgs args,
+		bool TryTrackGroupedScroll(TAdapter adapter, ObservableGroupedSource grouped, ScrollToRequestEventArgs args,
 			long requestId, long layoutGeneration, ScrollEntry entry)
 		{
-			var position = args.GroupIndex < 0 ? GetAdapterPositionFromFlatDataIndex(args.Index, grouped) :
+			var position = args.Mode == ScrollToMode.Element ? DetermineTargetPosition(args) :
+				args.GroupIndex < 0 ? GetAdapterPositionFromFlatDataIndex(args.Index, grouped) :
 				GetAdapterPositionFromGroupedIndex(args.GroupIndex, args.Index, grouped);
-			if (position < 0)
+			if (position < 0 || position >= grouped.Count || grouped.IsHeader(position) || grouped.IsFooter(position))
 				return false;
 
 			var (groupIndex, localIndex) = grouped.GetGroupAndIndex(position);
 			var group = grouped.GetGroupItemsViewSource(groupIndex);
 			var headerCount = group.HasHeader ? 1 : 0;
+			if (localIndex < headerCount || localIndex >= group.Count - (group.HasFooter ? 1 : 0))
+				return false;
+
 			var item = group.GetItem(localIndex);
 			adapter.CollectionChangedDispatcher.TrackIndexScroll((group as ObservableItemsSource)?.Snapshot, localIndex - headerCount, item, index =>
 			{
@@ -782,12 +797,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 
 				var currentGroupIndex = grouped.IndexOfGroupSource(group);
-				if (currentGroupIndex < 0 || index + headerCount >= group.Count - (group.HasFooter ? 1 : 0) ||
+				if (currentGroupIndex < 0 || index < 0 || index + headerCount >= group.Count - (group.HasFooter ? 1 : 0) ||
 					!ItemsViewCollectionChangedDispatcher.SameSnapshotItem(group.GetItem(index + headerCount), item))
 					return;
 
-				var adjusted = new ScrollToRequestEventArgs(index, currentGroupIndex, args.ScrollToPosition, args.IsAnimated);
-				ReplayScroll(adjusted, requestId, entry);
+				if (args.Mode == ScrollToMode.Element)
+					ReplayScroll(args, requestId, entry, GetAdapterPositionFromGroupedIndex(currentGroupIndex, index, grouped));
+				else
+					ReplayScroll(new ScrollToRequestEventArgs(index, currentGroupIndex, args.ScrollToPosition, args.IsAnimated), requestId, entry);
 			});
 			return true;
 		}
