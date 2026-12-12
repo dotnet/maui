@@ -953,6 +953,11 @@ namespace Microsoft.Maui.Controls
 				{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } };
 		}
 
+		static bool IsDirectOrSingleInputTypedBinding(BindingBase binding) =>
+			binding is TypedBindingBase ||
+			(binding is MultiBinding { Bindings.Count: 1 } multiBinding &&
+			 multiBinding.Bindings[0] is TypedBindingBase { Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime });
+
 		bool CanMapItemsSourceInBindingOrder =>
 			// A native index echo must not select a replacement while an item binding owns the selection.
 			(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
@@ -1196,7 +1201,7 @@ namespace Microsoft.Maui.Controls
 					var index = SelectedIndex;
 					reconcileEquivalentItemsInOrder = HaveEquivalentItems(oldValue, newValue) ||
 						(CanReconcileEquivalentItemsInOrderForRetainedSlot() && indexBinding is TypedBindingBase &&
-						 (itemBinding is null || itemBinding is TypedBindingBase) &&
+						 (itemBinding is null || IsDirectOrSingleInputTypedBinding(itemBinding)) &&
 						 index >= 0 && oldValue is not null && index < oldValue.Count &&
 						 newValue is not null && index < newValue.Count && Equals(oldValue[index], newValue[index]) &&
 						 newValue.IndexOf(SelectedItem) == index);

@@ -5723,8 +5723,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true, true)]
 		[InlineData(true, false, false, false)]
 		[InlineData(true, true, false, false)]
+		[InlineData(true, false, false, true, true)]
+		[InlineData(true, false, false, false, true)]
+		[InlineData(true, false, false, true, true, true)]
 		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithImplicitItems(bool replaceItems, bool bindItemsLast = false,
-			bool equivalentReplacement = false, bool retainSelectedSlot = true)
+			bool equivalentReplacement = false, bool retainSelectedSlot = true, bool useCompositeItem = false,
+			bool useImplicitAuxiliary = false)
 		{
 			IList<string> items = equivalentReplacement ? new[] { "A", "B" } : new ObservableCollection<string> { "A", "B" };
 			var picker = new Picker();
@@ -5739,12 +5743,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
 				typeof(PickerSelectionContext));
-			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+			BindingBase itemBinding = new TypedBinding<PickerSelectionContext, string>(
 				model => (model.SelectedItem, true), null, null)
 			{
 				Mode = BindingMode.OneWay,
 				Source = source
-			});
+			};
+			if (useCompositeItem)
+				itemBinding = new MultiBinding
+				{
+					Bindings = useImplicitAuxiliary
+						? [itemBinding, new Binding(nameof(PickerSelectionContext.Caption), BindingMode.OneWay)]
+						: [itemBinding],
+					Converter = new PickerItemConverter(),
+					Mode = BindingMode.OneWay
+				};
+			picker.SetBinding(Picker.SelectedItemProperty, itemBinding);
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
 				model => (model.SelectedIndex, true), null, null)
 			{
@@ -5761,7 +5775,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var nextItems = replaceItems ? new[] { retainSelectedSlot ? "A" : "D", incomingItem } : items;
 			parent.BindingContext = new PickerSelectionContext(nextItems, incomingItem, 1);
 
-			Assert.Equal(retainSelectedSlot ? (0, (object)"A") : (1, (object)"C"), Assert.Single(observed));
+			Assert.Equal(retainSelectedSlot && !useImplicitAuxiliary ? (0, (object)"A") : (1, (object)"C"), Assert.Single(observed));
 			Assert.Equal((1, (object)incomingItem), selectionAfterAncestorCallbacks);
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal(incomingItem, picker.SelectedItem);
