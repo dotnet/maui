@@ -222,6 +222,46 @@ namespace Microsoft.Maui.DeviceTests
 			}, MauiContext);
 		});
 
+		[Fact]
+		public Task StockTabReloadPreservesNativeAutomationIdBinding() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { AutomationId = "Model id" };
+			item.DataContext = model;
+			var host = new UI.Xaml.Controls.Grid { Children = { item } };
+			await host.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => NativeAutomationProperties.GetAutomationId(item) == "Model id");
+				var source = new UI.Xaml.Controls.TextBlock { Text = "App id" };
+				item.SetBinding(NativeAutomationProperties.AutomationIdProperty, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Text))
+				});
+				await AssertEventually(() => NativeAutomationProperties.GetAutomationId(item) == "App id");
+
+				host.Children.Clear();
+				await AssertEventually(() => !item.IsLoaded);
+				model.AutomationId = "New model id";
+				host.Children.Add(item);
+				await AssertEventually(() => item.IsLoaded);
+				Assert.Equal("App id", NativeAutomationProperties.GetAutomationId(item));
+
+				item.DataContext = null;
+				source.Text = "New app id";
+				await AssertEventually(() => NativeAutomationProperties.GetAutomationId(item) == "New app id");
+
+				item.ClearValue(NativeAutomationProperties.AutomationIdProperty);
+				NativeAutomationProperties.SetAutomationId(item, "Literal id");
+				item.DataContext = model;
+				Assert.Equal("Literal id", NativeAutomationProperties.GetAutomationId(item));
+				item.DataContext = null;
+				Assert.Equal("Literal id", NativeAutomationProperties.GetAutomationId(item));
+			}, MauiContext);
+		});
+
 		[Theory]
 		[InlineData("TabBarNavigationViewMenuItem")]
 		[InlineData("ShellFlyoutBaseShellItemTemplate")]
