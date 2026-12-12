@@ -743,7 +743,8 @@ namespace Microsoft.Maui.Controls
 			return !_itemsChangedWhileApplyingBindingContext && HasOnlyIndependentSources(itemBinding, this) &&
 				(itemsBinding is null ||
 				 ((HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
-				   HasAncestorElementSource(itemsBinding) || HasTemplatedParentSource(itemsBinding)) &&
+				   HasAncestorElementSource(itemsBinding) || HasTemplatedParentSource(itemsBinding) ||
+				   IsIndependentItemsSourceMultiBinding(itemsBinding)) &&
 				  !_itemsSourceChangedSinceBindingsCompleted &&
 				  !_itemsChangedBeforeAbortedBindingContext && index >= -1 && index < itemCount &&
 				  (inputOnly || HasExplicitSource(itemBinding) || HasAncestorElementSource(itemBinding) ||
