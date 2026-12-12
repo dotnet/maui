@@ -174,9 +174,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task ReplacingSpacedVerticalMandatorySingleDefersFirstItemSelection(bool redirect)
+		[InlineData(false, SnapPointsType.MandatorySingle, false)]
+		[InlineData(true, SnapPointsType.MandatorySingle, false)]
+		[InlineData(false, SnapPointsType.MandatorySingle, true)]
+		[InlineData(true, SnapPointsType.MandatorySingle, true)]
+		[InlineData(false, SnapPointsType.Mandatory, false)]
+		[InlineData(true, SnapPointsType.Mandatory, false)]
+		[InlineData(false, SnapPointsType.Mandatory, true)]
+		[InlineData(true, SnapPointsType.Mandatory, true)]
+		public async Task ReplacingSpacedVerticalCenteredDefersFirstItemSelection(
+			bool redirect, SnapPointsType snapPointsType, bool isScrollAnimated)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second" };
@@ -190,11 +197,11 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = items,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
 				{
-					SnapPointsType = SnapPointsType.MandatorySingle,
+					SnapPointsType = snapPointsType,
 					SnapPointsAlignment = SnapPointsAlignment.Center,
 					ItemSpacing = 10
 				},
-				IsScrollAnimated = false,
+				IsScrollAnimated = isScrollAnimated,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
 

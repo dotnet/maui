@@ -456,9 +456,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					SnapPointsAlignment: SnapPointsAlignment.Start or SnapPointsAlignment.End,
 					ItemSpacing: 0
 				}) ||
-				(isSettledVertical && !current.IsScrollAnimated && layout is
+				(isSettledVertical && layout is
 				{
-					SnapPointsType: SnapPointsType.MandatorySingle,
+					SnapPointsType: SnapPointsType.Mandatory or SnapPointsType.MandatorySingle,
 					SnapPointsAlignment: SnapPointsAlignment.Center,
 					ItemSpacing: > 0
 				});
