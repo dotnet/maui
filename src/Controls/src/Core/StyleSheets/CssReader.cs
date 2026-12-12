@@ -64,14 +64,22 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		internal string ReadQuotedValue(char quote)
 		{
 			var result = new StringBuilder();
-			var escaped = false;
 			int next;
 			while ((next = _reader.Read()) > 0)
 			{
-				if (!escaped && next == quote)
+				if (next == quote)
 					return result.ToString();
+
+				if (next == '\\')
+				{
+					next = _reader.Read();
+					if (next <= 0)
+						return null;
+					if (next != '\\' && next != '"' && next != '\'')
+						result.Append('\\');
+				}
+
 				result.Append((char)next);
-				escaped = !escaped && next == '\\';
 			}
 			return null;
 		}

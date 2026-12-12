@@ -435,8 +435,21 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		[Theory]
 		[InlineData("""[id="/* literal */target"]""", "/* literal */target", 0.5)]
 		[InlineData("""[id="/* literal */target"]""", "target", 1)]
-		[InlineData("""[id="/* literal */quoted\"target"]""", """/* literal */quoted\"target""", 0.5)]
 		public void QuotedAttributeSelectorsPreserveCommentText(string selector, string id, double opacity)
+		{
+			var label = new Label { StyleId = id };
+			CreatePage($"{selector} {{ opacity: 0.5; }}", label);
+			Assert.Equal(opacity, label.Opacity);
+		}
+
+		[Theory]
+		[InlineData("""[id="/* literal */quoted\"target"]""", """/* literal */quoted"target""", 0.5)]
+		[InlineData("""[id="a\"b"]""", """a\"b""", 1)]
+		[InlineData("""[id='a\'b']""", "a'b", 0.5)]
+		[InlineData("""[id="a\'b"]""", "a'b", 0.5)]
+		[InlineData("""[id='a\"b']""", """a"b""", 0.5)]
+		[InlineData("""[id="a\\b"]""", """a\b""", 0.5)]
+		public void QuotedAttributeSelectorsDecodeEscapes(string selector, string id, double opacity)
 		{
 			var label = new Label { StyleId = id };
 			CreatePage($"{selector} {{ opacity: 0.5; }}", label);
