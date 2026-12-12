@@ -5717,8 +5717,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(replaceItems ? "D" : "B", picker.SelectedItem);
 		}
 
-		[Fact]
-		public void TypedWritableAncestorItemRetainsNotificationOrderWithTemplatedItems()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TypedWritableAncestorItemRetainsNotificationOrderWithIndependentItems(bool ancestorContextItems)
 		{
 			var picker = new Picker();
 			var previous = new PickerSelectionContext(null, "A");
@@ -5726,11 +5728,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var host = new ItemsTemplateHost
 			{
 				Options = new ObservableCollection<string> { "A", "B" },
-				BindingContext = previous,
-				ControlTemplate = new ControlTemplate(() => picker)
+				BindingContext = previous
 			};
-			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(ItemsTemplateHost.Options),
-				BindingMode.OneWay, source: RelativeBindingSource.TemplatedParent));
+			var owner = new ContentView { BindingContext = host, Content = host };
+			if (ancestorContextItems)
+				host.Content = picker;
+			else
+				host.ControlTemplate = new ControlTemplate(() => picker);
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(ItemsTemplateHost.Options), BindingMode.OneWay,
+				source: ancestorContextItems
+					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(ItemsTemplateHost))
+					: RelativeBindingSource.TemplatedParent));
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
@@ -5747,6 +5755,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal("A", previous.SelectedItem);
 			Assert.Equal("B", next.SelectedItem);
+			GC.KeepAlive(owner);
 		}
 
 		[Fact]
