@@ -2072,7 +2072,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Empty(collectionView.SelectedItems);
 				}
 
-				object? SelectedItem() => selectionMode == SelectionMode.Single
+				object SelectedItem() => selectionMode == SelectionMode.Single
 					? collectionView.SelectedItem
 					: Assert.Single(collectionView.SelectedItems);
 			});
