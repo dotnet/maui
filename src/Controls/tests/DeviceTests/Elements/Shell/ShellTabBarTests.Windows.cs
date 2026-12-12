@@ -526,6 +526,52 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task DetachingStockTabBadgeRestoresNativeStyleColors() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var badge = Assert.IsType<UI.Xaml.Controls.InfoBadge>(item.InfoBadge);
+			var styleBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Green);
+			var modelBrush = new UI.Xaml.Media.SolidColorBrush(UI.Colors.Blue);
+			var background = UI.Xaml.Controls.InfoBadge.BackgroundProperty;
+			var foreground = UI.Xaml.Controls.InfoBadge.ForegroundProperty;
+			var style = new UI.Xaml.Style(typeof(UI.Xaml.Controls.InfoBadge));
+			style.Setters.Add(new UI.Xaml.Setter(background, styleBrush));
+			style.Setters.Add(new UI.Xaml.Setter(foreground, styleBrush));
+			badge.Style = style;
+			var model = new NavigationViewItemViewModel { BadgeText = "1", BadgeBackground = modelBrush, BadgeForeground = modelBrush };
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => ReferenceEquals(badge.Background, modelBrush) &&
+					ReferenceEquals(badge.Foreground, modelBrush));
+				item.InfoBadge = null;
+				item.InfoBadge = badge;
+				model.BadgeBackground = null;
+				model.BadgeForeground = null;
+				Assert.Null(badge.GetBindingExpression(background));
+				Assert.Null(badge.GetBindingExpression(foreground));
+				Assert.Same(styleBrush, badge.Background);
+				Assert.Same(styleBrush, badge.Foreground);
+
+				model.BadgeBackground = modelBrush;
+				await AssertEventually(() => ReferenceEquals(badge.Background, modelBrush));
+				var source = new UI.Xaml.Controls.Border { Background = styleBrush };
+				badge.SetBinding(background, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(source.Background))
+				});
+				await AssertEventually(() => ReferenceEquals(badge.Background, styleBrush));
+				item.InfoBadge = null;
+				Assert.NotNull(badge.GetBindingExpression(background));
+				source.Background = modelBrush;
+				await AssertEventually(() => ReferenceEquals(badge.Background, modelBrush));
+			}, MauiContext);
+		});
+
+		[Fact]
 		public Task CustomFlyoutItemKeepsWrappedNativeContent() => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();

@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.Platform
 		TemplateValueSource _templateBackground, _templateContent, _templateAccessibilityView, _templateIsEnabled;
 		TemplateValueSource _templateMenuItemsSource, _templateAutomationId, _templateIcon;
 		TemplateValueSource _templateBadgeBackground, _templateBadgeForeground;
+		InfoBadge _templateBadge;
 		long _flyoutSelectionToken;
 		bool _trackingItem;
 		bool _updatingItem;
@@ -84,6 +85,13 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void OnInfoBadgeChanged(DependencyObject sender, DependencyProperty property)
 		{
+			var previousBadge = _templateBadge;
+			_templateBadge = null;
+			if (previousBadge != null)
+			{
+				TemplateValueSource.Clear(ref _templateBadgeBackground, previousBadge, BackgroundProperty);
+				TemplateValueSource.Clear(ref _templateBadgeForeground, previousBadge, ForegroundProperty);
+			}
 			_templateBadgeBackground = null;
 			_templateBadgeForeground = null;
 		}
@@ -181,6 +189,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 				if (InfoBadge is InfoBadge badge)
 				{
+					_templateBadge = badge;
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeValue))
 						badge.Value = _viewModel?.BadgeValue ?? -1;
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.BadgeVisibility))
