@@ -22,8 +22,13 @@ namespace Microsoft.Maui.Controls
 	/// </remarks>
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	[ElementHandler(typeof(WebViewHandler))]
-	public partial class WebView : View, IWebViewController, IElementConfiguration<WebView>, IWebView
+	public partial class WebView : View, IWebViewController, IElementConfiguration<WebView>, IWebView, IWebViewSourceChangeState
 	{
+		(int Count, bool ClearsSource)? IWebViewSourceChangeState.QueuedSourceChanges =>
+			GetContext(SourceProperty)?.DelayedSetters is { } queued
+				? (queued.Count, queued.TryPeek(out var next) && next.Value is null)
+				: null;
+
 		/// <summary>Bindable property for <see cref="Source"/>.</summary>
 		public static readonly BindableProperty SourceProperty = BindableProperty<WebViewSource>.CreateCompatible(nameof(Source), typeof(WebView), default(WebViewSource),
 			propertyChanging: (bindable, oldvalue, newvalue) =>

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Net;
 using System.Threading.Tasks;
 using Foundation;
 using Microsoft.Maui.Controls;
@@ -6,12 +8,836 @@ using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platform;
 using ObjCRuntime;
+using WebKit;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class WebViewTests
 	{
+		[Theory]
+		[InlineData("example.test", "example.test", true)]
+		[InlineData("example.test", "notexample.test", false)]
+		[InlineData("example.test", "sub.example.test", false)]
+		[InlineData(".example.test", "EXAMPLE.TEST", true)]
+		[InlineData(".example.test", "sub.example.test", true)]
+		[InlineData(".example.test", "notexample.test", false)]
+		[InlineData(".sub.example.test", "example.test", false)]
+		public void AppleCookieScopeMatchesOnlyItsHostOrDomain(string cookieDomain, string host, bool matches)
+		{
+			Assert.Equal(matches, WebViewHandler.CookieMatchesHost(cookieDomain, host));
+		}
+
+		[Fact]
+		public async Task UnrelatedAppleCookieDoesNotFailFirstHostSynchronization()
+		{
+			SetupBuilder();
+
+			var cookieName = $"MauiCookie{Guid.NewGuid():N}";
+			var domain = $"{Guid.NewGuid():N}.example.test";
+			var matching = new Uri($"https://{domain}/");
+			var unrelated = new Uri($"https://not{domain}/");
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var store = handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore;
+				using var stored = new NSHttpCookie(new Cookie(cookieName, "stored", "/", domain));
+				await store.SetCookieAsync(stored);
+				try
+				{
+					Assert.True(await handler.SyncPlatformCookiesAsync(unrelated.AbsoluteUri));
+					Assert.Null(webView.Cookies.GetCookies(unrelated)[cookieName]);
+					Assert.True(await handler.SyncPlatformCookiesAsync(matching.AbsoluteUri));
+					Assert.Equal("stored", webView.Cookies.GetCookies(matching)[cookieName]?.Value);
+				}
+				finally
+				{
+					await store.DeleteCookieAsync(stored);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task ClearingSourceDoesNotDiscardPendingPlainCookieBackedUrl()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/plain";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			webView.Cookies.Add(new Uri(url), new Cookie("MauiPlainLoad", "ready", "/"));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				webView.Source = new UrlWebViewSource { Url = url };
+				Assert.True(Assert.IsType<MauiWKWebView>(handler.PlatformView).HasPendingUrlLoad);
+				webView.Source = null;
+
+				await loaded;
+				Assert.Contains("MauiPlainLoad=ready", Assert.Single(server.RequestsFor("/plain")).GetHeader("Cookie"));
+			});
+		}
+
+		[Fact]
+		public async Task ReloadBeforeFirstCookieBackedUrlDoesNotDiscardSource()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("first page"));
+			var url = $"{server.Origin}/start";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			webView.Cookies.Add(new Uri(url), new Cookie("MauiStartup", "ready", "/"));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				webView.Source = new UrlWebViewSource { Url = url };
+				Assert.Null(handler.PlatformView.Url);
+				webView.Reload();
+
+				await loaded;
+				await AssertPageTextAsync(webView, "first page");
+				Assert.Contains("MauiStartup=ready", Assert.Single(server.RequestsFor("/start")).GetHeader("Cookie"));
+			});
+		}
+
+		[Fact]
+		public async Task ReloadOfCurrentPageDoesNotDiscardPendingCookieBackedSource()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
+			var firstUrl = $"{server.Origin}/first";
+			var secondUrl = $"{server.Origin}/second";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = firstUrl },
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await firstLoaded;
+				webView.Cookies = new CookieContainer();
+				webView.Cookies.Add(new Uri(secondUrl), new Cookie("MauiReload", "ready", "/"));
+
+				var secondLoaded = WaitForNavigatedAsync(webView, secondUrl);
+				webView.Source = new UrlWebViewSource { Url = secondUrl };
+				Assert.True(Assert.IsType<MauiWKWebView>(handler.PlatformView).HasPendingUrlLoad);
+				webView.Reload();
+
+				await secondLoaded;
+				await AssertPageTextAsync(webView, "/second");
+				Assert.Contains("MauiReload=ready", Assert.Single(server.RequestsFor("/second")).GetHeader("Cookie"));
+			});
+		}
+
+		[Fact]
+		public async Task CanceledSourceDoesNotSupplyHeadersForAnOrdinaryLinkOrItsReload()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path == "/start"
+				? "<a href='/help'>Continue</a>"
+				: request.Path));
+			var startUrl = $"{server.Origin}/start";
+			var canceledUrl = $"{server.Origin}/canceled";
+			var helpUrl = $"{server.Origin}/help";
+			var webView = new WebView
+			{
+				Source = new UrlWebViewSource { Url = startUrl },
+				WidthRequest = 100,
+				HeightRequest = 100,
+			};
+			var startLoaded = WaitForNavigatedAsync(webView, startUrl);
+			var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			webView.Navigating += (_, args) =>
+			{
+				if (args.Url == canceledUrl)
+				{
+					args.Cancel = true;
+					canceled.TrySetResult();
+				}
+			};
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await startLoaded;
+				webView.Source = new UrlWebViewSource
+				{
+					Url = canceledUrl,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+				await canceled.Task.WaitAsync(RequestHeadersTimeout);
+
+				var helpLoaded = WaitForNavigatedAsync(webView, helpUrl);
+				await webView.EvaluateJavaScriptAsync("document.querySelector('a').click(); 'clicked';");
+				await helpLoaded;
+				var reloaded = WaitForNavigatedAsync(webView, helpUrl);
+				webView.Reload();
+				await reloaded;
+
+				Assert.Empty(server.RequestsFor("/canceled"));
+				var requests = server.RequestsFor("/help");
+				Assert.Equal(2, requests.Count);
+				AssertNoneCarryHeader(requests);
+			});
+		}
+
+		[Fact]
+		public async Task CanceledSourceDoesNotAuthorizeSameValueFromAnotherOrigin()
+		{
+			SetupBuilder();
+
+			using var destination = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("landing"));
+			var landingUrl = $"{destination.Origin}/landing";
+			using var origin = new LoopbackHttpServer(request => LoopbackHttpResponse.Redirect(
+				request.Path == "/start" ? "/hop" : landingUrl));
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue };
+			var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			void CancelFirstLanding(object? sender, WebNavigatingEventArgs args)
+			{
+				if (args.Url != landingUrl)
+					return;
+
+				args.Cancel = true;
+				webView.Navigating -= CancelFirstLanding;
+				cancelled.TrySetResult();
+			}
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				webView.Navigating += CancelFirstLanding;
+				webView.Source = new UrlWebViewSource { Url = landingUrl, Headers = headers };
+				await cancelled.Task.WaitAsync(RequestHeadersTimeout);
+				Assert.Empty(destination.RequestsFor("/landing"));
+
+				var loaded = WaitForNavigatedAsync(webView, landingUrl);
+				webView.Source = new UrlWebViewSource { Url = $"{origin.Origin}/start", Headers = headers };
+				await loaded;
+
+				AssertAllCarryHeader(origin.RequestsFor("/start"), expectedCount: 1);
+				AssertAllCarryHeader(origin.RequestsFor("/hop"), expectedCount: 1);
+				Assert.Null(Assert.Single(destination.RequestsFor("/landing")).GetHeader(RequestHeaderName));
+			});
+		}
+
+		[Fact]
+		public async Task PendingUrlLoadUsesReplacementCookieContainer()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var firstUrl = $"{server.Origin}/initial-cookies";
+			var url = $"{server.Origin}/replacement-cookies";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			var previousCookie = $"MauiPrevious{Guid.NewGuid():N}";
+			webView.Cookies.Add(new Uri(firstUrl), new Cookie(previousCookie, "old", "/"));
+			var replacement = new CookieContainer();
+			var cookieName = $"MauiReplacement{Guid.NewGuid():N}";
+			replacement.Add(new Uri(url), new Cookie(cookieName, "replacement", "/"));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var firstLoaded = WaitForNavigatedAsync(webView, firstUrl);
+				webView.Source = new UrlWebViewSource { Url = firstUrl };
+				await firstLoaded;
+				Assert.Contains($"{previousCookie}=old", Assert.Single(server.RequestsFor("/initial-cookies")).GetHeader("Cookie"));
+
+				var loaded = WaitForNavigatedAsync(webView, url);
+				webView.Source = new UrlWebViewSource
+				{
+					Url = url,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+				Assert.True(Assert.IsType<MauiWKWebView>(handler.PlatformView).HasPendingUrlLoad);
+				webView.Cookies = replacement;
+
+				await loaded;
+				var request = Assert.Single(server.RequestsFor("/replacement-cookies"));
+				Assert.Equal(RequestHeaderValue, request.GetHeader(RequestHeaderName));
+				var cookieHeader = request.GetHeader("Cookie");
+				Assert.Contains($"{cookieName}=replacement", cookieHeader);
+				Assert.DoesNotContain($"{previousCookie}=", cookieHeader);
+			});
+		}
+
+		[Fact]
+		public async Task ReplacedAppleLoadDoesNotSynchronizeAbandonedCookies()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
+			var abandoned = new Uri($"{server.Origin}/abandoned");
+			var replacement = new Uri($"{server.Origin}/replacement");
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			var cookieName = $"MauiAbandoned{Guid.NewGuid():N}";
+			webView.Cookies.Add(abandoned, new Cookie(cookieName, "obsolete", abandoned.AbsolutePath));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var platform = Assert.IsType<MauiWKWebView>(handler.PlatformView);
+				var abandonedLoad = platform.LoadUrlAsync(abandoned.AbsoluteUri,
+					new Dictionary<string, string> { [RequestHeaderName] = "obsolete" });
+				Assert.True(platform.HasPendingHeaderLoad);
+
+				var loaded = WaitForNavigatedAsync(webView, replacement.AbsoluteUri);
+				webView.Source = new UrlWebViewSource
+				{
+					Url = replacement.AbsoluteUri,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+				await abandonedLoad;
+				await loaded;
+
+				var reloaded = WaitForNavigatedAsync(webView, replacement.AbsoluteUri);
+				webView.Reload();
+				await reloaded;
+
+				Assert.Empty(server.RequestsFor(abandoned.AbsolutePath));
+				var cookies = await platform.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
+				Assert.DoesNotContain(cookies, cookie => cookie.Name == cookieName);
+				AssertAllCarryHeader(server.RequestsFor(replacement.AbsolutePath), expectedCount: 2);
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectWhileRetrievingAppleCookiesDoesNotAffectReplacementLoad()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path));
+			var abandoned = new Uri($"{server.Origin}/abandoned");
+			var replacement = new Uri($"{server.Origin}/replacement");
+			var cookieName = $"MauiReusePending{Guid.NewGuid():N}";
+			var abandonedCookieName = $"{cookieName}Abandoned";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			webView.Cookies.Add(abandoned, new Cookie(cookieName, "obsolete", "/"));
+			webView.Cookies.Add(abandoned, new Cookie(abandonedCookieName, "obsolete", abandoned.AbsolutePath));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var oldPlatformView = Assert.IsType<MauiWKWebView>(handler.PlatformView);
+				var abandonedLoad = oldPlatformView.LoadUrlAsync(abandoned.AbsoluteUri,
+					new Dictionary<string, string> { [RequestHeaderName] = "obsolete" });
+				Assert.True(oldPlatformView.HasPendingHeaderLoad);
+
+				IElementHandler elementHandler = handler;
+				elementHandler.DisconnectHandler();
+				var nextView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+				nextView.Cookies.Add(replacement, new Cookie(cookieName, "replacement", "/"));
+				handler.SetVirtualView(nextView);
+				try
+				{
+					Assert.NotSame(oldPlatformView, handler.PlatformView);
+					await handler.PlatformView.AttachAndRun(async () =>
+					{
+						var loaded = WaitForNavigatedAsync(nextView, replacement.AbsoluteUri);
+						nextView.Source = new UrlWebViewSource
+						{
+							Url = replacement.AbsoluteUri,
+							Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+						};
+						await abandonedLoad;
+						await loaded;
+
+						var reloaded = WaitForNavigatedAsync(nextView, replacement.AbsoluteUri);
+						nextView.Reload();
+						await reloaded;
+					});
+
+					Assert.Empty(server.RequestsFor(abandoned.AbsolutePath));
+					var requests = server.RequestsFor(replacement.AbsolutePath);
+					AssertAllCarryHeader(requests, expectedCount: 2);
+					Assert.All(requests, request => Assert.Contains($"{cookieName}=replacement", request.GetHeader("Cookie"), StringComparison.Ordinal));
+					Assert.Equal("obsolete", webView.Cookies.GetCookies(abandoned)[cookieName]?.Value);
+					var cookies = await handler.PlatformView.Configuration.WebsiteDataStore.HttpCookieStore.GetAllCookiesAsync();
+					Assert.DoesNotContain(cookies, cookie => cookie.Name == abandonedCookieName);
+				}
+				finally
+				{
+					elementHandler.DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task ReloadUsesReplacementCookieContainer()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/reload-cookies";
+			var cookieJar = new CookieContainer();
+			var cookieName = $"MauiReload{Guid.NewGuid():N}";
+			var uri = new Uri(url);
+			cookieJar.Add(uri, new Cookie(cookieName, "original", "/"));
+			var replacement = new CookieContainer();
+			replacement.Add(uri, new Cookie(cookieName, "replacement", "/"));
+			var webView = CreateWebViewWithHeaders(url);
+			webView.Cookies = cookieJar;
+			var loaded = WaitForNavigatedAsync(webView, url);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await loaded;
+				var reloaded = WaitForNavigatedAsync(webView, url);
+				var reload = WebViewHandler.ReloadAsync(handler, webView);
+				Assert.False(reload.IsCompleted, "The reload must still be waiting for native cookie synchronization.");
+				webView.Cookies = replacement;
+
+				await reload;
+				await reloaded;
+				var requests = server.RequestsFor("/reload-cookies");
+				AssertAllCarryHeader(requests, expectedCount: 2);
+				Assert.Contains($"{cookieName}=original", requests[0].GetHeader("Cookie"));
+				Assert.Contains($"{cookieName}=replacement", requests[1].GetHeader("Cookie"));
+			});
+		}
+
+		[Fact]
+		public async Task EmptyCookieContainerClearsVisitedHostOnHandlerReuse()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/handler-reuse";
+			var cookieName = $"MauiReuse{Guid.NewGuid():N}";
+			var cookieJar = new CookieContainer();
+			cookieJar.Add(new Uri(url), new Cookie(cookieName, "original", "/")
+			{
+				Expires = DateTime.UtcNow.AddMinutes(5),
+			});
+			var webView = new WebView { Cookies = cookieJar, WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				webView.Source = new UrlWebViewSource { Url = url };
+				await loaded;
+				Assert.Contains($"{cookieName}=original", Assert.Single(server.RequestsFor("/handler-reuse")).GetHeader("Cookie"));
+
+				IElementHandler elementHandler = handler;
+				elementHandler.DisconnectHandler();
+				var replacement = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+				handler.SetVirtualView(replacement);
+				try
+				{
+					await handler.PlatformView.AttachAndRun(async () =>
+					{
+						var replacementLoaded = WaitForNavigatedAsync(replacement, url);
+						replacement.Source = new UrlWebViewSource { Url = url };
+						await replacementLoaded;
+					});
+
+					var requests = server.RequestsFor("/handler-reuse");
+					Assert.Equal(2, requests.Count);
+					Assert.DoesNotContain($"{cookieName}=", requests[1].GetHeader("Cookie") ?? string.Empty);
+				}
+				finally
+				{
+					elementHandler.DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task PlainUrlCanBeLoadedFromCreatePlatformView()
+		{
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("constructor load"));
+			var url = $"{server.Origin}/construction";
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => new ConstructionLoadWebViewHandler(url))));
+
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var loaded = WaitForNavigatedAsync(webView, url);
+
+			await AttachAndRun(webView, async handler =>
+			{
+				var webViewHandler = Assert.IsType<ConstructionLoadWebViewHandler>(handler);
+				Assert.Null(webView.Source);
+				Assert.Null(webViewHandler.RequestHeaders);
+				await loaded;
+				await AssertPageTextAsync(webView, "constructor load");
+				Assert.Null(webViewHandler.RequestHeaders);
+
+				var reloaded = WaitForNavigatedAsync(webView, url);
+				webView.Reload();
+				await reloaded;
+				Assert.Null(webViewHandler.RequestHeaders);
+			});
+		}
+
+		sealed class ConstructionLoadWebViewHandler(string url) : WebViewHandler
+		{
+			protected override WKWebView CreatePlatformView()
+			{
+				var view = new MauiWKWebView(this);
+				view.LoadUrl(url);
+				return view;
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task BundledFileCanBeLoadedFromCreatePlatformViewWithCookies(bool useAbsoluteUrl)
+		{
+			var url = NSBundle.MainBundle.GetUrlForResource("index", "html", "HybridTestRoot").AbsoluteString;
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<WebView>(_ => new ConstructionLoadWebViewHandler(
+					useAbsoluteUrl ? url : "HybridTestRoot/index.html"))));
+
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			var loaded = WaitForNavigatedAsync(webView, url);
+
+			await AttachAndRun(webView, async handler =>
+			{
+				Assert.IsType<ConstructionLoadWebViewHandler>(handler);
+				Assert.Null(webView.Source);
+				await loaded;
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task StandaloneWebViewLoadsBundleFile(bool useAbsoluteUrl)
+		{
+			await InvokeOnMainThreadAsync(() => AssertNativeManagedBundleLoad(new WebViewHandler(), useAbsoluteUrl));
+		}
+
+		[Fact]
+		public async Task SecondNativeManagedWebViewLoadsRelativeBundleFile()
+		{
+			SetupBuilder();
+
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun<WebViewHandler>(webView, handler => AssertNativeManagedBundleLoad(handler, useAbsoluteUrl: false));
+		}
+
+		[Fact]
+		public async Task SecondNativeManagedWebViewLoadsRegisteredSchemeWithCookies()
+		{
+			SetupBuilder();
+
+			const string scheme = "maui-test";
+			const string url = scheme + "://bundle/page";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				using var schemeHandler = new BundleSchemeHandler();
+				using var configuration = new WKWebViewConfiguration();
+				configuration.SetUrlSchemeHandler(schemeHandler, scheme);
+				using var view = new MauiWKWebView(CoreGraphics.CGRect.Empty, handler, configuration);
+				using var nativeDelegate = new StandaloneNavigationDelegate();
+				view.NavigationDelegate = nativeDelegate;
+
+				await view.AttachAndRun(async () =>
+				{
+					view.LoadUrl(url);
+					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+					Assert.Equal("custom scheme", (await view.EvaluateJavaScriptAsync("document.body.innerText")).ToString());
+				});
+			});
+		}
+
+		sealed class BundleSchemeHandler : NSObject, IWKUrlSchemeHandler
+		{
+			[Export("webView:startURLSchemeTask:")]
+			public void StartUrlSchemeTask(WKWebView webView, IWKUrlSchemeTask task)
+			{
+				using var data = NSData.FromString("<html><body>custom scheme</body></html>");
+				using var response = new NSUrlResponse(task.Request.Url!, "text/html", (nint)data.Length, "utf-8");
+				task.DidReceiveResponse(response);
+				task.DidReceiveData(data);
+				task.DidFinish();
+			}
+
+			[Export("webView:stopURLSchemeTask:")]
+			public void StopUrlSchemeTask(WKWebView webView, IWKUrlSchemeTask task)
+			{
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(true, false, true, false)]
+		[InlineData(true, false, true, true)]
+		public async Task SecondNativeManagedWebViewLoadsHttpUrl(bool withCookieContainer, bool withUnrelatedCookie, bool withDestinationCookie, bool replaceContainer)
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/plain";
+			var webView = new WebView
+			{
+				WidthRequest = 100,
+				HeightRequest = 100,
+				Cookies = withCookieContainer ? new CookieContainer() : null,
+			};
+			if (withUnrelatedCookie)
+				webView.Cookies!.Add(new Uri("https://unrelated.example.test"), new Cookie("MauiOther", "present", "/"));
+			var cookieName = $"MauiSecondary{Guid.NewGuid():N}";
+			if (withDestinationCookie)
+				webView.Cookies!.Add(new Uri(url), new Cookie(cookieName, "ready", "/"));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				using var view = new MauiWKWebView(handler);
+				using var nativeDelegate = new StandaloneNavigationDelegate();
+				view.NavigationDelegate = nativeDelegate;
+
+				await view.AttachAndRun(async () =>
+				{
+					var load = view.LoadUrlAsync(url, null);
+					if (replaceContainer)
+					{
+						Assert.False(load.IsCompleted);
+						var replacement = new CookieContainer();
+						replacement.Add(new Uri(url), new Cookie(cookieName, "replacement", "/"));
+						webView.Cookies = replacement;
+					}
+					await load;
+					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+					if (withDestinationCookie)
+					{
+						var cookie = Assert.Single(server.RequestsFor("/plain")).GetHeader("Cookie");
+						Assert.Contains($"{cookieName}={(replaceContainer ? "replacement" : "ready")}", cookie);
+						if (replaceContainer)
+							Assert.DoesNotContain($"{cookieName}=ready", cookie);
+					}
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SecondWebViewWithMauiDelegateAllowsNativeNavigation(bool usePlainWebView)
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/plain";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			bool navigating = false;
+			webView.Navigating += (_, args) => navigating |= args.Url == url;
+			var navigated = WaitForNavigatedAsync(webView, url);
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				using WKWebView view = usePlainWebView
+					? new WKWebView(CoreGraphics.CGRect.Empty, new WKWebViewConfiguration())
+					: new MauiWKWebView(handler);
+				using var navigationDelegate = new MauiWebViewNavigationDelegate(handler);
+				view.NavigationDelegate = navigationDelegate;
+				using var request = new NSUrlRequest(new NSUrl(url));
+				await view.AttachAndRun(async () =>
+				{
+					view.LoadRequest(request);
+					await navigated;
+					Assert.True(navigating);
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task SecondWebViewSynchronizesCookiesForVisitedHost(bool clearCookies, bool usePlainWebView)
+		{
+			SetupBuilder();
+
+			var cookieName = $"MauiSecondary{Guid.NewGuid():N}";
+			using var server = new LoopbackHttpServer(request => LoopbackHttpResponse.Html(request.Path) with
+			{
+				SetCookie = request.Path == "/second" && !clearCookies ? $"{cookieName}=refreshed; Path=/" : null,
+			});
+			var initial = new Uri($"{server.Origin}/initial");
+			var second = $"{server.Origin}/second";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			webView.Cookies.Add(initial, new Cookie(cookieName, "old", "/"));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var initialLoaded = WaitForNavigatedAsync(webView, initial.AbsoluteUri);
+				webView.Source = new UrlWebViewSource { Url = initial.AbsoluteUri };
+				await initialLoaded;
+				Assert.Contains($"{cookieName}=old", Assert.Single(server.RequestsFor("/initial")).GetHeader("Cookie"));
+				if (clearCookies)
+					webView.Cookies = new CookieContainer();
+
+				using WKWebView view = usePlainWebView
+					? new WKWebView(CoreGraphics.CGRect.Empty, handler.PlatformView.Configuration)
+					: new MauiWKWebView(handler);
+				using var navigationDelegate = new MauiWebViewNavigationDelegate(handler);
+				view.NavigationDelegate = navigationDelegate;
+				var loaded = WaitForNavigatedAsync(webView, second);
+
+				await view.AttachAndRun(async () =>
+				{
+					if (view is MauiWKWebView mauiWebView)
+						mauiWebView.LoadUrl(second);
+					else
+						view.LoadRequest(new NSUrlRequest(new NSUrl(second)));
+					await loaded;
+					var request = Assert.Single(server.RequestsFor("/second"));
+					if (clearCookies)
+						Assert.DoesNotContain($"{cookieName}=", request.GetHeader("Cookie") ?? "");
+					else
+						await AssertHelpers.AssertEventually(() => webView.Cookies.GetCookies(initial)[cookieName]?.Value == "refreshed");
+				});
+			});
+		}
+
+		[Fact]
+		public async Task IsolatedSecondWebViewLoadsPlainUrlWithoutPrimaryCookies()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(_ => LoopbackHttpResponse.Html("ready"));
+			var url = $"{server.Origin}/isolated";
+			var cookieName = $"MauiIsolated{Guid.NewGuid():N}";
+			var isolatedCookieName = $"{cookieName}Native";
+			var webView = new WebView { Cookies = new CookieContainer(), WidthRequest = 100, HeightRequest = 100 };
+			webView.Cookies.Add(new Uri(url), new Cookie(cookieName, "primary", "/"));
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				using var dataStore = WKWebsiteDataStore.NonPersistentDataStore;
+				using var configuration = new WKWebViewConfiguration { WebsiteDataStore = dataStore };
+				using var view = new MauiWKWebView(CoreGraphics.CGRect.Empty, handler, configuration);
+				using var nativeDelegate = new StandaloneNavigationDelegate();
+				view.NavigationDelegate = nativeDelegate;
+
+				await view.AttachAndRun(async () =>
+				{
+					using var nativeCookie = new NSHttpCookie(new Cookie(isolatedCookieName, "isolated", "/", new Uri(url).Host));
+					await dataStore.HttpCookieStore.SetCookieAsync(nativeCookie);
+					view.LoadUrl(url);
+					Assert.Equal(url, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+					var cookies = Assert.Single(server.RequestsFor("/isolated")).GetHeader("Cookie");
+					Assert.Contains($"{isolatedCookieName}=isolated", cookies, StringComparison.Ordinal);
+					Assert.DoesNotContain($"{cookieName}=", cookies, StringComparison.Ordinal);
+				});
+			});
+		}
+
+		static async Task AssertNativeManagedBundleLoad(WebViewHandler handler, bool useAbsoluteUrl)
+		{
+			using var view = new MauiWKWebView(handler);
+			using var nativeDelegate = new StandaloneNavigationDelegate();
+			view.NavigationDelegate = nativeDelegate;
+			var expected = NSBundle.MainBundle.GetUrlForResource("index", "html", "HybridTestRoot").AbsoluteString;
+
+			await view.AttachAndRun(async () =>
+			{
+				view.LoadUrl(useAbsoluteUrl ? expected : "HybridTestRoot/index.html");
+				Assert.Equal(expected, await nativeDelegate.Finished.Task.WaitAsync(RequestHeadersTimeout));
+			});
+			GC.KeepAlive(handler);
+		}
+
+		sealed class StandaloneNavigationDelegate : WKNavigationDelegate
+		{
+			public TaskCompletionSource<string?> Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public override void DidFinishNavigation(WKWebView webView, WKNavigation? navigation) =>
+				Finished.TrySetResult(webView.Url?.AbsoluteString);
+		}
+
+		[Fact]
+		public async Task ReplacementSourceKeepsHeadersBeforeFirstPolicy()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var url = $"{server.Origin}/protected";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				webView.Source = new UrlWebViewSource
+				{
+					Url = $"{server.Origin}/obsolete",
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = "obsolete" },
+				};
+				webView.Source = new UrlWebViewSource
+				{
+					Url = url,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+
+				await loaded;
+				await AssertPageTextAsync(webView, "authorized");
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 1);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task IndependentNativeRequestKeepsHeadersUsedByPreviousSource(bool sameOrigin)
+		{
+			SetupBuilder();
+
+			using var source = new LoopbackHttpServer(HeaderGatedRoutes);
+			using var second = new LoopbackHttpServer(HeaderGatedRoutes);
+			var destination = sameOrigin ? source : second;
+			var webView = CreateWebViewWithHeaders($"{source.Origin}/protected");
+			var sourceLoaded = WaitForNavigatedAsync(webView, $"{source.Origin}/protected");
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				await sourceLoaded;
+				var uri = $"{destination.Origin}/protected?native=1";
+				var loaded = WaitForNavigatedAsync(webView, uri);
+				using var nativeUrl = new NSUrl(uri);
+				using var request = MauiWKWebView.CreateRequest(nativeUrl,
+					new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue });
+				handler.PlatformView.LoadRequest(request);
+
+				await loaded;
+				await AssertPageTextAsync(webView, "authorized");
+				AssertAllCarryHeader(destination.RequestsFor("/protected"), expectedCount: sameOrigin ? 2 : 1);
+			});
+		}
+
+		[Fact]
+		public async Task DirectRequestDelegateKeepsOriginalHeadersForReload()
+		{
+			SetupBuilder();
+
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var url = $"{server.Origin}/protected";
+			var webView = new WebView { WidthRequest = 100, HeightRequest = 100 };
+			var headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue };
+
+			await AttachAndRun<WebViewHandler>(webView, async handler =>
+			{
+				var loaded = WaitForNavigatedAsync(webView, url);
+				Assert.Null(handler.RequestHeaders);
+				((IWebViewRequestDelegate)handler.PlatformView).LoadUrl(url, headers);
+				headers.Clear();
+				await loaded;
+				Assert.NotNull(handler.RequestHeaders);
+
+				var reloaded = WaitForNavigatedAsync(webView, url);
+				webView.Reload();
+				await reloaded;
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 2);
+			});
+		}
+
 		[Fact(DisplayName = "HTML content is restored after the web content process terminates")]
 		public async Task HtmlContentIsRestoredAfterWebContentProcessTerminates()
 		{

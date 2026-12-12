@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using Android.Content;
 using Android.OS;
 using Android.Views;
@@ -6,7 +7,7 @@ using Android.Webkit;
 
 namespace Microsoft.Maui.Platform
 {
-	public class MauiWebView : WebView, IWebViewDelegate
+	public class MauiWebView : WebView, IWebViewDelegate, IWebViewRequestDelegate
 	{
 		public const string AssetBaseUrl = "file:///android_asset/";
 
@@ -14,11 +15,46 @@ namespace Microsoft.Maui.Platform
 		bool _hasSwipeViewParent;
 		float _lastTouchY;
 		volatile bool _detachPending;
+		string? _approvedIndependentUrl;
+		WebNavigationEvent? _independentNavigationEvent;
+		int? _decidingPlainNavigationVersion;
+		int? _deferredLayoutNavigationVersion;
+
+		internal bool DefersLayoutPage(IWebView webView) =>
+			_decidingPlainNavigationVersion == _handler.NavigationVersion ||
+			(_deferredLayoutNavigationVersion == _handler.NavigationVersion &&
+				webView is IWebViewSourceChangeState { QueuedSourceChanges: not null });
+
+		internal void EndLayoutPageDeferral() => _deferredLayoutNavigationVersion = null;
+
+		internal bool IsIndependentView(WebViewHandler handler) =>
+			ReferenceEquals(_handler, handler) && ((IElementHandler)handler).PlatformView is WebView attachedView &&
+			!ReferenceEquals(attachedView, this) && attachedView.IsAlive() && this.IsAlive();
+
+		internal WebNavigationEvent IndependentNavigationEvent => _independentNavigationEvent ?? _handler.CurrentNavigationEvent;
+
+		internal bool IsCurrentIndependentNavigation(IWebView view, int navigationVersion, int sourceVersion) =>
+			_handler.NavigationVersion == navigationVersion ||
+			// A single Source clear can start a synthetic layout page, not replace the secondary navigation.
+			(view.Source is null && _handler.SourceVersion == sourceVersion + 1 &&
+				_handler.NavigationVersion == navigationVersion + 1 &&
+				((IElementHandler)_handler).PlatformView is MauiWebView { IsLoadingForLayout: true });
+
+		internal void ApproveIndependentNavigation(string? url) => _approvedIndependentUrl = url;
+
+		internal bool TakeIndependentNavigationApproval(string? url)
+		{
+			var approvedUrl = _approvedIndependentUrl;
+			_approvedIndependentUrl = null;
+			return approvedUrl is not null && string.Equals(approvedUrl, url, StringComparison.Ordinal);
+		}
 
 		// Tracks whether about:blank was loaded synthetically for layout (null source).
 		// MauiWebViewClient clears this entry from the native back stack once the real URL loads,
 		// preventing CanGoBack() returning true unexpectedly. Fixes #35788.
 		internal bool IsLoadingForLayout { get; set; }
+
+		internal bool NeedsLayoutPage() => !CanGoBack() && !CanGoForward();
 
 		public MauiWebView(WebViewHandler handler, Context context) : base(context)
 		{
@@ -134,31 +170,125 @@ namespace Microsoft.Maui.Platform
 
 		void IWebViewDelegate.LoadHtml(string? html, string? baseUrl)
 		{
-			_handler?.CurrentNavigationEvent = WebNavigationEvent.NewPage;
+			_approvedIndependentUrl = null;
+			if (ReferenceEquals(((IElementHandler)_handler).PlatformView, this))
+			{
+				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
+				_handler.RequestHeaders?.BeginOtherNavigation();
+			}
+			else
+			{
+				_independentNavigationEvent = WebNavigationEvent.NewPage;
+			}
 
 			LoadDataWithBaseURL(baseUrl ?? AssetBaseUrl, html ?? string.Empty, "text/html", "UTF-8", null);
 		}
 
-		void IWebViewDelegate.LoadUrl(string? url)
-		{
-			if (!_handler.NavigatingCanceled(url))
-			{
-				_handler?.CurrentNavigationEvent = WebNavigationEvent.NewPage;
+		void IWebViewDelegate.LoadUrl(string? url) => LoadUrlCore(url, null);
 
-				if (url is not null && !url.StartsWith("/", StringComparison.InvariantCultureIgnoreCase) && !Uri.TryCreate(url, UriKind.Absolute, out _))
+		void IWebViewRequestDelegate.LoadUrl(string? url, IReadOnlyDictionary<string, string>? headers) => LoadUrlCore(url, headers);
+
+		void LoadUrlCore(string? url, IReadOnlyDictionary<string, string>? headers)
+		{
+			IElementHandler handler = _handler;
+			var view = handler.VirtualView;
+			var platformView = handler.PlatformView;
+			var version = _handler.SourceVersion;
+			if (!ReferenceEquals(platformView, this))
+			{
+				_approvedIndependentUrl = null;
+				if (headers is not { Count: > 0 } && view is IWebView nativeManagedView &&
+					platformView is WebView attachedView && attachedView.IsAlive() && !string.IsNullOrWhiteSpace(url))
 				{
-					// URLs like "index.html" can't possibly load, so try "file:///android_asset/index.html"
-					url = AssetBaseUrl + url;
+					if (nativeManagedView.Cookies is not null && WebViewHandler.CreateUriForCookies(url) is { } uri &&
+						(uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+						_handler.SyncPlatformCookies(url);
+
+					if (!nativeManagedView.Navigating(IndependentNavigationEvent, url) &&
+						ReferenceEquals(handler.PlatformView, attachedView) && ReferenceEquals(handler.VirtualView, view) &&
+						(_handler.SourceVersion == version || nativeManagedView.Source is null) &&
+						attachedView.IsAlive() && this.IsAlive())
+					{
+						var requestUrl = ResolveUrl(url);
+						_independentNavigationEvent = WebNavigationEvent.NewPage;
+						ApproveIndependentNavigation(requestUrl);
+						LoadUrl(requestUrl);
+					}
 				}
 
-				LoadUrl(url ?? string.Empty);
+				return;
+			}
+
+			var navigationVersion = _handler.BeginNavigation();
+			var headerSnapshot = headers is { Count: > 0 } ? new Dictionary<string, string>(headers) : null;
+			bool canceled = headerSnapshot is null
+				? IsPlainNavigationCanceled(url, navigationVersion)
+				: _handler.NavigatingCanceled(url);
+
+			if (!ReferenceEquals(handler.PlatformView, this) || !ReferenceEquals(handler.VirtualView, view) ||
+				_handler.NavigationVersion != navigationVersion)
+				return;
+
+			if (!canceled && (_handler.SourceVersion == version || (headerSnapshot is null && view is IWebView { Source: null })))
+			{
+				_handler.CurrentNavigationEvent = WebNavigationEvent.NewPage;
+				var requestUrl = ResolveUrl(url);
+
+				if (headerSnapshot is not null)
+				{
+					// Android itself sends the headers to the target of any redirect: MauiWebViewClient.ShouldOverrideUrlLoading
+					// keeps them on the origin of url.
+					_handler.GetOrCreateRequestHeaders().BeginRequest(requestUrl, headerSnapshot);
+					LoadUrl(requestUrl, headerSnapshot);
+				}
+				else
+				{
+					_handler.RequestHeaders?.BeginOtherNavigation();
+					LoadUrl(requestUrl);
+				}
 			}
 		}
+
+		internal bool IsPlainNavigationCanceled(string? url, int navigationVersion)
+		{
+			IElementHandler handler = _handler;
+			var view = handler.VirtualView;
+			var sourceVersion = _handler.SourceVersion;
+			var sourceChanges = view as IWebViewSourceChangeState;
+			bool hadQueuedSourceChange = sourceChanges?.QueuedSourceChanges is { Count: > 0 };
+			var previousVersion = _decidingPlainNavigationVersion;
+			_decidingPlainNavigationVersion = navigationVersion;
+			bool canceled;
+			try
+			{
+				canceled = _handler.NavigatingCanceled(url);
+			}
+			finally
+			{
+				_decidingPlainNavigationVersion = previousVersion;
+			}
+
+			if (ReferenceEquals(handler.PlatformView, this) && ReferenceEquals(handler.VirtualView, view) &&
+				_handler.NavigationVersion == navigationVersion)
+			{
+				if (canceled && _handler.SourceVersion != sourceVersion && view is IWebView { Source: null } clearedView)
+					_handler.ApplyDeferredLayoutPage(clearedView);
+				else if (!canceled && !hadQueuedSourceChange && sourceChanges?.QueuedSourceChanges is { ClearsSource: true })
+					_deferredLayoutNavigationVersion = navigationVersion;
+			}
+
+			return canceled;
+		}
+
+		static string ResolveUrl(string? url) =>
+			url is not null && !url.StartsWith("/", StringComparison.InvariantCultureIgnoreCase) &&
+			!Uri.TryCreate(url, UriKind.Absolute, out _) ? AssetBaseUrl + url : url ?? string.Empty;
 
 		protected override void Dispose(bool disposing)
 		{
 			if (disposing)
 			{
+				_approvedIndependentUrl = null;
 				_detachPending = false;
 				RefreshViewWebViewScrollCapture.Detach(this);
 			}
