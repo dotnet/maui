@@ -908,12 +908,27 @@ namespace Microsoft.Maui.Controls
 			if (binding?.GetRealizedMode(SelectedItemProperty) != BindingMode.TwoWay)
 				return null;
 
-			var sourceBinding = binding is MultiBinding { Bindings.Count: 1 } multi ? multi.Bindings[0] : binding;
-			return sourceBinding is TypedBindingBase
+			if (binding is not MultiBinding multi)
+				return AsTwoWayTypedAncestorItemBinding(binding);
+
+			TypedBindingBase ancestor = null;
+			for (var i = 0; i < multi.Bindings.Count; i++)
+			{
+				var child = multi.Bindings[i];
+				if (AsTwoWayTypedAncestorItemBinding(child) is { } candidate && ancestor is null)
+					ancestor = candidate;
+				else if (!HasExplicitSource(child) || child.Mode is not (BindingMode.OneWay or BindingMode.OneTime))
+					return null;
+			}
+
+			return ancestor;
+		}
+
+		static TypedBindingBase AsTwoWayTypedAncestorItemBinding(BindingBase binding) =>
+			binding is TypedBindingBase
 			{
 				Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext }
 			} ancestor && ancestor.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay ? ancestor : null;
-		}
 
 		static bool HasTypedAncestorSource(BindingBase binding)
 		{
@@ -1646,7 +1661,7 @@ namespace Microsoft.Maui.Controls
 			{
 				var context = BindingContext;
 				if (itemSelection is MultiBinding multiBinding)
-					multiBinding.ReapplySingleChildForBindingContextChange(ancestorItem);
+					multiBinding.ReapplyChildForBindingContextChange(ancestorItem);
 				else
 					RefreshReattachedAncestorSelection(SelectedItemProperty, ancestorItem);
 				if (!ReferenceEquals(context, BindingContext))

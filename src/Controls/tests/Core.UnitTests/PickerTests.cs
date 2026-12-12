@@ -5532,9 +5532,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, true, false, false, true)]
 		[InlineData(false, false, false, false, false, false, false, true)]
 		[InlineData(true, false, false, false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, false, false, true, true)]
+		[InlineData(true, false, false, false, false, false, false, true, true)]
 		public void TypedAncestorTwoWayItemRetainsBindingContextChangedOrderWithUnboundItems(bool mutateItems,
 			bool assignItemsSource = false, bool startWithItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false,
-			bool bindAncestorItems = false, bool useItemsMultiBinding = false, bool useItemMultiBinding = false)
+			bool bindAncestorItems = false, bool useItemsMultiBinding = false, bool useItemMultiBinding = false, bool useAuxiliary = false)
 		{
 			var picker = bindSelfItems
 				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
@@ -5576,7 +5578,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 			};
 			if (useItemMultiBinding)
-				itemBinding = new MultiBinding { Bindings = [itemBinding], Converter = new PickerItemConverter(), Mode = BindingMode.TwoWay };
+				itemBinding = new MultiBinding
+				{
+					Bindings = useAuxiliary ? [new Binding(nameof(PickerSelectionContext.Caption), BindingMode.OneWay,
+						source: new PickerSelectionContext(null) { Caption = "Auxiliary" }), itemBinding] : [itemBinding],
+					Converter = new PickerItemConverter(sourceIndex: useAuxiliary ? 1 : 0),
+					Mode = BindingMode.TwoWay
+				};
 			picker.SetBinding(Picker.SelectedItemProperty, itemBinding);
 			if (mutateItems)
 			{
