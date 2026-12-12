@@ -4273,6 +4273,53 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ManagedReplacementPreservesPendingNativeRangeChange(bool replaceBefore)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A", "B", "C" };
+				var second = new List<string> { "D" };
+				var observed = new ObservableCollection<string> { "Observed" };
+				var offset = replaceBefore ? 1 : 0;
+				var groups = new ObservableCollection<IList<string>> { first, second };
+				groups.Insert(replaceBefore ? 0 : groups.Count, observed);
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var removals = new RemovalObserver();
+				using var changes = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(removals);
+				adapter.RegisterAdapterDataObserver(changes);
+				try
+				{
+					second.AddRange(first.GetRange(1, 2));
+					first.RemoveRange(1, 2);
+					adapter.NotifyItemRangeChanged(offset + 1, 1);
+					changes.Changes.Clear();
+					observed[0] = "Replacement";
+					Assert.Equal((replaceBefore ? 0 : 4, 1), Assert.Single(changes.Changes));
+					adapter.NotifyItemRangeChanged(offset + 2, 2);
+
+					var previousCount = adapter.ItemCount;
+					groups.RemoveAt(offset);
+					Assert.Equal((offset, 1), Assert.Single(removals.Removals));
+					Assert.Equal(previousCount - 1, adapter.ItemCount);
+					Assert.Equal(0, removals.ResetCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(changes);
+					adapter.UnregisterAdapterDataObserver(removals);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, "forward")]
 		[InlineData(true, "forward")]
 		[InlineData(false, "backward")]

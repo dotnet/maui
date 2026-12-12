@@ -559,9 +559,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupChange(int position, int count)
 		{
+			// A managed replacement does not shift rows or publish a native group boundary.
+			if (count > 0 && _notifier is AdapterNotifier notifier && notifier.TryConsumeRangeChange(position, count))
+				return;
+
 			var pending = _pendingNativeRangeChange;
 			_pendingNativeRangeChange = null;
-			if (count <= 0 || _notifier is AdapterNotifier notifier && notifier.TryConsumeRangeChange(position, count))
+			if (count <= 0)
 				return;
 
 			_unreconciledNativeInsertion = null;
