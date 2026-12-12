@@ -2472,15 +2472,26 @@ namespace Microsoft.Maui.DeviceTests
 				(view, _) => view.ScrollTo(index, position: ScrollToPosition.Start, animate: false), reachesAppend);
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task DirectPlatformScrollToQueuedAppendWaitsForSnapshot(bool byIndex) =>
-			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepScrollOffset, (view, item) =>
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task DirectPlatformScrollToQueuedAppendWaitsForSnapshot(bool byIndex, bool concrete)
+		{
+			OffsetCollectionRecyclerView platform = null;
+			await AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepScrollOffset, (view, item) =>
 			{
-				var recycler = (IMauiRecyclerView<ReorderableItemsView>)view.Handler.PlatformView;
-				recycler.ScrollTo(byIndex ? new ScrollToRequestEventArgs(100, -1, ScrollToPosition.Start, false) :
-					new ScrollToRequestEventArgs(item, null, ScrollToPosition.Start, false));
-			}, reachesAppend: true);
+				platform = Assert.IsType<OffsetCollectionRecyclerView>(view.Handler.PlatformView);
+				var args = byIndex ? new ScrollToRequestEventArgs(100, -1, ScrollToPosition.Start, false) :
+					new ScrollToRequestEventArgs(item, null, ScrollToPosition.Start, false);
+				platform.TrackedScrollRequest = args;
+				if (concrete)
+					platform.ScrollTo(args);
+				else
+					((IMauiRecyclerView<ReorderableItemsView>)platform).ScrollTo(args);
+			}, reachesAppend: true, useOffsetHandler: true);
+			Assert.Equal(1, platform.TrackedPlatformScrolls);
+		}
 
 		[Theory]
 		[InlineData(-2, false, false)]
@@ -3000,7 +3011,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		Task AssertScrollToQueuedAppend(ItemsUpdatingScrollMode updatingMode, Action<CollectionView, string> scroll,
-			bool reachesAppend, int? expectedFirst = null, bool expectAnchored = false)
+			bool reachesAppend, int? expectedFirst = null, bool expectAnchored = false, bool useOffsetHandler = false)
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
 			var view = CreateCollectionView(items);
@@ -3037,7 +3048,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(expectedFirst ?? firstVisible, manager.FindFirstVisibleItemPosition());
 				if (expectAnchored)
 					Assert.True(view.IsAnchored);
-			});
+			}, useOffsetHandler);
 		}
 
 		[Theory]
@@ -3548,9 +3559,13 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			public int CustomScrolls { get; private set; }
 			public bool OffsetInRequestHook { get; set; }
+			public ScrollToRequestEventArgs TrackedScrollRequest { get; set; }
+			public int TrackedPlatformScrolls { get; private set; }
 
 			public override void ScrollTo(ScrollToRequestEventArgs args)
 			{
+				if (ReferenceEquals(args, TrackedScrollRequest))
+					TrackedPlatformScrolls++;
 				base.ScrollTo(args);
 				if (!OffsetInRequestHook)
 					ApplyOffset(args);
