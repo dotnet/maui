@@ -22,9 +22,14 @@ namespace Microsoft.Maui.DeviceTests
 		readonly TcpListener _listener;
 		readonly CancellationTokenSource _cts = new();
 		readonly List<RecordedRequest> _requests = new();
-		readonly Func<RecordedRequest, LoopbackHttpResponse> _respond;
+		readonly Func<RecordedRequest, CancellationToken, Task<LoopbackHttpResponse>> _respond;
 
 		public LoopbackHttpServer(Func<RecordedRequest, LoopbackHttpResponse> respond)
+			: this((request, _) => Task.FromResult(respond(request)))
+		{
+		}
+
+		public LoopbackHttpServer(Func<RecordedRequest, CancellationToken, Task<LoopbackHttpResponse>> respond)
 		{
 			_respond = respond;
 			_listener = new TcpListener(IPAddress.Loopback, 0);
@@ -95,7 +100,7 @@ namespace Microsoft.Maui.DeviceTests
 					lock (_requests)
 						_requests.Add(request);
 
-					var response = _respond(request);
+					var response = await _respond(request, _cts.Token);
 					await WriteAsync(stream, response, _cts.Token);
 				}
 				catch

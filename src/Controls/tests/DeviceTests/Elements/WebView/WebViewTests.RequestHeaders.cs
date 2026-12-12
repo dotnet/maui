@@ -198,6 +198,71 @@ namespace Microsoft.Maui.DeviceTests
 				AssertAllCarryHeader(server.RequestsFor(replacement.AbsolutePath), expectedCount: 2);
 			});
 		}
+
+		[Fact]
+		public async Task SameUrlIframeDoesNotSharePendingWindowsSourceHeaders()
+		{
+			SetupBuilder();
+
+			var topLevelRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var iframeRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var finishTopLevel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using var server = new LoopbackHttpServer(async (request, cancellationToken) =>
+			{
+				if (request.Path == "/start-iframe")
+				{
+					await topLevelRequest.Task.WaitAsync(RequestHeadersTimeout, cancellationToken);
+					return LoopbackHttpResponse.Html("");
+				}
+
+				if (request.Path != "/private")
+					return LoopbackHttpResponse.Html("public");
+
+				if (request.GetHeader("Sec-Fetch-Dest") == "iframe")
+				{
+					iframeRequest.TrySetResult();
+					return LoopbackHttpResponse.Html("iframe");
+				}
+
+				topLevelRequest.TrySetResult();
+				await finishTopLevel.Task.WaitAsync(RequestHeadersTimeout, cancellationToken);
+				return LoopbackHttpResponse.Html("top level");
+			});
+			var publicUrl = $"{server.Origin}/public";
+			var privateUrl = $"{server.Origin}/private";
+			var webView = new WebView { Source = publicUrl, WidthRequest = 100, HeightRequest = 100 };
+			var publicLoaded = WaitForNavigatedAsync(webView, publicUrl);
+
+			await AttachAndRun<WebViewHandler>(webView, async _ =>
+			{
+				await publicLoaded;
+				await webView.EvaluateJavaScriptAsync(
+					"fetch('/start-iframe').then(() => { document.body.appendChild(document.createElement('iframe')).src = '/private'; }); 'armed';");
+				var privateLoaded = WaitForNavigatedAsync(webView, privateUrl);
+				webView.Source = new UrlWebViewSource
+				{
+					Url = privateUrl,
+					Headers = new Dictionary<string, string> { [RequestHeaderName] = RequestHeaderValue },
+				};
+				try
+				{
+					await topLevelRequest.Task.WaitAsync(RequestHeadersTimeout);
+					await iframeRequest.Task.WaitAsync(RequestHeadersTimeout);
+				}
+				finally
+				{
+					finishTopLevel.TrySetResult();
+				}
+
+				await privateLoaded;
+				var requests = server.RequestsFor("/private");
+				Assert.Equal(2, requests.Count);
+				Assert.Equal(RequestHeaderValue, requests[0].GetHeader(RequestHeaderName));
+				Assert.Equal("iframe", requests[1].GetHeader("Sec-Fetch-Dest"));
+				Assert.Null(requests[1].GetHeader(RequestHeaderName));
+				Assert.All(requests, request => Assert.Null(request.GetHeader(Platform.MauiWebView.NavigationRequestMarkerHeader)));
+			});
+		}
 #endif
 
 #if ANDROID
