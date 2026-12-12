@@ -797,6 +797,18 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Null(CssVariableResolver.Resolve("var(--chunk)var(--chunk)", variables));
 		}
 
+		[Theory]
+		[InlineData(32, "red")]
+		[InlineData(33, null)]
+		public void MissingVariableFallbackRespectsDepthBudget(int depth, string expected)
+		{
+			var value = "red";
+			for (var i = 0; i < depth; i++)
+				value = $"var(--missing, {value})";
+
+			Assert.Equal(expected, CssVariableResolver.Resolve(value, new Dictionary<string, string>()));
+		}
+
 		[Fact]
 		public void QuotedTextInAnUnusedVariableFallbackIsNotACycle()
 		{
