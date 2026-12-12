@@ -61,6 +61,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					return value;
 				case "font-family":
 					return FirstFontFamily(value);
+				case "stroke-linecap" when CssCascade.IsKeyword(value, "butt"):
+					return nameof(Shapes.PenLineCap.Flat);
 				case "overflow-wrap":
 					if (CssCascade.IsKeyword(value, "normal"))
 						return nameof(LineBreakMode.WordWrap);

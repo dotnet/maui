@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Core.UnitTests;
 using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
 using Xunit;
 
@@ -1116,6 +1117,14 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			CreatePage("label { margin: 1; margin-left: inherit; padding: 2; padding-top: inherit; }", border);
 			Assert.Equal(new Thickness(10, 1, 1, 1), label.Margin);
 			Assert.Equal(new Thickness(2, 5, 2, 2), label.Padding);
+		}
+
+		[Fact]
+		public void StrokeLineCapButtOverridesRound()
+		{
+			var border = new Border();
+			CreatePage("border { stroke-linecap: round; stroke-linecap: BuTt; }", border);
+			Assert.Equal(PenLineCap.Flat, border.StrokeLineCap);
 		}
 
 		[Fact]
