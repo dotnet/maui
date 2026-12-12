@@ -61,6 +61,8 @@ namespace Microsoft.Maui.Platform
 		static bool s_roleBeforeAutomationCustomization;
 		[ThreadStatic]
 		static int s_handlerLifecycleCallbackVersion;
+		[ThreadStatic]
+		static HashSet<IViewHandler>? s_refreshingContentSemantics;
 
 		internal static int HandlerLifecycleCallbackVersion => s_handlerLifecycleCallbackVersion;
 
@@ -560,7 +562,20 @@ namespace Microsoft.Maui.Platform
 			if (!CanRefreshContentSemantics(handler))
 				return false;
 
-			handler.UpdateValue(nameof(IView.Semantics));
+			// A Semantics mapper can remap Content. Let that Content mapping run, but don't
+			// replay the Semantics mapper again while a content-triggered replay is active.
+			var refreshing = s_refreshingContentSemantics ??= new(ReferenceEqualityComparer.Instance);
+			if (!refreshing.Add(handler))
+				return false;
+
+			try
+			{
+				handler.UpdateValue(nameof(IView.Semantics));
+			}
+			finally
+			{
+				refreshing.Remove(handler);
+			}
 			return true;
 		}
 

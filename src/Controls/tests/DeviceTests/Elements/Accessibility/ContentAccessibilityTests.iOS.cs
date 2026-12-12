@@ -3039,6 +3039,50 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task ContentRoleCanRemapContentFromSemanticsAppend() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var view = new ContentView { Content = new Button { Text = "Action" } };
+			SemanticProperties.SetDescription(view, "Actions");
+			var handler = CreateHandler<RemappingContentFromSemanticsHandler>(view);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			int remaps = handler.ContentRemaps;
+			handler.UpdateValue(nameof(IView.Semantics));
+			Assert.InRange(handler.ContentRemaps - remaps, 1, 2);
+
+			view.Content = new BoxView();
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class RemappingContentFromSemanticsHandler() : ContentViewHandler(CreateMapper())
+	{
+		int _depth;
+		public int ContentRemaps { get; private set; }
+
+		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
+			mapper.AppendToMapping(nameof(IView.Semantics), static (handler, _) =>
+			{
+				var remapping = (RemappingContentFromSemanticsHandler)handler;
+				Assert.InRange(++remapping._depth, 1, 2);
+				try
+				{
+					handler.UpdateValue(nameof(IContentView.Content));
+					remapping.ContentRemaps++;
+				}
+				finally
+				{
+					remapping._depth--;
+				}
+			});
+			return mapper;
+		}
+	}
+
+	[Fact]
 	public async Task ContentRoleDoesNotRefreshAncestorDuringAutomationAppend()
 	{
 		var child = new ContentView { Content = new BoxView() };
@@ -4947,6 +4991,49 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 				Assert.False(native.IsAccessibilityElement);
 				Assert.False(native.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = original;
+			}
+		});
+
+	[Fact]
+	public Task CompatibilitySemanticsAppendCanRemapContent() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
+			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
+			int depth = 0;
+			int contentRemaps = 0;
+			mapper.AppendToMapping(nameof(IView.Semantics), (renderer, _) =>
+			{
+				Assert.InRange(++depth, 1, 2);
+				try
+				{
+					((IElementHandler)renderer).UpdateValue(nameof(Frame.Content));
+					contentRemaps++;
+				}
+				finally
+				{
+					depth--;
+				}
+			});
+			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+			try
+			{
+				var frame = new Frame { Content = new Button { Text = "Action" } };
+				SemanticProperties.SetDescription(frame, "Actions");
+				IElementHandler renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+				var native = Assert.IsAssignableFrom<UIView>(renderer.PlatformView);
+				Assert.True(native.ShouldGroupAccessibilityChildren);
+
+				int remaps = contentRemaps;
+				renderer.UpdateValue(nameof(IView.Semantics));
+				Assert.InRange(contentRemaps - remaps, 1, 2);
+
+				frame.Content = new BoxView();
+				Assert.True(native.IsAccessibilityElement);
 			}
 			finally
 			{
