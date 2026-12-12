@@ -587,6 +587,7 @@ namespace Microsoft.Maui.DeviceTests
 #if ANDROID
 		[InlineData(true)]
 		[InlineData(true, nameof(IPicker.SelectedIndex), false, false, false, false, true)]
+		[InlineData(true, nameof(IPicker.SelectedIndex), false, true, false, false, true)]
 		[InlineData(true, nameof(IPicker.Items))]
 		[InlineData(true, nameof(Picker.ItemsSource))]
 		[InlineData(true, nameof(IPicker.Items), true)]
