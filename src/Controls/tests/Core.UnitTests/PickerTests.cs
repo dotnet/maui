@@ -2289,17 +2289,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, BindingMode.TwoWay, true, false, false, false, true)]
 		[InlineData(false, BindingMode.OneWay, false, false, false, false, false, true)]
 		[InlineData(false, BindingMode.TwoWay, false, false, false, false, false, true)]
+		[InlineData(false, BindingMode.TwoWay, true, false, false, false, false, false, true)]
 		public void IndexBindingUpdatesFixedItemSourceBeforeLaterTitleBinding(bool useAncestor, BindingMode indexMode, bool bindItems = false,
 			bool bindSelfItems = false, bool bindAncestorItems = false, bool bindTemplatedItems = false, bool useAncestorContext = false,
-			bool bindMultiItems = false)
+			bool bindMultiItems = false, bool bindSelfItem = false)
 		{
-			var picker = bindSelfItems
-				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
+			var picker = bindSelfItems || bindSelfItem
+				? new SelfSelectionPicker { Choice = "A", Options = new ObservableCollection<string> { "A", "B" } }
 				: new Picker();
 			var host = new PickerOptionsHost { Choice = "A" };
 			if (!bindTemplatedItems)
 				host.Content = picker;
-			object source = useAncestorContext
+			object source = bindSelfItem ? RelativeBindingSource.Self : useAncestorContext
 				? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerOptionsHost))
 				: useAncestor ? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)) : host;
 			if (useAncestorContext)
@@ -2337,12 +2338,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			picker.BindingContext = new IndexCaptionContext(null, 0, "First");
 
+			string ReadSourceItem() => bindSelfItem ? ((SelfSelectionPicker)picker).Choice : host.Choice;
 			var observed = new List<(string Notification, int Index, object Item, string SourceItem)>();
-			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem, host.Choice));
+			picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex, picker.SelectedItem, ReadSourceItem()));
 			picker.PropertyChanged += (_, args) =>
 			{
 				if (args.PropertyName == nameof(Picker.Title))
-					observed.Add(("Title", picker.SelectedIndex, picker.SelectedItem, host.Choice));
+					observed.Add(("Title", picker.SelectedIndex, picker.SelectedItem, ReadSourceItem()));
 			};
 			picker.BindingContext = new IndexCaptionContext(null, 1, "Second");
 

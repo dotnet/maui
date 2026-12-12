@@ -749,7 +749,7 @@ namespace Microsoft.Maui.Controls
 				   IsIndependentItemsSourceMultiBinding(itemsBinding)) &&
 				  !_itemsSourceChangedSinceBindingsCompleted &&
 				  !_itemsChangedBeforeAbortedBindingContext && index >= -1 && index < itemCount &&
-				  (inputOnly || HasExplicitSource(itemBinding) || HasAncestorElementSource(itemBinding) ||
+				  (inputOnly || HasExplicitSource(itemBinding) || HasSelfSource(itemBinding) || HasAncestorElementSource(itemBinding) ||
 				   HasAncestorContextSource(itemBinding))));
 		}
 
