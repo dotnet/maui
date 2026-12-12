@@ -1047,6 +1047,44 @@ public class AsyncBindingTests
 		Assert.Equal(true, RunScenario(source));
 	}
 
+	[Theory]
+	[InlineData("", "new { Name = \"ready\" }", "Name")]
+	[InlineData("", "Wrap(new { Name = \"ready\" })", "Value.Name")]
+	[InlineData("using var = Payload;", "new Payload()", "Name")]
+	public void AsyncGetterPreservesCallbackLocalType(string alias, string initializer, string member)
+	{
+		var source = $$"""
+			using System;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			using static Helpers;
+			{{alias}}
+			public sealed class Payload { public string Name => "ready"; }
+			public static class Helpers
+			{
+				public static (T Value, bool Success) Wrap<T>(T value) => (value, true);
+			}
+			public sealed class VM
+			{
+				public Task<string> Read(Func<string> callback) => Task.FromResult(callback());
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					Entry entry = new() { BindingContext = new VM() };
+					entry.SetBinding(Entry.TextProperty, static async (VM vm) => await vm.Read(static () =>
+					{
+						var item = {{initializer}};
+						return item.{{member}};
+					}));
+					return entry.Text;
+				}
+			}
+			""";
+		Assert.Equal("ready", RunScenario(source));
+	}
+
 	[Fact]
 	public void AmbiguousObservableLeafRemainsRaw()
 	{
