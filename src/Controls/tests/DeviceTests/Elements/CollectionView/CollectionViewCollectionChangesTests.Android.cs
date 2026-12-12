@@ -1982,6 +1982,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(false, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		public Task MainThreadAppendCompatibilitySwitchOvertakesPendingBackgroundReplacement(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode)
 			=> VerifySynchronousInsertion(synchronous, grouped, scrollMode, 3);
 
@@ -1991,6 +1993,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, 0)]
 		public Task MainThreadInsertionCompatibilitySwitchOnlyOvertakesEarlierReplacement(bool synchronous, int index)
 			=> VerifySynchronousInsertion(synchronous, false, ItemsUpdatingScrollMode.KeepScrollOffset, index);
+
+		[Fact]
+		public Task KeepLastItemInViewDoesNotDeliverNonAppendInsertionsEarly()
+			=> VerifySynchronousInsertion(true, false, ItemsUpdatingScrollMode.KeepLastItemInView, 1);
 
 		Task VerifySynchronousInsertion(bool synchronous, bool grouped, ItemsUpdatingScrollMode scrollMode, int index)
 		{
@@ -2020,7 +2026,8 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						AppContext.SetSwitch(switchName, originalValue);
 					}
-					var inline = synchronous && index > 0;
+					var inline = synchronous && index > 0 &&
+						(scrollMode != ItemsUpdatingScrollMode.KeepLastItemInView || index == 3);
 					var beforeReplacement = new List<string> { "a", "b", "c" };
 					beforeReplacement.Insert(index, "d");
 					Assert.Equal(inline ? 4 : 3, adapter.ItemCount);
@@ -2284,6 +2291,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView)]
 		public Task SynchronousAppendSwitchDoesNotAllowNotificationsDuringNativeLayout(ItemsUpdatingScrollMode scrollMode)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };

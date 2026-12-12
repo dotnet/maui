@@ -24,6 +24,8 @@ namespace Microsoft.Maui.Controls
 	/// restores immediate lookup and insertion notification outside native layout when the queue contains only indexed background
 	/// replacements in the same ungrouped collection or the same uniquely occurring group and the insertion is at the
 	/// end or after every queued replacement range.
+	/// In an ungrouped collection with the same anchor mode, the switch also restores synchronous appends in
+	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>.
 	/// The insertion notification then precedes those replacement notifications. Outside native layout and with the
 	/// same anchor mode, an indexed UI-thread replacement can precede disjoint indexed background edits when it doesn't
 	/// change item count and its indices are unaffected. This applies with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>

@@ -769,10 +769,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } &&
 			 GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true);
 
-		bool UsesSynchronousInsertionCompatibilityMode =>
+		bool UsesSynchronousInsertionCompatibilityMode(bool append) =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
-			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
+			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
+			(append && !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
+			 _collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				 ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView });
 
 		bool HasOnlyBackgroundReplacements(MarshalingObservableCollection snapshot) =>
 			_pendingMainThreadChangeCount == 0 &&
@@ -789,7 +792,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			  !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null)) &&
 			HasOnlyBackgroundReplacements(snapshot) &&
 			AppContext.TryGetSwitch(SynchronousAppendSwitch, out var enabled) && enabled &&
-			UsesSynchronousInsertionCompatibilityMode &&
+			UsesSynchronousInsertionCompatibilityMode(change.NewStartingIndex == snapshot.Count) &&
 			(_carouselView is not null || _collectionView is { IsGrouped: false } ||
 			 (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true));
 
