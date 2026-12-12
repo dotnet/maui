@@ -263,6 +263,46 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.All(requests, request => Assert.Null(request.GetHeader(Platform.MauiWebView.NavigationRequestMarkerHeader)));
 			});
 		}
+
+		[Fact]
+		public async Task WindowsHeaderEventsDoNotRetainRemovedWebView()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<WebView, WebViewHandler>();
+				handlers.AddHandler<VerticalStackLayout, LayoutHandler>();
+			}));
+
+			using var server = new LoopbackHttpServer(HeaderGatedRoutes);
+			var host = new VerticalStackLayout();
+			await CreateHandlerAndAddToWindow<LayoutHandler>(host, async _ =>
+			{
+				var (core, references) = await LoadAndRemoveWebView(host, $"{server.Origin}/protected");
+				AssertAllCarryHeader(server.RequestsFor("/protected"), expectedCount: 1);
+				await AssertionExtensions.WaitForGC(references);
+				Assert.Empty(host.Children);
+				GC.KeepAlive(core);
+				GC.KeepAlive(host);
+			});
+		}
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		static async Task<(Microsoft.Web.WebView2.Core.CoreWebView2, WeakReference[])> LoadAndRemoveWebView(
+			VerticalStackLayout host, string url)
+		{
+			var view = CreateWebViewWithHeaders(url);
+			HandlerProperties.SetDisconnectPolicy(view, HandlerDisconnectPolicy.Manual);
+			var navigated = WaitForNavigatedAsync(view, url);
+			host.Children.Add(view);
+			await navigated;
+
+			var handler = Assert.IsType<WebViewHandler>(view.Handler);
+			var core = Assert.IsType<Microsoft.Web.WebView2.Core.CoreWebView2>(handler.PlatformView.CoreWebView2);
+			var references = new[] { new WeakReference(view), new WeakReference(handler) };
+			Assert.True(host.Children.Remove(view));
+			Assert.Same(handler, view.Handler);
+			return (core, references);
+		}
 #endif
 
 #if ANDROID
