@@ -1,5 +1,4 @@
 ﻿#nullable disable
-using System.Collections.Generic;
 using AndroidX.RecyclerView.Widget;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
@@ -9,7 +8,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public const int LoopScale = 16384;
 
 		IItemsViewSource _itemsSource;
-		readonly Queue<ScrollToRequestEventArgs> _pendingScrollTo = new Queue<ScrollToRequestEventArgs>();
+		ScrollToRequestEventArgs _pendingScrollTo;
+		bool _pendingReplayPosted;
 
 		public void CenterIfNeeded(RecyclerView recyclerView, bool isHorizontal)
 		{
@@ -33,16 +33,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void CheckPendingScrollToEvents(RecyclerView recyclerView)
 		{
-			if (recyclerView is not IMauiRecyclerView<ItemsView> mauiRecyclerView)
+			if (_pendingScrollTo is null || _pendingReplayPosted ||
+				recyclerView is not IMauiRecyclerView<CarouselView> mauiRecyclerView)
 				return;
 
-			if (_pendingScrollTo.TryDequeue(out ScrollToRequestEventArgs scrollToRequestEventArgs))
-				mauiRecyclerView.ScrollTo(scrollToRequestEventArgs);
+			// A jump requests another layout, which can be lost during the current traversal.
+			_pendingReplayPosted = recyclerView.Post(() =>
+			{
+				_pendingReplayPosted = false;
+				if (_pendingScrollTo is not { } args || !recyclerView.IsAttachedToWindow)
+				{
+					return;
+				}
+
+				_pendingScrollTo = null;
+				mauiRecyclerView.ScrollTo(args);
+			});
 		}
 
-		public void AddPendingScrollTo(ScrollToRequestEventArgs args) => _pendingScrollTo.Enqueue(args);
+		public void SetPendingScrollTo(ScrollToRequestEventArgs args) => _pendingScrollTo = args;
 
-		public int GetGoToIndex(RecyclerView recyclerView, int carouselPosition, int newPosition)
+		public void ClearPendingScrollToEvents() => _pendingScrollTo = null;
+
+		public int GetGoToIndex(RecyclerView recyclerView, int newPosition)
 		{
 			if (!(recyclerView.GetLayoutManager() is LinearLayoutManager linearLayoutManager))
 				return -1;

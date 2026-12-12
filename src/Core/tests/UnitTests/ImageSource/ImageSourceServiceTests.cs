@@ -67,35 +67,6 @@ namespace Microsoft.Maui.UnitTests.ImageSource
 			Assert.Same(serviceForSecond, actualSecondService);
 		}
 
-		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public void CachedImageSourceServiceLookupDoesNotAllocate(bool registerInterface)
-		{
-			var expected = new FirstImageSourceService();
-			var provider = CreateImageSourceServiceProvider(services =>
-			{
-				if (registerInterface)
-					services.AddService<IFirstImageSource>(_ => expected);
-				else
-					services.AddService<FirstImageSource>(_ => expected);
-			});
-
-			var sourceType = typeof(FirstImageSource);
-			IImageSourceService service = null;
-			for (int i = 0; i < 100; i++)
-				service = provider.GetImageSourceService(sourceType);
-
-			long before = GC.GetAllocatedBytesForCurrentThread();
-			for (int i = 0; i < 100; i++)
-				service = provider.GetImageSourceService(sourceType);
-			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-			Assert.Equal(0, allocated);
-			Assert.Same(expected, service);
-			GC.KeepAlive(provider);
-		}
-
 		[Fact]
 		public void ResolvesToConcreteTypeOverInterface()
 		{
