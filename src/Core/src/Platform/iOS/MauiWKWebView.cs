@@ -331,8 +331,9 @@ namespace Microsoft.Maui.Platform
 			// A native request issued by the app can explicitly supply headers that happen to match a
 			// previous Source. Track its initial action without making those headers part of MAUI Reload.
 			if (!_loadingPolicyRequest &&
-				_handler.TryGetTarget(out var handler) && ReferenceEquals(handler.PlatformView, this) &&
-				handler.RequestHeaders is not null && request.Headers is { Count: > 0 } nativeHeaders)
+				_handler.TryGetTarget(out var handler) && handler.RequestHeaders is not null &&
+				ReferenceEquals(((IElementHandler)handler).PlatformView, this) &&
+				request.Headers is { Count: > 0 } nativeHeaders)
 			{
 				var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 				foreach (var header in nativeHeaders)
