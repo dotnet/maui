@@ -3832,16 +3832,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(false, true)]
-		[InlineData(true, false)]
-		public async Task RemovingGroupAfterUnreconciledNativeBatchRefreshesPublishedCounts(bool moves, bool decorated)
+		[InlineData("undecorated", 2)]
+		[InlineData("decorated start", 4)]
+		[InlineData("ambiguous moves", 0)]
+		public async Task RemovingGroupAfterNativeBatchUsesPublishedCounts(string scenario, int removedRows)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(() =>
 			{
-				var first = moves ? new List<string> { "A0", "A1" } : new List<string> { "A" };
+				var moves = scenario == "ambiguous moves";
+				var decorated = scenario.StartsWith("decorated", System.StringComparison.Ordinal);
+				var first = moves
+					? new List<string> { "A0", "A1" } : new List<string> { "A" };
 				var second = moves ? new List<string> { "B0", "B1", "B2" } : new List<string> { "B" };
 				var third = new List<string> { "C" };
 				var groups = new ObservableCollection<List<string>> { first, second };
@@ -3871,7 +3874,7 @@ namespace Microsoft.Maui.DeviceTests
 						adapter.NotifyItemMoved(1, 2);
 						adapter.NotifyItemMoved(4, 5);
 					}
-					else if (decorated)
+					else if (scenario == "decorated start")
 					{
 						first.InsertRange(0, ["X", "Y"]);
 						first.RemoveAt(2);
@@ -3889,8 +3892,11 @@ namespace Microsoft.Maui.DeviceTests
 					observer.Removals.Clear();
 					Assert.Equal(0, observer.ResetCount);
 					groups.RemoveAt(0);
-					Assert.Equal(1, observer.ResetCount);
-					Assert.Empty(observer.Removals);
+					Assert.Equal(moves || decorated ? 1 : 0, observer.ResetCount);
+					if (moves || decorated)
+						Assert.Empty(observer.Removals);
+					else
+						Assert.Equal((0, removedRows), Assert.Single(observer.Removals));
 					Assert.Equal(moves ? 5 : decorated ? 3 : 1, adapter.ItemCount);
 				}
 				finally

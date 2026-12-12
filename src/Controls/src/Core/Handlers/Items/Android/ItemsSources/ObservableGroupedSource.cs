@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Position, int Count, int FirstGroup, int LastGroup)? _pendingNativeInsertion;
 		(int Source, int FirstDestination, int SecondDestination)? _pendingNativeMove;
 		bool _nativeGroupCountsUncertain;
+		(int Position, int Count)? _unreconciledNativeInsertion;
 		bool _pendingSnapshotRefresh;
 		bool _disposed;
 
@@ -248,8 +249,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
 		{
-			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition)
-				|| _nativeGroupCountsUncertain)
+			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
+				return;
+
+			_unreconciledNativeInsertion = null;
+			if (_nativeGroupCountsUncertain)
 				return;
 
 			if (_pendingNativeInsertion != null || count != 1)
@@ -390,6 +394,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_pendingNativeInsertion = null;
 			_pendingNativeMove = null;
+			_unreconciledNativeInsertion = null;
 			_nativeGroupCountsUncertain = false;
 			// A full adapter refresh publishes live data, including unobserved group changes.
 			for (int n = 0; n < _groups.Count; n++)
@@ -405,8 +410,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupCount(int position, int change)
 		{
-			if (_nativeGroupCountsUncertain || change == 0
-				|| _notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
+			if (change == 0 || _notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
+				return;
+
+			var unreconciled = _unreconciledNativeInsertion;
+			_unreconciledNativeInsertion = null;
+			if (unreconciled is { } insertion && change < 0
+				&& TryReconcileNativeInsertThenRemove(insertion.Position, insertion.Count, position, -change))
+			{
+				_nativeGroupCountsUncertain = false;
+				return;
+			}
+
+			if (_nativeGroupCountsUncertain)
 				return;
 
 			if (_pendingNativeMove != null)
@@ -461,7 +477,46 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			if (!TryReconcileNativeGroupInsertion(position, change))
+			{
 				MarkUnreconciledNativeRange(position, change);
+				_unreconciledNativeInsertion = (position, change);
+			}
+		}
+
+		bool TryReconcileNativeInsertThenRemove(int insertion, int inserted, int removal, int removed)
+		{
+			if (_hasGroupHeaders || _hasGroupFooters)
+				return false;
+
+			var offset = HasHeader ? 1 : 0;
+			var match = -1;
+			var netChange = inserted - removed;
+			for (int n = 0; n < _groups.Count && offset <= insertion; n++)
+			{
+				var group = _groups[n];
+				var start = offset + (group.HasHeader ? 1 : 0);
+				offset += _groupCounts[n];
+				var end = offset - (group.HasFooter ? 1 : 0);
+				// Test the removal against the intermediate data rows, not against the
+				// cached decorations or the final size. Both changes must fit one group.
+				if (insertion >= start && insertion <= end
+					&& removal >= start && removal <= (long)end + netChange
+					&& CanReconcileNativeCount(group) && group.Count - _groupCounts[n] == netChange)
+				{
+					if (match >= 0)
+					{
+						_nativeGroupCountsUncertain = true;
+						return false;
+					}
+					match = n;
+				}
+			}
+
+			if (match < 0)
+				return false;
+
+			_groupCounts[match] += netChange;
+			return true;
 		}
 
 		void MarkUnreconciledNativeRange(int position, int change)
@@ -701,6 +756,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void AdjustGroupCount(IItemsViewSource group, int change)
 		{
+			_unreconciledNativeInsertion = null;
 			var groupIndex = _groups.IndexOf(group);
 			if (groupIndex >= 0)
 			{
@@ -788,6 +844,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_pendingNativeInsertion = null;
 			_pendingNativeMove = null;
+			_unreconciledNativeInsertion = null;
 			_nativeGroupCountsUncertain = false;
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
@@ -814,6 +871,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_disposed)
 				return;
 
+			_unreconciledNativeInsertion = null;
 			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 			{
 				// An outer change can invalidate a deferred range or need still-unassigned native rows.
