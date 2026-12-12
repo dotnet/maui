@@ -21,15 +21,18 @@ namespace Microsoft.Maui
 	{
 		private protected readonly Dictionary<string, Action<IElementHandler, IElement>> _mapper = new(StringComparer.Ordinal);
 		IPropertyMapper[]? _chained;
-		IPropertyMapper? _frameworkParent;
-		IPropertyMapper[]? _frameworkParents;
+		WeakReference<IPropertyMapper>? _frameworkParent;
+		WeakReference<IPropertyMapper>[]? _frameworkParents;
 		bool _tracksFrameworkMappings;
 		bool _hasAppMappings;
 
 		internal PropertyMapper TrackFrameworkMappings()
 		{
-			_frameworkParent = _chained is { Length: 1 } ? _chained[0] : null;
-			_frameworkParents = _chained is { Length: > 1 } ? (IPropertyMapper[])_chained.Clone() : null;
+			// Chained is mutable, including through its array getter. A snapshot must not own removed mappers.
+			_frameworkParent = _chained is { Length: 1 } ? new(_chained[0]) : null;
+			_frameworkParents = _chained is { Length: > 1 }
+				? Array.ConvertAll(_chained, static parent => new WeakReference<IPropertyMapper>(parent))
+				: null;
 			_tracksFrameworkMappings = true;
 			return this;
 		}
@@ -38,18 +41,20 @@ namespace Microsoft.Maui
 			_tracksFrameworkMappings && !_hasAppMappings
 			&& (_frameworkParents is not null ? HasOnlyFrameworkParents(_frameworkParents)
 				: _frameworkParent is null ? _chained is null
-				: _chained is { Length: 1 } && ReferenceEquals(_chained[0], _frameworkParent)
-					&& _frameworkParent is PropertyMapper { HasOnlyFrameworkMappings: true });
+				: _chained is { Length: 1 } && MatchesFrameworkParent(_chained[0], _frameworkParent));
 
-		bool HasOnlyFrameworkParents(IPropertyMapper[] parents)
+		static bool MatchesFrameworkParent(IPropertyMapper chained, WeakReference<IPropertyMapper> expected) =>
+			expected.TryGetTarget(out var parent) && ReferenceEquals(chained, parent)
+				&& chained is PropertyMapper { HasOnlyFrameworkMappings: true };
+
+		bool HasOnlyFrameworkParents(WeakReference<IPropertyMapper>[] parents)
 		{
 			if (_chained is not { } chained || chained.Length != parents.Length)
 				return false;
 
 			for (int i = 0; i < parents.Length; i++)
 			{
-				if (!ReferenceEquals(chained[i], parents[i])
-					|| chained[i] is not PropertyMapper { HasOnlyFrameworkMappings: true })
+				if (!MatchesFrameworkParent(chained[i], parents[i]))
 					return false;
 			}
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Handlers;
@@ -44,6 +45,39 @@ namespace Microsoft.Maui.UnitTests
 				second.AppendToMapping("App", static (_, _) => { });
 
 			Assert.False(mapper.HasOnlyFrameworkMappings);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void FrameworkMappingTrackingDoesNotKeepRemovedParentAlive(bool multipleParents, bool replaceArray)
+		{
+			var (mapper, removed) = ReplaceFrameworkParent(multipleParents, replaceArray);
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.False(removed.IsAlive);
+			Assert.False(mapper.HasOnlyFrameworkMappings);
+			GC.KeepAlive(mapper);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (PropertyMapper Mapper, WeakReference Removed) ReplaceFrameworkParent(bool multipleParents, bool replaceArray)
+		{
+			var parent = new PropertyMapper<IView, IViewHandler>().TrackFrameworkMappings();
+			var replacement = new PropertyMapper<IView, IViewHandler>().TrackFrameworkMappings();
+			var chain = multipleParents ? new IPropertyMapper[] { parent, replacement } : new IPropertyMapper[] { parent };
+			var mapper = new PropertyMapper<IView, IViewHandler>(chain).TrackFrameworkMappings();
+			Assert.True(mapper.HasOnlyFrameworkMappings);
+			if (replaceArray)
+				mapper.Chained = new IPropertyMapper[] { replacement };
+			else
+				mapper.Chained![0] = replacement;
+			return (mapper, new WeakReference(parent));
 		}
 
 		[Fact]
