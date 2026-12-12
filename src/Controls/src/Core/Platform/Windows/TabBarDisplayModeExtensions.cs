@@ -161,7 +161,17 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			object? GetResource(string key) => _target.Resources.TryGetValue(key, out var value) ? value : DependencyProperty.UnsetValue;
+			object? GetResource(string key)
+			{
+				// Lookup also searches merged dictionaries. Only track entries we can restore locally.
+				foreach (var entry in _target.Resources)
+				{
+					if (Equals(entry.Key, key))
+						return entry.Value;
+				}
+
+				return DependencyProperty.UnsetValue;
+			}
 
 			internal void PreserveLiveValues()
 			{

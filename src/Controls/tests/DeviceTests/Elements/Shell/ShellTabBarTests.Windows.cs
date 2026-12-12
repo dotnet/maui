@@ -350,8 +350,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ClearingShellForegroundRestoresNativeSidebarIndicator()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ClearingShellForegroundRestoresNativeSidebarIndicator(bool useMergedDictionary)
 		{
 			await RunShellTabBarTests(_ => { }, async shell =>
 			{
@@ -360,7 +362,14 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => nav.PaneContentGrid is not null);
 				var resources = nav.PaneContentGrid.Resources;
 				var native = new UI.Xaml.Media.SolidColorBrush(Colors.Green.ToWindowsColor());
-				resources[key] = native;
+				var source = resources;
+				if (useMergedDictionary)
+				{
+					resources.Remove(key);
+					source = new UI.Xaml.ResourceDictionary();
+					resources.MergedDictionaries.Add(source);
+				}
+				source[key] = native;
 
 				Shell.SetTabBarForegroundColor(shell, Colors.Orange);
 				Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
@@ -369,6 +378,12 @@ namespace Microsoft.Maui.DeviceTests
 				shell.ClearValue(Shell.TabBarForegroundColorProperty);
 				Assert.Equal(UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left, nav.PaneDisplayMode);
 				Assert.Same(native, resources[key]);
+				if (useMergedDictionary)
+				{
+					var replacement = new UI.Xaml.Media.SolidColorBrush(Colors.Purple.ToWindowsColor());
+					source[key] = replacement;
+					Assert.Same(replacement, resources[key]);
+				}
 			});
 		}
 

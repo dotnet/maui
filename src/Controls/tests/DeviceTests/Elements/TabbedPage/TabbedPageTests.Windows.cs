@@ -383,6 +383,70 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SidebarIndicatorDoesNotShadowMergedResource(bool clearColor)
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				const string key = "NavigationViewSelectionIndicatorForeground";
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.PaneContentGrid is not null);
+				var pane = nav.PaneContentGrid;
+				pane.Resources.Remove(key);
+				var nativeBrush = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+				var merged = new UI.Xaml.ResourceDictionary { [key] = nativeBrush };
+				pane.Resources.MergedDictionaries.Add(merged);
+				Assert.Same(nativeBrush, pane.Resources[key]);
+
+				tabs.SelectedTabColor = Colors.Orange;
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(pane.Resources[key]).Color);
+
+				if (clearColor)
+					tabs.SelectedTabColor = null;
+				else
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				Assert.Same(nativeBrush, pane.Resources[key]);
+				var replacement = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				merged[key] = replacement;
+				Assert.Same(replacement, pane.Resources[key]);
+			});
+		}
+
+		[Fact]
+		public async Task ReplayedTopForegroundDoesNotShadowMergedResource()
+		{
+			SetupBuilder();
+			var tabs = CreateBasicTabbedPage();
+			tabs.BarTextColor = Colors.Blue;
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				const string key = "TopNavigationViewItemForegroundSelected";
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				await AssertEventually(() => nav.TopNavArea is not null);
+				var resources = nav.TopNavArea.Resources;
+				var native = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+				var merged = new UI.Xaml.ResourceDictionary { [key] = native };
+				resources.MergedDictionaries.Add(merged);
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				resources.Remove(key);
+				Assert.Same(native, resources[key]);
+				tabs.Handler.UpdateValue(nameof(TabbedPage.TabBarDisplayMode));
+				Assert.Equal(Colors.Blue.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(resources[key]).Color);
+
+				tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+				var replacement = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				merged[key] = replacement;
+				Assert.Same(replacement, resources[key]);
+			});
+		}
+
 		[Fact]
 		public async Task ClearingBarTextColorRestoresNativeSidebarForegrounds()
 		{
