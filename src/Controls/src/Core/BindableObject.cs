@@ -383,6 +383,9 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			if (binding is MultiBinding multiBinding)
+				multiBinding.ValidateAsyncChildren(multiBinding.GetRealizedMode(targetProperty));
+
 			var context = GetOrCreateContext(targetProperty);
 
 			if (this is Element element &&
@@ -797,8 +800,10 @@ namespace Microsoft.Maui.Controls
 			ReplaceDeferredDefaultValue(context, specificity);
 			// A BindableProperty<T> stores values unboxed: hand it the whole write instead of paying for the object view on every step.
 			// Silent and RaiseOnEqual writes are rare and only the object pipeline implements them.
-			if (context.IsTyped && (privateAttributes & SetValuePrivateFlags.Silent) == 0 && (attributes & SetValueFlags.RaiseOnEqual) == 0)
+			if (context.IsTyped && (privateAttributes & (SetValuePrivateFlags.Silent | SetValuePrivateFlags.SuppressBindingWriteBack)) == 0 && (attributes & SetValueFlags.RaiseOnEqual) == 0)
 				SetTypedValue(property, (TypedBindablePropertyContext)context, value, attributes, privateAttributes, specificity);
+			else if (context.IsTyped && (privateAttributes & SetValuePrivateFlags.SuppressBindingWriteBack) != 0)
+				SetValueTypedFallback(property, context, value, attributes, privateAttributes, specificity);
 			else
 				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
 		}
@@ -855,13 +860,12 @@ namespace Microsoft.Maui.Controls
 				if (delayQueue == null)
 					context.DelayedSetters = delayQueue = new Queue<SetValueArgs>();
 
-				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity));
+				delayQueue.Enqueue(new SetValueArgs(property, context, value, currentlyApplying, attributes, specificity, privateAttributes));
 			}
 			else
 			{
-				var silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
 				context.Attributes |= BindableContextAttributes.IsBeingSet;
-				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, silent);
+				SetValueActual(property, context, value, currentlyApplying, attributes, specificity, privateAttributes);
 
 				Queue<SetValueArgs> delayQueue = context.DelayedSetters;
 				if (delayQueue != null)
@@ -870,7 +874,8 @@ namespace Microsoft.Maui.Controls
 					{
 						SetValueArgs s = delayQueue.Dequeue();
 						if (s != null)
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, silent);
+							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity,
+								(privateAttributes & SetValuePrivateFlags.Silent) | (s.PrivateAttributes & SetValuePrivateFlags.SuppressBindingWriteBack));
 					}
 
 					context.DelayedSetters = null;
@@ -880,16 +885,16 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false)
+		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, SetValuePrivateFlags privateAttributes)
 		{
 			// One body, specialized per store: untyped contexts touch ObjectValues directly, with no per-operation IsTyped branch.
 			if (context.IsTyped)
-				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, silent);
+				SetValueActual(new ValuesViewStore(context.Values), property, context, value, currentlyApplying, attributes, specificity, privateAttributes);
 			else
-				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, silent);
+				SetValueActual(new ObjectValuesStore(context), property, context, value, currentlyApplying, attributes, specificity, privateAttributes);
 		}
 
-		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent)
+		void SetValueActual<TStore>(TStore values, BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, SetValuePrivateFlags privateAttributes)
 			where TStore : struct, IValueStore
 		{
 			var specificityAndValue = values.GetSpecificityAndValue();
@@ -955,6 +960,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			bool silent = (privateAttributes & SetValuePrivateFlags.Silent) != 0;
 			bool raiseOnEqual = (attributes & SetValueFlags.RaiseOnEqual) != 0;
 
 			bool clearDynamicResources = (attributes & SetValueFlags.ClearDynamicResource) != 0;
@@ -1006,7 +1012,8 @@ namespace Microsoft.Maui.Controls
 			if (!silent && (!sameValue || raiseOnEqual))
 			{
 				// Animated values are presentation only: they never reach a binding source.
-				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation)
+				if (binding != null && !currentlyApplying && specificity != SetterSpecificity.Animation
+					&& (privateAttributes & SetValuePrivateFlags.SuppressBindingWriteBack) == 0)
 				{
 					_applying = true;
 					binding.Apply(true);
@@ -2090,6 +2097,7 @@ namespace Microsoft.Maui.Controls
 			Silent = 1 << 1,
 			FromStyle = 1 << 3,
 			Converted = 1 << 4,
+			SuppressBindingWriteBack = 1 << 5,
 			Default = None
 		}
 
@@ -2101,8 +2109,9 @@ namespace Microsoft.Maui.Controls
 			public readonly BindableProperty Property;
 			public readonly object Value;
 			public readonly SetterSpecificity Specificity;
+			public readonly SetValuePrivateFlags PrivateAttributes;
 
-			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity)
+			public SetValueArgs(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, SetValuePrivateFlags privateAttributes)
 			{
 				Property = property;
 				Context = context;
@@ -2110,6 +2119,7 @@ namespace Microsoft.Maui.Controls
 				CurrentlyApplying = currentlyApplying;
 				Attributes = attributes;
 				Specificity = specificity;
+				PrivateAttributes = privateAttributes;
 			}
 		}
 	}

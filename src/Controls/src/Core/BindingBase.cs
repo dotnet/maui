@@ -163,6 +163,8 @@ namespace Microsoft.Maui.Controls
 		internal virtual void Apply(bool fromTarget)
 				=> IsApplied = true;
 
+		internal virtual BindingMode GetDefaultBindingMode(BindableProperty property) => property.DefaultBindingMode;
+
 		internal virtual void Apply(object context, BindableObject bindObj, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
 			=> IsApplied = true;
 

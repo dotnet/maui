@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -35,9 +34,6 @@ internal readonly struct BindingHandler
 /// </summary>
 internal readonly struct LocalCapture
 {
-	/// <summary>The original expression in the XAML (e.g., "this.TaxRate" or "this.GetMultiplier()").</summary>
-	public string OriginalExpression { get; }
-
 	/// <summary>The capture variable name (e.g., "__capture_TaxRate").</summary>
 	public string CaptureVariable { get; }
 
@@ -47,12 +43,14 @@ internal readonly struct LocalCapture
 	/// <summary>The full invocation expression (e.g., "TaxRate" or "GetMultiplier()").</summary>
 	public string InvocationExpression { get; }
 
-	public LocalCapture(string originalExpression, string captureVariable, string memberName, string? invocationExpression = null)
+	public bool EvaluateInGetter { get; }
+
+	public LocalCapture(string captureVariable, string memberName, string invocationExpression, bool evaluateInGetter)
 	{
-		OriginalExpression = originalExpression;
 		CaptureVariable = captureVariable;
 		MemberName = memberName;
-		InvocationExpression = invocationExpression ?? memberName;
+		InvocationExpression = invocationExpression;
+		EvaluateInGetter = evaluateInGetter;
 	}
 }
 
@@ -96,147 +94,97 @@ internal readonly struct ExpressionAnalysisResult
 /// </summary>
 internal static class ExpressionAnalyzer
 {
-	// Pattern to match this.PropertyName
-	private static readonly Regex ThisPrefixPattern = new Regex(
-		@"\bthis\.(\w+)",
-		RegexOptions.Compiled);
-
-	/// <summary>
-	/// Checks if the match is followed by a method call (opening parenthesis).
-	/// </summary>
-	private static bool IsMethodCall(Match match, string text)
+	sealed class PageCaptureRewriter(ITypeSymbol? rootType, ITypeSymbol? dataType, bool hasCancellationToken, Compilation? compilation)
+		: CSharpSyntaxRewriter
 	{
-		var afterMatch = match.Index + match.Length;
-		while (afterMatch < text.Length && char.IsWhiteSpace(text[afterMatch]))
-			afterMatch++;
-		return afterMatch < text.Length && text[afterMatch] == '(';
+		readonly Dictionary<(string Expression, bool InGetter), LocalCapture> _capturesByExpression = new();
+		readonly HashSet<string> _captureVariables = new(StringComparer.Ordinal);
+		bool _captureBareMethods;
+		public List<LocalCapture> Captures { get; } = [];
+		public HashSet<string> MemberNames { get; } = new(StringComparer.Ordinal);
+
+		public string Rewrite(string expression)
+		{
+			var rewritten = Visit(SyntaxFactory.ParseExpression(expression))!;
+			if (rootType is not null)
+			{
+				// Explicit page captures are evaluated before implicit ones.
+				_captureBareMethods = true;
+				rewritten = Visit(rewritten)!;
+			}
+			return rewritten.ToFullString();
+		}
+
+		public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
+		{
+			var name = node.Expression switch
+			{
+				MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } member when !_captureBareMethods => member.Name,
+				IdentifierNameSyntax identifier when _captureBareMethods && rootType is not null
+					&& !CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier)
+					&& (dataType is null || !HasMethod(dataType, identifier.Identifier.ValueText))
+					&& HasMethod(rootType, identifier.Identifier.ValueText) => identifier,
+				_ => null
+			};
+			if (name is null)
+				return base.VisitInvocationExpression(node);
+
+			var invocation = name.ToString() + node.ArgumentList;
+			var inGetter = hasCancellationToken && (NeedsGetterScope(invocation, dataType, compilation)
+				|| node.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(identifier =>
+					identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
+					&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)
+					&& CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier)
+					&& !CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier, node)));
+			var capture = GetCapture(name.Identifier.ValueText, invocation, inGetter);
+			if (!capture.EvaluateInGetter)
+				return SyntaxFactory.IdentifierName(capture.CaptureVariable).WithTriviaFrom(node);
+
+			return node.WithExpression(SyntaxFactory.MemberAccessExpression(
+				SyntaxKind.SimpleMemberAccessExpression, SyntaxFactory.IdentifierName("__root"), name.WithoutTrivia()))
+				.WithArgumentList((ArgumentListSyntax)Visit(node.ArgumentList)!)
+				.WithTriviaFrom(node);
+		}
+
+		public override SyntaxNode? VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
+		{
+			if (_captureBareMethods || node.Expression is not ThisExpressionSyntax || node.Name is not IdentifierNameSyntax identifier)
+				return base.VisitMemberAccessExpression(node);
+
+			var capture = GetCapture(identifier.Identifier.ValueText, identifier.Identifier.Text, inGetter: false);
+			return SyntaxFactory.IdentifierName(capture.CaptureVariable).WithTriviaFrom(node);
+		}
+
+		LocalCapture GetCapture(string memberName, string memberExpression, bool inGetter)
+		{
+			var key = (memberExpression, inGetter);
+			if (!_capturesByExpression.TryGetValue(key, out var capture))
+			{
+				var captureVariable = $"__capture_{memberName}";
+				var index = 0;
+				while (!_captureVariables.Add(captureVariable))
+				{
+					captureVariable = $"__capture_{memberName}_{++index}";
+				}
+				capture = new LocalCapture(captureVariable, memberName, memberExpression, inGetter);
+				_capturesByExpression.Add(key, capture);
+				Captures.Add(capture);
+				MemberNames.Add(memberName);
+			}
+			return capture;
+		}
 	}
 
-	/// <summary>
-	/// Extracts the full method invocation including arguments (e.g., "this.GetMultiplier()" or "this.Calculate(x, y)").
-	/// </summary>
-	private static (string fullExpression, string invocationPart) ExtractMethodInvocation(Match match, string text)
+	static bool NeedsGetterScope(string invocation, ITypeSymbol? dataType, Compilation? compilation)
 	{
-		var memberName = match.Groups[1].Value;
-		var afterMatch = match.Index + match.Length;
+		var pageCall = "__root." + invocation;
+		if (SyntaxFactory.ParseExpression(pageCall).DescendantNodes().OfType<IdentifierNameSyntax>().Any(static identifier =>
+			identifier.Identifier.ValueText == "ct" && identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
+			&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)
+			&& !CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier)))
+			return true;
 
-		// Skip whitespace
-		while (afterMatch < text.Length && char.IsWhiteSpace(text[afterMatch]))
-			afterMatch++;
-
-		if (afterMatch >= text.Length || text[afterMatch] != '(')
-		{
-			// Not a method call, shouldn't happen but handle gracefully
-			return (match.Value, memberName);
-		}
-
-		// Find the matching closing parenthesis
-		var parenStart = afterMatch;
-		var depth = 1;
-		var pos = parenStart + 1;
-
-		while (pos < text.Length && depth > 0)
-		{
-			var c = text[pos];
-			if (c == '(')
-				depth++;
-			else if (c == ')')
-				depth--;
-			else if (c == '\'' || c == '"')
-			{
-				// Skip string literals
-				var quote = c;
-				pos++;
-				while (pos < text.Length && text[pos] != quote)
-				{
-					if (text[pos] == '\\')
-						pos++; // Skip escaped char
-					pos++;
-				}
-			}
-			pos++;
-		}
-
-		// Cap pos to text.Length to handle unterminated strings gracefully
-		if (pos > text.Length)
-			pos = text.Length;
-
-		// Extract the full expression and invocation part
-		var fullExpression = text.Substring(match.Index, pos - match.Index);
-		var invocationPart = memberName + text.Substring(parenStart, pos - parenStart);
-
-		return (fullExpression, invocationPart);
-	}
-
-	/// <summary>
-	/// Finds bare method calls (without 'this.' prefix) that exist on rootType but not on dataType,
-	/// and returns captures for them.
-	/// </summary>
-	private static List<LocalCapture> CaptureLocalMethods(string expression, ITypeSymbol rootType, ITypeSymbol? dataType, HashSet<string> alreadyCaptured)
-	{
-		var captures = new List<LocalCapture>();
-		var capturedInvocations = new HashSet<string>(StringComparer.Ordinal);
-		var methodIndexes = new Dictionary<string, int>(StringComparer.Ordinal);
-
-		// Parse as an expression and walk the syntax tree
-		var tree = CSharpSyntaxTree.ParseText(expression, new CSharpParseOptions(kind: SourceCodeKind.Script));
-		var root = tree.GetRoot();
-
-		foreach (var node in root.DescendantNodes())
-		{
-			// Look for standalone method invocations (not member access like obj.Method())
-			if (node is InvocationExpressionSyntax invocation &&
-				invocation.Expression is IdentifierNameSyntax identifier)
-			{
-				var methodName = identifier.Identifier.Text;
-
-				// Skip if this method name was captured via this.Method() syntax
-				if (alreadyCaptured.Contains(methodName))
-					continue;
-
-				// Skip if this is a method on the DataType (will be transformed to __source.X)
-				if (dataType != null && HasMethod(dataType, methodName))
-					continue;
-
-				// Check if method exists on rootType (local page/view method)
-				if (HasMethod(rootType, methodName))
-				{
-					// Extract the full invocation text including arguments
-					var invocationText = invocation.ToString();
-
-					// Skip if this exact invocation was already captured
-					if (!capturedInvocations.Add(invocationText))
-						continue;
-
-					// Use per-method indexed capture variable
-					// e.g., GetA() -> __capture_GetA, GetB() -> __capture_GetB, GetA() again -> __capture_GetA_1
-					if (!methodIndexes.TryGetValue(methodName, out var index))
-					{
-						index = 0;
-						methodIndexes[methodName] = 1;
-					}
-					else
-					{
-						methodIndexes[methodName] = index + 1;
-					}
-
-					var captureVar = index == 0
-						? $"__capture_{methodName}"
-						: $"__capture_{methodName}_{index}";
-
-					// The invocation expression is the full call (e.g., "GetMultiplier()")
-					captures.Add(new LocalCapture(invocationText, captureVar, methodName, invocationText));
-				}
-			}
-		}
-
-		// Mark method names as captured for downstream processing
-		foreach (var capture in captures)
-		{
-			alreadyCaptured.Add(capture.MemberName);
-		}
-
-		return captures;
+		return dataType is not null && TransformRootIdentifiers(pageCall, "__source", dataType, ["__root", "ct"], compilation) != pageCall;
 	}
 
 	/// <summary>
@@ -278,13 +226,12 @@ internal static class ExpressionAnalyzer
 	/// <param name="dataType">Optional DataType symbol to filter handlers (only include members on this type)</param>
 	/// <param name="rootType">Optional root type (page/view) to identify local members that need capturing</param>
 	/// <returns>Analysis result with handlers, captures, and transformed expression</returns>
-	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null)
+	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null, bool hasCancellationToken = false)
 	{
-		var captures = new List<LocalCapture>();
 		var transformedExpression = expression;
 
 		if (string.IsNullOrWhiteSpace(expression))
-			return new ExpressionAnalysisResult(new List<BindingHandler>(), captures, expression);
+			return new ExpressionAnalysisResult([], [], expression);
 
 		// Handle special prefixes first
 		// Strip leading dot prefix (e.g., ".Name" -> "Name")
@@ -302,45 +249,18 @@ internal static class ExpressionAnalyzer
 			transformedExpression = trimmed.Substring("BindingContext.".Length);
 		}
 
-		// Find all this.X patterns and replace with __capture_X
-		var matches = ThisPrefixPattern.Matches(transformedExpression);
-		var seenCaptures = new HashSet<string>();
+		var rewriter = new PageCaptureRewriter(rootType, dataType, hasCancellationToken, compilation);
+		if (rootType is not null || transformedExpression.Contains("this"))
+			transformedExpression = rewriter.Rewrite(transformedExpression);
+		var captures = rewriter.Captures;
+		var seenCaptures = rewriter.MemberNames;
 
-		foreach (Match match in matches)
+		if (hasCancellationToken)
 		{
-			var memberName = match.Groups[1].Value;
-			if (!seenCaptures.Add(memberName))
-				continue;
-
-			var captureVar = $"__capture_{memberName}";
-
-			// Check if this is a method call - if so, extract the full invocation including arguments
-			if (IsMethodCall(match, transformedExpression))
-			{
-				var invocation = ExtractMethodInvocation(match, transformedExpression);
-				captures.Add(new LocalCapture(invocation.fullExpression, captureVar, memberName, invocation.invocationPart));
-			}
-			else
-			{
-				captures.Add(new LocalCapture(match.Value, captureVar, memberName));
-			}
-		}
-
-		// Replace this.X(...) or this.X with __capture_X in the expression
-		foreach (var capture in captures)
-		{
-			transformedExpression = transformedExpression.Replace(capture.OriginalExpression, capture.CaptureVariable);
-		}
-
-		// Capture bare local method calls (without 'this.' prefix) that exist on rootType but not on dataType
-		if (rootType != null)
-		{
-			var localMethodCaptures = CaptureLocalMethods(transformedExpression, rootType, dataType, seenCaptures);
-			foreach (var capture in localMethodCaptures)
-			{
-				captures.Add(capture);
-				transformedExpression = transformedExpression.Replace(capture.OriginalExpression, capture.CaptureVariable);
-			}
+			// A bare source member can share a name with an explicit page capture.
+			seenCaptures.Clear();
+			seenCaptures.Add("ct");
+			seenCaptures.Add("__root");
 		}
 
 		// Extract handlers from the transformed expression (which no longer has this.X)
@@ -539,6 +459,7 @@ internal static class ExpressionAnalyzer
 			if (node is GenericNameSyntax generic
 				&& generic.Parent is InvocationExpressionSyntax invocationWithTypeArguments
 				&& invocationWithTypeArguments.Expression == generic
+				&& !CSharpExpressionHelpers.HasEnclosingLocalOrParameter(generic)
 				&& MemberResolver.HasMember(dataType, generic.Identifier.Text, includeMethods: true, compilation))
 			{
 				identifiersToTransform.Add((generic.Identifier.SpanStart, generic.Identifier.Span.Length,
@@ -547,6 +468,9 @@ internal static class ExpressionAnalyzer
 			if (node is IdentifierNameSyntax identifier)
 			{
 				var identifierName = identifier.Identifier.Text;
+
+				if (CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier))
+					continue;
 
 				// Skip if it's a captured variable
 				if (identifierName.StartsWith("__capture_", StringComparison.Ordinal))

@@ -112,6 +112,39 @@ internal static class DiagnosticsFactory
 		defaultSeverity: DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
 
+	static readonly DiagnosticDescriptor AsyncGetterRequiresAwaitDescriptor = new(
+		id: "BSG0013",
+		title: "Asynchronous getter requires explicit await",
+		messageFormat: "A task-returning getter with a value-typed setter must explicitly await its result. Use an async getter lambda.",
+		category: "Usage",
+		defaultSeverity: DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	public static DiagnosticInfo AsyncGetterRequiresAwait(Location location)
+		=> new DiagnosticInfo(AsyncGetterRequiresAwaitDescriptor, location);
+
+	static readonly DiagnosticDescriptor AsyncGetterUsesUnboundTypeParameterDescriptor = new(
+		id: "BSG0014",
+		title: "Asynchronous getter uses an enclosing type parameter",
+		messageFormat: "This type parameter is not available in the generated binding. Move the generic operation to a member of the binding source or use a concrete type.",
+		category: "Usage",
+		defaultSeverity: DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	public static DiagnosticInfo AsyncGetterUsesUnboundTypeParameter(Location location)
+		=> new DiagnosticInfo(AsyncGetterUsesUnboundTypeParameterDescriptor, location);
+
+	static readonly DiagnosticDescriptor AsyncGetterUsesUnsupportedPatternDescriptor = new(
+		id: "BSG0015",
+		title: "Asynchronous getter uses an unobservable pattern",
+		messageFormat: "Generated asynchronous bindings cannot observe members read by a property or list pattern. Read the members directly in the binding expression instead.",
+		category: "Usage",
+		defaultSeverity: DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	public static DiagnosticInfo AsyncGetterUsesUnsupportedPattern(Location location)
+		=> new DiagnosticInfo(AsyncGetterUsesUnsupportedPatternDescriptor, location);
+
 	public static DiagnosticInfo UnableToResolvePath(Location location)
 		=> new DiagnosticInfo(UnableToResolvePathDescriptor, location);
 

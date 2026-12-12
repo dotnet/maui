@@ -660,7 +660,7 @@ static class CSharpExpressionHelpers
 		return true;
 	}
 
-	static string TransformInterpolationHoles(string code, Func<string, string> transformHole)
+	static string TransformInterpolationHoles(string code, Func<string, string>? transformHole, bool normalizeQuotes = false)
 	{
 		var result = new StringBuilder(code.Length);
 		int i = 0;
@@ -671,15 +671,21 @@ static class CSharpExpressionHelpers
 			{
 				if (!isInterpolated)
 				{
-					// Non-interpolated string/char/raw literal: copy verbatim so its contents are never
-					// mistaken for interpolation structure.
+					// Consume the whole literal so its contents are never mistaken for interpolation structure.
 					int literalEnd = SkipQuotedLiteral(code, i);
-					result.Append(code, i, literalEnd - i);
+					if (normalizeQuotes && delimiter == '\'')
+						result.Append(TransformNonInterpolatedQuotes(code.Substring(i, literalEnd - i)));
+					else
+						result.Append(code, i, literalEnd - i);
 					i = literalEnd;
 					continue;
 				}
 
-				result.Append(code, i, prefixLength);
+				bool normalizeDelimiter = normalizeQuotes && delimiter == '\'';
+				if (normalizeDelimiter)
+					result.Append(code, i, prefixLength - 1).Append('"');
+				else
+					result.Append(code, i, prefixLength);
 				i += prefixLength;
 
 				// Walk the interpolated string body until the unescaped closing delimiter.
@@ -689,7 +695,8 @@ static class CSharpExpressionHelpers
 
 					if (!isVerbatim && c == '\\' && i + 1 < code.Length)
 					{
-						result.Append(c);
+						if (!normalizeDelimiter || code[i + 1] != '\'')
+							result.Append(c);
 						result.Append(code[i + 1]);
 						i += 2;
 						continue;
@@ -714,13 +721,15 @@ static class CSharpExpressionHelpers
 
 						if (isVerbatim && i + 1 < code.Length && code[i + 1] == delimiter)
 						{
-							result.Append(c);
-							result.Append(delimiter);
+							if (normalizeDelimiter)
+								result.Append(delimiter);
+							else
+								result.Append(c).Append(delimiter);
 							i += 2;
 							continue;
 						}
 
-						result.Append(c);
+						result.Append(normalizeDelimiter ? '"' : c);
 						i++;
 						break;
 					}
@@ -763,12 +772,28 @@ static class CSharpExpressionHelpers
 						int j = FindHoleEnd(code, holeStart, interpolationBraceCount);
 						string holeContent = code.Substring(holeStart, j - holeStart);
 
-						// Recurse so nested interpolated strings are handled too.
-						holeContent = TransformInterpolationHoles(holeContent, transformHole);
-						holeContent = transformHole(holeContent);
-
 						result.Append('{', interpolationBraceCount);
-						result.Append(holeContent);
+						int clause = normalizeQuotes ? TryFindInterpolationClauseIndex(holeContent) : -1;
+						if (clause >= 0)
+						{
+							result.Append(TransformInterpolationHoles(holeContent.Substring(0, clause), transformHole, normalizeQuotes));
+							// Alignment is C#; format text follows the enclosing string's escaping rules.
+							int format = -1;
+							if (normalizeDelimiter)
+								format = holeContent[clause] == ':' ? clause : TryFindInterpolationClauseIndex(holeContent, formatOnly: true);
+							if (format >= 0)
+							{
+								result.Append(holeContent, clause, format - clause);
+								AppendSingleQuotedInterpolationFormat(result, holeContent, format, isVerbatim);
+							}
+							else
+								result.Append(holeContent, clause, holeContent.Length - clause);
+						}
+						else
+						{
+							holeContent = TransformInterpolationHoles(holeContent, transformHole, normalizeQuotes);
+							result.Append(transformHole is null ? holeContent : transformHole(holeContent));
+						}
 						if (HasConsecutiveChars(code, j, '}', interpolationBraceCount))
 						{
 							result.Append('}', interpolationBraceCount);
@@ -789,6 +814,8 @@ static class CSharpExpressionHelpers
 						continue;
 					}
 
+					if (normalizeDelimiter && c == '"')
+						result.Append(isVerbatim ? '"' : '\\');
 					result.Append(c);
 					i++;
 				}
@@ -801,6 +828,25 @@ static class CSharpExpressionHelpers
 		}
 
 		return result.ToString();
+	}
+
+	static void AppendSingleQuotedInterpolationFormat(StringBuilder result, string hole, int start, bool isVerbatim)
+	{
+		for (int i = start; i < hole.Length; i++)
+		{
+			char c = hole[i];
+			if (!isVerbatim && c == '\\' && i + 1 < hole.Length)
+			{
+				if (hole[i + 1] != '\'')
+					result.Append(c);
+				c = hole[++i];
+			}
+			else if (isVerbatim && c == '\'' && i + 1 < hole.Length && hole[i + 1] == '\'')
+				i++;
+			else if (c == '"')
+				result.Append(isVerbatim ? '"' : '\\');
+			result.Append(c);
+		}
 	}
 
 	/// <summary>
@@ -1018,7 +1064,7 @@ static class CSharpExpressionHelpers
 		return false;
 	}
 
-	static int TryFindInterpolationClauseIndex(string expr)
+	static int TryFindInterpolationClauseIndex(string expr, bool formatOnly = false)
 	{
 		string masked = MaskAliasQualifiers(expr);
 		int maxConsecutiveQuotes = CountMaxConsecutive(masked, '"');
@@ -1037,7 +1083,7 @@ static class CSharpExpressionHelpers
 			&& interpolation.CloseBraceToken.SpanStart == prefix.Length + masked.Length
 			&& !interpolation.ContainsDiagnostics)
 		{
-			if (interpolation.AlignmentClause != null)
+			if (!formatOnly && interpolation.AlignmentClause != null)
 				return interpolation.AlignmentClause.SpanStart - prefix.Length;
 
 			if (interpolation.FormatClause != null)
@@ -1046,7 +1092,7 @@ static class CSharpExpressionHelpers
 			return -1;
 		}
 
-		return FindInterpolationClauseIndexFallback(expr);
+		return FindInterpolationClauseIndexFallback(expr, formatOnly);
 	}
 
 	static string MaskAliasQualifiers(string expr)
@@ -1111,7 +1157,7 @@ static class CSharpExpressionHelpers
 		return max;
 	}
 
-	static int FindInterpolationClauseIndexFallback(string expr)
+	static int FindInterpolationClauseIndexFallback(string expr, bool formatOnly)
 	{
 		int depth = 0;
 		int i = 0;
@@ -1166,7 +1212,7 @@ static class CSharpExpressionHelpers
 					return i;
 				}
 
-				if (c == ',')
+				if (!formatOnly && c == ',')
 					return i;
 			}
 
@@ -1371,14 +1417,30 @@ static class CSharpExpressionHelpers
 	/// This is the safe default - use TransformQuotesWithSemantics when you have type context
 	/// to preserve char literals where appropriate.
 	/// </summary>
-	static string TransformQuotes(string code)
+	internal static string TransformQuotes(string code)
+	{
+		if (code.IndexOf('\'') < 0)
+			return code;
+
+		if (code.IndexOf('$') >= 0)
+			return TransformInterpolationHoles(code, transformHole: null, normalizeQuotes: true);
+		return TransformNonInterpolatedQuotes(code);
+	}
+
+	static string TransformNonInterpolatedQuotes(string code)
 	{
 		var result = new StringBuilder(code.Length);
 		int i = 0;
 
 		while (i < code.Length)
 		{
-			if (code[i] == '\'')
+			if (TryMatchStringStart(code, i, out _, out var delimiter, out _, out _) && delimiter == '"')
+			{
+				int end = SkipQuotedLiteral(code, i);
+				result.Append(code, i, end - i);
+				i = end;
+			}
+			else if (code[i] == '\'')
 			{
 				// Find the end of the single-quoted string
 				int start = i;
@@ -2456,9 +2518,19 @@ static class CSharpExpressionHelpers
 			return false;
 
 		var safePosition = Math.Max(0, Math.Min(position, root.FullSpan.End - 1));
-		var node = root.FindToken(safePosition).Parent;
+		return HasEnclosingLocalOrParameter(root.FindToken(safePosition).Parent, safePosition, identifier);
+	}
+
+	internal static bool HasEnclosingLocalOrParameter(SimpleNameSyntax name)
+		=> HasEnclosingLocalOrParameter(name, name.SpanStart, name.Identifier.ValueText);
+
+	internal static bool HasEnclosingLocalOrParameter(SimpleNameSyntax name, SyntaxNode scopeBoundary)
+		=> HasEnclosingLocalOrParameter(name, name.SpanStart, name.Identifier.ValueText, scopeBoundary);
+
+	static bool HasEnclosingLocalOrParameter(SyntaxNode? node, int safePosition, string identifier, SyntaxNode? scopeBoundary = null)
+	{
 		SyntaxNode? previousNode = null;
-		while (node != null)
+		while (node != null && node != scopeBoundary)
 		{
 			switch (node)
 			{
@@ -4150,6 +4222,239 @@ static class CSharpExpressionHelpers
 
 		return results;
 	}
+
+	/// <summary>Resolves the result type of a compound expression when it produces an async leaf.</summary>
+	internal static ITypeSymbol? ResolveAsyncExpressionType(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation)
+	{
+		var type = ResolveBindingExpression(analysis, dataType, rootType, compilation, false, out _);
+		return GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
+	}
+
+	internal static ITypeSymbol? ResolveBindingExpression(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation, bool isAsync, out string rewrittenExpression, ITypeSymbol? contextualType = null, string? contextParameter = null)
+		=> ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out rewrittenExpression, out _, contextualType, contextParameter);
+
+	internal static IMethodSymbol? ResolveBindingSetter(string name, ITypeSymbol sourceType, ITypeSymbol? valueType, ITypeSymbol? rootType, Compilation compilation, bool passToken,
+		ExpressionAnalysisResult getter = default, bool getterIsAsync = false)
+	{
+		var value = valueType is null ? getter.TransformedExpression : $"default({valueType.ToFQDisplayString()})!";
+		var analysis = new ExpressionAnalysisResult([], valueType is null ? getter.Captures : [],
+			$"__source.{name}({value}{(passToken ? ", ct" : "")})");
+		ResolveBindingExpression(analysis, sourceType, rootType, compilation, getterIsAsync, out _, out var method);
+		return method;
+	}
+
+	static ITypeSymbol? ResolveBindingExpression(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType,
+		Compilation compilation, bool isAsync, out string rewrittenExpression, out IMethodSymbol? methodSymbol,
+		ITypeSymbol? contextualType = null, string? contextParameter = null)
+	{
+		rewrittenExpression = analysis.TransformedExpression;
+		methodSymbol = null;
+		var pageDeclaration = rootType?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as TypeDeclarationSyntax;
+		var rootSyntax = pageDeclaration?.SyntaxTree.GetRoot();
+		var usings = rootSyntax is CompilationUnitSyntax unit ? string.Join("\n", unit.Usings) : string.Empty;
+		var namespaceName = MemberResolver.GetContainingNamespace(rootType);
+		var namespaceStart = namespaceName is null ? string.Empty : $"namespace {namespaceName} {{";
+		var namespaceEnd = namespaceName is null ? string.Empty : "}";
+		var hasCaptures = rootType is not null && analysis.HasLocalCaptures;
+		var rootParameter = hasCaptures ? $", {rootType!.ToFQDisplayString()} __root" : string.Empty;
+		var localCaptures = analysis.Captures.Where(static capture => !capture.EvaluateInGetter).ToList();
+		var captures = hasCaptures
+			? string.Join("\n", localCaptures.Select(capture => $"var {capture.CaptureVariable} = __root.{capture.InvocationExpression};"))
+			: string.Empty;
+		var expressionTokens = SyntaxFactory.ParseExpression(analysis.TransformedExpression).DescendantTokens();
+		var resultName = "__result";
+		while (expressionTokens.Any(token => token.ValueText == resultName))
+			resultName += "_";
+		var probe = $$"""
+			static {{(isAsync ? "async global::System.Threading.Tasks.Task" : "void")}} __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} __source, global::System.Threading.CancellationToken ct{{rootParameter}})
+			{
+				{{captures}}
+				{{contextualType?.ToFQDisplayString() ?? "var"}} {{resultName}} = {{analysis.TransformedExpression}};
+			}
+			""";
+		if (pageDeclaration is not null && compilation.ContainsSyntaxTree(pageDeclaration.SyntaxTree)
+			&& SyntaxFactory.ParseMemberDeclaration(probe, options: pageDeclaration.SyntaxTree.Options) is MethodDeclarationSyntax method)
+		{
+			// Bind as a member of the page, just like the generated binding getter.
+			var marker = new SyntaxAnnotation();
+			var updatedRoot = rootSyntax!.ReplaceNode(pageDeclaration, pageDeclaration.AddMembers(method.WithAdditionalAnnotations(marker)));
+			var scopedTree = pageDeclaration.SyntaxTree.WithRootAndOptions(updatedRoot, pageDeclaration.SyntaxTree.Options);
+			var scopedCompilation = compilation.ReplaceSyntaxTree(pageDeclaration.SyntaxTree, scopedTree);
+			var scopedProbe = (MethodDeclarationSyntax)scopedTree.GetRoot().GetAnnotatedNodes(marker).Single();
+			if (isAsync)
+				BindGeneratedPropertyReads(ref scopedCompilation, ref scopedTree, marker, ref scopedProbe);
+			var expression = GetResult(scopedProbe);
+			var model = scopedCompilation.GetSemanticModel(scopedTree);
+			if (expression is InvocationExpressionSyntax invocation)
+				methodSymbol = model.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
+			var scopedType = expression is null ? null : GetProbeType(model, expression);
+			if (expression is not null && isAsync && model.GetDiagnostics(expression.Span).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+				return null;
+			if (expression is not null && contextParameter is not null)
+				rewrittenExpression = BindingSourceGen.AsyncBindingExpression.Rewrite(expression, model, contextParameter).NormalizeWhitespace().ToFullString();
+			return scopedType?.TypeKind == TypeKind.Error ? null : scopedType;
+		}
+
+		var source = $$"""
+			#nullable enable
+			{{usings}}
+			{{namespaceStart}}
+			internal static class __MauiAsyncExpressionType
+			{
+				{{probe}}
+			}
+			{{namespaceEnd}}
+			""";
+		var tree = CSharpSyntaxTree.ParseText(source, rootSyntax?.SyntaxTree.Options as CSharpParseOptions);
+		if (hasCaptures && localCaptures.Count > 0)
+		{
+			// Bind private page captures first, but respect accessibility for the binding source.
+			var root = tree.GetRoot();
+			var captureModel = compilation.AddSyntaxTrees(tree).GetSemanticModel(tree, ignoreAccessibility: true);
+			var declarations = FindProbe(root)?.Body?.Statements.Take(localCaptures.Count).OfType<LocalDeclarationStatementSyntax>().ToArray();
+			if (declarations is null || declarations.Length != localCaptures.Count)
+				return null;
+			var types = new Dictionary<LocalDeclarationStatementSyntax, TypeSyntax>();
+			foreach (var declaration in declarations)
+			{
+				var variable = declaration.Declaration.Variables.Single();
+				if (captureModel.GetDeclaredSymbol(variable) is not ILocalSymbol { Type.TypeKind: not TypeKind.Error } local)
+					return null;
+				types.Add(declaration, SyntaxFactory.ParseTypeName(local.Type.ToFQDisplayString()));
+			}
+			var typedRoot = root.ReplaceNodes(declarations, (original, _) =>
+				SyntaxFactory.ParseStatement($"{types[original]} {original.Declaration.Variables[0].Identifier} = default!;"));
+			tree = tree.WithRootAndOptions(typedRoot, tree.Options);
+		}
+
+		var fallbackCompilation = compilation.AddSyntaxTrees(tree);
+		var fallbackProbe = FindProbe(tree.GetRoot());
+		if (isAsync && fallbackProbe is not null)
+		{
+			var marker = new SyntaxAnnotation();
+			var annotatedTree = tree.WithRootAndOptions(tree.GetRoot().ReplaceNode(fallbackProbe, fallbackProbe.WithAdditionalAnnotations(marker)), tree.Options);
+			fallbackCompilation = fallbackCompilation.ReplaceSyntaxTree(tree, annotatedTree);
+			tree = annotatedTree;
+			fallbackProbe = (MethodDeclarationSyntax)tree.GetRoot().GetAnnotatedNodes(marker).Single();
+			BindGeneratedPropertyReads(ref fallbackCompilation, ref tree, marker, ref fallbackProbe);
+		}
+		var body = GetResult(fallbackProbe);
+		if (body is null)
+			return null;
+		var semanticModel = fallbackCompilation.GetSemanticModel(tree);
+		if (body is InvocationExpressionSyntax invocationExpression)
+			methodSymbol = semanticModel.GetSymbolInfo(invocationExpression).Symbol as IMethodSymbol;
+		var type = GetProbeType(semanticModel, body);
+		if (isAsync && semanticModel.GetDiagnostics(body.Span).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+			return null;
+		if (contextParameter is not null)
+			rewrittenExpression = BindingSourceGen.AsyncBindingExpression.Rewrite(body, semanticModel, contextParameter).NormalizeWhitespace().ToFullString();
+		return type?.TypeKind == TypeKind.Error ? null : type;
+
+		ITypeSymbol? GetProbeType(SemanticModel model, ExpressionSyntax expression)
+		{
+			var type = model.GetTypeInfo(expression);
+			return contextualType is null ? type.Type : type.ConvertedType;
+		}
+
+		static MethodDeclarationSyntax? FindProbe(SyntaxNode root) =>
+			root.DescendantNodes().OfType<MethodDeclarationSyntax>().FirstOrDefault();
+
+		static ExpressionSyntax? GetResult(MethodDeclarationSyntax? method) =>
+			(method?.Body?.Statements.LastOrDefault() as LocalDeclarationStatementSyntax)?.Declaration.Variables[0].Initializer?.Value;
+
+		static void BindGeneratedPropertyReads(ref Compilation compilation, ref SyntaxTree tree, SyntaxAnnotation marker, ref MethodDeclarationSyntax method)
+		{
+			var names = new HashSet<string>(method.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken))
+				.Select(token => token.ValueText), StringComparer.Ordinal);
+			var nextName = 0;
+			while (GetResult(method) is { } result)
+			{
+				var model = compilation.GetSemanticModel(tree);
+				var replacements = new Dictionary<ExpressionSyntax, (string LocalName, string PropertyName, string? ReceiverLocal, TypeSyntax? LiftedType)>();
+				var declarations = new List<StatementSyntax>();
+				foreach (var read in result.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
+				{
+					if (model.GetSymbolInfo(read) is not { Symbol: null, CandidateReason: CandidateReason.None }
+						|| model.GetTypeInfo(read.Expression).Type is not { TypeKind: not TypeKind.Error } receiver
+						|| !receiver.TryGetObservablePropertyType(read.Name.Identifier.ValueText, compilation, out var propertyType)
+						|| propertyType is not { TypeKind: not TypeKind.Error })
+						continue;
+
+					string name;
+					do
+						name = "__mauiObservableProperty" + nextName++;
+					while (!names.Add(name));
+					replacements.Add(read, (name, read.Name.Identifier.ValueText, null, null));
+					declarations.Add(SyntaxFactory.ParseStatement($"static {propertyType.ToFQDisplayString()} {name}({receiver.ToFQDisplayString()} receiver) => throw null!;"));
+				}
+				foreach (var conditional in result.DescendantNodesAndSelf().OfType<ConditionalAccessExpressionSyntax>())
+				{
+					if (conditional.WhenNotNull is not MemberBindingExpressionSyntax binding
+						|| model.GetSymbolInfo(binding) is not { Symbol: null, CandidateReason: CandidateReason.None }
+						|| model.GetTypeInfo(conditional.Expression).Type is not { TypeKind: not TypeKind.Error } receiver)
+						continue;
+
+					var receiverType = receiver is INamedTypeSymbol
+					{ OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullableReceiver
+						? nullableReceiver.TypeArguments[0] : receiver;
+					if (!receiverType.TryGetObservablePropertyType(binding.Name.Identifier.ValueText, compilation, out var propertyType)
+						|| propertyType is not { TypeKind: not TypeKind.Error })
+						continue;
+
+					string name;
+					do
+						name = "__mauiObservableProperty" + nextName++;
+					while (!names.Add(name));
+					string receiverLocal;
+					do
+						receiverLocal = "__mauiObservableReceiver" + nextName++;
+					while (!names.Add(receiverLocal));
+					var liftedType = propertyType.IsValueType
+						&& propertyType is not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
+						? SyntaxFactory.NullableType(SyntaxFactory.ParseTypeName(propertyType.ToFQDisplayString())) : null;
+					replacements.Add(conditional, (name, binding.Name.Identifier.ValueText, receiverLocal, liftedType));
+					declarations.Add(SyntaxFactory.ParseStatement($"static {propertyType.ToFQDisplayString()} {name}({receiverType.ToFQDisplayString()} receiver) => throw null!;"));
+				}
+				if (replacements.Count == 0)
+					return;
+
+				// Model the generated read with a typed local function, retaining the real receiver for dependency rewriting.
+				var rewritten = method.ReplaceNodes(replacements.Keys, (original, current) =>
+				{
+					var replacement = replacements[original];
+					var invocation = SyntaxFactory.InvocationExpression(
+						SyntaxFactory.IdentifierName(replacement.LocalName),
+						SyntaxFactory.ArgumentList(SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Argument(
+							original is MemberAccessExpressionSyntax
+								? ((MemberAccessExpressionSyntax)current).Expression
+								: SyntaxFactory.IdentifierName(replacement.ReceiverLocal!)))))
+						.WithAdditionalAnnotations(new SyntaxAnnotation(BindingSourceGen.AsyncBindingExpression.GeneratedPropertyRead, replacement.PropertyName));
+					if (current is not ConditionalAccessExpressionSyntax currentConditional)
+						return invocation;
+
+					var hasReceiver = (IsPatternExpressionSyntax)SyntaxFactory.ParseExpression($"receiver is {{ }} {replacement.ReceiverLocal}");
+					return SyntaxFactory.ParenthesizedExpression(
+						SyntaxFactory.ConditionalExpression(
+							hasReceiver.WithExpression(SyntaxFactory.ParenthesizedExpression(currentConditional.Expression)),
+							replacement.LiftedType is { } liftedType ? SyntaxFactory.CastExpression(liftedType, invocation) : invocation,
+							SyntaxFactory.LiteralExpression(SyntaxKind.DefaultLiteralExpression)))
+						.WithTriviaFrom(current);
+				});
+				rewritten = rewritten.WithBody(rewritten.Body!.WithStatements(rewritten.Body.Statements.InsertRange(0, declarations)));
+				var updatedTree = tree.WithRootAndOptions(tree.GetRoot().ReplaceNode(method, rewritten), tree.Options);
+				compilation = compilation.ReplaceSyntaxTree(tree, updatedTree);
+				tree = updatedTree;
+				method = (MethodDeclarationSyntax)tree.GetRoot().GetAnnotatedNodes(marker).Single();
+			}
+		}
+	}
+
+	internal static (string? Kind, ITypeSymbol? ResultType) GetAsyncExpressionLeaf(ITypeSymbol? expressionType) =>
+		BindingSourceGen.AsyncBindingType.Get(
+			expressionType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+				? nullable.TypeArguments[0]
+				: expressionType);
 
 	static bool TryResolveChainFromRoots(
 		List<string> segments,

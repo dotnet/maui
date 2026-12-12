@@ -6,6 +6,34 @@ namespace BindingSourceGen.UnitTests;
 
 public class BindingCodeWriterTests
 {
+	[Theory]
+	[InlineData(false, false, "global::System.Action<global::VM, string>")]
+	[InlineData(true, false, "global::System.Func<global::VM, string, global::System.Threading.Tasks.Task>")]
+	[InlineData(true, true, "global::System.Func<global::VM, string, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task>")]
+	public void AsyncSetterFallbackAcceptsAwaitedValue(bool returnsTask, bool takesToken, string expected)
+	{
+		var binding = new BindingInvocationDescription(
+			InterceptableLocation: null,
+			SimpleLocation: null,
+			SourceType: new TypeDescription("global::VM"),
+			PropertyType: new TypeDescription("global::System.Threading.Tasks.Task<string>"),
+			Path: new EquatableArray<IPathPart>([]),
+			SetterOptions: new(IsWritable: false),
+			NullableContextEnabled: true,
+			MethodType: InterceptedMethodType.SetBinding,
+			HasBindBack: true)
+		{
+			AsyncResultType = new TypeDescription("string"),
+			AsyncExpression = "await source.ReadAsync()",
+			GetterIsAsync = true,
+			BindBackReturnsTask = returnsTask,
+			BindBackHasCancellationToken = takesToken,
+		};
+		var code = BindingCodeWriter.GenerateBindingMethod(binding, "SetBinding");
+		Assert.Contains("global::System.Func<global::VM, global::System.Threading.Tasks.Task<string>> getter", code, StringComparison.Ordinal);
+		Assert.Contains($"{expected} setter", code, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void BuildsCommonCode()
 	{

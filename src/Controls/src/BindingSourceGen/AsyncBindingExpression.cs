@@ -1,0 +1,354 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Microsoft.Maui.Controls.BindingSourceGen;
+
+/// <summary>Instruments the dependencies read by an explicit async expression, including reads after an await.</summary>
+public static class AsyncBindingExpression
+{
+	public const string ContextParameterName = "__mauiAsyncContext";
+	public const string GeneratedPropertyRead = "MauiGeneratedPropertyRead";
+
+	public static ExpressionSyntax Rewrite(ExpressionSyntax expression, SemanticModel semanticModel, string contextName)
+		=> (ExpressionSyntax)new DependencyRewriter(semanticModel, contextName).Visit(expression)!;
+
+	/// <summary>Finds patterns with implicit member reads in code whose dependencies the binding observes.</summary>
+	public static SyntaxNode? FindUntrackedPattern(ExpressionSyntax expression)
+		=> expression.DescendantNodesAndSelf(static node => node switch
+		{
+			AnonymousFunctionExpressionSyntax callback => !IsStaticCallback(callback.Modifiers),
+			LocalFunctionStatementSyntax callback => !IsStaticCallback(callback.Modifiers),
+			_ => true,
+		}).FirstOrDefault(static node =>
+			node is PropertyPatternClauseSyntax { Subpatterns.Count: > 0 } or ListPatternSyntax);
+
+	static bool IsStaticCallback(SyntaxTokenList modifiers) => modifiers.Any(SyntaxKind.StaticKeyword);
+
+	sealed class DependencyRewriter(SemanticModel model, string contextName) : CSharpSyntaxRewriter
+	{
+		readonly Stack<string?> _conditionalReceivers = new();
+		readonly bool _canReadIndex = model.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.AsyncBindingContext")
+			?.GetMembers("ReadIndex").Length > 0;
+		bool _trackDependencies = true;
+
+		public override SyntaxNode? VisitParenthesizedLambdaExpression(ParenthesizedLambdaExpressionSyntax node)
+			=> VisitCallback(node.Modifiers, () => node.ExpressionBody is { } body && RewriteVoidConditional(body) is { } conditional
+				? ((ParenthesizedLambdaExpressionSyntax)base.VisitParenthesizedLambdaExpression(node)!).WithBody(SyntaxFactory.Block(conditional))
+				: base.VisitParenthesizedLambdaExpression(node));
+
+		public override SyntaxNode? VisitSimpleLambdaExpression(SimpleLambdaExpressionSyntax node)
+			=> VisitCallback(node.Modifiers, () => node.ExpressionBody is { } body && RewriteVoidConditional(body) is { } conditional
+				? ((SimpleLambdaExpressionSyntax)base.VisitSimpleLambdaExpression(node)!).WithBody(SyntaxFactory.Block(conditional))
+				: base.VisitSimpleLambdaExpression(node));
+
+		public override SyntaxNode? VisitAnonymousMethodExpression(AnonymousMethodExpressionSyntax node)
+			=> VisitCallback(node.Modifiers, () => base.VisitAnonymousMethodExpression(node));
+
+		public override SyntaxNode? VisitLocalFunctionStatement(LocalFunctionStatementSyntax node)
+			=> VisitCallback(node.Modifiers, () => base.VisitLocalFunctionStatement(node));
+
+		SyntaxNode? VisitCallback(SyntaxTokenList modifiers, Func<SyntaxNode?> visit)
+		{
+			// Static callbacks cannot capture the outer getter's binding context.
+			var trackDependencies = _trackDependencies;
+			_trackDependencies &= !IsStaticCallback(modifiers);
+			try
+			{
+				return visit();
+			}
+			finally
+			{
+				_trackDependencies = trackDependencies;
+			}
+		}
+
+		public override SyntaxNode? VisitExpressionStatement(ExpressionStatementSyntax node)
+			=> RewriteVoidConditional(node.Expression) is { } conditional
+				? SyntaxFactory.Block(conditional).WithTriviaFrom(node)
+				: base.VisitExpressionStatement(node);
+
+		IfStatementSyntax? RewriteVoidConditional(ExpressionSyntax expression)
+		{
+			if (expression is not ConditionalAccessExpressionSyntax conditional
+				|| model.GetTypeInfo(conditional).Type?.SpecialType != SpecialType.System_Void)
+				return null;
+
+			var receiver = (ExpressionSyntax)Visit(conditional.Expression)!;
+			var local = $"__mauiConditional{conditional.SpanStart}";
+			_conditionalReceivers.Push(local);
+			StatementSyntax branch = RewriteVoidConditional(conditional.WhenNotNull)
+				?? (StatementSyntax)SyntaxFactory.ExpressionStatement((ExpressionSyntax)Visit(conditional.WhenNotNull)!);
+			_conditionalReceivers.Pop();
+			return SyntaxFactory.IfStatement(SyntaxFactory.ParseExpression($"({receiver}) is {{ }} {local}"),
+				branch);
+		}
+
+		public override SyntaxNode? VisitConditionalAccessExpression(ConditionalAccessExpressionSyntax node)
+		{
+			var receiver = (ExpressionSyntax)Visit(node.Expression)!;
+			var resultType = model.GetTypeInfo(node).Type!;
+			if (resultType.SpecialType == SpecialType.System_Void)
+			{
+				_conditionalReceivers.Push(null);
+				var statement = (ExpressionSyntax)Visit(node.WhenNotNull)!;
+				_conditionalReceivers.Pop();
+				if (node.WhenNotNull is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax member })
+					receiver = Track(receiver, member.Name.Identifier.ValueText);
+				return node.WithExpression(receiver).WithWhenNotNull(statement);
+			}
+
+			var local = $"__mauiConditional{node.SpanStart}";
+			_conditionalReceivers.Push(local);
+			var branch = (ExpressionSyntax)Visit(node.WhenNotNull)!;
+			_conditionalReceivers.Pop();
+			var format = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
+				SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+			var typeName = resultType.ToDisplayString(format);
+			return SyntaxFactory.ParseExpression($"(({receiver}) is {{ }} {local} ? ({typeName})({branch}) : default({typeName}))");
+		}
+
+		public override SyntaxNode? VisitMemberBindingExpression(MemberBindingExpressionSyntax node)
+			=> _conditionalReceivers.Peek() is { } receiver
+				? SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
+					Track(SyntaxFactory.IdentifierName(receiver), node.Name.Identifier.ValueText), (SimpleNameSyntax)Visit(node.Name)!)
+				: base.VisitMemberBindingExpression(node);
+
+		public override SyntaxNode? VisitElementBindingExpression(ElementBindingExpressionSyntax node)
+		{
+			if (_conditionalReceivers.Peek() is not { } receiver)
+				return base.VisitElementBindingExpression(node);
+
+			var access = SyntaxFactory.ElementAccessExpression(
+				Track(SyntaxFactory.IdentifierName(receiver), GetIndexerDependency(node, node.ArgumentList)),
+				(BracketedArgumentListSyntax)Visit(node.ArgumentList)!);
+			return node.Parent is ConditionalAccessExpressionSyntax conditional
+				? RewriteIndexAccess(node, node.ArgumentList, access, model.GetTypeInfo(conditional.Expression).Type)
+				: access;
+		}
+
+		public override SyntaxNode? VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
+		{
+			var symbol = model.GetSymbolInfo(node).Symbol;
+			if (symbol is INamedTypeSymbol type)
+				return SyntaxFactory.ParseExpression(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).WithTriviaFrom(node);
+			if (symbol is { IsStatic: true, ContainingType: { } containingType })
+				return SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
+					SyntaxFactory.ParseExpression(containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)),
+					(SimpleNameSyntax)Visit(node.Name)!).WithTriviaFrom(node);
+
+			var receiver = (ExpressionSyntax)Visit(node.Expression)!;
+			if (symbol is IPropertySymbol or IFieldSymbol or IMethodSymbol
+				&& model.GetTypeInfo(node.Expression).Type is not { IsValueType: true }
+				&& !UsesPreservedConditionalReceiver(node.Expression))
+				receiver = Track(receiver, symbol.Name, required: symbol is not IMethodSymbol { MethodKind: MethodKind.ReducedExtension }
+					&& model.GetTypeInfo(node.Expression).Type is { IsReferenceType: true });
+			return node.WithExpression(receiver).WithName((SimpleNameSyntax)Visit(node.Name)!);
+		}
+
+		public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node)
+		{
+			if (node.Parent is MemberAccessExpressionSyntax { Name: var name } && ReferenceEquals(name, node))
+				return node;
+			var symbol = model.GetSymbolInfo(node).Symbol;
+			// Contextual var can represent types that cannot be named in generated code.
+			if (node.IsVar && (node.Parent is DeclarationExpressionSyntax { Designation: ParenthesizedVariableDesignationSyntax }
+				|| (symbol is not INamedTypeSymbol { Name: "var" } && model.GetAliasInfo(node) is null)))
+				return node;
+			if (symbol is ILocalSymbol { IsConst: true } local && model.GetConstantValue(node) is { HasValue: true } constant)
+			{
+				var literal = FormatConstant(constant.Value);
+				return SyntaxFactory.ParseExpression($"(({local.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({literal}))").WithTriviaFrom(node);
+			}
+			if (symbol is INamedTypeSymbol type)
+				return SyntaxFactory.ParseName(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).WithTriviaFrom(node);
+			if (symbol is { IsStatic: true, ContainingType: { } containingType }
+				and not IMethodSymbol { MethodKind: MethodKind.LocalFunction })
+				return SyntaxFactory.ParseExpression($"{containingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{node.Identifier}").WithTriviaFrom(node);
+			return node;
+		}
+
+		public override SyntaxNode? VisitQualifiedName(QualifiedNameSyntax node)
+			=> model.GetSymbolInfo(node).Symbol is INamedTypeSymbol type ? Qualify(type, node) : base.VisitQualifiedName(node);
+
+		public override SyntaxNode? VisitAliasQualifiedName(AliasQualifiedNameSyntax node)
+			=> model.GetSymbolInfo(node).Symbol is INamedTypeSymbol type ? Qualify(type, node) : base.VisitAliasQualifiedName(node);
+
+		public override SyntaxNode? VisitGenericName(GenericNameSyntax node)
+		{
+			var rewritten = (GenericNameSyntax)base.VisitGenericName(node)!;
+			if (node.Parent is MemberAccessExpressionSyntax { Name: var name } && name == node
+				|| node.Parent is MemberBindingExpressionSyntax or QualifiedNameSyntax or AliasQualifiedNameSyntax)
+				return rewritten;
+			var symbol = model.GetSymbolInfo(node).Symbol;
+			if (symbol is INamedTypeSymbol type)
+				return Qualify(type, node);
+			if (symbol is IMethodSymbol { IsStatic: true, MethodKind: not MethodKind.LocalFunction, ContainingType: { } owner })
+				return SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, Qualify(owner, node), rewritten).WithTriviaFrom(node);
+			return rewritten;
+		}
+
+		static NameSyntax Qualify(INamedTypeSymbol type, SyntaxNode node)
+			=> SyntaxFactory.ParseName(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).WithTriviaFrom(node);
+
+		static string FormatConstant(object? value)
+		{
+			var culture = System.Globalization.CultureInfo.InvariantCulture;
+			return value switch
+			{
+				null => "null",
+				float number when float.IsNaN(number) => "global::System.Single.NaN",
+				float number when float.IsPositiveInfinity(number) => "global::System.Single.PositiveInfinity",
+				float number when float.IsNegativeInfinity(number) => "global::System.Single.NegativeInfinity",
+				float number => number.ToString("R", culture) + "F",
+				double number when double.IsNaN(number) => "global::System.Double.NaN",
+				double number when double.IsPositiveInfinity(number) => "global::System.Double.PositiveInfinity",
+				double number when double.IsNegativeInfinity(number) => "global::System.Double.NegativeInfinity",
+				double number => number.ToString("R", culture) + "D",
+				decimal number => number.ToString(culture) + "M",
+				_ => SymbolDisplay.FormatPrimitive(value, quoteStrings: true, useHexadecimalNumbers: false)
+					?? throw new InvalidOperationException($"Unsupported binding constant type: {value.GetType()}."),
+			};
+		}
+
+		public override SyntaxNode? VisitElementAccessExpression(ElementAccessExpressionSyntax node)
+		{
+			var rewritten = (ElementAccessExpressionSyntax)base.VisitElementAccessExpression(node)!;
+			var receiverType = model.GetTypeInfo(node.Expression).Type;
+			if (receiverType is { IsValueType: true } || UsesPreservedConditionalReceiver(node.Expression))
+				return rewritten;
+
+			rewritten = rewritten.WithExpression(Track(rewritten.Expression, GetIndexerDependency(node, node.ArgumentList),
+				required: receiverType is { IsReferenceType: true }));
+			return RewriteIndexAccess(node, node.ArgumentList, rewritten, receiverType);
+		}
+
+		ExpressionSyntax RewriteIndexAccess(ExpressionSyntax node, BracketedArgumentListSyntax arguments,
+			ElementAccessExpressionSyntax rewritten, ITypeSymbol? receiverType)
+		{
+			if (!_canReadIndex || !_trackDependencies || receiverType is not { IsReferenceType: true }
+				|| arguments.Arguments.Count != 1 || arguments.Arguments[0].NameColon is not null)
+				return rewritten;
+
+			var resultType = model.GetTypeInfo(node).Type;
+			if (resultType is null or { IsRefLikeType: true } or IPointerTypeSymbol or IFunctionPointerTypeSymbol
+				|| !IsAwaitedRead(node, resultType.IsReferenceType))
+				return rewritten;
+
+			var keyType = model.GetSymbolInfo(node).Symbol switch
+			{
+				IPropertySymbol { ReturnsByRef: false, ReturnsByRefReadonly: false } indexer when indexer.Parameters.Length == 1
+					&& indexer.Parameters[0] is { RefKind: RefKind.None, IsParams: false } parameter => parameter.Type,
+				null when receiverType is IArrayTypeSymbol { Rank: 1, IsSZArray: true }
+					&& model.GetTypeInfo(arguments.Arguments[0].Expression).ConvertedType is { SpecialType: SpecialType.System_Int32 } indexType => indexType,
+				_ => null,
+			};
+			if (keyType is null or { IsRefLikeType: true } or IPointerTypeSymbol or IFunctionPointerTypeSymbol)
+				return rewritten;
+
+			// Evaluate the receiver and key outside the helper so only the access itself can signal a missing path.
+			var format = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+			var receiverName = $"{contextName}IndexReceiver{node.SpanStart}";
+			var keyName = $"{contextName}IndexKey{node.SpanStart}";
+			var receiverTypeName = receiverType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(format);
+			return SyntaxFactory.ParseExpression($"""
+				{contextName}.ReadIndex<{receiverTypeName}, {keyType.ToDisplayString(format)}, {resultType.ToDisplayString(format)}>(
+					{rewritten.Expression}!, {rewritten.ArgumentList.Arguments[0].Expression}, static ({receiverName}, {keyName}) => {receiverName}[{keyName}])
+				""").WithTriviaFrom(node);
+		}
+
+		bool IsAwaitedRead(ExpressionSyntax expression, bool canFollowMemberAccess)
+		{
+			while (expression.Parent is ExpressionSyntax parent
+				&& (parent is ParenthesizedExpressionSyntax
+					or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression }
+					or ConditionalAccessExpressionSyntax
+					|| parent is MemberAccessExpressionSyntax member && member.Expression == expression
+						&& (canFollowMemberAccess || IsTaskConfigureAwait(member))
+					|| IsTaskConfigureAwait(expression)))
+				expression = parent;
+			return expression.Parent is AwaitExpressionSyntax;
+		}
+
+		bool IsTaskConfigureAwait(ExpressionSyntax expression)
+			=> expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ConfigureAwait" }
+				or MemberBindingExpressionSyntax { Name.Identifier.ValueText: "ConfigureAwait" }
+			&& expression.Parent is InvocationExpressionSyntax invocation && invocation.Expression == expression
+			&& model.GetSymbolInfo(invocation).Symbol is IMethodSymbol
+			{
+				ContainingType: { MetadataName: "Task" or "Task`1" or "ValueTask" or "ValueTask`1" } owner,
+			} && owner.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks";
+
+		public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
+		{
+			if (node.GetAnnotations(GeneratedPropertyRead).FirstOrDefault()?.Data is { } propertyName)
+			{
+				var receiver = (ExpressionSyntax)Visit(node.ArgumentList.Arguments[0].Expression)!;
+				return SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, Track(receiver, propertyName, required: true),
+					SyntaxFactory.IdentifierName("@" + propertyName));
+			}
+			if (model.GetSymbolInfo(node).Symbol is IMethodSymbol { ReducedFrom: { } extension })
+			{
+				SimpleNameSyntax? name = null;
+				ExpressionSyntax? receiver = null;
+				if (node.Expression is MemberAccessExpressionSyntax access)
+				{
+					name = access.Name;
+					receiver = (ExpressionSyntax)Visit(access.Expression)!;
+				}
+				else if (node.Expression is MemberBindingExpressionSyntax member && _conditionalReceivers.Peek() is { } local)
+				{
+					name = member.Name;
+					receiver = SyntaxFactory.IdentifierName(local);
+				}
+				if (name is not null && receiver is not null)
+				{
+					var receiverArgument = extension.Parameters[0].RefKind == RefKind.Ref
+						? SyntaxFactory.Argument(receiver).WithRefKindKeyword(SyntaxFactory.Token(SyntaxKind.RefKeyword))
+						: SyntaxFactory.Argument(Track(receiver, extension.Name));
+					var arguments = (ArgumentListSyntax)Visit(node.ArgumentList)!;
+					return SyntaxFactory.InvocationExpression(
+						SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
+							Qualify(extension.ContainingType, name), (SimpleNameSyntax)Visit(name)!),
+						arguments.WithArguments(arguments.Arguments.Insert(0, receiverArgument))).WithTriviaFrom(node);
+				}
+			}
+			return node.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" }
+				&& model.GetConstantValue(node) is { HasValue: true, Value: string constantName }
+				? SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(constantName)).WithTriviaFrom(node)
+				: base.VisitInvocationExpression(node);
+		}
+
+		string GetIndexerDependency(ExpressionSyntax node, BracketedArgumentListSyntax arguments)
+		{
+			var name = model.GetSymbolInfo(node).Symbol.GetIndexerName();
+			var argument = arguments.Arguments.Count == 1 ? model.GetConstantValue(arguments.Arguments[0].Expression) : default;
+			var index = argument.HasValue ? Convert.ToString(argument.Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+			return $"{name}[{index}]";
+		}
+
+		bool UsesPreservedConditionalReceiver(ExpressionSyntax receiver)
+		{
+			if (_conditionalReceivers.Count == 0 || _conditionalReceivers.Peek() is not null)
+				return false;
+			while (receiver is MemberAccessExpressionSyntax or InvocationExpressionSyntax or ElementAccessExpressionSyntax)
+				receiver = receiver switch
+				{
+					MemberAccessExpressionSyntax access => access.Expression,
+					InvocationExpressionSyntax invocation => invocation.Expression,
+					ElementAccessExpressionSyntax element => element.Expression,
+					_ => receiver,
+				};
+			return receiver is MemberBindingExpressionSyntax or ElementBindingExpressionSyntax;
+		}
+
+		ExpressionSyntax Track(ExpressionSyntax receiver, string propertyName, bool required = false)
+			=> !_trackDependencies ? receiver : SyntaxFactory.InvocationExpression(
+				SyntaxFactory.ParseExpression($"{contextName}.{(required ? "ListenRequired" : "Listen")}"),
+				SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(new[]
+				{
+					SyntaxFactory.Argument(receiver.WithoutTrivia()),
+					SyntaxFactory.Argument(SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(propertyName))),
+				})));
+	}
+}
