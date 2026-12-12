@@ -3,6 +3,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -27,6 +28,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		internal IDictionary<Selector, Style> Styles { get; set; } = new Dictionary<Selector, Style>();
+
+		/// <summary>Whether CSS is enabled. Used by source-generated code to guard rule factories.</summary>
+		[EditorBrowsable(EditorBrowsableState.Never)]
+		[FeatureSwitchDefinition("Microsoft.Maui.RuntimeFeature.IsCssEnabled")]
+		public static bool IsCompiledCssEnabled => RuntimeFeature.IsCssEnabled;
 
 		/// <summary>
 		/// Registers the pre-parsed rules of a CSS resource. Used by source-generated code; not intended to be called directly.

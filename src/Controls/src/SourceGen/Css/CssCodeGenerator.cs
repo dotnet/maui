@@ -41,7 +41,9 @@ static class CssCodeGenerator
 		var func = compilation.GetTypeByMetadataName("System.Func`1");
 		var assembly = compilation.GetTypeByMetadataName("System.Reflection.Assembly");
 		var method = enhanced ? "RegisterCompiledEnhancedCss" : "RegisterCompiled";
-		return sheet.GetMembers(method).OfType<IMethodSymbol>().Any(m => m.IsStatic
+		return sheet.GetMembers("IsCompiledCssEnabled").OfType<IPropertySymbol>().Any(p => p.IsStatic
+			&& p.GetMethod?.DeclaredAccessibility == Accessibility.Public && p.Type.SpecialType == SpecialType.System_Boolean)
+			&& sheet.GetMembers(method).OfType<IMethodSymbol>().Any(m => m.IsStatic
 			&& m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == (enhanced ? 4 : 3) && m.ReturnsVoid
 			&& SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, assembly)
 			&& m.Parameters[1].Type.SpecialType == SpecialType.System_String
@@ -91,9 +93,9 @@ static class CssCodeGenerator
 		sb.AppendLine("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
 		sb.AppendLine($"    internal static class {className}");
 		sb.AppendLine("    {");
-		sb.AppendLine("        [global::System.Runtime.CompilerServices.ModuleInitializer]");
-		sb.AppendLine("        internal static void Register()");
-		sb.AppendLine($"            => global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiled(typeof({className}).Assembly, {Literal(resourcePath)}, GetRules);");
+		EmitRegistrationGuard(sb);
+		sb.AppendLine($"                global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiled(typeof({className}).Assembly, {Literal(resourcePath)}, GetRules);");
+		sb.AppendLine("        }");
 		sb.AppendLine();
 		sb.AppendLine("        internal static global::Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[] GetRules()");
 		sb.Append("            => ");
@@ -122,14 +124,14 @@ static class CssCodeGenerator
 		sb.AppendLine("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
 		sb.AppendLine($"    internal static class {className}");
 		sb.AppendLine("    {");
-		sb.AppendLine("        [global::System.Runtime.CompilerServices.ModuleInitializer]");
-		sb.AppendLine("        internal static void Register()");
-		sb.Append($"            => global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiledEnhancedCss(typeof({className}).Assembly, {Literal(resourcePath)}, GetRules, ");
+		EmitRegistrationGuard(sb);
+		sb.Append($"                global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiledEnhancedCss(typeof({className}).Assembly, {Literal(resourcePath)}, GetRules, ");
 		if (sheet.Imports.Count == 0)
 			sb.Append("global::System.Array.Empty<string>()");
 		else
 			sb.Append("new string[] { ").Append(string.Join(", ", sheet.Imports.Select(Literal))).Append(" }");
 		sb.AppendLine(");");
+		sb.AppendLine("        }");
 		sb.AppendLine();
 		sb.AppendLine("        internal static global::Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[] GetRules()");
 		sb.Append("            => ");
@@ -138,6 +140,14 @@ static class CssCodeGenerator
 		sb.AppendLine("    }");
 		sb.AppendLine("}");
 		return sb.ToString();
+	}
+
+	static void EmitRegistrationGuard(StringBuilder sb)
+	{
+		sb.AppendLine("        [global::System.Runtime.CompilerServices.ModuleInitializer]");
+		sb.AppendLine("        internal static void Register()");
+		sb.AppendLine("        {");
+		sb.AppendLine("            if (global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledCssEnabled)");
 	}
 
 	/// <summary>Emits a <c>StyleSheet.CreateCompiledEnhancedCss(...)</c> expression, used for CSS inlined in XAML.</summary>
