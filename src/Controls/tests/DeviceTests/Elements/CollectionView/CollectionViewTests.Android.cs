@@ -2222,9 +2222,11 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.True(viewHolder.ItemView.HasOnClickListeners,
 					"Items should have click listeners when SelectionMode is Single");
+				viewHolder.ItemView.Clickable = false;
 
 				collectionView.SelectionMode = SelectionMode.Multiple;
 
+				Assert.True(viewHolder.ItemView.Clickable);
 				Assert.True(viewHolder.ItemView.HasOnClickListeners,
 					"Items should still have click listeners after changing SelectionMode from Single to Multiple");
 			});

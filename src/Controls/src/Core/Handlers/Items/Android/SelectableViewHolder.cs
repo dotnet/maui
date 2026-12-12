@@ -61,6 +61,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						ItemView.SetOnClickListener(this);
 						_installedClickListener = true;
 					}
+					else if (refreshSelectionListener)
+					{
+						ItemView.Clickable = true;
+					}
 				}
 				else
 				{
