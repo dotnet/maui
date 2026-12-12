@@ -47,6 +47,7 @@ MAUIX2027 | XamlInflation | Warning | RelativeSourceBindingOnNonElement
 MAUIX2025 | XamlInflation | Error | ObsoleteFontSize
 MAUIX2028 | XamlParsing | Error | BindBackRequiresBinding
 MAUIX2029 | XamlParsing | Error | BindBackMethodNotFound
-MAUIX2030 | XamlInflation | Error | UnsupportedLayoutOptionsExpansion
+MAUIX2030 | XamlInflation | Warning | EventTriggerReflectionFallback
+MAUIX2031 | XamlInflation | Error | UnsupportedLayoutOptionsExpansion
 MAUI1200 | QueryProperty | Error | QueryPropertyRequiresReflection
 MAUI1201 | QueryProperty | Warning | QueryPropertyConflictsWithIQueryAttributable

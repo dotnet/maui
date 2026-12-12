@@ -424,13 +424,21 @@ namespace Microsoft.Maui.Controls.SourceGen
 			customTags: [WellKnownDiagnosticTags.NotConfigurable]);
 
 		public static DiagnosticDescriptor UnsupportedLayoutOptionsExpansion = new DiagnosticDescriptor(
-			id: "MAUIX2030",
+			id: "MAUIX2031",
 			title: new LocalizableResourceString(nameof(MauiGResources.UnsupportedLayoutOptionsExpansionTitle), MauiGResources.ResourceManager, typeof(MauiGResources)),
 			messageFormat: new LocalizableResourceString(nameof(MauiGResources.UnsupportedLayoutOptionsExpansionMessage), MauiGResources.ResourceManager, typeof(MauiGResources)),
 			category: "XamlInflation",
 			defaultSeverity: DiagnosticSeverity.Error,
 			isEnabledByDefault: true,
 			customTags: [WellKnownDiagnosticTags.NotConfigurable]);
+
+		public static DiagnosticDescriptor EventTriggerReflectionFallback = new DiagnosticDescriptor(
+			id: "MAUIX2030",
+			title: "EventTrigger uses runtime reflection",
+			messageFormat: "EventTrigger event '{0}' cannot use source-generated subscription because {1}. The trigger will use runtime reflection and may be incompatible with trimming or NativeAOT.",
+			category: "XamlInflation",
+			defaultSeverity: DiagnosticSeverity.Warning,
+			isEnabledByDefault: true);
 
 		public static DiagnosticDescriptor ReadOnlyBindableProperty = new DiagnosticDescriptor(
 			id: "MAUIX2026",

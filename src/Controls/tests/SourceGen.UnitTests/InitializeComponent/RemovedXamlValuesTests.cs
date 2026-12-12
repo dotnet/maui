@@ -193,7 +193,7 @@ $$"""
 		compilation = compilation.WithOptions(compilation.Options.WithSpecificDiagnosticOptions(
 			compilation.Options.SpecificDiagnosticOptions
 				.SetItem("MAUIX2025", reportDiagnostic)
-				.SetItem("MAUIX2030", reportDiagnostic)));
+				.SetItem("MAUIX2031", reportDiagnostic)));
 
 		var additionalFile = new AdditionalXamlFile(
 			Path.Combine(Environment.CurrentDirectory, "Test.xaml"),
@@ -208,7 +208,7 @@ $$"""
 		driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics, cancellationToken: TestContext.Current.CancellationToken);
 
 		Assert.Equal(DiagnosticSeverity.Error, Assert.Single(diagnostics, d => d.Id == "MAUIX2025").Severity);
-		Assert.Equal(DiagnosticSeverity.Error, Assert.Single(diagnostics, d => d.Id == "MAUIX2030").Severity);
+		Assert.Equal(DiagnosticSeverity.Error, Assert.Single(diagnostics, d => d.Id == "MAUIX2031").Severity);
 	}
 
 	[Theory]
@@ -229,9 +229,9 @@ $$"""
 </ContentPage>
 """;
 
-		var (result, _) = RunGenerator(xaml, DefaultCodeBehind, noWarn: "MAUIX2030");
+		var (result, _) = RunGenerator(xaml, DefaultCodeBehind, noWarn: "MAUIX2031");
 
-		var error = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2030");
+		var error = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2031");
 		Assert.Equal(DiagnosticSeverity.Error, error.Severity);
 		Assert.Contains($"\"{option}\"", error.GetMessage(), StringComparison.Ordinal);
 		Assert.Contains("issues/41007", error.GetMessage(), StringComparison.Ordinal);
