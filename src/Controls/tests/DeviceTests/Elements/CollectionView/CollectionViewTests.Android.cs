@@ -727,6 +727,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(ContentView))]
+		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(VerticalStackLayout))]
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]

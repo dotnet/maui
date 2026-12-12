@@ -640,6 +640,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					: static (property, binding) => ((property == VisualElement.ZIndexProperty ||
 						property == Element.AutomationIdProperty) && HasExplicitSource(binding)) ||
 						IsExplicitSourceLeafGridBinding(property, binding)),
+				VerticalStackLayout { Count: 0 }
+					when !hasStatesOrTriggers && element.GetType() == typeof(VerticalStackLayout) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
+							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
+							property == VisualElement.HeightRequestProperty) &&
+						HasExplicitSource(binding)),
 				StackBase { Count: 0 } when !hasStatesOrTriggers &&
 					(element is VerticalStackLayout || element.GetType() == typeof(HorizontalStackLayout)) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
