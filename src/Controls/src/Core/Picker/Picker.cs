@@ -1512,12 +1512,20 @@ namespace Microsoft.Maui.Controls
 				itemsCountUnchanged: previousCount == Items.Count))
 				return;
 
-			// Stock handlers map an equivalent replacement through ItemsSource, except Material's Items-only mapper.
-			if (!reconcileInOrder
 #if ANDROID
-				|| Handler is IMaterialPickerHandler
+			if (reconcileInOrder && Handler is IMaterialPickerHandler)
+			{
+				var context = BindingContext;
+				var index = SelectedIndex;
+				var item = SelectedItem;
+				Handler.UpdateValue(nameof(IPicker.Items));
+				if (ReferenceEquals(context, BindingContext) && (index != SelectedIndex || !Equals(item, SelectedItem)))
+					_itemsSourceReplacedSelection = true;
+			}
+			else
 #endif
-				)
+			// Stock handlers map an equivalent replacement through ItemsSource.
+			if (!reconcileInOrder)
 				Handler?.UpdateValue(nameof(IPicker.Items));
 			ReconcileSelectionWithItems();
 		}

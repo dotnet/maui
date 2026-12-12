@@ -546,9 +546,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, null, false, true)]
 		[InlineData(true, nameof(IPicker.Items), false, true)]
 		[InlineData(true, nameof(IPicker.Items), true, true)]
+		[InlineData(true, nameof(IPicker.Items), true, true, false, true)]
 #endif
 		public async Task PickerHandlersPreserveAncestorIndexOrderWithEquivalentItems(bool material, string customMapping = null,
-			bool changesSelection = false, bool bindItem = false, bool alsoAppendItems = false)
+			bool changesSelection = false, bool bindItem = false, bool alsoAppendItems = false, bool clearSelectedItem = false)
 		{
 			var picker = new Picker();
 			var parent = new ContentView
@@ -595,7 +596,9 @@ namespace Microsoft.Maui.DeviceTests
 							{
 								customCalls++;
 								originalMapping?.Invoke(h, view);
-								if (changesSelection)
+								if (clearSelectedItem)
+									((Picker)view).SelectedItem = null;
+								else if (changesSelection)
 									view.SelectedIndex = -1;
 							}
 						};
