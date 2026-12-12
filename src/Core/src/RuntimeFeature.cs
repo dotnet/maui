@@ -16,6 +16,24 @@ namespace Microsoft.Maui
 	{
 		const string FeatureSwitchPrefix = "Microsoft.Maui.RuntimeFeature";
 
+		/// <summary>
+		/// In .NET 12, tapping the active Shell tab on Android or Windows raises Navigating and
+		/// pops to the root unless canceled. To keep the previous behavior, set the runtime
+		/// configuration option Microsoft.Maui.RuntimeFeature.IsShellTabReselectionEnabled to false.
+		/// This switch does not change native iOS or Mac Catalyst tab reselection.
+		/// </summary>
+		internal static bool IsShellTabReselectionEnabled =>
+			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsShellTabReselectionEnabled)}", out bool isEnabled) || isEnabled;
+
+		/// <summary>
+		/// The Apple Shell handler reports <c>Navigated(PopToRoot)</c> when reselecting a tab with
+		/// one detail page. Set Microsoft.Maui.RuntimeFeature.IsAppleShellTabReselectionPopToRootEnabled
+		/// to false in runtime configuration to retain the <c>Navigated(Pop)</c> notification when UIKit
+		/// can perform the pop on the current tab.
+		/// </summary>
+		internal static bool IsAppleShellTabReselectionPopToRootEnabled =>
+			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsAppleShellTabReselectionPopToRootEnabled)}", out bool isEnabled) || isEnabled;
+
 		const bool IsIVisualAssemblyScanningEnabledByDefault = false;
 		const bool IsShellSearchResultsRendererDisplayMemberNameSupportedByDefault = true;
 		const bool IsImplicitCastOperatorsUsageViaReflectionSupportedByDefault = true;
@@ -182,5 +200,16 @@ namespace Microsoft.Maui
 			AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(IsImageDownsamplingEnabled)}", out bool isEnabled)
 				? isEnabled
 				: IsImageDownsamplingEnabledByDefault;
+
+		/// <summary>
+		/// On iPhone, wraps overflow NavigationPage controllers to preserve their stacks when opened from More.
+		/// Apps that enumerate the native tab controllers can call
+		/// <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.WrapiOSMoreNavigationPageControllers", false)</c>
+		/// at startup to keep the NavigationPage controllers directly in the tab list. With that topology,
+		/// UIKit can move content into More, which can disrupt the detail stack and MAUI navigation events.
+		/// </summary>
+		[FeatureSwitchDefinition($"{FeatureSwitchPrefix}.{nameof(WrapiOSMoreNavigationPageControllers)}")]
+		internal static bool WrapiOSMoreNavigationPageControllers =>
+			!AppContext.TryGetSwitch($"{FeatureSwitchPrefix}.{nameof(WrapiOSMoreNavigationPageControllers)}", out bool isEnabled) || isEnabled;
 	}
 }
