@@ -651,7 +651,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(element.GetType() == typeof(VerticalStackLayout) || element.GetType() == typeof(HorizontalStackLayout)) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsNonSizingLeafStackBinding(property, binding) ||
-						(IsTransformProperty(property) && HasExplicitSource(binding))),
+						((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) && HasExplicitSource(binding))),
 				StackBase { Count: 0 } when !hasStatesOrTriggers &&
 					(element is VerticalStackLayout || element.GetType() == typeof(HorizontalStackLayout)) =>
 					element.HasBindingsOtherThan(IsNonSizingLeafStackBinding),
@@ -666,6 +666,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
 				StackBase { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
 					(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
+				Grid { Count: 1 } grid when element.GetType() == typeof(Grid) && !hasStatesOrTriggers &&
+					grid[0] is Grid { Count: 0 } child && child.GetType() == typeof(Grid) && !HasStatesOrTriggers(child) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || IsTransformProperty(property) ||
+							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
+						HasExplicitSource(binding)),
 				Grid when !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
@@ -694,7 +700,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(!child.IsSet(Grid.RowDefinitionsProperty) || child.RowDefinitions.Count == 0) &&
 						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
-						IsPresentationOrTransformProperty(property) && HasExplicitSource(binding)),
+						(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty) &&
+						HasExplicitSource(binding)),
 				// A subclass can react to inheriting a disabled state when attached.
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
 					when !HasStatesOrTriggers(contentView) =>
