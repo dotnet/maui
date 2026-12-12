@@ -1359,10 +1359,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 							if ((uint)mapped < (uint)snapshot.Count &&
 								ItemsViewCollectionChangedDispatcher.SameSnapshotItem(snapshot[mapped], item) &&
-								(mapped != index || snapshot.Count != count))
-								ReplayPendingItemRequest(rebuiltAdapter: false, mapped);
-							else
-								_pendingItemRequest = null;
+								IsReplayTargetCurrent(adapter, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter))
+							{
+								if (mapped != index || snapshot.Count != count)
+								{
+									ReplayPendingItemRequest(rebuiltAdapter: false, mapped);
+									return;
+								}
+
+								// The collection callbacks are stale even if the native target didn't move.
+								_scrollToCounter++;
+							}
+							_pendingItemRequest = null;
 						}, reportMissing: true);
 					}
 					else if (!Carousel.Loop || scroll.Mode == ScrollToMode.Position)

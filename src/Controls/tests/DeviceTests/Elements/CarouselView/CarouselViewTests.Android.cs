@@ -1069,6 +1069,49 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task QueuedLoopingScrollKeepsUnchangedTargetAfterYoungerMove()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = true,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, ".");
+					return label;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+
+				Task.Run(() => items[1] = "R").GetAwaiter().GetResult();
+				items.Add("D");
+				carousel.ScrollTo("D", position: ScrollToPosition.Center, animate: false);
+				items.Move(1, 2);
+
+				await AssertEventually(() =>
+				{
+					var cell = recycler.FindChildViewUnder(recycler.Width / 2f, recycler.Height / 2f) as ItemContentView;
+					return !adapter.CollectionChangedDispatcher.HasPendingChanges &&
+						adapter.ItemsSource.Count == 4 && Equals(adapter.ItemsSource.GetItem(2), "R") &&
+						cell?.View is Label { Text: "D" } &&
+						carousel.Position == 3 && Equals(carousel.CurrentItem, "D");
+				});
+				Assert.Same(adapter, recycler.GetAdapter());
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, true, false, false)]
