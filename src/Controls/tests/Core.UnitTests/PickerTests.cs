@@ -5165,6 +5165,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TypedWritableAncestorItemRetainsNotificationOrderWithTemplatedItems()
+		{
+			var picker = new Picker();
+			var previous = new PickerSelectionContext(null, "A");
+			var next = new PickerSelectionContext(null, "B");
+			var host = new ItemsTemplateHost
+			{
+				Options = new ObservableCollection<string> { "A", "B" },
+				BindingContext = previous,
+				ControlTemplate = new ControlTemplate(() => picker)
+			};
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(ItemsTemplateHost.Options),
+				BindingMode.OneWay, source: RelativeBindingSource.TemplatedParent));
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+				model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
+			{
+				Mode = BindingMode.TwoWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+
+			host.BindingContext = next;
+
+			Assert.Equal((0, (object)"A"), Assert.Single(observed));
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("A", previous.SelectedItem);
+			Assert.Equal("B", next.SelectedItem);
+		}
+
+		[Fact]
 		public void TypedAncestorItemsSourceRefreshesBeforeImplicitTwoWaySelection()
 		{
 			var picker = new Picker();
