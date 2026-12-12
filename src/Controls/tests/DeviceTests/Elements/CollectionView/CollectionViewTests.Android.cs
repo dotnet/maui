@@ -3923,6 +3923,77 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, "forward")]
+		[InlineData(true, "forward")]
+		[InlineData(false, "backward")]
+		[InlineData(false, "empty destination")]
+		[InlineData(false, "unpublished growth")]
+		[InlineData(false, "unrelated growth")]
+		public async Task RangeChangePublishesOnlyEqualTotalGroupCounts(bool payload, string scenario)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A", "B" };
+				var second = scenario == "empty destination" ? new List<string>() : new List<string> { "C" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				var unrelated = new List<string> { "D" };
+				if (scenario == "unrelated growth")
+					groups.Add(unrelated);
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					if (scenario == "backward")
+					{
+						first.Add(second[0]);
+						second.RemoveAt(0);
+					}
+					else if (scenario == "unpublished growth")
+					{
+						first.Add("Unpublished");
+					}
+					else
+					{
+						second.Add(first[1]);
+						first.RemoveAt(1);
+						if (scenario == "unrelated growth")
+							unrelated.Add("Unpublished");
+					}
+
+					var position = scenario == "backward" ? 2 : 1;
+					var count = scenario == "backward" || scenario == "empty destination" ? 1 : 2;
+					if (payload)
+					{
+						using var value = new Java.Lang.String("Payload");
+						adapter.NotifyItemRangeChanged(position, count, value);
+					}
+					else
+						adapter.NotifyItemRangeChanged(position, count);
+
+					groups.RemoveAt(0);
+					var expectedRemoved = scenario == "backward" ? 3 : scenario == "unpublished growth" ? 2 : 1;
+					Assert.Equal((0, expectedRemoved), Assert.Single(observer.Removals));
+					if (scenario == "unrelated growth")
+					{
+						groups.Remove(unrelated);
+						Assert.Equal((2, 1), observer.Removals[1]);
+					}
+					Assert.Equal(0, observer.ResetCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemovingAliasedGroupAfterReorderUsesUnchangedCount()
 		{

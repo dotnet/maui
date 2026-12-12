@@ -516,6 +516,54 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
+		internal void ReconcileNativeGroupChange(int position, int count)
+		{
+			if (count <= 0 || _notifier is AdapterNotifier notifier && notifier.TryConsumeRangeChange(position, count))
+				return;
+
+			_unreconciledNativeInsertion = null;
+			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
+				return;
+
+			var end = (long)position + count;
+			var offset = HasHeader ? 1 : 0;
+			if (position < offset)
+				return;
+
+			var first = 0;
+			while (first < _groups.Count && offset + _groupCounts[first] < position)
+				offset += _groupCounts[first++];
+
+			// A content-only notification can publish boundary changes, but only
+			// inside its range and without changing the total number of rows.
+			var publishedEnd = offset;
+			var liveEnd = offset;
+			var last = first;
+			var shifted = false;
+			for (; last < _groups.Count && Math.Min(publishedEnd, liveEnd) < end; last++)
+			{
+				var group = _groups[last];
+				publishedEnd += _groupCounts[last];
+				liveEnd += CanReconcileNativeCount(group) ? group.Count : _groupCounts[last];
+				if (liveEnd != publishedEnd)
+				{
+					if (Math.Min(liveEnd, publishedEnd) - (group.HasFooter ? 1 : 0) < position
+						|| Math.Max(liveEnd, publishedEnd) + (_hasGroupHeaders ? 1L : 0) > end)
+						return;
+					shifted = true;
+				}
+			}
+
+			if (!shifted || publishedEnd != liveEnd)
+				return;
+
+			for (int n = first; n < last; n++)
+			{
+				if (CanReconcileNativeCount(_groups[n]))
+					_groupCounts[n] = _groups[n].Count;
+			}
+		}
+
 		void MarkUnreconciledNativeRange(int position, int change)
 		{
 			var offset = HasHeader ? 1 : 0;

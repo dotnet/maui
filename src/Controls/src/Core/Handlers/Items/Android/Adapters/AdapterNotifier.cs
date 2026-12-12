@@ -8,6 +8,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly RecyclerView.Adapter _adapter;
 		(int Start, int Change)? _pendingItemCountChange;
 		(int From, int To)? _pendingItemMove;
+		(int Start, int Count)? _pendingRangeChange;
 
 		public AdapterNotifier(RecyclerView.Adapter adapter)
 		{
@@ -22,8 +23,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void NotifyItemChanged(IItemsViewSource source, int startIndex)
 		{
-			if (IsValidAdapter())
-				_adapter.NotifyItemChanged(startIndex);
+			PublishRangeChange(startIndex, 1, singleItem: true);
 		}
 
 		public void NotifyItemInserted(IItemsViewSource source, int startIndex)
@@ -59,8 +59,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public void NotifyItemRangeChanged(IItemsViewSource source, int start, int end)
 		{
+			PublishRangeChange(start, end, singleItem: false);
+		}
+
+		void PublishRangeChange(int start, int count, bool singleItem)
+		{
 			if (IsValidAdapter())
-				_adapter.NotifyItemRangeChanged(start, end);
+			{
+				var previousChange = _pendingRangeChange;
+				_pendingRangeChange = (start, count);
+				try
+				{
+					if (singleItem)
+						_adapter.NotifyItemChanged(start);
+					else
+						_adapter.NotifyItemRangeChanged(start, count);
+				}
+				finally
+				{
+					_pendingRangeChange = previousChange;
+				}
+			}
+		}
+
+		internal bool TryConsumeRangeChange(int start, int count)
+		{
+			if (_pendingRangeChange != (start, count))
+				return false;
+
+			_pendingRangeChange = null;
+			return true;
 		}
 
 		public void NotifyItemRangeInserted(IItemsViewSource source, int startIndex, int count)
