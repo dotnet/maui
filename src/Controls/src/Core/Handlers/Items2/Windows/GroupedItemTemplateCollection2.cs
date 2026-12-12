@@ -36,6 +36,18 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? _pendingGroupChanges;
 
 	internal bool ObservesChanges { get; }
+	internal int GroupCount => _groupEntries.Count;
+
+	internal bool HasDisplayedGroup(object group)
+	{
+		foreach (var entry in _groupEntries)
+		{
+			if (IsSameGroup(entry.Group, group))
+				return true;
+		}
+
+		return false;
+	}
 
 	internal sealed class GroupEntry(object group, int occurrence, int itemIndexAdjustment, int sourceIndex)
 	{

@@ -546,6 +546,42 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task DeferredOuterSourceWithObservableGroupsReportsDisplayedGroupedItemIndex(bool templated, bool notifying)
+		{
+			SetupBuilderCollectionView2();
+			var groups = new List<Func<IEnumerable>> { () => new ObservableCollection<string> { "A", "B" } };
+			var source = new NotifyingDeferredOuterSource(groups);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = notifying ? source : groups.Select(group => group()),
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count == 1);
+				Assert.Equal("B", taps[0].Item);
+				Assert.Equal(2, taps[0].ItemIndex);
+				var displayedGroup = Assert.IsType<ObservableCollection<string>>(taps[0].Group);
+
+				displayedGroup.Insert(0, "prefix");
+				handler.ReportItemTapped(2);
+				await AssertEventually(() => taps.Count == 2);
+				Assert.Same(displayedGroup, taps[1].Group);
+				Assert.Equal("B", taps[1].Item);
+				Assert.Equal(3, taps[1].ItemIndex);
+			});
+		}
+
 		[Fact]
 		public async Task NotifyingDeferredOuterSourceDoesNotReportIndexForSilentlyRemovedGroup()
 		{
@@ -1228,12 +1264,17 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task DeferredGroupedItemTappedDoesNotUseMaterializedIndexForRemovedObservableGroup()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task DeferredGroupedItemTappedDoesNotUseMaterializedIndexForRemovedObservableGroup(bool hasSibling, bool appendGroup)
 		{
 			SetupBuilderCollectionView2();
 			var displayedGroup = new ObservableCollection<string> { "A" };
 			var groups = new List<ObservableCollection<string>> { displayedGroup };
+			if (hasSibling)
+				groups.Add(new ObservableCollection<string> { "B" });
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
@@ -1244,7 +1285,9 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
-				groups.Clear();
+				groups.RemoveAt(0);
+				if (appendGroup)
+					groups.Add(new ObservableCollection<string> { "C" });
 				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
 				Assert.Equal("A", rows[0]);
 				handler.ReportItemTapped(0);
