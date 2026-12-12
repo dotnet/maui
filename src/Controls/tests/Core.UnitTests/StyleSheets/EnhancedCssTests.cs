@@ -80,6 +80,45 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void DescendantStylesheetTracksAndReleasesAncestorHover()
+		{
+			var label = new Label();
+			var other = new Label();
+			var layout = new StackLayout { Children = { label, other } };
+			var gestures = ((IGestureController)layout).CompositeGestureRecognizers;
+			var sheet = StyleSheet.FromString("stacklayout:hover > label { opacity: 0.5; }");
+			label.Resources.Add(sheet);
+			other.Resources.Add(sheet);
+			var pointer = Assert.IsType<PointerGestureRecognizer>(Assert.Single(gestures));
+
+			pointer.SendPointerEntered(layout, null);
+			Assert.Equal(0.5, label.Opacity);
+			pointer.SendPointerExited(layout, null);
+			Assert.Equal(1, label.Opacity);
+
+			pointer.SendPointerEntered(layout, null);
+			Assert.Equal(0.5, other.Opacity);
+			other.Resources = new ResourceDictionary();
+			Assert.Equal(1, other.Opacity);
+			Assert.Equal(0.5, label.Opacity);
+			Assert.Same(pointer, Assert.Single(gestures));
+
+			label.Resources = new ResourceDictionary();
+			Assert.Same(layout, label.Parent);
+			Assert.False(layout.IsPointerOver);
+			Assert.Empty(gestures);
+			Assert.Equal(1, label.Opacity);
+
+			label.Resources.Add(sheet);
+			pointer = Assert.IsType<PointerGestureRecognizer>(Assert.Single(gestures));
+			pointer.SendPointerEntered(layout, null);
+			layout.Children.Remove(label);
+			Assert.False(layout.IsPointerOver);
+			Assert.Empty(gestures);
+			Assert.Equal(1, label.Opacity);
+		}
+
+		[Fact]
 		public void MarginLonghandRefreshesUnspecifiedSidesWhenImplicitStyleChanges()
 		{
 			static Controls.Style MarginStyle(double margin) => new Controls.Style(typeof(Label))

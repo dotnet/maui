@@ -309,10 +309,29 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		// Either side of a combinator can supply hover state. Use type constraints to avoid
 		// installing a gesture manager on unrelated views without depending on current state.
-		internal bool CanTrackHover(IStyleSelectable element) => this switch
+		internal bool CanTrackHover(IStyleSelectable element)
+			=> MatchesType(element) && SubjectUsesHover || CanTrackRelatedHover(element, ancestorsOnly: false);
+
+		internal bool CanTrackAncestorHover(IStyleSelectable element)
+			=> CanTrackRelatedHover(element, ancestorsOnly: true);
+
+		bool SubjectUsesHover => this switch
 		{
-			Operator op when this is not And => op.Left.CanTrackHover(element) || op.Right.CanTrackHover(element),
-			_ => UsesHover && MatchesType(element),
+			State { PseudoClass: CssPseudoClass.Hover } => true,
+			And and => and.Left.SubjectUsesHover || and.Right.SubjectUsesHover,
+			Not not => not.Inner.SubjectUsesHover,
+			_ => false,
+		};
+
+		bool CanTrackRelatedHover(IStyleSelectable element, bool ancestorsOnly) => this switch
+		{
+			And and => and.Left.CanTrackRelatedHover(element, ancestorsOnly),
+			Child or Descendent => ((Operator)this).Left.CanTrackHover(element),
+			Adjacent or Sibling => ancestorsOnly
+				? ((Operator)this).Left.CanTrackAncestorHover(element)
+				: ((Operator)this).Left.CanTrackHover(element),
+			Or or => or.Left.CanTrackRelatedHover(element, ancestorsOnly) || or.Right.CanTrackRelatedHover(element, ancestorsOnly),
+			_ => false,
 		};
 
 		bool MatchesType(IStyleSelectable element) => this switch

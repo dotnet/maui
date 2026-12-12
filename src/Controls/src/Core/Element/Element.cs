@@ -1152,6 +1152,9 @@ namespace Microsoft.Maui.Controls
 			}
 
 			OnResourcesChangedKeys(newResources?.MergedResourcesKeys, ResolveValue);
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled
+				&& (oldResources?.StyleSheets is { Count: > 0 } || newResources?.StyleSheets is { Count: > 0 }))
+				ApplyStyleSheets();
 		}
 
 		Func<string, object> _resourceKeyResolver;

@@ -26,6 +26,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static readonly object s_scopedSiblingRulesMarker = new();
 		static readonly ConditionalWeakTable<Element, object> s_parentsWithScopedStateRules = new();
 		static readonly object s_scopedStateRulesMarker = new();
+		static readonly ConditionalWeakTable<View, ScopedHoverState> s_scopedHover = new();
 		static readonly ConditionalWeakTable<Window, MediaState> s_mediaResults = new();
 		static readonly ConditionalWeakTable<Element, object> s_parentsWithInheritedValues = new();
 		static readonly object s_inheritedValuesMarker = new();
@@ -206,7 +207,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			try
 			{
 				if (element is View view)
-					view.SetCssHoverTracking(state.UsesHover);
+					view.SetCssHoverTracking(state.UsesHover || s_scopedHover.TryGetValue(view, out _));
+				state.HoverAncestors = UpdateHoverAncestors(element, previous?.HoverAncestors);
 				if (element is VisualElement visualElement)
 					state.Applied = ApplyValues(visualElement, candidates, parentState, state, previous?.Applied);
 			}
@@ -250,6 +252,56 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				s_parentsWithScopedStateRules.Remove(element);
 
 			return state.UsesStatePseudoClasses || descendantsUseState;
+		}
+
+		static List<View>? UpdateHoverAncestors(Element element, List<View>? previous)
+		{
+			List<View>? current = null;
+			var ownSheets = (element as IResourcesProvider)?.GetStyleSheets();
+			for (var i = 0; i < (ownSheets?.Count ?? 0); i++)
+			{
+				if (ownSheets![i].Rules is not { UsesStatePseudoClasses: true } rules)
+					continue;
+				foreach (var rule in rules.Items)
+				{
+					if (!rule.UsesHover)
+						continue;
+					for (var ancestor = element.Parent; ancestor != null; ancestor = ancestor.Parent)
+					{
+						if (ancestor is not View view || !rule.Selector.CanTrackAncestorHover(view) || current?.Contains(view) == true)
+							continue;
+						(current ??= new()).Add(view);
+						if (previous?.Contains(view) != true)
+						{
+							s_scopedHover.GetOrCreateValue(view).Count++;
+							view.SetCssHoverTracking(true);
+						}
+					}
+				}
+			}
+			if (previous != null)
+			{
+				foreach (var view in previous)
+				{
+					if (current?.Contains(view) == true || !s_scopedHover.TryGetValue(view, out var hover) || --hover.Count != 0)
+						continue;
+					s_scopedHover.Remove(view);
+					if (!s_states.TryGetValue(view, out var state) || !state.UsesHover)
+					{
+						var applying = s_applyingValues;
+						s_applyingValues = view;
+						try
+						{
+							view.SetCssHoverTracking(false);
+						}
+						finally
+						{
+							s_applyingValues = applying;
+						}
+					}
+				}
+			}
+			return current;
 		}
 
 		static ElementState Compute(Element element, List<StyleSheet>? sheets, ElementState parentState, Context context, out List<Candidate> candidates)
@@ -676,6 +728,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			public bool HasPartialTransition { get; set; }
 		}
 
+		sealed class ScopedHoverState
+		{
+			public int Count;
+		}
+
 		sealed class Context
 		{
 			readonly Window? _window;
@@ -781,6 +838,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 			public bool UsesStatePseudoClasses { get; }
 			public bool UsesHover { get; init; }
+			public List<View>? HoverAncestors { get; set; }
 			public bool UsesSiblings { get; }
 			public bool UsesThicknessFallback { get; set; }
 			public HashSet<BindableProperty>? ParentProperties { get; private set; }
