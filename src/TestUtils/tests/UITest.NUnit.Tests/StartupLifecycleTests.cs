@@ -11,15 +11,18 @@ namespace UITest.NUnit.Tests;
 
 public class StartupLifecycleTests
 {
-	[TestCase(true)]
-	[TestCase(false)]
-	public void AndroidResetRestartsTheActivityWithoutSeparateTermination(bool directLaunch)
+	[TestCase(true, true)]
+	[TestCase(false, true)]
+	[TestCase(false, false)]
+	public void AndroidResetRestartsTheActivityWithoutSeparateTermination(bool directLaunch, bool hasConfigurationArgs)
 	{
 		var config = CreateConfig();
 		config.SetProperty("TestDevice", TestDevice.Android);
 		config.SetProperty("DirectLaunch", directLaunch);
 		config.SetProperty("Udid", "not-a-device");
 		if (!directLaunch)
+			config.GetProperty<Dictionary<string, string>>("TestConfigurationArgs").Remove("test");
+		if (!hasConfigurationArgs)
 			config.SetProperty("TestConfigurationArgs", new Dictionary<string, string>());
 		using var driver = new RecordingAndroidDriver();
 		using var app = new RecordingApp(driver, config);
@@ -35,7 +38,9 @@ public class StartupLifecycleTests
 		var extras = driver.StartArguments["extras"];
 		Assert.That(extras, Is.EqualTo(directLaunch
 			? new[] { new[] { "s", "test", "'First issue'" }, new[] { "s", "TEST_CONFIGURATION_ARGS", "'ShellRenderer'" } }
-			: Array.Empty<string[]>()));
+			: hasConfigurationArgs
+				? new[] { new[] { "s", "TEST_CONFIGURATION_ARGS", "'ShellRenderer'" } }
+				: Array.Empty<string[]>()));
 	}
 
 	[Test]
