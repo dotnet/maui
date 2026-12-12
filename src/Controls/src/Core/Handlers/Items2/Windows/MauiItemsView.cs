@@ -404,6 +404,13 @@ internal partial class MauiItemsView : UI.Xaml.Controls.ItemsView, IEmptyView
 		_accessibilityHelper?.CancelPendingContainerPrepared();
 	}
 
+	// Test seam: programmatic Focus() is not keyboard input, so the GettingFocus redirect
+	// that normally queues container focus cannot be driven from device tests.
+	internal void QueueAccessibilityFocus(ItemContainer container)
+	{
+		_accessibilityHelper?.QueueFocus(container);
+	}
+
 	internal void CleanUpAutomationEvents()
 	{
 		if (_itemsRepeater is ItemsRepeater repeater)

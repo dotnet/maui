@@ -10,17 +10,8 @@ namespace Microsoft.Maui.Controls
 	/// <remarks>Not meant to be used directly. Instead, opt to use derived types, such as <see cref="View"/>.</remarks>
 	public class NavigableElement : StyleableElement, INavigationProxy
 	{
-		// Until something sets Navigation, it is a NavigationProxy the element creates on first read: most elements are
-		// never asked, so they need neither the proxy nor a context for it.
-		static readonly BindablePropertyKey NavigationPropertyKey = CreateNavigationPropertyKey();
-
-		static BindablePropertyKey CreateNavigationPropertyKey()
-		{
-			var key = BindableProperty<INavigation>.CreateReadOnlyCompatible(nameof(Navigation), typeof(NavigableElement), default(INavigation));
-			((BindableProperty<INavigation>)key.BindableProperty).WithInstanceDefault(static bindable => (bindable as NavigableElement)?.GetOrCreateDefaultNavigation(),
-				static bindable => bindable is NavigableElement);
-			return key;
-		}
+		static readonly BindablePropertyKey NavigationPropertyKey =
+			BindableProperty.CreateReadOnly(nameof(Navigation), typeof(INavigation), typeof(NavigableElement), default(INavigation));
 
 		/// <summary>Bindable property for <see cref="Navigation"/>.</summary>
 		public static readonly BindableProperty NavigationProperty = NavigationPropertyKey.BindableProperty;
@@ -30,40 +21,15 @@ namespace Microsoft.Maui.Controls
 
 		internal NavigableElement()
 		{
-		}
-
-		NavigationProxy _defaultNavigation;
-
-		NavigationProxy GetOrCreateDefaultNavigation()
-		{
-			if (_defaultNavigation is null)
-			{
-				_defaultNavigation = new NavigationProxy();
-				_defaultNavigation.Inner = FindNavigationParent()?.NavigationProxy;
-			}
-
-			return _defaultNavigation;
-		}
-
-		INavigationProxy FindNavigationParent()
-		{
-			Element parent = Parent;
-			while (parent != null)
-			{
-				if (parent is INavigationProxy proxy)
-					return proxy;
-				parent = parent.RealParent;
-			}
-
-			return null;
+			Navigation = new NavigationProxy();
 		}
 
 		/// <summary>Gets the object responsible for handling stack-based navigation.</summary>
 		/// <remarks>Binds to the <see cref="NavigationProperty"/> <see cref="BindableProperty"/>.</remarks>
 		public INavigation Navigation
 		{
-			get { return GetValue((BindableProperty<INavigation>)NavigationProperty); }
-			internal set { SetValueTyped<INavigation>(NavigationPropertyKey, value); }
+			get { return (INavigation)GetValue(NavigationProperty); }
+			internal set { SetValue(NavigationPropertyKey, value); }
 		}
 
 		/// <summary>Gets the cast of <see cref="Navigation"/> to a <see cref="Maui.Controls.Internals.NavigationProxy"/>.</summary>
@@ -87,11 +53,17 @@ namespace Microsoft.Maui.Controls
 		{
 			base.OnParentSet();
 
-			// A default proxy not created yet finds its parent's when it is.
-			if (_defaultNavigation is null && GetContext(NavigationProperty) is null)
-				return;
-
-			INavigationProxy navProxy = FindNavigationParent();
+			Element parent = Parent;
+			INavigationProxy navProxy = null;
+			while (parent != null)
+			{
+				if (parent is INavigationProxy proxy)
+				{
+					navProxy = proxy;
+					break;
+				}
+				parent = parent.RealParent;
+			}
 
 			if (navProxy != null)
 			{
