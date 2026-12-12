@@ -5222,6 +5222,42 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(nextItem, picker.SelectedItem);
 		}
 
+		[Fact]
+		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithTemplatedItems()
+		{
+			var picker = new Picker();
+			var parent = new PickerOptionsHost
+			{
+				BindingContext = new PickerSelectionContext(null, "A", 0),
+				ControlTemplate = new ControlTemplate(() => picker)
+			};
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
+				source: RelativeBindingSource.TemplatedParent));
+			var observed = new List<(int Index, object Item)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
+				typeof(PickerSelectionContext));
+			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+				model => (model.SelectedItem, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = source
+			});
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
+				model => (model.SelectedIndex, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = source
+			});
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+
+			parent.BindingContext = new PickerSelectionContext(null, "B", 1);
+
+			Assert.Equal(new[] { (0, (object)"A"), (1, (object)"B") }, observed);
+			Assert.Equal(1, picker.SelectedIndex);
+			Assert.Equal("B", picker.SelectedItem);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
