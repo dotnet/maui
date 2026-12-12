@@ -305,9 +305,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (TryDeferApplicationScroll(args, fromPlatform: true))
-				return;
-
 			var position = DetermineTargetPosition(args);
 			var applicationRequest = args is not (ItemsUpdateScrollRequest or SelectionReplayScrollRequest);
 
@@ -340,14 +337,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ApplyScrollTo(args, position);
 		}
 
-		internal override bool TryDeferScroll(ScrollToRequestEventArgs args)
-			=> TryDeferApplicationScroll(args, fromPlatform: false);
-
-		bool TryDeferApplicationScroll(ScrollToRequestEventArgs args, bool fromPlatform)
+		internal override bool TryDeferScroll(ScrollToRequestEventArgs args, bool fromPlatform = false)
 		{
 			var adapter = ItemsViewAdapter;
 			if (args is ItemsUpdateScrollRequest or SelectionReplayScrollRequest ||
-				!_initialized || adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
+				!_initialized || _carouselViewLoopManager == null || Carousel == null ||
+				adapter?.CollectionChangedDispatcher is not { HasPendingChanges: true } dispatcher ||
 				adapter.ItemsSource is not ObservableItemsSource { OriginalCollection: { } items })
 				return false;
 
@@ -1401,17 +1396,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ReplayApplicationScroll(ScrollToRequestEventArgs scroll, int position, bool fromPlatform = false)
 		{
-			if (fromPlatform)
-			{
-				ApplyScrollTo(scroll, position);
-				return;
-			}
-
 			var previous = _replayingApplicationScroll;
 			_replayingApplicationScroll = (scroll, position);
 			try
 			{
-				ScrollToRequested(ItemsView, scroll);
+				if (fromPlatform)
+					ScrollTo(scroll);
+				else
+					ScrollToRequested(ItemsView, scroll);
 			}
 			finally
 			{

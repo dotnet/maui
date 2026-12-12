@@ -1347,9 +1347,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task QueuedScrollCallsCarouselViewOverrideOnceWithItsOffset(bool useRequestHook)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task QueuedScrollCallsCarouselViewOverrideOnceWithItsOffset(bool useRequestHook, bool directPlatform)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -1379,7 +1380,10 @@ namespace Microsoft.Maui.DeviceTests
 
 				Task.Run(() => items[99] = "replacement").GetAwaiter().GetResult();
 				items.Add("tail");
-				carousel.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
+				if (directPlatform)
+					((IMauiRecyclerView<CarouselView>)recycler).ScrollTo(new ScrollToRequestEventArgs(60, -1, ScrollToPosition.Start, false));
+				else
+					carousel.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
 				Assert.Equal(0, recycler.CustomScrolls);
 
 				await AssertEventually(() => recycler.GetAdapter().ItemCount == 101 && recycler.CustomScrolls == 1);

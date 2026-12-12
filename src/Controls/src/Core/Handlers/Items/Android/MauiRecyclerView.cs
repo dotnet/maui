@@ -579,6 +579,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		void IMauiRecyclerView<TItemsView>.ScrollTo(ScrollToRequestEventArgs args)
+		{
+			// Start at the virtual ScrollTo only when dispatching the actual native scroll.
+			if (!TryDeferScroll(args, fromPlatform: true))
+				ScrollTo(args);
+		}
+
 		public virtual void ScrollTo(ScrollToRequestEventArgs args)
 		{
 			if (ItemsView == null)
@@ -658,7 +665,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		internal virtual bool TryDeferScroll(ScrollToRequestEventArgs args)
+		internal virtual bool TryDeferScroll(ScrollToRequestEventArgs args, bool fromPlatform = false)
 		{
 			if (ItemsView is not CollectionView || args is ItemsUpdateScrollRequest ||
 				ItemsViewAdapter is not { CollectionChangedDispatcher.HasPendingChanges: true } adapter)
