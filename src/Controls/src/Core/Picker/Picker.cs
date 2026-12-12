@@ -811,6 +811,11 @@ namespace Microsoft.Maui.Controls
 		{
 			var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
+				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+				!_itemsSourceChangedSinceBindingsCompleted && !_handlerItemsPending && HasMixedTypedAncestorSelectionWithInlineItems)
+				return false;
+
+			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
 				(itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
 				 (!_itemsSourceChangedSinceBindingsCompleted && (HasSelfSource(itemsSourceBinding) ||
 				  HasAncestorElementSource(itemsSourceBinding) || HasTemplatedParentSource(itemsSourceBinding) ||
@@ -898,6 +903,12 @@ namespace Microsoft.Maui.Controls
 			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
 		}
+
+		bool HasMixedTypedAncestorSelectionWithInlineItems =>
+			Handler is null && ItemsSource is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
+				{ Mode: BindingMode.OneWay, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
+			AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null;
 
 		TypedBindingBase GetStandaloneTwoWayTypedAncestorIndexBinding(out BindingBase binding)
 		{
@@ -2192,20 +2203,13 @@ namespace Microsoft.Maui.Controls
 		{
 			//FIXME use the specificity of the caller
 
-			if (index == -1)
-			{
-				SetValue(SelectedItemProperty, null, SetterSpecificity.FromHandler);
-				return;
-			}
-
-			if (ItemsSource != null)
-			{
-				var item = index < ItemsSource.Count ? ItemsSource[index] : null;
-				SetValue(SelectedItemProperty, item, SetterSpecificity.FromHandler);
-				return;
-			}
-
-			SetValue(SelectedItemProperty, Items[index], SetterSpecificity.FromHandler);
+			// The ancestor index callback can run before the writable item's callback.
+			var flags = HasMixedTypedAncestorSelectionWithInlineItems && HasOutgoingTwoWayTypedAncestorItemBinding()
+				? SetValuePrivateFlags.SkipSourceUpdate : SetValuePrivateFlags.Default;
+			var item = index == -1 ? null : ItemsSource is { } source
+				? (index < source.Count ? source[index] : null) : Items[index];
+			SetValueCore(SelectedItemProperty, item, SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource,
+				flags, SetterSpecificity.FromHandler);
 		}
 
 		/// <inheritdoc/>
