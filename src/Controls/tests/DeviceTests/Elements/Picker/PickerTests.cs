@@ -72,12 +72,18 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, false, false, false, false, false, true)]
 		[InlineData(false, false, false, false, true, false, false, false, false, null, true)]
 		[InlineData(true, false, false, false, true, false, false, false, false, null, true)]
+		[InlineData(false, false, false, false, false, false, true, false, false, null, true)]
+		[InlineData(true, false, false, false, false, false, true, false, false, null, true)]
+		[InlineData(false, false, false, false, false, true, true, false, false, null, true)]
+		[InlineData(true, false, false, false, false, true, true, false, false, null, true)]
 #if WINDOWS
 		[InlineData(true, true, false, false, true, true)]
 		[InlineData(true, true, false, false, false, false, true)]
 #endif
 #if ANDROID
 		[InlineData(false, false, false, true, true, false, false, false, false, null, true)]
+		[InlineData(false, false, false, true, false, false, true, false, false, null, true)]
+		[InlineData(true, false, false, true, false, false, true, false, false, null, true)]
 		[InlineData(false, false, true, true, true)]
 		[InlineData(false, true, false, true)]
 		[InlineData(true, false, false, false, true, false, false, true)]
@@ -140,7 +146,12 @@ namespace Microsoft.Maui.DeviceTests
 				picker.PropertyChanged += (_, args) =>
 				{
 					if (args.PropertyName == nameof(Picker.Title))
-						itemsOwner.BindingContext = new[] { "C", "D" };
+					{
+						if (picker is SelfItemsPicker selfPicker)
+							selfPicker.Options = ["C", "D"];
+						else
+							itemsOwner.BindingContext = new[] { "C", "D" };
+					}
 				};
 			}
 			var observed = new List<(int, object)>();
@@ -199,7 +210,7 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							handler._mapper = handlerMapper;
 						}
-						if (wrapIndexMapper)
+						if (wrapIndexMapper || replaceBoundItems)
 							Assert.True(calls > 0);
 						else
 							Assert.Equal(0, calls);
@@ -221,7 +232,17 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class SelfItemsPicker : Picker
 		{
-			public string[] Options { get; init; }
+			string[] _options;
+
+			public string[] Options
+			{
+				get => _options;
+				set
+				{
+					_options = value;
+					OnPropertyChanged();
+				}
+			}
 		}
 
 		sealed class PickerOptionsHost : ContentView
