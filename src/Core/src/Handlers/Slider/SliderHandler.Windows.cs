@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Windows.System;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -12,6 +13,8 @@ namespace Microsoft.Maui.Handlers
 		Size? _thumbSize;
 		PointerEventHandler? _pointerPressedHandler;
 		PointerEventHandler? _pointerReleasedHandler;
+		bool _updatingStepValue;
+		bool _wasStepped;
 
 		protected override Slider CreatePlatformView()
 		{
@@ -27,6 +30,7 @@ namespace Microsoft.Maui.Handlers
 		protected override void ConnectHandler(Slider platformView)
 		{
 			platformView.Loaded += OnPlatformViewLoaded;
+			platformView.PreviewKeyDown += OnPreviewKeyDown;
 
 			_pointerPressedHandler = new PointerEventHandler(OnPointerPressed);
 			_pointerReleasedHandler = new PointerEventHandler(OnPointerReleased);
@@ -42,6 +46,7 @@ namespace Microsoft.Maui.Handlers
 				mauiSlider.InvalidateThumbImageSource();
 
 			platformView.Loaded -= OnPlatformViewLoaded;
+			platformView.PreviewKeyDown -= OnPreviewKeyDown;
 			platformView.ValueChanged -= OnPlatformValueChanged;
 
 			platformView.RemoveHandler(UIElement.PointerPressedEvent, _pointerPressedHandler);
@@ -52,21 +57,96 @@ namespace Microsoft.Maui.Handlers
 			_pointerReleasedHandler = null;
 
 			_thumbSize = null;
+			_wasStepped = false;
 		}
 
 		public static void MapMinimum(ISliderHandler handler, ISlider slider)
 		{
-			handler.PlatformView?.UpdateMinimum(slider);
+			UpdatePlatform(handler, slider, static (platform, value) => platform.UpdateMinimum(value), refreshValue: true);
 		}
 
 		public static void MapMaximum(ISliderHandler handler, ISlider slider)
 		{
-			handler.PlatformView?.UpdateMaximum(slider);
+			UpdatePlatform(handler, slider, static (platform, value) => platform.UpdateMaximum(value), refreshValue: true);
 		}
 
 		public static void MapValue(ISliderHandler handler, ISlider slider)
 		{
-			handler.PlatformView?.UpdateValue(slider);
+			UpdatePlatform(handler, slider, static (platform, value) => platform.UpdateValue(value));
+		}
+
+		/// <inheritdoc />
+		public override void SetVirtualView(IView view)
+		{
+			if (view is not ISteppedSlider { StepSize: not null } && !_wasStepped)
+			{
+				base.SetVirtualView(view);
+				return;
+			}
+
+			bool wasUpdating = _updatingStepValue;
+			_updatingStepValue = true;
+			try
+			{
+				base.SetVirtualView(view);
+			}
+			finally
+			{
+				_updatingStepValue = wasUpdating;
+			}
+		}
+
+		/// <inheritdoc />
+		public override void UpdateValue(string property)
+		{
+			bool guardMapping = property == nameof(ISteppedSlider.StepSize) ||
+				(property == nameof(ISlider.Value) &&
+					(_wasStepped || ((IElementHandler)this).VirtualView is ISteppedSlider { StepSize: not null }));
+			if (!guardMapping)
+			{
+				base.UpdateValue(property);
+				return;
+			}
+
+			// App mappings can also write the native Value after MapValue returns.
+			bool wasUpdating = _updatingStepValue;
+			_updatingStepValue = true;
+			try
+			{
+				base.UpdateValue(property);
+			}
+			finally
+			{
+				_updatingStepValue = wasUpdating;
+			}
+		}
+
+		static void UpdatePlatform(ISliderHandler handler, ISlider slider, System.Action<Slider, ISlider> update, bool refreshValue = false)
+		{
+			if (handler.PlatformView is not Slider platform)
+				return;
+
+			bool stepped = slider is ISteppedSlider { StepSize: not null };
+			if (handler is SliderHandler actual && (stepped || actual._wasStepped))
+			{
+				bool wasUpdating = actual._updatingStepValue;
+				actual._updatingStepValue = true;
+				try
+				{
+					update(platform, slider);
+					if (refreshValue)
+						actual.UpdateValue(nameof(ISlider.Value));
+				}
+				finally
+				{
+					actual._updatingStepValue = wasUpdating;
+					actual._wasStepped = stepped;
+				}
+			}
+			else
+			{
+				update(platform, slider);
+			}
 		}
 
 		public static void MapMinimumTrackColor(ISliderHandler handler, ISlider slider)
@@ -113,16 +193,46 @@ namespace Microsoft.Maui.Handlers
 				if (thumb is not null)
 					_thumbSize = new Size(thumb.Width, thumb.Height);
 
+				platformView.ValueChanged -= OnPlatformValueChanged;
 				platformView.ValueChanged += OnPlatformValueChanged;
 			}
 		}
 
 		void OnPlatformValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
 		{
+			if (_updatingStepValue)
+				return;
+
+			if (VirtualView is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
+			{
+				steps.ApplyInput(this, steps.Snap(e.NewValue));
+				return;
+			}
+
 			if (VirtualView != null && VirtualView.Value != e.NewValue)
 			{
 				VirtualView.Value = e.NewValue;
 			}
+		}
+
+		void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
+		{
+			if (!e.Handled && sender is Slider slider && TryHandleStepKey(slider, e.Key))
+				e.Handled = true;
+		}
+
+		internal bool TryHandleStepKey(Slider slider, VirtualKey key)
+		{
+			int horizontal = slider.FlowDirection == Microsoft.UI.Xaml.FlowDirection.RightToLeft ? -1 : 1;
+			int direction = key switch
+			{
+				VirtualKey.Left or VirtualKey.GamepadDPadLeft => -horizontal,
+				VirtualKey.Right or VirtualKey.GamepadDPadRight => horizontal,
+				VirtualKey.Up or VirtualKey.GamepadDPadUp => 1,
+				VirtualKey.Down or VirtualKey.GamepadDPadDown => -1,
+				_ => 0
+			};
+			return direction != 0 && SliderSteps.TryMove(((IElementHandler)this).VirtualView as ISlider, direction);
 		}
 
 		void OnPointerPressed(object? sender, PointerRoutedEventArgs e)

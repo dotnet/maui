@@ -11,7 +11,7 @@ namespace Microsoft.Maui.Handlers
 
 		protected override SeekBar CreatePlatformView()
 		{
-			return new SeekBar(Context)
+			return new SteppedSeekBar(Context)
 			{
 				DuplicateParentStateEnabled = false,
 				Max = (int)SliderExtensions.PlatformMaxValue
@@ -20,24 +20,45 @@ namespace Microsoft.Maui.Handlers
 
 		protected override void ConnectHandler(SeekBar platformView)
 		{
+			base.ConnectHandler(platformView);
+			if (platformView is SteppedSeekBar stepped)
+				stepped.StepHandler = this;
+
 			ChangeListener.Handler = this;
 			platformView.SetOnSeekBarChangeListener(ChangeListener);
 		}
 
 		protected override void DisconnectHandler(SeekBar platformView)
 		{
+			if (platformView is SteppedSeekBar stepped)
+				stepped.StepHandler = null;
+
 			ChangeListener.Handler = null;
 			platformView.SetOnSeekBarChangeListener(null);
+			base.DisconnectHandler(platformView);
 		}
 
 		public static void MapMinimum(ISliderHandler handler, ISlider slider)
 		{
-			handler.PlatformView?.UpdateMinimum(slider);
+			if (slider is ISteppedSlider { StepSize: not null })
+				handler.UpdateValue(nameof(ISlider.Value));
+			else
+				handler.PlatformView?.UpdateMinimum(slider);
 		}
 
 		public static void MapMaximum(ISliderHandler handler, ISlider slider)
 		{
-			handler.PlatformView?.UpdateMaximum(slider);
+			if (slider is ISteppedSlider { StepSize: not null })
+				handler.UpdateValue(nameof(ISlider.Value));
+			else
+				handler.PlatformView?.UpdateMaximum(slider);
+		}
+
+		static void MapSeekBarStepSize(ISliderHandler handler, ISlider slider)
+		{
+			// SeekBar always uses the same native range; only its position needs updating.
+			if (!PropertyMapperPassScope.IsRedundantBulkPassRedirect(handler, nameof(ISteppedSlider.StepSize), nameof(ISlider.Value)))
+				handler.UpdateValue(nameof(ISlider.Value));
 		}
 
 		public static void MapValue(ISliderHandler handler, ISlider slider)
@@ -68,17 +89,19 @@ namespace Microsoft.Maui.Handlers
 				.FireAndForget(handler);
 		}
 
-		void OnProgressChanged(SeekBar seekBar, int progress, bool fromUser)
+		void OnProgressChanged(int progress, bool fromUser)
 		{
-			if (VirtualView == null || !fromUser)
+			if (!fromUser || ((IElementHandler)this).VirtualView is not ISlider slider)
 				return;
 
-			var min = VirtualView.Minimum;
-			var max = VirtualView.Maximum;
+			double position = progress / SliderExtensions.PlatformMaxValue;
+			if (slider is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
+			{
+				steps.ApplyInput(this, steps.AtPosition(position));
+				return;
+			}
 
-			var value = min + (max - min) * (progress / SliderExtensions.PlatformMaxValue);
-
-			VirtualView.Value = value;
+			slider.Value = slider.Minimum + (slider.Maximum - slider.Minimum) * position;
 		}
 
 		void OnStartTrackingTouch(SeekBar seekBar) =>
@@ -100,7 +123,7 @@ namespace Microsoft.Maui.Handlers
 				if (Handler == null || seekBar == null)
 					return;
 
-				Handler.OnProgressChanged(seekBar, progress, fromUser);
+				Handler.OnProgressChanged(progress, fromUser);
 			}
 
 			public void OnStartTrackingTouch(SeekBar? seekBar)

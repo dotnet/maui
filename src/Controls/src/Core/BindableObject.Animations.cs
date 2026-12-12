@@ -94,7 +94,7 @@ namespace Microsoft.Maui.Controls
 			try
 			{
 				//there's some side effect implemented in CoerceValue (see IsEnabled) that we need to trigger here
-				property.CoerceValue?.Invoke(this, shown);
+				property.CoerceValue?.Invoke(this, context.GetStyleRequest(context.Values.GetClearedSpecificity()) ?? shown);
 
 				if (IsSameValue(property, shown, animated))
 					context.Values.Remove(SetterSpecificity.Animation);
@@ -159,10 +159,13 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			var request = value;
 			if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
 
 			context.Values.SetValue(baseSpecificity, value);
+			if (RetainsStyleRequest(property, baseSpecificity))
+				context.RecordStyleRequest(baseSpecificity, value, request);
 			ClearAnimationValue(property, owner);
 		}
 
@@ -259,7 +262,7 @@ namespace Microsoft.Maui.Controls
 		// A write at a lower rank while the property is held: stored, not displayed, no notification. Its side
 		// effects are evaluated against the value beneath the hold, so that after release the property shows
 		// exactly what the same writes produce without an animation.
-		void SetValueBeneathAnimation(BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity)
+		void SetValueBeneathAnimation(BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, object styleRequest)
 		{
 			var property = context.Property;
 			var baseSpecificity = context.Values.GetClearedSpecificity();
@@ -273,6 +276,8 @@ namespace Microsoft.Maui.Controls
 			}
 
 			context.Values.SetValue(specificity, value);
+			if (styleRequest != null)
+				context.RecordStyleRequest(specificity, value, styleRequest);
 
 			if (specificity < baseSpecificity)
 				return;
@@ -367,13 +372,7 @@ namespace Microsoft.Maui.Controls
 				Queue<SetValueArgs> delayQueue = nested ? null : context.DelayedSetters;
 				if (delayQueue != null)
 				{
-					while (delayQueue.Count > 0)
-					{
-						SetValueArgs s = delayQueue.Dequeue();
-						if (s != null)
-							SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
-					}
-
+					ApplyDelayedSetters(delayQueue);
 					context.DelayedSetters = null;
 				}
 			}

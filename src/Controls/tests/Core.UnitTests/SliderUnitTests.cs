@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -9,6 +11,908 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 	public class SliderUnitTests : BaseTestFixture
 	{
+		[Fact]
+		public void ContinuousSliderMapsRangeAndValueOnceOnAttach()
+		{
+			var slider = new Slider(2, 12, 5);
+			string[] keys = [nameof(ISlider.Minimum), nameof(ISlider.Maximum), nameof(ISlider.Value)];
+			var calls = new List<string>();
+			var mapper = new PropertyMapper<ISlider, ISliderHandler>(SliderHandler.Mapper);
+			foreach (var key in keys)
+				mapper.AppendToMapping(key, (_, _) => calls.Add(key));
+
+			var handler = new PlatformlessSliderHandler(mapper);
+			handler.SetVirtualView(slider);
+
+			Assert.Equal(keys.Order(), calls.Order());
+
+			foreach (double? stepSize in new double?[] { 3, null })
+			{
+				calls.Clear();
+				slider.StepSize = stepSize;
+				Assert.Equal(5d, slider.Value);
+				Assert.Equal(keys, calls);
+			}
+
+			slider.StepSize = 3;
+			calls.Clear();
+			handler.SetVirtualView(new Slider(2, 12, 5));
+			Assert.Equal(keys.Order(), calls.Order());
+		}
+
+		sealed class PlatformlessSliderHandler(IPropertyMapper mapper) : SliderHandler(mapper)
+		{
+			protected override object CreatePlatformView() => new object();
+		}
+
+		[Theory]
+		[InlineData(0, 10, 3, 9.49, 9)]
+		[InlineData(0, 10, 3, 9.5, 10)]
+		[InlineData(-2, 1, 0.5, -1.75, -1.5)]
+		[InlineData(2, 5, 10, 3.5, 5)]
+		[InlineData(1_000_000_000, 1_000_000_010, 0.25, 1_000_000_000.2, 1_000_000_000.25)]
+		[InlineData(-double.MaxValue, double.MaxValue, double.MaxValue, 0.25, 0)]
+		public void StepSizeSnapsToNearestSelectableValue(double min, double max, double width, double value, double expected)
+		{
+			var slider = new Slider(min, max, value) { StepSize = width };
+
+			Assert.Equal(expected, slider.Value);
+			slider.Value = slider.Value;
+			Assert.Equal(expected, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(0d)]
+		[InlineData(-1d)]
+		[InlineData(double.NaN)]
+		[InlineData(double.PositiveInfinity)]
+		[InlineData(double.NegativeInfinity)]
+		public void StepSizeRejectsInvalidValues(double invalid)
+		{
+			var slider = new Slider { StepSize = 0.25 };
+
+			slider.StepSize = invalid;
+			Assert.Equal(0.25, slider.StepSize);
+		}
+
+		[Fact]
+		public void ChangingStepSizeAndBoundsRestoresRequestedValue()
+		{
+			var slider = new Slider(0, 10, 4);
+			var values = new List<double>();
+			slider.ValueChanged += (_, e) => values.Add(e.NewValue);
+
+			slider.StepSize = 3;
+			((ISteppedSlider)slider).SetStepValue(3);
+			slider.Minimum = 2;
+			slider.ClearValue(Slider.StepSizeProperty);
+
+			Assert.Equal(new[] { 3d, 5d, 4d }, values);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void LocalSteppedValueRemainsCoercedWhenStyleSetsValue(bool nativeInput)
+		{
+			var slider = new Slider(0, 10, 4) { StepSize = 3 };
+			if (nativeInput)
+				((ISteppedSlider)slider).SetStepValue(9);
+
+			double expected = nativeInput ? 9d : 3d;
+			var values = new List<double>();
+			slider.ValueChanged += (_, e) => values.Add(e.NewValue);
+
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 6d } }
+			};
+
+			Assert.Equal(expected, slider.Value);
+			Assert.Empty(values);
+
+			slider.Style = null;
+			Assert.Equal(expected, slider.Value);
+			Assert.Empty(values);
+
+			slider.StepSize = null;
+			Assert.Equal(nativeInput ? 9d : 4d, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClearingLocalValueSnapsRevealedStyleValueBeforeNotifying(bool applyStyleWhileStepped)
+		{
+			var slider = new Slider(0, 10, 8);
+			var style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+			};
+			if (!applyStyleWhileStepped)
+			{
+				slider.Style = style;
+				slider.Value = 8;
+			}
+			slider.StepSize = 3;
+			if (applyStyleWhileStepped)
+				slider.Style = style;
+			Assert.Equal(9d, slider.Value);
+
+			var changes = new List<(double Old, double New, double Effective)>();
+			slider.ValueChanged += (_, e) => changes.Add((e.OldValue, e.NewValue, slider.Value));
+
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(3d, slider.Value);
+			Assert.Equal((9d, 3d, 3d), Assert.Single(changes));
+
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+
+			slider.Value = 8;
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false, false, 9, 8)]
+		[InlineData(true, false, 3, 4)]
+		[InlineData(false, true, 9, 8)]
+		public void DeferredStyleValueRestoresTheEffectiveRequestAfterAReentrantWrite(bool clearLocal, bool removeStyle, double stepped, double restored)
+		{
+			var slider = new Slider(0, 10, 8);
+			bool appliedStyle = false;
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName != nameof(Slider.Value) || appliedStyle)
+					return;
+
+				appliedStyle = true;
+				slider.Style = CreateStyle(5);
+				slider.Style = CreateStyle(4);
+				if (removeStyle)
+					slider.Style = null;
+				if (clearLocal)
+					slider.ClearValue(Slider.ValueProperty);
+			};
+
+			slider.StepSize = 3;
+
+			Assert.True(appliedStyle);
+			Assert.Equal(stepped, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(restored, slider.Value);
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(removeStyle ? 0d : 4d, slider.Value);
+
+			static Style CreateStyle(double value) => new(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = value } }
+			};
+		}
+
+		[Fact]
+		public void ClearingLocalValueRestoresInitiallyEffectiveSteppedStyleRequest()
+		{
+			var slider = new Slider { StepSize = 3, Maximum = 10 };
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+			};
+			Assert.Equal(3d, slider.Value);
+			Assert.False(slider.IsExcludedFromAnimation(Slider.ValueProperty));
+
+			slider.Value = 8;
+			Assert.Equal(9d, slider.Value);
+			slider.ClearValue(Slider.ValueProperty);
+			Assert.Equal(3d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
+		public void StepAndRangeChangesPreserveValueDynamicResource()
+		{
+			var slider = new Slider { Maximum = 10, Resources = { ["selection"] = 4d } };
+			slider.SetDynamicResource(Slider.ValueProperty, "selection");
+			Assert.Equal(4d, slider.Value);
+
+			slider.StepSize = 3;
+			Assert.Equal(3d, slider.Value);
+			slider.Resources["selection"] = 8d;
+			Assert.Equal(9d, slider.Value);
+
+			slider.Minimum = 1;
+			Assert.Equal(7d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+			slider.Resources["selection"] = 5d;
+			Assert.Equal(5d, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void EffectiveWriteKeepsProjectedValueVisibleDuringPropertyChanging(bool useDynamicResource)
+		{
+			var slider = new Slider(0, 10, 4) { StepSize = 3, Resources = { ["selection"] = 6d } };
+			Assert.Equal(3d, slider.Value);
+
+			var changing = new List<double>();
+			var changed = new List<(double Old, double New, double Effective)>();
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Slider.Value))
+					changing.Add(slider.Value);
+			};
+			slider.ValueChanged += (_, e) => changed.Add((e.OldValue, e.NewValue, slider.Value));
+
+			if (useDynamicResource)
+				slider.SetDynamicResource(Slider.ValueProperty, "selection");
+			else
+				slider.Value = 6;
+
+			Assert.Equal(3d, Assert.Single(changing));
+			Assert.Equal((3d, 6d, 6d), Assert.Single(changed));
+		}
+
+		[Fact]
+		public void ExplicitDynamicResourceReplacesLocalSteppedValue()
+		{
+			var slider = new Slider(0, 10, 4) { Resources = { ["selection"] = 8d } };
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 2d } }
+			};
+			slider.StepSize = 3;
+			Assert.Equal(3d, slider.Value);
+
+			slider.SetDynamicResource(Slider.ValueProperty, "selection");
+			Assert.Equal(9d, slider.Value);
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+			slider.StepSize = 3;
+
+			slider.Resources["selection"] = 5d;
+			Assert.Equal(6d, slider.Value);
+			slider.StepSize = null;
+			Assert.Equal(5d, slider.Value);
+
+			slider.RemoveDynamicResource(Slider.ValueProperty);
+			slider.ClearValue(Slider.ValueProperty, SetterSpecificity.DynamicResourceSetter);
+			Assert.Equal(2d, slider.Value);
+		}
+
+		[Fact]
+		public void DisablingSteppingKeepsRestoredLocalValueWhenStyleChanges()
+		{
+			var slider = new Slider(0, 10, 4) { StepSize = 3, Value = 8 };
+			Assert.Equal(9d, slider.Value);
+			var style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 6d } }
+			};
+			slider.Style = style;
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+
+			var changes = new List<double>();
+			slider.ValueChanged += (_, e) => changes.Add(e.NewValue);
+			slider.Style = null;
+			Assert.Equal(8d, slider.Value);
+			slider.Style = style;
+			Assert.Equal(8d, slider.Value);
+			Assert.Empty(changes);
+
+			slider.StepSize = 2;
+			Assert.Equal(8d, slider.Value);
+		}
+
+		[Fact]
+		public void InitialStepSizePropertyChangedUsesActiveStepSemantics()
+		{
+			var slider = new Slider(0, 10, 8);
+			slider.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Slider.StepSize) && slider.StepSize == 3)
+					slider.Style = new Style(typeof(Slider))
+					{
+						Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+					};
+			};
+
+			slider.StepSize = 3;
+			Assert.Equal(9d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(8d, slider.Value);
+		}
+
+		[Theory]
+		[InlineData(2d, 4d)]
+		[InlineData(5d, 5d)]
+		[InlineData(null, 4d)]
+		public void ClearingLocalValueUsesStepSizeChangedDuringPropertyChanging(double? newStepSize, double expected)
+		{
+			var slider = new Slider { Maximum = 10 };
+			slider.Style = new Style(typeof(Slider))
+			{
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+			};
+			slider.Value = 8;
+			slider.StepSize = 3;
+			Assert.Equal(9d, slider.Value);
+
+			var valuesWhileChanging = new List<double>();
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName != nameof(Slider.Value))
+					return;
+
+				valuesWhileChanging.Add(slider.Value);
+				if (slider.StepSize == 3)
+					slider.StepSize = newStepSize;
+			};
+			var changes = new List<(double Old, double New, double Effective)>();
+			slider.ValueChanged += (_, e) => changes.Add((e.OldValue, e.NewValue, slider.Value));
+
+			slider.ClearValue(Slider.ValueProperty);
+
+			Assert.Equal(newStepSize, slider.StepSize);
+			Assert.Equal(expected, slider.Value);
+			Assert.Equal(9d, Assert.Single(valuesWhileChanging));
+			Assert.Equal((9d, expected, expected), Assert.Single(changes));
+		}
+
+		[Fact]
+		public void RecoercionRetainsValueRequestedFromValueChanged()
+		{
+			var slider = new Slider(0, 10, 4);
+			slider.ValueChanged += (_, e) =>
+			{
+				if (e.NewValue == 3)
+					slider.Value = 6;
+			};
+
+			slider.StepSize = 3;
+			Assert.Equal(6d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(6d, slider.Value);
+		}
+
+		[Fact]
+		public void SettingStepSizeThroughBindablePropertyAcceptsANullReset()
+		{
+			var slider = new Slider(0, 10, 4);
+
+			slider.SetValue(Slider.StepSizeProperty, 3d);
+			Assert.Equal(3d, slider.Value);
+
+			slider.SetValue(Slider.StepSizeProperty, null);
+			Assert.Null(slider.StepSize);
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
+		public void LocalVisualStateRestoresRawManualSliderRequest()
+		{
+			var slider = new Slider { Maximum = 10, StepSize = 3, Value = 4 };
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup
+				{
+					States =
+					{
+						new VisualState { Name = "Override", Setters = { new Setter { Property = Slider.ValueProperty, Value = 8d } } },
+						new VisualState { Name = "Reset" }
+					}
+				}
+			});
+
+			Assert.Equal(3d, slider.Value);
+			Assert.True(VisualStateManager.GoToState(slider, "Override"));
+			Assert.Equal(9d, slider.Value);
+			Assert.True(VisualStateManager.GoToState(slider, "Reset"));
+			Assert.Equal(3d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
+		public void DirectionalStepUsesOffGridEndpointAndReplacesRequestedValue()
+		{
+			var slider = new Slider(0, 10, 8) { StepSize = 3 };
+
+			Assert.True(SliderSteps.TryMove(slider, 1));
+			Assert.Equal(10, slider.Value);
+			Assert.True(SliderSteps.TryMove(slider, -1));
+			Assert.Equal(9, slider.Value);
+			slider.StepSize = null;
+			Assert.Equal(9, slider.Value);
+		}
+
+		[Fact]
+		public void DirectionalStepSkipsStopsThatRoundToTheSameValue()
+		{
+			var slider = new Slider(1, 2, 1) { StepSize = double.Epsilon };
+
+			Assert.True(SliderSteps.TryMove(slider, 1));
+			Assert.Equal(Math.BitIncrement(1), slider.Value);
+			Assert.True(SliderSteps.TryMove(slider, -1));
+			Assert.Equal(1, slider.Value);
+		}
+
+		[Fact]
+		public void DenseGridReusesExactArithmeticInputs()
+		{
+			const double min = 1_000_000_000;
+			var first = new Slider(min, min + 10, min) { StepSize = 0.000001 };
+			var second = new Slider(min + 128, min + 138, min + 128) { StepSize = 0.000001 };
+			Assert.True(SliderSteps.TryCreate(first, out var firstGrid));
+			Assert.True(SliderSteps.TryCreate(second, out var secondGrid));
+			first.Maximum = second.Maximum;
+			first.Minimum = second.Minimum;
+			Assert.True(SliderSteps.TryCreate(first, out var changedFirstGrid));
+			const double request = min + 1.2345678;
+			Assert.Equal(min + 1.234568, firstGrid.Snap(request));
+			Assert.Equal(min + 129.234568, secondGrid.Snap(request + 128));
+			Measure(secondGrid);
+			Measure(changedFirstGrid);
+
+			Assert.True(Measure(secondGrid) < Measure(changedFirstGrid));
+
+			long Measure(SliderSteps alternate)
+			{
+				long before = GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < 100; i++)
+				{
+					firstGrid.Snap(request);
+					alternate.Snap(request + 128);
+				}
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+		}
+
+		[Fact]
+		public void DenseGridInputDoesNotSnapTwice()
+		{
+			const double min = 1_000_000_000;
+			var slider = new Slider(min, min + 10, min) { StepSize = 0.000001 };
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+
+			Measure(repeatSnap: false);
+			Measure(repeatSnap: true);
+			long inputBytes = Measure(repeatSnap: false);
+			long repeatedSnapBytes = Measure(repeatSnap: true);
+
+			Assert.Equal(min + 7.654321, slider.Value);
+			Assert.True(inputBytes > 0 && inputBytes < repeatedSnapBytes * 3 / 4,
+				$"Input allocated {inputBytes} bytes compared with {repeatedSnapBytes} bytes for two snaps.");
+
+			long Measure(bool repeatSnap)
+			{
+				long minimumBytes = long.MaxValue;
+				for (int attempt = 0; attempt < 3; attempt++)
+				{
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < 100; i++)
+					{
+						double stop = steps.AtPosition(i % 2 == 0 ? 0.12345678 : 0.76543212);
+						if (repeatSnap)
+							((ISteppedSlider)slider).SetStepValue(stop);
+						else
+							steps.ApplyInput(null, stop);
+					}
+					minimumBytes = Math.Min(minimumBytes, GC.GetAllocatedBytesForCurrentThread() - before);
+				}
+				return minimumBytes;
+			}
+		}
+
+		[Fact]
+		public void DenseGridDirectionalInputPassesTheGridThatSelectedTheStop()
+		{
+			const double min = 1_000_000_000;
+			var slider = new DirectionalInputProbe(min, min + 10, min + 5) { StepSize = 0.000001 };
+
+			Assert.True(SliderSteps.TryMove(slider, 1));
+			Assert.Equal(min + 5.000001, slider.SelectedStop);
+			Assert.True(slider.InputGrid.MatchesExactGrid(slider));
+		}
+
+		sealed class DirectionalInputProbe(double min, double max, double value) : Slider(min, max, value), ISteppedSlider
+		{
+			public double SelectedStop { get; private set; }
+			public SliderSteps InputGrid { get; private set; }
+
+			void ISteppedSlider.SetStepValue(double value, SliderSteps steps)
+			{
+				SelectedStop = value;
+				InputGrid = steps;
+			}
+		}
+
+		[Fact]
+		public void DenseGridBindingEchoDoesNotSnapAgain()
+		{
+			const double min = 1_000_000_000;
+			const double max = min + 10;
+			var source = new EchoingSliderSource { Value = min };
+			var slider = new Slider(min, max, min) { StepSize = 0.000001 };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(source.Value), source: source));
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+			double first = steps.AtPosition(0.12345678);
+			double second = steps.AtPosition(0.76543212);
+
+			Measure(max, min);
+			Measure(first, second);
+			long endPointBytes = Measure(max, min);
+			long interiorBytes = Measure(first, second);
+
+			Assert.Equal(second, slider.Value);
+			Assert.Equal(second, source.Value);
+			Assert.True(interiorBytes <= endPointBytes + 1024,
+				$"Interior input allocated {interiorBytes} bytes compared with {endPointBytes} bytes for endpoints.");
+
+			long Measure(double firstStop, double secondStop)
+			{
+				long minimumBytes = long.MaxValue;
+				for (int attempt = 0; attempt < 3; attempt++)
+				{
+					int reads = source.Reads;
+					long before = GC.GetAllocatedBytesForCurrentThread();
+					for (int i = 0; i < 100; i++)
+						steps.ApplyInput(null, i % 2 == 0 ? firstStop : secondStop);
+					minimumBytes = Math.Min(minimumBytes, GC.GetAllocatedBytesForCurrentThread() - before);
+					Assert.Equal(100, source.Reads - reads);
+				}
+				return minimumBytes;
+			}
+		}
+
+		[Fact]
+		public void UnequalNativeBindingEchoSnapsAndRetainsTheNormalizedRequest()
+		{
+			const double min = 1_000_000_000;
+			double unit = Math.BitIncrement(min) - min;
+			double stop = min + 4 * unit;
+			double normalized = min + 5 * unit;
+			var source = new EchoingSliderSource { Value = min, Normalize = value => value == stop ? normalized : value };
+			var slider = new Slider(min, min + 10 * unit, min) { StepSize = 4 * unit };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(source.Value), source: source));
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+
+			steps.ApplyInput(null, steps.Snap(stop));
+
+			Assert.Equal(normalized, source.Value);
+			Assert.Equal(stop, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(normalized, slider.Value);
+		}
+
+		sealed class EchoingSliderSource : INotifyPropertyChanged
+		{
+			static readonly PropertyChangedEventArgs s_valueChanged = new(nameof(Value));
+			double _value;
+
+			public int Reads { get; private set; }
+			public Func<double, double> Normalize { get; init; }
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public double Value
+			{
+				get
+				{
+					Reads++;
+					return _value;
+				}
+				set
+				{
+					_value = Normalize?.Invoke(value) ?? value;
+					PropertyChanged?.Invoke(this, s_valueChanged);
+				}
+			}
+		}
+
+		[Theory]
+		[InlineData(8, 1, 10, 4, 9)]
+		[InlineData(10, 0, 16, 4, 12)]
+		[InlineData(4, 0, 10, 8, 8)]
+		public void NativeInputResnapsWhenTheGridChanges(int stop, int newMin, int newMax, int newWidth, int expected)
+		{
+			const double min = 1_000_000_000;
+			double unit = Math.BitIncrement(min) - min;
+			var slider = new Slider(min, min + 10 * unit, min) { StepSize = 4 * unit };
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+			double selection = steps.Snap(min + stop * unit);
+
+			slider.Minimum = min + newMin * unit;
+			slider.Maximum = min + newMax * unit;
+			slider.StepSize = newWidth * unit;
+			steps.ApplyInput(null, selection);
+
+			Assert.Equal(min + expected * unit, slider.Value);
+		}
+
+		[Fact]
+		public void NativeInputCoercesAfterReentrantGridChange()
+		{
+			const double min = 1_000_000_000;
+			double unit = Math.BitIncrement(min) - min;
+			var slider = new Slider(min, min + 10 * unit, min) { StepSize = 4 * unit };
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+			slider.ValueChanged += (_, e) =>
+			{
+				if (e.NewValue == min + 4 * unit)
+					slider.StepSize = 8 * unit;
+			};
+
+			steps.ApplyInput(null, steps.Snap(min + 4 * unit));
+
+			Assert.Equal(min + 8 * unit, slider.Value);
+		}
+
+		[Fact]
+		public void NativeInputBindingEchoCoercesAfterReentrantGridChange()
+		{
+			const double min = 1_000_000_000;
+			double unit = Math.BitIncrement(min) - min;
+			var source = new EchoingSliderSource { Value = min };
+			var slider = new Slider(min, min + 10 * unit, min) { StepSize = 4 * unit };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(source.Value), source: source));
+			Assert.True(SliderSteps.TryCreate(slider, out var steps));
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Slider.Value) && slider.StepSize == 4 * unit)
+					slider.StepSize = 8 * unit;
+			};
+			var changes = new List<double>();
+			slider.ValueChanged += (_, e) => changes.Add(e.NewValue);
+
+			steps.ApplyInput(null, steps.Snap(min + 4 * unit));
+
+			Assert.Equal(new[] { min + 4 * unit, min + 8 * unit }, changes);
+			Assert.Equal(min + 8 * unit, source.Value);
+			Assert.Equal(min + 8 * unit, slider.Value);
+		}
+
+		[Fact]
+		public void DenseGridUsesNewBoundsAndStepAfterChanges()
+		{
+			const double min = 1_000_000_000;
+			double unit = Math.BitIncrement(min) - min;
+			var slider = new Slider(min, min + 10, min + 3 * unit) { StepSize = 4 * unit };
+			Assert.Equal(min + 4 * unit, slider.Value);
+
+			slider.StepSize = 8 * unit;
+			Assert.Equal(min, slider.Value);
+
+			slider.Value = min + 7 * unit;
+			slider.Minimum = min + 2 * unit;
+			Assert.Equal(min + 10 * unit, slider.Value);
+
+			slider.Maximum = min + 9 * unit;
+			Assert.Equal(min + 9 * unit, slider.Value);
+		}
+
+		[Fact]
+		public void StepChangesAndUserInputPreserveTwoWayValueBinding()
+		{
+			var source = new Slider(0, 10, 4);
+			var target = new Slider(0, 10, 0) { StepSize = 3 };
+			target.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), source: source));
+
+			Assert.Equal(3, target.Value);
+			SliderSteps.TryMove(target, 1);
+			Assert.Equal(6, source.Value);
+			target.StepSize = 4;
+			Assert.Equal(8, target.Value);
+			Assert.Equal(8, source.Value);
+			target.StepSize = null;
+			Assert.Equal(6, target.Value);
+			Assert.Equal(6, source.Value);
+			target.StepSize = 4;
+			source.Value = 3;
+			Assert.Equal(4, target.Value);
+		}
+
+		[Fact]
+		public void ContinuousSliderKeepsClampedBindingEchoAsRequest()
+		{
+			var source = new Slider(0, 100, 3);
+			var target = new Slider(0, 10, 3);
+			target.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), source: source));
+			var changes = new List<double>();
+			target.ValueChanged += (_, e) => changes.Add(e.NewValue);
+
+			target.Value = 20;
+			Assert.Equal(10d, source.Value);
+			Assert.Equal(10d, target.Value);
+
+			target.Maximum = 30;
+			Assert.Equal(10d, source.Value);
+			Assert.Equal(10d, target.Value);
+			Assert.Equal(10d, Assert.Single(changes));
+		}
+
+		[Fact]
+		public void ContinuousSliderRestoresTwoWayBoundValueWhenRangeExpands()
+		{
+			var source = new Slider(0, 100, 20);
+			var target = new Slider(0, 100, 20);
+			target.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), source: source));
+			var changes = new List<double>();
+			target.ValueChanged += (_, e) => changes.Add(e.NewValue);
+
+			target.Maximum = 10;
+			Assert.Equal(10d, target.Value);
+			Assert.Equal(10d, source.Value);
+
+			target.Maximum = 100;
+			Assert.Equal(20d, target.Value);
+			Assert.Equal(20d, source.Value);
+			Assert.Equal(new[] { 10d, 20d }, changes);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ContinuousSliderRestoresRequestWhenTwoWaySourceNormalizesValue(bool previouslyStepped)
+		{
+			var source = new NormalizingSliderSource { Value = 18 };
+			var target = new Slider(0, 100, source.Value);
+			target.SetBinding(Slider.ValueProperty, new Binding(nameof(source.Value), source: source));
+			if (previouslyStepped)
+			{
+				target.StepSize = 3;
+				target.StepSize = null;
+			}
+			var changes = new List<double>();
+			target.ValueChanged += (_, e) => changes.Add(e.NewValue);
+
+			target.Maximum = 10;
+			Assert.Equal(9d, source.Value);
+			Assert.Equal(9d, target.Value);
+
+			target.Maximum = 100;
+			Assert.Equal(18d, source.Value);
+			Assert.Equal(18d, target.Value);
+			Assert.Equal(18d, changes[^1]);
+		}
+
+		sealed class NormalizingSliderSource : INotifyPropertyChanged
+		{
+			double _value;
+
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public double Value
+			{
+				get => _value;
+				set
+				{
+					double normalized = Math.Floor(value / 3) * 3;
+					if (_value == normalized)
+						return;
+
+					_value = normalized;
+					PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+				}
+			}
+		}
+
+		[Fact]
+		public void ContinuousRangeRecoercionRestoresOriginalRequestAfterReentrantWrite()
+		{
+			var slider = new Slider(0, 100, 20);
+			var changes = new List<double>();
+			slider.ValueChanged += (_, e) =>
+			{
+				changes.Add(e.NewValue);
+				if (e.NewValue == 10)
+					slider.Value = 7;
+			};
+
+			slider.Maximum = 10;
+			Assert.Equal(7d, slider.Value);
+
+			slider.Maximum = 100;
+			Assert.Equal(20d, slider.Value);
+			Assert.Equal(new[] { 10d, 7d, 20d }, changes);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ContinuousRangeRecoercionKeepsRequestAfterNestedBoundsChange(bool setAgain)
+		{
+			var slider = new Slider(0, 100, 20);
+			var changes = new List<double>();
+			slider.ValueChanged += (_, e) =>
+			{
+				changes.Add(e.NewValue);
+				if (e.NewValue == 10)
+				{
+					slider.Minimum = 1;
+					slider.Value = 7;
+					if (setAgain)
+						slider.Value = 8;
+				}
+			};
+
+			slider.Maximum = 10;
+			double expected = setAgain ? 8d : 7d;
+			Assert.Equal(expected, slider.Value);
+			slider.Maximum = 100;
+
+			Assert.Equal(expected, slider.Value);
+			Assert.Equal(setAgain ? new[] { 10d, 7d, 8d } : new[] { 10d, 7d }, changes);
+		}
+
+		[Fact]
+		public void ContinuousRangeRecoercionKeepsNewRequestWhenCallbackEnablesStepping()
+		{
+			var slider = new Slider(0, 100, 20);
+			slider.ValueChanged += (_, e) =>
+			{
+				if (e.NewValue == 10 && slider.StepSize is null)
+				{
+					slider.StepSize = 3;
+					slider.Value = 7;
+				}
+			};
+
+			slider.Maximum = 10;
+			Assert.Equal(6d, slider.Value);
+
+			slider.StepSize = null;
+			Assert.Equal(7d, slider.Value);
+		}
+
+		[Fact]
+		public void ThrowingStepRecoercionDoesNotBlockLaterValueWrites()
+		{
+			var slider = new Slider(0, 10, 4);
+			EventHandler<ValueChangedEventArgs> subscriber = (_, _) => throw new InvalidOperationException();
+			slider.ValueChanged += subscriber;
+
+			Assert.Throws<InvalidOperationException>(() => slider.StepSize = 3);
+			Assert.Equal(3d, slider.Value);
+
+			slider.ValueChanged -= subscriber;
+			slider.Value = 6;
+			Assert.Equal(6d, slider.Value);
+			slider.StepSize = 4;
+			Assert.Equal(8d, slider.Value);
+		}
+
+		[Fact]
+		public void DeferredStepChangeRetainsTheRequestAcrossATwoWayBindingEcho()
+		{
+			var source = new Slider(0, 10, 3);
+			var target = new Slider(0, 10, 3) { StepSize = 3 };
+			target.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), source: source));
+			target.ValueChanged += (_, e) =>
+			{
+				if (e.NewValue == 6d && target.StepSize == 3)
+					target.StepSize = 4;
+			};
+
+			target.Value = 6;
+			Assert.Equal(8d, target.Value);
+			Assert.Equal(8d, source.Value);
+
+			target.StepSize = null;
+			Assert.Equal(6d, target.Value);
+			Assert.Equal(6d, source.Value);
+		}
+
 		[Fact]
 		public void TestConstructor()
 		{

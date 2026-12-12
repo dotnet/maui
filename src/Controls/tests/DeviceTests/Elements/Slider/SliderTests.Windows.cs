@@ -1,0 +1,198 @@
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Handlers;
+using Windows.System;
+using Xunit;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	public partial class SliderTests
+	{
+		[Fact]
+		public Task SteppedWindowsCorrectionRunsCustomValueMappingOnce()
+		{
+			var slider = new Slider(0, 10, 3) { StepSize = 3 };
+			int calls = 0;
+			bool customize = false;
+			var mapper = slider.GetRendererOverrides<ISlider>();
+			mapper.Chained = [SliderHandler.Mapper];
+			mapper.AppendToMapping(nameof(ISlider.Value), (handler, _) =>
+			{
+				if (customize && ++calls == 1)
+					((SliderHandler)handler).PlatformView.Value += 0.01;
+			});
+
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+				customize = true;
+
+				native.Value = 3.2;
+				Assert.Equal(1, calls);
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(3.01, native.Value, 6);
+
+				calls = 0;
+				native.Value = 5.8;
+				Assert.Equal(1, calls);
+				Assert.Equal(6d, slider.Value);
+				Assert.Equal(6.01, native.Value, 6);
+
+				calls = 0;
+				slider.Value = 3;
+				Assert.Equal(1, calls);
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(3.01, native.Value, 6);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SteppedWindowsBoundsChangeRunsCustomValueMapping(bool updateMinimum)
+		{
+			var slider = new Slider(0, 10, 3) { StepSize = 3 };
+			int calls = 0;
+			bool customize = false;
+			var mapper = slider.GetRendererOverrides<ISlider>();
+			mapper.Chained = [SliderHandler.Mapper];
+			mapper.AppendToMapping(nameof(ISlider.Value), (handler, _) =>
+			{
+				if (customize && ++calls == 1)
+					((SliderHandler)handler).PlatformView.Value += 0.01;
+			});
+
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+				customize = true;
+				handler.UpdateValue(nameof(ISlider.Value));
+				Assert.Equal(3.01, native.Value, 6);
+				calls = 0;
+
+				if (updateMinimum)
+					slider.Minimum = -3;
+				else
+					slider.Maximum = 11;
+
+				Assert.Equal(slider.Minimum, native.Minimum);
+				Assert.Equal(slider.Maximum, native.Maximum);
+				Assert.Equal(1, calls);
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(3.01, native.Value, 6);
+			});
+		}
+
+		[Fact]
+		public Task ClearingWindowsStepSizeGuardsCustomValueMapping()
+		{
+			var slider = new Slider(0, 10, 4) { StepSize = 3 };
+			int writes = 0;
+			bool customize = false;
+			var mapper = slider.GetRendererOverrides<ISlider>();
+			mapper.Chained = [SliderHandler.Mapper];
+			mapper.AppendToMapping(nameof(ISlider.Value), (handler, _) =>
+			{
+				if (customize)
+					((SliderHandler)handler).PlatformView.Value = ++writes == 1 ? 4.01 : 4.02;
+			});
+
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+				Assert.Equal(3d, slider.Value);
+				customize = true;
+
+				slider.StepSize = null;
+				Assert.Equal(4d, slider.Value);
+				Assert.True(writes >= 2);
+				Assert.Equal(4.02, native.Value, 6);
+
+				customize = false;
+				native.Value = 5.25;
+				Assert.Equal(5.25, slider.Value);
+			});
+		}
+
+		[Fact]
+		public Task ReusedWindowsSliderHandlerGuardsBulkValueMapping()
+		{
+			var original = new Slider(0, 10, 2);
+			var replacement = new Slider(0, 10, 3) { StepSize = 1 };
+			int writes = 0;
+			var mapper = replacement.GetRendererOverrides<ISlider>();
+			mapper.Chained = [SliderHandler.Mapper];
+			mapper.AppendToMapping(nameof(ISlider.Value), (handler, view) =>
+			{
+				if (view.Value == 3)
+				{
+					writes++;
+					((SliderHandler)handler).PlatformView.Value = 4;
+				}
+			});
+
+			return CreateHandlerAndAddToWindow<SliderHandler>(original, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+
+				handler.SetVirtualView(replacement);
+
+				Assert.Same(native, handler.PlatformView);
+				Assert.True(writes > 0);
+				Assert.Equal(3d, replacement.Value);
+				Assert.Equal(4d, native.Value);
+
+				replacement.StepSize = null;
+				native.Value = 6.25;
+				Assert.Equal(6.25, replacement.Value);
+			});
+		}
+
+		[Fact]
+		public Task SteppedWindowsSliderSynchronizesNativeInputAndBinding()
+		{
+			var source = new Slider(0, 10, 3);
+			var slider = new Slider(0, 10, 3);
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), mode: BindingMode.TwoWay, source: source));
+
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+				double continuousFrequency = native.StepFrequency;
+
+				slider.StepSize = 3;
+				Assert.InRange(native.StepFrequency, double.Epsilon, 0.001);
+				AssertSelection(3);
+
+				native.Value = 9.75;
+				AssertSelection(10);
+
+				Assert.True(handler.TryHandleStepKey(native, VirtualKey.Down));
+				AssertSelection(9);
+
+				slider.StepSize = 2;
+				Assert.Equal(2d, native.StepFrequency);
+				AssertSelection(10);
+
+				slider.StepSize = null;
+				Assert.Equal(continuousFrequency, native.StepFrequency);
+				AssertSelection(9);
+				Assert.False(handler.TryHandleStepKey(native, VirtualKey.Down));
+				native.Value = 8.25;
+				AssertSelection(8.25);
+
+				void AssertSelection(double expected)
+				{
+					Assert.Equal(expected, slider.Value);
+					Assert.Equal(expected, native.Value);
+					Assert.Equal(expected, source.Value);
+				}
+			});
+		}
+	}
+}

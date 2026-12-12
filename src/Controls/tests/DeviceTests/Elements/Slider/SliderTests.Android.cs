@@ -1,0 +1,222 @@
+using System;
+using System.Threading.Tasks;
+using Android.Views;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Handlers;
+using Xunit;
+using AccessibilityAction = Android.Views.Accessibility.Action;
+using NativeView = Android.Views.View;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	public partial class SliderTests
+	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task SteppedTouchCorrectsNativePositionThroughValueMapper(bool material) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new Slider(0, 10, 3) { StepSize = 3 };
+				int calls = 0;
+				double mappedPosition = 0;
+				bool customize = false;
+				var mapper = slider.GetRendererOverrides<ISlider>();
+				mapper.Chained = [material ? SliderHandler2.Mapper : SliderHandler.Mapper];
+				mapper.AppendToMapping(nameof(ISlider.Value), (handler, _) =>
+				{
+					if (!customize)
+						return;
+
+					calls++;
+					switch (handler)
+					{
+						case SliderHandler2 materialHandler:
+							var materialSlider = materialHandler.PlatformView;
+							mappedPosition = materialSlider.Value;
+							materialSlider.Value += 0.01f;
+							break;
+						case SliderHandler seekBarHandler:
+							var seekBar = seekBarHandler.PlatformView;
+							mappedPosition = (double)seekBar.Progress / seekBar.Max;
+							seekBar.Progress += seekBar.Max / 100;
+							break;
+					}
+				});
+
+				NativeView native = material ? CreateHandler<SliderHandler2>(slider).PlatformView : CreateHandler<SliderHandler>(slider).PlatformView;
+				using var host = new global::Android.Widget.FrameLayout(native.Context);
+				host.AddView(native);
+				native.LayoutDirection = LayoutDirection.Ltr;
+				const int width = 1000;
+				host.Measure(NativeView.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly),
+					NativeView.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
+				host.Layout(0, 0, host.MeasuredWidth, host.MeasuredHeight);
+				customize = true;
+
+				TapAndAssert(0.34f, 3d);
+				TapAndAssert(0.57f, 6d);
+
+				void TapAndAssert(float position, double expected)
+				{
+					calls = 0;
+					double previous = slider.Value;
+					long time = global::Android.OS.SystemClock.UptimeMillis();
+					float x = native.Width * position;
+					float y = native.Height / 2f;
+					using var down = MotionEvent.Obtain(time, time, MotionEventActions.Down, x, y, 0);
+					using var up = MotionEvent.Obtain(time, time + 16, MotionEventActions.Up, x, y, 0);
+					Assert.True(native.DispatchTouchEvent(down));
+
+					Assert.Equal(expected, slider.Value);
+					Assert.Equal(1, calls);
+					double snappedPosition = expected / 10;
+					Assert.Equal(snappedPosition, mappedPosition, 3);
+					double nativePosition = native is Google.Android.Material.Slider.Slider materialSlider
+						? materialSlider.Value
+						: (double)((global::Android.Widget.SeekBar)native).Progress / ((global::Android.Widget.SeekBar)native).Max;
+					Assert.Equal(snappedPosition + 0.01, nativePosition, 3);
+
+					Assert.True(native.DispatchTouchEvent(up));
+				}
+			});
+
+		[Fact]
+		public Task MaterialSliderRemapsNativeRangeWhenStepSizeChanges() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new Slider(2, 12, 5);
+				var native = CreateHandler<SliderHandler2>(slider).PlatformView;
+				Assert.Equal((2f, 12f, 5f), (native.ValueFrom, native.ValueTo, native.Value));
+
+				slider.StepSize = 3;
+				Assert.Equal(5d, slider.Value);
+				Assert.Equal((0f, 1f, 0.3f), (native.ValueFrom, native.ValueTo, native.Value));
+
+				slider.StepSize = 2;
+				Assert.Equal(6d, slider.Value);
+				Assert.Equal(0.4f, native.Value);
+
+				slider.StepSize = null;
+				Assert.Equal(5d, slider.Value);
+				Assert.Equal((2f, 12f, 5f), (native.ValueFrom, native.ValueTo, native.Value));
+			});
+
+		[Theory]
+		[InlineData(null)]
+		[InlineData(3d)]
+		public Task MaterialBoundsChangeRespectsValueReplacement(double? stepSize) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new Slider(0, 10, 3) { StepSize = stepSize };
+				int calls = 0;
+				slider.GetRendererOverrides<ISlider>()[nameof(ISlider.Value)] = (_, _) => calls++;
+				var native = CreateHandler<SliderHandler2>(slider).PlatformView;
+				float nativeValue = stepSize is null ? 3f : 0.3f;
+				native.Value = nativeValue;
+
+				calls = 0;
+				slider.Maximum = 12;
+
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(stepSize is null ? 0 : 1, calls);
+				Assert.Equal(nativeValue, native.Value, 5);
+
+				slider.Minimum = -3;
+
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(stepSize is null ? 0 : 2, calls);
+				Assert.Equal(nativeValue, native.Value, 5);
+			});
+
+		[Fact]
+		public Task SeekBarStepChangesRespectValueReplacement() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new Slider(0, 10, 3);
+				int calls = 0;
+				slider.GetRendererOverrides<ISlider>()[nameof(ISlider.Value)] = (_, _) => calls++;
+				var native = CreateHandler<SliderHandler>(slider).PlatformView;
+				int progress = native.Max / 2;
+				native.Progress = progress;
+				calls = 0;
+
+				slider.StepSize = 3d;
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(progress, native.Progress);
+				Assert.Equal(1, calls);
+
+				slider.Maximum = 12d;
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(progress, native.Progress);
+				Assert.Equal(2, calls);
+
+				slider.StepSize = null;
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(progress, native.Progress);
+				Assert.Equal(3, calls);
+			});
+
+		[Fact]
+		public Task SeekBarAccessibilityAndRtlKeyUseAdjacentStops() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new Slider(0, 10, 9) { StepSize = 3 };
+				var native = CreateHandler<SliderHandler>(slider).PlatformView;
+				Assert.True(native.PerformAccessibilityAction(AccessibilityAction.ScrollForward, null));
+				Assert.Equal(10d, slider.Value);
+				Assert.Equal(native.Max, native.Progress);
+
+				native.LayoutDirection = LayoutDirection.Rtl;
+				using var right = new KeyEvent(KeyEventActions.Down, Keycode.DpadRight);
+				Assert.True(native.OnKeyDown(Keycode.DpadRight, right));
+				Assert.Equal(9d, slider.Value);
+
+				using var unrelated = new KeyEvent(KeyEventActions.Down, Keycode.A);
+				Assert.False(native.OnKeyDown(Keycode.A, unrelated));
+				Assert.Equal(9d, slider.Value);
+
+				slider.StepSize = null;
+				slider.Value = 5;
+				Assert.True(native.PerformAccessibilityAction(AccessibilityAction.ScrollForward, null));
+				Assert.InRange(slider.Value, 5.01, 5.99);
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RetainedNativeAccessibilityDoesNotActOnReconnectedHandler(bool material) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var slider = new Slider(0, 10, 9) { StepSize = 3 };
+				IElementHandler handler = material
+					? CreateHandler<SliderHandler2>(slider)
+					: CreateHandler<SliderHandler>(slider);
+				var oldIncrement = GetNativeIncrement(handler);
+				Assert.True(oldIncrement());
+				Assert.Equal(10d, slider.Value);
+
+				handler.DisconnectHandler();
+				slider.Value = 9;
+				handler.SetVirtualView(slider);
+
+				oldIncrement();
+				Assert.Equal(9d, slider.Value);
+				Assert.True(GetNativeIncrement(handler)());
+				Assert.Equal(10d, slider.Value);
+			});
+
+		static Func<bool> GetNativeIncrement(IElementHandler handler)
+		{
+			if (handler is SliderHandler2 material)
+			{
+				var provider = material.PlatformView.AccessibilityNodeProvider;
+				Assert.NotNull(provider);
+				return () => provider!.PerformAction(0, AccessibilityAction.ScrollForward, null);
+			}
+
+			var seekBar = ((SliderHandler)handler).PlatformView;
+			return () => seekBar.PerformAccessibilityAction(AccessibilityAction.ScrollForward, null);
+		}
+	}
+}

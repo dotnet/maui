@@ -3,13 +3,14 @@ using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Windows.Input;
+using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>
-	/// Represents a horizontal bar that a user can slide to select a value from a continuous range.
+	/// Represents a horizontal bar that lets users select a value from a continuous range or a set of discrete stops.
 	/// </summary>
 	/// <remarks>
 	/// The <see cref="Slider"/> control allows users to select a numeric value by moving a thumb along a track.
@@ -22,7 +23,7 @@ namespace Microsoft.Maui.Controls
 #else
 	[ElementHandler(typeof(SliderHandler))]
 #endif
-	public partial class Slider : View, ISliderController, IElementConfiguration<Slider>, ISlider
+	public partial class Slider : View, ISliderController, IElementConfiguration<Slider>, ISlider, ISteppedSlider
 	{
 #if ANDROID
 		internal sealed class SliderHandlerAttribute : ElementHandlerAttribute
@@ -42,7 +43,11 @@ namespace Microsoft.Maui.Controls
 		double _requestedValue = 0d;
 		// Tracks if the user explicitly set Value (vs it being set by recoercion)
 		bool _userSetValue = false;
-		bool _isRecoercing = false;
+		bool _isRecoercingContinuous;
+		bool _skipNextValueRequest;
+		bool _hasStepped;
+		bool _skipNextStepSnap;
+		bool _canReuseNativeStop;
 
 		/// <summary>Bindable property for <see cref="Minimum"/>. This is a bindable property.</summary>
 		public static readonly BindableProperty MinimumProperty = BindableProperty<double>.CreateCompatible(
@@ -62,39 +67,94 @@ namespace Microsoft.Maui.Controls
 				slider.RecoerceValue();
 			});
 
-		/// <summary>Bindable property for <see cref="Value"/>. This is a bindable property.</summary>
-		public static readonly BindableProperty ValueProperty = BindableProperty<double>.CreateCompatible(nameof(Value), typeof(Slider), 0d, BindingMode.TwoWay, coerceValue: (bindable, value) =>
-		{
-			var slider = (Slider)bindable;
-			var original = value;
-			// Only store the requested value if the user is setting it (not during recoercion)
-			if (!slider._isRecoercing)
-			{
-				slider._requestedValue = original;
-				slider._userSetValue = true;
-			}
-			var coerced = original.Clamp(slider.Minimum, slider.Maximum);
-			return coerced == original ? value : coerced;
-		}, propertyChanged: (bindable, oldValue, newValue) =>
-		{
-			var slider = (Slider)bindable;
-			slider.ValueChanged?.Invoke(slider, new ValueChangedEventArgs(oldValue, newValue));
-		});
+		/// <summary>Bindable property for <see cref="StepSize"/>.</summary>
+		public static readonly BindableProperty StepSizeProperty = BindableProperty<double?>.CreateCompatible(
+			nameof(StepSize), typeof(Slider),
+			validateValue: static (_, value) => value is null || value is double width && width > 0 && SliderSteps.IsFinite(width),
+			propertyChanged: static (bindable, _, _) => ((Slider)bindable).RecoerceValue(stepChanged: true));
 
-		void RecoerceValue()
+		/// <summary>Bindable property for <see cref="Value"/>. This is a bindable property.</summary>
+		public static readonly BindableProperty ValueProperty = BindableProperty<double>.CreateCompatible(nameof(Value), typeof(Slider), 0d, BindingMode.TwoWay,
+			coerceValue: static (bindable, value) => ((Slider)bindable).CoerceSliderValue(value, null),
+			propertyChanged: static (bindable, oldValue, newValue) =>
+			{
+				var slider = (Slider)bindable;
+				slider.ValueChanged?.Invoke(slider, new ValueChangedEventArgs(oldValue, newValue));
+			}).WithCoercionForSet(
+				static (bindable, value, specificity) => ((Slider)bindable).CoerceSliderValue(value, specificity),
+				static bindable => ((Slider)bindable).PreservesStepProjection);
+
+		// Resetting StepSize can leave a restored value over a previously snapped setter.
+		bool PreservesStepProjection => _hasStepped || StepSize.HasValue;
+
+		double CoerceSliderValue(double value, SetterSpecificity? specificity)
 		{
-			_isRecoercing = true;
+			bool alreadySnapped = _skipNextStepSnap;
+			_skipNextStepSnap = false;
+			bool handlerBindingWrite = IsApplyingBinding && specificity is { IsHandler: true };
+			bool equalBindingEcho = handlerBindingWrite && PreservesStepProjection && value == Value;
+			// An equal echo can reuse the native stop unless an intervening write or grid change invalidated it.
+			alreadySnapped |= _canReuseNativeStop && equalBindingEcho;
+			_canReuseNativeStop = alreadySnapped;
+
+			bool shadowed = IsShadowedValueWrite(specificity, out bool canDeferProjection);
+			// A clear projects the newly revealed setter. Animation release can bypass a clear.
+			if (shadowed && canDeferProjection)
+				return value;
+
+			// Consume the marker before any notification can make a new Value request.
+			if (_skipNextValueRequest)
+				_skipNextValueRequest = false;
+			// Continuous range updates retain their request throughout reentrant notifications.
+			else if (!shadowed && !equalBindingEcho && (!_isRecoercingContinuous || StepSize.HasValue))
+			{
+				_requestedValue = value;
+				_userSetValue = true;
+			}
+			var coerced = value.Clamp(Minimum, Maximum);
+			if (!alreadySnapped && SliderSteps.TryCreate(this, out var steps))
+				coerced = steps.Snap(coerced);
+			return coerced == value ? value : coerced;
+		}
+
+		bool IsShadowedValueWrite(SetterSpecificity? specificity, out bool canDeferProjection)
+		{
+			canDeferProjection = false;
+			if (!specificity.HasValue || !PreservesStepProjection || GetContext(ValueProperty) is not { } context)
+				return false;
+
+			var current = context.Values.GetSpecificity();
+			if (current.IsHandler)
+				current = context.Values.GetClearedSpecificity();
+			canDeferProjection = !current.IsAnimation;
+			return specificity.Value < current && !ReplacesManualValueWithDynamicResource(context, specificity.Value, current);
+		}
+
+		void RecoerceValue(bool stepChanged = false)
+		{
+			_canReuseNativeStop = false;
+			bool stepped = StepSize.HasValue;
+			_hasStepped |= stepped;
+			if (GetContext(ValueProperty) is { } context &&
+				(context.Attributes & BindableContextAttributes.IsNotifyingProjectedClear) != 0)
+				return;
+
+			bool continuousRangeUpdate = !stepped && !stepChanged;
+			_isRecoercingContinuous |= continuousRangeUpdate;
+			_skipNextValueRequest = true;
 			try
 			{
-				// If the user explicitly set Value, try to restore the requested value within the new range
-				if (_userSetValue)
-					Value = _requestedValue;
+				double requested = _userSetValue ? _requestedValue : Value.Clamp(Minimum, Maximum);
+				if (stepChanged || stepped)
+					SetValueTyped((BindableProperty<double>)ValueProperty, requested, SetValueFlags.None, SetterSpecificity.FromHandler);
 				else
-					Value = Value.Clamp(Minimum, Maximum);
+					Value = requested;
 			}
 			finally
 			{
-				_isRecoercing = false;
+				_skipNextValueRequest = false;
+				if (continuousRangeUpdate)
+					_isRecoercingContinuous = false;
 			}
 		}
 
@@ -241,11 +301,24 @@ namespace Microsoft.Maui.Controls
 			set { SetValue((BindableProperty<double>)MinimumProperty, value); }
 		}
 
+		/// <summary>Gets or sets the interval between selectable values, in slider units.</summary>
+		/// <remarks>
+		/// A positive, finite interval snaps <see cref="Value"/> to the nearest stop starting at
+		/// <see cref="Minimum"/>, with ties going to the higher stop. <see cref="Maximum"/> is
+		/// always selectable. The default, <see langword="null"/>, leaves stepping disabled.
+		/// </remarks>
+		public double? StepSize
+		{
+			get => GetValue((BindableProperty<double?>)StepSizeProperty);
+			set => SetValue((BindableProperty<double?>)StepSizeProperty, value);
+		}
+
 		/// <summary>
 		/// Gets or sets the current value of the slider.
 		/// This is a bindable property.
 		/// </summary>
 		/// <value>The current value, clamped between <see cref="Minimum"/> and <see cref="Maximum"/>. The default is 0.</value>
+		/// <remarks>When <see cref="StepSize"/> is set, the value snaps to the nearest selectable stop.</remarks>
 		public double Value
 		{
 			get { return GetValue((BindableProperty<double>)ValueProperty); }
@@ -292,6 +365,23 @@ namespace Microsoft.Maui.Controls
 		}
 
 		IImageSource ISlider.ThumbImageSource => ThumbImageSource;
+
+		void ISteppedSlider.SetStepValue(double value, SliderSteps steps)
+		{
+			if (Value == value)
+				return;
+
+			_skipNextStepSnap = steps.MatchesExactGrid(this);
+			try
+			{
+				SetValue(ValueProperty, value, SetterSpecificity.FromHandler);
+			}
+			finally
+			{
+				_skipNextStepSnap = false;
+				_canReuseNativeStop = false;
+			}
+		}
 
 		void ISlider.DragCompleted()
 		{

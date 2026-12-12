@@ -22,6 +22,11 @@ namespace Microsoft.Maui.Handlers
 			[nameof(ISlider.ThumbColor)] = MapThumbColor,
 			[nameof(ISlider.ThumbImageSource)] = MapThumbImageSource,
 			[nameof(ISlider.Value)] = MapValue,
+#if ANDROID
+			[nameof(ISteppedSlider.StepSize)] = MapSeekBarStepSize,
+#else
+			[nameof(ISteppedSlider.StepSize)] = MapStepSize,
+#endif
 #if WINDOWS
 			[nameof(ISlider.Background)] = MapBackgroundColor
 #endif
@@ -48,5 +53,21 @@ namespace Microsoft.Maui.Handlers
 		ISlider ISliderHandler.VirtualView => VirtualView;
 
 		PlatformView ISliderHandler.PlatformView => PlatformView;
+
+		internal static void MapStepSize(IElementHandler handler, ISlider slider)
+		{
+			// A continuous slider's bulk mapping already applied its bounds and value.
+			// A standalone update (including clearing a step) still has to refresh them.
+			const string stepSize = nameof(ISteppedSlider.StepSize);
+			if (slider is not ISteppedSlider { StepSize: not null } &&
+				PropertyMapperPassScope.IsRedundantBulkPassRedirect(handler, stepSize, nameof(ISlider.Minimum)) &&
+				PropertyMapperPassScope.IsRedundantBulkPassRedirect(handler, stepSize, nameof(ISlider.Maximum)) &&
+				PropertyMapperPassScope.IsRedundantBulkPassRedirect(handler, stepSize, nameof(ISlider.Value)))
+				return;
+
+			handler.UpdateValue(nameof(ISlider.Minimum));
+			handler.UpdateValue(nameof(ISlider.Maximum));
+			handler.UpdateValue(nameof(ISlider.Value));
+		}
 	}
 }

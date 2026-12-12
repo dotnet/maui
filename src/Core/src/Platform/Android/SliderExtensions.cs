@@ -22,18 +22,24 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateMinimum(this Slider mSlider, ISlider slider)
 		{
-			mSlider.ValueFrom = (float)slider.Minimum;
+			mSlider.ValueFrom = SliderSteps.TryCreate(slider, out _) ? 0f : (float)slider.Minimum;
 		}
 
 		public static void UpdateMaximum(this SeekBar seekBar, ISlider slider) => UpdateValue(seekBar, slider);
 
 		public static void UpdateMaximum(this Slider mSlider, ISlider slider)
 		{
-			mSlider.ValueTo = (float)slider.Maximum;
+			mSlider.ValueTo = SliderSteps.TryCreate(slider, out _) ? 1f : (float)slider.Maximum;
 		}
 
 		public static void UpdateValue(this SeekBar seekBar, ISlider slider)
 		{
+			if (SliderSteps.TryCreate(slider, out var steps))
+			{
+				seekBar.Progress = (int)System.Math.Round(steps.Position(slider.Value) * PlatformMaxValue);
+				return;
+			}
+
 			var min = slider.Minimum;
 			var max = slider.Maximum;
 			var value = slider.Value;
@@ -43,9 +49,10 @@ namespace Microsoft.Maui.Platform
 
 		public static void UpdateValue(this Slider mSlider, ISlider slider)
 		{
-			if ((float)slider.Value != mSlider.Value)
+			float value = SliderSteps.TryCreate(slider, out var steps) ? (float)steps.Position(slider.Value) : (float)slider.Value;
+			if (value != mSlider.Value)
 			{
-				mSlider.Value = (float)slider.Value;
+				mSlider.Value = value;
 			}
 		}
 

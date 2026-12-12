@@ -14,6 +14,7 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
                 [nameof(ISlider.MaximumTrackColor)] = MapMaximumTrackColor,
                 [nameof(ISlider.ThumbColor)] = MapThumbColor,
                 [nameof(ISlider.ThumbImageSource)] = MapThumbImageSource,
+                [nameof(ISteppedSlider.StepSize)] = SliderHandler.MapStepSize,
             };
 
     public static CommandMapper<ISlider, SliderHandler2> CommandMapper =
@@ -25,7 +26,7 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
 
     protected override Slider CreatePlatformView()
     {
-        return new Slider(MauiMaterialContextThemeWrapper.Create(Context))
+        return new SteppedMaterialSlider(MauiMaterialContextThemeWrapper.Create(Context))
         {
             DuplicateParentStateEnabled = false,
             LabelBehavior = LabelFormatter.LabelGone,
@@ -35,6 +36,9 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
     protected override void ConnectHandler(Slider platformView)
     {
         base.ConnectHandler(platformView);
+        if (platformView is SteppedMaterialSlider stepped)
+            stepped.SetStepHandler(this);
+
         platformView.Change += OnChange;
         platformView.StartTrackingTouch += OnStartTrackingTouch;
         platformView.StopTrackingTouch += OnStopTrackingTouch;
@@ -42,6 +46,9 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
 
     protected override void DisconnectHandler(Slider platformView)
     {
+        if (platformView is SteppedMaterialSlider stepped)
+            stepped.SetStepHandler(null);
+
         platformView.Change -= OnChange;
         platformView.StartTrackingTouch -= OnStartTrackingTouch;
         platformView.StopTrackingTouch -= OnStopTrackingTouch;
@@ -51,9 +58,18 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
     // Slider.ChangeEventArgs: P0 = slider (Slider), P1 = value (float), P2 = fromUser (bool)
     void OnChange(object? sender, Slider.ChangeEventArgs e)
     {
-        if (e.P2 && VirtualView is not null && (float)VirtualView.Value != e.P1)
+        if (!e.P2 || ((IElementHandler)this).VirtualView is not ISlider slider)
+            return;
+
+        if (slider is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
         {
-            VirtualView.Value = e.P1;
+            steps.ApplyInput(this, steps.AtPosition(e.P1));
+            return;
+        }
+
+        if ((float)slider.Value != e.P1)
+        {
+            slider.Value = e.P1;
         }
     }
 
@@ -75,11 +91,15 @@ public class SliderHandler2 : ViewHandler<ISlider, Slider>
     public static void MapMinimum(SliderHandler2 handler, ISlider slider)
     {
         handler.PlatformView?.UpdateMinimum(slider);
+        if (SliderSteps.TryCreate(slider, out _))
+            handler.UpdateValue(nameof(ISlider.Value));
     }
 
     public static void MapMaximum(SliderHandler2 handler, ISlider slider)
     {
         handler.PlatformView?.UpdateMaximum(slider);
+        if (SliderSteps.TryCreate(slider, out _))
+            handler.UpdateValue(nameof(ISlider.Value));
     }
 
     public static void MapMinimumTrackColor(SliderHandler2 handler, ISlider slider)

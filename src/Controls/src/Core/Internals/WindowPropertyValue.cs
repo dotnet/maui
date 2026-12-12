@@ -39,7 +39,8 @@ namespace Microsoft.Maui.Controls.Internals
 					{
 						var (value, applyingBinding) = pending.Dequeue();
 						delayed.Enqueue(new BindableObject.SetValueArgs(context.Property, context, value, applyingBinding,
-							SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter));
+							SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource, SetterSpecificity.ManualValueSetter,
+							coerceOnReplay: false, styleRequest: null));
 					}
 				}
 			}
