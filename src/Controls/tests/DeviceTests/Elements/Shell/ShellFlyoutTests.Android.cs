@@ -12,6 +12,38 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class ShellTests
 	{
 		[Fact]
+		public async Task FlyoutNavigationDescriptionTracksDrawerState()
+		{
+			await RunShellTest(shell =>
+			{
+				shell.FlyoutBehavior = FlyoutBehavior.Flyout;
+				shell.Items.Add(new ShellContent { Title = "Home", Content = new ContentPage() });
+				shell.Items.Add(new ShellContent { Title = "Other", Content = new ContentPage() });
+			}, async shell =>
+			{
+				var drawer = GetDrawerLayout((IShellContext)shell.Handler);
+				var toolbar = drawer.GetFirstChildOfType<AndroidX.AppCompat.Widget.Toolbar>();
+				Assert.NotNull(toolbar);
+				var openDescription = toolbar.Context.GetString(Resource.String.nav_app_bar_open_drawer_description);
+				var closeDescription = toolbar.Context.GetString(Resource.String.maui_flyout_close_drawer_description);
+
+				await AssertionExtensions.AssertEventually(() =>
+					!drawer.IsOpen && toolbar.NavigationContentDescription == openDescription);
+
+				for (int cycle = 0; cycle < 3; cycle++)
+				{
+					shell.FlyoutIsPresented = true;
+					await AssertionExtensions.AssertEventually(() =>
+						drawer.IsOpen && toolbar.NavigationContentDescription == closeDescription);
+
+					shell.FlyoutIsPresented = false;
+					await AssertionExtensions.AssertEventually(() =>
+						!drawer.IsOpen && toolbar.NavigationContentDescription == openDescription);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task FlyoutContentResizesWhenFooterGrowsAndShrinks()
 		{
 			const double warningHeight = 200;

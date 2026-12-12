@@ -23,6 +23,19 @@ namespace Microsoft.Maui.Hosting
 		/// <summary>
 		/// Configures the <see cref="MauiAppBuilder"/> with a specified delegate <paramref name="configureDelegate"/> to register fonts in the application.
 		/// </summary>
+		/// <remarks>
+		/// On Windows, registered font aliases take precedence over native font names when drawing or measuring text
+		/// with the built-in Graphics canvases. Set the <c>Microsoft.Maui.Graphics.UseNativeWindowsFontNames</c>
+		/// AppContext switch to <see langword="true"/> before building the app to retain native lookup for canvas text.
+		/// <para>On Android, registered aliases can take precedence over native canvas font names such as <c>cursive</c>,
+		/// but Android font resources still take priority.
+		/// Set <c>Microsoft.Maui.Graphics.UseNativeAndroidFontNames</c> to <see langword="true"/> before building the
+		/// app to use only native canvas font lookup.</para>
+		/// <para>On iOS and Mac Catalyst, registered aliases can take precedence over native canvas font face names
+		/// such as <c>Helvetica-Bold</c>. Set <c>Microsoft.Maui.Graphics.UseNativeAppleFontNames</c> to
+		/// <see langword="true"/> before building the app to use only native canvas font lookup.</para>
+		/// None of these AppContext switches affect font resolution in MAUI controls.
+		/// </remarks>
 		/// <param name="builder">The <see cref="MauiAppBuilder"/> to configure.</param>
 		/// <param name="configureDelegate">A configuration delegate that can register fonts in the provided <see cref="IFontCollection"/>.</param>
 		/// <returns>The configured <see cref="MauiAppBuilder"/>.</returns>
@@ -31,6 +44,8 @@ namespace Microsoft.Maui.Hosting
 			builder.Services.TryAddSingleton<IEmbeddedFontLoader>(svc => new EmbeddedFontLoader(svc));
 			builder.Services.TryAddSingleton<IFontRegistrar>(svc => new FontRegistrar(svc.GetRequiredService<IEmbeddedFontLoader>(), svc));
 			builder.Services.TryAddSingleton<IFontManager>(svc => new FontManager(svc.GetRequiredService<IFontRegistrar>(), svc));
+			builder.Services.TryAddSingleton(svc => new GraphicsFontResolver.AppLifetime(
+				svc.GetRequiredService<IFontRegistrar>(), () => svc.GetService<IFontManager>()));
 			if (configureDelegate != null)
 			{
 				builder.Services.AddSingleton<FontsRegistration>(new FontsRegistration(configureDelegate));
@@ -66,7 +81,7 @@ namespace Microsoft.Maui.Hosting
 				_fontRegistrar = fontRegistrar;
 			}
 
-			public void Initialize(IServiceProvider __)
+			public void Initialize(IServiceProvider services)
 			{
 				if (_fontsRegistrations != null)
 				{
@@ -87,6 +102,8 @@ namespace Microsoft.Maui.Hosting
 							_fontRegistrar.Register(font.Filename, font.Alias, font.Assembly);
 					}
 				}
+
+				_ = services.GetRequiredService<GraphicsFontResolver.AppLifetime>();
 			}
 		}
 	}

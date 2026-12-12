@@ -13,9 +13,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly WeakReference<UICollectionViewController> _collectionViewController;
 		UICollectionView _collectionView => _collectionViewController.TryGetTarget(out var controller) ? controller.CollectionView : null;
 		readonly IList _groupSource;
-		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
-		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
-		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
 		List<ObservableItemsSource> _groups = new List<ObservableItemsSource>();
 
@@ -23,12 +20,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_collectionViewController = new(collectionViewController);
 			_groupSource = groupSource as IList ?? new ListSource(groupSource);
-			_collectionChangedHandler = CollectionChanged;
 
 			if (_groupSource is INotifyCollectionChanged incc)
 			{
-				_collectionChangedProxy.Subscribe(incc, _collectionChangedHandler);
-				WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _collectionChangedProxy);
+				incc.CollectionChanged += CollectionChanged;
 			}
 
 			_groupCount = GroupsCount();
@@ -113,8 +108,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (disposing)
 			{
 				ClearGroupTracking();
-				WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, _collectionChangedProxy);
-				_collectionChangedProxy.Unsubscribe();
+				if (_groupSource is INotifyCollectionChanged incc)
+				{
+					incc.CollectionChanged -= CollectionChanged;
+				}
 			}
 		}
 
@@ -276,7 +273,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ResetGroupTracking();
 
 			// Queue up the updates to the UICollectionView
-			Update(() => _collectionView.InsertSections(CreateIndexSetFrom(startIndex, count)));
+			Update(c => c.InsertSections(CreateIndexSetFrom(startIndex, count)));
 		}
 
 		void Remove(NotifyCollectionChangedEventArgs args)
@@ -323,7 +320,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groupCount -= count;
 
 			// Queue up the updates to the UICollectionView
-			Update(() => _collectionView.DeleteSections(CreateIndexSetFrom(startIndex, count)));
+			Update(c => c.DeleteSections(CreateIndexSetFrom(startIndex, count)));
 		}
 
 		void Replace(NotifyCollectionChangedEventArgs args)
@@ -337,7 +334,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var startIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
 
 				// We are replacing one set of items with a set of equal size; we can do a simple item range update
-				Update(() => _collectionView.ReloadSections(CreateIndexSetFrom(startIndex, newCount)));
+				Update(c => c.ReloadSections(CreateIndexSetFrom(startIndex, newCount)));
 				return;
 			}
 
@@ -355,14 +352,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (count == 1)
 			{
 				// For a single item, we can use MoveSection and get the animation
-				Update(() => _collectionView.MoveSection(args.OldStartingIndex, args.NewStartingIndex));
+				Update(c => c.MoveSection(args.OldStartingIndex, args.NewStartingIndex));
 				return;
 			}
 
 			var start = Math.Min(args.OldStartingIndex, args.NewStartingIndex);
 			var end = Math.Max(args.OldStartingIndex, args.NewStartingIndex) + count;
 
-			Update(() => _collectionView.ReloadSections(CreateIndexSetFrom(start, end)));
+			Update(c => c.ReloadSections(CreateIndexSetFrom(start, end)));
 		}
 
 		int GetGroupCount(int groupIndex)
@@ -440,23 +437,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| _collectionView.NumberOfSections() == 0;
 		}
 
-		void Update(Action update)
+		void Update(Action<UICollectionView> update)
 		{
-			if (_collectionView.Hidden)
+			var collectionView = _collectionView;
+			if (collectionView.Hidden)
 			{
 				return;
 			}
 
-			var observer = _collectionViewController.TryGetTarget(out var controller) ? controller as IItemsUpdateObserver : null;
-			observer?.ItemsUpdating();
-			try
-			{
-				update();
-			}
-			finally
-			{
-				observer?.ItemsUpdated();
-			}
+			Items2.LayoutFactory2.PerformItemsUpdate(collectionView, update);
 		}
 
 		int GroupsCount()

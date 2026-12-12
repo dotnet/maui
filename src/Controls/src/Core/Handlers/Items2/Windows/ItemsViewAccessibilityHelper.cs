@@ -212,13 +212,14 @@ sealed class ItemsViewAccessibilityHelper
         }
     }
 
-    void QueueFocus(ItemContainer container)
+    internal void QueueFocus(ItemContainer container)
     {
         _focusCts?.Cancel();
         _focusCts?.Dispose();
         var cts = new CancellationTokenSource();
         _focusCts = cts;
-        _itemsView.DispatcherQueue.TryEnqueue(() => FocusContainer(container, cts.Token));
+        var token = cts.Token;
+        _itemsView.DispatcherQueue.TryEnqueue(() => FocusContainer(container, token));
     }
 
     // The cancellation check (both here and inside the Loaded handler below) guards against

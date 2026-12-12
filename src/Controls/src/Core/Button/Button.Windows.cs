@@ -13,8 +13,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var text = TextTransformUtilities.GetTransformedText(button.Text, button.TextTransform);
 			handler.PlatformView?.UpdateText(text);
-			handler.UpdateValue(nameof(ContentLayout));
-			UpdateTextAlignmentAfterTextChange(handler, button);
+			button.Handler?.UpdateValue(nameof(Button.ContentLayout));
 		}
 
 		public static void MapLineBreakMode(IButtonHandler handler, Button button)
