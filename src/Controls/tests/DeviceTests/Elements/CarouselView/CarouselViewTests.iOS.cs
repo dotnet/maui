@@ -1331,6 +1331,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
 				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[0]));
+				await WaitForQueuedInitialPositionPasses();
 				controller.UpdateResizeState();
 				var collectionView = controller.CollectionView;
 				var bounds = collectionView.Bounds;
