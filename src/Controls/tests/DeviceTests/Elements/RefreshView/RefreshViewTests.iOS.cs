@@ -1,0 +1,221 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
+using UIKit;
+using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	public partial class RefreshViewTests
+	{
+		[Theory(DisplayName = "Changing Content to another scroll view keeps pull-to-refresh working")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ChangingContentToAnotherScrollViewMovesRefreshControl(bool withIndicator)
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator);
+				refreshView.RefreshColor = Colors.Red;
+				var layout = new Grid { refreshView };
+
+				await AttachAndRun<LayoutHandler>(layout, async _ =>
+				{
+					var platformView = (MauiRefreshView)refreshView.Handler.PlatformView;
+					var firstScrollView = (UIScrollView)refreshView.Content.Handler.PlatformView;
+					await AssertEventually(() => platformView.RefreshControl.Superview == firstScrollView);
+					var firstControl = platformView.RefreshControl;
+					var expectedTint = firstControl.TintColor;
+					using var title = new Foundation.NSAttributedString("Pull to refresh", foregroundColor: UIColor.Red);
+					firstControl.AttributedTitle = title;
+
+					var secondContent = new ScrollView { Content = new VerticalStackLayout { new Label { Text = "Second" } } };
+					refreshView.Content = secondContent;
+					var secondScrollView = (UIScrollView)secondContent.Handler.PlatformView;
+					await AssertEventually(() => platformView.RefreshControl.Superview == secondScrollView, message: "The refresh control was not attached to the new scroll view");
+
+					var secondControl = platformView.RefreshControl;
+					Assert.NotSame(firstControl, secondControl);
+					Assert.Null(firstControl.Superview);
+					Assert.NotSame(firstControl, firstScrollView.RefreshControl);
+					Assert.Same(secondControl, secondScrollView.RefreshControl);
+					Assert.Equal(expectedTint, secondControl.TintColor);
+					Assert.True(secondControl.AttributedTitle?.IsEqual(title) == true);
+					Assert.True(secondControl.Enabled);
+
+					if (withIndicator)
+						Assert.Same(secondControl, platformView.IndicatorHost?.Superview);
+
+					firstControl.SendActionForControlEvents(UIControlEvent.ValueChanged);
+					Assert.False(refreshView.IsRefreshing);
+
+					secondControl.SendActionForControlEvents(UIControlEvent.ValueChanged);
+					Assert.True(refreshView.IsRefreshing);
+
+					refreshView.IsRefreshing = false;
+				});
+			});
+		}
+
+		[Fact]
+		public async Task IndicatorHidesNativeSubviewsAddedAfterAttachment()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: true);
+				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+				{
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+					var control = ((MauiRefreshView)refreshView.Handler.PlatformView).RefreshControl;
+					using var visible = new UIView();
+					using var hidden = new UIView { Hidden = true };
+					control.AddSubview(visible);
+					control.AddSubview(hidden);
+					Assert.True(visible.Hidden);
+					Assert.True(hidden.Hidden);
+
+					visible.RemoveFromSuperview();
+					Assert.False(visible.Hidden);
+					control.AddSubview(visible);
+					Assert.True(visible.Hidden);
+
+					refreshView.IndicatorTemplate = null;
+					Assert.False(visible.Hidden);
+					Assert.True(hidden.Hidden);
+				});
+			});
+		}
+
+		[Fact(DisplayName = "Ending a refresh settles to Idle without reporting a pull")]
+		public async Task EndingRefreshDoesNotReportPulling()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: true);
+				var layout = new Grid { refreshView };
+
+				await AttachAndRun<LayoutHandler>(layout, async _ =>
+				{
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+					var context = refreshView.IndicatorContext;
+
+					refreshView.IsRefreshing = true;
+					await WaitForIndicatorState(refreshView, RefreshIndicatorState.Refreshing, "Refreshing was not reported");
+					// Let UIKit finish revealing the refresh control so ending the refresh animates it away.
+					await Task.Delay(500);
+
+					var states = new List<RefreshIndicatorState>();
+					void OnPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+					{
+						if (e.PropertyName == nameof(RefreshIndicatorContext.State))
+							states.Add(context.State);
+					}
+
+					context.PropertyChanged += OnPropertyChanged;
+					try
+					{
+						refreshView.IsRefreshing = false;
+						await WaitForIndicatorState(refreshView, RefreshIndicatorState.Idle, "Idle was not reported after refreshing stopped");
+						// The settle animation keeps moving the content after Idle is first reported.
+						await Task.Delay(1000);
+					}
+					finally
+					{
+						context.PropertyChanged -= OnPropertyChanged;
+					}
+
+					Assert.DoesNotContain(RefreshIndicatorState.Pulling, states);
+					Assert.DoesNotContain(RefreshIndicatorState.Armed, states);
+					Assert.DoesNotContain(RefreshIndicatorState.Completing, states);
+					Assert.Equal(RefreshIndicatorState.Idle, context.State);
+					Assert.Equal(0d, context.Progress);
+
+					// A later pull is still reported once the content has settled. Set the offset through KVC: the managed
+					// setter of a UIScrollView subclass bypasses the KVO notification that UIKit sends during a real pull.
+					var scrollView = (UIKit.UIScrollView)((MauiRefreshView)refreshView.Handler.PlatformView).RefreshControl.Superview;
+					scrollView.SetValueForKey(Foundation.NSValue.FromCGPoint(new CoreGraphics.CGPoint(0, -scrollView.AdjustedContentInset.Top - 40)), new Foundation.NSString("contentOffset"));
+					await WaitForIndicatorState(refreshView, RefreshIndicatorState.Pulling, $"Pulling was not reported after settling: {GetPlatformDiagnostics(refreshView)}");
+					Assert.True(context.Progress > 0);
+					scrollView.SetValueForKey(Foundation.NSValue.FromCGPoint(new CoreGraphics.CGPoint(0, -scrollView.AdjustedContentInset.Top)), new Foundation.NSString("contentOffset"));
+				});
+			});
+		}
+
+		[Fact(DisplayName = "Changing Content while refresh is disabled attaches to the new scroll view on re-enable")]
+		public async Task ChangingContentWhileDisabledAttachesToNewScrollView()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(false);
+				var layout = new Grid { refreshView };
+
+				await AttachAndRun<LayoutHandler>(layout, async _ =>
+				{
+					var platformView = (MauiRefreshView)refreshView.Handler.PlatformView;
+					var firstScrollView = (UIScrollView)refreshView.Content.Handler.PlatformView;
+					await AssertEventually(() => platformView.RefreshControl.Superview == firstScrollView);
+
+					refreshView.IsRefreshEnabled = false;
+					Assert.Null(platformView.RefreshControl.Superview);
+					Assert.Null(firstScrollView.RefreshControl);
+
+					var secondContent = new ScrollView { Content = new VerticalStackLayout { new Label { Text = "Second" } } };
+					refreshView.Content = secondContent;
+					var secondScrollView = (UIScrollView)secondContent.Handler.PlatformView;
+
+					refreshView.IsRefreshEnabled = true;
+					await AssertEventually(() => platformView.RefreshControl.Superview == secondScrollView, message: "The refresh control was not attached to the new scroll view");
+					Assert.Same(platformView.RefreshControl, secondScrollView.RefreshControl);
+					Assert.Null(firstScrollView.RefreshControl);
+
+					platformView.RefreshControl.SendActionForControlEvents(UIControlEvent.ValueChanged);
+					Assert.True(refreshView.IsRefreshing);
+					refreshView.IsRefreshing = false;
+				});
+			});
+		}
+
+		[Fact(DisplayName = "Changing Content while refresh is disabled keeps refresh controls RefreshView does not own")]
+		public async Task ChangingContentWhileDisabledKeepsForeignRefreshControl()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(false);
+				var layout = new Grid { refreshView };
+
+				await AttachAndRun<LayoutHandler>(layout, async _ =>
+				{
+					var platformView = (MauiRefreshView)refreshView.Handler.PlatformView;
+					var firstScrollView = (UIScrollView)refreshView.Content.Handler.PlatformView;
+					await AssertEventually(() => platformView.RefreshControl.Superview == firstScrollView);
+
+					refreshView.IsRefreshEnabled = false;
+
+					var secondContent = new ScrollView { Content = new VerticalStackLayout { new Label { Text = "Second" } } };
+					refreshView.Content = secondContent;
+					var secondScrollView = (UIScrollView)secondContent.Handler.PlatformView;
+					var foreignControl = new UIRefreshControl();
+					secondScrollView.RefreshControl = foreignControl;
+
+					refreshView.Content = new ScrollView { Content = new VerticalStackLayout { new Label { Text = "Third" } } };
+
+					Assert.Same(foreignControl, secondScrollView.RefreshControl);
+				});
+			});
+		}
+	}
+}

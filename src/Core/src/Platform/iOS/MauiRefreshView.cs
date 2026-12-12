@@ -25,12 +25,59 @@ namespace Microsoft.Maui.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		UIView? _contentView;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
-		UIRefreshControl _refreshControl;
+		IndicatorRefreshControl _refreshControl;
 		public UIRefreshControl RefreshControl => _refreshControl;
+		WeakReference<UIScrollView>? _attachedScrollView;
+		bool _attachViaRefreshControlProperty;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The handler passes a callback that only holds weak references.")]
+		Action<UIRefreshControl, UIRefreshControl>? _refreshControlReplaced;
+
+		/// <summary>
+		/// Called with the previous and the new control when <see cref="RefreshControl"/> is replaced. It is stored
+		/// by a native view, so it must not hold a strong reference to the handler or the virtual view.
+		/// </summary>
+		internal void SetRefreshControlReplacedCallback(Action<UIRefreshControl, UIRefreshControl>? callback) =>
+			_refreshControlReplaced = callback;
+		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The host is a native subview of _refreshControl and only holds weak references to virtual views.")]
+		MauiRefreshIndicatorHost? _indicatorHost;
+
+		internal MauiRefreshIndicatorHost? IndicatorHost => _indicatorHost;
+
+		/// <summary>
+		/// Shows <paramref name="indicator"/> instead of the native spinner, or restores the native spinner when null.
+		/// </summary>
+		/// <param name="indicator">The cross-platform view to show, or null to restore the native spinner.</param>
+		/// <param name="mauiContext">The context used to create the indicator's platform view.</param>
+		/// <param name="onChanged">
+		/// Receives the estimated pull progress, whether the control is refreshing and whether the indicator is active.
+		/// It is stored by a native view, so it must not hold a strong reference to the virtual view.
+		/// </param>
+		internal void SetCustomIndicator(IView? indicator, IMauiContext? mauiContext, Action<double, bool, bool>? onChanged)
+		{
+			if (indicator is null || mauiContext is null || onChanged is null)
+			{
+				_indicatorHost?.Detach();
+				_indicatorHost = null;
+				return;
+			}
+
+			_indicatorHost ??= new MauiRefreshIndicatorHost(_refreshControl);
+			_indicatorHost.Attach(indicator, mauiContext, onChanged);
+		}
+
+		/// <summary>
+		/// Restores the native content if <paramref name="indicator"/> is still the custom indicator, so a
+		/// virtual view leaving a reused handler doesn't remove the indicator of the view that replaced it.
+		/// </summary>
+		internal void ClearCustomIndicator(IView indicator)
+		{
+			if (_indicatorHost is not null && ReferenceEquals(_indicatorHost.Indicator, indicator))
+				SetCustomIndicator(null, null, null);
+		}
 
 		public MauiRefreshView()
 		{
-			_refreshControl = new UIRefreshControl();
+			_refreshControl = new IndicatorRefreshControl();
 			_refreshControlParent = this;
 		}
 
@@ -62,6 +109,9 @@ namespace Microsoft.Maui.Platform
 							_restoreScrollPosition = false;
 							TryOffsetRefresh(this, IsRefreshing);
 						}
+
+						// The control may only be hidden here, without a content offset change to observe.
+						_indicatorHost?.Sync();
 					}
 				}
 			}
@@ -81,7 +131,13 @@ namespace Microsoft.Maui.Platform
 				_contentView = content.ToPlatform(mauiContext);
 				AddSubview(_contentView);
 				TryInsertRefresh(_contentView);
+
+				// While refresh is disabled nothing is inserted; re-enabling must attach to the new content.
+				if (!ShouldAllowRefreshGesture)
+					_refreshControlParent = _contentView;
 			}
+
+			_indicatorHost?.ScrollViewChanged();
 		}
 
 		bool TryOffsetRefresh(UIView view, bool refreshing)
@@ -143,7 +199,8 @@ namespace Microsoft.Maui.Platform
 
 			if (view is UIScrollView scrollView)
 			{
-				if (CanUseRefreshControlProperty())
+				// Only clear our own control; a scroll view the control was never attached to may have its own.
+				if (ReferenceEquals(scrollView.RefreshControl, _refreshControl))
 					scrollView.RefreshControl = null;
 
 				if (_hasStoredAlwaysBounceVertical)
@@ -192,7 +249,18 @@ namespace Microsoft.Maui.Platform
 					_hasStoredAlwaysBounceVertical = true;
 				}
 
-				if (CanUseRefreshControlProperty())
+				// A UIRefreshControl that was attached to another scroll view no longer starts refreshing, and
+				// inserting one as a subview after the view is in a navigation controller doesn't work either.
+				var replaced = AttachedToOtherScrollView(scrollView);
+				if (replaced)
+				{
+					ReplaceRefreshControl();
+					_attachViaRefreshControlProperty = true;
+				}
+
+				_attachedScrollView = new WeakReference<UIScrollView>(scrollView);
+
+				if (_attachViaRefreshControlProperty || CanUseRefreshControlProperty())
 					scrollView.RefreshControl = _refreshControl;
 				else
 					scrollView.InsertSubview(_refreshControl, index);
@@ -206,6 +274,9 @@ namespace Microsoft.Maui.Platform
 
 				scrollView.AlwaysBounceVertical = true;
 
+				if (replaced && _isRefreshing)
+					_refreshControl.BeginRefreshing();
+
 				_originalY = scrollView.ContentOffset.Y;
 				_refreshControlHeight = _refreshControl.Frame.Size.Height;
 
@@ -214,6 +285,7 @@ namespace Microsoft.Maui.Platform
 
 			if (view is WKWebView webView)
 			{
+				_attachedScrollView = new WeakReference<UIScrollView>(webView.ScrollView);
 				webView.ScrollView.InsertSubview(_refreshControl, index);
 				return true;
 			}
@@ -229,6 +301,32 @@ namespace Microsoft.Maui.Platform
 			}
 
 			return false;
+		}
+
+		bool AttachedToOtherScrollView(UIScrollView scrollView) =>
+			_attachedScrollView is not null &&
+			(!_attachedScrollView.TryGetTarget(out var attached) || !ReferenceEquals(attached, scrollView));
+
+		void ReplaceRefreshControl()
+		{
+			var previous = _refreshControl;
+			previous.RemoveFromSuperview();
+
+			if (_attachedScrollView is not null && _attachedScrollView.TryGetTarget(out var previousScrollView) &&
+				ReferenceEquals(previousScrollView.RefreshControl, previous))
+			{
+				previousScrollView.RefreshControl = null;
+			}
+
+			_refreshControl = new IndicatorRefreshControl
+			{
+				AttributedTitle = previous.AttributedTitle,
+				TintColor = previous.TintColor,
+				Enabled = previous.Enabled,
+			};
+
+			_indicatorHost?.SetRefreshControl(_refreshControl);
+			_refreshControlReplaced?.Invoke(previous, _refreshControl);
 		}
 
 		public void UpdateIsEnabled(bool isRefreshViewEnabled)
@@ -267,5 +365,31 @@ namespace Microsoft.Maui.Platform
 
 		bool CanUseRefreshControlProperty() =>
 			this.GetNavigationController()?.NavigationBar?.PrefersLargeTitles ?? true;
+
+		internal sealed class IndicatorRefreshControl : UIRefreshControl
+		{
+			internal WeakReference<MauiRefreshIndicatorHost>? IndicatorHost { get; set; }
+
+			public override void LayoutSubviews()
+			{
+				base.LayoutSubviews();
+				if (IndicatorHost?.TryGetTarget(out var host) == true)
+					host.HideNativeContent();
+			}
+
+			public override void SubviewAdded(UIView view)
+			{
+				base.SubviewAdded(view);
+				if (IndicatorHost?.TryGetTarget(out var host) == true)
+					host.TrackNativeSubview(view);
+			}
+
+			public override void WillRemoveSubview(UIView view)
+			{
+				base.WillRemoveSubview(view);
+				if (IndicatorHost?.TryGetTarget(out var host) == true)
+					host.UntrackNativeSubview(view);
+			}
+		}
 	}
 }
