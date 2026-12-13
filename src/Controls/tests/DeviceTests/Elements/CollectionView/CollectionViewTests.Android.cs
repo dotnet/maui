@@ -1944,6 +1944,65 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task RemovingDecoratedGroupAfterMixedNativeChangesRequiresIntactDecorations(bool removesOnlyItems)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a", "b" };
+				var second = new List<string> { "c", "d" };
+				var groups = new ObservableCollection<IEnumerable<string>> { first, second };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label()),
+				});
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					first.RemoveAt(1);
+					first.AddRange(["x", "y"]);
+					second.RemoveAt(1);
+					second.AddRange(["z", "w"]);
+					adapter.NotifyItemRemoved(2);
+					adapter.NotifyItemRemoved(removesOnlyItems ? 5 : 6);
+					// Both insertions are immediately before the corresponding footer.
+					adapter.NotifyItemRangeInserted(2, 2);
+					adapter.NotifyItemRangeInserted(7, 2);
+					observer.Removals.Clear();
+
+					groups.RemoveAt(0);
+
+					if (removesOnlyItems)
+					{
+						Assert.Equal((0, 5), Assert.Single(observer.Removals));
+						Assert.Equal(0, observer.ResetCount);
+					}
+					else
+					{
+						Assert.Empty(observer.Removals);
+						Assert.Equal(1, observer.ResetCount);
+					}
+					Assert.Equal(5, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData("disjoint")]
 		[InlineData("unresolved")]
 		[InlineData("overlap")]

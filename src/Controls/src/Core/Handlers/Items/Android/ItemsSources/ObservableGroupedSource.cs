@@ -575,11 +575,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var total = previous.Change + change;
 				var mixed = previous.Mixed || (previous.Change < 0) != (change < 0);
 				var operations = previous.Operations;
-				if (!_hasGroupHeaders && !_hasGroupFooters)
-				{
-					operations ??= new() { (previous.Start, (int)previous.Change) };
-					RecordMixedNativeCountChange(operations, position, change);
-				}
+				operations ??= new() { (previous.Start, (int)previous.Change) };
+				RecordMixedNativeCountChange(operations, position, change);
 				if (mixed && operations is not { Count: 0 }
 					&& (TryReconcileMixedNativeGroupCount(start, end, total)
 						|| operations != null && TryReconcileMixedNativeGroupCounts(operations, total)))
@@ -788,10 +785,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			publishedEnd = liveEnd = HasHeader ? 1 : 0;
-			for (int n = 0; n < _groups.Count - 1; n++)
+			for (int n = 0; n < _groups.Count; n++)
 			{
+				var group = _groups[n];
+				if (group.HasHeader && !NativeRowReachesPosition(operations, publishedEnd, liveEnd))
+					return false;
+
 				publishedEnd += _groupCounts[n];
-				liveEnd += _groups[n].Count;
+				liveEnd += group.Count;
+				if (group.HasFooter && !NativeRowReachesPosition(operations, publishedEnd - 1, liveEnd - 1))
+					return false;
+				if (n == _groups.Count - 1)
+					break;
 
 				// Track where this boundary can land without moving a surviving row
 				// into another group. An insertion at the boundary can straddle it.
@@ -819,6 +824,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = 0; n < _groups.Count; n++)
 				_groupCounts[n] = _groups[n].Count;
 			return true;
+		}
+
+		static bool NativeRowReachesPosition(List<(int Position, int Change)> operations, long row, long expected)
+		{
+			// Decorations are existing rows: insertions shift them and removals must never consume them.
+			foreach (var (position, change) in operations)
+			{
+				if (position > row)
+					continue;
+				if (change < 0 && row - position < -(long)change)
+					return false;
+				row += change;
+			}
+			return row == expected;
 		}
 
 		internal void ReconcileNativeGroupChange(int position, int count)
