@@ -1926,6 +1926,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public Task MainThreadGroupedReplacementOvertakesOnlyLaterUniqueGroupInsertion(bool pendingGroupBeforeReplacement, bool repeatedPendingGroup)
+		{
+			var items = new ObservableCollection<object> { "a", "b", "c" };
+			var other = new ObservableCollection<object> { "d" };
+			var groups = pendingGroupBeforeReplacement ? new[] { other, items }
+				: repeatedPendingGroup ? new[] { items, other, other } : new[] { items, other };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, groups.Length);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => other.Add("e")).GetAwaiter().GetResult();
+					Assert.Empty(observer.Events);
+					items[1] = "y";
+					var inline = !pendingGroupBeforeReplacement && !repeatedPendingGroup;
+					Assert.Equal(inline ? 1 : -1, adapter.GetPositionForItem("y"));
+					Assert.Equal(inline ? new[] { "change:1:1|a,y,c,d" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal((pendingGroupBeforeReplacement, repeatedPendingGroup) switch
+					{
+						(true, _) => new[] { "insert:1:1|d,e,a,b,c", "change:3:1|d,e,a,y,c" },
+						(_, true) => new[] { "insert:4:1|a,b,c,d,e,d", "insert:6:1|a,b,c,d,e,d,e", "change:1:1|a,y,c,d,e,d,e" },
+						_ => new[] { "change:1:1|a,y,c,d", "insert:4:1|a,y,c,d,e" },
+					}, observer.Events);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public Task ObserverReplacementWaitsForOverlappingReplacementBacklog()
 		{

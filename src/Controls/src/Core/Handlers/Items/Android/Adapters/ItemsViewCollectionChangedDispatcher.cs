@@ -155,7 +155,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			internal bool CanOvertake(ObservableGroupedSource? grouped, MarshalingObservableCollection snapshot, int start, int end,
-				bool allowOtherGroupShifts, int reorderGroupIndex, bool replacementsOnly, bool reorder, bool replaceAcrossMoves)
+				bool allowOtherGroupShifts, int groupIndex, bool replacementsOnly, bool reorder, bool replaceAcrossMoves)
 			{
 				// Wait for all queued root edits before revalidating group membership.
 				if (_unsupported != 0 || (HasMoves && !reorder && !(replaceAcrossMoves && grouped is null)) ||
@@ -170,11 +170,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_children.TryGetValue(snapshot, out var child);
 				if (!allowOtherGroupShifts && _shiftCount != (child?.ShiftCount ?? 0))
 				{
-					if (reorderGroupIndex < 0)
+					if (groupIndex < 0)
 						return false;
 					foreach (var other in _children.Values)
 						if (!ReferenceEquals(other, child) && other.ShiftCount != 0 &&
-							grouped.GetUniqueGroupIndex(other.Snapshot) <= reorderGroupIndex)
+							grouped.GetUniqueGroupIndex(other.Snapshot) <= groupIndex)
 							return false;
 				}
 				if (child is null)
@@ -389,7 +389,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var groupIndex = GroupedSource?.GetUniqueGroupIndex(snapshot) ?? -1;
 				if ((GroupedSource is not null && groupIndex < 0) ||
 					!CanOvertake(snapshot, start, end, allowOtherGroups: true, allowOtherGroupShifts: false,
-						reorderGroupIndex: groupIndex, reorder: true))
+						groupIndex: groupIndex, reorder: true))
 					return false;
 
 				_reorderAhead = (snapshot, snapshot, snapshot[from], from, to, 0);
@@ -1229,8 +1229,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
 				_indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) &&
 				_orderedRemovalCount == 0;
+			// A count change in a later group cannot shift this replacement's adapter position.
+			var groupIndex = _pending.Count != 0 && !_deliveringBackgroundChange && !IsReorderingAhead &&
+				_collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset }
+				? GroupedSource?.GetUniqueGroupIndex(snapshot) ?? -1 : -1;
 			return CanOvertake(snapshot, start, end, allowOtherGroups: true,
-				allowOtherGroupShifts: _deliveringBackgroundChange, replacementsOnly: !_deliveringBackgroundChange && !canOvertakeGroupInsertion &&
+				allowOtherGroupShifts: _deliveringBackgroundChange, groupIndex: groupIndex,
+				replacementsOnly: !_deliveringBackgroundChange && !canOvertakeGroupInsertion &&
 					_collectionView is { IsGrouped: true,
 						ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView },
 				replaceAcrossMoves: !_deliveringBackgroundChange && !IsReorderingAhead && IsUnanchoredListCollection(snapshot)) ||
@@ -1241,7 +1246,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false,
-			bool allowOtherGroupShifts = true, int reorderGroupIndex = -1, bool replacementsOnly = false, bool reorder = false,
+			bool allowOtherGroupShifts = true, int groupIndex = -1, bool replacementsOnly = false, bool reorder = false,
 			bool replaceAcrossMoves = false)
 		{
 			if (_pending.Count != _pendingChangeCount)
@@ -1278,7 +1283,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var backlog = GetIndexedBacklog();
 			if (!backlog.CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end,
-				allowOtherGroupShifts, reorderGroupIndex, replacementsOnly, reorder, replaceAcrossMoves))
+				allowOtherGroupShifts, groupIndex, replacementsOnly, reorder, replaceAcrossMoves))
 				return false;
 
 			if (reorder && backlog.HasMoves)
@@ -1299,7 +1304,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				other is { IsGroupedRoot: false } && !ReferenceEquals(snapshot.OriginalCollection, other.OriginalCollection) &&
 				grouped.IsUniqueGroupSnapshot(snapshot) && grouped.IsUniqueGroupSnapshot(other) &&
 				(allowOtherGroupShifts || (_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0) ||
-					(reorderGroupIndex >= 0 && grouped.GetUniqueGroupIndex(other) > reorderGroupIndex));
+					(groupIndex >= 0 && grouped.GetUniqueGroupIndex(other) > groupIndex));
 		}
 
 		IndexedBacklog GetIndexedBacklog()
