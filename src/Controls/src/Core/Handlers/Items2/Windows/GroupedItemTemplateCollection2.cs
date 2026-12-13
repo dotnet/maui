@@ -1286,10 +1286,11 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				(changedGroup is not null || pendingChanges is { Count: > 0 }) &&
 				(pendingChanges is null || pendingChanges.TrueForAll(change => change.OuterChange is null && change.ChangedGroup is not null));
 			// Leave queued outer edits to their own reset, and retain deferred outer snapshots.
-			var reuseOuterSnapshot = childOnly && _itemsSource is not IList && ShouldPreserveDeferredRows() &&
-				(_itemsSource is not ICollection collection || collection.Count == _outerSourceCount ||
-					Volatile.Read(ref _queuedOuterChanges) != 0);
-			if (reuseOuterSnapshot && Volatile.Read(ref _queuedOuterChanges) == 0 &&
+			var outerChangePending = Volatile.Read(ref _queuedOuterChanges) != 0;
+			var reuseOuterSnapshot = childOnly && (outerChangePending ||
+				(_itemsSource is not IList && ShouldPreserveDeferredRows() &&
+				 (_itemsSource is not ICollection collection || collection.Count == _outerSourceCount)));
+			if (reuseOuterSnapshot && !outerChangePending &&
 				(_itemsSource is ICollection || _itemsSource is not INotifyCollectionChanged))
 			{
 				outerGroups = CaptureStableOuterEdit((_itemsSource as ICollection)?.Count ?? _outerSourceCount);

@@ -1438,12 +1438,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task UntemplatedQueuedOuterInsertsKeepTheSelectedDeferredRow(bool secondEditOnUIThread)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task UntemplatedQueuedOuterInsertsKeepTheSelectedDeferredRow(bool secondEditOnUIThread, bool resetSibling)
 		{
 			SetupBuilderCollectionView2();
 			var groups = new ObservableCollection<IEnumerable> { new ProjectingNotifyingGroup(3) };
+			var sibling = new ObservableCollection<string> { "Sibling" };
+			if (resetSibling)
+				groups.Add(sibling);
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
@@ -1461,6 +1465,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				var worker = new System.Threading.Thread(() =>
 				{
+					if (resetSibling)
+						sibling.Clear();
 					groups.Insert(0, new[] { "First" });
 					if (!secondEditOnUIThread)
 						groups.Insert(0, new[] { "Second" });
@@ -1469,12 +1475,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
 				if (secondEditOnUIThread)
 					groups.Insert(0, new[] { "Second" });
-				Assert.Single(rows);
+				Assert.Equal(resetSibling ? 2 : 1, rows.Count);
 
 				await AssertEventually(() => rows.Count == 3);
 				Assert.Equal("Second", rows[0]);
 				Assert.Equal("First", rows[1]);
 				Assert.Same(selected, rows[2]);
+				Assert.Same(selected, Assert.Single(handler.PlatformView.SelectedItems));
 				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
 			});
 		}
