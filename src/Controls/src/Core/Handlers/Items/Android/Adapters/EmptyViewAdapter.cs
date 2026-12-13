@@ -642,6 +642,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							(IsPresentationProperty(property) && HasExplicitSource(binding))
 						: static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
 							IsPresentationProperty(property)),
+				Grid { Count: 0 } grid when !hasStatesOrTriggers && !inheritsDisabled && HasNoGridDefinitions(grid) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(property == VisualElement.ZIndexProperty || property == Element.AutomationIdProperty ||
+							property == VisualElement.RotationProperty) && HasExplicitSource(binding) ||
+						IsExplicitSourceLeafGridBinding(property, binding)),
 				Grid { Count: 0 } => element.HasBindingsOtherThan(hasStatesOrTriggers
 					? IsExplicitSourceLeafGridBinding
 					: static (property, binding) => ((property == VisualElement.ZIndexProperty ||
@@ -680,6 +685,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(element.GetType() == typeof(Grid) ||
 						((element.GetType() == typeof(HorizontalStackLayout) || element.GetType() == typeof(VerticalStackLayout)) &&
 							(!child.IsSet(Grid.RowDefinitionsProperty) || child.RowDefinitions.Count == 0))) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || IsTransformProperty(property) ||
+							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
+						HasExplicitSource(binding)),
+				Grid { Count: > 1 } grid when element.GetType() == typeof(Grid) && !hasStatesOrTriggers && HasOnlyEmptyGridChildren(grid) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || IsTransformProperty(property) ||
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
@@ -742,6 +752,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			return false;
 		}
+
+		static bool HasOnlyEmptyGridChildren(Grid grid)
+		{
+			// Definitions have their own bindings and are not visited by the logical-child scan.
+			if (!HasNoGridDefinitions(grid))
+				return false;
+
+			for (int i = 0; i < grid.Count; i++)
+			{
+				if (grid[i] is not Grid { Count: 0 } child || child.GetType() != typeof(Grid) ||
+					!HasNoGridDefinitions(child) || HasStatesOrTriggers(child))
+					return false;
+			}
+
+			return true;
+		}
+
+		static bool HasNoGridDefinitions(Grid grid) =>
+			(!grid.IsSet(Grid.RowDefinitionsProperty) || grid.RowDefinitions.Count == 0) &&
+			(!grid.IsSet(Grid.ColumnDefinitionsProperty) || grid.ColumnDefinitions.Count == 0);
 
 		static bool IsLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			property == VisualElement.IsEnabledProperty ||

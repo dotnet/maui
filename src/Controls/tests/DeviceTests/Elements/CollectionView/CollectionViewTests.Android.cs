@@ -827,10 +827,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.TranslationX), false, typeof(FooterStack))]
 		[InlineData(null, nameof(VisualElement.TranslationY), false)]
 		[InlineData(null, nameof(VisualElement.Rotation), false)]
+		[InlineData(null, nameof(VisualElement.Rotation), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.RotationX), false)]
 		[InlineData(null, nameof(VisualElement.RotationY), false)]
 		[InlineData(null, nameof(VisualElement.Scale), false)]
 		[InlineData(null, nameof(VisualElement.Scale), false, typeof(Grid), true)]
+		[InlineData(null, nameof(VisualElement.Scale), false, typeof(Grid), true, false, false, 1)]
+		[InlineData(null, nameof(VisualElement.Scale), false, typeof(Grid), true, false, false, 2)]
 		[InlineData(null, nameof(VisualElement.Scale), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Scale), false, typeof(VerticalStackLayout), true)]
 		[InlineData(null, nameof(VisualElement.Scale), false, typeof(FooterStack))]
@@ -907,7 +910,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
-		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false, bool bindZeroHeight = false)
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false, bool bindZeroHeight = false, int additionalEmptyChildren = 0)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -947,7 +950,11 @@ namespace Microsoft.Maui.DeviceTests
 						if (footer is ContentView contentView)
 							contentView.Content = new Grid();
 						else
-							Assert.IsAssignableFrom<Layout>(footer).Add(new Grid());
+						{
+							var layout = Assert.IsAssignableFrom<Layout>(footer);
+							for (int i = 0; i <= additionalEmptyChildren; i++)
+								layout.Add(new Grid());
+						}
 					}
 					if (addPaintOnlyTrigger)
 					{
@@ -1030,6 +1037,10 @@ namespace Microsoft.Maui.DeviceTests
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(VerticalFooterStackWithDisabledHeight));
 
 		[Fact]
+		public Task VerticalEmptyViewWaitsForRotatedGridFooterHeightOnDisabledParent() =>
+			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(FooterGridWithDisabledHeight));
+
+		[Fact]
 		public Task VerticalEmptyViewWaitsForFooterHeightFromChildTrigger() =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(ContentView), triggerOnChild: true);
 
@@ -1040,6 +1051,7 @@ namespace Microsoft.Maui.DeviceTests
 			bool useBoundIsEnabled = footerType == typeof(FooterContentViewWithDisabledHeight);
 			bool useBoundTranslation = footerType == typeof(HorizontalFooterStackWithDisabledHeight);
 			bool useBoundScale = footerType == typeof(VerticalFooterStackWithDisabledHeight);
+			bool useBoundRotation = footerType == typeof(FooterGridWithDisabledHeight);
 			var triggerSetter = useBoundZeroHeight ? VisualElement.MinimumHeightRequestProperty : VisualElement.HeightRequestProperty;
 			var empty = new Grid();
 			double? firstHeight = null;
@@ -1058,6 +1070,7 @@ namespace Microsoft.Maui.DeviceTests
 					View footer = footerType == typeof(HorizontalFooterStack) ? new HorizontalFooterStack()
 						: useBoundTranslation ? new HorizontalFooterStackWithDisabledHeight()
 						: useBoundScale ? new VerticalFooterStackWithDisabledHeight()
+						: useBoundRotation ? new FooterGridWithDisabledHeight()
 						: footerType == typeof(FooterContentView) ? new FooterContentView()
 						: useBoundIsEnabled ? new FooterContentViewWithDisabledHeight()
 						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
@@ -1069,7 +1082,7 @@ namespace Microsoft.Maui.DeviceTests
 						triggerTarget = new Grid();
 						Assert.IsType<ContentView>(footer).Content = triggerTarget;
 					}
-					if (!useBoundIsEnabled && !useBoundTranslation && !useBoundScale)
+					if (!useBoundIsEnabled && !useBoundTranslation && !useBoundScale && !useBoundRotation)
 					{
 						triggerTarget.Triggers.Add(new Trigger(triggerTarget.GetType())
 						{
@@ -1084,6 +1097,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.ScaleProperty, new Binding(".", source: 1d));
 					else if (useBoundZeroHeight)
 						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
+					else if (useBoundRotation)
+						footer.SetBinding(VisualElement.RotationProperty, new Binding(".", source: 0d));
 					else if (footerType == typeof(Grid) || useBoundTranslation)
 						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".", source: 0d));
 					else
@@ -1140,6 +1155,16 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class FooterGrid : Grid
 		{
+		}
+
+		sealed class FooterGridWithDisabledHeight : Grid
+		{
+			protected override void OnPropertyChanged(string propertyName = null)
+			{
+				base.OnPropertyChanged(propertyName);
+				if (propertyName == nameof(IsEnabled) && !IsEnabled)
+					HeightRequest = 48;
+			}
 		}
 
 		sealed class HorizontalFooterStack : HorizontalStackLayout
