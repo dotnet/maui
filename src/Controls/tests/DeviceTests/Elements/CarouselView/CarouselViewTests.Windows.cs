@@ -924,8 +924,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LoopedVerticalCarouselStillStartsAfterBackwardWheelAtPhysicalStart()
+		[Theory]
+		[InlineData(120, false)]
+		[InlineData(-120, true)]
+		public async Task LoopedVerticalCarouselStillStartsAfterWheelThatCannotMoveIt(int delta, bool isHorizontal)
 		{
 			SetupBuilder();
 			var items = CreateItems();
@@ -948,8 +950,14 @@ namespace Microsoft.Maui.DeviceTests
 					list.LayoutUpdated -= SimulateBoundaryWheel;
 					var scrollViewer = list.GetChildren<WScrollViewer>().Single();
 					Assert.Equal(0d, scrollViewer.VerticalOffset);
+					if (isHorizontal)
+					{
+						Assert.NotEqual(Microsoft.UI.Xaml.Controls.ScrollMode.Disabled, scrollViewer.VerticalScrollMode);
+						Assert.True(scrollViewer.ScrollableHeight > 0, "A forward vertical wheel must be able to supersede startup here.");
+					}
+
 					wheelObserved = true;
-					InvokeWheelListener(handler, scrollViewer, 120);
+					InvokeWheelListener(handler, scrollViewer, delta, isHorizontal);
 					Assert.True(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
 				}
 			};
@@ -961,6 +969,15 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(wheelObserved, "The wheel must run before startup chooses its native target.");
 				Assert.True(physicalPosition >= items.Length);
 				Assert.Same(items[0], carouselView.CurrentItem);
+
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				await DrainDispatcherQueueAsync(scrollViewer);
+				var itemHeight = GetItemContainer(handler, physicalPosition).ActualHeight;
+				var initialOffset = scrollViewer.VerticalOffset;
+				Assert.True(initialOffset >= itemHeight, "The initial offset must allow backward scrolling.");
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset - itemHeight, ItemsLayoutOrientation.Vertical);
+				Assert.Equal(items.Length - 1, carouselView.Position);
+				Assert.Same(items[^1], carouselView.CurrentItem);
 			});
 		}
 
@@ -1007,11 +1024,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		static void InvokeWheelListener(CarouselViewHandler handler, WScrollViewer scrollViewer, int delta)
+		static void InvokeWheelListener(CarouselViewHandler handler, WScrollViewer scrollViewer, int delta, bool isHorizontal = false)
 		{
 			// WinUI supplies the routed event args; substitute only the values read from them.
 			var previous = handler.ScrollViewerWheelInputProvider;
-			handler.ScrollViewerWheelInputProvider = (_, _) => (delta, false);
+			handler.ScrollViewerWheelInputProvider = (_, _) => (delta, isHorizontal);
 			try
 			{
 				var listener = GetPrivateField<Microsoft.UI.Xaml.Input.PointerEventHandler>(handler, "_scrollViewerPointerWheelChanged");
