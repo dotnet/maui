@@ -1778,6 +1778,55 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public Task ExcludedStockPickerDescriptionDoesNotRescanAncestor(bool wrapped, bool transparent) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var grid = new Grid();
+			var pickers = new Picker[8];
+			for (int i = 0; i < pickers.Length; i++)
+			{
+				var picker = pickers[i] = new Picker { IsVisible = transparent, Opacity = transparent ? 0 : 1 };
+				if (wrapped)
+					picker.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
+				picker.SetBinding(SemanticProperties.DescriptionProperty, new Binding("."));
+				picker.BindingContext = "Initial choice";
+				grid.Add(picker);
+			}
+
+			var host = new ContentView { Content = grid };
+			SemanticProperties.SetDescription(host, "Choices");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+			int updates = parent.SemanticsUpdates;
+			foreach (var picker in pickers)
+			{
+				var handler = Assert.IsType<PickerHandler>(picker.Handler);
+				var native = Assert.IsType<MauiPicker>(handler.PlatformView);
+				var root = Assert.IsAssignableFrom<UIView>(handler.ContainerView ?? native);
+				if (wrapped)
+					Assert.IsType<WrapperView>(root);
+				Assert.Equal(!transparent, root.Hidden);
+				if (transparent)
+					Assert.Equal(0d, (double)root.Alpha);
+				Assert.Equal("Initial choice", native.AccessibilityLabel);
+				picker.BindingContext = "Updated choice";
+				Assert.Equal("Updated choice", native.AccessibilityLabel);
+			}
+			Assert.Equal(updates, parent.SemanticsUpdates);
+
+			AutomationProperties.SetIsInAccessibleTree(pickers[0], true);
+			pickers[0].IsVisible = true;
+			pickers[0].Opacity = 1;
+			Assert.True(Assert.IsType<PickerHandler>(pickers[0].Handler).PlatformView.IsAccessibilityElement);
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public Task ExcludedLabelWithCustomMappingStillRefreshesAncestorAccessibilityRole(bool clipped) =>
