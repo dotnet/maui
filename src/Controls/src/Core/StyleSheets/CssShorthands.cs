@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Graphics;
 
 namespace Microsoft.Maui.Controls.StyleSheets
@@ -76,9 +77,17 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (size == null || i >= tokens.Count)
 				return false;
 
+			var resolvedSize = CssValueResolver.ResolveUnits(size);
+			if (!double.TryParse(resolvedSize, NumberStyles.Float, CultureInfo.InvariantCulture, out var fontSize)
+				|| !double.IsFinite(fontSize) || fontSize < 0)
+			{
+				MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: font shorthand with invalid font size '{size}' is ignored.");
+				return false;
+			}
+
 			declarations.Add(new CssDeclaration("font-style", style ?? "normal", important));
 			declarations.Add(new CssDeclaration("font-weight", weight ?? "normal", important));
-			declarations.Add(new CssDeclaration("font-size", size, important));
+			declarations.Add(new CssDeclaration("font-size", resolvedSize, important));
 			declarations.Add(new CssDeclaration("line-height", lineHeight == null || Is(lineHeight, "normal") ? "initial" : lineHeight, important));
 			declarations.Add(new CssDeclaration("font-family", string.Join(" ", tokens.GetRange(i, tokens.Count - i)), important));
 			return true;

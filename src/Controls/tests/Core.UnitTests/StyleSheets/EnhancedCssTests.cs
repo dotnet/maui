@@ -1618,6 +1618,22 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(family, label.FontFamily);
 		}
 
+		[Theory]
+		[InlineData("calc(1px / 0)")]
+		[InlineData("var(--invalid-size)")]
+		[InlineData("400 calc(1px / 0)")]
+		[InlineData("-1px")]
+		public void FontShorthandWithInvalidSizePreservesEarlierFont(string invalidFont)
+		{
+			var label = new Label();
+			CreatePage($"label {{ --invalid-size: calc(1px / 0); font: italic 700 20/1.5 Arial; font: {invalidFont} Other; }}", label);
+
+			Assert.Equal(20, label.FontSize);
+			Assert.Equal(FontAttributes.Bold | FontAttributes.Italic, label.FontAttributes);
+			Assert.Equal("Arial", label.FontFamily);
+			Assert.Equal(1.5, label.LineHeight);
+		}
+
 		[Fact]
 		public void FontInitialResetsEarlierLonghands()
 		{
