@@ -633,6 +633,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							if (!IsInitialVerticalLoopSelectionActive(itemsView))
 								return;
 						}
+						else if (CarouselItemsLayout.SnapPointsType == SnapPointsType.None
+							&& itemsView.AnimateCurrentItemChanges && !_isInternalPositionUpdate)
+						{
+							PublishAnimatedInitialVerticalLoopPosition(itemsView);
+							if (!IsInitialVerticalLoopSelectionActive(itemsView))
+								return;
+						}
 						InitialPositionSet = true;
 						ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
 						ListViewBase.LayoutUpdated += OnInitialVerticalLoopLayoutUpdated;
@@ -659,6 +666,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool IsInitialVerticalLoopSelectionActive(CarouselView itemsView) =>
 			_initialVerticalLoopScrollPending && ReferenceEquals(((IElementHandler)this).VirtualView, itemsView);
+
+		void PublishAnimatedInitialVerticalLoopPosition(CarouselView itemsView)
+		{
+			var source = CollectionViewSource;
+			if (source is null)
+				return;
+
+			var item = itemsView.CurrentItem;
+			var position = GetItemPositionInCarousel(item);
+			if (!IsValidPosition(position) || itemsView.Position == position)
+				return;
+
+			var collectionChangeVersion = _collectionChangeVersion;
+
+			// Publish the explicit selection now, but leave native scrolling to the layout callback.
+			_isInternalPositionUpdate = true;
+			try
+			{
+				SetCarouselViewPosition(position);
+				if (IsInitialVerticalLoopSelectionActive(itemsView)
+					&& ReferenceEquals(CollectionViewSource, source) && collectionChangeVersion == _collectionChangeVersion
+					&& itemsView.Position != position && ReferenceEquals(itemsView.CurrentItem, item))
+				{
+					SetCarouselViewCurrentItem(itemsView.Position);
+				}
+			}
+			finally
+			{
+				_isInternalPositionUpdate = false;
+			}
+		}
 
 		void CancelInitialVerticalLoopScroll()
 		{

@@ -662,6 +662,15 @@ namespace Microsoft.Maui.DeviceTests
 				carouselView.IsScrollAnimated = false;
 
 			Assert.Equal(useDefaultAnimation, carouselView.IsScrollAnimated);
+			bool? positionChangedDuringInitialization = null;
+			carouselView.PositionChanged += (_, args) =>
+			{
+				if (args.CurrentPosition == 1 && carouselView.Handler is CarouselViewHandler handler)
+				{
+					positionChangedDuringInitialization ??= !handler.InitialPositionSet
+						&& GetPrivateField<int>(handler, "_initialVerticalLoopIndex") == -1;
+				}
+			};
 			int? positionAtScrolled = null;
 			carouselView.Scrolled += (_, args) =>
 			{
@@ -685,6 +694,7 @@ namespace Microsoft.Maui.DeviceTests
 					handler.PlatformView.UpdateLayout();
 					return carouselView.PositionAtInitialScroll.HasValue;
 				}));
+				Assert.Equal(useDefaultAnimation, positionChangedDuringInitialization);
 				Assert.Equal(1, carouselView.PositionAtInitialScroll);
 				if (useDefaultAnimation)
 					Assert.Equal(1, positionAtScrolled);
@@ -957,14 +967,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task LoopedVerticalCarouselHonorsPositionChangedOverrideDuringStartup(bool redirectByItem)
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public async Task LoopedVerticalCarouselHonorsPositionChangedOverrideDuringStartup(bool redirectByItem, bool animatedWithoutSnapPoints)
 		{
 			SetupBuilder();
 			var items = CreateItems();
-			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
-			carouselView.IsScrollAnimated = false;
+			var carouselView = CreateCarouselView(items, animatedWithoutSnapPoints ? SnapPointsType.None : SnapPointsType.MandatorySingle,
+				loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = animatedWithoutSnapPoints;
 			carouselView.CurrentItem = items[1];
 			bool redirected = false;
 			carouselView.PositionChanged += (_, args) =>
@@ -991,14 +1004,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(SnapPointsType.MandatorySingle)]
-		[InlineData(SnapPointsType.None)]
-		public async Task DisconnectFromPositionChangedDuringVerticalLoopStartupDoesNotCrash(SnapPointsType snapPointsType)
+		[InlineData(SnapPointsType.MandatorySingle, false)]
+		[InlineData(SnapPointsType.None, false)]
+		[InlineData(SnapPointsType.None, true)]
+		public async Task DisconnectFromPositionChangedDuringVerticalLoopStartupDoesNotCrash(SnapPointsType snapPointsType, bool animated)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(items, snapPointsType, loop: true, ItemsLayoutOrientation.Vertical);
-			carouselView.IsScrollAnimated = false;
+			carouselView.IsScrollAnimated = animated;
 			carouselView.CurrentItem = items[1];
 			Assert.Equal(0, carouselView.Position);
 			var layout = new Grid { Children = { carouselView } };
