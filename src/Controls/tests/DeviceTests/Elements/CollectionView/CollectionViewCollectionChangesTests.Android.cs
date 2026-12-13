@@ -2362,6 +2362,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, ScrollAnchorMode.Start, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
 		[InlineData(true, ScrollAnchorMode.Start, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
 		[InlineData(true, ScrollAnchorMode.End, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
+		[InlineData(false, ScrollAnchorMode.Start, ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		[InlineData(true, ScrollAnchorMode.Start, ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		[InlineData(false, ScrollAnchorMode.End, ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		[InlineData(true, ScrollAnchorMode.End, ItemsUpdatingScrollMode.KeepItemsInView, true)]
 		public Task AnchoredAppendCompatibilitySwitchOvertakesPendingBackgroundReplacement(bool synchronous, ScrollAnchorMode anchorMode,
 			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset, bool grouped = false)
 			=> VerifySynchronousInsertion(synchronous, grouped, mode, 3, inline: synchronous, anchorMode: anchorMode);

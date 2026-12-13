@@ -56,11 +56,9 @@ namespace Microsoft.Maui.Controls
 	/// With <see cref="ScrollAnchorMode.Start"/>, <see cref="ScrollAnchorMode.End"/>, or both, the same switch
 	/// lets an indexed replacement outside native layout precede disjoint background replacements in the same
 	/// ungrouped collection or uniquely occurring group. In these anchor modes with
-	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, it also restores tail appends to a uniquely
-	/// occurring group when the pending replacements are in that group.
-	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>
-	/// or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, it also restores synchronous ungrouped tail appends
-	/// under those conditions.
+	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
+	/// it also restores synchronous tail appends when the pending replacements are in the same ungrouped
+	/// collection or uniquely occurring group.
 	/// In those anchor modes and scroll modes, a move in an ungrouped collection or uniquely occurring group
 	/// can precede disjoint indexed background replacements in that collection without the switch.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
