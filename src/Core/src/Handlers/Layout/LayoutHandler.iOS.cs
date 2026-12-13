@@ -170,15 +170,21 @@ namespace Microsoft.Maui.Handlers
 			if (child is ILayout layout
 				&& child.Handler is LayoutHandler layoutHandler && layoutHandler.GetType() == typeof(LayoutHandler)
 				&& LayoutHandler.PlatformViewFactory is null
-				&& layoutHandler.UsesOnlyFrameworkMappings && ReferenceEquals(layoutHandler.PlatformView, childPlatformView)
-				&& childPlatformView.GetType() == typeof(LayoutView))
+				&& layoutHandler.UsesOnlyFrameworkMappings
+				&& layoutHandler.PlatformView is { HasMovedToWindowListeners: false } nativeLayout
+				&& nativeLayout.GetType() == typeof(LayoutView)
+				&& (ReferenceEquals(nativeLayout, childPlatformView)
+					|| (childPlatformView.GetType() == typeof(WrapperView)
+						&& ReferenceEquals(layoutHandler.ContainerView, childPlatformView)
+						&& ReferenceEquals(nativeLayout.Superview, childPlatformView))))
 			{
-				bool excludesChildren = excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView);
+				bool excludesChildren = excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
+					|| (!ReferenceEquals(nativeLayout, childPlatformView) && !Platform.SemanticExtensions.IsAccessibleBranch(nativeLayout));
 				for (int i = 0, count = layout.Count; i < count; i++)
 				{
 					var item = layout[i];
 					if (GetNativeRoot(item) is not { } nativeItem
-						|| !ReferenceEquals(nativeItem.Superview, childPlatformView)
+						|| !ReferenceEquals(nativeItem.Superview, nativeLayout)
 						|| !IsStockDecorativeCandidate(item, nativeItem, excludesChildren, depth + 1, ref pending))
 						return false;
 				}

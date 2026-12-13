@@ -1859,6 +1859,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.GridWithBorder)]
 	[InlineData(DecorationWrapper.BorderWithGrid)]
 	[InlineData(DecorationWrapper.GridWithBorderWithGrid)]
+	[InlineData(DecorationWrapper.ClippedGrid)]
 	public Task BindableLayoutDecorativePrependsDoNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1885,6 +1886,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			if (wrapper == DecorationWrapper.ClippedGrid)
+			{
+				Assert.IsType<WrapperView>(original.Handler?.ContainerView);
+				for (int i = 0; i < 32; i++)
+					items.RemoveAt(0);
+				Assert.Same(original, Assert.Single(layout));
+				Assert.Equal(updates, handler.SemanticsUpdates);
+			}
 
 			var action = new BoxView();
 			AutomationProperties.SetIsInAccessibleTree(action, true);
@@ -2099,8 +2109,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
-	[Fact]
-	public Task DecorativeGridAppendRefreshesRoleAfterCustomLayoutMapping() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task DecorativeGridAppendRefreshesRoleAfterCustomLayoutMapping(bool clipped) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sibling = new BoxView();
@@ -2114,6 +2126,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var mapper = new PropertyMapper<ILayout, ILayoutHandler>(LayoutHandler.Mapper);
 			mapper.AppendToMapping(nameof(ILayout.ClipsToBounds), (_, _) => nativeSibling.IsAccessibilityElement = true);
 			var grid = new Grid { new BoxView() };
+			if (clipped)
+				grid.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
 			var gridHandler = new LayoutHandler(mapper);
 			gridHandler.SetMauiContext(handler.MauiContext!);
 			grid.Handler = gridHandler;
@@ -2681,6 +2695,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		GridWithBorder,
 		BorderWithGrid,
 		GridWithBorderWithGrid,
+		ClippedGrid,
 	}
 
 	sealed class InheritedLifecycleContentView : ContentView
@@ -2716,6 +2731,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		DecorationWrapper.DerivedContentView => new InheritedLifecycleContentView { Content = child },
 		DecorationWrapper.Border => new Border { Content = child },
 		DecorationWrapper.Grid => new Grid { child, new BoxView() },
+		DecorationWrapper.ClippedGrid => new Grid
+		{
+			Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) },
+			Children = { child },
+		},
 		DecorationWrapper.GridWithBorder => new Grid { new Border { Content = child }, new BoxView() },
 		DecorationWrapper.BorderWithGrid => new Border { Content = new Grid { child } },
 		DecorationWrapper.GridWithBorderWithGrid => new Grid { new Border { Content = new Grid { child } } },
@@ -3721,13 +3741,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task DecorativeShapeWindowListenerRefreshesSiblingRoleOnAddAndRemove(bool wrap)
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public async Task DecorativeWindowListenerRefreshesSiblingRoleOnAddAndRemove(bool listenOnWrapper, bool useGrid)
 	{
 		var sibling = new BoxView();
-		var decoration = new BoxView();
-		if (wrap)
+		View decoration = useGrid ? new Grid { new BoxView() } : new BoxView();
+		if (listenOnWrapper || useGrid)
 			decoration.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
 		var layout = new VerticalStackLayout { sibling };
 		var host = new ContentView { Content = layout, WidthRequest = 120, HeightRequest = 120 };
@@ -3736,9 +3758,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		await CreateHandlerAndAddToWindow<ContentViewHandler>(host, handler =>
 		{
 			var nativeSibling = Assert.IsType<MauiShapeView>(sibling.Handler!.PlatformView);
-			var decorationHandler = CreateHandler<BoxViewHandler>(decoration);
-			var nativeDecoration = wrap ? (UIView)Assert.IsType<WrapperView>(decorationHandler.ContainerView)
-				: Assert.IsType<MauiShapeView>(decorationHandler.PlatformView);
+			IViewHandler decorationHandler = useGrid
+				? CreateHandler<LayoutHandler>(decoration)
+				: CreateHandler<BoxViewHandler>(decoration);
+			var nativeDecoration = listenOnWrapper ? (UIView)Assert.IsType<WrapperView>(decorationHandler.ContainerView)
+				: Assert.IsAssignableFrom<UIView>(decorationHandler.PlatformView);
 			var lifecycle = (IUIViewLifeCycleEvents)nativeDecoration;
 			void OnMovedToWindow(object? sender, EventArgs args) =>
 				nativeSibling.IsAccessibilityElement = nativeDecoration.Window is not null;
