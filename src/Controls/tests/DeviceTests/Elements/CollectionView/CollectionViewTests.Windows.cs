@@ -1053,6 +1053,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedQueuedGroupResetDoesNotReplayInsertTwice()
+		{
+			SetupBuilderCollectionView2();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ProjectingNotifyingGroup(3);
+				var owner = new CollectionView { IsGrouped = true };
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(new[] { group }, null, null, null, owner);
+				try
+				{
+					var original = projection[0];
+					var applied = 0;
+					projection.CollectionChanged += (_, _) => applied++;
+					var worker = new System.Threading.Thread(() =>
+					{
+						group.Refresh();
+						group.AddRange(0, [2]);
+					});
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+					await AssertEventually(() => applied == 2);
+					Assert.Equal(new[] { "Item 2", "Item 3" }, projection.Select(row => row.ToString()));
+					Assert.NotSame(original, projection[1]);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+		}
+
+		[Fact]
 		public Task UntemplatedGroupRangeEditsKeepScopedNotificationsAndSurvivingRows() =>
 			InvokeOnMainThreadAsync(() =>
 			{
