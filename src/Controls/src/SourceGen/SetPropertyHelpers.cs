@@ -1479,7 +1479,7 @@ static class SetPropertyHelpers
 		writer.WriteLine("},");
 	}
 
-	sealed class ExtensionPropertyAccessors
+	internal sealed class ExtensionPropertyAccessors
 	{
 		public IMethodSymbol Setter { get; set; } = null!;
 		public IPropertySymbol Property { get; set; } = null!;
@@ -1814,11 +1814,15 @@ static class SetPropertyHelpers
 	/// extensions that are evaluated before the assignment learn the type they have to provide.
 	/// </summary>
 	internal static IPropertySymbol? FindExtensionProperty(ITypeSymbol targetType, XmlName propertyName, INode node, SourceGenContext context)
+		=> FindExtensionPropertyAccessors(targetType, propertyName, node, context)?.Property;
+
+	/// <summary>Resolves the same extension setter for InitializeComponent and Hot Reload without reporting diagnostics.</summary>
+	internal static ExtensionPropertyAccessors? FindExtensionPropertyAccessors(ITypeSymbol targetType, XmlName propertyName, INode node, SourceGenContext context)
 	{
 		if (TryGetQualifiedOwner(propertyName, context, out var container, out var memberName))
-			return ResolveExtensionProperty(container!, targetType, memberName, context, (IXmlLineInfo)node, out _, report: false)?.Property;
+			return ResolveExtensionProperty(container!, targetType, memberName, context, (IXmlLineInfo)node, out _, report: false);
 
-		return ResolveScopedExtensionProperty(targetType, propertyName, node, context, out _, out _)?.Property;
+		return ResolveScopedExtensionProperty(targetType, propertyName, node, context, out _, out _);
 	}
 
 	//`reported` tells the caller a diagnostic was already emitted, so it must not also report an unresolved member

@@ -8,6 +8,11 @@ namespace Microsoft.Maui.Controls
 	/// <summary>
 	/// A <see cref="View" /> used to draw a solid colored rectangle.
 	/// </summary>
+	/// <remarks>
+	/// To restore rendering the background behind <see cref="Color"/> or <see cref="Fill"/>,
+	/// set the <c>Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering</c>
+	/// AppContext switch to <see langword="true"/> before creating your views.
+	/// </remarks>
 	public partial class BoxView : View, IColorElement, ICornerElement, IElementConfiguration<BoxView>, IShapeView, IShape
 	{
 		WeakBrushChangedProxy _fillProxy = null;
@@ -171,6 +176,24 @@ namespace Microsoft.Maui.Controls
 		PathAspect IShapeView.Aspect => PathAspect.None;
 
 		Paint? IShapeView.Fill => Fill ?? Color?.AsPaint();
+
+		// Color and Fill take the place of the background instead of being drawn over it,
+		// so a translucent Color blends with what is behind the BoxView.
+		Paint? IView.Background
+		{
+			get
+			{
+				if ((Fill is not null || Color is not null) &&
+					!(AppContext.TryGetSwitch("Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering", out var enabled) && enabled))
+					return null;
+				if (!Brush.IsNullOrEmpty(Background))
+					return Background;
+				if (BackgroundColor.IsNotDefault())
+					return new SolidPaint(BackgroundColor);
+
+				return null;
+			}
+		}
 
 		Paint? IStroke.Stroke => null;
 

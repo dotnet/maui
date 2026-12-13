@@ -389,6 +389,8 @@ namespace Microsoft.Maui.Controls.Handlers
             var visibleCount = SectionController.GetItems().Count;
             bool enableUserInput = visibleCount > 1;
             _viewPager.UserInputEnabled = enableUserInput;
+            // A single-page pager would make TalkBack read the whole page as one item (#36304)
+            _viewPager.ImportantForAccessibility = enableUserInput ? ImportantForAccessibility.Yes : ImportantForAccessibility.No;
         }
 
         /// <summary>

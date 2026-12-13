@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Platform
 		Lazy<TapAndPanGestureDetector> _tapAndPanAndSwipeDetector;
 		Lazy<DragAndDropGestureHandler> _dragAndDropGestureHandler;
 		Lazy<PointerGestureHandler> _pointerGestureHandler;
+		readonly bool _subscribeToElementChanges;
 		bool _disposed;
 		bool _inputTransparent;
 		bool _isEnabled;
@@ -33,9 +34,10 @@ namespace Microsoft.Maui.Controls.Platform
 		View? View => Element as View;
 		WeakReference<AView>? _control;
 
-		public GesturePlatformManager(IViewHandler handler)
+		public GesturePlatformManager(IViewHandler handler, bool subscribeToElementChanges = true)
 		{
 			_handler = handler;
+			_subscribeToElementChanges = subscribeToElementChanges;
 			_control = new WeakReference<AView>(_handler.ToPlatform());
 			_tapAndPanAndSwipeDetector = new Lazy<TapAndPanGestureDetector>(InitializeTapAndPanAndSwipeDetector);
 			_scaleDetector = new Lazy<ScaleGestureDetector>(InitializeScaleDetector);
@@ -367,7 +369,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			_handler = null;
-			if (oldElement != null)
+			if (_subscribeToElementChanges && oldElement != null)
 			{
 				if (oldElement is View ov &&
 					ov.GetCompositeGestureRecognizers() is INotifyCollectionChanged incc)
@@ -381,13 +383,16 @@ namespace Microsoft.Maui.Controls.Platform
 			if (newElement != null)
 			{
 				_handler = newElement.Handler;
-				if (newElement is View ov &&
-					ov.GetCompositeGestureRecognizers() is INotifyCollectionChanged incc)
+				if (_subscribeToElementChanges)
 				{
-					incc.CollectionChanged += GestureCollectionChanged;
-				}
+					if (newElement is View ov &&
+						ov.GetCompositeGestureRecognizers() is INotifyCollectionChanged incc)
+					{
+						incc.CollectionChanged += GestureCollectionChanged;
+					}
 
-				newElement.PropertyChanged += OnElementPropertyChanged;
+					newElement.PropertyChanged += OnElementPropertyChanged;
+				}
 			}
 
 			UpdateInputTransparent();
@@ -397,7 +402,10 @@ namespace Microsoft.Maui.Controls.Platform
 			SetupGestures();
 		}
 
-		void GestureCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+		void GestureCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+			UpdateGestureRecognizers();
+
+		internal void UpdateGestureRecognizers()
 		{
 			UpdateDragAndDrop();
 			UpdatePointer();
@@ -411,24 +419,42 @@ namespace Microsoft.Maui.Controls.Platform
 
 		void UpdateDragAndDrop()
 		{
-			if (View?.GetCompositeGestureRecognizers()?.Count > 0)
+			if (_dragAndDropGestureHandler.IsValueCreated || HasRecognizer<DropGestureRecognizer>(View?.GestureRecognizers))
 				_dragAndDropGestureHandler.Value.SetupHandlerForDrop();
 		}
 
 		void UpdatePointer()
 		{
-			if (View?.GetCompositeGestureRecognizers()?.Count > 0)
+			if (_pointerGestureHandler.IsValueCreated || HasRecognizer<PointerGestureRecognizer>(View?.GetCompositeGestureRecognizers()))
 				_pointerGestureHandler.Value.SetupHandlerForPointer();
 		}
 
-		void OnElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
+		static bool HasRecognizer<T>(IList<IGestureRecognizer>? recognizers)
+			where T : IGestureRecognizer
 		{
-			if (e.PropertyName == VisualElement.InputTransparentProperty.PropertyName)
+			if (recognizers is null)
+				return false;
+
+			for (var i = 0; i < recognizers.Count; i++)
+			{
+				if (recognizers[i] is T)
+					return true;
+			}
+
+			return false;
+		}
+
+		void OnElementPropertyChanged(object? sender, PropertyChangedEventArgs e) =>
+			UpdateProperty(e.PropertyName);
+
+		internal void UpdateProperty(string? propertyName)
+		{
+			if (propertyName == VisualElement.InputTransparentProperty.PropertyName)
 			{
 				UpdateInputTransparent();
 				UpdateContextClickable();
 			}
-			else if (e.PropertyName == VisualElement.IsEnabledProperty.PropertyName)
+			else if (propertyName == VisualElement.IsEnabledProperty.PropertyName)
 				UpdateIsEnabled();
 		}
 

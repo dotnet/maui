@@ -381,10 +381,10 @@ namespace Microsoft.Maui.Controls
 			if (bpContext != null && bpContext.Values.GetSpecificity() >= SetterSpecificity.ManualValueSetter)
 				return;
 
-			if (ReferenceEquals(bindable._inheritedContext?.Target, value))
-				return;
-
 			var binding = bpContext?.Bindings.GetValue();
+			if (ReferenceEquals(bindable._inheritedContext?.Target, value) &&
+				(binding is null || ReferenceEquals(binding.Context, value)))
+				return;
 
 			if (binding != null)
 			{
@@ -399,6 +399,12 @@ namespace Microsoft.Maui.Controls
 				bindable.ApplyBindings(fromBindingContextChanged: true);
 				bindable.OnBindingContextChanged();
 			}
+		}
+
+		internal object GetInheritedBindingContext()
+		{
+			var binding = GetContext(BindingContextProperty)?.Bindings.GetValue();
+			return binding is null ? _inheritedContext?.Target : binding.Context;
 		}
 
 		/// <summary>
@@ -874,7 +880,11 @@ namespace Microsoft.Maui.Controls
 
 			var specificity = kvp.Key;
 			binding.Unapply(fromBindingContextChanged);
-			binding.Apply(BindingContext, this, context.Property, fromBindingContextChanged, specificity);
+			// An inherited update to BindingContext must use its input, not its previous result.
+			var sourceContext = fromBindingContextChanged && ReferenceEquals(context.Property, BindingContextProperty)
+				? binding.Context
+				: BindingContext;
+			binding.Apply(sourceContext, this, context.Property, fromBindingContextChanged, specificity);
 		}
 
 		static void BindingContextPropertyBindingChanging(BindableObject bindable, BindingBase oldBindingBase, BindingBase newBindingBase)

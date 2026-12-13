@@ -48,7 +48,8 @@ if [ "$diagnosticLogStatus" -ne 0 ] ||
   echo "##vso[task.logissue type=warning]Could not create a Notification Center diagnostics file; continuing without changing host state."
   exit 0
 fi
-trap 'rm -f "$diagnosticLog"' EXIT HUP INT TERM
+dismissOutput="$diagnosticLog.dismiss"
+trap 'rm -f "$diagnosticLog" "$dismissOutput"' EXIT HUP INT TERM
 
 is_service_disabled() {
   printf '%s\n' "$1" | awk -v label="$serviceLabel" '
@@ -97,6 +98,62 @@ processes_have_visible_windows() {
   [ "$windowCountStatus" -eq 0 ] || return 2
   [ "$windowCount" -gt 0 ] && return 0
   return 1
+}
+
+# Persistent alerts, such as the macOS Tahoe "See what's new" Tips alert, never
+# dismiss themselves. Waiting for them leaves Notification Center running with
+# the alert drawn over full-screen Catalyst windows, which breaks snapshots.
+# Perform the alert's own Close (or Clear All) accessibility action instead.
+dismissProbe='function run() {
+  var dismissed = 0;
+  function visit(element, depth) {
+    if (depth > 10) return;
+    var actions = [];
+    try { actions = element.actions(); } catch (e) {}
+    for (var i = 0; i < actions.length; i++) {
+      var name = "";
+      try { name = actions[i].name(); } catch (e) {}
+      if (/^Name:(Close|Clear All)\b/.test(name)) {
+        try { actions[i].perform(); dismissed++; return; } catch (e) {}
+      }
+    }
+    var children = [];
+    try { children = element.uiElements(); } catch (e) {}
+    for (var j = 0; j < children.length; j++) visit(children[j], depth + 1);
+  }
+  var windows = [];
+  try { windows = Application("System Events").processes.byName("NotificationCenter").windows(); } catch (e) {}
+  for (var k = 0; k < windows.length; k++) visit(windows[k], 0);
+  return String(dismissed);
+}'
+
+# Prints the number of dismissed notifications, or "unknown" when UI scripting
+# failed or did not finish in time (for example, a pending privacy prompt).
+dismiss_persistent_notifications() {
+  : >"$dismissOutput"
+  run_as_console_user "$currentUser" "$uid" /usr/bin/osascript -l JavaScript -e "$dismissProbe" >"$dismissOutput" 2>>"$diagnosticLog" &
+  dismissPid=$!
+  waited=0
+  while kill -0 "$dismissPid" 2>/dev/null; do
+    if [ "$waited" -ge 20 ]; then
+      /usr/bin/pkill -P "$dismissPid" 2>/dev/null || true
+      kill "$dismissPid" 2>/dev/null || true
+      break
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  wait "$dismissPid" 2>/dev/null
+  dismissStatus=$?
+  dismissedCount=$(tr -d '[:space:]' <"$dismissOutput")
+  case "$dismissedCount" in
+    ''|*[!0-9]*) dismissStatus=1 ;;
+  esac
+  if [ "$dismissStatus" -ne 0 ]; then
+    echo "unknown"
+  else
+    echo "$dismissedCount"
+  fi
 }
 
 resume_processes() {
@@ -179,8 +236,10 @@ fi
 # launchd still sees it as alive, so it cannot immediately respawn. Only
 # suspend it while no banner is on screen; otherwise the banner overlay stays
 # frozen and stalls XCUITest interactions. Banners dismiss themselves, so keep
-# the process running and retry until the overlay is gone.
+# the process running and retry until the overlay is gone. Alerts persist, so
+# close them when the overlay outlives a banner's display time.
 attempt=0
+dismissAttempts=0
 suspendedPids=
 windowState=
 while [ "$attempt" -lt 30 ]; do
@@ -207,6 +266,12 @@ while [ "$attempt" -lt 30 ]; do
   fi
   if [ "$windowStatus" -eq 0 ]; then
     windowState="visible"
+    if [ "$attempt" -ge 3 ] && [ "$dismissAttempts" -lt 3 ] && [ $(((attempt - 3) % 5)) -eq 0 ]; then
+      dismissAttempts=$((dismissAttempts + 1))
+      dismissed=$(dismiss_persistent_notifications)
+      echo "Notification Center overlay still visible; dismissed persistent notifications: $dismissed."
+      printf 'dismiss attempt %s: %s\n' "$dismissAttempts" "$dismissed" >>"$diagnosticLog"
+    fi
     attempt=$((attempt + 1))
     sleep 2
     continue
