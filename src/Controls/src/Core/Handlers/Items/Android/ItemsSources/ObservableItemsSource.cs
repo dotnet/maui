@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal IEnumerable OriginalCollection => (_itemsSource as MarshalingObservableCollection)?.OriginalCollection;
 		internal MarshalingObservableCollection Snapshot => _itemsSource as MarshalingObservableCollection;
+		internal int GroupOccurrenceVersion { get; set; }
 
 		public int Count => ItemsCount() + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 

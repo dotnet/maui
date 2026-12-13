@@ -810,9 +810,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			var item = group.GetItem(localIndex);
-			adapter.CollectionChangedDispatcher.TrackIndexScroll((group as ObservableItemsSource)?.Snapshot, localIndex - headerCount, item, index =>
+			var observableGroup = group as ObservableItemsSource;
+			var occurrenceVersion = observableGroup?.GroupOccurrenceVersion;
+			adapter.CollectionChangedDispatcher.TrackIndexScroll(observableGroup?.Snapshot, localIndex - headerCount, item, index =>
 			{
-				if (requestId <= _lastAcceptedScrollRequest || !CanReplayScroll(adapter, layoutGeneration))
+				if (requestId <= _lastAcceptedScrollRequest || !CanReplayScroll(adapter, layoutGeneration) ||
+					occurrenceVersion != observableGroup?.GroupOccurrenceVersion)
 					return;
 
 				var currentGroupIndex = grouped.IndexOfGroupSource(group);
@@ -890,6 +893,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var layoutGeneration = _itemsLayoutGeneration;
 			var dispatcher = adapter.CollectionChangedDispatcher;
 			IItemsViewSource groupOccurrence = null;
+			int? occurrenceVersion = null;
 			bool resolvedIndex = false;
 			return dispatcher.TryDispatchAfterPendingChanges(ReplayGroupHeader, ordersSelection: true);
 
@@ -903,8 +907,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (groupIndex is int index && !resolvedIndex)
 				{
 					groupOccurrence = source.GetGroupHeaderOccurrence(index);
+					occurrenceVersion = (groupOccurrence as ObservableItemsSource)?.GroupOccurrenceVersion;
 					resolvedIndex = true;
 				}
+
+				if (occurrenceVersion != (groupOccurrence as ObservableItemsSource)?.GroupOccurrenceVersion)
+					return;
 
 				if (!dispatcher.TryDispatchAfterPendingChanges(ReplayGroupHeader, ordersSelection: true) &&
 					!ScrollToGroupHeader(resolvedIndex ? source.GetGroupHeaderPosition(groupOccurrence) :

@@ -707,13 +707,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
+			var removedCount = removed?.Count ?? 0;
+			var removedIndex = FindUniqueIndexlessRemoval(removed);
+			if (removedIndex >= 0)
+			{
+				for (int n = removedIndex; n < removedIndex + removedCount; n++)
+					_groups[n].Dispose();
+				_groups.RemoveRange(removedIndex, removedCount);
+			}
+
 			// Indexless removal identifies which references could have lost an occurrence. All other
 			// references retain their relative order, including repeated references.
 			HashSet<object> excludedGroups = null;
-			if (removed != null)
-				for (int n = 0; n < removed.Count; n++)
-					if (removed[n] is IEnumerable and not string and not INotifyCollectionChanged)
+			if (removedIndex < 0 && removedCount > 0)
+			{
+				for (int n = 0; n < removedCount; n++)
+					if (removed[n] is IEnumerable and not string)
 						(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(removed[n]);
+				// Keep observable snapshots for queued child notifications, but don't treat
+				// their wrappers as proof that a scroll's original occurrence survived.
+				if (excludedGroups is not null)
+					foreach (var group in _groups)
+						if (group is ObservableItemsSource child && excludedGroups.Contains(child.OriginalCollection))
+							child.GroupOccurrenceVersion++;
+			}
 			if (preserveNonObservableGroups && removed is null)
 			{
 				// Without the old index, a repeated reference doesn't identify a specific occurrence.
@@ -739,6 +756,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groupOffsets.Invalidate();
 			_hasNonGroupItems = _groupSource.Count != _groups.Count;
 			DisposeUnusedGroupSnapshots(snapshots);
+		}
+
+		int FindUniqueIndexlessRemoval(IList removed)
+		{
+			if (removed is not { Count: > 0 } || _hasNonGroupItems || _groups.Count - _groupSource.Count != removed.Count)
+				return -1;
+
+			var before = new object[_groups.Count];
+			for (int n = 0; n < before.Length; n++)
+			{
+				before[n] = _groups[n] switch
+				{
+					ObservableItemsSource child => child.OriginalCollection,
+					ListSource list => list.OriginalSource,
+					_ => null,
+				};
+				if (before[n] is null)
+					return -1;
+			}
+
+			// Reversing the change turns removal into insertion. Verify reference identity
+			// as well, since the item matcher also accepts equal boxed values.
+			var index = MarshalingObservableCollection.FindInsertionIndex(_groupSource, before, removed);
+			if (index < 0)
+				return -1;
+			for (int n = 0; n < before.Length; n++)
+			{
+				var expected = n < index ? _groupSource[n] :
+					n < index + removed.Count ? removed[n - index] : _groupSource[n - removed.Count];
+				if (!ReferenceEquals(before[n], expected))
+					return -1;
+			}
+			return index;
 		}
 
 		Dictionary<IEnumerable, Queue<IItemsViewSource>> CaptureGroupSnapshots(int index, int count,

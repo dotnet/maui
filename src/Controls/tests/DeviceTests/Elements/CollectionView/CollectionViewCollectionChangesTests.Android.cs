@@ -4164,6 +4164,71 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, 1)]
+		[InlineData(false, 2)]
+		[InlineData(true, 1)]
+		public Task QueuedGroupedIndexScrollRetainsOnlyIdentifiableObservableOccurrence(bool ambiguous, int removedCount)
+		{
+			var repeated = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var groups = new RangeObservableCollection<IEnumerable<string>> { repeated };
+			if (!ambiguous)
+				groups.Add(new[] { "middle" });
+			groups.Add(repeated);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var targetIndex = ambiguous ? 0 : 2;
+				var survivingIndex = ambiguous ? 0 : 2 - removedCount;
+				var target = source.GetGroupItemsViewSource(targetIndex);
+				var initialCount = source.Count;
+				var insertions = 0;
+				using var observer = new RecordingObserver(recycler, source, 4, recordItems: false,
+					onInsert: _ =>
+					{
+						if (++insertions == 2)
+						{
+							if (removedCount == 1)
+								groups.RemoveWithoutIndex(0);
+							else
+								groups.RemoveRangeWithoutIndex(0, removedCount);
+							repeated.Add("child append");
+						}
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => groups.Add(new[] { "background" })).GetAwaiter().GetResult();
+					groups.Add(new[] { "appended" });
+					view.ScrollTo(60, targetIndex, ScrollToPosition.Start, animate: false);
+
+					await DispatchBarrier(view);
+					var resetCount = initialCount + 2 - 100 - (removedCount - 1);
+					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
+						$"insert:{initialCount + 1}:1|count={initialCount + 2}", $"reset|count={resetCount}",
+						$"insert:{100 + survivingIndex}:1|count={resetCount + 1}" }, observer.Events);
+					if (!ambiguous)
+						Assert.Same(target, source.GetGroupItemsViewSource(survivingIndex));
+					Layout(recycler);
+					Assert.Equal(ambiguous ? 0 : 60 + survivingIndex, Assert.IsAssignableFrom<LinearLayoutManager>(
+						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false, false, false, 61)]
 		[InlineData(true, false, false, false, 0)]
 		[InlineData(false, true, false, false, 60)]
@@ -5473,6 +5538,18 @@ namespace Microsoft.Maui.DeviceTests
 				var item = Items[index];
 				Items.RemoveAt(index);
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, item));
+			}
+
+			public void RemoveRangeWithoutIndex(int index, int count)
+			{
+				CheckReentrancy();
+				var removed = new T[count];
+				for (int n = 0; n < count; n++)
+				{
+					removed[n] = Items[index];
+					Items.RemoveAt(index);
+				}
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, removed));
 			}
 
 			public void InsertRange(int index, params T[] items)
