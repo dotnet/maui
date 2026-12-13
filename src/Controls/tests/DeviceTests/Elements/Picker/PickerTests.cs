@@ -1333,10 +1333,12 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false)]
+		[InlineData(false, true)]
 #if ANDROID
 		[InlineData(true)]
+		[InlineData(true, true)]
 #endif
-		public async Task ReattachedLocalIndexPreservesItemsMapperOrderOnMove(bool material)
+		public async Task ReattachedLocalIndexPreservesItemsMapperOrder(bool material, bool replace = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var previous = new AncestorItemContext { Index = 1, Choice = "First" };
@@ -1352,22 +1354,45 @@ namespace Microsoft.Maui.DeviceTests
 				var observed = new List<(string, int)>();
 				var originalMapper = handler._mapper;
 				var mapper = new PropertyMapper<IPicker, IViewHandler>(originalMapper);
-				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) => observed.Add(("Items", view.SelectedIndex)));
+				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) =>
+				{
+					if (replace)
+						Assert.Equal("C", view.GetItem(1));
+					observed.Add(("Items", view.SelectedIndex));
+				});
 				picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex));
 				picker.PropertyChanged += (_, args) =>
 				{
 					if (args.PropertyName == nameof(Picker.Title))
-						items.Move(1, 0);
+					{
+						if (replace)
+							items[1] = "C";
+						else
+							items.Move(1, 0);
+					}
 				};
 				handler._mapper = mapper;
 				try
 				{
 					picker.BindingContext = next;
 
-					Assert.Equal(new[] { ("Items", 1), ("Index", 0) }, observed);
-					Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+					var expectedIndex = replace ? -1 : 0;
+					Assert.Equal(new[] { ("Items", 1), ("Index", expectedIndex) }, observed);
+					Assert.Equal((expectedIndex, replace ? null : (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 					Assert.Equal(1, previous.Index);
-					Assert.Equal(0, next.Index);
+					Assert.Equal(expectedIndex, next.Index);
+					if (replace && handler is PickerHandler legacyHandler)
+					{
+#if WINDOWS
+						Assert.Equal(-1, legacyHandler.PlatformView.SelectedIndex);
+#else
+						Assert.Empty(legacyHandler.PlatformView.Text ?? string.Empty);
+#endif
+					}
+#if ANDROID
+					if (replace && handler is PickerHandler2 materialHandler)
+						Assert.Empty(materialHandler.PlatformView.Picker.Text ?? string.Empty);
+#endif
 				}
 				finally
 				{
