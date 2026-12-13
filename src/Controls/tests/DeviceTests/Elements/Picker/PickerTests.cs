@@ -585,6 +585,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if ANDROID || IOS || MACCATALYST
+		sealed class NamedOption(int id, string name)
+		{
+			public int Id { get; } = id;
+			public string Name { get; } = name;
+
+			public override bool Equals(object obj) => obj is NamedOption option && option.Id == Id;
+			public override int GetHashCode() => Id;
+		}
+
+		sealed record NamedOptionContext(NamedOption[] Items, int Index);
+
+		[Theory]
+		[InlineData("After", "Other")]
+		[InlineData("Before", "Renamed")]
+		public async Task PrependedItemsSourceMappingSeesRenamedEquivalentItems(string selectedName, string unselectedName)
+		{
+			var picker = new Picker { ItemDisplayBinding = new Binding(nameof(NamedOption.Name)) };
+			var parent = new ContentView
+			{
+				Content = picker,
+				BindingContext = new NamedOptionContext([new(1, "Before"), new(2, "Other")], 0)
+			};
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(NamedOptionContext.Items), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<NamedOptionContext, int>(
+				model => (model.Index, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(NamedOptionContext))
+			});
+
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal("Before", handler.PlatformView.Text);
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+				var observed = new List<(string, string)>();
+				var unselectedSnapshot = picker.Items[1];
+				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) => unselectedSnapshot = view.Items[1]);
+				mapper.PrependToMapping(nameof(Picker.ItemsSource), (_, _) =>
+					observed.Add((handler.PlatformView.Text, unselectedSnapshot)));
+				handler._mapper = mapper;
+				try
+				{
+					parent.BindingContext = new NamedOptionContext([new(1, selectedName), new(2, unselectedName)], 0);
+					Assert.Equal((selectedName, unselectedName), Assert.Single(observed));
+					Assert.Equal(selectedName, handler.PlatformView.Text);
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+			}));
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

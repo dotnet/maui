@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -1665,10 +1666,13 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			int previousCount = Items.Count;
-			((LockableObservableListWrapper)Items).InternalClear();
-
-			foreach (object item in ItemsSource)
-				((LockableObservableListWrapper)Items).InternalAdd(GetDisplayMember(item));
+			bool compareDisplay = false;
+#if ANDROID || IOS || MACCATALYST
+			// A prepended ItemsSource callback can read native items before the stock mapping runs.
+			compareDisplay = reconcileInOrder && Handler is PickerHandler legacyHandler &&
+				!ReferenceEquals(legacyHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping);
+#endif
+			bool displayChanged = RebuildItems(compareDisplay);
 
 			if (itemsSourceChanged && IsApplyingBindingContext && Items.Count > 0 && SelectedIndex >= Items.Count &&
 				!_hasPendingSelectedIndex && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&
@@ -1703,7 +1707,47 @@ namespace Microsoft.Maui.Controls
 			// Stock handlers map an equivalent replacement through ItemsSource.
 			if (!reconcileInOrder)
 				Handler?.UpdateValue(nameof(IPicker.Items));
+			else if (displayChanged)
+			{
+				var context = BindingContext;
+				var index = SelectedIndex;
+				UpdateHandlerItems();
+				if (ReferenceEquals(context, BindingContext) && index != SelectedIndex)
+					_itemsSourceReplacedSelection = true;
+			}
 			ReconcileSelectionWithItems();
+		}
+
+		bool RebuildItems(bool compareDisplay)
+		{
+			var items = (LockableObservableListWrapper)Items;
+			int previousCount = items.Count;
+			var previousDisplay = compareDisplay && previousCount > 0 ? ArrayPool<string>.Shared.Rent(previousCount) : null;
+			try
+			{
+				if (previousDisplay is not null)
+					items.CopyTo(previousDisplay, 0);
+
+				items.InternalClear();
+				foreach (object item in ItemsSource)
+					items.InternalAdd(GetDisplayMember(item));
+
+				if (compareDisplay && previousCount != items.Count)
+					return true;
+				if (previousDisplay is not null)
+				{
+					for (int i = 0; i < previousCount; i++)
+						if (previousDisplay[i] != items[i])
+							return true;
+				}
+
+				return false;
+			}
+			finally
+			{
+				if (previousDisplay is not null)
+					ArrayPool<string>.Shared.Return(previousDisplay, clearArray: true);
+			}
 		}
 
 		bool DeferItemsUpdateForBindingContext(bool reset = false, bool itemsSourceChanged = false, bool itemsDidNotShrink = false)
