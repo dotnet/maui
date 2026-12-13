@@ -93,6 +93,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void UpdateSelectionMode()
 		{
+			ReleaseUnusedUngroupedSnapshot();
 			var selectionEnabled = ItemsView.SelectionMode != SelectionMode.None;
 			// A selection-only refresh can reclaim a native listener slot the app has cleared.
 			var selectionOnly = !ItemsView.IsItemTapEnabled;
@@ -125,6 +126,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							source.KeepDisplayedItem(position, holder.BoundItem);
 					}
 				}
+				else
+					ReleaseUnusedUngroupedSnapshot();
 			}
 
 			if (tapEnabled && ItemsSource is ObservableGroupedSource { HasDeferredItems: true } grouped &&
@@ -177,6 +180,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void MarkPlatformSelection(SelectableItemsView selectableItemsView)
 		{
 			_clickedDeferredHolder = null;
+			ReleaseUnusedUngroupedSnapshot();
 			if (_currentViewHolders.Count == 0)
 			{
 				return;
@@ -341,6 +345,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		};
 
 		bool HasUngroupedDeferredItems => UngroupedDeferredSource is not null;
+
+		void ReleaseUnusedUngroupedSnapshot()
+		{
+			if (ItemsView.IsItemTapEnabled || UngroupedDeferredSource is not { } source)
+				return;
+
+			var hasSelection = ItemsView.SelectionMode switch
+			{
+				SelectionMode.Single => ItemsView.SelectedItem is not null,
+				SelectionMode.Multiple => ItemsView.SelectedItems?.Count > 0,
+				_ => false
+			};
+			if (!hasSelection)
+			{
+				source.ReleaseDeferredItems();
+				_hasUsedDeferredTapIdentity = false;
+			}
+		}
 
 		int GetDeferredSelectionPosition(int position, SelectableViewHolder holder, object selectedItem)
 		{

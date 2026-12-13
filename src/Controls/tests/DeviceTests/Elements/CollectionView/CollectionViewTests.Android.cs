@@ -2206,8 +2206,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task RemovingTapObserverKeepsDisplayedDeferredSelectionUntilDeselected()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingTapObserverKeepsDisplayedDeferredSelectionUntilDeselected(bool clearFromMaui)
 		{
 			SetupBuilder();
 			var collectionView = new CollectionView
@@ -2230,12 +2232,20 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(holder.IsSelected);
 
 				collectionView.ItemTapped -= OnTap;
-				Assert.True(holder.ItemView.PerformClick());
+				if (clearFromMaui)
+					collectionView.SelectedItems.Clear();
+				else
+					Assert.True(holder.ItemView.PerformClick());
 				Assert.Empty(collectionView.SelectedItems);
 				Assert.False(holder.IsSelected);
 
+				var adapter = platform.GetAdapter();
+				adapter.OnViewRecycled(holder);
+				adapter.OnBindViewHolder(holder, 0);
+				Assert.NotSame(displayed, holder.View.BindingContext);
 				Assert.True(holder.ItemView.PerformClick());
 				Assert.NotSame(displayed, Assert.Single(collectionView.SelectedItems));
+				adapter.OnViewRecycled(holder);
 			});
 		}
 

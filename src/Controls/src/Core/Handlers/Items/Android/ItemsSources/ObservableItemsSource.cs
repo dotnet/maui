@@ -53,6 +53,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				snapshot[index] = item;
 		}
 
+		internal void ReleaseDeferredItems() => _deferredItems = null;
+
 		public void Dispose()
 		{
 			Dispose(true);
