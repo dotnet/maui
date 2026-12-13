@@ -278,7 +278,8 @@ namespace Microsoft.Maui.Controls.Internals
 			_weakTarget.SetTarget(target);
 			_weakSource.SetTarget(source);
 
-			ApplyCore(source, target, targetProperty, fromBindingContextChanged, specificity);
+			ApplyCore(source, target, targetProperty, fromBindingContextChanged, specificity,
+				resolvingAncestor: Source is RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext });
 		}
 
 		internal override object GetSourceValue(object value, Type targetPropertyType)
@@ -328,7 +329,8 @@ namespace Microsoft.Maui.Controls.Internals
 		// ApplyCore is as slim as it should be:
 		// Setting  100000 values						: 17ms.
 		// ApplyCore  100000 (w/o INPC, w/o unnapply)	: 20ms.
-		internal void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity)
+		internal void ApplyCore(object sourceObject, BindableObject target, BindableProperty property, bool fromTarget, SetterSpecificity specificity,
+			bool resolvingAncestor = false)
 		{
 			var isTSource = sourceObject is TSource;
 			if (!isTSource && sourceObject is not null)
@@ -412,7 +414,15 @@ namespace Microsoft.Maui.Controls.Internals
 					BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", BindingExpression.CannotConvertTypeErrorMessage, value, property.ReturnType);
 					return;
 				}
-				target.SetValueCore(property, value, SetValueFlags.ClearDynamicResource, BindableObject.SetValuePrivateFlags.Default | BindableObject.SetValuePrivateFlags.Converted, specificity);
+				var flags = SetValueFlags.ClearDynamicResource;
+				var privateFlags = BindableObject.SetValuePrivateFlags.Converted;
+				if (resolvingAncestor && mode == BindingMode.TwoWay && target is MultiBinding.ProxyElement proxy &&
+					proxy.ShouldNotifyOnEqualAncestorUpdate(property, value))
+				{
+					flags |= SetValueFlags.RaiseOnEqual;
+					privateFlags |= BindableObject.SetValuePrivateFlags.SkipSourceUpdate;
+				}
+				target.SetValueCore(property, value, flags, privateFlags, specificity);
 				return;
 			}
 

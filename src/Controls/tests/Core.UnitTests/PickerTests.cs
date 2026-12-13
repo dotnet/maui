@@ -5712,6 +5712,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void AncestorMultiBindingRestoresEqualIncomingSelectionOnlyAfterSuppressedWrite(bool stableAncestor)
+		{
+			var previous = new PickerSelectionContext(null, "B") { Caption = "Previous" };
+			var next = new PickerSelectionContext(null, "B") { Caption = "Next" };
+			var picker = new Picker { Items = { "A", "B", "C" } };
+			var parent = new ContentView { Content = picker, BindingContext = stableAncestor ? previous.Caption : previous };
+			var outer = stableAncestor ? new ContentView { Content = parent, BindingContext = previous } : null;
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			{
+				Mode = BindingMode.TwoWay,
+				Converter = new PickerItemConverter(),
+				Bindings =
+				[
+					new TypedBinding<PickerSelectionContext, string>(model => (model.SelectedItem, true),
+						(model, item) => model.SelectedItem = item, null)
+					{
+						Mode = BindingMode.TwoWay,
+						Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+					}
+				]
+			});
+			picker.SetBinding(Picker.TitleProperty, stableAncestor ? "." : nameof(PickerSelectionContext.Caption));
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.Title))
+					picker.SelectedIndex = 2;
+			};
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var outgoingWrites = previous.ItemWrites;
+
+			parent.BindingContext = stableAncestor ? next.Caption : next;
+
+			Assert.Equal((2, (object)"C"), Assert.Single(observed));
+			Assert.Equal(stableAncestor ? (2, (object)"C") : (1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(outgoingWrites + (stableAncestor ? 1 : 0), previous.ItemWrites);
+			Assert.Equal(stableAncestor ? "C" : "B", previous.SelectedItem);
+			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(0, next.ChangedItemWrites);
+			GC.KeepAlive(outer);
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]

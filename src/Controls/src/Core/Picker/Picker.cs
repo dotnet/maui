@@ -288,6 +288,9 @@ namespace Microsoft.Maui.Controls
 		bool _selectedItemChangedBeforeAbortedBindingContext;
 		bool _itemSelectedAfterIndexRequest;
 		bool _handlerItemsPending;
+		bool _suppressedAncestorMultiBindingItemWrite;
+
+		internal bool IsRebindingSelection => IsApplyingBindingContext;
 		IViewHandler _deferredItemsSourceHandler;
 		bool _replayingItemsSourceMapping;
 		bool _mappingItemsBeforeIndexReattached;
@@ -483,6 +486,8 @@ namespace Microsoft.Maui.Controls
 					// An app can select an item before its binding has switched contexts.
 					privateAttributes |= independentWrite ? SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates
 						: SetValuePrivateFlags.SkipSourceUpdate;
+					if (itemBinding is MultiBinding && !Equals(value, SelectedItem) && HasOutgoingTwoWayTypedAncestorItemBinding())
+						_suppressedAncestorMultiBindingItemWrite = true;
 				}
 			}
 
@@ -1808,6 +1813,8 @@ namespace Microsoft.Maui.Controls
 			base.OnBindingContextBindingsApplied();
 
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext;
+			var suppressedAncestorMultiBindingItemWrite = _suppressedAncestorMultiBindingItemWrite;
+			_suppressedAncestorMultiBindingItemWrite = false;
 			if (itemsChanged && GetStandaloneOutputAncestorIndexBinding() is { } outputIndex &&
 				outputIndex.HasOutgoingBindingContextSource(this))
 			{
@@ -1822,11 +1829,18 @@ namespace Microsoft.Maui.Controls
 			{
 				var context = BindingContext;
 				if (itemSelection is MultiBinding multiBinding)
-					multiBinding.ReapplyOutgoingChildrenForBindingContextChange();
+					multiBinding.ReapplyOutgoingChildrenForBindingContextChange(suppressedAncestorMultiBindingItemWrite);
 				else if (ancestorItem.HasOutgoingBindingContextSource(this))
 					RefreshReattachedAncestorSelection(SelectedItemProperty, ancestorItem);
 				if (!ReferenceEquals(context, BindingContext))
 					return;
+			}
+			else if (suppressedAncestorMultiBindingItemWrite &&
+				GetContext(SelectedItemProperty)?.Bindings.GetValue() is MultiBinding deferredItemSelection &&
+				HasOutgoingTwoWayTypedAncestorItemBinding())
+			{
+				// The incoming value may equal the proxy's cached value even though the target changed.
+				deferredItemSelection.RefreshTargetOnNextAncestorUpdate();
 			}
 
 			if ((itemsChanged || _itemsSourceChangedSinceBindingsCompleted) &&

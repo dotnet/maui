@@ -255,9 +255,20 @@ namespace Microsoft.Maui.Controls
 		internal class ProxyElement(BindableProperty targetProperty) : Element
 		{
 			internal BindableProperty TargetProperty { get; } = targetProperty;
+			internal bool RefreshTargetOnAncestorUpdate { get; set; }
+
+			internal bool ShouldNotifyOnEqualAncestorUpdate(BindableProperty property, object value) =>
+				RefreshTargetOnAncestorUpdate && Parent is Picker { IsRebindingSelection: false } &&
+				Equals(GetValue(property), value);
 		}
 
-		internal void ReapplyOutgoingChildrenForBindingContextChange()
+		internal void RefreshTargetOnNextAncestorUpdate()
+		{
+			if (_proxyObject is { } proxy)
+				proxy.RefreshTargetOnAncestorUpdate = true;
+		}
+
+		internal void ReapplyOutgoingChildrenForBindingContextChange(bool refreshTarget = false)
 		{
 			if (_applying || _bpProxies is not { } properties || _proxyObject is not { } proxyObject)
 				return;
@@ -289,7 +300,7 @@ namespace Microsoft.Maui.Controls
 				_applying = false;
 			}
 
-			if (changed && ReferenceEquals(proxyObject, _proxyObject))
+			if ((changed || refreshTarget) && ReferenceEquals(proxyObject, _proxyObject))
 				Apply(fromTarget: false);
 		}
 
@@ -333,7 +344,11 @@ namespace Microsoft.Maui.Controls
 		void OnBindingChanged(BindableObject bindable, object oldValue, object newValue)
 		{
 			if (!_applying)
+			{
+				if (_proxyObject is { RefreshTargetOnAncestorUpdate: true } proxy && ReferenceEquals(proxy, bindable))
+					proxy.RefreshTargetOnAncestorUpdate = false;
 				Apply(fromTarget: false);
+			}
 		}
 
 		internal void RefreshBindingsFromContext()
