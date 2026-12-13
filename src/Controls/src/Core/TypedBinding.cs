@@ -544,6 +544,12 @@ namespace Microsoft.Maui.Controls.Internals
 			if (!(sender is Element elem))
 				return;
 
+			// A nested Picker output binding uses the outer proxy as its search origin,
+			// but must wait for the real Picker's notification rather than the proxy's earlier one.
+			if (elem is MultiBinding.ProxyElement proxy && proxy.TargetProperty == Picker.SelectedIndexProperty &&
+				proxy.Parent is Picker { HasOutputAncestorIndexMultiBinding: true })
+				return;
+
 			BindableObject target = null;
 			if (_weakTarget?.TryGetTarget(out target) != true)
 				return;

@@ -156,13 +156,12 @@ namespace Microsoft.Maui.Controls
 					//https://docs.microsoft.com/en-us/dotnet/api/system.windows.data.imultivalueconverter.convertback?view=netframework-4.8#remarks
 					if (!(GetTargetValue(targetObject.GetValue(_targetProperty), null) is object[] values)) //converter failed
 						return;
-					bool cacheOutput = targetObject is Picker picker && _targetProperty == Picker.SelectedIndexProperty &&
-						picker.IsOutputAncestorIndexAwaitingReattachment(this);
+					bool cacheOutput = IsPickerOutputAncestorIndexBinding(targetObject);
 					for (var i = 0; i < Math.Min(_bpProxies.Length, values.Length); i++)
 					{
 						if (ReferenceEquals(values[i], DoNothing) || ReferenceEquals(values[i], BindableProperty.UnsetValue))
 							continue;
-						if (cacheOutput)
+						if (cacheOutput && Bindings[i].HasOutgoingBindingContextSource(_proxyObject))
 						{
 							// The ancestor callback writes the cached selection after resolving the incoming owner.
 							_proxyObject.SetValueCore(_bpProxies[i], values[i],
@@ -184,6 +183,21 @@ namespace Microsoft.Maui.Controls
 				}
 
 			}
+		}
+
+		bool IsPickerOutputAncestorIndexBinding(BindableObject target, bool requireStandalone = true)
+		{
+			BindingBase binding = this;
+			var property = _targetProperty;
+			while (target is ProxyElement proxy)
+			{
+				property = proxy.TargetProperty;
+				target = proxy.Parent;
+				binding = target?.GetContext(property)?.Bindings.GetValue();
+			}
+
+			return target is Picker picker && property == Picker.SelectedIndexProperty &&
+				picker.IsOutputAncestorIndexBinding(binding, requireStandalone);
 		}
 
 		internal override void Apply(object context, BindableObject targetObject, BindableProperty targetProperty, bool fromBindingContextChanged, SetterSpecificity specificity)
@@ -210,10 +224,17 @@ namespace Microsoft.Maui.Controls
 					_bpProxies = new BindableProperty[Bindings.Count];
 					_applying = true;
 					var bindingMode = Mode == BindingMode.Default ? targetProperty.DefaultBindingMode : Mode;
+					var relativeSourceTarget = targetObject as Element;
+					if (targetObject is ProxyElement && IsPickerOutputAncestorIndexBinding(targetObject, requireStandalone: false))
+					{
+						// Keep the Picker in the ancestor search without adding intermediate proxy contexts.
+						while (relativeSourceTarget is ProxyElement { Parent: ProxyElement parent })
+							relativeSourceTarget = parent;
+					}
 					for (var i = 0; i < Bindings.Count; i++)
 					{
 						var binding = Bindings[i];
-						binding.RelativeSourceTargetOverride = targetObject as Element;
+						binding.RelativeSourceTargetOverride = relativeSourceTarget;
 						var bp = _bpProxies[i] = BindableProperty.Create($"mb-proxy{i}", typeof(object), typeof(MultiBinding), null, bindingMode, propertyChanged: OnBindingChanged);
 						_proxyObject.SetBinding(bp, binding);
 					}
@@ -277,7 +298,7 @@ namespace Microsoft.Maui.Controls
 				proxy.RefreshTargetOnAncestorUpdate = true;
 		}
 
-		internal void ReapplyOutgoingChildrenForBindingContextChange(bool refreshTarget = false)
+		internal void ReapplyOutgoingChildrenForBindingContextChange(bool refreshTarget = false, bool includeNested = false)
 		{
 			if (_applying || _bpProxies is not { } properties || _proxyObject is not { } proxyObject)
 				return;
@@ -294,7 +315,14 @@ namespace Microsoft.Maui.Controls
 
 					var property = properties[i];
 					var context = proxyObject.GetContext(property);
-					if (context?.Bindings.GetValue() is not { } binding || !binding.HasOutgoingBindingContextSource(proxyObject))
+					if (context?.Bindings.GetValue() is not { } binding)
+						continue;
+					if (includeNested && binding is MultiBinding nested)
+					{
+						nested.ReapplyOutgoingChildrenForBindingContextChange(includeNested: true);
+						continue;
+					}
+					if (!binding.HasOutgoingBindingContextSource(proxyObject))
 						continue;
 
 					var previous = proxyObject.GetValue(property);

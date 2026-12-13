@@ -6117,6 +6117,68 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public ObservableCollection<string> Items { get; } = items;
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(true, true)]
+		[InlineData(true, false, true)]
+		[InlineData(false, false, false, true)]
+		public void CompositeOutputAncestorIndexWritesAfterObserverInitializesIncomingIndex(bool nested, bool removeItem = false,
+			bool localContext = false, bool distinctAncestor = false)
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			var previous = new PickerSelectionContext(null, selectedIndex: -1);
+			var next = new PickerSelectionContext(null, selectedIndex: -1);
+			var otherOwner = new PickerSelectionContext(null, selectedIndex: -1);
+			if (localContext)
+				picker.BindingContext = previous;
+			var parent = new ContentView { Content = picker, BindingContext = localContext ? otherOwner : previous };
+			var outer = distinctAncestor ? new ContentView { Content = parent, BindingContext = otherOwner } : null;
+			var observed = new List<(int Incoming, int Other)>();
+			picker.BindingContextChanged += (_, _) =>
+			{
+				observed.Add((next.SelectedIndex, otherOwner.SelectedIndex));
+				next.SelectedIndex = -1;
+				if (removeItem)
+					picker.Items.RemoveAt(0);
+			};
+			TypedBinding<PickerSelectionContext, int> Output(int ancestorLevel = 1) => new(
+				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
+			{
+				Mode = BindingMode.OneWayToSource,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext),
+					ancestorLevel)
+			};
+			var composite = new MultiBinding
+			{
+				Bindings = nested ? [Output()] : [Output(), Output(distinctAncestor ? 2 : 1)],
+				Mode = BindingMode.OneWayToSource,
+				Converter = new PickerItemConverter(skipOtherSources: false)
+			};
+			picker.SetBinding(Picker.SelectedIndexProperty, nested
+				? new MultiBinding { Bindings = [composite], Mode = BindingMode.OneWayToSource, Converter = new PickerItemConverter() }
+				: composite);
+			picker.SelectedIndex = 1;
+			Assert.Equal(1, previous.SelectedIndex);
+			Assert.Equal(distinctAncestor ? 1 : -1, otherOwner.SelectedIndex);
+			var outgoingWrites = previous.IndexWrites;
+			if (distinctAncestor)
+				otherOwner.SelectedIndex = -1;
+
+			if (localContext)
+				picker.BindingContext = next;
+			else
+				parent.BindingContext = next;
+
+			Assert.Equal((-1, -1), Assert.Single(observed));
+			int expectedIndex = removeItem ? 0 : 1;
+			Assert.Equal(expectedIndex, next.SelectedIndex);
+			Assert.Equal((expectedIndex, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(outgoingWrites, previous.IndexWrites);
+			Assert.Equal(distinctAncestor ? expectedIndex : -1, otherOwner.SelectedIndex);
+			GC.KeepAlive(outer);
+		}
+
 		[Fact]
 		public void DeferredOneWayCompositeIndexRetainsSpecificityAfterNotifyingSourceUpdate()
 		{
