@@ -29,6 +29,50 @@ namespace Microsoft.Maui.UnitTests
 			Assert.False(mapper.HasOnlyFrameworkMappings);
 		}
 
+		[Fact]
+		public void WeakMappingReferencePreservesIdentityUntilCustomization()
+		{
+			var mapper = new PropertyMapper<IView, IViewHandler>();
+			mapper.Add("Property", static (_, _) => { });
+			var original = mapper.GetProperty("Property");
+			var reference = PropertyMapper.GetWeakMappingReference(mapper, "Property");
+
+			Assert.True(PropertyMapper.IsSameMapping(reference, original));
+			mapper.AppendToMapping<IView, IViewHandler>("Property", static (_, _) => { });
+			Assert.False(PropertyMapper.IsSameMapping(reference, mapper.GetProperty("Property")));
+		}
+
+		[Fact]
+		public void WeakMappingReferenceDoesNotKeepOwningMapperOrItsCallbacksAlive()
+		{
+			var (reference, mapper, callback) = CreateWeakMappingReference();
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+
+			Assert.False(mapper.IsAlive);
+			Assert.False(callback.IsAlive);
+			Assert.False(PropertyMapper.IsSameMapping(reference, null));
+			GC.KeepAlive(reference);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		static (WeakReference<Action<IElementHandler, IElement>> Reference, WeakReference Mapper, WeakReference Callback)
+			CreateWeakMappingReference()
+		{
+			var callbackOwner = new object();
+			var mapper = new PropertyMapper<IView, IViewHandler>();
+			mapper.Add("Property", static (_, _) => { });
+			mapper.Add("AppCallback", (_, _) => GC.KeepAlive(callbackOwner));
+			var reference = PropertyMapper.GetWeakMappingReference(mapper, "Property")!;
+			Assert.True(PropertyMapper.IsSameMapping(reference, mapper.GetProperty("Property")));
+			return (
+				reference,
+				new WeakReference(mapper),
+				new WeakReference(callbackOwner));
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

@@ -405,7 +405,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				var opacityView = isOpacity && ((IElementHandler)this) is FrameRenderer frameRenderer
 					&& GetType() == typeof(FrameRenderer)
 					&& ElementPropertyChanged is null
-					&& ReferenceEquals(_mapper.GetProperty(property), ViewHandler.DefaultOpacityMapping)
+					&& PropertyMapper.IsSameMapping(ViewHandler.DefaultOpacityMapping, _mapper.GetProperty(property))
 					? frameRenderer.NativeFrameView : null;
 #pragma warning restore CS0618
 				bool wasWrapperNonTransparent = opacityView is not null && Alpha > 0;

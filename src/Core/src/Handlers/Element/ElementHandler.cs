@@ -168,9 +168,9 @@ namespace Microsoft.Maui.Handlers
 				&& this is IViewHandler opacityHandler && PlatformView is UIKit.UIView opacityView)
 			{
 				var opacityMapping = _mapper?.GetProperty(property);
-				bool isDefaultOpacityMapping = ReferenceEquals(opacityMapping, ViewHandler.DefaultOpacityMapping);
+				bool isDefaultOpacityMapping = PropertyMapper.IsSameMapping(ViewHandler.DefaultOpacityMapping, opacityMapping);
 #if IOS
-				isDefaultOpacityMapping |= ReferenceEquals(opacityMapping, LabelHandler.DefaultLabelOpacityMapping)
+				isDefaultOpacityMapping |= PropertyMapper.IsSameMapping(LabelHandler.DefaultLabelOpacityMapping, opacityMapping)
 					&& IsStockLabel(opacityView);
 #endif
 				if (!isDefaultOpacityMapping)
@@ -216,7 +216,7 @@ namespace Microsoft.Maui.Handlers
 			if (runningChanged && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& GetType() == typeof(ActivityIndicatorHandler) && PlatformView is Platform.MauiActivityIndicator indicator
 				&& indicator.GetType() == typeof(Platform.MauiActivityIndicator)
-				&& ReferenceEquals(_mapper?.GetProperty(property), ActivityIndicatorHandler.DefaultIsRunningMapping)
+				&& PropertyMapper.IsSameMapping(ActivityIndicatorHandler.DefaultIsRunningMapping, _mapper?.GetProperty(property))
 				&& indicator.AccessibilityElementsHidden)
 			{
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
@@ -236,7 +236,7 @@ namespace Microsoft.Maui.Handlers
 				// App mappings can affect other branches. During a batched hide, queue the final
 				// ancestor refresh instead of probing each subtree beneath its already-hidden parent.
 				if (visibilityView is not null
-					&& (!ReferenceEquals(_mapper?.GetProperty(property), ViewHandler.DefaultVisibilityMapping)
+					&& (!PropertyMapper.IsSameMapping(ViewHandler.DefaultVisibilityMapping, _mapper?.GetProperty(property))
 						|| Platform.SemanticExtensions.CanDeferVisibilityProbe(roleHandler, visibilityView)))
 					visibilityView = null;
 				bool wasAccessible = visibilityView is not null

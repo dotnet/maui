@@ -76,6 +76,15 @@ namespace Microsoft.Maui
 			tracked._hasAppMappings = hadAppMappings;
 		}
 
+		internal static WeakReference<Action<IElementHandler, IElement>>? GetWeakMappingReference(
+			IPropertyMapper mapper, string key) =>
+			mapper.GetProperty(key) is { } mapping ? new(mapping) : null;
+
+		internal static bool IsSameMapping(
+			WeakReference<Action<IElementHandler, IElement>>? expected,
+			Action<IElementHandler, IElement>? actual) =>
+			expected?.TryGetTarget(out var mapping) == true && ReferenceEquals(mapping, actual);
+
 		// The merged view of this mapper (and its chain) is published as a single reference so that
 		// everything derived from one merge - the keys, the mappings, and the key->mapping cache - is
 		// always read as a matched set. Mutating the mapper (SetPropertyCore/Chained) drops the reference;

@@ -47,8 +47,8 @@ namespace Microsoft.Maui.Handlers
 		}.TrackFrameworkMappings();
 
 #if IOS
-		internal static readonly System.Action<IElementHandler, IElement>? DefaultLabelOpacityMapping =
-			Mapper.GetProperty(nameof(ILabel.Opacity));
+		internal static readonly System.WeakReference<System.Action<IElementHandler, IElement>>? DefaultLabelOpacityMapping =
+			PropertyMapper.GetWeakMappingReference(Mapper, nameof(ILabel.Opacity));
 #endif
 
 		public static CommandMapper<ILabel, ILabelHandler> CommandMapper = new(ViewCommandMapper)
