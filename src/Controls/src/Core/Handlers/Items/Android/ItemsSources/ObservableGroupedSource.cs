@@ -136,17 +136,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return -1;
 		}
 
-		public object GetItem(int position)
+		public object GetItem(int position) => GetItem(position, out _);
+
+		internal object GetItem(int position, out bool isDeferred)
 		{
 			var (group, inGroup) = GetGroupAndIndex(position);
+			var source = _groups[group];
 
-			if (IsGroupFooter(position) || IsGroupHeader(position))
+			if (!IsHeader(position) && !IsFooter(position) &&
+				(source.IsFooter(inGroup) || source.IsHeader(inGroup)))
 			{
-				// This is looping to find the group/index twice, need to make it less inefficient
+				isDeferred = false;
 				return _groupSource[group];
 			}
 
-			return _groups[group].GetItem(inGroup);
+			isDeferred = source is ObservableItemsSource { HasDeferredItems: true } or ListSource { HasDeferredItems: true };
+			return source.GetItem(inGroup);
 		}
 
 		public object GetGroup(int groupIndex)

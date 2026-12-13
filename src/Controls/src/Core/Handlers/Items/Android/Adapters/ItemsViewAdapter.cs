@@ -72,19 +72,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			switch (holder)
 			{
 				case TextViewHolder textViewHolder:
-					var textItem = ItemsSource.GetItem(position);
+					var textItem = GetItemForBinding(position, out var textItemIsDeferred);
 					textViewHolder.TextView.Text = textItem.ToString();
-					OnItemBound(holder, position, textItem);
+					OnItemBound(holder, textItem, textItemIsDeferred);
 					break;
 				case TemplatedItemViewHolder templatedItemViewHolder:
-					var item = ItemsSource.GetItem(position);
+					var item = GetItemForBinding(position, out var itemIsDeferred);
 					BindTemplatedItemViewHolder(templatedItemViewHolder, item);
-					OnItemBound(holder, position, item);
+					OnItemBound(holder, item, itemIsDeferred);
 					break;
 			}
 		}
 
-		private protected virtual void OnItemBound(RecyclerView.ViewHolder holder, int position, object item)
+		private protected virtual object GetItemForBinding(int position, out bool isDeferred)
+		{
+			isDeferred = false;
+			return ItemsSource.GetItem(position);
+		}
+
+		private protected virtual void OnItemBound(RecyclerView.ViewHolder holder, object item, bool isDeferred)
 		{
 		}
 

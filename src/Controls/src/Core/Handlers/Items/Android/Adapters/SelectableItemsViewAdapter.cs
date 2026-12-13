@@ -92,14 +92,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			selectable.UpdateIsSelected(PositionIsSelected(position, selectable));
 		}
 
-		private protected override void OnItemBound(RecyclerView.ViewHolder holder, int position, object item)
+		private protected override object GetItemForBinding(int position, out bool isDeferred)
+		{
+			if (ItemsSource is ObservableGroupedSource grouped)
+				return grouped.GetItem(position, out isDeferred);
+
+			isDeferred = HasUngroupedDeferredItems;
+			return ItemsSource.GetItem(position);
+		}
+
+		private protected override void OnItemBound(RecyclerView.ViewHolder holder, object item, bool isDeferred)
 		{
 			if (holder is not SelectableViewHolder selectable)
 				return;
 
 			selectable.ClearBoundItem();
 			// A tap observer may be attached after this row is already on screen.
-			if (HasDeferredItems(position))
+			if (isDeferred)
 			{
 				selectable.BoundItem = item;
 				selectable.HasBoundItem = true;

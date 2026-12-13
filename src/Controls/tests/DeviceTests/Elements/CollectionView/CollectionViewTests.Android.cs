@@ -2020,7 +2020,8 @@ namespace Microsoft.Maui.DeviceTests
 					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 					SelectionMode = SelectionMode.Multiple
 				};
-				void OnTap(object sender, ItemTappedEventArgs args) { }
+				object tappedItem = null;
+				void OnTap(object sender, ItemTappedEventArgs args) => tappedItem = args.Item;
 				if (!lateOptIn)
 					collectionView.ItemTapped += OnTap;
 
@@ -2028,12 +2029,15 @@ namespace Microsoft.Maui.DeviceTests
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				if (lateOptIn)
 				{
+					Assert.True(holder.HasBoundItem);
+					Assert.Same(holder.View.BindingContext, holder.BoundItem);
 					collectionView.ItemTapped += OnTap;
 					holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				}
 
 				Assert.True(holder.ItemView.PerformClick());
 				var selected = Assert.Single(collectionView.SelectedItems);
+				Assert.Same(holder.View.BindingContext, tappedItem);
 				if (!lateOptIn)
 					group.ReplaceLastItem();
 				platform.GetAdapter().NotifyItemChanged(0);
@@ -2090,9 +2094,36 @@ namespace Microsoft.Maui.DeviceTests
 			public System.Collections.IEnumerator GetEnumerator() => group.GetEnumerator();
 		}
 
+		[Fact]
+		public Task BindingAfterLiveCountGroupEnumeratesItOnlyOnce()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ProjectingNotifyingGroup();
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new System.Collections.IEnumerable[] { group, new[] { "Last" } }
+				};
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var recycler = handler.PlatformView;
+				var adapter = recycler.GetAdapter();
+				var holder = adapter.OnCreateViewHolder(recycler, adapter.GetItemViewType(2));
+				var previousEnumerations = group.Enumerations;
+
+				adapter.OnBindViewHolder(holder, 2);
+
+				Assert.Equal("Last", Assert.IsType<TextViewHolder>(holder).TextView.Text);
+				Assert.Equal(1, group.Enumerations - previousEnumerations);
+				adapter.OnViewRecycled(holder);
+			});
+		}
+
 		sealed class ProjectingNotifyingGroup : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly ObservableCollection<int> _items = new() { 0, 1 };
+			public int Enumerations { get; private set; }
 
 			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged
 			{
@@ -2108,7 +2139,11 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void RemoveFirst() => _items.RemoveAt(0);
 
-			public System.Collections.IEnumerator GetEnumerator() => _items.Select(item => new ProjectedGroupRow(item)).GetEnumerator();
+			public System.Collections.IEnumerator GetEnumerator()
+			{
+				Enumerations++;
+				return _items.Select(item => new ProjectedGroupRow(item)).GetEnumerator();
+			}
 
 			sealed class ProjectedGroupRow(int item)
 			{
