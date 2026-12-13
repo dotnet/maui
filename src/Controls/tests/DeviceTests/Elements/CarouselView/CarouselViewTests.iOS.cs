@@ -584,9 +584,9 @@ namespace Microsoft.Maui.DeviceTests
 		async Task AssertSourceOffsetRepairRedirectCentersReplacementItem(
 			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true, int target = 3,
 			bool useNegativePeek = false, int? firstCurrentItem = null, bool equalItems = false, bool animate = false,
-			int? supersedingPosition = null)
+			bool clampedLastPage = false, int? supersedingPosition = null)
 		{
-			if (!useNegativePeek && !loop && supersedingPosition is null &&
+			if (!useNegativePeek && !loop && !clampedLastPage && supersedingPosition is null &&
 				!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
 				return;
@@ -612,9 +612,10 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
 				{
 					SnapPointsType = SnapPointsType.None,
-					ItemSpacing = !loop && !useNegativePeek ? 8 : 0
+					ItemSpacing = !loop && !useNegativePeek && !clampedLastPage ? 8 : 0
 				},
-				PeekAreaInsets = useNegativePeek ? new Thickness(0, -20) : Thickness.Zero,
+				PeekAreaInsets = clampedLastPage ? new Thickness(0, 20) :
+					useNegativePeek ? new Thickness(0, -20) : Thickness.Zero,
 				IsScrollAnimated = false,
 				ItemsSource = items,
 				IndicatorView = indicator,
@@ -697,6 +698,14 @@ namespace Microsoft.Maui.DeviceTests
 					}
 
 					var frame = cell.ConvertRectToView(cell.Bounds, collectionView);
+					if (clampedLastPage)
+					{
+						var maximumOffset = collectionView.ContentSize.Height - collectionView.Bounds.Height +
+							collectionView.AdjustedContentInset.Bottom;
+						return !controller.HasPendingAnimatedScrollTo &&
+							Math.Abs((double)(collectionView.ContentOffset.Y - maximumOffset)) <= 1 &&
+							Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) > 1;
+					}
 					return clampedFirstPage || Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
 				}, message: "The redirect did not bring the requested replacement item into view.");
 				if (!debouncesPositionRedirect)
@@ -721,6 +730,11 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 		}
+
+		[Fact]
+		public Task SourceOffsetRepairScrollToCompletesAtClampedLastPage() =>
+			AssertSourceOffsetRepairRedirectCentersReplacementItem(ScrollToMode.Position, loop: false, target: 4,
+				animate: true, clampedLastPage: true);
 
 		[Theory]
 		[InlineData(3, false, false, false, false, false, true, 0)]

@@ -890,9 +890,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		internal void HandleScrollAnimationEnded(UIScrollView scrollView)
 		{
 			UpdateIsScrolling(false);
+			if (!ReferenceEquals(scrollView, CollectionView))
+			{
+				return;
+			}
+
+			if (_scrollToIsSourceReset && !IsHorizontal)
+			{
+				var scrollTarget = _scrollToTarget;
+				if (!_isRotating && !_isResizing && !IsScrollInteractionActive() &&
+					IsAtNativeScrollDestination(scrollTarget, _scrollToAlignment))
+				{
+					SetPosition(scrollTarget);
+				}
+				return;
+			}
 
 			var target = _gotoPosition;
-			if (!_gotoPositionIsSourceReset || target < 0 || !ReferenceEquals(scrollView, CollectionView))
+			if (!_gotoPositionIsSourceReset || target < 0)
 			{
 				return;
 			}
