@@ -51,6 +51,14 @@ namespace Microsoft.Maui.Controls
 	/// insertions that don't affect the moved range. In <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,
 	/// a move in an ungrouped <c>IList</c> or within a uniquely occurring <c>IList</c> group can also precede
 	/// queued disjoint indexed moves and replacements in the same list.
+	/// In an ungrouped <c>IList</c> with <see cref="ScrollAnchorMode.None"/> and
+	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/> or <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>,
+	/// a UI-thread move normally waits behind pending background moves, delaying the adapter lookup and notification.
+	/// Set <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousMoveEnabled", true)</c>
+	/// to restore immediate delivery outside native layout when the queue contains only indexed background moves
+	/// and replacements disjoint from the moved range in the same list.
+	/// In <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, an automatic scroll may then run against the
+	/// intermediate order before the pending moves are applied.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
 	/// or <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, disjoint replacements can also run immediately
 	/// when all queued changes are indexed background replacements in other occurrences of the same group or in the group itself.

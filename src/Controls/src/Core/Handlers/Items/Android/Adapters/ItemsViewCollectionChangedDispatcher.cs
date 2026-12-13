@@ -10,6 +10,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	internal sealed class ItemsViewCollectionChangedDispatcher : IDispatcher, MarshalingObservableCollection.ICollectionChangeDispatcher, IDisposable
 	{
 		internal const string SynchronousAppendSwitch = "Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousAppendEnabled";
+		internal const string SynchronousMoveSwitch = "Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousMoveEnabled";
+
 		readonly IDispatcher _dispatcher;
 		readonly Action _drain;
 		readonly CollectionView? _collectionView;
@@ -1113,7 +1115,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 			var unanchoredListOffset = snapshot.OriginalCollection is IList &&
 				_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
-			var canOvertakeMoves = unanchoredListOffset && !_deliveringBackgroundChange &&
+			var synchronousMoves = unanchoredListOffset ||
+				(IsUnanchoredListCollection(snapshot) &&
+				 AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled);
+			var canOvertakeMoves = synchronousMoves && !_deliveringBackgroundChange &&
 				!_deliveringMainThreadChange && !IsReorderingAhead && _pendingMainThreadChangeCount == 0 &&
 				_pending.Count == _pendingChangeCount && _indexScroll is null &&
 				_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot);

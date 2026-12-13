@@ -3337,14 +3337,21 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(1, false, true)]
 		[InlineData(3, false, true, true)]
 		[InlineData(3, false, true, false, true)]
+		[InlineData(3, false, false, false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(3, false, false, false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(3, true, false, false, false, ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		[InlineData(3, true, false, false, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
+		[InlineData(1, false, false, false, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
+		[InlineData(3, false, false, false, true, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
 		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundMove(int backgroundFrom, bool inline, bool grouped,
-			bool repeated = false, bool duringLayout = false)
+			bool repeated = false, bool duringLayout = false,
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool synchronousMove = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
 			var view = CreateCollectionView(grouped ? (repeated ? new[] { items, items } : new[] { items }) : items);
 			view.IsGrouped = grouped;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
@@ -3354,15 +3361,25 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Layout(recycler);
 					Task.Run(() => items.Move(backgroundFrom, 4)).GetAwaiter().GetResult();
-					if (duringLayout)
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
+					AppContext.TryGetSwitch(switchName, out var previous);
+					AppContext.SetSwitch(switchName, synchronousMove);
+					try
 					{
-						var manager = new ReentrantLayoutManager(recycler.Context, () => items.Move(0, 1));
-						recycler.SetLayoutManager(manager);
-						Layout(recycler);
-						Assert.True(manager.Invoked);
+						if (duringLayout)
+						{
+							var manager = new ReentrantLayoutManager(recycler.Context, () => items.Move(0, 1));
+							recycler.SetLayoutManager(manager);
+							Layout(recycler);
+							Assert.True(manager.Invoked);
+						}
+						else
+							items.Move(0, 1);
 					}
-					else
-						items.Move(0, 1);
+					finally
+					{
+						AppContext.SetSwitch(switchName, previous);
+					}
 					Assert.Equal(inline ? 1 : 0, adapter.GetPositionForItem("a"));
 					Assert.Equal(inline ? new[] { "move:0:1:1|b,a,c,d,e" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
@@ -3372,7 +3389,7 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal((inline, duringLayout) switch
 						{
 							(true, _) => new[] { "move:0:1:1|b,a,c,d,e", "move:3:4:1|b,a,c,e,d" },
-							(_, true) => new[] { "move:3:4:1|a,b,c,e,d", "move:0:1:1|b,a,c,e,d" },
+							_ when backgroundFrom == 3 => new[] { "move:3:4:1|a,b,c,e,d", "move:0:1:1|b,a,c,e,d" },
 							_ => new[] { "move:1:4:1|a,c,d,e,b", "move:0:1:1|c,a,d,e,b" }
 						}, observer.Events);
 					Assert.Equal(repeated ? items.Concat(items) : items, Items(adapter.ItemsSource));
