@@ -224,6 +224,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemRangeChanged(this, localStartIndex, localEndIndex);
 		}
 
+		internal void NotifyRefreshedItemRangeChanged(IItemsViewSource group, int localStartIndex, int count)
+		{
+			// The range was checked against the refreshed group. Offset only its start;
+			// adding the group offset to the count could extend it beyond the refreshed rows.
+			if (TryGetPublishedPosition(group, ref localStartIndex))
+				_notifier.NotifyItemRangeChanged(this, localStartIndex, count);
+		}
+
 		public void NotifyItemRangeInserted(IItemsViewSource group, int localIndex, int count)
 		{
 			if (!TryGetPublishedPosition(group, ref localIndex))

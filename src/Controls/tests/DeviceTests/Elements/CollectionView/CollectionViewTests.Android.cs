@@ -4781,7 +4781,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		sealed class ObservableEnumerableGroup : IEnumerable<string>, INotifyCollectionChanged
 		{
-			readonly ObservableCollection<string> _items = new();
+			readonly RangeObservableCollection _items = new();
 
 			public event NotifyCollectionChangedEventHandler CollectionChanged
 			{
@@ -4795,22 +4795,44 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void Replace(int index, string item) => _items[index] = item;
 
+			public void ReplaceRange(int index, params string[] items) => _items.ReplaceRange(index, items);
+
 			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
 
 			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+			sealed class RangeObservableCollection : ObservableCollection<string>
+			{
+				public void ReplaceRange(int index, string[] items)
+				{
+					var oldItems = new string[items.Length];
+					for (int i = 0; i < items.Length; i++)
+					{
+						oldItems[i] = Items[index + i];
+						Items[index + i] = items[i];
+					}
+
+					OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, items, oldItems, index));
+				}
+			}
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task AdapterRefreshPreservesOnlyInBoundsQueuedReplacements(bool removeReplacedRow)
+		[InlineData(1, false, false)]
+		[InlineData(1, true, false)]
+		[InlineData(2, false, false)]
+		[InlineData(2, false, true)]
+		[InlineData(2, true, true)]
+		public async Task AdapterRefreshPreservesOnlyInBoundsQueuedReplacements(int replaceCount, bool removeReplacedRow, bool hasPrefix)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var group = new ObservableEnumerableGroup { "first", "second" };
+				var group = new ObservableEnumerableGroup { "first", "second", "third" };
 				var groups = new ObservableCollection<IEnumerable<string>> { group };
+				if (hasPrefix)
+					groups.Insert(0, new[] { "prefix" });
 				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(collectionView);
@@ -4823,9 +4845,13 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					RunWhileUiQueueIsBlocked(() =>
 					{
-						group.Replace(1, "replacement");
+						var start = 3 - replaceCount;
+						if (replaceCount == 1)
+							group.Replace(start, "replacement");
+						else
+							group.ReplaceRange(start, "replacement", "another replacement");
 						if (removeReplacedRow)
-							group.RemoveAt(1);
+							group.RemoveAt(2);
 					});
 					adapter.NotifyDataSetChanged();
 					Assert.Equal(1, changes.ResetCount);
@@ -4836,7 +4862,7 @@ namespace Microsoft.Maui.DeviceTests
 						if (removeReplacedRow)
 							Assert.Empty(changes.Changes);
 						else
-							Assert.Equal((1, 1), Assert.Single(changes.Changes));
+							Assert.Equal(((hasPrefix ? 4 : 3) - replaceCount, replaceCount), Assert.Single(changes.Changes));
 						Assert.Empty(removals.Removals);
 						Assert.Equal(1, changes.ResetCount);
 					}).WaitAsync(System.TimeSpan.FromSeconds(5));

@@ -138,7 +138,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args, int epoch)
 		{
-			if (_disposed || epoch != Volatile.Read(ref _changeEpoch) && !IsValidReplacementAfterRefresh(args))
+			if (_disposed)
+				return;
+
+			var afterRefresh = epoch != Volatile.Read(ref _changeEpoch);
+			if (afterRefresh && !IsValidReplacementAfterRefresh(args))
 				return;
 
 			switch (args.Action)
@@ -150,7 +154,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Remove(args);
 					break;
 				case NotifyCollectionChangedAction.Replace:
-					Replace(args);
+					Replace(args, afterRefresh);
 					break;
 				case NotifyCollectionChangedAction.Move:
 					Move(args);
@@ -166,14 +170,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool IsValidReplacementAfterRefresh(NotifyCollectionChangedEventArgs args)
 		{
-			// A refresh absorbs pending count changes, but an indexed single-row
-			// replacement can still invalidate an existing row without shifting positions.
+			// A refresh absorbs pending count changes, but an indexed, count-neutral
+			// replacement can still invalidate an existing range without shifting positions.
 			if (args.Action != NotifyCollectionChangedAction.Replace
-				|| args.NewItems.Count != 1 || args.OldItems.Count != 1
-				|| args.NewStartingIndex < 0 || args.NewStartingIndex == int.MaxValue)
+				|| args.NewItems is not { Count: > 0 } items || items.Count != args.OldItems?.Count
+				|| args.NewStartingIndex < 0 || args.NewStartingIndex > int.MaxValue - items.Count)
 				return false;
 
-			var end = args.NewStartingIndex + 1;
+			var end = args.NewStartingIndex + items.Count;
 			return CountItemsUpTo(end) == end;
 		}
 
@@ -234,7 +238,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemRangeRemoved(this, startIndex, count);
 		}
 
-		void Replace(NotifyCollectionChangedEventArgs args)
+		void Replace(NotifyCollectionChangedEventArgs args, bool afterRefresh)
 		{
 			var startIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _itemsSource.IndexOf(args.NewItems[0]);
 			startIndex = AdjustPositionForHeader(startIndex);
@@ -247,6 +251,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (newCount == 1)
 				{
 					_notifier.NotifyItemChanged(this, startIndex);
+				}
+				else if (afterRefresh && _notifier is ObservableGroupedSource grouped)
+				{
+					grouped.NotifyRefreshedItemRangeChanged(this, startIndex, newCount);
 				}
 				else
 				{
