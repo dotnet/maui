@@ -1346,6 +1346,64 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ItemTappedReleasesOriginalBindingAfterNativeReplacement(bool useItems2)
+		{
+			if (useItems2)
+				SetupBuilderCollectionView2();
+			else
+				SetupBuilder();
+
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var collectionView = new CollectionView { ItemsSource = new[] { "Item" } };
+				IElementHandler handler = useItems2
+					? CreateHandler<NativeInvokedCollectionViewHandler>(collectionView)
+					: CreateHandler<NativeClickCollectionViewHandler>(collectionView);
+				var platformView = Assert.IsAssignableFrom<FrameworkElement>(handler.PlatformView);
+				var property = useItems2
+					? UI.Xaml.Controls.ItemsView.IsItemInvokedEnabledProperty
+					: UI.Xaml.Controls.ListViewBase.IsItemClickEnabledProperty;
+				try
+				{
+					var (source, replacement) = ReplaceActivationBinding(collectionView, platformView, property);
+					await AssertionExtensions.WaitForGC(source);
+					Assert.True(collectionView.IsItemTapEnabled);
+					Assert.Same(replacement, platformView.GetBindingExpression(property)?.ParentBinding);
+					Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+					handler.UpdateValue(SelectableItemsView.IsItemTapEnabledMapperKey);
+					Assert.Same(replacement, platformView.GetBindingExpression(property)?.ParentBinding);
+					GC.KeepAlive(handler);
+				}
+				finally
+				{
+					handler.DisconnectHandler();
+				}
+			});
+		}
+
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		static (WeakReference Source, UI.Xaml.Data.Binding Replacement) ReplaceActivationBinding(
+			CollectionView collectionView, FrameworkElement platformView, DependencyProperty property)
+		{
+			var source = new UI.Xaml.Controls.ToggleSwitch();
+			platformView.SetBinding(property, new UI.Xaml.Data.Binding
+			{
+				Source = source,
+				Path = new PropertyPath(nameof(UI.Xaml.Controls.ToggleSwitch.IsOn))
+			});
+			Assert.False(Assert.IsType<bool>(platformView.GetValue(property)));
+			collectionView.ItemTapped += (_, _) => { };
+			Assert.True(Assert.IsType<bool>(platformView.GetValue(property)));
+
+			var replacement = new UI.Xaml.Data.Binding { Source = true };
+			platformView.SetBinding(property, replacement);
+			Assert.Same(replacement, platformView.GetBindingExpression(property)?.ParentBinding);
+			return (new WeakReference(source), replacement);
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]

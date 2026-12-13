@@ -1,43 +1,52 @@
+using System;
 using Microsoft.UI.Xaml;
 using WBinding = Microsoft.UI.Xaml.Data.Binding;
 
 namespace Microsoft.Maui.Controls.Handlers.Items;
 
-internal struct ItemActivationOverride
+internal partial struct ItemActivationOverride
 {
-	WBinding? _overrideBinding;
-	bool? _localValue;
-	WBinding? _binding;
+	WeakReference<ActivationConverter>? _override;
 
 	public void Update(FrameworkElement view, DependencyProperty property, bool enabled)
 	{
 		// Once the app replaces our override, leave its replacement alone until the next opt-in.
-		if ((_overrideBinding is not null) == enabled)
+		if ((_override is not null) == enabled)
 			return;
 
 		if (enabled)
 		{
-			_binding = view.GetBindingExpression(property)?.ParentBinding;
-			_localValue = view.ReadLocalValue(property) is bool previousValue ? previousValue : null;
-			_overrideBinding = new WBinding { Source = true };
-			view.SetBinding(property, _overrideBinding);
+			// Only the installed binding owns the saved setting, even if an app replacement
+			// does not change the property's effective value.
+			var converter = new ActivationConverter(view.GetBindingExpression(property)?.ParentBinding,
+				view.ReadLocalValue(property) is bool previousValue ? previousValue : null);
+			_override = new(converter);
+			view.SetBinding(property, new WBinding { Source = true, Converter = converter });
 			return;
 		}
 
-		var overrideBinding = _overrideBinding;
-		var binding = _binding;
-		var localValue = _localValue;
-		this = default;
+		var activeOverride = _override;
+		_override = null;
 
 		// If the app replaced our binding, it already owns the setting again.
-		if (!ReferenceEquals(view.GetBindingExpression(property)?.ParentBinding, overrideBinding))
+		if (activeOverride is null || !activeOverride.TryGetTarget(out var saved) ||
+			!ReferenceEquals(view.GetBindingExpression(property)?.ParentBinding.Converter, saved))
 			return;
 
-		if (binding is not null)
+		if (saved.Binding is { } binding)
 			view.SetBinding(property, binding);
-		else if (localValue is bool value)
+		else if (saved.LocalValue is bool value)
 			view.SetValue(property, value);
 		else
 			view.ClearValue(property);
+	}
+
+	sealed partial class ActivationConverter(WBinding? binding, bool? localValue) : Microsoft.UI.Xaml.Data.IValueConverter
+	{
+		public WBinding? Binding { get; } = binding;
+		public bool? LocalValue { get; } = localValue;
+
+		public object Convert(object value, Type targetType, object parameter, string language) => value;
+		public object ConvertBack(object value, Type targetType, object parameter, string language) => value;
 	}
 }
