@@ -137,7 +137,10 @@ namespace Microsoft.Maui.Handlers
 			if (this is IViewHandler contentHandler && Platform.SemanticExtensions.RefreshesAfterContentMapping(this))
 			{
 				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
-				bool? mappedRole = contentRoleWrite.Role;
+				// A later mapper can supersede an explicit Content role during initial attachment.
+				bool? mappedRole = contentRoleWrite.Role.HasValue && contentHost is { Handle: var handle }
+					&& handle != IntPtr.Zero && ReferenceEquals(contentHost, PlatformView) && ReferenceEquals(view, VirtualView)
+					? contentHost.IsAccessibilityElement : null;
 				var presentedContent = GetPresentedContent(view);
 				Platform.SemanticExtensions.RefreshContentSemantics(contentHandler);
 				RestoreMappedContentRole(contentHost, view, presentedContent, mappedRole);

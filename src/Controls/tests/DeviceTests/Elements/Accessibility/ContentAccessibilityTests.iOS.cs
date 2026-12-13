@@ -532,6 +532,26 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public Task LaterBulkMappingSupersedesContentRole(bool finalRole) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IContentView.Content), (handler, _) => handler.PlatformView.IsAccessibilityElement = !finalRole);
+			mapper["FinalContentRole"] = (handler, _) => handler.PlatformView.IsAccessibilityElement = finalRole;
+			var view = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(view, "Summary");
+
+			var handler = new ContentViewHandler(mapper);
+			InitializeViewHandler(view, handler, MauiContext);
+			var native = handler.PlatformView;
+
+			Assert.Equal("Summary", native.AccessibilityLabel);
+			Assert.Equal(finalRole, native.IsAccessibilityElement);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public Task ContentMapperCanExcludeFallbackFocusStop(bool initiallyDecorative) =>
 		InvokeOnMainThreadAsync(() =>
 		{
