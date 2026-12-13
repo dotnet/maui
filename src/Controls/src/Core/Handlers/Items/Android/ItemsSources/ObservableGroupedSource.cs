@@ -830,6 +830,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemCount = CountItemsInGroups(start, end - start);
 			var absolutePosition = GetAbsolutePosition(_groups[start], 0);
 
+			// A range change does not remap holder positions to the moved groups.
+			ItemsInvalidating?.Invoke(absolutePosition, itemCount);
 			_notifier.NotifyItemRangeChanged(this, absolutePosition, itemCount);
 
 			UpdateGroupTracking(args);

@@ -1351,6 +1351,56 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task GroupedTapOptInDuringQueuedReplaceAndMoveKeepsRowsInTheirGroups(bool moveFirstGroup)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ProjectingNotifyingGroup();
+				var sibling = new[] { "Sibling" }.Where(_ => true);
+				var groups = new ObservableCollection<System.Collections.IEnumerable> { group, sibling };
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+					SelectionMode = SelectionMode.Multiple
+				};
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var adapter = platform.GetAdapter();
+				var grouped = Assert.IsType<ObservableGroupedSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
+				LayoutAndGetViewHolder(platform);
+				var siblingHolder = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(2));
+				Assert.Equal("Sibling", siblingHolder.View.BindingContext);
+
+				var worker = new System.Threading.Thread(() =>
+				{
+					group.ReplaceLastItem();
+					groups.Move(moveFirstGroup ? 0 : 1, moveFirstGroup ? 1 : 0);
+				});
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+
+				ItemTappedEventArgs tapped = null;
+				view.ItemTapped += (_, args) => tapped = args;
+				LayoutAndGetViewHolder(platform);
+				await AssertEventually(() => !grouped.HasQueuedDeferredChanges);
+
+				Assert.Same(sibling, grouped.GetGroup(0));
+				Assert.Equal("Sibling", grouped.GetItem(0));
+				Assert.Equal("Item 2", grouped.GetItem(2).ToString());
+				LayoutAndGetViewHolder(platform);
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(2));
+				Assert.Equal("Item 2", rebound.View.BindingContext.ToString());
+				Assert.True(rebound.ItemView.PerformClick());
+				Assert.Same(group, tapped.Group);
+				Assert.Same(rebound.View.BindingContext, tapped.Item);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task TapOptInDuringFirstBindingPreservesRecycledSelection(bool grouped)
 		{
 			SetupBuilder();
