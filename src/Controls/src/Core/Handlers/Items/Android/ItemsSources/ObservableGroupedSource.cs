@@ -202,7 +202,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// the changes)
 		public void NotifyDataSetChanged()
 		{
-			Reload();
+			UpdateGroupTracking(childChange: true);
+			_notifier.NotifyDataSetChanged();
 		}
 
 		public void NotifyItemChanged(IItemsViewSource group, int localIndex)
@@ -315,11 +316,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return offsets.IsValid;
 		}
 
-		void UpdateGroupTracking(NotifyCollectionChangedEventArgs change = null, int resolvedAddIndex = -1)
+		void UpdateGroupTracking(NotifyCollectionChangedEventArgs change = null, int resolvedAddIndex = -1, bool childChange = false)
 		{
 			Dictionary<int, IItemsViewSource> snapshots = null;
 			HashSet<IItemsViewSource> retainedSources = null;
-			if (change is not null && HasDeferredItems && _groupableItemsView is SelectableItemsView selectable)
+			if ((change is not null || childChange) && HasDeferredItems && _groupableItemsView is SelectableItemsView selectable)
 			{
 				var tapEnabled = selectable.IsItemTapEnabled;
 				var selected = tapEnabled ? null : GetActiveTapSelections(selectable);
@@ -330,7 +331,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						continue;
 
 					var (group, oldIndex) = _displayedGroups[i];
-					var newIndex = MapSourceIndex(oldIndex, change, resolvedAddIndex);
+					var newIndex = childChange ? oldIndex : MapSourceIndex(oldIndex, change, resolvedAddIndex);
 					if ((uint)newIndex < (uint)_groupSource.Count &&
 						(source is ObservableItemsSource
 							? ReferenceEquals(group, _groupSource[newIndex])

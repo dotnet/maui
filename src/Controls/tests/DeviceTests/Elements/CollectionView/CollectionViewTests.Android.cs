@@ -1866,6 +1866,39 @@ namespace Microsoft.Maui.DeviceTests
 			public System.Collections.IEnumerator GetEnumerator() => _items.Select(_ => new object()).GetEnumerator();
 		}
 
+		[Fact]
+		public async Task GroupedSiblingResetPreservesUnchangedDeferredSelection()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var deferred = new ProjectingNotifyingGroup();
+				var sibling = new ObservableCollection<object> { new object() };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new ObservableCollection<System.Collections.IEnumerable> { deferred, sibling },
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+					SelectionMode = SelectionMode.Multiple
+				};
+				collectionView.ItemTapped += (_, _) => { };
+
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+				Assert.True(holder.ItemView.PerformClick());
+
+				sibling.Clear();
+
+				holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				platform.GetAdapter().OnBindViewHolder(holder, 0);
+				Assert.Same(displayed, holder.View.BindingContext);
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Empty(collectionView.SelectedItems);
+			});
+		}
+
 		[Theory]
 		[InlineData(0)]
 		[InlineData(1)]
