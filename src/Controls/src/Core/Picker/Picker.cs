@@ -1289,7 +1289,7 @@ namespace Microsoft.Maui.Controls
 					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) &&
 					!_hasPendingSelectedIndex && SelectedItem is { } item && SelectedIndex >= 0 &&
 					newValue is not null && newValue.IndexOf(item) == SelectedIndex &&
-					CanKeepEquivalentWritableItemReloadInOrder() && HaveEquivalentItems(oldValue, newValue);
+					CanKeepWritableAncestorSelectionInOrder() && HaveEquivalentItems(oldValue, newValue);
 				if (_equivalentItemsSourceChangedWhileApplyingBindingContext && Handler is not null)
 					reconcileEquivalentItemsInOrder = true;
 				if (!_itemsSourceReplacedSelection && HasTypedAncestorSource(itemBinding) &&
@@ -1344,18 +1344,6 @@ namespace Microsoft.Maui.Controls
 		{
 			// The reload verifies the retained selection; the index mapper is not needed to preserve it.
 			return CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true);
-		}
-
-		bool CanKeepEquivalentWritableItemReloadInOrder()
-		{
-			if (Handler is null)
-				return true;
-
-#if ANDROID
-			return Handler is PickerHandler and not IMaterialPickerHandler && CanReconcileEquivalentItemsInOrder();
-#else
-			return false;
-#endif
 		}
 
 		bool CanKeepWritableAncestorSelectionInOrder()

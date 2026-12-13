@@ -233,10 +233,11 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData("Subclass")]
 		[InlineData("Composite")]
-#if ANDROID
 		[InlineData("Equivalent")]
+#if ANDROID
+		[InlineData("Equivalent", true)]
 #endif
-		public async Task WritableAncestorItemPreservesContextObserverOrderWithStableItems(string scenario)
+		public async Task WritableAncestorItemPreservesContextObserverOrderWithStableItems(string scenario, bool material = false)
 		{
 			string[] items = ["A", "B"];
 			var previous = new AncestorItemContext { Choice = "A", Items = items };
@@ -260,14 +261,30 @@ namespace Microsoft.Maui.DeviceTests
 				? new MultiBinding { Mode = BindingMode.TwoWay, Bindings = [BindItem(), BindItem()], Converter = new WritableFirstValueConverter() }
 				: BindItem());
 
-			if (scenario == "Subclass")
-				await AttachAndRun<StockPickerHandlerSubclass>(picker, VerifyOrder);
-			else
-				await AttachAndRun<PickerHandler>(picker, VerifyOrder);
-
-			async Task VerifyOrder(PickerHandler handler)
+#if ANDROID
+			if (material)
 			{
-				await InvokeOnMainThreadAsync(() =>
+				await AttachAndRun<PickerHandler2>(picker, async handler =>
+				{
+					await VerifyOrder(handler);
+					await InvokeOnMainThreadAsync(() => Assert.Equal("B", handler.PlatformView.Picker.Text));
+				});
+				return;
+			}
+#endif
+			if (scenario == "Subclass")
+				await AttachAndRun<StockPickerHandlerSubclass>(picker, VerifyLegacyOrder);
+			else
+				await AttachAndRun<PickerHandler>(picker, VerifyLegacyOrder);
+
+			async Task VerifyLegacyOrder(PickerHandler handler)
+			{
+				await VerifyOrder(handler);
+				Assert.Equal("B", await GetPlatformControlText(handler.PlatformView));
+			}
+
+			Task VerifyOrder(ElementHandler handler) =>
+				InvokeOnMainThreadAsync(() =>
 				{
 					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 					observed.Clear();
@@ -297,8 +314,6 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal("A", previous.Choice);
 					Assert.Equal("B", next.Choice);
 				});
-				Assert.Equal("B", await GetPlatformControlText(handler.PlatformView));
-			}
 		}
 
 		[Theory]
