@@ -249,15 +249,21 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static ElementState? s_applyingState;
 
+		internal static bool MayHaveParentValueDependents(Element parent, BindableProperty property) =>
+			parent != s_applyingValues && (s_parentsWithInheritedValues.TryGetValue(parent, out _)
+				|| GetApplyingChildDependingOnParentValue(parent, property) != null);
+
+		static Element? GetApplyingChildDependingOnParentValue(Element parent, BindableProperty property) =>
+			s_applyingValues is { } child && child.Parent == parent
+				&& s_applyingState?.ParentProperties?.Contains(property) == true ? child : null;
+
 		public static void OnParentValueChanged(Element parent, BindableProperty property)
 		{
-			var applyingElement = s_applyingValues;
-			if (parent == applyingElement)
+			if (parent == s_applyingValues)
 				return;
 
 			// A callback can change the parent before the current child's dependencies are published.
-			var pendingChild = applyingElement?.Parent == parent
-				&& s_applyingState?.ParentProperties?.Contains(property) == true ? applyingElement : null;
+			var pendingChild = GetApplyingChildDependingOnParentValue(parent, property);
 			if (pendingChild != null)
 				QueueCallbackReplay(pendingChild, WalkKind.ParentValueRefresh, ref s_parentValueReplays);
 

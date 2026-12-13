@@ -804,11 +804,17 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(addsLaterSheet ? Colors.Green : Colors.Blue, label.BackgroundColor);
 		}
 
-		[Fact]
-		public void ExplicitInheritBoundsMutableParentValueFeedback()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ExplicitInheritBoundsMutableParentValueFeedback(bool startsWithParentWrite)
 		{
 			var child = new Border { StyleId = "child" };
 			var parent = new Border { Content = child, StrokeDashArray = new DoubleCollection { 1, 2 } };
+			var sheet = StyleSheet.FromString("#child { stroke-dasharray: inherit; }");
+			if (startsWithParentWrite)
+				child.Resources.Add(sheet);
+
 			var changes = 0;
 			var feedback = true;
 			child.PropertyChanged += (_, e) =>
@@ -818,12 +824,16 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 					parent.StrokeDashArray = new DoubleCollection { 1, 2 };
 			};
 
-			child.Resources.Add(StyleSheet.FromString("#child { stroke-dasharray: inherit; }"));
+			if (startsWithParentWrite)
+				parent.StrokeDashArray = new DoubleCollection { 3, 4 };
+			else
+				child.Resources.Add(sheet);
 
 			Assert.InRange(changes, 2, 11);
+			Assert.Equal(new double[] { 1, 2 }, parent.StrokeDashArray);
 			Assert.Equal(new double[] { 1, 2 }, child.StrokeDashArray);
 			feedback = false;
-			var replacement = new DoubleCollection { 3, 4 };
+			var replacement = new DoubleCollection { 5, 6 };
 			parent.StrokeDashArray = replacement;
 			Assert.Same(replacement, child.StrokeDashArray);
 		}

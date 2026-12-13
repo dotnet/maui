@@ -1897,8 +1897,10 @@ namespace Microsoft.Maui.Controls
 
 		private protected override void OnPropertySetSettled(BindableProperty property)
 		{
-			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+			if ((property == IsEnabledProperty || property == IsFocusedProperty)
+				&& RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
 				StyleSheets.CssCascade.OnStateChanged(this);
+			base.OnPropertySetSettled(property);
 		}
 
 		/// <summary>
