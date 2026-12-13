@@ -61,7 +61,8 @@ namespace Microsoft.Maui.Controls
 	/// to restore immediate delivery outside native layout when the queue contains only indexed background moves
 	/// and replacements disjoint from the moved range in the same list.
 	/// In these two scroll modes, the same timing change and switch apply to a move within a uniquely occurring
-	/// <c>IList</c> group. In an ungrouped <c>IList</c> with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
+	/// <c>IList</c> group. In an ungrouped <c>IList</c> or a uniquely occurring <c>IList</c> group
+	/// with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
 	/// a move normally also waits behind queued trailing removals. The switch restores immediate delivery when
 	/// those removals do not shift the moved range.
 	/// In <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, an automatic scroll may then run against the
