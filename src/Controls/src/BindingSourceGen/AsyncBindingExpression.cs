@@ -89,15 +89,20 @@ public static class AsyncBindingExpression
 		public override SyntaxNode? VisitConditionalAccessExpression(ConditionalAccessExpressionSyntax node)
 		{
 			var receiver = (ExpressionSyntax)Visit(node.Expression)!;
-			var resultType = model.GetTypeInfo(node).Type!;
-			if (resultType.SpecialType == SpecialType.System_Void)
+			var resultType = model.GetTypeInfo(node).Type;
+			if (resultType is null or { TypeKind: TypeKind.Error } or { SpecialType: SpecialType.System_Void })
 			{
 				_conditionalReceivers.Push(null);
 				var statement = (ExpressionSyntax)Visit(node.WhenNotNull)!;
 				_conditionalReceivers.Pop();
-				if (node.WhenNotNull is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax member }
-					&& !IsReflectionType(model.GetTypeInfo(node.Expression).Type))
-					receiver = Track(receiver, member.Name.Identifier.ValueText);
+				if (node.WhenNotNull is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax member })
+				{
+					if (!IsReflectionType(model.GetTypeInfo(node.Expression).Type))
+						receiver = Track(receiver, member.Name.Identifier.ValueText);
+				}
+				else if (node.WhenNotNull is MemberBindingExpressionSyntax property
+					&& IsGeneratedPropertyRead(property, property.Name, model.GetTypeInfo(node.Expression).Type))
+					receiver = Track(receiver, property.Name.Identifier.ValueText);
 				return node.WithExpression(receiver).WithWhenNotNull(statement);
 			}
 
@@ -157,6 +162,9 @@ public static class AsyncBindingExpression
 				var tracked = Track(SyntaxFactory.ParseExpression($"(object?)({receiver})"), node.Name.Identifier.ValueText);
 				receiver = SyntaxFactory.ParseExpression($"((dynamic){tracked})");
 			}
+			else if (_trackDependencies && IsGeneratedPropertyRead(node, node.Name, receiverType)
+				&& !UsesPreservedConditionalReceiver(node.Expression))
+				receiver = Track(receiver, node.Name.Identifier.ValueText, required: true);
 			if (symbol is IMethodSymbol { ReducedFrom: { } extension } method
 				&& extension.Parameters[0].RefKind == RefKind.None
 				&& model.GetTypeInfo(node).ConvertedType is INamedTypeSymbol { DelegateInvokeMethod: { } invoke } delegateType
@@ -164,6 +172,12 @@ public static class AsyncBindingExpression
 				return RewriteExtensionMethodGroup(node, receiver, method, extension, delegateType, invoke);
 			return node.WithExpression(receiver).WithName((SimpleNameSyntax)Visit(node.Name)!);
 		}
+
+		bool IsGeneratedPropertyRead(ExpressionSyntax node, SimpleNameSyntax name, ITypeSymbol? receiverType)
+			=> name is IdentifierNameSyntax && receiverType is { IsReferenceType: true, TypeKind: not TypeKind.Error }
+				&& model.GetSymbolInfo(node) is { Symbol: null, CandidateReason: CandidateReason.None }
+				&& receiverType.TryGetObservablePropertyType(name.Identifier.ValueText, model.Compilation, out var propertyType)
+				&& propertyType is { TypeKind: not TypeKind.Error };
 
 		ExpressionSyntax RewriteExtensionMethodGroup(MemberAccessExpressionSyntax node, ExpressionSyntax receiver,
 			IMethodSymbol method, IMethodSymbol extension, INamedTypeSymbol delegateType, IMethodSymbol invoke)

@@ -1068,6 +1068,49 @@ public class AsyncBindingTests
 			Assert.Contains("""ListenRequired(vm, "ModelType").ModelType.GetProperties()""", text, StringComparison.Ordinal)));
 	}
 
+	[Theory]
+	[InlineData("await vm.NameTask")]
+	[InlineData("await (vm?.NameTask ?? Task.FromResult(\"missing\"))")]
+	public void ExplicitAsyncGetterObservesSiblingGeneratedProperty(string expression)
+	{
+		var source = $$"""
+			using System;
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class ObservablePropertyAttribute : Attribute { }
+			public sealed partial class VM : INotifyPropertyChanged
+			{
+				[ObservableProperty] Task<string> _nameTask = Task.FromResult("ready");
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Rename()
+				{
+					_nameTask = Task.FromResult("changed");
+					PropertyChanged?.Invoke(this, new(nameof(NameTask)));
+				}
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, Binding.Create(static async Task<string> (VM vm) => {{expression}}));
+					if (label.Text != "ready") return "initial failed";
+					vm.Rename();
+					return label.Text;
+				}
+			}
+			""";
+		const string sibling = """
+			public sealed partial class VM
+			{
+				public System.Threading.Tasks.Task<string> NameTask => _nameTask;
+			}
+			""";
+		Assert.Equal("changed", RunScenario(source, sibling));
+	}
+
 	[Fact]
 	public void ExplicitAsyncGetterReportsUnboundTypeParameterAtTheCaller()
 	{
