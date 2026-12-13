@@ -10,6 +10,7 @@ using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit;
+using ContentView = Microsoft.Maui.Controls.ContentView;
 
 namespace Microsoft.Maui.DeviceTests
 {
