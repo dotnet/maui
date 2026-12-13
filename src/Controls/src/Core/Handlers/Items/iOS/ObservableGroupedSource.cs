@@ -291,17 +291,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (!ApplicationModel.MainThread.IsMainThread)
+			var onMainThread = ApplicationModel.MainThread.IsMainThread;
+			var outerChangePending = Volatile.Read(ref _queuedOuterChanges) != 0;
+			if (!onMainThread || outerChangePending)
 			{
 				// The child adapters must be reconciled against the sections this edit produced.
-				var captureGroups = _materializeDeferredGroups;
+				var captureGroups = _materializeDeferredGroups || outerChangePending;
 				if (captureGroups)
 					Interlocked.Increment(ref _queuedOuterChanges);
 				var dispatched = false;
 				try
 				{
 					var groups = captureGroups ? new ArrayList(_liveGroupSource) : null;
-					ApplicationModel.MainThread.BeginInvokeOnMainThread(() => ApplyDispatchedChange(args, groups));
+					// Queue later UI-thread edits behind snapshots already awaiting dispatch.
+					NSRunLoop.Main.BeginInvokeOnMainThread(() => ApplyDispatchedChange(args, groups));
 					dispatched = true;
 				}
 				finally

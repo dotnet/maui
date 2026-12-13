@@ -3025,6 +3025,44 @@ namespace Microsoft.Maui.DeviceTests
 		#pragma warning restore CS0618
 
 		[Theory]
+		[InlineData(NotifyCollectionChangedAction.Add)]
+		[InlineData(NotifyCollectionChangedAction.Remove)]
+		[InlineData(NotifyCollectionChangedAction.Reset)]
+		public Task MainThreadOuterEditDoesNotReplayAnOlderSnapshot(NotifyCollectionChangedAction action)
+		{
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var retired = new[] { "Retired" };
+				var groups = new ObservableCollection<IEnumerable> { new ObservableGeneratingGroup(), retired };
+				using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+				controller.CollectionView.Hidden = true;
+				using var source = new ObservableGroupedSource(groups, controller, materializeDeferredGroups: true);
+				using var first = NSIndexPath.FromItemSection(0, 0);
+				var displayed = source[first];
+				var worker = new System.Threading.Thread(() => groups.Add(new[] { "Worker" }));
+				worker.Start();
+				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+				if (action == NotifyCollectionChangedAction.Remove)
+					Assert.True(groups.Remove(retired));
+				else if (action == NotifyCollectionChangedAction.Reset)
+					groups.Clear();
+				var finalGroup = new ObservableCollection<string> { "Main" };
+				groups.Add(finalGroup);
+				var drained = new TaskCompletionSource();
+				NSRunLoop.Main.BeginInvokeOnMainThread(() => drained.SetResult());
+				await drained.Task;
+
+				using var last = NSIndexPath.FromItemSection(0, groups.Count - 1);
+				Assert.Equal(groups.Count, source.GroupCount);
+				if (action != NotifyCollectionChangedAction.Reset)
+					Assert.Same(displayed, source[first]);
+				Assert.Same(finalGroup, source.Group(last));
+				Assert.NotNull(source.GroupItemsViewSource(last));
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task QueuedProjectedInsertsSurviveGroupTrackingChanges(bool prependSibling)
