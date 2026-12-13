@@ -2226,6 +2226,72 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void MediaQueryReevaluatesWhenItsPropertyChangeRestoresThePreviousTheme()
+		{
+			var app = Application.Current;
+			app.UserAppTheme = AppTheme.Light;
+			var label = new Label();
+			CreateWindow("@media (prefers-color-scheme: dark) { label { opacity: 0.5; } }", label);
+			Assert.Equal(1, label.Opacity);
+
+			var restoredTheme = false;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (!restoredTheme && e.PropertyName == nameof(Label.Opacity) && label.Opacity == 0.5)
+				{
+					restoredTheme = true;
+					app.UserAppTheme = AppTheme.Light;
+				}
+			};
+
+			app.UserAppTheme = AppTheme.Dark;
+
+			Assert.True(restoredTheme);
+			Assert.Equal(AppTheme.Light, app.RequestedTheme);
+			Assert.Equal(1, label.Opacity);
+
+			app.UserAppTheme = AppTheme.Dark;
+			Assert.Equal(0.5, label.Opacity);
+		}
+
+		[Fact]
+		public void MediaQueryReevaluatesWhenThemeChangesBackDuringTheWindowWalk()
+		{
+			var app = Application.Current;
+			AppInfo.SetCurrent(new MockAppInfo { RequestedTheme = AppTheme.Unspecified });
+			((IApplication)app).ThemeChanged();
+			var darkLabel = new Label { StyleClass = ["dark"] };
+			var lightLabel = new Label { StyleClass = ["light"] };
+			CreateWindow("""
+				@media (prefers-color-scheme: dark) { .dark { opacity: 0.5; } }
+				@media (prefers-color-scheme: light) { .light { opacity: 0.25; } }
+				""", new StackLayout { Children = { darkLabel, lightLabel } });
+			Assert.Equal(1, lightLabel.Opacity);
+
+			darkLabel.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity) && darkLabel.Opacity == 0.5)
+					app.UserAppTheme = AppTheme.Light;
+			};
+			var lightApplied = false;
+			lightLabel.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity) && lightLabel.Opacity == 0.25)
+				{
+					lightApplied = true;
+					app.UserAppTheme = AppTheme.Dark;
+				}
+			};
+
+			app.UserAppTheme = AppTheme.Dark;
+
+			Assert.True(lightApplied);
+			Assert.Equal(AppTheme.Dark, app.RequestedTheme);
+			Assert.Equal(0.5, darkLabel.Opacity);
+			Assert.Equal(1, lightLabel.Opacity);
+		}
+
+		[Fact]
 		public void MediaQueryUsesThemeChangedBeforeItsFirstEvaluation()
 		{
 			var app = Application.Current;
