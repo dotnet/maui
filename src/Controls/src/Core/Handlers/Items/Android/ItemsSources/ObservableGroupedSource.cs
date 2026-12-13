@@ -784,7 +784,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Keep the group ending exactly at position in the scan so a shifted
 			// boundary can still be reconciled.
 			if (offset >= position)
-				(group, offset) = (0, 0);
+			{
+				while (group > 0 && offset >= position)
+					offset -= groupCounts[--group];
+
+				return (group, offset);
+			}
 			while (group < groupCounts.Count)
 			{
 				var end = offset + groupCounts[group];

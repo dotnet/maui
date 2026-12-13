@@ -4887,14 +4887,17 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.InRange(ranges.IndexReads, 1, maxReads);
 		}
 
-		[Fact]
-		public void SequentialNativeChangesDoNotRescanPublishedGroupPrefix()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SequentialNativeChangesDoNotRescanPublishedGroupPrefix(bool descending)
 		{
 			const int groupCount = 10_000;
 			var counts = new IndexReadCountingGroupCounts(Enumerable.Repeat(1, groupCount).ToArray());
 			(int Group, int Offset) cursor = default;
-			for (int position = 0; position < groupCount; position++)
+			for (int i = 0; i < groupCount; i++)
 			{
+				var position = descending ? groupCount - 1 - i : i;
 				cursor = ObservableGroupedSource.FindNativeRangeGroup(counts, position, cursor);
 				var expected = System.Math.Max(0, position - 1);
 				Assert.Equal((expected, expected), cursor);
@@ -4902,6 +4905,14 @@ namespace Microsoft.Maui.DeviceTests
 
 			Assert.InRange(counts.IndexReads, groupCount, 2 * groupCount);
 			Assert.Equal((2, 2), ObservableGroupedSource.FindNativeRangeGroup(counts, 3, cursor));
+		}
+
+		[Fact]
+		public void BackwardNativeChangeLookupKeepsFirstGroupEndingAtBoundary()
+		{
+			int[] counts = [2, 0, 0, 3, 1];
+			Assert.Equal((0, 0), ObservableGroupedSource.FindNativeRangeGroup(counts, 2, (4, 5)));
+			Assert.Equal((3, 2), ObservableGroupedSource.FindNativeRangeGroup(counts, 3, (4, 5)));
 		}
 
 		sealed class IndexReadCountingGroupCounts(IList<int> groupCounts) : Collection<int>(groupCounts), IReadOnlyList<int>
