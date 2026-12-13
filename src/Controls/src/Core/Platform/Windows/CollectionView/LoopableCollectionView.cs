@@ -46,10 +46,12 @@ namespace Microsoft.Maui.Controls.Platform
 				// backward in the list will appear to "loop" for a very long time
 
 				var realIndex = _internal.IndexOf(item);
+				if (realIndex < 0 || _internal.Count == 0)
+					return -1;
 
 				var roughlyTheMiddle = FakeCount / 2;
 				var middleOffset = roughlyTheMiddle % _internal.Count;
-				var adjustedMiddle = roughlyTheMiddle - middleOffset + 1;
+				var adjustedMiddle = roughlyTheMiddle - middleOffset;
 				return adjustedMiddle + realIndex;
 			}
 
