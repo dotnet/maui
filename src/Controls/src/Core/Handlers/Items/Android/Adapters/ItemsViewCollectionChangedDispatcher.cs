@@ -954,7 +954,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(!IsReorderingAhead &&
 			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
-			 GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true);
+			 !snapshot.IsGroupedRoot && GroupedSource is { } grouped &&
+			 (_collectionView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView || grouped.IsUniqueGroupSnapshot(snapshot)));
 
 		bool UsesSynchronousInsertionCompatibilityMode(bool append) =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None,
@@ -1164,20 +1165,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(_pendingSelectionCount != 0 || _indexScroll is not null))
 				return false;
 
+			if (end <= start || end > snapshot.Count)
+				return false;
+
+			// Repeated group occurrences must all be safe before their notifications can overtake.
+			if (!_deliveringBackgroundChange &&
+				_collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } &&
+				GroupedSource is { } grouped && !grouped.IsUniqueGroupSnapshot(snapshot))
+				return _pending.Count == _pendingChangeCount && GetIndexedBacklog().CanReplaceInRepeatedGroup(snapshot, start, end);
+
 			// A trailing insertion in this group leaves its replacement indices and flattened offset unchanged.
 			var canOvertakeGroupInsertion = _collectionView is
 				{ IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
 				_indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) &&
 				_orderedRemovalCount == 0;
-			return end > start && end <= snapshot.Count && (CanOvertake(snapshot, start, end, allowOtherGroups: true,
+			return CanOvertake(snapshot, start, end, allowOtherGroups: true,
 				allowOtherGroupShifts: _deliveringBackgroundChange, replacementsOnly: !_deliveringBackgroundChange && !canOvertakeGroupInsertion &&
 					_collectionView is { IsGrouped: true,
 						ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView }) ||
 				(!_deliveringBackgroundChange && !IsReorderingAhead &&
 				 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
-				 GroupedSource is { } grouped && !grouped.IsUniqueGroupSnapshot(snapshot) &&
-				 _pending.Count == _pendingChangeCount && GetIndexedBacklog().CanReplaceInRepeatedGroup(snapshot, start, end)));
+				 GroupedSource is { } offsetGrouped && !offsetGrouped.IsUniqueGroupSnapshot(snapshot) &&
+				 _pending.Count == _pendingChangeCount && GetIndexedBacklog().CanReplaceInRepeatedGroup(snapshot, start, end));
 		}
 
 		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false,

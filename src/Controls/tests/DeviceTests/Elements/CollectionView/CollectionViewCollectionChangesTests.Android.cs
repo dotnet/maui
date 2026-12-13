@@ -2821,15 +2821,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task RepeatedGroupReplacementOvertakesOnlyDisjointBackgroundReplacement(bool overlap)
+		[InlineData(false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public Task RepeatedGroupReplacementOvertakesOnlyDisjointBackgroundReplacement(bool overlap, ItemsUpdatingScrollMode scrollMode)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var view = CreateCollectionView(new[] { items, items });
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
@@ -2861,6 +2863,33 @@ namespace Microsoft.Maui.DeviceTests
 					adapter.UnregisterAdapterDataObserver(observer);
 				}
 			});
+		}
+
+		[Fact]
+		public void RepeatedGroupReplacementWaitsForPartiallyQueuedStructuralChange()
+		{
+			var items = new ObservableCollection<object> { "a", "b", "c" };
+			var view = CreateCollectionView(new[] { items, items });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
+			using var collectionDispatcher = new ItemsViewCollectionChangedDispatcher(dispatcher, view);
+			using var groupedSource = new ObservableGroupedSource(view, null, collectionDispatcher);
+			var snapshot = ((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(0)).Snapshot;
+			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
+			var delivered = new List<string>();
+
+			// Only the first occurrence's insertion has been queued when the replacement arrives.
+			changeDispatcher.DispatchChange(() => delivered.Add("insert"), false,
+				new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, "d", 3), snapshot);
+			dispatcher.IsDispatchRequired = false;
+			changeDispatcher.DispatchChange(() => delivered.Add("replace"), true,
+				new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, "y", "b", 1), snapshot);
+
+			Assert.Empty(delivered);
+			dispatcher.RunPending();
+			Assert.Equal(new[] { "insert", "replace" }, delivered);
 		}
 
 		[Theory]
