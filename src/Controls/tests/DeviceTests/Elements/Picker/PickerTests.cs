@@ -760,6 +760,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true)]
 		[InlineData(true, true, true)]
 		[InlineData(true, true, true, BindingMode.TwoWay)]
+		[InlineData(true, false, true, BindingMode.TwoWay)]
 		[InlineData(true, false, false, BindingMode.OneWay, true)]
 		public async Task PrependedItemsSourceMappingRefreshesPendingItemsForStableWritableSelection(bool bindItem,
 			bool outputOnlyItem = false, bool explicitInputIndex = false, BindingMode explicitIndexMode = BindingMode.OneWay,

@@ -1151,11 +1151,11 @@ namespace Microsoft.Maui.Controls
 		bool CanMapStableWritableItemInBindingOrder(BindingBase binding) =>
 			binding.GetRealizedMode(SelectedItemProperty) is BindingMode.TwoWay or BindingMode.OneWayToSource &&
 			(GetContext(SelectedIndexProperty)?.Bindings.GetValue() is not { } index ||
+			 (index.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay && HasAppliedExplicitSource(index)) ||
 			 (binding.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay && (IsImplicitBinding(index) || HasExplicitSource(index)) &&
 			  index.GetRealizedMode(SelectedIndexProperty) == BindingMode.OneWay) ||
 			 (binding.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource &&
-			  ((HasExplicitSource(index) && IsInputOnlySelectionBinding(SelectedIndexProperty)) ||
-			   (index.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay && HasAppliedExplicitSource(index))))) &&
+			  HasExplicitSource(index) && IsInputOnlySelectionBinding(SelectedIndexProperty))) &&
 			HasUnchangedSelectionForItemsReload();
 
 		bool CanUseRebuiltItemsForSelectionInOrder =>
