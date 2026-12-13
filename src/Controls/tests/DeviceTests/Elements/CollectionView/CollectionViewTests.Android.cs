@@ -1944,8 +1944,8 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ShrinkingPopulatedPoolReleasesItemViews() =>
 			WithPopulatedRecyclingPool((collectionView, _, recyclerView, pool, pooledViews) =>
 			{
-				pool.SetMaxRecycledViews(ItemViewType.TemplatedItem, 0);
-				Assert.Equal(0, pool.GetRecycledViewCount(ItemViewType.TemplatedItem));
+				pool.SetMaxRecycledViews(Microsoft.Maui.Controls.Handlers.Items.ItemViewType.TemplatedItem, 0);
+				Assert.Equal(0, pool.GetRecycledViewCount(Microsoft.Maui.Controls.Handlers.Items.ItemViewType.TemplatedItem));
 				AssertOnlyAttachedItemViewsAreLogicalChildren(collectionView, recyclerView);
 				Assert.All(pooledViews, view => Assert.Null(view.Parent));
 				return Task.CompletedTask;
@@ -1963,7 +1963,7 @@ namespace Microsoft.Maui.DeviceTests
 				collectionView.ChildRemoved += (_, _) => removed++;
 				ScrollByHalfItems(recyclerView, 5);
 				Assert.True(removed > 0);
-				replacementPool.SetMaxRecycledViews(ItemViewType.TemplatedItem, 0);
+				replacementPool.SetMaxRecycledViews(Microsoft.Maui.Controls.Handlers.Items.ItemViewType.TemplatedItem, 0);
 				AssertOnlyAttachedItemViewsAreLogicalChildren(collectionView, recyclerView);
 				return Task.CompletedTask;
 			});
@@ -1996,7 +1996,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				data.RemoveAt(0);
 
-				Assert.Equal(0, pool.GetRecycledViewCount(ItemViewType.TemplatedItem));
+				Assert.Equal(0, pool.GetRecycledViewCount(Microsoft.Maui.Controls.Handlers.Items.ItemViewType.TemplatedItem));
 				Assert.All(pooledViews, view => Assert.Null(view.Parent));
 				await AssertEventually(() => collectionView.LogicalChildrenInternal.All(view =>
 					withHeaderAndFooter && (Equals(view.BindingContext, collectionView.Header)
@@ -2032,7 +2032,7 @@ namespace Microsoft.Maui.DeviceTests
 				recyclerView.GetLayoutManager().ItemPrefetchEnabled = false;
 				recyclerView.SetItemViewCacheSize(0);
 				layout.HeightRequest = 100;
-				await AssertEventually(() => recyclerView.ChildCount <= 3 && pool.GetRecycledViewCount(ItemViewType.TemplatedItem) > 0);
+				await AssertEventually(() => recyclerView.ChildCount <= 3 && pool.GetRecycledViewCount(Microsoft.Maui.Controls.Handlers.Items.ItemViewType.TemplatedItem) > 0);
 				var pooledViews = collectionView.LogicalChildrenInternal.Except(GetAttachedItemViews(recyclerView)).ToArray();
 				Assert.NotEmpty(pooledViews);
 				Assert.True(recyclerView.IsAttachedToWindow);
