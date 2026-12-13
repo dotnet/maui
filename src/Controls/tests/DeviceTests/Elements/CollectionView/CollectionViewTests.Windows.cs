@@ -1567,6 +1567,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedCountableProjectedRowsKeepSelectionOnTapOptOut()
+		{
+			SetupBuilderCollectionView2();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new[] { new CountableProjectingGroup() }
+			};
+			EventHandler<ItemTappedEventArgs> observer = (_, _) => { };
+			collectionView.ItemTapped += observer;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				var selected = rows[0];
+				collectionView.SelectedItems.Add(selected);
+				await AssertEventually(() => platform.SelectedItems.Count() == 1);
+				Assert.Same(selected, Assert.Single(platform.SelectedItems));
+
+				collectionView.ItemTapped -= observer;
+
+				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				Assert.Same(selected, rows[0]);
+				Assert.Same(selected, Assert.Single(platform.SelectedItems));
+				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingRefreshesQueuedChildInsertAfterTapOptOut()
 		{
 			SetupBuilderCollectionView2();

@@ -551,7 +551,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 					Items.Add(row);
 				}
 			}
-			else if (previousGroup is not null && itemsList is not ICollection &&
+			else if (previousGroup is not null && itemsList is not IList &&
+				(!ObservesChanges || itemsList is not ICollection) &&
 				IsSameGroup(previousGroup.Group, group) &&
 				(!ObservesChanges || itemsList is not INotifyCollectionChanged ||
 					(ReferenceEquals(previousGroup.Group, group) && !previousUntemplatedRows!.HasDeferredGroupChanged(group))))
