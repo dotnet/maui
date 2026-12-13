@@ -366,6 +366,44 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			});
 
 		[Fact]
+		public Task ReplacementPushWaitsForDeferredPopInQueuedPushCallback() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var outer = new ContentPage();
+				var queued = new ContentPage();
+				var replacement = new ContentPage();
+				Task<Page> outerPop = null;
+				Task queuedPush = null;
+				Task<Page> queuedPop = null;
+				Task replacementPush = null;
+				platform.PushBehavior = (page, _) =>
+				{
+					if (page == outer)
+					{
+						outerPop = window.Navigation.PopModalAsync();
+						queuedPush = window.Navigation.PushModalAsync(queued);
+					}
+					else if (page == queued)
+					{
+						queuedPop = window.Navigation.PopModalAsync();
+						replacementPush = window.Navigation.PushModalAsync(replacement);
+					}
+				};
+
+				await window.Navigation.PushModalAsync(outer);
+				Assert.Same(outer, await outerPop.WaitAsync(TimeSpan.FromSeconds(5)));
+				await queuedPush.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(queued, await queuedPop.WaitAsync(TimeSpan.FromSeconds(5)));
+				await replacementPush.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(replacement, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(replacement, Assert.Single(Host(window).PlatformModalStack));
+				Assert.Null(queued.Parent);
+			});
+
+		[Fact]
 		public Task WorkScheduledByQueuedPushCanCompleteWhilePlatformTaskIsPending() =>
 			SingleThreadSimulator.Run(async () =>
 			{

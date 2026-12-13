@@ -1267,7 +1267,9 @@ namespace Microsoft.Maui.Controls.Platform
 				}
 			}
 
-			if (HasEarlierQueuedOperation || HasDeferredPopFor(modal) || aborting is not null)
+			// A callback may run independent navigation inline, but cannot cover a modal whose pop is already queued.
+			if (HasEarlierQueuedOperation || HasDeferredPopFor(modal) || aborting is not null ||
+				(_modalPages.Count > 0 && _deferredPopTargets.Contains(_modalPages[_modalPages.Count - 1])))
 				return QueueModalOperationAsync(async release =>
 				{
 					await PushModalNowAsync(modal, animated, release, _executingQueuedOperation.Value);
