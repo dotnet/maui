@@ -819,9 +819,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task QueuedLoopingSelectionFollowsEarlierRemovalOnExistingAdapter(bool selectByItem)
+		[InlineData(false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public async Task QueuedLoopingSelectionFollowsEarlierRemovalOnExistingAdapter(bool selectByItem, ItemsUpdatingScrollMode scrollMode)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
@@ -829,7 +831,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				ItemsSource = items,
 				Loop = true,
-				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemsUpdatingScrollMode = scrollMode,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() =>
 				{
