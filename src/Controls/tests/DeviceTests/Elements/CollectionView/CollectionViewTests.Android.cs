@@ -1589,10 +1589,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, null, false, nameof(VisualElement.Opacity))]
 		[InlineData(false, false, null, false, nameof(VisualElement.Opacity), FooterTriggerMode.EnterAction)]
 		[InlineData(false, false, null, false, nameof(VisualElement.Opacity), FooterTriggerMode.ExitAction)]
+		[InlineData(false, false, null, false, nameof(VisualElement.ZIndex))]
+		[InlineData(false, false, null, false, nameof(VisualElement.ZIndex), FooterTriggerMode.Setter, false, FooterDisabledState.PaintOnly)]
 		public async Task VerticalEmptyViewWaitsForContextBoundFooterHeight(bool useVisualState, bool useRelativeSource, Type footerType, bool useDescendant = false, string triggerProperty = null, FooterTriggerMode triggerMode = FooterTriggerMode.Setter, bool inheritDisabled = false, FooterDisabledState disabledState = FooterDisabledState.SetsHeight)
 		{
 			SetupBuilder();
 			bool useExitAction = triggerMode == FooterTriggerMode.ExitAction;
+			bool useOpacity = triggerProperty == nameof(VisualElement.Opacity);
+			bool useZIndex = triggerProperty == nameof(VisualElement.ZIndex);
 			bool normalConstrainsHeight = disabledState == FooterDisabledState.ClearsNormalHeightCap;
 			var empty = new Grid();
 			double? firstHeight = null;
@@ -1608,7 +1612,7 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
 				ItemsSource = Array.Empty<string>(),
 				BindingContext = useRelativeSource ? model : null,
-				Footer = useRelativeSource || inheritDisabled ? null : triggerProperty == nameof(VisualElement.Opacity) ? (object)(useExitAction ? 1d : 0.5d) : model,
+				Footer = useRelativeSource || inheritDisabled ? null : useOpacity ? (object)(useExitAction ? 1d : 0.5d) : useZIndex ? (object)1 : model,
 				FooterTemplate = new DataTemplate(() =>
 				{
 					View footer = footerType == typeof(ContentView) ? new ContentView()
@@ -1669,26 +1673,29 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else if (triggerProperty is not null)
 					{
-						bool useOpacity = triggerProperty == nameof(VisualElement.Opacity);
-						var property = useOpacity ? VisualElement.OpacityProperty : VisualElement.IsEnabledProperty;
+						var property = useOpacity ? VisualElement.OpacityProperty : useZIndex ? VisualElement.ZIndexProperty : VisualElement.IsEnabledProperty;
 						var trigger = new Trigger(typeof(Grid))
 						{
 							Property = property,
-							Value = useOpacity ? (object)0.5d : false
+							Value = useOpacity ? (object)0.5d : useZIndex ? (object)1 : false
 						};
 						if (useExitAction)
 							trigger.ExitActions.Add(new SetFooterHeightAction());
 						else if (triggerMode == FooterTriggerMode.EnterAction)
 							trigger.EnterActions.Add(new SetFooterHeightAction());
 						else
-							trigger.Setters.Add(new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d });
+							trigger.Setters.Add(disabledState == FooterDisabledState.PaintOnly
+								? new Setter { Property = VisualElement.BackgroundColorProperty, Value = Colors.Red }
+								: new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d });
 						footer.Triggers.Add(trigger);
-						footer.SetBinding(property, new Binding(useOpacity ? "." : nameof(FooterLayout.IsEnabled))
+						footer.SetBinding(property, new Binding(useOpacity || useZIndex ? "." : nameof(FooterLayout.IsEnabled))
 						{
-							FallbackValue = useOpacity ? (object)(useExitAction ? 0.5d : 1d) : true
+							FallbackValue = useOpacity ? (object)(useExitAction ? 0.5d : 1d) : useZIndex ? (object)0 : true
 						});
 						if (useOpacity)
 							Assert.Equal(useExitAction ? 0.5d : 1d, footer.Opacity);
+						else if (useZIndex)
+							Assert.Equal(0, footer.ZIndex);
 						else
 							Assert.True(footer.IsEnabled);
 						Assert.Equal(-1d, footer.HeightRequest);
