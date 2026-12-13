@@ -100,10 +100,12 @@ public class AsyncBindingTests
 		Assert.Equal(expected + "updated ", RunScenario(source));
 	}
 
-	[Fact]
-	public void ExplicitAsyncGetterPreservesStructMutationAndLocalConstants()
+	[Theory]
+	[InlineData("prefix")]
+	[InlineData("new { prefix }.prefix")]
+	public void ExplicitAsyncGetterPreservesStructMutationAndLocalConstants(string argument)
 	{
-		const string source = """
+		var source = $$"""
 			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
 			public struct Counter
@@ -119,7 +121,7 @@ public class AsyncBindingTests
 					const string prefix = "count: ";
 					var vm = new VM();
 					var label = new Label { BindingContext = vm };
-					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Counter.Next(prefix));
+					label.SetBinding(Label.TextProperty, static async (VM vm) => await vm.Counter.Next({{argument}}));
 					return (label.Text, vm.Counter.Count);
 				}
 			}

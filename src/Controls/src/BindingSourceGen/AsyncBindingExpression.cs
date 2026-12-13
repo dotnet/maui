@@ -183,6 +183,17 @@ public static class AsyncBindingExpression
 				""").WithTriviaFrom(node);
 		}
 
+		public override SyntaxNode? VisitAnonymousObjectMemberDeclarator(AnonymousObjectMemberDeclaratorSyntax node)
+		{
+			var rewritten = (AnonymousObjectMemberDeclaratorSyntax)base.VisitAnonymousObjectMemberDeclarator(node)!;
+			if (node is { NameEquals: null, Expression: IdentifierNameSyntax identifier }
+				&& rewritten.Expression is not IdentifierNameSyntax)
+			{
+				return rewritten.WithNameEquals(SyntaxFactory.NameEquals(identifier.WithoutTrivia()));
+			}
+			return rewritten;
+		}
+
 		public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node)
 		{
 			if (node.Parent is MemberAccessExpressionSyntax { Name: var name } && ReferenceEquals(name, node))
