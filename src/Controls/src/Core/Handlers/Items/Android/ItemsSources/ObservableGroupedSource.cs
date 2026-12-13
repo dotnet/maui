@@ -996,7 +996,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_unreconciledNativeCountChange = null;
-			_pendingNativeRangeChange = null;
+			if (args.Action != NotifyCollectionChangedAction.Add)
+				_pendingNativeRangeChange = null;
 			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 			{
 				// An outer change can invalidate a deferred range or need still-unassigned native rows.
@@ -1098,6 +1099,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
+				if (_pendingNativeRangeChange is { } range)
+				{
+					var livePosition = HasHeader ? 1 : 0;
+					for (int n = 0; n < groupIndex; n++)
+						livePosition += CanReconcileNativeCount(_groups[n]) ? _groups[n].Count : _groupCounts[n];
+
+					// A disjoint insertion can shift the saved range, but one inside
+					// that range or at a disputed group boundary needs a full refresh.
+					if (livePosition != absolutePosition || absolutePosition > range.Start && absolutePosition < range.End)
+					{
+						Reload();
+						return;
+					}
+				}
+
 				NotifyCountChangeAndRefreshedRows(absolutePosition, itemCount, refreshStart, refreshEnd);
 				return;
 			}

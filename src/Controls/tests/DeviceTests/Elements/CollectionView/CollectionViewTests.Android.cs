@@ -4323,7 +4323,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("managed replacement", true)]
 		[InlineData("managed move", false)]
 		[InlineData("native replacement", true)]
-		public async Task DisjointChangePreservesPendingNativeRangeChange(string change, bool before)
+		[InlineData("outer addition", false)]
+		[InlineData("outer addition", true)]
+		[InlineData("outer addition at shifted boundary", false)]
+		public async Task InterleavedChangeHandlesPendingNativeRangeChange(string change, bool before)
 		{
 			SetupBuilder();
 
@@ -4334,23 +4337,42 @@ namespace Microsoft.Maui.DeviceTests
 				IList<string> unrelated = change == "native replacement"
 					? new List<string> { "Unrelated" }
 					: new ObservableCollection<string> { "Unrelated", "Other" };
-				var offset = before ? unrelated.Count : 0;
+				var shiftedBoundary = change == "outer addition at shifted boundary";
+				var outerAddition = shiftedBoundary || change == "outer addition";
+				var offset = before && !outerAddition ? unrelated.Count : 0;
 				var groups = new ObservableCollection<IList<string>> { first, second };
-				groups.Insert(before ? 0 : groups.Count, unrelated);
+				if (!outerAddition)
+					groups.Insert(before ? 0 : groups.Count, unrelated);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
 				using var removals = new RemovalObserver();
 				using var changes = new ChangeObserver();
+				using var insertions = new InsertionObserver();
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(removals);
 				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(insertions);
 				try
 				{
 					second.AddRange(first.GetRange(1, 2));
 					first.RemoveRange(1, 2);
 					adapter.NotifyItemRangeChanged(offset + 1, 1);
 					changes.Changes.Clear();
-					if (change == "managed move")
+					if (outerAddition)
+					{
+						groups.Insert(shiftedBoundary ? 1 : before ? 0 : groups.Count, new List<string> { "Added group" });
+						if (shiftedBoundary)
+						{
+							Assert.Empty(insertions.Insertions);
+							Assert.Equal(1, removals.ResetCount);
+						}
+						else
+						{
+							Assert.Equal((before ? 0 : 4, 1), Assert.Single(insertions.Insertions));
+						}
+						offset = before ? 1 : 0;
+					}
+					else if (change == "managed move")
 					{
 						((ObservableCollection<string>)unrelated).Move(0, 1);
 					}
@@ -4361,16 +4383,18 @@ namespace Microsoft.Maui.DeviceTests
 							adapter.NotifyItemChanged(before ? 0 : 4);
 						Assert.Equal((before ? 0 : 4, 1), Assert.Single(changes.Changes));
 					}
-					adapter.NotifyItemRangeChanged(offset + 2, 2);
+					if (!shiftedBoundary)
+						adapter.NotifyItemRangeChanged(offset + 2, 2);
 
 					var previousCount = adapter.ItemCount;
 					groups.RemoveAt(before ? 1 : 0);
 					Assert.Equal((offset, 1), Assert.Single(removals.Removals));
 					Assert.Equal(previousCount - 1, adapter.ItemCount);
-					Assert.Equal(0, removals.ResetCount);
+					Assert.Equal(shiftedBoundary ? 1 : 0, removals.ResetCount);
 				}
 				finally
 				{
+					adapter.UnregisterAdapterDataObserver(insertions);
 					adapter.UnregisterAdapterDataObserver(changes);
 					adapter.UnregisterAdapterDataObserver(removals);
 					recyclerView.SetAdapter(null);
