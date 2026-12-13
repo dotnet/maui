@@ -1547,6 +1547,19 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(PenLineCap.Flat, border.StrokeLineCap);
 		}
 
+		[Theory]
+		[InlineData("break-word")]
+		[InlineData("anywhere")]
+		public void OverflowWrapKeywordsSetAndResetLineBreakMode(string keyword)
+		{
+			var label = new Label();
+			CreatePage($"label {{ overflow-wrap: {keyword}; }} label.normal {{ overflow-wrap: normal; }}", label);
+			Assert.Equal(LineBreakMode.CharacterWrap, label.LineBreakMode);
+
+			label.StyleClass = ["normal"];
+			Assert.Equal(LineBreakMode.WordWrap, label.LineBreakMode);
+		}
+
 		[Fact]
 		public void InheritedPropertiesFlowToDescendantsAddedLater()
 		{
