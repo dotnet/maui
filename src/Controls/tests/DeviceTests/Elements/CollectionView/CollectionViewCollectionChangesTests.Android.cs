@@ -3385,6 +3385,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task MainThreadGroupRemovalOvertakesOnlyIndependentReplacement(bool otherGroup)
+		{
+			var first = new ObservableCollection<string> { "a", "b", "c" };
+			var second = new ObservableCollection<string> { "d", "e" };
+			var view = CreateCollectionView(new[] { first, second });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						if (otherGroup)
+							second[0] = "x";
+						else
+							first[2] = "x";
+					}).GetAwaiter().GetResult();
+					first.RemoveAt(1);
+
+					Assert.Equal(otherGroup ? 4 : 5, adapter.ItemCount);
+					Assert.Equal(otherGroup ? -1 : 1, adapter.GetPositionForItem("b"));
+					Assert.Equal(otherGroup ? new[] { "remove:1:1|a,c,d,e" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(otherGroup
+						? new[] { "remove:1:1|a,c,d,e", "change:2:1|a,c,x,e" }
+						: new[] { "change:2:1|a,b,x,d,e", "remove:1:1|a,x,d,e" }, observer.Events);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(3, 0, 1, true)]
 		[InlineData(1, 2, 3, false)]
 		[InlineData(3, 1, 3, false)]

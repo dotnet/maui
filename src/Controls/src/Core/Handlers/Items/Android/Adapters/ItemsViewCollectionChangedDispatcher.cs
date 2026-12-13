@@ -124,6 +124,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			internal void InvalidateGroupMembership() => _groupMembershipChanged = true;
 
+			internal bool HasOnlyOtherChildReplacements(ObservableGroupedSource grouped, MarshalingObservableCollection snapshot) =>
+				!_children.ContainsKey(snapshot) && HasOnlyUniqueChildReplacements(grouped);
+
 			internal bool OnlyUnrelatedGroups(ObservableGroupedSource grouped, int lastEndpointGroup,
 				MarshalingObservableCollection? endpoint, int endpointIndex, int moveBoundary)
 			{
@@ -1281,7 +1284,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				  allowKeepItemsInView: position >= 0 && change.OldStartingIndex > position,
 				  allowKeepLastItemInView: position >= 0 && change.OldStartingIndex > position &&
 					  snapshot.OriginalCollection is IList))) &&
-			HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex;
+			((HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex) ||
+			 CanRemoveAheadOfOtherChildReplacements(snapshot));
+
+		bool CanRemoveAheadOfOtherChildReplacements(MarshalingObservableCollection snapshot)
+		{
+			if (_collectionView is not
+				{
+					IsGrouped: true,
+					AnchorMode: ScrollAnchorMode.None,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset
+				} ||
+				snapshot.OriginalCollection is not IList || _pendingMainThreadChangeCount != 0 ||
+				_pending.Count == 0 || _pending.Count != _pendingChangeCount || GroupedSource is not { } grouped)
+				return false;
+
+			if (_indexedSuffixCount == _pending.Count)
+				return _indexedSuffixSnapshot is { IsGroupedRoot: false } other && !ReferenceEquals(snapshot, other) &&
+					HasOnlyBackgroundReplacements(other) && grouped.IsUniqueGroupSnapshot(other);
+
+			return GetIndexedBacklog().HasOnlyOtherChildReplacements(grouped, snapshot);
+		}
 
 		static bool HasScrollAnchor(CollectionView view) =>
 			(view.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None;
