@@ -368,6 +368,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool PositionIsSelected(int position, SelectableViewHolder holder)
 		{
+			if (ItemsView.SelectionMode == SelectionMode.None)
+				return false;
+
 			if (TryGetBoundItem(holder, position, out var boundItem))
 			{
 				if (ItemsView.SelectionMode == SelectionMode.Single && UsesDeferredSelectionPosition)

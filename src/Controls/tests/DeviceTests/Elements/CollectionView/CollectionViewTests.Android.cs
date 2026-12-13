@@ -2180,6 +2180,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task BindingObservedDeferredGroupWithoutSelectionEnumeratesPrecedingGroupOnce()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ProjectingNotifyingGroup();
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new System.Collections.IEnumerable[] { group, new ProjectingNotifyingGroup() }
+				};
+				view.ItemTapped += (_, _) => { };
+				var recycler = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var adapter = recycler.GetAdapter();
+				var holder = adapter.OnCreateViewHolder(recycler, adapter.GetItemViewType(2));
+				adapter.OnBindViewHolder(holder, 2);
+				var previousEnumerations = group.Enumerations;
+
+				adapter.OnBindViewHolder(holder, 3);
+
+				var textHolder = Assert.IsType<TextViewHolder>(holder);
+				Assert.Equal("Item 1", textHolder.TextView.Text);
+				Assert.False(textHolder.IsSelected);
+				Assert.Equal(1, group.Enumerations - previousEnumerations);
+				adapter.OnViewRecycled(holder);
+			});
+		}
+
 		sealed class ProjectingNotifyingGroup : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly ObservableCollection<int> _items = new() { 0, 1 };
