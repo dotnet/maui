@@ -267,7 +267,8 @@ so the SHA in each reply matches the commit on the PR.
   access. Only workflows in this repository can start a step as `github-actions[bot]`.
 - The agent job has read-only GitHub permissions. Pushes, PRs, and comments go through gh-aw safe outputs, or for
   fork commits and conflict merges through `publish_direct`, and target only the PR being driven. Threat detection
-  checks the patch first. The agent only changes files under
+  checks the patch first. For follow-ups, it checks the current PR number and verified head ref from the workflow,
+  not the original PR number embedded in the branch name. The agent only changes files under
   `src/`, and it never merges, approves, retargets, or closes PRs.
 - The Copilot CLI loads `.github/` and `AGENTS.md` from the trusted base checkout, overlaid on the PR checkout and
   hidden from git. A PR cannot change the agent's instructions.
