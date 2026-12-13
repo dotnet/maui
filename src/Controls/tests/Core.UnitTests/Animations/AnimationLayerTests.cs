@@ -132,6 +132,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 		}
 
 		[Fact]
+		public void ReleasePreservesTheLocalVisualStateSliderRequest()
+		{
+			var slider = new Slider { Maximum = 10, StepSize = 3 };
+			var stepped = new VisualState
+			{
+				Name = "Stepped",
+				Setters = { new Setter { Property = Slider.ValueProperty, Value = 4d } }
+			};
+			VisualStateManager.SetVisualStateGroups(slider, new VisualStateGroupList
+			{
+				new VisualStateGroup { States = { stepped } }
+			});
+			Assert.True(VisualStateManager.GoToState(slider, "Stepped"));
+			Assert.Equal(3d, slider.Value);
+
+			var player = Storyboard.Create()
+				.WithDuration(Ms(100))
+				.WithFillMode(AnimationFillMode.None)
+				.AddTrack<double>(Slider.ValueProperty, track => track.At(0, 6d).At(1, 6d))
+				.Build()
+				.Begin(slider);
+
+			Advance(50);
+			Assert.Equal(6d, slider.Value);
+
+			Advance(60);
+			Assert.Equal(AnimationResult.Completed, player.Completion.Result);
+			Assert.Equal(3d, slider.Value);
+			slider.StepSize = null;
+			Assert.Equal(4d, slider.Value);
+		}
+
+		[Fact]
 		public void ReleaseOnEqualValueRaisesNothing()
 		{
 			var label = new Label { Opacity = 0.3 };

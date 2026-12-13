@@ -832,7 +832,8 @@ namespace Microsoft.Maui.Controls
 
 		bool RetainsStyleRequest(BindableProperty property, SetterSpecificity specificity)
 			=> (specificity.StyleInfo.Style != 0 || specificity.IsBinding || specificity.IsDynamicResource ||
-				specificity == SetterSpecificity.ManualValueSetter || specificity.IsTrigger)
+				specificity == SetterSpecificity.ManualValueSetter || specificity.IsTrigger ||
+				specificity == SetterSpecificity.VisualStateSetter)
 				&& property.KeepHandlerValueOnShadowedWrite?.Invoke(this) == true;
 
 		// A reentrant clear can make a shadowed write effective before the queue is drained.
