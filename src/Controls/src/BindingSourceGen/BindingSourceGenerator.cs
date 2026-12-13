@@ -307,6 +307,10 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			}
 			if (result is null)
 				return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.LambdaResultCannotBeResolved(expression.GetLocation()));
+			if (isAsyncLambda && bindBackInvoke is { Parameters.Length: >= 2 }
+				&& !context.SemanticModel.Compilation.ClassifyConversion(result, bindBackInvoke.Parameters[1].Type).IsImplicit)
+				return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.AsyncSetterRequiresAwaitedValue(
+					InvocationParser.GetBindBackArgument(invocation, interceptedMethodTypeResult.Value)?.GetLocation() ?? expression.GetLocation()));
 			var contextParameter = AsyncBindingExpression.ContextParameterName;
 			while (lambdaResult.Value.DescendantTokens().Any(token => token.ValueText == contextParameter))
 				contextParameter += "_";

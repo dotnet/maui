@@ -145,6 +145,17 @@ internal static class DiagnosticsFactory
 	public static DiagnosticInfo AsyncGetterUsesUnsupportedPattern(Location location)
 		=> new DiagnosticInfo(AsyncGetterUsesUnsupportedPatternDescriptor, location);
 
+	static readonly DiagnosticDescriptor AsyncSetterRequiresAwaitedValueDescriptor = new(
+		id: "BSG0016",
+		title: "Setter cannot accept the awaited binding value",
+		messageFormat: "The setter must accept the awaited result of the async getter, not its task. Remove the explicit task return type from the getter lambda so the binding can infer the result type.",
+		category: "Usage",
+		defaultSeverity: DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	public static DiagnosticInfo AsyncSetterRequiresAwaitedValue(Location location)
+		=> new DiagnosticInfo(AsyncSetterRequiresAwaitedValueDescriptor, location);
+
 	public static DiagnosticInfo UnableToResolvePath(Location location)
 		=> new DiagnosticInfo(UnableToResolvePathDescriptor, location);
 

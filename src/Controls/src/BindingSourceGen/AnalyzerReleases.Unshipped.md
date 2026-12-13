@@ -10,3 +10,4 @@ BSG0012 | Usage | Error | Member in path requires an unsafe context. Under the u
 BSG0013 | Usage | Error | A task-returning getter with a value-typed setter requires an explicit async/await lambda.
 BSG0014 | Usage | Error | An asynchronous getter references an enclosing type parameter that is not available in the generated binding.
 BSG0015 | Usage | Error | An asynchronous getter uses a property, positional, or list pattern whose member reads cannot be observed.
+BSG0016 | Usage | Error | The setter of an asynchronous binding cannot accept its awaited value.

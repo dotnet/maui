@@ -989,6 +989,30 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void ExplicitTaskReturnTypeWithTaskTypedSetterReportsDiagnostic(bool create)
+	{
+		const string arguments = "static async Task<string> (VM vm) => await vm.ReadAsync(), setter: static (vm, value) => vm.LastAssigned = value";
+		var call = create ? $"Binding.Create({arguments});" : $"new Entry().SetBinding(Entry.TextProperty, {arguments});";
+		var source = $$"""
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public Task<string> ReadAsync() => Task.FromResult("ready");
+				public object? LastAssigned { get; set; }
+			}
+			public static class Program
+			{
+				public static void Main() { {{call}} }
+			}
+			""";
+		var result = SourceGenHelpers.Run(source);
+		Assert.Equal("BSG0016", Assert.Single(result.SourceGeneratorDiagnostics).Id);
+	}
+
+	[Theory]
 	[InlineData(false, "setter: static (vm, value) => vm.LastAssigned = value")]
 	[InlineData(true, "setter: static (vm, value) => vm.LastAssigned = value")]
 	[InlineData(false, "setter: static (vm, value) => vm.LastAssigned = value", false)]
