@@ -5762,6 +5762,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(outgoingWrites + (stableAncestor ? 1 : 0), previous.ItemWrites);
 			Assert.Equal(stableAncestor ? "C" : "B", previous.SelectedItem);
 			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(0, next.ItemWrites);
 			Assert.Equal(0, next.ChangedItemWrites);
 			GC.KeepAlive(outer);
 		}
