@@ -781,14 +781,11 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(scrollViewer.ViewportHeight - GetItemContainer(handler, position).ActualHeight > 2);
 				Assert.Equal(initialPosition, carouselView.Position);
 				Assert.Same(items[initialPosition], carouselView.CurrentItem);
-				if (!selectByItem)
-				{
-					var request = Assert.Single(scrollRequests);
-					Assert.Equal(ScrollToMode.Position, request.Mode);
-					Assert.Equal(initialPosition, request.Index);
-					Assert.Equal(ScrollToPosition.Center, request.ScrollToPosition);
-					Assert.False(request.IsAnimated);
-				}
+				var request = Assert.Single(scrollRequests);
+				Assert.Equal(ScrollToMode.Position, request.Mode);
+				Assert.Equal(initialPosition, request.Index);
+				Assert.Equal(ScrollToPosition.Center, request.ScrollToPosition);
+				Assert.False(request.IsAnimated);
 				if (selectByItem)
 					Assert.True(selectionWasVisible, "PositionChanged must follow native scrolling to the selected item.");
 			});
@@ -823,15 +820,21 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task LoopedVerticalCarouselHonorsSelectionFromInitialScrollRequest(bool redirectByScrollTo)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task LoopedVerticalCarouselHonorsSelectionFromInitialScrollRequest(bool redirectByScrollTo, bool selectByItem)
 		{
 			SetupBuilder();
 			var items = CreateItems();
-			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			var snapPointsType = selectByItem ? SnapPointsType.None : SnapPointsType.MandatorySingle;
+			var carouselView = CreateCarouselView(items, snapPointsType, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.IsScrollAnimated = false;
-			carouselView.Position = 1;
+			if (selectByItem)
+				carouselView.CurrentItem = items[1];
+			else
+				carouselView.Position = 1;
 			bool redirected = false;
 			carouselView.ScrollToRequested += (_, args) =>
 			{
