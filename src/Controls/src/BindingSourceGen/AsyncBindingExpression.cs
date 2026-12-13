@@ -140,6 +140,7 @@ public static class AsyncBindingExpression
 
 			var receiver = (ExpressionSyntax)Visit(node.Expression)!;
 			if (symbol is IPropertySymbol or IFieldSymbol or IMethodSymbol
+				&& !IsTypeOfReceiver(node.Expression)
 				&& model.GetTypeInfo(node.Expression).Type is not { IsValueType: true }
 				&& !UsesPreservedConditionalReceiver(node.Expression))
 				receiver = Track(receiver, symbol.Name, required: symbol is not IMethodSymbol { MethodKind: MethodKind.ReducedExtension }
@@ -502,6 +503,44 @@ public static class AsyncBindingExpression
 						{
 							var expression = argument.Expression.WithoutTrivia();
 							var conversion = model.GetConversion(original.Expression);
+					return SyntaxFactory.InvocationExpression(
+						SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
+							Qualify(extension.ContainingType, name), methodName),
+						arguments.WithArguments(arguments.Arguments.Insert(0, receiverArgument))).WithTriviaFrom(node);
+				}
+			}
+			return node.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" }
+				&& model.GetConstantValue(node) is { HasValue: true, Value: string constantName }
+				? SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(constantName)).WithTriviaFrom(node)
+				: base.VisitInvocationExpression(node);
+		}
+
+		string GetIndexerDependency(ExpressionSyntax node, BracketedArgumentListSyntax arguments)
+		{
+			var name = model.GetSymbolInfo(node).Symbol.GetIndexerName();
+			var argument = arguments.Arguments.Count == 1 ? model.GetConstantValue(arguments.Arguments[0].Expression) : default;
+			var index = argument.HasValue ? Convert.ToString(argument.Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+			return $"{name}[{index}]";
+		}
+
+		static bool IsTypeOfReceiver(ExpressionSyntax receiver)
+		{
+			while (true)
+			{
+				switch (receiver)
+				{
+					case ParenthesizedExpressionSyntax parenthesized:
+						receiver = parenthesized.Expression;
+						break;
+					case PostfixUnaryExpressionSyntax suppress when suppress.IsKind(SyntaxKind.SuppressNullableWarningExpression):
+						receiver = suppress.Operand;
+						break;
+					default:
+						return receiver is TypeOfExpressionSyntax;
+				}
+			}
+		}
+
 							var convertedExpression = conversion.IsUserDefined
 								? SyntaxFactory.ParseExpression($"global::System.ValueTuple.Create<{TypeName(converted)}>({expression}).Item1")
 								: (ExpressionSyntax)SyntaxFactory.CastExpression(TypeName(converted), SyntaxFactory.ParenthesizedExpression(expression));

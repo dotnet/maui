@@ -987,6 +987,27 @@ public class AsyncBindingTests
 
 	[Fact]
 	public void ExplicitAsyncGetterReportsUnboundTypeParameterAtTheCaller()
+	[Fact]
+	public void ExplicitAsyncGetterPreservesKnownReflectionReceiver()
+	{
+		const string source = """
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { public string Name => "ready"; }
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static async (VM vm) =>
+						await Task.FromResult((typeof(VM)!).GetProperties().Length.ToString())));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("1", RunScenario(source, checkGenerated: text => Assert.Contains("(typeof(global::VM)!).GetProperties()", text, StringComparison.Ordinal)));
+	}
+
 	{
 		const string source = """
 			using System.Threading.Tasks;
@@ -1439,7 +1460,7 @@ public class AsyncBindingTests
 		Assert.Equal(0, subscriptionCount);
 	}
 
-	static object? RunScenario(string source, string? sibling = null)
+	static object? RunScenario(string source, string? sibling = null, Action<string>? checkGenerated = null)
 	{
 		var compilation = ((CSharpCompilation)SourceGenHelpers.CreateCompilation(source))
 			.AddReferences(MetadataReference.CreateFromFile(typeof(System.ComponentModel.INotifyPropertyChanged).Assembly.Location))
@@ -1453,6 +1474,8 @@ public class AsyncBindingTests
 		Assert.Empty(diagnostics);
 		if (sibling is not null)
 			output = output.AddSyntaxTrees(CSharpSyntaxTree.ParseText(sibling, (CSharpParseOptions)compilation.SyntaxTrees.First().Options));
+		if (checkGenerated is not null)
+			checkGenerated(string.Join("\n", output.SyntaxTrees.Skip(compilation.SyntaxTrees.Count())));
 		using var stream = new MemoryStream();
 		var emitted = output.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
 		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
