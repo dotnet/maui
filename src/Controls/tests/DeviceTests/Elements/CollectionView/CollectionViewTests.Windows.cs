@@ -1827,6 +1827,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task TemplatedProjectedRowKeepsSelectionAfterTapOptOutAndChildAppend(bool countable, bool appendOnWorker)
+		{
+			SetupBuilderCollectionView2();
+			ProjectingNotifyingGroup group = countable ? new CountableProjectingNotifyingGroup(0, 1) : new(0);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemTemplate = new DataTemplate(() => new Label()),
+				ItemsSource = new[] { group }
+			};
+			EventHandler<ItemTappedEventArgs> observer = (_, _) => { };
+			collectionView.ItemTapped += observer;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				var selected = Assert.IsType<ItemTemplateContext2>(rows[0]);
+				collectionView.SelectedItems.Add(selected.Item);
+				await AssertEventually(() => platform.SelectedItems.Count() == 1);
+
+				collectionView.ItemTapped -= observer;
+				if (appendOnWorker)
+				{
+					var worker = new System.Threading.Thread(() => group.AddRange(1, [1]));
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+					await AssertEventually(() => rows.Count == 2);
+				}
+				else
+					group.AddRange(1, [1]);
+
+				Assert.Equal(2, rows.Count);
+				Assert.Same(selected, rows[0]);
+				Assert.Equal("Item 1", Assert.IsType<ItemTemplateContext2>(rows[1]).Item?.ToString());
+				Assert.Same(selected, Assert.Single(platform.SelectedItems));
+				Assert.Same(selected.Item, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
 		[Fact]
 		public async Task UntemplatedGroupingRefreshesQueuedChildInsertAfterTapOptOut()
 		{

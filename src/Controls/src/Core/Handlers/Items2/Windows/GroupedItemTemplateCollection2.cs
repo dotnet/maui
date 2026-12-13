@@ -39,7 +39,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	bool _isCleanedUp;
 	bool _updatingGroupItems;
 	bool _resetAfterGroupUpdate;
-	bool _hasObservedTaps;
+	volatile bool _hasObservedTaps;
 	List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? _pendingGroupChanges;
 	List<object?>? _pendingOuterGroups;
 	Dictionary<object, List<object>>? _pendingGroupRows;
@@ -1005,9 +1005,11 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 	}
 
+	// Once observed, indexed edits must not replace selected rows even after tap opt-out.
 	bool CanUpdateProjectedRows(object group) =>
 		group is not IList &&
-		((group is not ICollection && _itemTemplate is null) || ShouldPreserveDeferredRows());
+		((group is not ICollection && _itemTemplate is null) || ShouldPreserveDeferredRows() ||
+		 (_itemTemplate is not null && _hasObservedTaps));
 
 	bool CanApplyDeferredGroupChange(object group, NotifyCollectionChangedEventArgs change)
 	{
