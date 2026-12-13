@@ -1305,6 +1305,77 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public void RemovedGetterObservesLateProducerFaultWithoutReportingIt()
+	{
+		var model = new Model();
+		var target = new MockBindable { BindingContext = model };
+		var binding = new TypedBinding<Model, string>((source, _, _) => source.Value, 0, null);
+		var error = new InvalidOperationException("discarded getter fault");
+		var unobserved = false;
+		var reported = false;
+		EventHandler<UnobservedTaskExceptionEventArgs> onUnobserved = (_, args) =>
+		{
+			if (args.Exception.InnerException == error)
+			{
+				unobserved = true;
+				args.SetObserved();
+			}
+		};
+		EventHandler<BindingBaseErrorEventArgs> onFailure = (_, args) => reported |= ReferenceEquals(args.Binding, binding);
+		var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
+		AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+		TaskScheduler.UnobservedTaskException += onUnobserved;
+		BindingDiagnostics.BindingFailed += onFailure;
+		try
+		{
+			var producer = FaultProducerAfterRemovingGetter(target, model, binding, error);
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			Assert.False(producer.IsAlive);
+			Assert.False(unobserved);
+			_dispatcher.Drain();
+			Assert.False(reported);
+			Assert.Equal("default", target.GetValue(ValueProperty));
+		}
+		finally
+		{
+			BindingDiagnostics.BindingFailed -= onFailure;
+			TaskScheduler.UnobservedTaskException -= onUnobserved;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static WeakReference FaultProducerAfterRemovingGetter(MockBindable target, Model model, BindingBase binding, Exception error)
+	{
+		var completion = new TaskCompletionSource<string>();
+		model.Value = completion.Task;
+		var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var previous = SynchronizationContext.Current;
+		SynchronizationContext.SetSynchronizationContext(new ObservationContext(stopped));
+		try
+		{
+			target.SetBinding(ValueProperty, binding);
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext(previous);
+		}
+		target.RemoveBinding(ValueProperty);
+		// Fault only after Observe has finished its cancellation path.
+		stopped.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+		Assert.False(completion.Task.IsCompleted);
+		completion.SetException(error);
+		model.Value = null;
+		return new WeakReference(completion.Task);
+	}
+
+	sealed class ObservationContext(TaskCompletionSource stopped) : SynchronizationContext
+	{
+		public override void OperationCompleted() => stopped.SetResult();
+	}
+
+	[Fact]
 	public async Task AbandonedContextGettersUnsubscribeFromLiveSource()
 	{
 		var model = new Model();
