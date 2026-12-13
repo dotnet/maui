@@ -234,6 +234,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("Composite")]
 		[InlineData("Equivalent")]
 #if ANDROID
+		[InlineData("Composite", true)]
 		[InlineData("Equivalent", true)]
 #endif
 		public async Task WritableAncestorItemPreservesContextObserverOrderWithStableItems(string scenario, bool material = false)

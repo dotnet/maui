@@ -867,7 +867,7 @@ namespace Microsoft.Maui.Controls
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 					GetTwoWayTypedAncestorItemBinding(out _, allowMultipleWritableChildren: itemsSourceBinding is null ||
 						(Handler is null && (HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding))) ||
-						(Handler is PickerHandler && HasExplicitSource(itemsSourceBinding) &&
+						(Handler is not null && HasExplicitSource(itemsSourceBinding) &&
 						 CanReconcileEquivalentItemsInOrder())) is not null &&
 					((itemsSourceBinding is null && !_handlerItemsPending &&
 					  (ItemsSource is null || Handler is null ||
