@@ -1921,6 +1921,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void ReplaceLastItem() => _items[1]++;
 
+			public void ReplaceFirstItem(int item) => _items[0] = item;
+
 			public void InsertFirst(int item) => _items.Insert(0, item);
 
 			public System.Collections.IEnumerator GetEnumerator() => _items.Select(item => new ProjectedGroupRow(item)).GetEnumerator();
@@ -1929,6 +1931,35 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				public override string ToString() => $"Item {item}";
 			}
+		}
+
+		[Fact]
+		public async Task TapOptInBeforeRebindDoesNotRestoreTheReplacedRow()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var items = new ProjectingNotifyingGroup();
+				var view = new CollectionView
+				{
+					ItemsSource = items,
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
+				};
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var oldItem = holder.View.BindingContext;
+				var taps = new List<object>();
+
+				items.ReplaceFirstItem(2);
+				Assert.Same(oldItem, holder.View.BindingContext);
+				view.ItemTapped += (_, args) => taps.Add(args.Item);
+				platform.GetAdapter().OnBindViewHolder(holder, 0);
+
+				var replacement = holder.View.BindingContext;
+				Assert.Equal("Item 2", replacement.ToString());
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Same(replacement, Assert.Single(taps));
+			});
 		}
 
 		[Fact]

@@ -26,6 +26,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			Func<View, Context, ItemContentView> createView = null) : base(selectableItemsView, createView)
 		{
 			_itemTapWasEnabled = selectableItemsView.IsItemTapEnabled;
+			if (UngroupedDeferredSource is { } source)
+				source.ItemsReplacing += UngroupedItemsReplacing;
+		}
+
+		void UngroupedItemsReplacing(int start, int count)
+		{
+			foreach (var holder in _currentViewHolders)
+			{
+				// This holder still displays the retired item until RecyclerView rebinds it.
+				if (holder.BindingAdapterPosition is >= 0 and var position &&
+					(uint)(position - start) < (uint)count)
+					holder.CanSeedDeferredSnapshot = false;
+			}
 		}
 
 		public override void OnBindViewHolder(RecyclerView.ViewHolder holder, int position)
@@ -65,6 +78,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				selectable.BoundItem = item;
 				selectable.HasBoundItem = true;
+				selectable.CanSeedDeferredSnapshot = true;
 			}
 		}
 
@@ -122,7 +136,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						var holder = _currentViewHolders[i];
 						var position = holder.BindingAdapterPosition;
-						if (holder.HasBoundItem && position >= 0 && !source.IsHeader(position))
+						if (holder.CanSeedDeferredSnapshot && position >= 0 && !source.IsHeader(position))
 							source.KeepDisplayedItem(position, holder.BoundItem);
 					}
 				}
