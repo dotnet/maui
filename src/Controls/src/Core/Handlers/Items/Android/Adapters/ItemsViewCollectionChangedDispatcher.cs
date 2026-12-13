@@ -1049,11 +1049,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView
 			} ||
 			(IsAnchoredCollectionWithKeepScrollOffset() && _indexScroll is null && HasOnlyBackgroundReplacements(snapshot)) ||
-			(_collectionView is
-			{
-				AnchorMode: ScrollAnchorMode.None,
-				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView
-			} && HasOnlyBackgroundReplacements(snapshot));
+			(_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } view &&
+			 (!view.IsGrouped || HasOnlyBackgroundReplacements(snapshot)));
 
 		bool CanDeliverRemovalInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !_deliveringSelection && !IsReorderingAhead &&

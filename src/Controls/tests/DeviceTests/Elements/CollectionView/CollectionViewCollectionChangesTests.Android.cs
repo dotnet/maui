@@ -2963,7 +2963,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
 		[InlineData(false, true, ItemsUpdatingScrollMode.KeepItemsInView, true)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView, false)]
-		[InlineData(false, false, ItemsUpdatingScrollMode.KeepLastItemInView, false)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepLastItemInView, false)]
 		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundInsertion(bool overlap, bool grouped,
 			ItemsUpdatingScrollMode mode, bool inline)
 		{
