@@ -1184,6 +1184,55 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(0.5, label.Opacity);
 		}
 
+		[Theory]
+		[InlineData("+", false)]
+		[InlineData("+", true)]
+		[InlineData("~", false)]
+		[InlineData("~", true)]
+		public void SiblingSelectorsFollowClassChanges(string combinator, bool descendantScope)
+		{
+			var first = new Label();
+			var target = new Label();
+			var branch = new StackLayout { Children = { target } };
+			var layout = new StackLayout { Children = { first, branch } };
+			if (combinator == "~")
+				layout.Children.Insert(1, new BoxView());
+			var css = $"label[class~=on] {combinator} stacklayout label {{ opacity: 0.5; }}";
+			if (descendantScope)
+				target.Resources.Add(StyleSheet.FromString(css));
+			else
+				CreatePage(css, layout);
+
+			Assert.Equal(1, target.Opacity);
+			first.StyleClass = ["on"];
+			Assert.Equal(0.5, target.Opacity);
+			first.StyleClass = null;
+			Assert.Equal(1, target.Opacity);
+		}
+
+		[Fact]
+		public void SiblingClassChangeDuringFirstScopedWalkIsReplayed()
+		{
+			var first = new Label { StyleClass = ["on"] };
+			var target = new Label();
+			var layout = new StackLayout { Children = { first, target } };
+			var sawStyledOpacity = false;
+			target.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity) && target.Opacity == 0.5)
+				{
+					sawStyledOpacity = true;
+					first.StyleClass = null;
+				}
+			};
+
+			target.Resources.Add(StyleSheet.FromString(".on + label { opacity: 0.5; }"));
+
+			Assert.True(sawStyledOpacity);
+			Assert.Equal(1, target.Opacity);
+			GC.KeepAlive(layout);
+		}
+
 		[Fact]
 		public void DescendantStylesheetFollowsAnAncestorsPosition()
 		{

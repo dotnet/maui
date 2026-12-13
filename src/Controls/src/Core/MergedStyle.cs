@@ -134,10 +134,12 @@ namespace Microsoft.Maui.Controls
 					OnClassStyleChanged();
 				}
 
-				if (Target is Element targetelement
-					&& (_styleClass != null || (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)))
+				if (Target is Element targetelement)
 				{
-					targetelement.ApplyStyleSheets();
+					if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+						StyleSheets.CssCascade.OnStyleClassChanged(targetelement);
+					else if (_styleClass != null)
+						targetelement.ApplyStyleSheets();
 				}
 			}
 		}

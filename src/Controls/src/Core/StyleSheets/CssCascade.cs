@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_valueStateReplays;
 
-		enum WalkKind { Subtree, State, ValueState, ThicknessRefresh }
+		enum WalkKind { Subtree, Class, State, ValueState, ThicknessRefresh }
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
@@ -70,6 +70,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					var next = pending.Dequeue();
 					if (next.Kind == WalkKind.Subtree)
 						ApplySubtree(next.Element, next.Sheets);
+					else if (next.Kind == WalkKind.Class)
+					{
+						ApplySubtree(next.Element, next.Element.GetStyleSheetsInScope(cascadeOrder: true));
+						RestyleFollowingSiblings(next.Element);
+					}
 					else if (next.Kind == WalkKind.ThicknessRefresh)
 					{
 						if (s_states.TryGetValue(next.Element, out var state) && state.UsesThicknessFallback)
@@ -228,8 +233,30 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			return found;
 		}
 
+		/// <summary>Restyles an element and its dependent following siblings after a style class change.</summary>
+		public static void OnStyleClassChanged(Element element)
+		{
+			if (s_walking)
+			{
+				// The active walk may not have recorded descendant-local sibling rules yet.
+				(s_pendingWalks ??= new()).Enqueue((element, null, WalkKind.Class));
+				return;
+			}
+
+			element.ApplyStyleSheets();
+			RestyleFollowingSiblings(element);
+		}
+
+		static void RestyleFollowingSiblings(Element element)
+		{
+			if (element.Parent is { } parent)
+				RestyleSiblingScopes(parent, element);
+		}
+
 		/// <summary>Restyles the children of an element when they change, if sibling selectors are in scope.</summary>
-		public static void OnChildrenChanged(Element parent)
+		public static void OnChildrenChanged(Element parent) => RestyleSiblingScopes(parent, null);
+
+		static void RestyleSiblingScopes(Element parent, Element? changedElement)
 		{
 			var allChildren = s_states.TryGetValue(parent, out var state) && state.UsesSiblings;
 			if (!allChildren && !s_parentsWithScopedSiblingRules.TryGetValue(parent, out _))
@@ -237,9 +264,15 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 			var children = parent.LogicalChildrenInternal;
 			var restyledChild = false;
+			var followsChange = changedElement == null;
 			for (var i = 0; i < children.Count; i++)
 			{
 				var child = children[i];
+				if (!followsChange)
+				{
+					followsChange = ReferenceEquals(child, changedElement);
+					continue;
+				}
 				if (allChildren || s_parentsWithScopedSiblingRules.TryGetValue(child, out _)
 					|| (s_states.TryGetValue(child, out var childState) && childState.UsesSiblings))
 				{
@@ -247,7 +280,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					child.ApplyStyleSheets();
 				}
 			}
-			if (!restyledChild)
+			if (!restyledChild && changedElement == null)
 				s_parentsWithScopedSiblingRules.Remove(parent);
 		}
 
