@@ -889,43 +889,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LoopedVerticalCarouselRestoresSelectionAfterStartupClearsItemsSource()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task LoopedVerticalCarouselReconcilesStartupSelectionAfterSourceChanges(bool replaceImmediately, bool redirectOnReconciliation)
 		{
 			SetupBuilder();
 			var items = CreateItems();
+			var replacement = replaceImmediately ? CreateItems() : items;
 			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.CurrentItem = items[1];
 			carouselView.IsScrollAnimated = false;
-			bool sourceCleared = false;
+			bool sourceChanged = false;
+			if (redirectOnReconciliation)
+			{
+				carouselView.CurrentItemChanged += (_, args) =>
+				{
+					if (ReferenceEquals(args.CurrentItem, replacement[1]))
+						carouselView.CurrentItem = replacement[3];
+				};
+			}
+
 			carouselView.PositionChanged += (_, args) =>
 			{
-				if (!sourceCleared && args.CurrentPosition == 1)
+				if (!sourceChanged && args.CurrentPosition == 1)
 				{
-					sourceCleared = true;
-					carouselView.ItemsSource = null;
+					sourceChanged = true;
+					carouselView.ItemsSource = replaceImmediately ? replacement : null;
 				}
 			};
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
-				Assert.True(await Wait(() => sourceCleared));
-				Assert.Null(carouselView.ItemsSource);
-				await DrainDispatcherQueueAsync(handler.PlatformView);
-
-				carouselView.ItemsSource = items;
+				Assert.True(await Wait(() => sourceChanged));
+				if (!replaceImmediately)
+				{
+					Assert.Null(carouselView.ItemsSource);
+					await DrainDispatcherQueueAsync(handler.PlatformView);
+					carouselView.ItemsSource = replacement;
+				}
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
 				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
-				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
-				Assert.True(position >= items.Length);
-				Assert.Equal(1, carouselView.Position);
-				Assert.Same(items[1], carouselView.CurrentItem);
+				var selectedPosition = redirectOnReconciliation ? 3 : 1;
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, selectedPosition);
+				Assert.True(position >= replacement.Length);
+				Assert.Equal(selectedPosition, carouselView.Position);
+				Assert.Same(replacement[selectedPosition], carouselView.CurrentItem);
 
-				carouselView.CurrentItem = items[2];
+				carouselView.CurrentItem = replacement[2];
 				position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2);
-				Assert.True(position >= items.Length);
+				Assert.True(position >= replacement.Length);
 				Assert.Equal(2, carouselView.Position);
-				Assert.Same(items[2], carouselView.CurrentItem);
+				Assert.Same(replacement[2], carouselView.CurrentItem);
 			});
 		}
 
