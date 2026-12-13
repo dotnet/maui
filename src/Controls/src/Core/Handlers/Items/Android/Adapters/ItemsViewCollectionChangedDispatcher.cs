@@ -286,7 +286,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Dictionary<int, int>? _replacements;
 				Dictionary<(int Start, int End), int>? _moves;
 				List<(int Start, int End)>? _moveCoverage;
-				bool _moveCoverageIncludesDeliveredMoves;
+				int[]? _moveCoverageMaxEnds;
 				(int Start, int End) _moveBounds;
 				long _enqueuedShifts;
 				long _deliveredShifts;
@@ -314,12 +314,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							_moveBounds = _moves is { Count: > 0 }
 								? (Math.Min(start, _moveBounds.Start), Math.Max(end, _moveBounds.End))
 								: (start, end);
-						if (UpdateIndexCount(_moves ??= new(), (start, end), delta) && _moveCoverage is { Count: > 0 })
+						if (UpdateIndexCount(_moves ??= new(), (start, end), delta) && _moveCoverage is { Count: > 0 } coverage)
 						{
 							if (add)
-								_moveCoverage.Clear();
+								coverage.Clear();
 							else
-								_moveCoverageIncludesDeliveredMoves = true;
+							{
+								var node = coverage.Count + coverage.BinarySearch((start, end));
+								var maxEnds = _moveCoverageMaxEnds!;
+								maxEnds[node] = 0;
+								while ((node >>= 1) != 0)
+								{
+									var maxEnd = Math.Max(maxEnds[node * 2], maxEnds[node * 2 + 1]);
+									if (maxEnds[node] == maxEnd)
+										break;
+									maxEnds[node] = maxEnd;
+								}
+							}
 						}
 						return;
 					}
@@ -369,31 +380,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 					var coverage = _moveCoverage ??= new();
 					if (coverage.Count == 0)
-						BuildMoveCoverage();
-
-					// Dequeue can only shrink coverage. A gap stays valid; only a hit needs rechecking.
-					if (!OverlapsCoverage(coverage, start, end))
-						return false;
-					if (!_moveCoverageIncludesDeliveredMoves)
-						return true;
-					BuildMoveCoverage();
-					return OverlapsCoverage(coverage, start, end);
-
-					void BuildMoveCoverage()
 					{
-						coverage.Clear();
 						coverage.AddRange(moves.Keys);
 						coverage.Sort();
-						// Store prefix maximum ends so one binary search covers nested and overlapping moves.
-						for (int i = 1; i < coverage.Count; i++)
-							coverage[i] = (coverage[i].Start, Math.Max(coverage[i - 1].End, coverage[i].End));
-						_moveCoverageIncludesDeliveredMoves = false;
+						// Keep the sorted slots stable. A segment tree lets delivery clear a slot
+						// and lets queries get the maximum end over a prefix without sorting again.
+						var length = 2 * coverage.Count;
+						if (_moveCoverageMaxEnds is null || _moveCoverageMaxEnds.Length < length)
+							_moveCoverageMaxEnds = new int[length];
+						for (int i = 0; i < coverage.Count; i++)
+							_moveCoverageMaxEnds[coverage.Count + i] = coverage[i].End;
+						for (int i = coverage.Count - 1; i > 0; i--)
+							_moveCoverageMaxEnds[i] = Math.Max(_moveCoverageMaxEnds[i * 2], _moveCoverageMaxEnds[i * 2 + 1]);
 						MoveCoverageBuildCount++;
 					}
-				}
 
-				static bool OverlapsCoverage(List<(int Start, int End)> coverage, int start, int end)
-				{
 					var low = 0;
 					var high = coverage.Count;
 					while (low < high)
@@ -404,7 +405,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						else
 							high = mid;
 					}
-					return low > 0 && coverage[low - 1].End > start;
+					var maxEnds = _moveCoverageMaxEnds!;
+					for (int left = coverage.Count, right = left + low; left < right; left >>= 1, right >>= 1)
+					{
+						if ((left & 1) != 0 && maxEnds[left++] > start)
+							return true;
+						if ((right & 1) != 0 && maxEnds[--right] > start)
+							return true;
+					}
+					return false;
 				}
 
 				internal bool CanOvertake(int start, int end)

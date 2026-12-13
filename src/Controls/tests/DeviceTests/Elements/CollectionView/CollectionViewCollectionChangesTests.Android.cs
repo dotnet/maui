@@ -2421,7 +2421,7 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						changes.DispatchChange(() => replacements++, true, deliveredRangeReplacement, snapshot);
 						Assert.Equal(3, replacements);
-						Assert.Equal(expectedBuilds + 1, dispatcher.PendingMoveCoverageBuildCount);
+						Assert.Equal(expectedBuilds, dispatcher.PendingMoveCoverageBuildCount);
 					}
 				});
 			}, false, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, 1, 2, 1), snapshot);
@@ -2441,6 +2441,60 @@ namespace Microsoft.Maui.DeviceTests
 			snapshot.Dispose();
 			Assert.Equal(moveCount, moves);
 			Assert.InRange(allocated, 0, 1024);
+		}
+
+		[Fact]
+		public void ReplacementInEachDeliveredMoveBatchDoesNotRebuildMoveCoverage()
+		{
+			const int moveCount = 512;
+			var items = new ObservableCollection<int>(Enumerable.Range(0, moveCount * 3));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var uiWork = new Queue<Action>();
+			var scheduler = new CollectionChangeTestDispatcher(action =>
+			{
+				uiWork.Enqueue(action);
+				return true;
+			});
+			using var dispatcher = new ItemsViewCollectionChangedDispatcher(scheduler, view);
+			var snapshot = new MarshalingObservableCollection.OwnedSnapshot(items, dispatcher);
+			var changes = (MarshalingObservableCollection.ICollectionChangeDispatcher)dispatcher;
+			bool callbackQueued = false;
+			int queries = 0;
+			for (int i = 0; i < moveCount; i++)
+			{
+				var start = i * 3;
+				changes.DispatchChange(() =>
+				{
+					if (callbackQueued)
+						return;
+					callbackQueued = true;
+					scheduler.Dispatch(() =>
+					{
+						callbackQueued = false;
+						if (!dispatcher.HasPendingChanges)
+							return;
+						var replaced = false;
+						changes.DispatchChange(() => replaced = true, true,
+							new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, start, start), snapshot);
+						Assert.True(replaced);
+						Assert.Equal(1, dispatcher.PendingMoveCoverageBuildCount);
+						queries++;
+					});
+				}, false, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, start, start + 1, start), snapshot);
+			}
+
+			scheduler.IsDispatchRequired = false;
+			var gapReplacement = false;
+			changes.DispatchChange(() => gapReplacement = true, true,
+				new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, 2, 2), snapshot);
+			Assert.True(gapReplacement);
+			Assert.Equal(1, dispatcher.PendingMoveCoverageBuildCount);
+			while (uiWork.TryDequeue(out var run))
+				run();
+			snapshot.Dispose();
+			Assert.True(queries > 1);
 		}
 
 		[Fact]
