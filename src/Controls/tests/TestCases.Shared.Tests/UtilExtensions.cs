@@ -269,9 +269,11 @@ namespace Microsoft.Maui.TestCases.Tests
 				var y = searchHandler.GetRect().Y + searchHandler.GetRect().Height;
 				app.TapCoordinates(searchHandler.GetRect().X + 10, y + 10);
 			}
-			else if (app is AppiumCatalystApp)
+			else if (app is AppiumCatalystApp || app is AppiumIOSApp)
 			{
 				// Native clicks wait for idle and can lose the filtered result before dispatching the click.
+				// The results list can also be re-rendered between the query and the tap, leaving a stale
+				// element reference; read a fresh rect (retrying on stale) and tap its coordinates instead.
 				var rect = app.WaitForElementAndGetRect(searchResultIdentifier);
 				app.TapCoordinates(rect.CenterX(), rect.CenterY());
 			}
