@@ -1122,7 +1122,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 _recyclerView is MauiCarouselRecyclerView { IsInitialized: true } && !IsReorderingAhead &&
 			 _pendingSelectionCount == 0 && _indexScroll is null && snapshot.OriginalCollection is IList &&
 			 _indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) && _orderedRemovalCount == 0 &&
-			 (_carouselView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset ||
+			 (_carouselView.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepItemsInView ||
 			  _orderedAddIndices is not { Count: > 0 } || _orderedAddIndices.Peek() == snapshot.Count)) ||
 			(_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } &&
 			 _pendingMainThreadChangeCount == 0 &&
@@ -1408,6 +1408,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			if (end <= start || end > snapshot.Count)
+				return false;
+
+			if (!_deliveringBackgroundChange &&
+				_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } lastItemCarousel &&
+				_orderedAddIndices is { Count: > 0 } && _orderedAddIndices.Peek() < snapshot.Count &&
+				lastItemCarousel.Position >= start && lastItemCarousel.Position < end)
 				return false;
 
 			// Repeated group occurrences must all be safe before their notifications can overtake.

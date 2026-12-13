@@ -392,6 +392,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, false, 3)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, false, 0)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, false, 2)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, true, 2)]
 		public async Task DisjointMainThreadReplacementKeepsImmediateCarouselLookup(ItemsUpdatingScrollMode mode, bool loop = false,
 			bool replaceCurrent = false, int pendingInsertIndex = -1)
 		{
@@ -429,7 +430,7 @@ namespace Microsoft.Maui.DeviceTests
 							items[0] = "X";
 					}).GetAwaiter().GetResult();
 					items[1] = "Y";
-					var deferred = pendingInsertIndex is 0 or 2;
+					var deferred = pendingInsertIndex == 0 || (pendingInsertIndex == 2 && replaceCurrent);
 					Assert.Equal(deferred ? -1 : 1, adapter.GetPositionForItem("Y"));
 					Assert.Equal(currentIndex, carousel.Position);
 					Assert.Equal(deferred ? null : "change:1:1", observer.Events.FirstOrDefault());
@@ -442,11 +443,14 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(pendingInsertIndex switch
 					{
 						0 => new[] { "insert:0:1", "change:1:1" },
-						2 => new[] { "insert:2:1", "change:1:1" },
+						2 => deferred ? new[] { "insert:2:1", "change:1:1" } : new[] { "change:1:1", "insert:2:1" },
 						3 => new[] { "change:1:1", "insert:3:1" },
 						_ => new[] { "change:1:1", "change:0:1" }
 					},
 						loop ? observer.Events.Where(change => change is "change:1:1" or "change:0:1") : observer.Events);
+					if (pendingInsertIndex == 2)
+						await AssertEventually(() => carousel.Position == 3 && GetPlatformPosition(handler) == 3 &&
+							Equals(carousel.CurrentItem, "C"));
 				}
 				finally
 				{
