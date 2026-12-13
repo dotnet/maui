@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	/// </remarks>
 	static class CssCascade
 	{
-		const int MaxSelfStateReplays = 4;
+		const int MaxValueStateReplays = 4;
 
 		static readonly ConditionalWeakTable<Element, ElementState> s_states = new();
 		static readonly ConditionalWeakTable<Element, object> s_parentsWithScopedSiblingRules = new();
@@ -47,9 +47,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static Queue<(Element Element, List<StyleSheet>? Sheets, WalkKind Kind)>? s_pendingWalks;
 
 		[ThreadStatic]
-		static Dictionary<Element, (int Count, bool Pending)>? s_selfStateReplays;
+		static Dictionary<Element, (int Count, bool Pending)>? s_valueStateReplays;
 
-		enum WalkKind { Subtree, State, SelfState, ThicknessRefresh }
+		enum WalkKind { Subtree, State, ValueState, ThicknessRefresh }
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
@@ -77,7 +77,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					}
 					else
 					{
-						if (next.Kind == WalkKind.SelfState && s_selfStateReplays is { } replays)
+						if (next.Kind == WalkKind.ValueState && s_valueStateReplays is { } replays)
 							replays[next.Element] = (replays[next.Element].Count, false);
 						RestyleStateDependentElements(next.Element);
 					}
@@ -86,7 +86,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			finally
 			{
 				s_pendingWalks = null;
-				s_selfStateReplays = null;
+				s_valueStateReplays = null;
 				s_walking = false;
 			}
 		}
@@ -113,16 +113,16 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			if (s_walking)
 			{
-				if (ReferenceEquals(element, s_applyingValues))
+				if (ReferenceEquals(element, s_applyingValues) || IsAncestorOfApplyingStateDependentElement(element))
 				{
 					// Check the newly applied scope when replaying. Coalesce pending notifications and
 					// bound the number of replays if a callback keeps toggling state.
-					var replays = s_selfStateReplays ??= new(ReferenceEqualityComparer.Instance);
+					var replays = s_valueStateReplays ??= new(ReferenceEqualityComparer.Instance);
 					replays.TryGetValue(element, out var replay);
-					if (!replay.Pending && replay.Count < MaxSelfStateReplays)
+					if (!replay.Pending && replay.Count < MaxValueStateReplays)
 					{
 						replays[element] = (replay.Count + 1, true);
-						(s_pendingWalks ??= new()).Enqueue((element, null, WalkKind.SelfState));
+						(s_pendingWalks ??= new()).Enqueue((element, null, WalkKind.ValueState));
 					}
 				}
 				else if ((s_states.TryGetValue(element, out var state) && state.UsesStatePseudoClasses)
@@ -131,6 +131,19 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				return;
 			}
 			RestyleStateDependentElements(element);
+		}
+
+		static bool IsAncestorOfApplyingStateDependentElement(Element element)
+		{
+			// A descendant-local stylesheet may not have published its ancestor markers yet.
+			if (s_applyingState?.UsesStatePseudoClasses != true)
+				return false;
+
+			for (var ancestor = s_applyingValues?.Parent; ancestor != null; ancestor = ancestor.Parent)
+				if (ReferenceEquals(ancestor, element))
+					return true;
+
+			return false;
 		}
 
 		static void RestyleStateDependentElements(Element element)

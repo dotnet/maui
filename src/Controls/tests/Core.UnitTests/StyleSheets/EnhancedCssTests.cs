@@ -1087,6 +1087,42 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void DescendantStylesheetReplaysAncestorStateChangedDuringFirstApplication()
+		{
+			var label = new Label { IsEnabled = false };
+			var layout = new StackLayout { Children = { new Grid { Children = { label } } } };
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity) && label.Opacity == 0.5)
+					layout.IsEnabled = false;
+			};
+
+			label.Resources.Add(StyleSheet.FromString("label { opacity: 0.5; } stacklayout:disabled label { opacity: 0.2; }"));
+
+			Assert.False(layout.IsEnabled);
+			Assert.False(label.IsEnabled);
+			Assert.Equal(0.2, label.Opacity);
+		}
+
+		[Fact]
+		public void DescendantStylesheetBoundsOscillatingAncestorStateChanges()
+		{
+			var label = new Label { IsEnabled = false };
+			var layout = new StackLayout { Children = { label } };
+			var opacityChanges = 0;
+			label.PropertyChanged += (_, e) =>
+			{
+				// Stop one notification past the replay limit so an unbounded implementation fails without hanging.
+				if (e.PropertyName == nameof(Label.Opacity) && ++opacityChanges < 6)
+					layout.IsEnabled = !layout.IsEnabled;
+			};
+
+			label.Resources.Add(StyleSheet.FromString("stacklayout:enabled label { opacity: 0.5; } stacklayout:disabled label { opacity: 0.2; }"));
+
+			Assert.Equal(5, opacityChanges);
+		}
+
+		[Fact]
 		public void PseudoClassValuesUseInitialAndInheritLikeOtherRules()
 		{
 			var button = new Button();
