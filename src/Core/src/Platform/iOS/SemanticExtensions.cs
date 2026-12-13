@@ -661,6 +661,16 @@ namespace Microsoft.Maui.Platform
 				native.ShouldGroupAccessibilityChildren = false;
 		}
 
+		internal static void RestoreContentMappedRole(UIView native, IElement owner, bool? role)
+		{
+			if (s_contentSemanticsDefaults.TryGetValue(native, out var saved)
+				&& saved.TryGetContent(out var view) && ReferenceEquals(view, owner))
+				saved.ContentMappedRole = role;
+
+			if (role is { } isElement)
+				RestoreContentRole(native, isElement);
+		}
+
 		static bool? GetExplicitContentRole(UIView platformView, IContentView view)
 		{
 			bool? role = (view as IContentViewAccessibility)?.IsInAccessibleTree;
@@ -674,6 +684,11 @@ namespace Microsoft.Maui.Platform
 				&& saved.RequestedRole == role
 				&& saved.EffectiveRole is { } effectiveRole)
 				return effectiveRole;
+
+			if (role is null && s_contentSemanticsDefaults.TryGetValue(platformView, out var semantics)
+				&& semantics is { IsRefreshingMapper: true, ContentMappedRole: { } mappedRole }
+				&& semantics.TryGetContent(out var owner) && ReferenceEquals(owner, view))
+				return mappedRole;
 
 			return role;
 		}
@@ -1139,14 +1154,18 @@ namespace Microsoft.Maui.Platform
 			public bool HasSemanticHeading { get; private set; }
 			public bool IsRefreshingMapper { get; set; }
 			public bool NeedsRoleRefresh { get; set; }
+			public bool? ContentMappedRole { get; set; }
 
 			public void SetContent(IContentView view, bool isHeading)
 			{
 				HasSemanticHeading = isHeading;
 				if (_content is null)
 					_content = new(view);
-				else
+				else if (!_content.TryGetTarget(out var previous) || !ReferenceEquals(previous, view))
+				{
 					_content.SetTarget(view);
+					ContentMappedRole = null;
+				}
 			}
 
 			public bool TryGetContent([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IContentView? view)

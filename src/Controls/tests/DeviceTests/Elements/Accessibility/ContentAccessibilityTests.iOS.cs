@@ -530,6 +530,16 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				Assert.False(handler.PlatformView.IsAccessibilityElement);
 				Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
 
+				AutomationProperties.SetExcludedWithChildren(view.Content, true);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				AutomationProperties.SetExcludedWithChildren(view.Content, false);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+
+				var decorativeChild = new BoxView();
+				view.Content = new Grid { decorativeChild };
+				AutomationProperties.SetExcludedWithChildren(decorativeChild, true);
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+
 				var reusedView = new ContentView { Content = new BoxView() };
 				SemanticProperties.SetDescription(reusedView, "Reused actions");
 				var native = handler.PlatformView;

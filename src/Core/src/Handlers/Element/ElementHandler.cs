@@ -121,9 +121,9 @@ namespace Microsoft.Maui.Handlers
 			}
 
 #if __IOS__ || MACCATALYST
-			var contentHost = Platform.SemanticExtensions.RefreshesAfterContentMapping(this) && !UsesOnlyFrameworkMappings
-				? GetContentRoleWriteTarget() : null;
-			using var contentRoleWrite = new Platform.SemanticExtensions.ContentRoleWriteScope(contentHost, this);
+			var contentHost = Platform.SemanticExtensions.RefreshesAfterContentMapping(this) ? GetContentRoleWriteTarget() : null;
+			using var contentRoleWrite = new Platform.SemanticExtensions.ContentRoleWriteScope(
+				contentHost is not null && !UsesOnlyFrameworkMappings ? contentHost : null, this);
 #endif
 #if HANDLER_INSTRUMENTATION
 			using (HandlerInstrumentation.Start("UpdateProperties", this, view))
@@ -305,10 +305,10 @@ namespace Microsoft.Maui.Handlers
 
 		void RestoreMappedContentRole(UIKit.UIView? native, IElement view, IView? presentedContent, bool? mappedRole)
 		{
-			if (mappedRole is { } role && native is { Handle: var handle } && handle != IntPtr.Zero
+			if (native is { Handle: var handle } && handle != IntPtr.Zero
 				&& ReferenceEquals(native, PlatformView) && ReferenceEquals(view, VirtualView)
 				&& ReferenceEquals(presentedContent, GetPresentedContent(view)))
-				Platform.SemanticExtensions.RestoreContentRole(native, role);
+				Platform.SemanticExtensions.RestoreContentMappedRole(native, view, mappedRole);
 		}
 
 		bool IsExcludedStockLabel(UIKit.UIView view) =>
