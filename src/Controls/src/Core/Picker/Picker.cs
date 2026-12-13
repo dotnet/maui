@@ -815,7 +815,7 @@ namespace Microsoft.Maui.Controls
 			var itemsSourceBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
 				!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
-				!_itemsSourceChangedSinceBindingsCompleted && !_handlerItemsPending && HasMixedTypedAncestorSelectionWithUnboundItems)
+				!_itemsSourceChangedSinceBindingsCompleted && !_handlerItemsPending && HasMixedTypedAncestorSelectionWithFixedItems)
 				return false;
 
 			if ((property == SelectedItemProperty || property == SelectedIndexProperty) &&
@@ -922,8 +922,12 @@ namespace Microsoft.Maui.Controls
 			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
 		}
 
-		bool HasMixedTypedAncestorSelectionWithUnboundItems =>
-			Handler is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+		bool HasHandlerlessFixedItems =>
+			Handler is null && (GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
+				HasExplicitSource(itemsBinding));
+
+		bool HasMixedTypedAncestorSelectionWithFixedItems =>
+			HasHandlerlessFixedItems &&
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 				{ Mode: BindingMode.OneWay, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
 			AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null;
@@ -2275,7 +2279,7 @@ namespace Microsoft.Maui.Controls
 			//FIXME use the specificity of the caller
 
 			// The ancestor index callback can run before the writable item's callback.
-			var flags = HasMixedTypedAncestorSelectionWithUnboundItems && HasOutgoingTwoWayTypedAncestorItemBinding()
+			var flags = HasMixedTypedAncestorSelectionWithFixedItems && HasOutgoingTwoWayTypedAncestorItemBinding()
 				? SetValuePrivateFlags.SkipSourceUpdate : SetValuePrivateFlags.Default;
 			var item = index == -1 ? null : ItemsSource is { } source
 				? (index < source.Count ? source[index] : null) : Items[index];

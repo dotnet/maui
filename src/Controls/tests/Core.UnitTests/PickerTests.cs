@@ -5676,11 +5676,24 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
-		public void MixedTypedAncestorSelectionPreservesObserverOrderWithFixedItems(bool indexFirst, bool assignItemsSource)
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public void MixedTypedAncestorSelectionPreservesObserverOrderWithFixedItems(bool indexFirst, bool assignItemsSource,
+			bool bindExplicitItems = false)
 		{
 			var previous = new PickerSelectionContext(null, "A", selectedIndex: 0);
 			var next = new PickerSelectionContext(null, "B", selectedIndex: 1);
-			var picker = assignItemsSource ? new Picker { ItemsSource = new[] { "A", "B" } } : new Picker { Items = { "A", "B" } };
+			var picker = new Picker();
+			if (bindExplicitItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items),
+					BindingMode.OneWay, source: new PickerSelectionContext(["A", "B"])));
+			else if (assignItemsSource)
+				picker.ItemsSource = new[] { "A", "B" };
+			else
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
 			var parent = new ContentView { Content = picker, BindingContext = previous };
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
