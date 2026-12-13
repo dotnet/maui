@@ -2981,6 +2981,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false, false, ScrollAnchorMode.Start)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false, false, ScrollAnchorMode.End)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false, false, ScrollAnchorMode.End)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, true, false, ScrollAnchorMode.Start)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true, false, ScrollAnchorMode.Start)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, true, false, ScrollAnchorMode.End)]
 		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundReplacement(ItemsUpdatingScrollMode scrollMode, bool overlap, bool grouped,
 			bool replacementAfter = false, ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
 		{
@@ -2989,9 +2992,6 @@ namespace Microsoft.Maui.DeviceTests
 			view.IsGrouped = grouped;
 			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
-		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, true, false, ScrollAnchorMode.Start)]
-		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true, false, ScrollAnchorMode.Start)]
-		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, true, false, ScrollAnchorMode.End)]
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
