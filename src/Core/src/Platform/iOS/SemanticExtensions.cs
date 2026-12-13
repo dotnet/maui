@@ -477,7 +477,7 @@ namespace Microsoft.Maui.Platform
 			var settings = view as IContentViewAccessibility;
 			bool groupChildren = explicitRole != true && !defaults.HasSemanticHeading
 				&& !defaults.IsAccessibilityElement && !defaults.IsHeading && settings?.HasAccessibleGesture != true
-				&& view.PresentedContent is not null && HasAccessibleSubview(platformView);
+				&& HasAccessibleSubview(platformView);
 
 			var isElement = explicitRole ?? !groupChildren;
 			if (platformView.IsAccessibilityElement != isElement)

@@ -5465,6 +5465,24 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Theory]
+	[InlineData("Eligible", true)]
+	[InlineData("Ineligible", false)]
+	[InlineData("Indexed", true)]
+	[InlineData("IndexedIneligible", false)]
+	public Task ContentRoleRecognizesNativeOnlyAccessibilityProvider(string mode, bool hasAccessibleChild) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var host = new ContentView { AutomationId = mode };
+			SemanticProperties.SetDescription(host, "Chart");
+
+			var handler = CreateHandler<NativeAccessibilityContainerHandler>(host);
+
+			Assert.Null(((IContentView)host).PresentedContent);
+			Assert.Equal(!hasAccessibleChild, handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(hasAccessibleChild, handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	[Fact]
 	public Task ContentRoleVisitsIndexedProviderOnceWhenItReferencesItself() =>
 		InvokeOnMainThreadAsync(() =>
