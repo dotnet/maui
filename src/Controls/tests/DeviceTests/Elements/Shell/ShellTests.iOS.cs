@@ -1248,23 +1248,25 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false, false)]
-		[InlineData(false, true, false, false, false)]
-		[InlineData(true, false, false, false, false)]
-		[InlineData(true, true, false, false, false)]
-		[InlineData(false, true, true, false, false)]
-		[InlineData(true, true, true, false, false)]
-		[InlineData(false, false, false, true, false)]
-		[InlineData(true, false, false, true, false)]
-		[InlineData(false, false, true, true, false)]
-		[InlineData(true, false, true, true, false)]
-		[InlineData(false, false, false, true, true)]
-		[InlineData(true, false, false, true, true)]
-		[InlineData(false, false, true, true, true)]
-		[InlineData(true, false, true, true, true)]
-		[InlineData(false, true, false, true, true)]
-		[InlineData(true, true, true, true, true)]
-		public async Task MoreTabAbsoluteRoutePreparesModalBeforeSelection(bool useShellHandler, bool extendModalStack, bool retainNonModalPrefix, bool replaceModal, bool dropNonModalSuffix)
+		[InlineData(false, false, false, false, false, false)]
+		[InlineData(false, true, false, false, false, false)]
+		[InlineData(true, false, false, false, false, false)]
+		[InlineData(true, true, false, false, false, false)]
+		[InlineData(false, true, true, false, false, false)]
+		[InlineData(true, true, true, false, false, false)]
+		[InlineData(false, false, false, true, false, false)]
+		[InlineData(true, false, false, true, false, false)]
+		[InlineData(false, false, true, true, false, false)]
+		[InlineData(true, false, true, true, false, false)]
+		[InlineData(false, false, false, true, true, false)]
+		[InlineData(true, false, false, true, true, false)]
+		[InlineData(false, false, true, true, true, false)]
+		[InlineData(true, false, true, true, true, false)]
+		[InlineData(false, true, false, true, true, false)]
+		[InlineData(true, true, true, true, true, false)]
+		[InlineData(false, true, false, true, true, true)]
+		[InlineData(true, true, false, true, true, true)]
+		public async Task MoreTabAbsoluteRoutePreparesModalBeforeSelection(bool useShellHandler, bool extendModalStack, bool retainNonModalPrefix, bool replaceModal, bool dropNonModalSuffix, bool matchDormantContinuation)
 		{
 			if (useShellHandler)
 				SetupShellHandlerHierarchy();
@@ -1287,7 +1289,7 @@ namespace Microsoft.Maui.DeviceTests
 			});
 			Routing.RegisterRoute(route, typeof(MoreTabModalPage));
 			Routing.RegisterRoute(secondRoute, secondFactory);
-			Routing.RegisterRoute(continuationRoute, typeof(MoreTabModalPage));
+			Routing.RegisterRoute(continuationRoute, matchDormantContinuation ? typeof(MoreTabQueryPage) : typeof(MoreTabModalPage));
 			Routing.RegisterRoute(detailRoute, typeof(MoreTabQueryPage));
 			try
 			{
@@ -1319,6 +1321,14 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Same(obsoletePage, shell.CurrentPage);
 					}
 
+					Page? dormantContinuation = null;
+					if (matchDormantContinuation)
+					{
+						dormantContinuation = new MoreTabQueryPage();
+						Routing.SetRoute(dormantContinuation, continuationRoute);
+						await shell.Navigation.PushAsync(dormantContinuation, false).WaitAsync(TimeSpan.FromSeconds(5));
+					}
+
 					if (retainNonModalPrefix || dropNonModalSuffix)
 						await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -1329,7 +1339,7 @@ namespace Microsoft.Maui.DeviceTests
 					var tabs = shell.CurrentItem;
 					var moreTab = tabs.Items[5];
 					Assert.Same(modal, Assert.Single(moreTab.Navigation.ModalStack));
-					Assert.Equal(1 + (retainNonModalPrefix ? 1 : 0) + (dropNonModalSuffix ? 1 : 0), moreTab.Stack.Count);
+					Assert.Equal(1 + (retainNonModalPrefix ? 1 : 0) + (dropNonModalSuffix ? 1 : 0) + (matchDormantContinuation ? 1 : 0), moreTab.Stack.Count);
 					int? firstQueryModalCount = null;
 					if (replaceModal)
 					{
@@ -1365,6 +1375,11 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Same(moreTab, shell.CurrentItem.CurrentItem);
 						Assert.Equal((shell.CurrentPage, "new", extendModalStack ? 2 : 1, retainNonModalPrefix ? 2 : 1, retainNonModalPrefix ? "new-detail" : null), Assert.Single(selection));
 						Assert.Equal(extendModalStack ? 2 : 1, shell.Navigation.ModalStack.Count);
+						if (dormantContinuation != null)
+						{
+							Assert.Equal(continuationRoute, Routing.GetRoute(shell.CurrentPage));
+							Assert.NotSame(dormantContinuation, shell.CurrentPage);
+						}
 						if (replaceModal)
 						{
 							Assert.Equal(0, firstQueryModalCount);

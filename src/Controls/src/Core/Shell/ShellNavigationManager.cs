@@ -235,14 +235,13 @@ namespace Microsoft.Maui.Controls
 					int modalCount = modalStack.Count;
 					int nextRouteIndex = 0;
 					AdvanceRetainedPrefix();
-					// Under a modal, the replacement can remove an obsolete suffix without pushing to More.
-					bool replacesModalAfterTrimmingSuffix = modalCount > 0 &&
-						nextRouteIndex < nonModalCount - 1 && nextRouteIndex < routes.Count &&
-						Routing.GetRoute(stack[nonModalCount]) != routes[nextRouteIndex] &&
-						CanTrimNonModalSuffix();
+					bool trimsNonModalSuffix = modalCount > 0 && nextRouteIndex < nonModalCount - 1;
+					bool firstModalMatches = modalCount > 0 && nextRouteIndex < routes.Count &&
+						Routing.GetRoute(stack[nonModalCount]) == routes[nextRouteIndex];
+					bool retainsModalAfterTrimming = trimsNonModalSuffix && firstModalMatches && CanTrimNonModalSuffix();
 					bool canProbe = modalCount == 0
 						? CanProbeMoreRoute(stack, routes, nextRouteIndex)
-						: nextRouteIndex == nonModalCount - 1 || replacesModalAfterTrimmingSuffix;
+						: retainsModalAfterTrimming || !firstModalMatches;
 					if (!canProbe && modalCount == 0 && nextActiveSection.TryPruneMoreTabStackForRouteExtension(routes))
 					{
 						stack = nextActiveSection.Stack;
@@ -259,11 +258,18 @@ namespace Microsoft.Maui.Controls
 						preparedPages = new (Page, bool)[routes.Count];
 						if (modalCount > 0)
 						{
-							// The first modal doesn't match; dismiss it before a replacement query can observe it.
+							// Prune the inactive stack and reconcile its modals before creating a replacement route.
 							await nextActiveSection.PrepareMoreTabModalReplacement(navigationRequest, parameters, services, preparedPages);
 						}
 
-						if (modalCount == 0 || StackStillMatches())
+						if (retainsModalAfterTrimming)
+						{
+							// A retained modal's query can change either stack.
+							var currentModals = nextActiveSection.Navigation.ModalStack;
+							deferGlobalRouteUntilMoreTabIsSelected = !TrimmedPrefixStillMatches(nextActiveSection.Stack) ||
+								currentModals.Count == 0 || !ReferenceEquals(currentModals[0], stack[nonModalCount]);
+						}
+						else if (modalCount == 0 || StackStillMatches())
 						{
 							var page = nextActiveSection.CreateGlobalRoutePage(navigationRequest, nextRouteIndex, parameters, services);
 							preparedPages[nextRouteIndex] = (page, true);
@@ -278,20 +284,23 @@ namespace Microsoft.Maui.Controls
 						bool StackStillMatches()
 						{
 							var currentStack = nextActiveSection.Stack;
-							if (replacesModalAfterTrimmingSuffix)
-							{
-								if (currentStack.Count != nextRouteIndex + 1)
-									return false;
-
-								for (int i = 0; i < currentStack.Count; i++)
-									if (!ReferenceEquals(currentStack[i], snapshot[i]))
-										return false;
-							}
-
 							return nextActiveSection.Navigation.ModalStack.Count == 0 &&
 								StackStartsWithGlobalRoutes(currentStack, routes, nextRouteIndex) &&
 								CanProbeMoreRoute(currentStack, routes, nextRouteIndex) &&
-								(replacesModalAfterTrimmingSuffix || currentStack.SequenceEqual(snapshot, ShellSection.PageReferenceComparer.Instance));
+								(trimsNonModalSuffix ? TrimmedPrefixStillMatches(currentStack) :
+									currentStack.SequenceEqual(snapshot, ShellSection.PageReferenceComparer.Instance));
+						}
+
+						bool TrimmedPrefixStillMatches(IReadOnlyList<Page> currentStack)
+						{
+							if (currentStack.Count != nextRouteIndex + 1)
+								return false;
+
+							for (int i = 0; i < currentStack.Count; i++)
+								if (!ReferenceEquals(currentStack[i], snapshot[i]))
+									return false;
+
+							return true;
 						}
 					}
 
