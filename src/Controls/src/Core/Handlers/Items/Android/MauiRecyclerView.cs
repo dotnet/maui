@@ -1334,11 +1334,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool TryQueueEdgeScroll(TAdapter adapter, bool end, bool animate, long requestId)
 		{
 			var layoutGeneration = _itemsLayoutGeneration;
-			return adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+			var dispatcher = adapter.CollectionChangedDispatcher;
+			return dispatcher.TryDispatchAfterPendingChanges(ReplayEdgeScroll);
+
+			void ReplayEdgeScroll()
 			{
-				if (CanReplayScroll(adapter, layoutGeneration))
+				if (requestId > _lastAcceptedScrollRequest && CanReplayScroll(adapter, layoutGeneration) &&
+					!dispatcher.TryDispatchAfterPendingChanges(ReplayEdgeScroll))
 					ScrollToEdge(end, animate, requestId);
-			});
+			}
 		}
 
 		bool ScrollToEdge(bool end, bool animate, long requestId)

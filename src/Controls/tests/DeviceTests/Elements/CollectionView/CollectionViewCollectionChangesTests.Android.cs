@@ -3966,6 +3966,43 @@ namespace Microsoft.Maui.DeviceTests
 				(view, _) => view.ScrollToEnd(animate: false), reachesAppend: true);
 
 		[Fact]
+		public Task ScrollToEndWinsOverAppendFromInsertionObserver()
+		{
+			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				Layout(recycler);
+				var manager = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 4,
+					onFirstInsert: _ => items.Add("observer append"));
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Task.Run(() => items[0] = "replacement").GetAwaiter().GetResult();
+					items.Add("first append");
+					items.Add("second append");
+					Assert.Equal(100, adapter.ItemCount);
+					view.ScrollToEnd(animate: false);
+
+					await DispatchBarrier(view);
+					Assert.Equal(4, observer.Events.Count);
+					Assert.Equal("observer append", adapter.ItemsSource.GetItem(102));
+					Layout(recycler);
+					Assert.Equal(102, manager.FindLastVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public Task ScrollToStartSupersedesQueuedScrollToEnd() =>
 			AssertScrollToQueuedAppend(ItemsUpdatingScrollMode.KeepItemsInView, (view, _) =>
 			{
