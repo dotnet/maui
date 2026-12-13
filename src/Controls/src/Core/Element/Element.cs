@@ -1196,7 +1196,7 @@ namespace Microsoft.Maui.Controls
 			EffectControlProvider = (Handler != null) ? this : null;
 			var handlerChanged = HandlerChanged;
 #if IOS || MACCATALYST
-			TrackHandlerLifecycleCallbacks(handlerChanged);
+			TrackHandlerLifecycleCallbacks(handlerChanged, changing: false);
 #endif
 			handlerChanged?.Invoke(this, EventArgs.Empty);
 			OnHandlerChanged();
@@ -1206,23 +1206,42 @@ namespace Microsoft.Maui.Controls
 		{
 			var handlerChanging = HandlerChanging;
 #if IOS || MACCATALYST
-			TrackHandlerLifecycleCallbacks(handlerChanging);
+			TrackHandlerLifecycleCallbacks(handlerChanging, changing: true);
 #endif
 			handlerChanging?.Invoke(this, args);
 			OnHandlerChanging(args);
 		}
 
 #if IOS || MACCATALYST
-		void TrackHandlerLifecycleCallbacks(Delegate callbacks)
+		sealed class HandlerLifecycleDispatch(bool changing, bool changed)
+		{
+			internal bool Changing { get; } = changing;
+			internal bool Changed { get; } = changed;
+		}
+
+		static readonly ConditionalWeakTable<Type, HandlerLifecycleDispatch> s_handlerLifecycleDispatch = new();
+
+		HandlerLifecycleDispatch CacheHandlerLifecycleDispatch(Type type) =>
+			s_handlerLifecycleDispatch.GetValue(type, _ => new(
+				new Action<HandlerChangingEventArgs>(OnHandlerChanging).Method.DeclaringType.Assembly != typeof(Element).Assembly,
+				new Action(OnHandlerChanged).Method.DeclaringType.Assembly != typeof(Element).Assembly));
+
+		void TrackHandlerLifecycleCallbacks(Delegate callbacks, bool changing)
 		{
 			if (!RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
 				return;
 
-			// A derived control can override either virtual hook, even with no event subscribers.
-			if (GetType().Assembly != typeof(Element).Assembly)
+			var type = GetType();
+			if (type.Assembly != typeof(Element).Assembly)
 			{
-				Microsoft.Maui.Platform.SemanticExtensions.NotifyHandlerLifecycleCallback();
-				return;
+				// Inspect virtual dispatch once per type, including inherited app overrides.
+				var dispatch = s_handlerLifecycleDispatch.TryGetValue(type, out var cached)
+					? cached : CacheHandlerLifecycleDispatch(type);
+				if (changing ? dispatch.Changing : dispatch.Changed)
+				{
+					Microsoft.Maui.Platform.SemanticExtensions.NotifyHandlerLifecycleCallback();
+					return;
+				}
 			}
 
 			foreach (var callback in Delegate.EnumerateInvocationList(callbacks))

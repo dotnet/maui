@@ -891,6 +891,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(DecorationWrapper.None, false)]
 	[InlineData(DecorationWrapper.ContentView, false)]
+	[InlineData(DecorationWrapper.DerivedContentView, false)]
 	[InlineData(DecorationWrapper.Border, false)]
 	[InlineData(DecorationWrapper.Grid, false)]
 	[InlineData(DecorationWrapper.GridWithBorder, false)]
@@ -2556,11 +2557,16 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	{
 		None,
 		ContentView,
+		DerivedContentView,
 		Border,
 		Grid,
 		GridWithBorder,
 		BorderWithGrid,
 		GridWithBorderWithGrid,
+	}
+
+	sealed class InheritedLifecycleContentView : ContentView
+	{
 	}
 
 	sealed class IncrementalAccessibilityTemplateSelector(BoxView sentinel, DecorationWrapper wrapper, bool clipped = false) : DataTemplateSelector
@@ -2589,6 +2595,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	static View WrapDecoration(View child, DecorationWrapper wrapper) => wrapper switch
 	{
 		DecorationWrapper.ContentView => new ContentView { Content = child },
+		DecorationWrapper.DerivedContentView => new InheritedLifecycleContentView { Content = child },
 		DecorationWrapper.Border => new Border { Content = child },
 		DecorationWrapper.Grid => new Grid { child, new BoxView() },
 		DecorationWrapper.GridWithBorder => new Grid { new Border { Content = child }, new BoxView() },
