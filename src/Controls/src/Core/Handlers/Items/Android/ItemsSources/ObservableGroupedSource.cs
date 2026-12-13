@@ -10,6 +10,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	internal class ObservableGroupedSource : IGroupableItemsViewSource, ICollectionChangedNotifier, IObservableItemsViewSource
 	{
 		const int TooManyNativeMoveDestinations = -2;
+		const int MaxPendingNativeRangeChanges = 64;
 		readonly GroupableItemsView _groupableItemsView;
 		readonly ICollectionChangedNotifier _notifier;
 		readonly IList _groupSource;
@@ -695,7 +696,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (Math.Min(liveEnd, publishedEnd) - (group.HasFooter ? 1 : 0) < position
 						|| Math.Max(liveEnd, publishedEnd) + (_hasGroupHeaders ? 1L : 0) > end)
 					{
-						(_pendingNativeRangeChanges ??= new()).Insert(rangeIndex, (position, end));
+						var pending = _pendingNativeRangeChanges ??= new();
+						if (pending.Count == MaxPendingNativeRangeChanges)
+						{
+							// Bound positional bookkeeping for fragmented bursts. The next
+							// managed update must reset rather than trust the disputed counts.
+							pending.Clear();
+							_nativeGroupCountsUncertain = true;
+						}
+						else
+						{
+							pending.Insert(rangeIndex, (position, end));
+						}
 						return;
 					}
 					shifted = true;

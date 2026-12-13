@@ -4744,6 +4744,42 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.InRange(ranges.IndexReads, 1, maxReads);
 		}
 
+		[Fact]
+		public async Task FragmentedNativeChangesUseResetRatherThanDisputedCounts()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = Enumerable.Repeat("First", 201).ToList();
+				var second = new List<string> { "Second" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					second.AddRange(first.GetRange(1, 200));
+					first.RemoveRange(1, 200);
+					for (var position = 199; position > 0; position -= 2)
+						adapter.NotifyItemChanged(position);
+
+					groups.RemoveAt(0);
+					Assert.Empty(observer.Removals);
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(201, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		sealed class IndexReadCountingNativeRanges(IList<(int Start, long End)> ranges)
 			: Collection<(int Start, long End)>(ranges), IReadOnlyList<(int Start, long End)>
 		{
