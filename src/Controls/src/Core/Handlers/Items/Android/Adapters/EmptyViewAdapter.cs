@@ -760,7 +760,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ContentView { Content: null, ControlTemplate: null } contentView
 					when element.GetType() == typeof(ContentView) && !HasStatesOrTriggers(contentView) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
-						(property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
+						(property == Element.AutomationIdProperty || property == Element.ClassIdProperty ||
+							property == VisualElement.ZIndexProperty ||
 							property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
 							property == VisualElement.WidthRequestProperty ||
 							property == SemanticProperties.DescriptionProperty || property == SemanticProperties.HintProperty ||
@@ -774,9 +775,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
 					element.HasBindingsOtherThan(!inheritsDisabled && contentView.IsEnabled && HasNoGridDefinitions(child)
 						? static (property, binding) => IsPlainContainerNonSizingBinding(property, binding) ||
-							(property == SemanticProperties.HintProperty && HasExplicitSource(binding))
+							(IsSemanticTextProperty(property) && HasExplicitSource(binding))
 						: static (property, binding) => IsExplicitSourceContainerPresentationBinding(property, binding) ||
-							(property == SemanticProperties.HintProperty && HasExplicitSource(binding))),
+							(IsSemanticTextProperty(property) && HasExplicitSource(binding))),
 				ContentView { Content: VerticalStackLayout { Count: 0 } child, ControlTemplate: null } contentView
 					when element.GetType() == typeof(ContentView) && child.GetType() == typeof(VerticalStackLayout) &&
 						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
@@ -907,7 +908,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsStockLeafStackNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsNonSizingLeafStackBinding(property, binding) ||
-			((property == VisualElement.WidthRequestProperty || property == VisualElement.BackgroundProperty || IsSemanticTextProperty(property) ||
+			((property == VisualElement.WidthRequestProperty || property == VisualElement.BackgroundProperty ||
+				IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty ||
 				IsTransformProperty(property)) && HasExplicitSource(binding));
 
 		static bool IsPlainContainerNonSizingBinding(BindableProperty property, BindingBase binding) =>
