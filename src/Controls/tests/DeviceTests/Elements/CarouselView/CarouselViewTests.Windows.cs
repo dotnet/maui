@@ -971,13 +971,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(120, false)]
-		[InlineData(-120, true)]
-		public async Task LoopedVerticalCarouselStillStartsAfterWheelThatCannotMoveIt(int delta, bool isHorizontal)
+		[InlineData(120, false, true)]
+		[InlineData(-120, true, true)]
+		[InlineData(-120, false, false)]
+		public async Task LoopedVerticalCarouselStillStartsAfterWheelThatCannotMoveIt(int delta, bool isHorizontal, bool isSwipeEnabled)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsSwipeEnabled = isSwipeEnabled;
 			bool wheelObserved = false;
 			carouselView.HandlerChanged += (_, _) =>
 			{
@@ -996,11 +998,9 @@ namespace Microsoft.Maui.DeviceTests
 					list.LayoutUpdated -= SimulateBoundaryWheel;
 					var scrollViewer = list.GetChildren<WScrollViewer>().Single();
 					Assert.Equal(0d, scrollViewer.VerticalOffset);
-					if (isHorizontal)
-					{
-						Assert.NotEqual(Microsoft.UI.Xaml.Controls.ScrollMode.Disabled, scrollViewer.VerticalScrollMode);
-						Assert.True(scrollViewer.ScrollableHeight > 0, "A forward vertical wheel must be able to supersede startup here.");
-					}
+					Assert.Equal(!isSwipeEnabled, scrollViewer.VerticalScrollMode == Microsoft.UI.Xaml.Controls.ScrollMode.Disabled);
+					if (delta < 0)
+						Assert.True(scrollViewer.ScrollableHeight > 0, "The offset must have room to move forward if vertical wheel input is accepted.");
 
 					wheelObserved = true;
 					InvokeWheelListener(handler, scrollViewer, delta, isHorizontal);
@@ -1017,6 +1017,11 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(items[0], carouselView.CurrentItem);
 
 				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				if (!isSwipeEnabled)
+				{
+					carouselView.IsSwipeEnabled = true;
+					Assert.True(await Wait(() => scrollViewer.VerticalScrollMode != Microsoft.UI.Xaml.Controls.ScrollMode.Disabled));
+				}
 				await DrainDispatcherQueueAsync(scrollViewer);
 				var itemHeight = GetItemContainer(handler, physicalPosition).ActualHeight;
 				var initialOffset = scrollViewer.VerticalOffset;
