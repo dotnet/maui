@@ -496,9 +496,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			var current = ItemsView;
 			var itemsVersion = ItemsVersion;
-			// Keep the original Scrolled ordering when zero is the first page and no scroll is in flight.
+			// Inter-group spacing changes the page stride, not the first page's offset.
 			bool preserveScrollOrder = InitialPositionSet && !IsHorizontal &&
-				current is { Loop: false, ItemsLayout: LinearItemsLayout { ItemSpacing: 0 } } &&
+				current is { Loop: false, ItemsLayout: LinearItemsLayout } &&
 				current.PeekAreaInsets.Top == 0 && current.PeekAreaInsets.Bottom == 0 &&
 				!_orientationChangePending && !_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
 				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive();

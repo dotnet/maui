@@ -512,8 +512,10 @@ namespace Microsoft.Maui.DeviceTests
 			AssertSourceOffsetRepairRedirectCentersReplacementItem(mode, loop: loop, firstCurrentItem: 1,
 				equalItems: equalItems, animate: animate);
 
-		[Fact]
-		public async Task FullPageVerticalReplacementReportsOffsetResetBeforeSelectionReset()
+		[Theory]
+		[InlineData(0)]
+		[InlineData(8)]
+		public async Task FullPageVerticalReplacementReportsOffsetResetBeforeSelectionReset(int itemSpacing)
 		{
 			SetupCarouselViewHandler2();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -526,7 +528,11 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 300,
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
-				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = SnapPointsType.None,
+					ItemSpacing = itemSpacing
+				},
 				IsScrollAnimated = false,
 				ItemsSource = items,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -536,6 +542,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
 				await WaitForInitialPosition(controller);
+				Assert.False(controller.IsScrollInteractionActive());
 				Assert.Same(items[2], carousel.CurrentItem);
 				Assert.True(controller.CollectionView.ContentOffset.Y > 0);
 				var events = new List<string>();
@@ -592,7 +599,10 @@ namespace Microsoft.Maui.DeviceTests
 				return;
 			}
 
-			bool clampedFirstPage = useNegativePeek && target == 0;
+			// A non-looping full-page layout now reports Scrolled before resetting selection.
+			// Use paging-axis peek to exercise the late offset repair instead.
+			bool negativePeek = useNegativePeek || (!loop && !clampedLastPage);
+			bool clampedFirstPage = negativePeek && target == 0;
 			bool debouncesPositionRedirect = scrollToMode is null && !useCurrentItem && OperatingSystem.IsIOSVersionAtLeast(26);
 			SetupCarouselViewHandler2();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -615,7 +625,7 @@ namespace Microsoft.Maui.DeviceTests
 					ItemSpacing = !loop && !useNegativePeek && !clampedLastPage ? 8 : 0
 				},
 				PeekAreaInsets = clampedLastPage ? new Thickness(0, 20) :
-					useNegativePeek ? new Thickness(0, -20) : Thickness.Zero,
+					negativePeek ? new Thickness(0, -20) : Thickness.Zero,
 				IsScrollAnimated = false,
 				ItemsSource = items,
 				IndicatorView = indicator,
@@ -706,7 +716,22 @@ namespace Microsoft.Maui.DeviceTests
 							Math.Abs((double)(collectionView.ContentOffset.Y - maximumOffset)) <= 1 &&
 							Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) > 1;
 					}
-					return clampedFirstPage || Math.Abs((double)(frame.GetMidY() - collectionView.Bounds.GetMidY())) <= 1;
+
+					double centerDelta = (double)(frame.GetMidY() - collectionView.Bounds.GetMidY());
+					if (clampedFirstPage)
+					{
+						if (useNegativePeek)
+						{
+							// The separate Mac Catalyst edge regression only requires a visible selection.
+							return true;
+						}
+
+						double offset = collectionView.ContentOffset.Y;
+						double minimumOffset = -collectionView.AdjustedContentInset.Top;
+						return Math.Abs(offset - Math.Max(minimumOffset, offset + centerDelta)) <= 1;
+					}
+
+					return Math.Abs(centerDelta) <= 1;
 				}, message: "The redirect did not bring the requested replacement item into view.");
 				if (!debouncesPositionRedirect)
 				{
@@ -3109,6 +3134,7 @@ namespace Microsoft.Maui.DeviceTests
 					SnapPointsType = SnapPointsType.None,
 					ItemSpacing = fromOffsetRepair && !loop ? 8 : 0
 				},
+				PeekAreaInsets = fromOffsetRepair && !loop ? new Thickness(0, -20) : Thickness.Zero,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
