@@ -1936,17 +1936,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			if (count == 1 && groupCount == 1 && aliasStart >= 0 && aliasStart < start && snapshotEnd == 0
-				&& !_hasGroupHeaders && !_hasGroupFooters && _groupableItemsView.ItemTemplate == null
+				&& !_hasGroupHeaders && !_hasGroupFooters
 				&& _groupItems[aliasStart] is IList && _groupItems[start] is IList
 				&& _groups[aliasStart] is ListSource && _groups[start] is ListSource
 				&& _groupCounts[aliasStart] == 1
 				&& AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var legacy) && legacy
 				&& _groupSource.IndexOf(args.NewItems[0]) == start
 				&& _groupSource.IndexOf(args.OldItems[0]) == aliasStart
-				&& RowsMatchForLegacyAlias(_groups[aliasStart].GetItem(0), _groups[start].GetItem(0)))
+				&& RowsMatchForLegacyAlias(_groups[aliasStart].GetItem(0), _groups[start].GetItem(0),
+					_groupableItemsView.ItemTemplate == null))
 			{
 				// The opt-in reports only the first alias, even across intervening groups,
-				// when row identity or string text matches and no snapshot needs a refresh.
+				// when the row is shared or the same text is rendered without a template.
 				// Edits to other live rows still require their own notification.
 				_notifier.NotifyItemChanged(this, GetAbsolutePosition(_groups[aliasStart], 0));
 				return;
@@ -1978,9 +1979,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			NotifyRefreshedRows(refreshStart, refreshEnd);
 		}
 
-		static bool RowsMatchForLegacyAlias(object alias, object replacement) =>
+		static bool RowsMatchForLegacyAlias(object alias, object replacement, bool allowEqualText) =>
 			ReferenceEquals(alias, replacement)
-			|| alias is string aliasText && replacement is string replacementText
+			|| allowEqualText && alias is string aliasText && replacement is string replacementText
 				&& string.Equals(aliasText, replacementText, StringComparison.Ordinal);
 
 		static bool ContainsSameGroup(IList groups, object group)

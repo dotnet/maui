@@ -3674,11 +3674,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false, 1, 0)]
-		[InlineData(false, false, 2, 0)]
-		[InlineData(true, true, 0, 1)]
+		[InlineData(true, false, false, 1, 0)]
+		[InlineData(false, false, false, 2, 0)]
+		[InlineData(true, true, false, 0, 1)]
+		[InlineData(true, false, true, 1, 0)]
+		[InlineData(false, false, true, 2, 0)]
 		public async Task IndexlessReplacementOfSingleRowAliasPreservesSharedNonStringIdentity(
-			bool shareRow, bool strict, int changedRows, int resetCount)
+			bool shareRow, bool strict, bool templated, int changedRows, int resetCount)
 		{
 			SetupBuilder();
 
@@ -3696,6 +3698,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					IsGrouped = true,
 					ItemsSource = groups,
+					ItemTemplate = templated ? new DataTemplate(() => new Label()) : null,
 				});
 				using var observer = new ChangeObserver();
 				recyclerView.SetAdapter(adapter);
@@ -3704,8 +3707,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					System.AppContext.SetSwitch(legacySwitch, true);
 					System.AppContext.SetSwitch(strictSwitch, strict);
-					groups.ReplaceWithoutIndex(1,
-						new List<AliasRow> { shareRow ? row : new AliasRow("Shared") });
+					var replacement = shareRow ? row : new AliasRow("Shared");
+					groups.ReplaceWithoutIndex(1, new List<AliasRow> { replacement });
 
 					if (changedRows == 0)
 						Assert.Empty(observer.Changes);
@@ -3713,6 +3716,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal((0, changedRows), Assert.Single(observer.Changes));
 					Assert.Equal(resetCount, observer.ResetCount);
 					Assert.Equal(2, adapter.ItemCount);
+					Assert.Same(row, adapter.ItemsSource.GetItem(0));
+					Assert.Same(replacement, adapter.ItemsSource.GetItem(1));
 				}
 				finally
 				{
