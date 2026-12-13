@@ -948,7 +948,7 @@ namespace Microsoft.Maui.DeviceTests
 					var scrollViewer = list.GetChildren<WScrollViewer>().Single();
 					Assert.Equal(0d, scrollViewer.VerticalOffset);
 					wheelObserved = true;
-					InvokePrivateMethod(handler, "OnUserScrollStarting", 120);
+					InvokeWheelListener(handler, scrollViewer, 120);
 					Assert.True(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
 				}
 			};
@@ -983,7 +983,10 @@ namespace Microsoft.Maui.DeviceTests
 				SetPrivateField(handler, "_initialVerticalLoopIndex", initialIndex);
 				SetPrivateField(handler, "_initialVerticalLoopScrollPending", true);
 				if (wheelInput)
-					InvokePrivateMethod(handler, "OnUserScrollStarting", -120);
+				{
+					InvokeWheelListener(handler, scrollViewer, -120);
+					Assert.False(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+				}
 				else
 					InvokePrivateMethod(handler, "OnScrollViewerPointerPressed", scrollViewer, null);
 				try
@@ -1001,6 +1004,22 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(2, carouselView.Position);
 				Assert.Same(items[2], carouselView.CurrentItem);
 			});
+		}
+
+		static void InvokeWheelListener(CarouselViewHandler handler, WScrollViewer scrollViewer, int delta)
+		{
+			// WinUI supplies the routed event args; substitute only the values read from them.
+			var previous = handler.ScrollViewerWheelInputProvider;
+			handler.ScrollViewerWheelInputProvider = (_, _) => (delta, false);
+			try
+			{
+				var listener = GetPrivateField<Microsoft.UI.Xaml.Input.PointerEventHandler>(handler, "_scrollViewerPointerWheelChanged");
+				listener(scrollViewer, null);
+			}
+			finally
+			{
+				handler.ScrollViewerWheelInputProvider = previous;
+			}
 		}
 
 		[Fact]

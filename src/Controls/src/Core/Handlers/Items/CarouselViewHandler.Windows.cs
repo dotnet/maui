@@ -445,6 +445,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool InitialPositionSet { get; private set; }
 
+		internal Func<ScrollViewer, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs, (int Delta, bool IsHorizontal)> ScrollViewerWheelInputProvider { get; set; }
 
 		void UpdateIsBounceEnabled()
 		{
@@ -1239,9 +1240,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (sender is not ScrollViewer scrollViewer || !ReferenceEquals(scrollViewer, _scrollViewer))
 				return;
 
-			var properties = _initialVerticalLoopScrollPending ? args?.GetCurrentPoint(scrollViewer).Properties : null;
-			OnUserScrollStarting(scrollViewer.VerticalScrollMode != WScrollMode.Disabled
-				&& properties is { IsHorizontalMouseWheel: false } ? properties.MouseWheelDelta : 0);
+			var delta = 0;
+			if (_initialVerticalLoopScrollPending && scrollViewer.VerticalScrollMode != WScrollMode.Disabled)
+			{
+				var input = ScrollViewerWheelInputProvider?.Invoke(scrollViewer, args) ?? GetScrollViewerWheelInput(scrollViewer, args);
+				if (!input.IsHorizontal)
+					delta = input.Delta;
+			}
+			OnUserScrollStarting(delta);
+		}
+
+		static (int Delta, bool IsHorizontal) GetScrollViewerWheelInput(ScrollViewer scrollViewer, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+		{
+			var properties = args?.GetCurrentPoint(scrollViewer).Properties;
+			return properties is null ? default : (properties.MouseWheelDelta, properties.IsHorizontalMouseWheel);
 		}
 
 		void OnUserScrollStarting(int? verticalWheelDelta = null)
