@@ -2496,6 +2496,47 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task DetachedGroupedAdapterCanOptIntoSynchronousDisposal(bool notify)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string switchName = "Microsoft.Maui.Controls.Android.AssumeNoReentrantDetachedGroupedAdapterDisposal";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var observer = new ChangeObserver();
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new ObservableCollection<List<string>> { new() { "Initial" } }
+				});
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					System.AppContext.SetSwitch(switchName, true);
+					if (notify)
+					{
+						adapter.NotifyItemChanged(0);
+						Assert.Equal((0, 1), Assert.Single(observer.Changes));
+					}
+					recyclerView.SetAdapter(null);
+					adapter.Dispose();
+					Assert.False(adapter.PeerReference.IsValid);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+					if (adapter.PeerReference.IsValid)
+						adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task AdapterCanDetachInsideNativeInsertionCallback(bool dispose)
 		{
 			SetupBuilder();

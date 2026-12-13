@@ -277,10 +277,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					ItemsSource?.Dispose();
 					ItemsView.PropertyChanged -= ItemsViewPropertyChanged;
 
-					// Keep the Java peer alive until we can unregister outside any
-					// in-progress reverse-index dispatch.
-					if (_groupCountObserver != null && ItemsView.Dispatcher.Dispatch(FinishDisposingGroupCounts))
-						return;
+					if (_groupCountObserver is { } observer)
+					{
+						// App observers can still be in AndroidX's reverse traversal after
+						// detachment. By default the Java peer stays valid until the next
+						// dispatcher turn. Apps that dispose detached adapters only outside
+						// observer callbacks can opt into the previous synchronous lifetime.
+						var synchronous = _attachedRecyclerViews == 0 && !observer.IsDispatching
+							&& AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.AssumeNoReentrantDetachedGroupedAdapterDisposal",
+								out var enabled) && enabled;
+						if (synchronous)
+							StopObservingGroupCounts();
+						else if (ItemsView.Dispatcher.Dispatch(FinishDisposingGroupCounts))
+							return;
+					}
 				}
 
 				base.Dispose(disposing);
