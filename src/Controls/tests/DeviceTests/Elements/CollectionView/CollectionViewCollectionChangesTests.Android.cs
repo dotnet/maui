@@ -3100,6 +3100,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		public Task RootAppendCompatibilityPreservesPendingChildReplacement(bool synchronous, bool repeated,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset)
 		{

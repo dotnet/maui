@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Controls
 	/// before attaching the adapter so RecyclerView receives the original insertion before the nested notification.
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
 	/// uniquely occurring groups when no other changes are pending.
-	/// In either scroll mode, this switch also lets an append of new list groups to the root precede indexed
+	/// In all three scroll modes with this anchor mode, the switch also lets an append of new list groups to the root precede indexed
 	/// background replacements in one uniquely occurring child group.
 	/// With the same anchor mode, the switch also restores synchronous insertions after every queued replacement
 	/// range in <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> in an ungrouped collection or a
