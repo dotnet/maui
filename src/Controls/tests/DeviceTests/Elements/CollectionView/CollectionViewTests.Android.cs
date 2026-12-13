@@ -2855,7 +2855,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task IndexlessRangeRefreshFindsRepeatedPrefixAndDetectsOverlappingMatches(bool ambiguous)
+		public async Task IndexlessRangeRefreshFindsRepeatedPrefixAndPreservesSafeOverlappingMatches(bool ambiguous)
 		{
 			SetupBuilder();
 
@@ -2877,7 +2877,7 @@ namespace Microsoft.Maui.DeviceTests
 				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
 				groups.RefreshRangeWithoutIndex(refreshed);
 
-				Assert.Equal(ambiguous ? ("Reset", -1, 0) : ("Change", groupCount + 1 - rangeLength, rangeLength),
+				Assert.Equal(ambiguous ? ("Change", 0, rangeLength * 2) : ("Change", groupCount + 1 - rangeLength, rangeLength),
 					Assert.Single(notifier.Changes));
 				if (!ambiguous)
 					Assert.InRange(refreshed.IndexReads, 1, groupCount * 8);
@@ -2901,7 +2901,9 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(4, true, false, false, 4)]
-		[InlineData(4, false, false, false, 0)]
+		[InlineData(4, false, false, false, 4)]
+		[InlineData(4, false, true, false, 0)]
+		[InlineData(3, false, false, false, 0)]
 		[InlineData(4, true, true, false, 0)]
 		[InlineData(3, true, false, false, 0)]
 		[InlineData(4, true, false, true, 8)]

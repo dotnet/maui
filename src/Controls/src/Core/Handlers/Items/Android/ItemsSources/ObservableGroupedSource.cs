@@ -1426,7 +1426,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						if (start >= 0)
 						{
-							legacyOverlap = legacy && !strict && !changesReferences;
+							legacyOverlap = !strict && !changesReferences && (legacy || !_hasGroupHeaders && !_hasGroupFooters);
 							return legacyOverlap ? start : -1;
 						}
 						start = n - matched + 1;
