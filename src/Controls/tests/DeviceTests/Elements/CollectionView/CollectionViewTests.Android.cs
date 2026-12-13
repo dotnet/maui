@@ -3144,6 +3144,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(0, 4, false)]
+		[InlineData(1, 2, false)]
+		[InlineData(0, 4, true)]
+		[InlineData(1, 2, true)]
+		public async Task UniqueIndexlessGroupRefreshRetainsHistoricalRangeWhenInBounds(int index, int changedRows, bool strict)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string switchName = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(switchName, out var previousStrict);
+				var groups = new IndexlessGroupCollection { new List<string> { "A", "B" }, new List<string> { "C", "D" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					System.AppContext.SetSwitch(switchName, strict);
+					groups.RefreshWithoutIndex(groups[index]);
+
+					Assert.Equal((index * 2, changedRows), Assert.Single(observer.Changes));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(4, adapter.ItemCount);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousStrict);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, 4)]
 		[InlineData(1, 2)]
 		public async Task IndexedEqualSizeReplacementRetainsHistoricalRangeWhenInBounds(int index, int changedRows)

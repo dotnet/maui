@@ -1635,6 +1635,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var refreshesSameGroup = groupCount == 1 && SameGroup(args.OldItems[0], args.NewItems[0]);
 			var end = start + groupCount;
 			for (int n = 0; n < _groups.Count; n++)
 			{
@@ -1681,7 +1682,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if ((indexed || legacyOverlap) && count > 1)
+			if ((indexed || legacyOverlap || refreshesSameGroup) && count > 1)
 			{
 				var position = GetAbsolutePosition(_groups[start], 0);
 				var legacyCount = 2L * count;
