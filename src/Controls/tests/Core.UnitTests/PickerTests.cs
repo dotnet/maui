@@ -6748,6 +6748,58 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			GC.KeepAlive(owner);
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public void TypedAncestorItemRetainsNotificationOrderWithCompositeItemsAndIndependentHandler(bool replaceItems, bool editItems)
+		{
+			var picker = new Picker();
+			var previous = new PickerSelectionContext(null, "A") { Caption = "Previous" };
+			var next = new PickerSelectionContext(null, "B") { Caption = "Next" };
+			var parent = new ContentView { BindingContext = previous, Content = picker };
+			var options = new PickerOptionsHost();
+			picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
+			{
+				Bindings = [new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay, source: options)],
+				Converter = new PickerItemConverter(),
+				Mode = BindingMode.OneWay
+			});
+			new IndependentPickerHandler(new PropertyMapper<IPicker, IViewHandler>()).SetVirtualView(picker);
+			if (replaceItems || editItems)
+			{
+				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+				picker.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName != nameof(Picker.Title) || picker.Title != "Next")
+						return;
+					if (replaceItems)
+						options.ReplaceItems(new ObservableCollection<string> { "B", "C" });
+					else
+						options.Items.RemoveAt(0);
+				};
+			}
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+				model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
+			{
+				Mode = BindingMode.TwoWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			var previousWrites = previous.ItemWrites;
+
+			parent.BindingContext = next;
+
+			var itemsChanged = replaceItems || editItems;
+			Assert.Equal((0, itemsChanged ? (object)"B" : "A"), Assert.Single(observed));
+			Assert.Equal((itemsChanged ? 0 : 1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Same(options.Items, picker.ItemsSource);
+			Assert.Equal(previousWrites, previous.ItemWrites);
+			Assert.Equal("B", next.SelectedItem);
+		}
+
 		[Fact]
 		public void TypedAncestorItemsSourceRefreshesBeforeImplicitTwoWaySelection()
 		{

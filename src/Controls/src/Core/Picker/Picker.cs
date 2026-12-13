@@ -905,7 +905,10 @@ namespace Microsoft.Maui.Controls
 						IsContextIndependentItemsSource(itemsSourceBinding) ||
 						HasTemplatedParentSource(itemsSourceBinding) ||
 						HasAncestorContextSource(itemsSourceBinding)) is not null &&
-					(((itemsSourceBinding is null || IsContextIndependentItemsSource(itemsSourceBinding)) && !_handlerItemsPending) ||
+					(((itemsSourceBinding is null || IsContextIndependentItemsSource(itemsSourceBinding) ||
+					   (itemsSourceBinding is MultiBinding && independentItems && Handler is ElementHandler handler &&
+						handler._mapper.GetProperty(nameof(IPicker.Items)) is null &&
+						handler._mapper.GetProperty(nameof(ItemsSource)) is null)) && !_handlerItemsPending) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						 allowStableItemsMappingCustomization: independentItems,
 						 allowStableItemsSourceMappingCustomization: (HasExplicitSource(itemsSourceBinding) ||
