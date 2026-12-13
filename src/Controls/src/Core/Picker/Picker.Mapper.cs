@@ -41,9 +41,10 @@ namespace Microsoft.Maui.Controls
 #if ANDROID || IOS || MACCATALYST || WINDOWS
 			if (handler is PickerHandler && view is Picker { IsApplyingBindingContext: true,
 				_itemsSourceChangedSinceBindingsCompleted: true } legacyPicker &&
-				(legacyPicker.GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
-				 legacyPicker.IsInputOnlySelectionBinding(SelectedItemProperty)) &&
-				legacyPicker.IsInputOnlySelectionBinding(SelectedIndexProperty))
+				(legacyPicker._equivalentItemsSourceChangedWhileApplyingBindingContext ||
+				 ((legacyPicker.GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
+				   legacyPicker.IsInputOnlySelectionBinding(SelectedItemProperty)) &&
+				  legacyPicker.IsInputOnlySelectionBinding(SelectedIndexProperty))))
 			{
 				var context = legacyPicker.BindingContext;
 				var index = legacyPicker.SelectedIndex;

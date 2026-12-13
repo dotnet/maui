@@ -236,6 +236,7 @@ namespace Microsoft.Maui.DeviceTests
 #if ANDROID
 		[InlineData("Composite", true)]
 		[InlineData("Equivalent", true)]
+		[InlineData("EquivalentWrapped")]
 #endif
 		public async Task WritableAncestorItemPreservesContextObserverOrderWithStableItems(string scenario, bool material = false)
 		{
@@ -246,7 +247,7 @@ namespace Microsoft.Maui.DeviceTests
 			var parent = new PickerOptionsHost { BindingContext = previous, Options = items, Content = picker };
 			picker.SetBinding(Picker.ItemsSourceProperty, scenario switch
 			{
-				"Equivalent" => new Binding(nameof(AncestorItemContext.Items), BindingMode.OneWay),
+				"Equivalent" or "EquivalentWrapped" => new Binding(nameof(AncestorItemContext.Items), BindingMode.OneWay),
 				"Subclass" => new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))),
 				_ => new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay, source: parent)
@@ -290,10 +291,11 @@ namespace Microsoft.Maui.DeviceTests
 					observed.Clear();
 					var original = handler._mapper;
 					var calls = 0;
-					if (scenario == "Subclass")
+					if (scenario is "Subclass" or "EquivalentWrapped")
 					{
 						var mapper = new PropertyMapper<IPicker, IPickerHandler>(original);
-						mapper.AppendToMapping(nameof(Picker.ItemsSource), (_, _) => calls++);
+						mapper.AppendToMapping(scenario == "Subclass" ? nameof(Picker.ItemsSource) : nameof(IPicker.Items),
+							(_, _) => calls++);
 						handler._mapper = mapper;
 					}
 
@@ -306,8 +308,8 @@ namespace Microsoft.Maui.DeviceTests
 						handler._mapper = original;
 					}
 
-					Assert.Equal(0, calls);
-					if (scenario == "Equivalent")
+					Assert.Equal(scenario == "EquivalentWrapped" ? 1 : 0, calls);
+					if (scenario is "Equivalent" or "EquivalentWrapped")
 						Assert.Same(next.Items, picker.ItemsSource);
 					Assert.Equal((0, (object)"A"), Assert.Single(observed));
 					Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));

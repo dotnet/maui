@@ -857,6 +857,7 @@ namespace Microsoft.Maui.Controls
 				bool ancestorItemsMappingCustomization = HasAncestorElementSource(itemsSourceBinding) && Handler is PickerHandler;
 				bool equivalentImplicitReplacement = _equivalentItemsSourceChangedWhileApplyingBindingContext &&
 					IsImplicitBinding(itemsSourceBinding) && !_itemsChangedBeforeAbortedBindingContext &&
+					!_itemsSourceReplacedSelection &&
 					(Handler is null || (!_itemsChangedWhileApplyingBindingContext && !_handlerItemsPending)) &&
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 					AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null;
@@ -1287,7 +1288,7 @@ namespace Microsoft.Maui.Controls
 					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) &&
 					!_hasPendingSelectedIndex && SelectedItem is { } item && SelectedIndex >= 0 &&
 					newValue is not null && newValue.IndexOf(item) == SelectedIndex &&
-					CanKeepWritableAncestorSelectionInOrder() && HaveEquivalentItems(oldValue, newValue);
+					CanKeepWritableAncestorSelectionInOrder(equivalentItemsReload: true) && HaveEquivalentItems(oldValue, newValue);
 				if (_equivalentItemsSourceChangedWhileApplyingBindingContext && Handler is not null)
 					reconcileEquivalentItemsInOrder = true;
 				if (!_itemsSourceReplacedSelection && HasTypedAncestorSource(itemBinding) &&
@@ -1344,7 +1345,7 @@ namespace Microsoft.Maui.Controls
 			return CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true);
 		}
 
-		bool CanKeepWritableAncestorSelectionInOrder(bool fixedInlineItems = false)
+		bool CanKeepWritableAncestorSelectionInOrder(bool fixedInlineItems = false, bool equivalentItemsReload = false)
 		{
 #if ANDROID
 			// With no list reload, the index mapping only runs after a selection change.
@@ -1355,6 +1356,10 @@ namespace Microsoft.Maui.Controls
 			if (Handler is PickerHandler handler &&
 				!ReferenceEquals(handler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping))
 				return false;
+#endif
+#if ANDROID
+			if (equivalentItemsReload && Handler is PickerHandler)
+				return CanReconcileEquivalentItemsInOrder(allowStableItemsMappingCustomization: true);
 #endif
 			return CanReconcileEquivalentItemsInOrder();
 		}
