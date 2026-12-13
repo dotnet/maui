@@ -64,13 +64,20 @@ namespace Microsoft.Maui.Platform
 		[ThreadStatic]
 		static HashSet<IViewHandler>? s_refreshingContentSemantics;
 		[ThreadStatic]
-		static ContentView? s_contentRoleWriteTarget;
+		static MauiView? s_contentRoleWriteTarget;
 		[ThreadStatic]
 		static bool? s_contentRoleWrite;
+		[ThreadStatic]
+		static IElementHandler? s_bulkContentRoleWriteHandler;
 
-		internal static void RecordContentRoleWrite(ContentView target, bool value)
+		internal static void RecordContentRoleWrite(MauiView target, bool value)
 		{
-			if (ReferenceEquals(s_contentRoleWriteTarget, target))
+			// Bulk passes also map Semantics and automation; only Content writes belong to this replay.
+			if (ReferenceEquals(s_contentRoleWriteTarget, target)
+				&& (s_bulkContentRoleWriteHandler is null
+					|| (PropertyMapperPassScope.Current is { Keys: { } keys, CurrentKeyIndex: >= 0 } pass
+						&& ReferenceEquals(pass.Handler, s_bulkContentRoleWriteHandler)
+						&& keys[pass.CurrentKeyIndex] == nameof(IContentView.Content))))
 				s_contentRoleWrite = value;
 		}
 
@@ -82,19 +89,22 @@ namespace Microsoft.Maui.Platform
 
 		internal readonly struct ContentRoleWriteScope : IDisposable
 		{
-			readonly ContentView? _previousTarget;
+			readonly MauiView? _previousTarget;
 			readonly bool? _previousRole;
-			readonly ContentView? _target;
+			readonly IElementHandler? _previousBulkHandler;
+			readonly MauiView? _target;
 
-			internal ContentRoleWriteScope(ContentView? target)
+			internal ContentRoleWriteScope(MauiView? target, IElementHandler? bulkHandler = null)
 			{
 				_target = target;
 				_previousTarget = s_contentRoleWriteTarget;
 				_previousRole = s_contentRoleWrite;
+				_previousBulkHandler = s_bulkContentRoleWriteHandler;
 				if (target is not null)
 				{
 					s_contentRoleWriteTarget = target;
 					s_contentRoleWrite = null;
+					s_bulkContentRoleWriteHandler = bulkHandler;
 				}
 			}
 
@@ -106,6 +116,7 @@ namespace Microsoft.Maui.Platform
 				{
 					s_contentRoleWriteTarget = _previousTarget;
 					s_contentRoleWrite = _previousRole;
+					s_bulkContentRoleWriteHandler = _previousBulkHandler;
 				}
 			}
 		}

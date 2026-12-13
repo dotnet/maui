@@ -502,8 +502,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
-	[Fact]
-	public Task ContentMapperCanExcludeFallbackFocusStop() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ContentMapperCanExcludeFallbackFocusStop(bool initiallyDecorative) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var original = ContentViewHandler.Mapper;
@@ -516,15 +518,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			ContentViewHandler.Mapper = mapper;
 			try
 			{
-				var view = new ContentView { Content = new Button { Text = "Action" } };
+				var view = new ContentView { Content = initiallyDecorative ? new BoxView() : new Button { Text = "Action" } };
 				SemanticProperties.SetDescription(view, "Actions");
 				var handler = CreateHandler<ContentViewHandler>(view);
-				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
-
-				view.Content = new BoxView();
+				if (!initiallyDecorative)
+				{
+					Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+					view.Content = new BoxView();
+				}
 
 				Assert.False(handler.PlatformView.IsAccessibilityElement);
 				Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+				var reusedView = new ContentView { Content = new BoxView() };
+				SemanticProperties.SetDescription(reusedView, "Reused actions");
+				var native = handler.PlatformView;
+				((IElementHandler)handler).SetVirtualView(reusedView);
+				Assert.Same(native, handler.PlatformView);
+				Assert.Equal("Reused actions", native.AccessibilityLabel);
+				Assert.False(native.IsAccessibilityElement);
 			}
 			finally
 			{
@@ -631,6 +643,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			refreshHandler.UpdateValue(nameof(IRefreshView.Content));
 			Assert.False(nativeHost.IsAccessibilityElement);
 			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
+	public Task RefreshViewContentMapperCanExcludeFallbackFocusStop() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = RefreshViewHandler.Mapper;
+			var mapper = new PropertyMapper<IRefreshView, IRefreshViewHandler>(original);
+			mapper.AppendToMapping(nameof(IRefreshView.Content), (handler, view) =>
+			{
+				if (view.Content is BoxView)
+					handler.PlatformView.IsAccessibilityElement = false;
+			});
+			RefreshViewHandler.Mapper = mapper;
+			try
+			{
+				var view = new RefreshView { Content = new Button { Text = "Action" } };
+				SemanticProperties.SetDescription(view, "Actions");
+				var handler = CreateHandler<RefreshViewHandler>(view);
+				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+				view.Content = new BoxView();
+
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				RefreshViewHandler.Mapper = original;
+			}
 		});
 
 	sealed class CoreRefreshView : View, IRefreshView

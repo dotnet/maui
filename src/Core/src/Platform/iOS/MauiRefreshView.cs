@@ -12,6 +12,15 @@ namespace Microsoft.Maui.Platform
 {
 	public class MauiRefreshView : MauiView
 	{
+		public override bool IsAccessibilityElement
+		{
+			set
+			{
+				base.IsAccessibilityElement = value;
+				SemanticExtensions.RecordContentRoleWrite(this, value);
+			}
+		}
+
 		bool _isRefreshing;
 		bool _isEnabled = true;
 		bool _isRefreshEnabled = true;
