@@ -742,19 +742,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
 			var source = CollectionViewSource;
-			if (itemsView?.Loop != true || source is null || _loopableCollectionView?.RealCount is not > 0
-				|| _initialVerticalLoopIndex < 0
+			var targetIndex = _initialVerticalLoopIndex;
+			if (_isInternalPositionUpdate || itemsView?.Loop != true || source is null
+				|| _loopableCollectionView?.RealCount is not > 0
+				|| targetIndex < 0
 				|| _scrollViewer?.VerticalOffset is not > 0
 				|| ListViewBase.ItemsPanelRoot is not ItemsStackPanel panel
-				|| _initialVerticalLoopIndex < panel.FirstVisibleIndex || _initialVerticalLoopIndex > panel.LastVisibleIndex
-				|| ListViewBase.ContainerFromIndex(_initialVerticalLoopIndex) is not FrameworkElement { ActualHeight: > 0 })
+				|| targetIndex < panel.FirstVisibleIndex || targetIndex > panel.LastVisibleIndex
+				|| ListViewBase.ContainerFromIndex(targetIndex) is not FrameworkElement { ActualHeight: > 0 })
 				return;
 
-			var position = _initialVerticalLoopIndex % _loopableCollectionView.RealCount;
+			var position = targetIndex % _loopableCollectionView.RealCount;
 			var previousItem = itemsView.CurrentItem;
 			var centerWithoutSnapPoints = CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
-			_initialVerticalLoopIndex = -1;
-			_initialVerticalLoopScrollSettled = false;
+			var collectionChangeVersion = _collectionChangeVersion;
 
 			// PositionChanged runs before the Position mapper. Preserve any selection
 			// made by that callback before allowing a mapper to scroll again.
@@ -768,10 +769,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_isInternalPositionUpdate = wasInternalPositionUpdate;
 			}
-			// A replacement source needs a fresh target. Keep the layout callback
-			// registered so it can also resume when a temporarily null source returns.
-			if (!IsInitialVerticalLoopSelectionActive(itemsView) || !ReferenceEquals(CollectionViewSource, source))
+			if (!IsInitialVerticalLoopSelectionActive(itemsView))
 				return;
+
+			// Keep the layout callback registered when a mutation or replacement invalidates the target.
+			if (!ReferenceEquals(CollectionViewSource, source)
+				|| collectionChangeVersion != _collectionChangeVersion || targetIndex != _initialVerticalLoopIndex)
+			{
+				RetargetInitialVerticalLoopScroll();
+				return;
+			}
 
 			CancelInitialVerticalLoopScroll();
 			if (!ReferenceEquals(itemsView.CurrentItem, previousItem)
