@@ -576,12 +576,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (!_hasGroupHeaders && !_hasGroupFooters)
 				{
 					operations ??= new() { (previous.Start, (int)previous.Change) };
-					if (operations.Count < MaxPendingNativeRangeChanges)
-						operations.Add((position, change));
+					RecordMixedNativeCountChange(operations, position, change);
 				}
-				if (mixed && (TryReconcileMixedNativeGroupCount(start, end, total)
-					|| operations is { Count: < MaxPendingNativeRangeChanges }
-						&& TryReconcileMixedNativeGroupCounts(operations, total)))
+				if (mixed && operations is not { Count: 0 }
+					&& (TryReconcileMixedNativeGroupCount(start, end, total)
+						|| operations != null && TryReconcileMixedNativeGroupCounts(operations, total)))
 				{
 					_nativeRangeLookup = default;
 					_unreconciledNativeCountChange = null;
@@ -708,6 +707,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_groupCounts[first] += count;
 			return true;
+		}
+
+		static void RecordMixedNativeCountChange(List<(int Position, int Change)> operations, int position, int change)
+		{
+			// An empty list means the replay budget was exceeded. Never validate a partial history.
+			if (operations.Count == 0)
+				return;
+
+			var last = operations[^1];
+			var combined = (long)last.Change + change;
+			if ((change < 0 && last.Change < 0 && position == last.Position && combined >= int.MinValue)
+				|| (change > 0 && last.Change > 0 && position >= last.Position
+					&& position - (long)last.Position <= last.Change && combined <= int.MaxValue))
+			{
+				// Contiguous edits have the same effect on every group boundary as one range edit.
+				operations[^1] = (last.Position, (int)combined);
+			}
+			else if (operations.Count == MaxPendingNativeRangeChanges)
+				operations.Clear();
+			else
+				operations.Add((position, change));
 		}
 
 		bool TryReconcileMixedNativeGroupCount(int firstPosition, long requiredEnd, long netChange)

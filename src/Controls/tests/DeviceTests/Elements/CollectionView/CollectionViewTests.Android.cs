@@ -1852,6 +1852,90 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(16, false, false)]
+		[InlineData(17, false, false)]
+		[InlineData(16, false, true)]
+		[InlineData(16, true, false)]
+		public async Task RemovingGroupAfterLargeMixedNativeBatchUsesPublishedCounts(int replacements, bool interleaveGroups, bool unpublishedGroupGrowth)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "First" };
+				var second = new List<string> { "Second" };
+				for (int n = 0; n < replacements; n++)
+				{
+					first.Add($"First {n}");
+					second.Add($"Second {n}");
+				}
+
+				var groups = new ObservableCollection<IEnumerable<string>> { first, second };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					for (int n = 1; n <= replacements; n++)
+					{
+						first[n] = $"New first {n}";
+						second[n] = $"New second {n}";
+					}
+					if (unpublishedGroupGrowth)
+						second.Add("Unpublished");
+
+					if (interleaveGroups)
+					{
+						for (int n = replacements; n > 0; n--)
+						{
+							adapter.NotifyItemRemoved(1);
+							adapter.NotifyItemRemoved(n + 1);
+						}
+						for (int n = 1; n <= replacements; n++)
+						{
+							adapter.NotifyItemInserted(n);
+							adapter.NotifyItemInserted(2 * n + 1);
+						}
+					}
+					else
+					{
+						for (int n = 0; n < replacements; n++)
+							adapter.NotifyItemRemoved(1);
+						for (int n = 0; n < replacements; n++)
+							adapter.NotifyItemRemoved(2);
+						for (int n = 1; n <= replacements; n++)
+							adapter.NotifyItemInserted(n);
+						for (int n = 1; n <= replacements; n++)
+							adapter.NotifyItemInserted(replacements + 1 + n);
+					}
+					observer.Removals.Clear();
+
+					groups.RemoveAt(0);
+
+					if (unpublishedGroupGrowth)
+					{
+						Assert.Empty(observer.Removals);
+						Assert.Equal(1, observer.ResetCount);
+					}
+					else
+					{
+						Assert.Equal((0, replacements + 1), Assert.Single(observer.Removals));
+						Assert.Equal(0, observer.ResetCount);
+					}
+					Assert.Equal(replacements + (unpublishedGroupGrowth ? 2 : 1), adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData("disjoint")]
 		[InlineData("unresolved")]
 		[InlineData("overlap")]
