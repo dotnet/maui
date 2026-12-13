@@ -354,7 +354,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override async Task ScrollTo(ScrollToRequestEventArgs args)
 		{
 			if (ReferenceEquals(args, _initialVerticalLoopScrollRequest))
+			{
+				// Keep selection notifications in the handler's turn in the request event.
+				if (args.IsAnimated && !_isInternalPositionUpdate && ItemsView is { } itemsView
+					&& IsInitialVerticalLoopSelectionActive(itemsView))
+					PublishAnimatedInitialVerticalLoopPosition(itemsView);
 				return;
+			}
 
 			if ((InitialPositionSet || _initialVerticalLoopScrollRequest is not null)
 				&& _initialVerticalLoopScrollPending && CollectionViewSource is not null
@@ -653,9 +659,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (!IsInitialVerticalLoopSelectionActive(itemsView))
 							return;
 
+						InitialPositionSet = true;
 						if (!itemsView.Loop)
 						{
-							InitialPositionSet = true;
 							CancelInitialVerticalLoopScroll();
 							if (CollectionViewSource is not null && itemsView.CurrentItem is { } selectedItem)
 							{
@@ -667,13 +673,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							return;
 						}
 
-						if (hadCurrentItem && itemsView.AnimateCurrentItemChanges && !wasInternalPositionUpdate)
-						{
-							PublishAnimatedInitialVerticalLoopPosition(itemsView);
-							if (!IsInitialVerticalLoopSelectionActive(itemsView))
-								return;
-						}
-						InitialPositionSet = true;
 						ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
 						ListViewBase.LayoutUpdated += OnInitialVerticalLoopLayoutUpdated;
 						ListViewBase.DispatcherQueue.TryEnqueue(
