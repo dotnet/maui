@@ -226,7 +226,11 @@ try {
         'catalyst' {
             # The app writes its TRX to the absolute MauiTestResultsDirectory baked in at build time.
             if (Test-Path -LiteralPath $catalystResults) { Remove-Item -LiteralPath $catalystResults -Recurse -Force }
-            $arguments += @('--framework', "$TargetFramework-maccatalyst", '-p:CodesignRequireProvisioningProfile=false')
+            $arguments += @('--framework', "$TargetFramework-maccatalyst", '-p:CodesignRequireProvisioningProfile=false',
+                # A Helix work item runs outside the logged-in GUI session; launched directly, UIKit cannot
+                # reach it (FBSWorkspaceErrorDomain "could not connect to endpoint") and no window ever opens.
+                # LaunchServices (`open -n -W`) starts the app in that session; MTP arguments pass via --args.
+                '-p:RunWithOpen=true', '-p:OpenNewInstance=true', '-p:OpenWaitForExit=true')
         }
     }
 
