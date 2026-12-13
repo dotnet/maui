@@ -4,6 +4,7 @@ using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Runtime.InteropServices;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -28,6 +29,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
 		(int Position, int Count, int FirstGroup, int LastGroup)? _pendingNativeInsertion;
+		List<(int Start, long End)> _pendingNativeGrowth;
 		(int Source, int FirstDestination, int SecondDestination)? _pendingNativeMove;
 		List<(int Start, long End)> _pendingNativeRangeChanges;
 		SortedSet<(int Start, long End)> _overflowNativeRangeChanges;
@@ -286,6 +288,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_nativeRangeLookup = default;
 			_pendingNativeRangeChanges?.Clear();
 			_unreconciledNativeCountChange = null;
+			_pendingNativeGrowth = null;
 			if (_nativeGroupCountsUncertain)
 				return;
 
@@ -482,6 +485,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_overflowNativeRangeChanges = null;
 			_nativeRangeLookup = default;
 			_pendingNativeInsertion = null;
+			_pendingNativeGrowth = null;
 			_pendingNativeMove = null;
 			_pendingNativeRangeChanges?.Clear();
 			_unreconciledNativeCountChange = null;
@@ -526,6 +530,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							ranges[n] = ((int)start, end);
 						else
 							ranges.RemoveAt(n);
+					}
+				}
+				return;
+			}
+
+			if (_pendingNativeGrowth is { } growth)
+			{
+				if (change <= 0 || position < growth[^1].End)
+					_pendingNativeGrowth = null;
+				else
+				{
+					growth.Add((position, (long)position + change));
+					if (TryReconcileCompleteNativeGrowth(CollectionsMarshal.AsSpan(growth)))
+					{
+						_pendingNativeGrowth = null;
+						_nativeGroupCountsUncertain = false;
 					}
 				}
 				return;
@@ -622,6 +642,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					_pendingNativeInsertion = outstanding;
 					return;
 				}
+
+				// Keep disjoint left-to-right notifications in their final coordinates.
+				// Don't trust any of this growth until the ranges explain every live count.
+				if (!before && !_hasGroupHeaders && !_hasGroupFooters)
+				{
+					_pendingNativeGrowth = new()
+					{
+						(outstanding.Position, (long)outstanding.Position + outstanding.Count),
+						(position, (long)position + change),
+					};
+				}
 			}
 
 			if (pendingInsertion != null)
@@ -717,6 +748,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			_unreconciledNativeCountChange = null;
+			_pendingNativeGrowth = null;
 			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 				return;
 
@@ -1009,20 +1041,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		bool TryReconcileCompleteNativeGrowth(int first, int firstCount, int second, int secondCount)
+		bool TryReconcileCompleteNativeGrowth(int first, int firstCount, int second, int secondCount) =>
+			TryReconcileCompleteNativeGrowth([(first, (long)first + firstCount), (second, (long)second + secondCount)]);
+
+		bool TryReconcileCompleteNativeGrowth(ReadOnlySpan<(int Start, long End)> ranges)
 		{
-			// In the final coordinates, the two ranges must cover exactly the live growth in
+			// In the final coordinates, the ranges must cover exactly the live growth in
 			// each group without covering decorations or unpublished observable rows.
 			var offset = HasHeader ? 1 : 0;
-			var remaining = firstCount + secondCount;
+			long remaining = 0;
+			foreach (var (start, end) in ranges)
+				remaining += end - start;
+
+			var rangeIndex = 0;
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				var group = _groups[n];
 				var liveCount = CanReconcileNativeCount(group) ? group.Count : _groupCounts[n];
 				var start = offset + (group.HasHeader ? 1 : 0);
 				var end = offset + liveCount - (group.HasFooter ? 1 : 0);
-				var covered = Math.Max(0, Math.Min(end, first + firstCount) - Math.Max(start, first))
-					+ Math.Max(0, Math.Min(end, second + secondCount) - Math.Max(start, second));
+				long covered = 0;
+				while (rangeIndex < ranges.Length && ranges[rangeIndex].Start < end)
+				{
+					var range = ranges[rangeIndex];
+					covered += Math.Max(0, Math.Min(end, range.End) - Math.Max(start, range.Start));
+					if (range.End > end)
+						break;
+					rangeIndex++;
+				}
 				if (liveCount - _groupCounts[n] != covered)
 					return false;
 
@@ -1222,6 +1268,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void AdjustGroupCount(IItemsViewSource group, int change)
 		{
 			_pendingInsertionBetweenChanges = null;
+			_pendingNativeGrowth = null;
 			_nativeRangeLookup = default;
 			_unreconciledNativeCountChange = null;
 			var groupIndex = _groups.IndexOf(group);
@@ -1313,6 +1360,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_overflowNativeRangeChanges = null;
 			_nativeRangeLookup = default;
 			_pendingNativeInsertion = null;
+			_pendingNativeGrowth = null;
 			_pendingNativeMove = null;
 			_unreconciledNativeCountChange = null;
 			_nativeGroupCountsUncertain = false;
