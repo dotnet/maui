@@ -1883,11 +1883,20 @@ namespace Microsoft.Maui.Controls
 			_ => false,
 		};
 
-		void OnCssStateChanged()
+		void OnCssStateChanged(BindableProperty property = null)
 		{
 			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
-				StyleSheets.CssCascade.OnStateChanged(this);
+			{
+				// Start the cascade after delayed setters drain, so feedback stays within one replay budget.
+				if (property != null)
+					NotifyWhenPropertySetSettles(property);
+				else
+					StyleSheets.CssCascade.OnStateChanged(this);
+			}
 		}
+
+		private protected override void OnPropertySetSettled(BindableProperty property)
+			=> StyleSheets.CssCascade.OnStateChanged(this);
 
 		/// <summary>
 		/// Changes the current visual state based on this elements current property values.
@@ -1980,7 +1989,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			element.ChangeVisualState();
-			element.OnCssStateChanged();
+			element.OnCssStateChanged(IsEnabledProperty);
 
 			(bindable as IPropertyPropagationController)?.PropagatePropertyChanged(VisualElement.IsEnabledProperty.PropertyName);
 		}
@@ -2021,7 +2030,7 @@ namespace Microsoft.Maui.Controls
 			}
 
 			element.ChangeVisualState();
-			element.OnCssStateChanged();
+			element.OnCssStateChanged(IsFocusedProperty);
 		}
 
 		static void OnRequestChanged(BindableObject bindable, object oldvalue, object newvalue)

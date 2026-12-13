@@ -832,6 +832,7 @@ namespace Microsoft.Maui.Controls
 		void SetSameTypedValue(BindableProperty property, BindablePropertyContext context)
 		{
 			bool currentlyApplying = _applying;
+			bool notifyAfterSet;
 			context.Attributes |= BindableContextAttributes.IsBeingSet;
 			try
 			{
@@ -847,8 +848,10 @@ namespace Microsoft.Maui.Controls
 			{
 				_applying = currentlyApplying;
 				context.DelayedSetters = null;
-				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+				notifyAfterSet = EndPropertySet(context);
 			}
+			if (notifyAfterSet)
+				OnPropertySetSettled(property);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -883,8 +886,28 @@ namespace Microsoft.Maui.Controls
 					context.DelayedSetters = null;
 				}
 
-				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+				if (EndPropertySet(context))
+					OnPropertySetSettled(property);
 			}
+		}
+
+		private protected void NotifyWhenPropertySetSettles(BindableProperty property)
+		{
+			if (GetContext(property) is { } context && (context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
+				context.Attributes |= BindableContextAttributes.NotifyWhenSetSettles;
+			else
+				OnPropertySetSettled(property);
+		}
+
+		static bool EndPropertySet(BindablePropertyContext context)
+		{
+			var attributes = context.Attributes;
+			context.Attributes = attributes & ~(BindableContextAttributes.IsBeingSet | BindableContextAttributes.NotifyWhenSetSettles);
+			return (attributes & BindableContextAttributes.NotifyWhenSetSettles) != 0;
+		}
+
+		private protected virtual void OnPropertySetSettled(BindableProperty property)
+		{
 		}
 
 		void SetValueActual(BindableProperty property, BindablePropertyContext context, object value, bool currentlyApplying, SetValueFlags attributes, SetterSpecificity specificity, bool silent = false)
@@ -1877,6 +1900,7 @@ namespace Microsoft.Maui.Controls
 			// The default slot holds the property's DefaultValue as a placeholder: DefaultValueCreator hasn't run yet
 			// (see BindableProperty.DefersDefaultValueCreation).
 			IsDefaultValueDeferred = 1 << 6,
+			NotifyWhenSetSettles = 1 << 7,
 		}
 
 		internal abstract class BindablePropertyContext

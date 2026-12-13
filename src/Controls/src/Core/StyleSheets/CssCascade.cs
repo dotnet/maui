@@ -47,7 +47,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static Queue<(Element Element, List<StyleSheet>? Sheets, WalkKind Kind)>? s_pendingWalks;
 
 		[ThreadStatic]
-		static Dictionary<Element, (int Count, bool Pending)>? s_valueStateReplays;
+		static Dictionary<Element, (int Count, bool Pending)>? s_stateReplays;
 
 		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_classReplays;
@@ -67,7 +67,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_resourceScopeReplays;
 
-		enum WalkKind { Subtree, Class, Children, Reparent, ResourceScope, State, ValueState, ThicknessRefresh, ActiveThicknessRefresh, ParentValueRefresh }
+		enum WalkKind { Subtree, Class, Children, Reparent, ResourceScope, State, ThicknessRefresh, ActiveThicknessRefresh, ParentValueRefresh }
 
 		public static void ApplyInScope(Element element, bool parentChanged)
 		{
@@ -146,7 +146,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					}
 					else
 					{
-						if (next.Kind == WalkKind.ValueState && s_valueStateReplays is { } replays)
+						if (s_stateReplays is { } replays)
 							replays[next.Element] = (replays[next.Element].Count, false);
 						RestyleStateDependentElements(next.Element);
 					}
@@ -155,7 +155,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			finally
 			{
 				s_pendingWalks = null;
-				s_valueStateReplays = null;
+				s_stateReplays = null;
 				s_classReplays = null;
 				s_thicknessReplays = null;
 				s_parentValueReplays = null;
@@ -188,15 +188,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		{
 			if (s_walking)
 			{
-				if (ReferenceEquals(element, s_applyingValues) || IsAncestorOfApplyingStateDependentElement(element))
-				{
-					// Check the newly applied scope when replaying. Coalesce pending notifications and
-					// bound the number of replays if a callback keeps toggling state.
-					QueueCallbackReplay(element, WalkKind.ValueState, ref s_valueStateReplays);
-				}
-				else if ((s_states.TryGetValue(element, out var state) && state.UsesStatePseudoClasses)
+				// Check the newly applied scope on replay and bound feedback across elements as well.
+				if (ReferenceEquals(element, s_applyingValues) || IsAncestorOfApplyingStateDependentElement(element)
+					|| (s_states.TryGetValue(element, out var state) && state.UsesStatePseudoClasses)
 					|| s_parentsWithScopedStateRules.TryGetValue(element, out _))
-					(s_pendingWalks ??= new()).Enqueue((element, null, WalkKind.State));
+					QueueCallbackReplay(element, WalkKind.State, ref s_stateReplays);
 				return;
 			}
 			RestyleStateDependentElements(element);

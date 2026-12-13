@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls.Core.UnitTests;
+using Microsoft.Maui.Controls.Core.UnitTests.Animations;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
@@ -171,6 +172,54 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			pointer.SendPointerExited(hovered, null);
 			Assert.True(sibling.IsEnabled);
 			Assert.Equal(1, sibling.Opacity);
+		}
+
+		[Fact]
+		public void SiblingStateChangesDuringCssCallbacksHaveBoundedReplays()
+		{
+			var first = new Label();
+			var second = new Label();
+			CreatePage("label:enabled { opacity: 0.5; } label:disabled { opacity: 0.2; }",
+				new StackLayout { Children = { first, second } });
+			var changes = 0;
+			var feedback = true;
+			first.PropertyChanged += (_, e) =>
+			{
+				if (feedback && e.PropertyName == nameof(Label.Opacity) && ++changes < 12)
+					second.IsEnabled = !second.IsEnabled;
+			};
+			second.PropertyChanged += (_, e) =>
+			{
+				if (feedback && e.PropertyName == nameof(Label.Opacity) && ++changes < 12)
+					first.IsEnabled = !first.IsEnabled;
+			};
+
+			first.IsEnabled = false;
+
+			Assert.InRange(changes, 3, 11);
+			feedback = false;
+			first.IsEnabled = true;
+			second.IsEnabled = true;
+			first.IsEnabled = false;
+			second.IsEnabled = false;
+			Assert.Equal(0.2, first.Opacity);
+			Assert.Equal(0.2, second.Opacity);
+			first.IsEnabled = true;
+			second.IsEnabled = true;
+			Assert.Equal(0.5, first.Opacity);
+			Assert.Equal(0.5, second.Opacity);
+		}
+
+		[Fact]
+		public void AnimatedStateChangesApplyCssAfterTheGuardedWriteSettles()
+		{
+			var label = new Label();
+			CreatePage("label:enabled { opacity: 0.5; } label:disabled { opacity: 0.2; }", label);
+
+			label.SetAnimationValue(VisualElement.IsEnabledProperty, false, new AnimationTestBase.TestOwner());
+
+			Assert.False(label.IsEnabled);
+			Assert.Equal(0.2, label.Opacity);
 		}
 
 		[Fact]
