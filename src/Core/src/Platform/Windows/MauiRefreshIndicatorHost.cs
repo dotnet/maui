@@ -44,6 +44,7 @@ namespace Microsoft.Maui.Platform
 		bool _observingVisualizer;
 		bool _observingPullDirection;
 		bool _counterAnimationsStarted;
+		bool _hasOriginalLocalContent;
 		bool _restoreDefaultContent;
 
 		MauiRefreshIndicatorHost(RefreshContainer container)
@@ -185,8 +186,10 @@ namespace Microsoft.Maui.Platform
 				_originalContentBinding = visualizer.GetBindingExpression(RefreshVisualizer.ContentProperty)?.ParentBinding;
 				if (_originalContentBinding is null)
 				{
-					_originalContent = visualizer.Content;
-					_restoreDefaultContent = _originalContent is null && VisualTreeHelper.GetChildrenCount(visualizer) == 0;
+					_hasOriginalLocalContent = visualizer.ReadLocalValue(RefreshVisualizer.ContentProperty) != DependencyProperty.UnsetValue;
+					if (_hasOriginalLocalContent)
+						_originalContent = visualizer.Content;
+					_restoreDefaultContent = visualizer.Content is null && VisualTreeHelper.GetChildrenCount(visualizer) == 0;
 				}
 				visualizer.Content = this;
 				visualizer.RefreshStateChanged += OnRefreshStateChanged;
@@ -211,7 +214,15 @@ namespace Microsoft.Maui.Platform
 					if (_originalContentBinding is Binding binding)
 						visualizer.SetBinding(RefreshVisualizer.ContentProperty, binding);
 					else
-						visualizer.Content = _restoreDefaultContent ? CreateDefaultContent(visualizer) : _originalContent;
+					{
+						if (_hasOriginalLocalContent)
+							visualizer.Content = _originalContent;
+						else
+							visualizer.ClearValue(RefreshVisualizer.ContentProperty);
+
+						if (_restoreDefaultContent && visualizer.Content is null && CreateDefaultContent(visualizer) is SymbolIcon icon)
+							visualizer.Content = icon;
+					}
 				}
 			}
 
@@ -219,6 +230,7 @@ namespace Microsoft.Maui.Platform
 			_visualizer = null;
 			_originalContent = null;
 			_originalContentBinding = null;
+			_hasOriginalLocalContent = false;
 			_restoreDefaultContent = false;
 		}
 

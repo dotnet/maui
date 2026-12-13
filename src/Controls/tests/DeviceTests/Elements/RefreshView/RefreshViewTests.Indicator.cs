@@ -488,6 +488,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #elif WINDOWS
 		[Fact]
+		public async Task ClearingIndicatorRestoresVisualizerContentStyle()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: false);
+				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+				{
+					var container = (Microsoft.UI.Xaml.Controls.RefreshContainer)refreshView.Handler.PlatformView;
+					await AssertEventually(() => container.Visualizer is not null);
+					var contentProperty = Microsoft.UI.Xaml.Controls.RefreshVisualizer.ContentProperty;
+					var original = new Microsoft.UI.Xaml.Controls.SymbolIcon(Microsoft.UI.Xaml.Controls.Symbol.Refresh);
+					var updated = new Microsoft.UI.Xaml.Controls.SymbolIcon(Microsoft.UI.Xaml.Controls.Symbol.Refresh);
+					var visualizer = new Microsoft.UI.Xaml.Controls.RefreshVisualizer { Style = ContentStyle(original) };
+					container.Visualizer = visualizer;
+					await AssertEventually(() => ReferenceEquals(original, visualizer.Content));
+					Assert.Equal(Microsoft.UI.Xaml.DependencyProperty.UnsetValue, visualizer.ReadLocalValue(contentProperty));
+
+					refreshView.IndicatorTemplate = new DataTemplate(() => new Label { Text = "Indicator" });
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+
+					visualizer.Style = ContentStyle(updated);
+					refreshView.IndicatorTemplate = null;
+					await AssertEventually(() => ReferenceEquals(updated, visualizer.Content),
+						message: "The indicator override masked the current visualizer style");
+					Assert.Equal(Microsoft.UI.Xaml.DependencyProperty.UnsetValue, visualizer.ReadLocalValue(contentProperty));
+
+					var later = new Microsoft.UI.Xaml.Controls.SymbolIcon(Microsoft.UI.Xaml.Controls.Symbol.Refresh);
+					visualizer.Style = ContentStyle(later);
+					await AssertEventually(() => ReferenceEquals(later, visualizer.Content),
+						message: "The restored visualizer content stopped following style changes");
+				});
+			});
+
+			static Microsoft.UI.Xaml.Style ContentStyle(Microsoft.UI.Xaml.UIElement content) =>
+				new(typeof(Microsoft.UI.Xaml.Controls.RefreshVisualizer))
+				{
+					Setters = { new Microsoft.UI.Xaml.Setter(Microsoft.UI.Xaml.Controls.RefreshVisualizer.ContentProperty, content) }
+				};
+		}
+
+		[Fact]
 		public async Task ClearingIndicatorRestoresVisualizerContentBinding()
 		{
 			SetupIndicatorBuilder();
