@@ -553,6 +553,71 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task HorizontalEmptyViewClampsWidthWhenMeasuredSidesExceedViewport(bool gridLayout)
+		{
+			SetupBuilder();
+			var header = new Grid { WidthRequest = 45, HeightRequest = 35 };
+			var footer = new Grid { WidthRequest = 65, HeightRequest = 50 };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = CreateEmptyViewTestLayout(gridLayout, ItemsLayoutOrientation.Horizontal, 0),
+				Header = header,
+				Footer = footer,
+				EmptyView = new Grid()
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertHorizontalEmptyViewLayout(recyclerView, true, true, 0);
+				var headerView = recyclerView.FindViewHolderForAdapterPosition(0).ItemView;
+				var emptyView = recyclerView.FindViewHolderForAdapterPosition(1).ItemView;
+				var footerView = recyclerView.FindViewHolderForAdapterPosition(2).ItemView;
+
+				// Keep both holders attached while measuring: an overflowing footer can move offscreen.
+				recyclerView.SuppressLayout(true);
+				try
+				{
+					void ResizeAndMeasure(Grid side, AView nativeSide, double width)
+					{
+						side.WidthRequest = width;
+						nativeSide.ForceLayout();
+						nativeSide.Measure(0, 0);
+						Assert.Equal((int)recyclerView.Context.ToPixels(width), nativeSide.MeasuredWidth);
+					}
+
+					int MeasureEmptyWidth()
+					{
+						emptyView.ForceLayout();
+						emptyView.Measure(0, 0);
+						return emptyView.MeasuredWidth;
+					}
+
+					ResizeAndMeasure(header, headerView, 200);
+					ResizeAndMeasure(footer, footerView, 200);
+					Assert.True(headerView.MeasuredWidth + footerView.MeasuredWidth > recyclerView.Width);
+					Assert.Equal(0, MeasureEmptyWidth());
+
+					ResizeAndMeasure(header, headerView, 70);
+					ResizeAndMeasure(footer, footerView, 80);
+					int remaining = recyclerView.Width - headerView.MeasuredWidth - footerView.MeasuredWidth;
+					Assert.True(remaining > 1);
+					Assert.InRange(MeasureEmptyWidth(), remaining - 1, remaining + 1);
+				}
+				finally
+				{
+					recyclerView.SuppressLayout(false);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task HorizontalEmptyViewKeepsFooterVisibleInRightToLeftLayout(bool gridLayout)
 		{
 			SetupBuilder();
