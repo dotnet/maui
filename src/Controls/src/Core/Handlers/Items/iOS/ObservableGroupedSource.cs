@@ -12,7 +12,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		readonly WeakReference<UICollectionViewController> _collectionViewController;
 		UICollectionView _collectionView => _collectionViewController.TryGetTarget(out var controller) ? controller.CollectionView : null;
-		readonly IList _groupSource;
+		readonly IList _liveGroupSource;
+		IList _dispatchedGroupSource;
+		IList _groupSource => _dispatchedGroupSource ?? _liveGroupSource;
 		WeakReference<ObservableGroupedSource> _weakSelf;
 		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
@@ -27,7 +29,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public ObservableGroupedSource(IEnumerable groupSource, UICollectionViewController collectionViewController, bool materializeDeferredGroups)
 		{
 			_collectionViewController = new(collectionViewController);
-			_groupSource = groupSource as IList ?? new ListSource(groupSource);
+			_liveGroupSource = groupSource as IList ?? new ListSource(groupSource);
 			_materializeDeferredGroups = materializeDeferredGroups;
 			_collectionChangedHandler = CollectionChanged;
 
@@ -279,7 +281,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (!ApplicationModel.MainThread.IsMainThread)
 			{
-				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionChanged(args));
+				// The child adapters must be reconciled against the sections this edit produced.
+				var groups = _materializeDeferredGroups ? new ArrayList(_liveGroupSource) : null;
+				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => ApplyDispatchedChange(args, groups));
 			}
 			else
 			{
@@ -287,9 +291,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		void ApplyDispatchedChange(NotifyCollectionChangedEventArgs args, IList groups)
+		{
+			var previous = _dispatchedGroupSource;
+			_dispatchedGroupSource = groups;
+			try
+			{
+				CollectionChanged(args);
+			}
+			finally
+			{
+				_dispatchedGroupSource = previous;
+			}
+		}
+
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
-			if (!_collectionViewController.TryGetTarget(out var controller))
+			if (_disposed || !_collectionViewController.TryGetTarget(out var controller))
 				return;
 
 			if (_deferredGroups is { Count: > 0 } &&
