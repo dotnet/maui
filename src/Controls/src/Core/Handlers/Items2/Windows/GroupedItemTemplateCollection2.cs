@@ -30,6 +30,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	Dictionary<object, GroupEntry>? _materializedReferenceGroups;
 	Dictionary<object, GroupEntry>? _materializedValueGroups;
 	HashSet<object>? _changedDeferredGroups;
+	Dictionary<object, int>? _queuedDeferredChanges;
 	int[]? _inactiveSourcePositions;
 	volatile bool _outerSnapshotChanged;
 	int _queuedOuterChanges;
@@ -256,6 +257,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	bool HasDeferredGroupChanged(object group)
 	{
+		lock (_groupsProxy)
+		{
+			if (_queuedDeferredChanges?.ContainsKey(group) == true)
+				return true;
+		}
+
 		if (_changedDeferredGroups is not { } changedGroups)
 			return false;
 
@@ -277,16 +284,44 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 				if (_itemTemplate is null && group is not (IList or ICollection))
 				{
+					UpdateQueuedDeferredChanges(group, 1);
 					var captured = DeferredItemsSnapshot.CaptureChange((IEnumerable)group,
 						CanApplyGroupItemsChange(e) ? e : new(NotifyCollectionChangedAction.Reset));
 					if (captured.Inserted is { } inserted)
 						e = WithProjectedRows(e, inserted);
-					dispatcher.Dispatch(() => OnGroupItemsChanged(group, e, rowsCaptured: true, captured.Replacement));
+					if (!dispatcher.Dispatch(() =>
+					{
+						try
+						{
+							OnGroupItemsChanged(group, e, rowsCaptured: true, captured.Replacement);
+						}
+						finally
+						{
+							UpdateQueuedDeferredChanges(group, -1, onlyWhileActive: true);
+						}
+					}))
+						UpdateQueuedDeferredChanges(group, -1, onlyWhileActive: true);
 				}
 				else
 					dispatcher.Dispatch(() => OnGroupItemsChanged(group, e));
 			}
 		};
+
+	void UpdateQueuedDeferredChanges(object group, int delta, bool onlyWhileActive = false)
+	{
+		lock (_groupsProxy)
+		{
+			if (onlyWhileActive && _isCleanedUp)
+				return;
+
+			var changes = _queuedDeferredChanges ??= new(ReferenceEqualityComparer.Instance);
+			changes.TryGetValue(group, out var count);
+			if (count + delta > 0)
+				changes[group] = count + delta;
+			else
+				changes.Remove(group);
+		}
+	}
 
 	void UnsubscribeFromAllGroups()
 	{
@@ -517,6 +552,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				(!ObservesChanges || itemsList is not INotifyCollectionChanged ||
 					(ReferenceEquals(previousGroup.Group, group) && !previousUntemplatedRows!.HasDeferredGroupChanged(group))))
 			{
+				if (!ObservesChanges && previousUntemplatedRows!.HasDeferredGroupChanged(previousGroup.Group))
+					(_changedDeferredGroups ??= new(ReferenceEqualityComparer.Instance)).Add(group);
+
 				groupEntry.ItemCount = previousGroup.ItemCount;
 				for (int i = 0; i < previousGroup.ItemCount; i++)
 					Items.Add(previousUntemplatedRows![firstPreviousRow + i]);
@@ -1066,7 +1104,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	/// </summary>
 	internal void CleanUp()
 	{
-		_isCleanedUp = true;
+		lock (_groupsProxy)
+			_isCleanedUp = true;
 		UnsubscribeFromAllGroups();
 
 		_groupsProxy.Unsubscribe();

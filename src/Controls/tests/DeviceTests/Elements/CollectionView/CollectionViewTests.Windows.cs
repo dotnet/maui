@@ -1293,6 +1293,31 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedGroupingRefreshesQueuedChildInsertAfterTapOptOut()
+		{
+			SetupBuilderCollectionView2();
+			var group = new ProjectingNotifyingGroup(1);
+			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+			void OnTap(object sender, ItemTappedEventArgs args) { }
+			collectionView.ItemTapped += OnTap;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, handler =>
+			{
+				var worker = new System.Threading.Thread(() => group.AddRange(1, [2]));
+				worker.Start();
+				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+				Assert.Single(Assert.IsType<GroupedItemTemplateCollection2>(handler.GroupedRows));
+				collectionView.ItemTapped -= OnTap;
+				Assert.Single(Assert.IsType<GroupedItemTemplateCollection2>(handler.GroupedRows));
+				collectionView.ItemTapped += OnTap;
+
+				Assert.Equal(new[] { "Item 1", "Item 2" },
+					Assert.IsType<GroupedItemTemplateCollection2>(handler.GroupedRows).Select(row => row?.ToString()));
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingObservesChangesOnlyWithItemTapEnabled()
 		{
 			SetupBuilderCollectionView2();
