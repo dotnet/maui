@@ -715,6 +715,11 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	protected override void UpdateItemsSource()
 	{
+		var pendingSelection = IsPreservingViewportOnSourceUpdate && _platformSelectionUpdateQueued &&
+			PlatformView is { IsLoaded: true }
+			? ExtractPlatformSelectedItems()
+			: null;
+
 		if (PlatformView is not null && PlatformView is MauiItemsView mauiItemsView)
 		{
 			mauiItemsView.CancelPendingAccessibilityFocus();
@@ -724,7 +729,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		try
 		{
 			base.UpdateItemsSource();
-			UpdatePlatformSelection();
+			UpdatePlatformSelection(pendingSelection: pendingSelection);
 		}
 		finally
 		{

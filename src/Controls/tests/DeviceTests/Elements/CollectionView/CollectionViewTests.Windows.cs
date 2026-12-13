@@ -1546,8 +1546,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task UntemplatedSiblingResetKeepsPendingNativeSelection()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedRebuildKeepsPendingNativeSelection(bool removeObserver)
 		{
 			SetupBuilderCollectionView2();
 			var group = new ProjectingNotifyingGroup(1, count: 2);
@@ -1558,7 +1560,8 @@ namespace Microsoft.Maui.DeviceTests
 				SelectionMode = SelectionMode.Multiple,
 				ItemsSource = new IEnumerable[] { group, sibling }
 			};
-			collectionView.ItemTapped += (_, _) => { };
+			void OnTap(object? sender, ItemTappedEventArgs args) { }
+			collectionView.ItemTapped += OnTap;
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
@@ -1572,8 +1575,9 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					platform.Select(1);
-					await AssertEventually(() => sibling.Count == 0 && collectionView.SelectedItems.Count == 2);
-					Assert.Same(second, rows[1]);
+					await AssertEventually(() => (removeObserver ? !collectionView.IsItemTapEnabled : sibling.Count == 0) &&
+						collectionView.SelectedItems.Count == 2);
+					Assert.Same(second, Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource)[1]);
 					Assert.Collection(collectionView.SelectedItems, item => Assert.Same(first, item), item => Assert.Same(second, item));
 					Assert.Contains(second, platform.SelectedItems);
 				}
@@ -1586,7 +1590,10 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					sender.SelectionChanged -= OnNativeSelectionChanged;
 					Assert.Single(collectionView.SelectedItems);
-					sibling.Clear();
+					if (removeObserver)
+						collectionView.ItemTapped -= OnTap;
+					else
+						sibling.Clear();
 				}
 			});
 		}

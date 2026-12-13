@@ -437,6 +437,8 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 	internal bool HasUntemplatedGroupedRows { get; private set; }
 
+	private protected bool IsPreservingViewportOnSourceUpdate => _preserveViewportOnSourceUpdate;
+
 	internal void UpdateItemsSourcePreservingViewport()
 	{
 		_preserveViewportOnSourceUpdate = true;
