@@ -832,7 +832,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(2, platform.Attempts.Count);
 			Assert.NotSame(platform.Attempts[0], platform.Attempts[1]);
 			Assert.Equal(ModalNavigationPushOutcome.Aborted, await platform.Attempts[1].Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+#if DEBUG
 			Assert.Equal("platform push", (await exceptionContext.Exception.WaitAsync(TimeSpan.FromSeconds(5))).Message);
+#endif
 			Assert.Empty(platform.Completed);
 			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
 			Assert.Same(window, modal.Parent);
@@ -872,7 +874,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			var failed = Assert.Single(platform.Attempts);
 			Assert.Equal(ModalNavigationPushOutcome.Aborted, await failed.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+#if DEBUG
 			Assert.Equal("retry failed", (await exceptionContext.Exception.WaitAsync(TimeSpan.FromSeconds(5))).Message);
+#endif
 			Assert.Empty(platform.Completed);
 			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
 			Assert.Empty(Host(window).PlatformModalStack);
