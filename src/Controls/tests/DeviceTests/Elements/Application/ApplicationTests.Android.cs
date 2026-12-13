@@ -64,7 +64,6 @@ namespace Microsoft.Maui.DeviceTests
 				var nativeMode = ASoftInput.AdjustNothing | ASoftInput.StateAlwaysVisible;
 				await RunTests((_, windowHandler) =>
 				{
-					windowHandler.UpdateValue(Controls.PlatformConfiguration.AndroidSpecific.Application.WindowSoftInputModeAdjustProperty.PropertyName);
 					Assert.Equal(explicitApplicationMode ? ASoftInput.AdjustPan : nativeMode,
 						windowHandler.LastASoftInputSet);
 					return Task.CompletedTask;
@@ -77,6 +76,28 @@ namespace Microsoft.Maui.DeviceTests
 							app, Controls.PlatformConfiguration.AndroidSpecific.WindowSoftInputModeAdjust.Pan);
 					}
 				});
+			}
+
+			[Fact]
+			public async Task ExplicitPanOverridesNativeAdjustNothingAfterWindowCreation()
+			{
+				var nativeMode = ASoftInput.AdjustNothing | ASoftInput.StateAlwaysVisible;
+				await RunTests((app, windowHandler) =>
+				{
+					Assert.Equal(nativeMode, windowHandler.LastASoftInputSet);
+
+					Controls.PlatformConfiguration.AndroidSpecific.Application.SetWindowSoftInputModeAdjust(
+						app, Controls.PlatformConfiguration.AndroidSpecific.WindowSoftInputModeAdjust.Pan);
+
+					Assert.Equal(ASoftInput.AdjustPan, windowHandler.LastASoftInputSet);
+
+					windowHandler.PlatformView.Window.SetSoftInputMode(nativeMode);
+					Controls.PlatformConfiguration.AndroidSpecific.Application.SetWindowSoftInputModeAdjust(
+						app, Controls.PlatformConfiguration.AndroidSpecific.WindowSoftInputModeAdjust.Pan);
+
+					Assert.Equal(nativeMode, windowHandler.LastASoftInputSet);
+					return Task.CompletedTask;
+				}, (_, activity) => activity.Window.SetSoftInputMode(nativeMode));
 			}
 
 			async Task RunTests(Func<SoftInputModeApplication, SoftInputWindowHandlerStub, Task> runTests,
