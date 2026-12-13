@@ -41,6 +41,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	{
 		// The base fixture overrides the default Window handler with its stub.
 		builder.ConfigureMauiHandlers(static handlers => handlers.AddControlsHandlers());
+		builder.ConfigureEffects(static effects => effects.Add<SiblingAccessibilityEffect, SiblingAccessibilityPlatformEffect>());
 		return base.ConfigureBuilder(builder);
 	}
 
@@ -2342,6 +2343,47 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			base.OnHandlerChanged();
 			if (!changing && Handler is not null)
 				exposeSibling();
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task DecorativeAppendRefreshesRoleAfterPlatformEffectAttaches(bool nested) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sibling = new BoxView();
+			var layout = new VerticalStackLayout { sibling };
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<ContentViewHandler>(host);
+			var nativeSibling = Assert.IsAssignableFrom<UIView>(sibling.Handler?.PlatformView);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var child = new BoxView();
+			child.Effects.Add(new SiblingAccessibilityEffect(nativeSibling));
+			layout.Add(nested ? new Grid { child } : child);
+
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class SiblingAccessibilityEffect(UIView sibling) : RoutingEffect
+	{
+		public UIView Sibling { get; } = sibling;
+	}
+
+	sealed class SiblingAccessibilityPlatformEffect : PlatformEffect
+	{
+		protected override void OnAttached()
+		{
+			var effect = Assert.IsType<SiblingAccessibilityEffect>(Assert.Single(Element.Effects));
+			effect.Sibling.IsAccessibilityElement = true;
+		}
+
+		protected override void OnDetached()
+		{
 		}
 	}
 

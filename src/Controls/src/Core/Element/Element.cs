@@ -1013,6 +1013,10 @@ namespace Microsoft.Maui.Controls
 			if (effect.IsAttached)
 				throw new InvalidOperationException("Cannot attach Effect to multiple sources");
 
+#if IOS || MACCATALYST
+			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+				Microsoft.Maui.Platform.SemanticExtensions.NotifyHandlerLifecycleCallback();
+#endif
 			Effect effectToRegister = effect;
 			if (effect is RoutingEffect re && re.Inner != null)
 				effectToRegister = re.Inner;
