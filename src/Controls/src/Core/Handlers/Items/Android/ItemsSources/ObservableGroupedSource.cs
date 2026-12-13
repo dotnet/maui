@@ -1419,8 +1419,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingInsertionBetweenChanges = null;
 			_pendingNativeGrowth = null;
 			_nativeRangeLookup = default;
-			_unreconciledNativeCountChange = null;
 			var groupIndex = _groups.IndexOf(group);
+			RebasePendingNativeCountChange(groupIndex, change);
 			if (groupIndex >= 0)
 			{
 				if (_pendingNativeInsertion is { } pending)
@@ -1436,6 +1436,46 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				_groupCounts[groupIndex] += change;
 			}
+		}
+
+		void RebasePendingNativeCountChange(int groupIndex, int change)
+		{
+			if (_unreconciledNativeCountChange is not { } batch)
+				return;
+
+			var header = HasHeader ? 1 : 0;
+			long groupEnd = header;
+			for (int n = 0; n <= groupIndex; n++)
+				groupEnd += _groupCounts[n];
+
+			// A managed edit entirely before the batch shifts every saved coordinate equally.
+			var start = (long)batch.Start + change;
+			if (groupIndex >= 0 && groupEnd <= batch.Start && start >= header && start <= int.MaxValue
+				&& TryShiftNativeCountChanges(batch.Operations, change))
+			{
+				_unreconciledNativeCountChange = ((int)start, batch.End + change, batch.Change, batch.Mixed, batch.Operations);
+				return;
+			}
+
+			_unreconciledNativeCountChange = null;
+			_nativeGroupCountsUncertain = true;
+		}
+
+		static bool TryShiftNativeCountChanges(List<(int Position, int Change)> operations, int offset)
+		{
+			if (operations != null)
+			{
+				for (int n = 0; n < operations.Count; n++)
+				{
+					var operation = operations[n];
+					var position = (long)operation.Position + offset;
+					if (position < 0 || position > int.MaxValue)
+						return false;
+					operations[n] = ((int)position, operation.Change);
+				}
+			}
+
+			return true;
 		}
 
 		protected virtual void Dispose(bool disposing)

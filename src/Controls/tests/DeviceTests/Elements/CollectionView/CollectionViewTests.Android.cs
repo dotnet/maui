@@ -2002,6 +2002,51 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ManagedPrefixInsertionRebasesPendingDecoratedNativeChanges()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var prefix = new ObservableCollection<string> { "m" };
+				var last = new List<string> { "a" };
+				var groups = new ObservableCollection<IEnumerable<string>> { prefix, last };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label()),
+				});
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					last.AddRange(["x", "y"]);
+					last.RemoveAt(2);
+					adapter.NotifyItemRangeInserted(5, 2);
+					prefix.Add("n");
+					adapter.NotifyItemRemoved(7);
+					observer.Removals.Clear();
+
+					groups.RemoveAt(1);
+
+					Assert.Equal((4, 4), Assert.Single(observer.Removals));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(4, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData("disjoint")]
 		[InlineData("unresolved")]
