@@ -2699,8 +2699,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.DoesNotContain(detail, section.Stack);
 				Assert.False(tracker.IsDisposed);
 
-				renderer.Dispose();
+				// The item renderer owns the section and must detach its appearance observer first.
+				((IElementHandler)handler).DisconnectHandler();
 
+				Assert.Null(renderer.ShellSection);
 				Assert.Same(detail, await pop.WaitAsync(TimeSpan.FromSeconds(5)));
 				Assert.True(tracker.IsDisposed);
 				Assert.Null(detailHandler.PlatformView);
