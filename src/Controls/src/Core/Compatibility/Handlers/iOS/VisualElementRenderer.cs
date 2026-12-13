@@ -11,7 +11,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		where TElement : Element, IView
 	{
 		bool _invalidateParentWhenMovedToWindow;
-		object? IElementHandler.PlatformView => Subviews.Length > 0 ? Subviews[0] : this;
+		object? IElementHandler.PlatformView =>
+			Handle == IntPtr.Zero ? null : Subviews.Length > 0 ? Subviews[0] : this;
 
 		public virtual UIViewController? ViewController => null;
 

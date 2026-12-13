@@ -5821,6 +5821,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task CompatibilityAutomationMapperCanDisposeRenderer() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
+			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
+			mapper.AppendToMapping(AutomationProperties.IsInAccessibleTreeProperty.PropertyName, (renderer, frame) =>
+			{
+				if (AutomationProperties.GetIsInAccessibleTree(frame) == false)
+					renderer.Dispose();
+			});
+
+			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+			try
+			{
+				var frame = new Frame { Content = new BoxView() };
+				SemanticProperties.SetDescription(frame, "Actions");
+				var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+				Assert.NotNull(renderer.NativeFrameView);
+
+				AutomationProperties.SetIsInAccessibleTree(frame, false);
+
+				Assert.Null(((IElementHandler)renderer).PlatformView);
+			}
+			finally
+			{
+				Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = original;
+			}
+		});
+
+	[Fact]
 	public Task CompatibilityContentPreservesCustomAutomationExclusion() =>
 		InvokeOnMainThreadAsync(() =>
 		{
