@@ -249,6 +249,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool CountRequiresEnumeration => _itemsSource is not IList;
 
+		internal int CountItemsUpTo(int limit)
+		{
+			if (_itemsSource is ICollection collection)
+				return Math.Min(limit, collection.Count);
+
+			var count = 0;
+			var enumerator = _itemsSource.GetEnumerator();
+			try
+			{
+				while (count < limit && enumerator.MoveNext())
+					count++;
+			}
+			finally
+			{
+				(enumerator as IDisposable)?.Dispose();
+			}
+
+			return count;
+		}
+
 		internal void InvalidatePendingChanges() => Interlocked.Increment(ref _changeEpoch);
 
 		internal int ItemsCount()

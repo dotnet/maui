@@ -3966,6 +3966,31 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReplacingMultipleRowsOnlyReadsEnoughOfObservableSuffixToCheckBounds()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var observable = new EnumerationCountingItems(Enumerable.Repeat("Observable", 100).ToArray());
+				var groups = new ObservableCollection<IEnumerable<string>>
+				{
+					new List<string> { "First", "Second" },
+					observable
+				};
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+				var initialVisits = observable.ItemsVisited;
+
+				groups[0] = new List<string> { "Replacement 1", "Replacement 2" };
+
+				Assert.Equal(("Change", 0, 4), Assert.Single(notifier.Changes));
+				Assert.Equal(2, observable.ItemsVisited - initialVisits);
+			});
+		}
+
+		[Fact]
 		public async Task MovingObservableGroupStillDetectsSilentShrinkInSwappedGroup()
 		{
 			SetupBuilder();

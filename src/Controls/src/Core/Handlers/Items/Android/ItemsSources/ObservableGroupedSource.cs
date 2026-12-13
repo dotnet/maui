@@ -1460,7 +1460,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// The historical range was doubled. Only publish it when it fits
 				// in the adapter and includes any refreshed snapshots.
 				var fits = legacyCount <= (long)CountItemsInGroups(start, _groups.Count - start) + (HasFooter ? 1 : 0)
-					&& legacyCount <= (long)Count - position;
+					&& HasAtLeastLiveRows(position + legacyCount);
 				if (!fits && legacyOverlap)
 				{
 					_notifier.NotifyDataSetChanged();
@@ -1476,6 +1476,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			NotifyRefreshedRows(refreshStart, refreshEnd);
+		}
+
+		bool HasAtLeastLiveRows(long count)
+		{
+			// Check the live bounds without counting beyond the rows the range needs.
+			count -= (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
+			for (int n = 0; n < _groups.Count && count > 0; n++)
+			{
+				var group = _groups[n];
+				if (group is ObservableItemsSource { CountRequiresEnumeration: true } observable)
+				{
+					count -= (group.HasHeader ? 1 : 0) + (group.HasFooter ? 1 : 0);
+					if (count > 0)
+						count -= observable.CountItemsUpTo((int)Math.Min(count, int.MaxValue));
+				}
+				else
+				{
+					count -= group.Count;
+				}
+			}
+
+			return count <= 0;
 		}
 
 		int FindIndexlessRefreshRange(IList oldItems, IList newItems, out bool legacyOverlap)
