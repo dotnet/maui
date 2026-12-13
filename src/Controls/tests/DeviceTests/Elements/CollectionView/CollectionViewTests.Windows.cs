@@ -352,28 +352,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(0, NotifyCollectionChangedAction.Replace)]
-		[InlineData(1, NotifyCollectionChangedAction.Reset)]
-		public Task IndexlessTemplatedGroupReplacementPreservesVerifiedPrefix(int index, NotifyCollectionChangedAction expected) =>
+		[InlineData(0, false, NotifyCollectionChangedAction.Replace)]
+		[InlineData(1, false, NotifyCollectionChangedAction.Reset)]
+		[InlineData(1, true, NotifyCollectionChangedAction.Reset)]
+		public Task IndexlessTemplatedGroupReplacementPreservesVerifiedPrefix(int index, bool repeatedIdentity, NotifyCollectionChangedAction expected) =>
 			InvokeOnMainThreadAsync(() =>
 			{
-				var group = new RangeNotifyingGroup { "A", "B" };
+				var group = new RangeNotifyingGroup { "A", repeatedIdentity ? "A" : "B" };
+				if (repeatedIdentity)
+					group.Add("B");
 				var owner = new CollectionView();
 				var template = new DataTemplate(() => new Label());
 				var projection = new GroupedItemTemplateCollection2(
 					new[] { group, new RangeNotifyingGroup { "Sibling" } }, template, template, template, owner);
 				try
 				{
-					var sibling = projection[5];
+					var sibling = projection[group.Count + 3];
 					var survivor = projection[2];
 					var changes = new List<NotifyCollectionChangedEventArgs>();
 					projection.CollectionChanged += (_, args) => changes.Add(args);
 
-					group.ReplaceWithoutIndex(index, "C");
+					var replacement = repeatedIdentity ? group[index] : "C";
+					group.ReplaceWithoutIndex(index, replacement);
 
 					var change = Assert.Single(changes);
 					Assert.Equal(expected, change.Action);
-					Assert.Equal("C", Assert.IsType<ItemTemplateContext2>(projection[index + 1]).Item);
+					Assert.Equal(replacement, Assert.IsType<ItemTemplateContext2>(projection[index + 1]).Item);
 					if (index == 0)
 					{
 						Assert.Equal(1, change.NewStartingIndex);
