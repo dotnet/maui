@@ -95,6 +95,12 @@ public static class AsyncBindingExpression
 		{
 			var receiver = (ExpressionSyntax)Visit(node.Expression)!;
 			var resultType = model.GetTypeInfo(node).Type;
+			// A sibling generator can define the receiver after this semantic model was built.
+			// Recover reference-typed property chains without guessing at nullable value-type lifting.
+			if (resultType is null or IErrorTypeSymbol
+				&& node.WhenNotNull is MemberAccessExpressionSyntax
+				&& GetReadType(node.WhenNotNull) is { IsReferenceType: true, TypeKind: not (TypeKind.Error or TypeKind.Dynamic) } propertyType)
+				resultType = propertyType.WithNullableAnnotation(NullableAnnotation.Annotated);
 			var containsAnonymousType = resultType is not null && ContainsAnonymousType(resultType);
 			var needsAnonymousLift = containsAnonymousType && resultType is { IsValueType: true }
 				&& !SymbolEqualityComparer.Default.Equals(resultType, model.GetTypeInfo(node.WhenNotNull).Type);
@@ -226,12 +232,19 @@ public static class AsyncBindingExpression
 				return type;
 			if (node is ParenthesizedExpressionSyntax parenthesized)
 				return GetReadType(parenthesized.Expression);
-			if (node is MemberAccessExpressionSyntax member && GetReadType(member.Expression) is { TypeKind: not TypeKind.Error } receiver)
-				return GetGeneratedPropertyType(member, member.Name, receiver)
-					?? (model.LookupSymbols(node.SpanStart, receiver, member.Name.Identifier.ValueText).FirstOrDefault() switch
+			var (receiver, name) = node switch
+			{
+				MemberAccessExpressionSyntax member => (member.Expression, member.Name),
+				MemberBindingExpressionSyntax binding => (binding.Ancestors().OfType<ConditionalAccessExpressionSyntax>()
+					.FirstOrDefault(conditional => conditional.WhenNotNull.Span.Contains(binding.Span))?.Expression, binding.Name),
+				_ => (null, null),
+			};
+			if (receiver is not null && name is not null && GetReadType(receiver) is { TypeKind: not TypeKind.Error } receiverType)
+				return GetGeneratedPropertyType(node, name, receiverType)
+					?? (LookupInstanceRead(node, name, receiverType) switch
 					{
-						IPropertySymbol { IsStatic: false } property => property.Type,
-						IFieldSymbol { IsStatic: false } field => field.Type,
+						IPropertySymbol property => property.Type,
+						IFieldSymbol field => field.Type,
 						_ => type,
 					});
 			return type;

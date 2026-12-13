@@ -1260,9 +1260,10 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
-	[InlineData("await vm.User.NameTask")]
-	[InlineData("await (vm.User?.NameTask)!")]
-	public void ExplicitAsyncGetterObservesReadsAfterSiblingGeneratedProperty(string expression)
+	[InlineData("await vm.User.NameTask", false)]
+	[InlineData("await (vm.User?.NameTask)!", false)]
+	[InlineData("await (vm.User?.Nested.NameTask)!", true)]
+	public void ExplicitAsyncGetterObservesReadsAfterSiblingGeneratedProperty(string expression, bool nested)
 	{
 		var source = $$"""
 			using System;
@@ -1274,16 +1275,26 @@ public class AsyncBindingTests
 			{
 				[ObservableProperty] User _user = new();
 			}
-			public sealed class User : UserBase { }
+			public sealed class User : UserBase
+			{
+				public UserBase Nested { get; private set; } = new();
+				public void ReplaceNested()
+				{
+					Nested = new();
+					Nested.Rename();
+					Notify(nameof(Nested));
+				}
+			}
 			public class UserBase : INotifyPropertyChanged
 			{
 				public Task<string> NameTask { get; private set; } = Task.FromResult("ready");
 				public event PropertyChangedEventHandler? PropertyChanged;
-				public void Rename()
+				public void Rename(string value = "changed")
 				{
-					NameTask = Task.FromResult("changed");
-					PropertyChanged?.Invoke(this, new(nameof(NameTask)));
+					NameTask = Task.FromResult(value);
+					Notify(nameof(NameTask));
 				}
+				protected void Notify(string name) => PropertyChanged?.Invoke(this, new(name));
 			}
 			public static class Scenario
 			{
@@ -1293,13 +1304,17 @@ public class AsyncBindingTests
 					var label = new Label { BindingContext = vm };
 					label.SetBinding(Label.TextProperty, Binding.Create(static async Task<string> (VM vm) => {{expression}}));
 					if (label.Text != "ready") return "initial failed";
-					vm.User.Rename();
+					{{(nested ? """
+						vm.User.ReplaceNested();
+						if (label.Text != "changed") return "replacement failed";
+						vm.User.Nested.Rename("nested update");
+						""" : "vm.User.Rename();")}}
 					return label.Text;
 				}
 			}
 			""";
 		const string sibling = "public sealed partial class VM { public User User => _user; }";
-		Assert.Equal("changed", RunScenario(source, sibling));
+		Assert.Equal(nested ? "nested update" : "changed", RunScenario(source, sibling));
 	}
 
 	[Theory]
