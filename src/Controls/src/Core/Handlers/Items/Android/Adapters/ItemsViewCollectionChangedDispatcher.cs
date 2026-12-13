@@ -1240,13 +1240,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var groupIndex = _pending.Count != 0 && !_deliveringBackgroundChange && !IsReorderingAhead &&
 				_collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset }
 				? GroupedSource?.GetUniqueGroupIndex(snapshot) ?? -1 : -1;
+			var replaceAcrossGroupedMoves = _pending.Count != 0 && !_deliveringBackgroundChange && !IsReorderingAhead &&
+				_collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None } &&
+				snapshot.OriginalCollection is IList && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true;
 			return CanOvertake(snapshot, start, end, allowOtherGroups: true,
 				allowOtherGroupShifts: _deliveringBackgroundChange, groupIndex: groupIndex,
 				replacementsOnly: !_deliveringBackgroundChange && !canOvertakeGroupInsertion &&
 					_collectionView is { IsGrouped: true,
 						ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView },
 				replaceAcrossMoves: !_deliveringBackgroundChange && !IsReorderingAhead &&
-					(IsUnanchoredListCollection(snapshot) || (groupIndex >= 0 && snapshot.OriginalCollection is IList))) ||
+					(IsUnanchoredListCollection(snapshot) || replaceAcrossGroupedMoves)) ||
 				(!_deliveringBackgroundChange && !IsReorderingAhead &&
 				 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
 				 GroupedSource is { } offsetGrouped && !offsetGrouped.IsUniqueGroupSnapshot(snapshot) &&
