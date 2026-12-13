@@ -132,6 +132,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		});
 
+		[Fact]
+		public Task ChangingStrokeResizesAndRedrawsTransformedRenderingSurface() => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 20, 70, 40) },
+				Aspect = Stretch.None,
+				Fill = Brush.Red,
+				Stroke = Brush.Blue,
+				StrokeThickness = 4,
+				StrokeLineJoin = PenLineJoin.Miter,
+				StrokeMiterLimit = 1,
+				RenderTransform = new TranslateTransform { X = 50 },
+			};
+			var layout = CreateOverflowLayout(path);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { RenderingBounds: { Right: 126 } });
+				var pathHandler = (PathHandler)path.Handler;
+				var frame = ((IView)path).Frame;
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, 133, 40);
+
+				path.StrokeThickness = 16;
+				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 144 });
+				await AssertOverflowPixel(handler, pathHandler, Colors.Blue, 133, 40);
+				// This pixel is inside the miter corner but outside the bevel.
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, 134, 14);
+
+				path.StrokeMiterLimit = 3;
+				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 176, Top: -28 });
+				await AssertOverflowPixel(handler, pathHandler, Colors.Blue, 134, 14);
+				Assert.Equal(frame, ((IView)path).Frame);
+			});
+		});
+
 		static AbsoluteLayout CreateOverflowLayout(Path path)
 		{
 			var layout = new AbsoluteLayout { WidthRequest = 300, HeightRequest = 300, BackgroundColor = Colors.White };
