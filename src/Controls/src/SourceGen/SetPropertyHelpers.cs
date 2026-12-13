@@ -1775,8 +1775,12 @@ static class SetPropertyHelpers
 		}
 
 		var code = CSharpExpressionHelpers.TransformQuotesWithSemantics(expression, compilation, dataType, rootType);
+		var callerTokens = ParseBindingExpression(code).DescendantTokens();
+		var rootParameter = "__root";
+		while (callerTokens.Any(token => token.ValueText == rootParameter))
+			rootParameter += "_";
 		analysis = ExpressionAnalyzer.Analyze(code, "__source", dataType, rootType, compilation,
-			hasCancellationToken: isAsync, preserveCallbackScope: true);
+			hasCancellationToken: isAsync, preserveCallbackScope: true, rootParameterName: rootParameter);
 		if (isAsync && referencedBindingContextType is not null
 			&& TryGetOwnerExpression("__source.BindingContext", dataType, context: null, compilation, out _, out var contextType)
 			&& contextType?.SpecialType == SpecialType.System_Object)
@@ -1787,7 +1791,7 @@ static class SetPropertyHelpers
 			var typeName = referencedBindingContextType.ToFQDisplayString();
 			transformed = transformed.ReplaceNodes(contextReads, (member, _) => SyntaxFactory.ParseExpression(
 				referencedBindingContextType.IsReferenceType ? $"({member} as {typeName})" : $"(({typeName}){member})").WithTriviaFrom(member));
-			analysis = new ExpressionAnalysisResult(analysis.Handlers, analysis.Captures, transformed.ToFullString(), analysis.IsSettable);
+			analysis = new ExpressionAnalysisResult(analysis.Handlers, analysis.Captures, transformed.ToFullString(), analysis.IsSettable, rootParameter);
 		}
 		var contextParameter = "__context";
 		if (isAsync)
@@ -1848,7 +1852,7 @@ static class SetPropertyHelpers
 		{
 			var expressionSyntax = ParseBindingExpression(rewritten);
 			var references = expressionSyntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
-				.Where(static identifier => identifier.Identifier.ValueText == "__root"
+				.Where(identifier => identifier.Identifier.ValueText == rootParameter
 					&& !(identifier.Parent is MemberAccessExpressionSyntax access && access.Name == identifier));
 			rewritten = expressionSyntax.ReplaceNodes(references, static (identifier, _) =>
 				SyntaxFactory.ThisExpression().WithTriviaFrom(identifier)).ToFullString();

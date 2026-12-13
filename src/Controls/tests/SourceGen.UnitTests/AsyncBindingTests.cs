@@ -332,6 +332,25 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Theory]
+	[InlineData("{= await this.LoadAsync(ct) + await ReadWithFormatter(__root => __root)}", "loaded ready")]
+	[InlineData("{= await ReadWithFormatter(__root => this.LoadAsync(__root).Result)}", "readyready")]
+	public void ExplicitAwaitKeepsCallerCallbackIdentifiers(string expression, string expected)
+	{
+		var (page, _, _) = Compile(expression);
+		Assert.Equal(expected, Assert.IsType<Entry>(page.Content).Text);
+
+		using var harness = new XamlHotReloadTestHarness(nameof(ExplicitAwaitKeepsCallerCallbackIdentifiers), "Test.TestPage", ModelCode);
+		var generation = harness.Generate(PageXaml("initial"), PageXaml(expression));
+		harness.RunLive(generation, live =>
+		{
+			var updated = live.GetInstance<ContentPage>();
+			updated.BindingContext = Activator.CreateInstance(updated.GetType().Assembly.GetType("Test.VM")!)!;
+			live.ApplyUpdate<ContentPage>(1);
+			Assert.Equal(expected, Assert.IsType<Entry>(updated.Content).Text);
+		});
+	}
+
+	[Theory]
 	[InlineData("{= await ReadWithFormatter(s => this.Format(s))}")]
 	[InlineData("{= await ReadWithFormatter(s => { var text = s; return Format(text); })}")]
 	public void AsyncExpressionPreservesCallerLocals(string expression)

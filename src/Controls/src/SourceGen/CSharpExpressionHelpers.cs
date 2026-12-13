@@ -4238,7 +4238,8 @@ static class CSharpExpressionHelpers
 	{
 		var value = valueType is null ? getter.TransformedExpression : $"default({valueType.ToFQDisplayString()})!";
 		var analysis = new ExpressionAnalysisResult([], valueType is null ? getter.Captures : [],
-			$"__source.{name}({value}{(passToken ? ", ct" : "")})");
+			$"__source.{name}({value}{(passToken ? ", ct" : "")})",
+			rootParameterName: valueType is null ? getter.RootParameterName : "__root");
 		ResolveBindingExpression(analysis, sourceType, rootType, compilation, getterIsAsync, out _, out var method);
 		return method;
 	}
@@ -4256,10 +4257,10 @@ static class CSharpExpressionHelpers
 		var namespaceStart = namespaceName is null ? string.Empty : $"namespace {namespaceName} {{";
 		var namespaceEnd = namespaceName is null ? string.Empty : "}";
 		var hasCaptures = rootType is not null && analysis.HasLocalCaptures;
-		var rootParameter = hasCaptures ? $", {rootType!.ToFQDisplayString()} __root" : string.Empty;
+		var rootParameter = hasCaptures ? $", {rootType!.ToFQDisplayString()} {analysis.RootParameterName}" : string.Empty;
 		var localCaptures = analysis.Captures.Where(static capture => !capture.EvaluateInGetter).ToList();
 		var captures = hasCaptures
-			? string.Join("\n", localCaptures.Select(capture => $"var {capture.CaptureVariable} = __root.{capture.InvocationExpression};"))
+			? string.Join("\n", localCaptures.Select(capture => $"var {capture.CaptureVariable} = {analysis.RootParameterName}.{capture.InvocationExpression};"))
 			: string.Empty;
 		var expressionTokens = SyntaxFactory.ParseExpression(analysis.TransformedExpression).DescendantTokens();
 		var resultName = "__result";

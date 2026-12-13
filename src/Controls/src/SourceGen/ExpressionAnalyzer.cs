@@ -80,12 +80,16 @@ internal readonly struct ExpressionAnalysisResult
 	/// </summary>
 	public bool IsSettable { get; }
 
-	public ExpressionAnalysisResult(List<BindingHandler> handlers, List<LocalCapture> captures, string transformedExpression, bool isSettable = false)
+	public string RootParameterName { get; }
+
+	public ExpressionAnalysisResult(List<BindingHandler> handlers, List<LocalCapture> captures, string transformedExpression, bool isSettable = false,
+		string rootParameterName = "__root")
 	{
 		Handlers = handlers;
 		Captures = captures;
 		TransformedExpression = transformedExpression;
 		IsSettable = isSettable;
+		RootParameterName = rootParameterName;
 	}
 }
 
@@ -94,7 +98,8 @@ internal readonly struct ExpressionAnalysisResult
 /// </summary>
 internal static class ExpressionAnalyzer
 {
-	sealed class PageCaptureRewriter(ITypeSymbol? rootType, ITypeSymbol? dataType, bool hasCancellationToken, bool preserveCallbackScope, Compilation? compilation)
+	sealed class PageCaptureRewriter(ITypeSymbol? rootType, ITypeSymbol? dataType, bool hasCancellationToken, bool preserveCallbackScope, Compilation? compilation,
+		string rootParameterName)
 		: CSharpSyntaxRewriter
 	{
 		readonly Dictionary<(string Expression, bool InGetter), LocalCapture> _capturesByExpression = new();
@@ -130,7 +135,7 @@ internal static class ExpressionAnalyzer
 				return base.VisitInvocationExpression(node);
 
 			var invocation = name.ToString() + node.ArgumentList;
-			var inGetter = (hasCancellationToken && NeedsGetterScope(invocation, dataType, compilation))
+			var inGetter = (hasCancellationToken && NeedsGetterScope(invocation, dataType, compilation, rootParameterName))
 				|| (preserveCallbackScope && node.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(identifier =>
 					identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
 					&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)
@@ -141,7 +146,7 @@ internal static class ExpressionAnalyzer
 				return SyntaxFactory.IdentifierName(capture.CaptureVariable).WithTriviaFrom(node);
 
 			return node.WithExpression(SyntaxFactory.MemberAccessExpression(
-				SyntaxKind.SimpleMemberAccessExpression, SyntaxFactory.IdentifierName("__root"), name.WithoutTrivia()))
+				SyntaxKind.SimpleMemberAccessExpression, SyntaxFactory.IdentifierName(rootParameterName), name.WithoutTrivia()))
 				.WithArgumentList((ArgumentListSyntax)Visit(node.ArgumentList)!)
 				.WithTriviaFrom(node);
 		}
@@ -175,16 +180,16 @@ internal static class ExpressionAnalyzer
 		}
 	}
 
-	static bool NeedsGetterScope(string invocation, ITypeSymbol? dataType, Compilation? compilation)
+	static bool NeedsGetterScope(string invocation, ITypeSymbol? dataType, Compilation? compilation, string rootParameterName)
 	{
-		var pageCall = "__root." + invocation;
+		var pageCall = rootParameterName + "." + invocation;
 		if (SyntaxFactory.ParseExpression(pageCall).DescendantNodes().OfType<IdentifierNameSyntax>().Any(static identifier =>
 			identifier.Identifier.ValueText == "ct" && identifier.Parent is not (NameColonSyntax or MemberBindingExpressionSyntax)
 			&& !(identifier.Parent is MemberAccessExpressionSyntax member && member.Name == identifier)
 			&& !CSharpExpressionHelpers.HasEnclosingLocalOrParameter(identifier)))
 			return true;
 
-		return dataType is not null && TransformRootIdentifiers(pageCall, "__source", dataType, ["__root", "ct"], compilation) != pageCall;
+		return dataType is not null && TransformRootIdentifiers(pageCall, "__source", dataType, [rootParameterName, "ct"], compilation) != pageCall;
 	}
 
 	/// <summary>
@@ -226,7 +231,7 @@ internal static class ExpressionAnalyzer
 	/// <param name="dataType">Optional DataType symbol to filter handlers (only include members on this type)</param>
 	/// <param name="rootType">Optional root type (page/view) to identify local members that need capturing</param>
 	/// <returns>Analysis result with handlers, captures, and transformed expression</returns>
-	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null, bool hasCancellationToken = false, bool preserveCallbackScope = false)
+	public static ExpressionAnalysisResult Analyze(string expression, string sourceParameterName = "__source", ITypeSymbol? dataType = null, ITypeSymbol? rootType = null, Compilation? compilation = null, bool hasCancellationToken = false, bool preserveCallbackScope = false, string rootParameterName = "__root")
 	{
 		var transformedExpression = expression;
 
@@ -249,7 +254,7 @@ internal static class ExpressionAnalyzer
 			transformedExpression = trimmed.Substring("BindingContext.".Length);
 		}
 
-		var rewriter = new PageCaptureRewriter(rootType, dataType, hasCancellationToken, preserveCallbackScope || hasCancellationToken, compilation);
+		var rewriter = new PageCaptureRewriter(rootType, dataType, hasCancellationToken, preserveCallbackScope || hasCancellationToken, compilation, rootParameterName);
 		if (rootType is not null || transformedExpression.Contains("this"))
 			transformedExpression = rewriter.Rewrite(transformedExpression);
 		var captures = rewriter.Captures;
@@ -260,8 +265,10 @@ internal static class ExpressionAnalyzer
 			// A bare source member can share a name with an explicit page capture.
 			seenCaptures.Clear();
 			seenCaptures.Add("ct");
-			seenCaptures.Add("__root");
+			seenCaptures.Add(rootParameterName);
 		}
+		else if (preserveCallbackScope)
+			seenCaptures.Add(rootParameterName);
 
 		// Extract handlers from the transformed expression (which no longer has this.X)
 		var handlers = ExtractHandlers(transformedExpression, sourceParameterName, dataType is null ? null : chain =>
@@ -323,7 +330,7 @@ internal static class ExpressionAnalyzer
 		// Determine if this is a simple settable property chain (no captures, just member access)
 		var isSettable = captures.Count == 0 && IsSimplePropertyChain(expression);
 
-		return new ExpressionAnalysisResult(handlers, captures, transformedExpression, isSettable);
+		return new ExpressionAnalysisResult(handlers, captures, transformedExpression, isSettable, rootParameterName);
 	}
 
 	private static bool IsStaticTypeHandler(BindingHandler handler, string sourceParameterName, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation? compilation)
