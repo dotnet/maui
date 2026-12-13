@@ -4497,6 +4497,48 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ChildChangeDoesNotUseGroupStartDisputedByPendingRange()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A", "B", "C" };
+				var middle = new ObservableCollection<string> { "M" };
+				var last = new List<string> { "D" };
+				var groups = new ObservableCollection<IList<string>> { first, middle, last };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var removals = new RemovalObserver();
+				using var insertions = new InsertionObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(removals);
+				adapter.RegisterAdapterDataObserver(insertions);
+				try
+				{
+					last.AddRange(first.GetRange(1, 2));
+					first.RemoveRange(1, 2);
+					adapter.NotifyItemRangeChanged(1, 1);
+
+					middle.Add("N");
+					Assert.Empty(insertions.Insertions);
+					Assert.Equal(1, removals.ResetCount);
+
+					adapter.NotifyItemRangeChanged(3, 3);
+					groups.RemoveAt(0);
+					Assert.Equal((0, 1), Assert.Single(removals.Removals));
+					Assert.Equal(5, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(insertions);
+					adapter.UnregisterAdapterDataObserver(removals);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

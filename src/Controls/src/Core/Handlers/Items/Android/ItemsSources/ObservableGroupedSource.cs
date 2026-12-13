@@ -1126,13 +1126,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (_pendingNativeRangeChanges is { Count: > 0 } ranges)
 				{
-					var livePosition = HasHeader ? 1 : 0;
-					for (int n = 0; n < groupIndex; n++)
-						livePosition += CanReconcileNativeCount(_groups[n]) ? _groups[n].Count : _groupCounts[n];
-
 					// A disjoint insertion can shift the saved range, but one inside
 					// that range or at a disputed group boundary needs a full refresh.
-					if (livePosition != absolutePosition)
+					if (HasDisputedGroupStart(groupIndex))
 					{
 						Reload();
 						return;
@@ -1706,7 +1702,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_nativeGroupCountsUncertain || _pendingNativeMove != null
 				|| _pendingNativeInsertion is { } pending
-					&& (uint)(_groups.IndexOf(group) - pending.FirstGroup) <= pending.LastGroup - pending.FirstGroup)
+					&& (uint)(_groups.IndexOf(group) - pending.FirstGroup) <= pending.LastGroup - pending.FirstGroup
+				|| _pendingNativeRangeChanges is { Count: > 0 } && HasDisputedGroupStart(_groups.IndexOf(group)))
 			{
 				Reload();
 				return false;
@@ -1714,6 +1711,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			index = GetAbsolutePosition(group, index);
 			return true;
+		}
+
+		bool HasDisputedGroupStart(int groupIndex)
+		{
+			var offsetDifference = 0L;
+			for (int n = 0; n < groupIndex; n++)
+			{
+				if (CanReconcileNativeCount(_groups[n]))
+					offsetDifference += _groups[n].Count - _groupCounts[n];
+			}
+
+			return offsetDifference != 0;
 		}
 
 		int GetAbsolutePosition(IItemsViewSource group, int indexInGroup)
