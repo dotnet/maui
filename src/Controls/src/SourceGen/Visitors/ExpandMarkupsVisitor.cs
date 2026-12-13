@@ -399,12 +399,14 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			}
 			else
 			{
+				var isMauiBinding = name is "Binding" or "BindingExtension" or "TemplateBinding" or "TemplateBindingExtension"
+					&& contextProvider is not null && IsMauiBindingExtension(namespaceuri, name, contextProvider.Context);
 				Property parsed = new Property();
 				do
 				{
 					try
 					{
-						parsed = name is "Binding" or "BindingExtension" or "TemplateBinding" or "TemplateBindingExtension"
+						parsed = isMauiBinding
 							&& TryParseExplicitBindingPath(ref remaining, childnodes.Count == 0, out var explicitPath)
 							? explicitPath : ParseProperty(serviceProvider, ref remaining);
 					}
@@ -493,6 +495,19 @@ class ExpandMarkupsVisitor(SourceGenContext context) : IXamlNodeVisitor
 			}
 
 			return _node;
+		}
+
+		static bool IsMauiBindingExtension(string namespaceUri, string name, SourceGenContext context)
+		{
+			var xmlType = new XmlType(namespaceUri, name + "Extension", null);
+			if (!xmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var type)
+				&& !new XmlType(namespaceUri, name, null).TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out type))
+				return false;
+
+			return SymbolEqualityComparer.Default.Equals(type,
+					context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.BindingExtension"))
+				|| SymbolEqualityComparer.Default.Equals(type,
+					context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.TemplateBindingExtension"));
 		}
 	}
 }

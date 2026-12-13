@@ -261,6 +261,23 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal(expected, Assert.IsType<Entry>(page.Content).Text);
 	}
 
+	[Fact]
+	public void CustomBindingExtensionKeepsOrdinaryPathParsing()
+	{
+		const string expression = "{test:Binding Path=await 'x'}";
+		const string extension = """
+
+			public sealed class BindingExtension : Microsoft.Maui.Controls.Xaml.IMarkupExtension<string>
+			{
+				public string Path { get; set; } = "";
+				public string ProvideValue(IServiceProvider serviceProvider) => Path;
+				object Microsoft.Maui.Controls.Xaml.IMarkupExtension.ProvideValue(IServiceProvider serviceProvider) => ProvideValue(serviceProvider);
+			}
+			""";
+		var (page, _, _) = Compile(expression, modelCode: ModelCode + extension);
+		Assert.Equal("await x", Assert.IsType<Entry>(page.Content).Text);
+	}
+
 	[Theory]
 	[InlineData("{= $&quot;it's {await Read('prefix, ', ct)}&quot;}", "it's prefix, ready")]
 	[InlineData("{= $'{await Read('prefix, ', ct)}'}", "prefix, ready")]
