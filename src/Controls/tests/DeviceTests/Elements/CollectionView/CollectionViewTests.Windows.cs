@@ -313,8 +313,52 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(0, NotifyCollectionChangedAction.Replace)]
+		[InlineData(1, NotifyCollectionChangedAction.Reset)]
+		public Task IndexlessTemplatedGroupReplacementPreservesVerifiedPrefix(int index, NotifyCollectionChangedAction expected) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var group = new RangeNotifyingGroup { "A", "B" };
+				var owner = new CollectionView();
+				var template = new DataTemplate(() => new Label());
+				var projection = new GroupedItemTemplateCollection2(
+					new[] { group, new RangeNotifyingGroup { "Sibling" } }, template, template, template, owner);
+				try
+				{
+					var sibling = projection[5];
+					var survivor = projection[2];
+					var changes = new List<NotifyCollectionChangedEventArgs>();
+					projection.CollectionChanged += (_, args) => changes.Add(args);
+
+					group.ReplaceWithoutIndex(index, "C");
+
+					var change = Assert.Single(changes);
+					Assert.Equal(expected, change.Action);
+					Assert.Equal("C", Assert.IsType<ItemTemplateContext2>(projection[index + 1]).Item);
+					if (index == 0)
+					{
+						Assert.Equal(1, change.NewStartingIndex);
+						Assert.Same(survivor, projection[2]);
+						Assert.Same(sibling, projection[5]);
+					}
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
 		sealed class RangeNotifyingGroup : ObservableCollection<string>
 		{
+			internal void ReplaceWithoutIndex(int index, string item)
+			{
+				var oldItem = Items[index];
+				Items[index] = item;
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, item, oldItem));
+			}
+
 			internal void AppendWithoutIndex(string item)
 			{
 				Items.Add(item);

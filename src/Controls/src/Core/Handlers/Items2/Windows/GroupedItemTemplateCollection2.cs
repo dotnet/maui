@@ -590,7 +590,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		if (_updatingGroupItems ||
 			(!CanApplyGroupItemsChange(e) && !TryResolveTemplatedAppend(group, ref e) &&
-				!TryResolveTemplatedFirstRemoval(group, ref e)) ||
+				!TryResolveTemplatedFirstRemoval(group, ref e) && !TryResolveTemplatedFirstReplacement(group, ref e)) ||
 			(group is not IList && (_itemTemplate is not null || group is ICollection)))
 		{
 			Reset(changedGroup: group);
@@ -690,6 +690,48 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	static bool HasSameItemIdentity(object? item, object? other) =>
 		ReferenceEquals(item, other) || (item is ValueType && Equals(item, other));
+
+	bool TryResolveTemplatedFirstReplacement(object group, ref NotifyCollectionChangedEventArgs change)
+	{
+		if (_itemTemplate is null || group is not IList list ||
+			change.Action != NotifyCollectionChangedAction.Replace || change.OldItems is not { Count: > 0 } removed ||
+			change.NewItems is not { } added || added.Count != removed.Count || added.Count > list.Count)
+			return false;
+
+		var firstRow = 0;
+		foreach (var entry in _groupEntries)
+		{
+			if (_groupHeaderTemplate is not null)
+				firstRow++;
+
+			if (ReferenceEquals(entry.Group, group))
+			{
+				if (entry.ItemCount != list.Count)
+					return false;
+
+				for (var i = 0; i < list.Count; i++)
+				{
+					var item = list[i];
+					var expected = i < removed.Count ? removed[i] : item;
+					if (Items[firstRow + i] is not ItemTemplateContext2 row || !HasSameItemIdentity(expected, row.Item) ||
+						(i < added.Count && !HasSameItemIdentity(added[i], item)))
+						return false;
+				}
+			}
+
+			firstRow += entry.ItemCount + (_groupFooterTemplate is null ? 0 : 1);
+		}
+
+		// Identical identities provide no evidence that the notification was about the prefix.
+		var prefixChanged = false;
+		for (var i = 0; i < added.Count; i++)
+			prefixChanged |= !HasSameItemIdentity(removed[i], added[i]);
+		if (!prefixChanged)
+			return false;
+
+		change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, added, removed, 0);
+		return true;
+	}
 
 	bool CanApplyDeferredGroupChange(object group, NotifyCollectionChangedEventArgs change)
 	{
