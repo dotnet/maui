@@ -56,7 +56,31 @@ namespace Microsoft.Maui.DeviceTests
 			}
 
 
-			async Task RunTests(Func<SoftInputModeApplication, SoftInputWindowHandlerStub, Task> runTests)
+			[Theory]
+			[InlineData(false)]
+			[InlineData(true)]
+			public async Task NativeAdjustNothingIsPreservedUnlessApplicationModeIsExplicit(bool explicitApplicationMode)
+			{
+				var nativeMode = ASoftInput.AdjustNothing | ASoftInput.StateAlwaysVisible;
+				await RunTests((_, windowHandler) =>
+				{
+					windowHandler.UpdateValue(Controls.PlatformConfiguration.AndroidSpecific.Application.WindowSoftInputModeAdjustProperty.PropertyName);
+					Assert.Equal(explicitApplicationMode ? ASoftInput.AdjustPan : nativeMode,
+						windowHandler.LastASoftInputSet);
+					return Task.CompletedTask;
+				}, (app, activity) =>
+				{
+					activity.Window.SetSoftInputMode(nativeMode);
+					if (explicitApplicationMode)
+					{
+						Controls.PlatformConfiguration.AndroidSpecific.Application.SetWindowSoftInputModeAdjust(
+							app, Controls.PlatformConfiguration.AndroidSpecific.WindowSoftInputModeAdjust.Pan);
+					}
+				});
+			}
+
+			async Task RunTests(Func<SoftInputModeApplication, SoftInputWindowHandlerStub, Task> runTests,
+				Action<SoftInputModeApplication, AActivity> beforeWindowCreated = null)
 			{
 				EnsureHandlerCreated((builder) =>
 				{
@@ -71,6 +95,8 @@ namespace Microsoft.Maui.DeviceTests
 				await InvokeOnMainThreadAsync(async () =>
 				{
 					var handlers = new List<IElementHandler>();
+					var activity = MauiProgramDefaults.DefaultContext.GetActivity();
+					var originalMode = activity.Window.Attributes.SoftInputMode;
 
 					try
 					{
@@ -79,6 +105,7 @@ namespace Microsoft.Maui.DeviceTests
 						app.Handler = app.ToHandler(MauiContext);
 
 						handlers.Add(app.Handler);
+						beforeWindowCreated?.Invoke(app, activity);
 
 						// Setup window
 						var windowHandler = (SoftInputWindowHandlerStub)app.Window.ToHandler(MauiContext);
@@ -94,6 +121,7 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							handler.DisconnectHandler();
 						}
+						activity.Window.SetSoftInputMode(originalMode);
 					}
 				});
 			}
