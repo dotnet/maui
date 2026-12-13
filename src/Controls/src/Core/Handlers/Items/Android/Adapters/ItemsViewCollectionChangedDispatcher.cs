@@ -993,9 +993,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepLastItemInView } &&
 			 _recyclerView is MauiCarouselRecyclerView { IsInitialized: true } && !IsReorderingAhead &&
 			 _pendingSelectionCount == 0 && _indexScroll is null && snapshot.OriginalCollection is IList &&
-			 (HasOnlyBackgroundReplacements(snapshot) ||
-			  (_carouselView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset &&
-			   _indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) && _orderedRemovalCount == 0))) ||
+			 _indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) && _orderedRemovalCount == 0 &&
+			 (_carouselView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset ||
+			  _orderedAddIndices is not { Count: > 0 } || _orderedAddIndices.Peek() == snapshot.Count)) ||
 			(_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } &&
 			 _pendingMainThreadChangeCount == 0 &&
 			 ((_indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) && _orderedRemovalCount == 0) ||
