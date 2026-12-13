@@ -6,6 +6,7 @@ using AndroidX.AppCompat.Widget;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Primitives;
 using Xunit;
 using AColor = Android.Graphics.Color;
 using ATextAlignemnt = Android.Views.TextAlignment;
@@ -14,6 +15,33 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class EditorHandlerTests
 	{
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task EditorTextUsesFinalArrangedWidth(bool material3)
+		{
+			var editor = new EditorStub
+			{
+				Text = "Editor text should fit",
+				Width = Dimension.Unset,
+				Height = 120,
+				HorizontalLayoutAlignment = LayoutAlignment.Fill
+			};
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateEditorHandler(editor, material3);
+				var platformView = (AppCompatEditText)handler.PlatformView;
+				handler.GetDesiredSize(40, 120);
+				Assert.True(platformView.LineCount > 1);
+
+				handler.PlatformArrange(new Rect(0, 0, 320, 120));
+
+				Assert.Equal(platformView.Width, platformView.MeasuredWidth);
+				Assert.Equal(1, platformView.LineCount);
+			});
+		}
+
 		[Fact(DisplayName = "InputType Keeps MultiLine Flag")]
 		public async Task InputTypeKeepsMultiLineFlag()
 		{

@@ -14,6 +14,8 @@ Microsoft.Maui.Controls.StructuredItemsView.AnchorMode.set -> void
 Microsoft.Maui.Controls.StructuredItemsView.IsAnchored.get -> bool
 Microsoft.Maui.Controls.StructuredItemsView.ScrollToEnd(bool animate = true) -> void
 Microsoft.Maui.Controls.StructuredItemsView.ScrollToStart(bool animate = true) -> void
+Microsoft.Maui.Controls.GroupableItemsView.ScrollToGroup(int groupIndex, bool animate = true) -> void
+Microsoft.Maui.Controls.GroupableItemsView.ScrollToGroup(object! group, bool animate = true) -> void
 override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.OnScrollStateChanged(int state) -> void
 override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.OnScrolled(int dx, int dy) -> void
 ~static Microsoft.Maui.Controls.Handlers.Items.StructuredItemsViewHandler<TItemsView>.MapAnchorMode(Microsoft.Maui.Controls.Handlers.Items.StructuredItemsViewHandler<TItemsView> handler, Microsoft.Maui.Controls.StructuredItemsView itemsView) -> void
@@ -60,6 +62,7 @@ Microsoft.Maui.Controls.Span.TextDecorationThickness.set -> void
 ~static readonly Microsoft.Maui.Controls.Span.TextDecorationThicknessProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static Microsoft.Maui.Controls.ResourceDictionary.CreateMergedDictionary<T>(Microsoft.Maui.Controls.ResourceDictionary mergeTarget) -> T
 ~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.SetAdapter(AndroidX.RecyclerView.Widget.RecyclerView.Adapter adapter) -> void
+~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.SetRecycledViewPool(AndroidX.RecyclerView.Widget.RecyclerView.RecycledViewPool pool) -> void
 ~override Microsoft.Maui.Controls.Handlers.Items.MauiRecyclerView<TItemsView, TAdapter, TItemsViewSource>.SwapAdapter(AndroidX.RecyclerView.Widget.RecyclerView.Adapter adapter, bool removeAndRecycleExistingViews) -> void
 Microsoft.Maui.Controls.Animations.FadeTransition
 Microsoft.Maui.Controls.Animations.FadeTransition.FadeTransition() -> void
@@ -431,6 +434,7 @@ static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator ==(Microsoft.Maui.Cont
 ~Microsoft.Maui.Controls.Xaml.XamlParseException.XamlParseException(string message, Microsoft.Maui.Controls.Xaml.XamlLineInfo xamlInfo, System.Exception innerException = null) -> void
 ~override Microsoft.Maui.Controls.Xaml.XamlLineInfo.Equals(object obj) -> bool
 ~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(string resourcePath, System.Reflection.Assembly assembly, Microsoft.Maui.Controls.Xaml.XamlLineInfo lineInfo) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet
+~static Microsoft.Maui.Controls.EventTrigger.Create<TTarget, TEventHandler>(string eventName, System.Action<TTarget, TEventHandler> addHandler, System.Action<TTarget, TEventHandler> removeHandler, System.Func<System.Action, TEventHandler> createHandler, bool isStaticEvent = false) -> Microsoft.Maui.Controls.EventTrigger
 ~Microsoft.Maui.Controls.Style.Style(string assemblyQualifiedTargetTypeName) -> void
 Microsoft.Maui.Controls.Picker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
 Microsoft.Maui.Controls.Picker.PresentationMode.set -> void
