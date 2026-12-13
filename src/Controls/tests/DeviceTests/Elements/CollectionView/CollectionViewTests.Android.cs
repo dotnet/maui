@@ -1016,6 +1016,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterGridRow(bool useContentView)
+		{
+			SetupBuilder();
+			var empty = new Grid();
+			double? firstHeight = null;
+			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = Array.Empty<string>(),
+				EmptyView = empty,
+				Footer = new RowDefinition { Height = new GridLength(48) },
+				FooterTemplate = new DataTemplate(() =>
+				{
+					var row = new RowDefinition();
+					row.SetBinding(RowDefinition.HeightProperty, new Binding(nameof(RowDefinition.Height)) { FallbackValue = new GridLength(0) });
+					Assert.Equal(new GridLength(0), row.Height);
+					var child = new Grid { RowDefinitions = { row } };
+					View footer = useContentView ? new ContentView { Content = child } : new VerticalStackLayout { Children = { child } };
+					footer.SetBinding(VisualElement.ScaleProperty, new Binding(".", source: 1d));
+					return footer;
+				})
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				int footerHeight = (int)recyclerView.Context.ToPixels(48);
+				int emptyHeight = (int)recyclerView.Context.ToPixels(152);
+				await AssertEventually(() =>
+				{
+					var emptyView = recyclerView.FindViewHolderForAdapterPosition(0)?.ItemView;
+					var footer = recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView;
+					return emptyView is not null && footer is not null &&
+						Math.Abs(emptyView.Height - emptyHeight) <= 2 &&
+						Math.Abs(footer.Height - footerHeight) <= 2 &&
+						emptyView.Top == recyclerView.PaddingTop && footer.Top == emptyView.Bottom &&
+						Math.Abs(footer.Bottom - (recyclerView.Height - recyclerView.PaddingBottom)) <= 2;
+				}, timeout: 5000);
+				Assert.Equal(0d, firstHeight);
+			});
+		}
+
+		[Theory]
 		[InlineData(typeof(Grid))]
 		[InlineData(typeof(ContentView))]
 		[InlineData(typeof(FooterContentView))]
