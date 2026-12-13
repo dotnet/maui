@@ -633,6 +633,54 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = new StartupScrollObserverCarousel(items.Length)
+			{
+				HeightRequest = 200,
+				WidthRequest = 400,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				ItemTemplate = new DataTemplate(() => new Grid { new Label() }),
+				ItemsSource = items,
+				IsScrollAnimated = false,
+				Loop = true,
+				CurrentItem = items[1],
+			};
+			Assert.Equal(0, carouselView.Position);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
+				Assert.True(position >= items.Length);
+				Assert.InRange(GetItemContainer(handler, position).ActualHeight, scrollViewer.ViewportHeight - 1, scrollViewer.ViewportHeight + 1);
+				Assert.True(await Wait(() =>
+				{
+					handler.PlatformView.UpdateLayout();
+					return carouselView.PositionAtInitialScroll.HasValue;
+				}));
+				Assert.Equal(1, carouselView.PositionAtInitialScroll);
+			});
+		}
+
+		sealed class StartupScrollObserverCarousel(int itemCount) : CarouselView
+		{
+			public int? PositionAtInitialScroll { get; private set; }
+
+			protected override void OnScrolled(ItemsViewScrolledEventArgs args)
+			{
+				base.OnScrolled(args);
+				if (args.VerticalOffset > 0 && args.CenterItemIndex == 1
+					&& Handler is CarouselViewHandler handler
+					&& handler.PlatformView.ItemsPanelRoot is Microsoft.UI.Xaml.Controls.ItemsStackPanel panel
+					&& panel.FirstVisibleIndex >= itemCount)
+					PositionAtInitialScroll ??= Position;
+			}
+		}
+
 		[Theory]
 		[InlineData(0, false)]
 		[InlineData(1, true)]
@@ -885,12 +933,15 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task DisconnectFromPositionChangedDuringVerticalLoopStartupDoesNotCrash()
+		[Theory]
+		[InlineData(SnapPointsType.MandatorySingle)]
+		[InlineData(SnapPointsType.None)]
+		public async Task DisconnectFromPositionChangedDuringVerticalLoopStartupDoesNotCrash(SnapPointsType snapPointsType)
 		{
 			SetupBuilder();
 			var items = CreateItems();
-			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			var carouselView = CreateCarouselView(items, snapPointsType, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
 			carouselView.CurrentItem = items[1];
 			Assert.Equal(0, carouselView.Position);
 			var layout = new Grid { Children = { carouselView } };
