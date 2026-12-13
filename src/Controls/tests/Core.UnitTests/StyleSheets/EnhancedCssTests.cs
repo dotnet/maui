@@ -984,8 +984,10 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Blue, label.TextColor);
 		}
 
-		[Fact]
-		public void ClassChangeReplacesTheValuesOfRulesThatNoLongerMatch()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ClassChangeReplacesTheValuesOfRulesThatNoLongerMatch(bool removeWithNull)
 		{
 			var label = new Label { StyleClass = ["b"] };
 			CreatePage(".a { color: red; } .b { color: blue; }", label);
@@ -994,7 +996,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			label.StyleClass = ["a"];
 			Assert.Equal(Colors.Red, label.TextColor);
 
-			label.StyleClass = [];
+			label.StyleClass = removeWithNull ? null : [];
 			Assert.Equal(Label.TextColorProperty.DefaultValue, label.TextColor);
 		}
 

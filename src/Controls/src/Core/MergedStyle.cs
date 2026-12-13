@@ -134,8 +134,8 @@ namespace Microsoft.Maui.Controls
 					OnClassStyleChanged();
 				}
 
-				//reapply the css stylesheets
-				if (_styleClass != null && Target is Element targetelement)
+				if (Target is Element targetelement
+					&& (_styleClass != null || (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)))
 				{
 					targetelement.ApplyStyleSheets();
 				}
