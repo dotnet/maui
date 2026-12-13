@@ -742,8 +742,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			change.Action != NotifyCollectionChangedAction.Remove || change.OldItems is not { Count: > 0 } removed)
 			return false;
 
-		// If the first identity is still first, the indexless event cannot prove which occurrence was removed.
-		if (list.Count > 0 && HasSameItemIdentity(removed[0], list[0]))
+		// The legacy no-tap fallback removes the verified prefix; tap tracking needs an unambiguous occurrence.
+		if (ShouldPreserveDeferredRows() && list.Count > 0 && HasSameItemIdentity(removed[0], list[0]))
 			return false;
 
 		int firstRow = 0;

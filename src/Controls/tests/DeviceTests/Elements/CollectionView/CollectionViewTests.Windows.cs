@@ -308,16 +308,22 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(0, false, NotifyCollectionChangedAction.Remove)]
-		[InlineData(1, false, NotifyCollectionChangedAction.Reset)]
-		[InlineData(1, true, NotifyCollectionChangedAction.Reset)]
-		public Task IndexlessTemplatedGroupRemovalPreservesVerifiedPrefixRemoval(int index, bool repeatedIdentity, NotifyCollectionChangedAction expected) =>
+		[InlineData(0, false, false, NotifyCollectionChangedAction.Remove)]
+		[InlineData(0, true, false, NotifyCollectionChangedAction.Remove)]
+		[InlineData(0, true, true, NotifyCollectionChangedAction.Reset)]
+		[InlineData(1, false, false, NotifyCollectionChangedAction.Reset)]
+		[InlineData(1, true, false, NotifyCollectionChangedAction.Remove)]
+		[InlineData(1, true, true, NotifyCollectionChangedAction.Reset)]
+		public Task IndexlessTemplatedGroupRemovalPreservesVerifiedPrefixRemoval(
+			int index, bool repeatedIdentity, bool observeTaps, NotifyCollectionChangedAction expected) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				var group = repeatedIdentity
 					? new RangeNotifyingGroup { "A", "A", "B" }
 					: new RangeNotifyingGroup { "A", "B", "C" };
 				var owner = new CollectionView();
+				if (observeTaps)
+					owner.ItemTapped += (_, _) => { };
 				var projection = new GroupedItemTemplateCollection2(
 					new[] { group, new RangeNotifyingGroup { "Sibling" } }, new DataTemplate(() => new Label()), null, null, owner);
 				try
@@ -333,7 +339,7 @@ namespace Microsoft.Maui.DeviceTests
 					var change = Assert.Single(changes);
 					Assert.Equal(expected, change.Action);
 					Assert.Equal(group.Append("Sibling"), projection.Cast<ItemTemplateContext2>().Select(row => Assert.IsType<string>(row.Item)));
-					if (index == 0)
+					if (expected == NotifyCollectionChangedAction.Remove)
 					{
 						Assert.Equal(0, change.OldStartingIndex);
 						Assert.Same(survivor, projection[0]);
