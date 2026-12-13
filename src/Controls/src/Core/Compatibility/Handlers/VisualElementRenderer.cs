@@ -134,21 +134,23 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		[ThreadStatic]
 		static bool s_mappedAutomationRole;
 
-		sealed class FrameworkPropertyChangedCallback(bool usesFrameworkCallback)
+		sealed class FrameworkPropertyChangedCallback(bool usesFrameworkCallback, bool usesFrameworkNativeWidget)
 		{
 			internal bool UsesFrameworkCallback { get; } = usesFrameworkCallback;
+			internal bool UsesFrameworkNativeWidget { get; } = usesFrameworkNativeWidget;
 		}
 
-		bool UsesFrameworkPropertyChangedCallback()
+		FrameworkPropertyChangedCallback GetFrameworkPropertyChangedCallbacks()
 		{
 			var rendererType = GetType();
 			if (!s_frameworkPropertyChangedCallbacks.TryGetValue(rendererType, out var callback))
 				// Inspect virtual dispatch once per type without searching the app's methods by name.
 				callback = s_frameworkPropertyChangedCallbacks.GetValue(rendererType, _ =>
 					new(new Action<object, PropertyChangedEventArgs>(OnElementPropertyChanged).Method.DeclaringType
-						== typeof(VisualElementRenderer<TElement>)));
+						== typeof(VisualElementRenderer<TElement>),
+						new Action(UpdateNativeWidget).Method.DeclaringType == typeof(VisualElementRenderer<TElement>)));
 
-			return callback.UsesFrameworkCallback;
+			return callback;
 		}
 #endif
 
@@ -403,13 +405,23 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					|| property == SemanticProperties.HintProperty.PropertyName
 					|| property == SemanticProperties.HeadingLevelProperty.PropertyName);
 				bool isOpacity = enabled && property == nameof(IView.Opacity);
+				bool canSkipOpacityRefresh = isOpacity && ElementPropertyChanged is null
+					&& PropertyMapper.IsSameMapping(ViewHandler.DefaultOpacityMapping, _mapper.GetProperty(property));
 #pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
-				var opacityView = isOpacity && ((IElementHandler)this) is FrameRenderer frameRenderer
+				var opacityView = canSkipOpacityRefresh && ((IElementHandler)this) is FrameRenderer frameRenderer
 					&& GetType() == typeof(FrameRenderer)
-					&& ElementPropertyChanged is null
-					&& PropertyMapper.IsSameMapping(ViewHandler.DefaultOpacityMapping, _mapper.GetProperty(property))
 					? frameRenderer.NativeFrameView : null;
 #pragma warning restore CS0618
+				PlatformView? excludedOpacityLabel = null;
+				if (canSkipOpacityRefresh && opacityView is null
+					&& Handle != IntPtr.Zero
+					&& _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
+					&& ((IElementHandler)this).PlatformView is UIKit.UILabel label && label.GetType() == typeof(UIKit.UILabel)
+					&& label.AccessibilityElementsHidden && ReferenceEquals(label.Superview, this)
+					&& element is IView labelView && (float)labelView.Opacity > 0 && Alpha > 0
+					&& ContentSemantics.UsesDefaultAlphaSetter(this)
+					&& GetFrameworkPropertyChangedCallbacks() is { UsesFrameworkCallback: true, UsesFrameworkNativeWidget: true })
+					excludedOpacityLabel = label;
 				bool wasWrapperNonTransparent = opacityView is not null && Alpha > 0;
 				bool wasNativeNonTransparent = opacityView?.Alpha > 0;
 				bool mayBecomeTransparent = opacityView is not null && element is IView view && (float)view.Opacity <= 0;
@@ -423,7 +435,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& _mapper is PropertyMapper
 					&& ReferenceEquals(_mapper.GetProperty(property), ViewHandler.ViewMapper.GetProperty(property))
 					&& ContentSemantics.IsAccessibleLeaf(this, previousView)
-					&& UsesFrameworkPropertyChangedCallback();
+					&& GetFrameworkPropertyChangedCallbacks().UsesFrameworkCallback;
 				bool exclusionChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName;
 				bool contentChanged = property == nameof(IContentView.Content) && element is IContentView;
 				bool affectsRole = enabled && (contentChanged || exclusionChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
@@ -452,6 +464,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				}
 
 				if (((IElementHandler)this).PlatformView is not PlatformView platformView)
+					return;
+
+				if (ReferenceEquals(excludedOpacityLabel, platformView) && platformView.AccessibilityElementsHidden
+					&& ReferenceEquals(platformView.Superview, this) && Alpha > 0
+					&& !ContentSemantics.HasCustomContentRoleProvider(this))
 					return;
 
 				// Derived renderers and event subscribers can change the native role after the mapper.

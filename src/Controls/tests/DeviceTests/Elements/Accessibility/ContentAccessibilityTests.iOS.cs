@@ -3210,6 +3210,82 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task ExcludedCompatibilityLabelOpacityDoesNotRefreshAttachedAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView();
+			AutomationProperties.SetExcludedWithChildren(child, true);
+			var renderer = CreateHandler<StockLabelRenderer>(child);
+			var layout = new Grid { child };
+			for (int i = 0; i < 32; i++)
+				layout.Add(new BoxView());
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Actions");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			var native = Assert.IsType<UILabel>(((IElementHandler)renderer).PlatformView);
+			Assert.True(native.AccessibilityElementsHidden);
+			Assert.Same(renderer, native.Superview);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+
+			int updates = parent.SemanticsUpdates;
+			for (int i = 0; i < 10; i++)
+				child.Opacity = i % 2 == 0 ? 0.75 : 0.5;
+			Assert.Equal(0.5, (double)renderer.Alpha);
+			Assert.Equal(updates, parent.SemanticsUpdates);
+
+			renderer.ElementPropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(IView.Opacity))
+					native.AccessibilityElementsHidden = false;
+			};
+			child.Opacity = 0.25;
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+		});
+
+	[Fact]
+	public Task CompatibilityNativeWidgetOpacityCallbackStillRefreshesAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView();
+			AutomationProperties.SetExcludedWithChildren(child, true);
+			var renderer = CreateHandler<OpacityCallbackLabelRenderer>(child);
+			var sibling = new BoxView();
+			var nativeSibling = CreateHandler<CountedAccessibilityHandler>(sibling).PlatformView!;
+			var host = new ContentView { Content = new Grid { child, sibling } };
+			SemanticProperties.SetDescription(host, "Actions");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+			renderer.OnOpacityChange = () => nativeSibling.IsAccessibilityElement = true;
+
+			child.Opacity = 0.5;
+			Assert.True(renderer.Control!.AccessibilityElementsHidden);
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	class StockLabelRenderer : Microsoft.Maui.Controls.Handlers.Compatibility.ViewRenderer<BoxView, UILabel>
+	{
+		protected override void OnElementChanged(ElementChangedEventArgs<BoxView> e)
+		{
+			base.OnElementChanged(e);
+			if (e.NewElement is not null && Control is null)
+				SetNativeControl(new UILabel { Text = "Action", IsAccessibilityElement = true });
+		}
+	}
+
+	sealed class OpacityCallbackLabelRenderer : StockLabelRenderer
+	{
+		public Action? OnOpacityChange { get; set; }
+
+		protected override void UpdateNativeWidget()
+		{
+			if (Element is { Opacity: < 1 })
+				OnOpacityChange?.Invoke();
+		}
+	}
+
+	[Fact]
 	public async Task UpdatingAccessibleCompatibilityTextDoesNotRemapAncestorRole()
 	{
 		var child = new BoxView();

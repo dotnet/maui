@@ -43,6 +43,9 @@ namespace Microsoft.Maui.Platform
 		static readonly Selector s_isAccessibilityElementSelector = new("isAccessibilityElement");
 		static readonly IntPtr s_defaultViewIsAccessibilityElement = GetMethodImplementation(
 			Class.GetHandle("UIView"), s_isAccessibilityElementSelector.Handle);
+		static readonly Selector s_setAlphaSelector = new("setAlpha:");
+		static readonly IntPtr s_defaultViewSetAlpha = GetMethodImplementation(
+			Class.GetHandle("UIView"), s_setAlphaSelector.Handle);
 		static readonly NSString s_isAccessibilityElementKey = new("isAccessibilityElement");
 		static readonly NSString s_subviewsKey = new("subviews");
 		const int MaxAccessibleSubviewDepth = 32;
@@ -813,6 +816,13 @@ namespace Microsoft.Maui.Platform
 
 		internal static bool IsNonTransparent(IViewHandler handler, UIView platformView) =>
 			platformView.Alpha > 0 && (handler.ContainerView is not UIView container || container.Alpha > 0);
+
+		internal static bool UsesDefaultAlphaSetter(UIView view)
+		{
+			var implementation = GetMethodImplementation(GetObjectClass(view.Handle), s_setAlphaSelector.Handle);
+			GC.KeepAlive(view);
+			return implementation == s_defaultViewSetAlpha;
+		}
 
 		internal static bool IsAccessibleLeaf(IViewHandler handler, UIView view) =>
 			view.IsAccessibilityElement && IsAccessibleBranch(view)
