@@ -235,6 +235,8 @@ namespace Microsoft.Maui.Controls
 
 		void Invalidate()
 		{
+			// Gradient stop changes are not visible to IsCachedPaintValid, so drop the cached Paint.
+			_cachedPaint = null;
 			InvalidateGradientBrushRequested?.Invoke(this, EventArgs.Empty);
 		}
 	}

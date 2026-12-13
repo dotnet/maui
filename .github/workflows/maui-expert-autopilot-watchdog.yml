@@ -80,9 +80,23 @@ jobs:
             // maintainer whose /review autopilot queued it.
             const MAX_LOOPS = 20;
             let free = MAX_LOOPS - prs.filter(p => p.labels.some(l => l.name === 's/autopilot-running')).length;
-            for (const pr of prs.filter(p => p.labels.some(l => l.name === 's/autopilot-queued')).sort((a, b) => a.number - b.number)) {
+            const queued = 's/autopilot-queued';
+            const waiting = 's/autopilot-waiting-for-unblock-pr';
+            for (const pr of prs.filter(p => p.labels.some(l => l.name === queued || l.name === waiting)).sort((a, b) => a.number - b.number)) {
               if (free <= 0) break;
-              await github.rest.issues.removeLabel({ ...repo, issue_number: pr.number, name: 's/autopilot-queued' }).catch(() => {});
+              const isWaiting = pr.labels.some(l => l.name === waiting);
+              if (isWaiting) {
+                const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: pr.number, per_page: 100 });
+                const status = comments.filter(c => isBot(c.user) && c.body?.includes('<!-- maui-expert-autopilot-status -->')).pop();
+                const match = /^<!-- maui-autopilot-unblock-pr: (\d+) -->$/m.exec(status?.body || '');
+                if (!match) continue;
+                const { data: fix } = await github.rest.pulls.get({ ...repo, pull_number: Number(match[1]) });
+                if (!fix.merged || !fix.merge_commit_sha) continue;
+                const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
+                  ...repo, basehead: `${fix.merge_commit_sha}...${pr.head.sha}` });
+                if (!['ahead', 'identical'].includes(comparison.status)) continue;
+              }
+              await github.rest.issues.removeLabel({ ...repo, issue_number: pr.number, name: isWaiting ? waiting : queued }).catch(() => {});
               await github.rest.issues.addLabels({ ...repo, issue_number: pr.number, labels: ['s/autopilot-running'] });
               await github.rest.actions.createWorkflowDispatch({ ...repo, workflow_id: 'maui-expert-autopilot.lock.yml',
                 ref: context.payload.repository.default_branch, inputs: { pr_number: String(pr.number) } });
