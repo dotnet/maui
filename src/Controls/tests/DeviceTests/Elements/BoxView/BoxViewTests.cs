@@ -70,9 +70,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task TranslucentColorUsesBackgroundLayeringOnlyWithLegacySwitch()
+		public async Task TranslucentColorOrFillUsesBackgroundLayeringOnlyWithLegacySwitch()
 		{
-			await ValidateLayering(Color.FromRgb(255, 127, 127));
+			var translucentRed = Color.FromRgba(255, 0, 0, 128);
+			var pink = Color.FromRgb(255, 127, 127);
+			await ValidateLayering(new BoxView { Color = translucentRed }, pink);
+			await ValidateLayering(new BoxView { Fill = new SolidColorBrush(translucentRed) }, pink);
 
 			const string switchName = "Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering";
 			AppContext.TryGetSwitch(switchName, out var previousValue);
@@ -80,20 +83,18 @@ namespace Microsoft.Maui.DeviceTests
 			try
 			{
 				AppContext.SetSwitch(switchName, true);
-				await ValidateLayering(Color.FromRgb(128, 0, 0));
+				var darkRed = Color.FromRgb(128, 0, 0);
+				await ValidateLayering(new BoxView { Color = translucentRed }, darkRed);
+				await ValidateLayering(new BoxView { Fill = new SolidColorBrush(translucentRed) }, darkRed);
 			}
 			finally
 			{
 				AppContext.SetSwitch(switchName, previousValue);
 			}
 
-			async Task ValidateLayering(Color expectedColor)
+			async Task ValidateLayering(BoxView boxView, Color expectedColor)
 			{
-				var boxView = new BoxView
-				{
-					BackgroundColor = Colors.Black,
-					Color = Color.FromRgba(255, 0, 0, 128)
-				};
+				boxView.BackgroundColor = Colors.Black;
 				var grid = new Grid
 				{
 					BackgroundColor = Colors.White,
