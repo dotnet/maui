@@ -1870,6 +1870,44 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public Task HiddenStockSwitchAndSliderDescriptionsDoNotRescanAncestor(bool isSwitch) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var grid = new Grid();
+			var children = new View[8];
+			for (int i = 0; i < children.Length; i++)
+			{
+				var child = children[i] = isSwitch ? new Switch() : new Slider();
+				child.IsVisible = false;
+				child.SetBinding(SemanticProperties.DescriptionProperty, new Binding("."));
+				child.BindingContext = "Initial action";
+				grid.Add(child);
+			}
+
+			var host = new ContentView { Content = grid };
+			SemanticProperties.SetDescription(host, "Actions");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+			int updates = parent.SemanticsUpdates;
+			foreach (var child in children)
+			{
+				var handler = Assert.IsAssignableFrom<IViewHandler>(child.Handler);
+				var native = isSwitch ? (UIView)Assert.IsType<UISwitch>(handler.PlatformView) : Assert.IsType<UISlider>(handler.PlatformView);
+				Assert.True(Assert.IsAssignableFrom<UIView>(handler.ContainerView ?? native).Hidden || native.Hidden);
+				Assert.Equal("Initial action", native.AccessibilityLabel);
+				child.BindingContext = "Updated action";
+				Assert.Equal("Updated action", native.AccessibilityLabel);
+			}
+			Assert.Equal(updates, parent.SemanticsUpdates);
+
+			children[0].IsVisible = true;
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public Task ExcludedLabelWithCustomMappingStillRefreshesAncestorAccessibilityRole(bool clipped) =>

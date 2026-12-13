@@ -344,6 +344,10 @@ namespace Microsoft.Maui.Handlers
 					&& GetType() == typeof(EditorHandler) && view.GetType() == typeof(Platform.MauiTextView))
 				|| (this is PickerHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(PickerHandler) && view.GetType() == typeof(Platform.MauiPicker))
+				|| (this is SliderHandler { UsedPlatformViewFactory: false }
+					&& GetType() == typeof(SliderHandler) && view.GetType() == typeof(UIKit.UISlider))
+				|| (this is SwitchHandler { UsedPlatformViewFactory: false }
+					&& GetType() == typeof(SwitchHandler) && view.GetType() == typeof(UIKit.UISwitch))
 				|| (this is SearchBarHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(SearchBarHandler) && view.GetType() == typeof(Platform.MauiSearchBar)))
 			&& (!Platform.SemanticExtensions.IsAccessibleBranch(view)
