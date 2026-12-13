@@ -5933,9 +5933,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task ReplacementFrameContentMappingRefreshesHostRole(bool excludeDecorativeContent) =>
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task ReplacementFrameContentMappingRefreshesHostRole(bool excludeDecorativeContent, bool laterMapperOverride) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
@@ -5950,6 +5951,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 						renderer.NativeFrameView.IsAccessibilityElement = false;
 				},
 			};
+			if (laterMapperOverride)
+			{
+				mapper["AfterReplacementFrameContent"] = (renderer, frame) =>
+				{
+					if (frame.Content is BoxView)
+						renderer.NativeFrameView.IsAccessibilityElement = true;
+				};
+			}
 			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
 			try
 			{
@@ -5958,6 +5967,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				var native = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame).NativeFrameView;
 				Assert.False(native.IsAccessibilityElement);
 				Assert.True(native.ShouldGroupAccessibilityChildren);
+
+				var decorativeFrame = new Frame { Content = new BoxView() };
+				SemanticProperties.SetDescription(decorativeFrame, "Decoration");
+				var decorativeNative = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(decorativeFrame).NativeFrameView;
+				Assert.Equal(!excludeDecorativeContent || laterMapperOverride, decorativeNative.IsAccessibilityElement);
+				Assert.False(decorativeNative.ShouldGroupAccessibilityChildren);
 
 				frame.Content = new BoxView();
 				Assert.Equal(!excludeDecorativeContent, native.IsAccessibilityElement);

@@ -45,6 +45,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			readonly FrameRenderer _previousRenderer;
 			readonly (IContentView View, IView Content, bool IsElement, bool GroupsChildren)? _previousRole;
 			readonly ContentSemantics.ContentRoleWriteScope _roleWrite;
+			readonly bool _bulk;
 
 			internal ContentMappingScope(IElementHandler handler, bool trackRoleWrites = false, bool bulk = false)
 			{
@@ -52,6 +53,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				_previousRenderer = s_mappingContent;
 				_previousRole = s_mappedContentRole;
 				_roleWrite = new(trackRoleWrites ? _renderer?._actualView : null, bulk ? handler : null);
+				_bulk = bulk;
 				if (_renderer is not null)
 				{
 					s_mappingContent = _renderer;
@@ -75,6 +77,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 					var content = updatedOwner.PresentedContent;
 					var replacementRole = _roleWrite.Role;
+					if (_bulk && replacementRole.HasValue)
+						replacementRole = native.IsAccessibilityElement;
 					if (ContentSemantics.RefreshContentSemantics(_renderer)
 						&& !_renderer._isDisposed && ReferenceEquals(_renderer._actualView, native)
 						&& ReferenceEquals(_renderer.Element, updatedOwner)

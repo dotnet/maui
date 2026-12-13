@@ -403,7 +403,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				&& ((IElementHandler)this).PlatformView is PlatformView platformView)
 			{
 				using var refresh = ContentSemantics.BeginContentRoleRefresh();
-				if (!frameContent.Complete())
+				if (!frameContent.Complete(Element as IContentView))
 					ContentSemantics.RefreshContentSemantics(this);
 				if (platformView.Handle != IntPtr.Zero)
 					ContentSemantics.RefreshAncestorContentRoles(platformView);
