@@ -2941,6 +2941,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(4, true, true, false, 0)]
 		[InlineData(3, true, false, false, 0)]
 		[InlineData(4, true, false, true, 8)]
+		[InlineData(4, false, false, true, 8)]
 		[InlineData(3, true, false, true, 0)]
 		[InlineData(4, true, true, true, 0)]
 		public async Task LegacyIndexlessOverlappingRefreshUsesAnInBoundsRange(int groupCount, bool legacy, bool strict, bool groupHeader, int changedRows)
@@ -2987,6 +2988,39 @@ namespace Microsoft.Maui.DeviceTests
 					System.AppContext.SetSwitch(strictSwitch, previousStrict);
 					adapter.UnregisterAdapterDataObserver(observer);
 					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, 4)]
+		[InlineData(true, 0)]
+		public async Task IndexlessDecoratedDuplicateGroupRefreshRetainsHistoricalRangeUnlessStrict(bool strict, int rows)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string switchName = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				var group = new List<string> { "Repeated" };
+				var groups = new IndexlessGroupCollection { group, group };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+				}, notifier);
+				try
+				{
+					System.AppContext.SetSwitch(switchName, strict);
+					groups.RefreshWithoutIndex(group);
+					Assert.Equal(strict ? ("Reset", -1, 0) : ("Change", 0, rows), Assert.Single(notifier.Changes));
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
 				}
 			});
 		}

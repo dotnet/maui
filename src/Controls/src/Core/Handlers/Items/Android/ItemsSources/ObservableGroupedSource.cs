@@ -1403,19 +1403,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (newItems.Count == 1)
 			{
-				// Outer decorations only offset group rows. Preserve the historical
-				// first-match notification unless strict mode requests an ambiguous refresh reset.
-				var firstMatch = !changesReferences && !strict && (legacy || !_hasGroupHeaders && !_hasGroupFooters);
+				// Preserve the historical first match unless strict mode requests
+				// an ambiguous refresh reset. Replace checks that doubled ranges fit.
+				var firstMatch = !changesReferences && !strict;
 				var start = -1;
 				for (int n = 0; n < _groupItems.Count; n++)
 				{
 					if (SameGroup(oldItems[0], _groupItems[n])
 						&& (!changesReferences || SameGroup(newItems[0], _groupSource[n])))
 					{
-						if (firstMatch)
+						if (firstMatch && !_hasGroupHeaders && !_hasGroupFooters)
 							return n;
 						if (start >= 0)
-							return -1;
+						{
+							legacyOverlap = firstMatch;
+							return legacyOverlap ? start : -1;
+						}
 						start = n;
 					}
 				}
@@ -1442,7 +1445,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						if (start >= 0)
 						{
-							legacyOverlap = !strict && !changesReferences && (legacy || !_hasGroupHeaders && !_hasGroupFooters);
+							legacyOverlap = !strict && !changesReferences;
 							return legacyOverlap ? start : -1;
 						}
 						start = n - matched + 1;
