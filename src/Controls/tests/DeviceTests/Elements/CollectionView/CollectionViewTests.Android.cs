@@ -4683,6 +4683,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task RemovingGroupAfterSharedBoundaryInsertionAndMixedNativeChangesUsesPublishedCount()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a" };
+				var second = new List<string> { "b" };
+				var groups = new ObservableCollection<List<string>> { first, second, new() { "c" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					first.Add("x");
+					second.Clear();
+					second.AddRange(["y", "z"]);
+					adapter.NotifyItemInserted(1);
+					adapter.NotifyItemRemoved(2);
+					adapter.NotifyItemRangeInserted(2, 2);
+					observer.Removals.Clear();
+					groups.RemoveAt(0);
+
+					Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(3, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		static void RunWhileUiQueueIsBlocked(System.Action action)
 		{
 			var mutations = new Task(action);

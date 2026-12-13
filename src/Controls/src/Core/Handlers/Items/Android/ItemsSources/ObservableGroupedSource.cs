@@ -566,6 +566,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (change < 0 && _pendingNativeInsertion is { } insertion)
+			{
+				_pendingNativeInsertion = null;
+				_nativeGroupCountsUncertain = true;
+				_unreconciledNativeCountChange = (insertion.Position, insertion.Position, insertion.Count, false, null);
+			}
+
 			if (_unreconciledNativeCountChange is { } previous)
 			{
 				// Project each operation's required group bounds back to the batch's
@@ -610,9 +617,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingNativeInsertion = null;
 			if (change < 0)
 			{
-				if (pendingInsertion != null)
-					_nativeGroupCountsUncertain = true;
-				else if (!TryReconcileNativeGroupRemoval(position, -change))
+				if (!TryReconcileNativeGroupRemoval(position, -change))
 				{
 					MarkUnreconciledNativeRange(position, change);
 					if (_nativeGroupCountsUncertain)
