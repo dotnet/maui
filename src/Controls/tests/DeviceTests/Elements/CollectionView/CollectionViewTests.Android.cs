@@ -1936,6 +1936,31 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task GroupedDeferredSingleSelectionSkipsNonGroupEntries()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new object[] { "Ignored", new[] { "A" }.Where(_ => true) },
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+					SelectionMode = SelectionMode.Single,
+					SelectedItem = "A"
+				};
+				collectionView.ItemTapped += (_, _) => { };
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.True(holder.IsSelected);
+
+				collectionView.SelectedItem = "Missing";
+
+				Assert.False(holder.IsSelected);
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

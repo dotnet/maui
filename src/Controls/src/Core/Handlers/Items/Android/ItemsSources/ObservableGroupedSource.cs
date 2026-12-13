@@ -113,9 +113,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			int previousGroupsOffset = 0;
 
-			for (int groupIndex = 0; groupIndex < _groupSource.Count; groupIndex++)
+			for (int groupIndex = 0; groupIndex < _groups.Count; groupIndex++)
 			{
-				if (_groupSource[groupIndex].Equals(item))
+				if (_displayedGroups[groupIndex].Group.Equals(item))
 				{
 					return AdjustPositionForHeader(groupIndex);
 				}
