@@ -429,11 +429,25 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		// A child-only change or observer switch must not regenerate displayed deferred outer groups.
 		var groups = displayedGroups is not null ? GetDisplayedGroups(displayedGroups) : outerGroups ?? _itemsSource;
-		foreach (var group in groups)
+		foreach (var candidate in groups)
 		{
 			sourceIndex++;
-			if (group is string || group is not IEnumerable itemsList)
+			if (candidate is string || candidate is not IEnumerable itemsList)
 				continue;
+
+			var groupIndex = _groupEntries.Count;
+			if (displayedGroups is not null)
+				sourceIndex = displayedGroups[groupIndex].SourceIndex;
+			var group = candidate;
+			object?[]? retainedRows = null;
+			if (previousDeferredRows is not null && previousDeferredRows.TryGetValue(sourceIndex, out var snapshot) &&
+				IsSameGroup(snapshot.Group, candidate))
+			{
+				retainedRows = snapshot.Items;
+				// A retained snapshot can still have notifications queued against its original box.
+				if (candidate is ValueType and INotifyCollectionChanged)
+					group = snapshot.Group;
+			}
 
 			int occurrence;
 			if (group.GetType().IsValueType)
@@ -455,9 +469,6 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			}
 
 			// Logical tap indices include every group header and exclude group footers.
-			var groupIndex = _groupEntries.Count;
-			if (displayedGroups is not null)
-				sourceIndex = displayedGroups[groupIndex].SourceIndex;
 			var adjustment = (_groupHeaderTemplate is null ? groupIndex + 1 : 0) -
 				(_groupFooterTemplate is null ? 0 : groupIndex);
 			var groupEntry = new GroupEntry(group, occurrence, adjustment, sourceIndex);
@@ -491,11 +502,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			}
 			// A deferred group may generate new instances each time. The observer switch must not
 			// replace displayed rows; refresh notifying groups on opt-in only if their snapshot is no longer current.
-			if (previousDeferredRows is not null && previousDeferredRows.TryGetValue(sourceIndex, out var snapshot) &&
-				IsSameGroup(snapshot.Group, group))
+			if (retainedRows is not null)
 			{
-				groupEntry.ItemCount = snapshot.Items.Length;
-				foreach (var row in snapshot.Items)
+				groupEntry.ItemCount = retainedRows.Length;
+				foreach (var row in retainedRows)
 				{
 					if (_itemTemplate is not null && row is ItemTemplateContext2 context)
 						context.GroupEntry = groupEntry;

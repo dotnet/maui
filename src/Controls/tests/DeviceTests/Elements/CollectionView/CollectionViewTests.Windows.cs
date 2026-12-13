@@ -58,6 +58,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task UntemplatedReboxedGroupKeepsQueuedChildInsert() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var items = new ObservableCollection<string> { "A" };
+				var groups = new ObservableCollection<BoxedObservableGroup> { new(items) };
+				var owner = new CollectionView { IsGrouped = true };
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(groups, null, null, null, owner);
+				try
+				{
+					var worker = new System.Threading.Thread(() => items.Add("B"));
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+					groups.Add(new(new ObservableCollection<string> { "C" }));
+					Assert.Equal(new object[] { "A", "C" }, projection);
+					await AssertEventually(() => projection.Count == 3);
+					Assert.Equal(new object[] { "A", "B", "C" }, projection);
+
+					items.Add("D");
+					Assert.Equal(new object[] { "A", "B", "D", "C" }, projection);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Fact]
 		public Task RepeatedTemplatedGroupUpdatesEachOccurrenceWithoutReset() =>
 			InvokeOnMainThreadAsync(() =>
 			{
