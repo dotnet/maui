@@ -33,6 +33,8 @@ namespace Microsoft.Maui.Graphics
 
 		internal WindingMode WindingMode { get; set; }
 		internal Matrix3x2? RenderTransform { get; set; }
+		internal RectF? DrawingBounds { get; set; }
+		internal RectF? RenderingBounds { get; set; }
 
 		public void UpdateShapeView(IShapeView? shape)
 		{
@@ -51,7 +53,7 @@ namespace Microsoft.Maui.Graphics
 
 		public void Draw(ICanvas canvas, RectF dirtyRect)
 		{
-			var rect = dirtyRect;
+			var rect = DrawingBounds ?? dirtyRect;
 
 			IShape? shape = ShapeView?.Shape;
 
@@ -65,9 +67,23 @@ namespace Microsoft.Maui.Graphics
 
 			ApplyTransform(path);
 
-			// Draw fill first, then stroke on top to ensure stroke is fully visible
-			DrawFillPath(canvas, rect, path);
-			DrawStrokePath(canvas, rect, path);
+			var renderingBounds = RenderingBounds;
+			if (renderingBounds.HasValue)
+				canvas.SaveState();
+			try
+			{
+				if (renderingBounds is RectF bounds)
+					canvas.Translate(-bounds.X, -bounds.Y);
+
+				// Draw fill first, then stroke on top to ensure stroke is fully visible
+				DrawFillPath(canvas, rect, path);
+				DrawStrokePath(canvas, rect, path);
+			}
+			finally
+			{
+				if (renderingBounds.HasValue)
+					canvas.RestoreState();
+			}
 		}
 
 		void DrawStrokePath(ICanvas canvas, RectF dirtyRect, PathF path)

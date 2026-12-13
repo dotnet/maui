@@ -42,12 +42,27 @@ namespace Microsoft.Maui.Platform
 			if (ChildCount == 0 || GetChildAt(0) is not AView child)
 				return;
 
-			var widthMeasureSpec = MeasureSpecMode.Exactly.MakeMeasureSpec(right - left);
-			var heightMeasureSpec = MeasureSpecMode.Exactly.MakeMeasureSpec(bottom - top);
+			var childLeft = 0;
+			var childTop = 0;
+			var childWidth = right - left;
+			var childHeight = bottom - top;
+			if (child is MauiShapeView { RenderingBounds: { } renderingBounds })
+			{
+				var density = Context.GetDisplayDensity();
+				childLeft = (int)Math.Floor(renderingBounds.Left * density);
+				childTop = (int)Math.Floor(renderingBounds.Top * density);
+				childWidth = (int)Math.Ceiling(renderingBounds.Right * density) - childLeft;
+				childHeight = (int)Math.Ceiling(renderingBounds.Bottom * density) - childTop;
+				if (LayoutDirection == global::Android.Views.LayoutDirection.Rtl)
+					childLeft = right - left - childLeft - childWidth;
+			}
+
+			var widthMeasureSpec = MeasureSpecMode.Exactly.MakeMeasureSpec(childWidth);
+			var heightMeasureSpec = MeasureSpecMode.Exactly.MakeMeasureSpec(childHeight);
 
 			child.Measure(widthMeasureSpec, heightMeasureSpec);
-			child.Layout(0, 0, child.MeasuredWidth, child.MeasuredHeight);
-			_borderView?.Layout(0, 0, child.MeasuredWidth, child.MeasuredHeight);
+			child.Layout(childLeft, childTop, childLeft + child.MeasuredWidth, childTop + child.MeasuredHeight);
+			_borderView?.Layout(0, 0, right - left, bottom - top);
 		}
 
 		public override bool DispatchTouchEvent(MotionEvent e)

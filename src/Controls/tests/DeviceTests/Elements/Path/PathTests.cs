@@ -16,6 +16,7 @@ namespace Microsoft.Maui.DeviceTests
 				builder.ConfigureMauiHandlers(handlers =>
 				{
 					handlers.AddHandler<StackLayout, LayoutHandler>();
+					handlers.AddHandler<AbsoluteLayout, LayoutHandler>();
 					handlers.AddHandler<Button, ButtonHandler>();
 					handlers.AddHandler<Path, PathHandler>();
 				});

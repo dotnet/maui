@@ -171,7 +171,17 @@ namespace Microsoft.Maui.Platform
 				InvalidateFirstSubview();
 			}
 
-			child.Frame = Bounds;
+			if (child is MauiShapeView { RenderingBounds: { } renderingBounds })
+			{
+				var x = EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft
+					? Bounds.Width - renderingBounds.Right
+					: renderingBounds.Left;
+				child.Frame = new CGRect(x, renderingBounds.Top, renderingBounds.Width, renderingBounds.Height);
+			}
+			else
+			{
+				child.Frame = Bounds;
+			}
 
 			if (MaskLayer is not null)
 				MaskLayer.Frame = Bounds;

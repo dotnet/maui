@@ -1,0 +1,77 @@
+using System;
+using System.Threading.Tasks;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers;
+using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
+using Xunit;
+using static Microsoft.Maui.DeviceTests.AssertHelpers;
+using ABitmap = Android.Graphics.Bitmap;
+using ACanvas = Android.Graphics.Canvas;
+using AColor = Android.Graphics.Color;
+
+namespace Microsoft.Maui.DeviceTests
+{
+	public partial class PathTests
+	{
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
+		public async Task RenderTransformDrawsOutsideLayoutBounds(bool rotate, bool rightToLeft, bool clip)
+		{
+			SetupBuilder();
+			var path = new Path
+			{
+				Data = (Geometry)new PathGeometryConverter().ConvertFromInvariantString("M0,0 L100,0 100,100 0,100 Z"),
+				Fill = Brush.Red,
+				Stroke = null,
+				FlowDirection = rightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+				Clip = clip ? new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) } : null,
+				RenderTransform = rotate
+					? new RotateTransform { Angle = 45, CenterX = 50, CenterY = 50 }
+					: new TranslateTransform { X = 50 },
+			};
+			var layout = new AbsoluteLayout
+			{
+				WidthRequest = 300, HeightRequest = 300, BackgroundColor = Colors.White,
+				FlowDirection = path.FlowDirection
+			};
+			layout.Add(path);
+			AbsoluteLayout.SetLayoutBounds(path, new Rect(100, 100, 100, 100));
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				await AssertEventually(() => handler.PlatformView.Width > 0 && path.Handler?.PlatformView is MauiShapeView { Width: > 0 });
+				var pathHandler = (PathHandler)path.Handler;
+				var native = handler.PlatformView;
+				var density = native.Context.GetDisplayDensity();
+				using var bitmap = ABitmap.CreateBitmap(native.Width, native.Height, ABitmap.Config.Argb8888!);
+				using var canvas = new ACanvas(bitmap);
+				native.Draw(canvas);
+				var wrapper = (global::Android.Views.View)pathHandler.ContainerView ?? pathHandler.PlatformView;
+				var originalLeft = wrapper.Left;
+				var localX = rotate ? 110 : 125;
+				var x = wrapper.Left + (int)Math.Round((rightToLeft ? 100 - localX : localX) * density);
+				var y = wrapper.Top + (int)Math.Round(50 * density);
+				var actualColor = new AColor(bitmap.GetPixel(x, y));
+				Assert.Equal(clip ? AColor.White : AColor.Red, actualColor);
+				Assert.Equal(100, ((IView)path).Frame.Width);
+				Assert.Equal(100, ((IView)path).Frame.Height);
+
+				path.RenderTransform = null;
+				await AssertEventually(() => pathHandler.PlatformView.Width <= (int)Math.Ceiling(100 * density));
+				canvas.DrawColor(AColor.White);
+				native.Draw(canvas);
+				Assert.Equal(AColor.White, new AColor(bitmap.GetPixel(x, y)));
+				Assert.Equal(AColor.Red, new AColor(bitmap.GetPixel(
+					originalLeft + (int)Math.Round(25 * density), y)));
+			});
+		}
+	}
+}
