@@ -945,6 +945,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false)]
+		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(ContentView))]
+		[InlineData(null, nameof(Element.ClassId), false)]
 		[InlineData(null, nameof(Grid.RowSpacing), false)]
 		[InlineData(null, nameof(Grid.ColumnSpacing), false)]
 		[InlineData(null, nameof(RowDefinition.HeightProperty), false)]
@@ -1041,6 +1043,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.ZIndexProperty, new Binding(".", source: 1));
 					else if (footerBinding == nameof(Element.AutomationId))
 						footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
+					else if (footerBinding == nameof(Element.ClassId))
+						footer.SetBinding(Element.ClassIdProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == nameof(VisualElement.HeightRequest))
 						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(VisualElement.WidthRequest))
@@ -1055,9 +1059,9 @@ namespace Microsoft.Maui.DeviceTests
 					else if (footerBinding == nameof(SemanticProperties.HeadingLevelProperty))
 						footer.SetBinding(SemanticProperties.HeadingLevelProperty, new Binding(".", source: SemanticHeadingLevel.Level1));
 					else if (footerBinding == nameof(Grid.RowSpacing))
-						footer.SetBinding(Grid.RowSpacingProperty, new Binding(".", source: 0d));
+						footer.SetBinding(Grid.RowSpacingProperty, new Binding(".", source: 6d));
 					else if (footerBinding == nameof(Grid.ColumnSpacing))
-						footer.SetBinding(Grid.ColumnSpacingProperty, new Binding(".", source: 0d));
+						footer.SetBinding(Grid.ColumnSpacingProperty, new Binding(".", source: 6d));
 					else if (footerBinding == nameof(RowDefinition.HeightProperty))
 					{
 						var row = new RowDefinition();

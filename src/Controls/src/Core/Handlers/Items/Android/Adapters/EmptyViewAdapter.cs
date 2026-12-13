@@ -764,6 +764,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
 							property == VisualElement.WidthRequestProperty ||
 							property == SemanticProperties.DescriptionProperty || property == SemanticProperties.HintProperty ||
+							property == SemanticProperties.HeadingLevelProperty ||
 							IsPresentationOrTransformProperty(property)) &&
 						HasExplicitSource(binding)),
 				// InputTransparent and IsEnabled can cascade; keep their exemptions limited to plain children.
@@ -881,15 +882,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			IsLeafGridNonSizingBinding(property, binding) || IsPresentationProperty(property) ||
 			((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) && HasExplicitSource(binding));
 
+		// With only one implicit row and column, there are no gaps for spacing to affect.
 		static bool IsDefinitionlessLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsPlainLeafGridNonSizingBinding(property, binding) ||
 			((property == VisualElement.WidthRequestProperty || IsSemanticTextProperty(property) ||
-				property == SemanticProperties.HeadingLevelProperty || property == BindableObject.BindingContextProperty) &&
+				property == SemanticProperties.HeadingLevelProperty || property == BindableObject.BindingContextProperty ||
+				property == Element.ClassIdProperty) &&
 				HasExplicitSource(binding)) ||
 			((property == Grid.RowSpacingProperty || property == Grid.ColumnSpacingProperty) &&
 				binding is Binding
 				{
-					Path: ".", Source: 0d, Converter: null, StringFormat: null,
+					Path: ".", Source: double, Converter: null, StringFormat: null,
 					Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
 				});
 
