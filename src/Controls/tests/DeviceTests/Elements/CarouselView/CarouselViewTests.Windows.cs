@@ -717,12 +717,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task AnimatedVerticalLoopStartupPublishesPositionInHandlerSubscriptionOrder(bool disableLoop)
+		[InlineData(false, false, 1)]
+		[InlineData(true, false, 1)]
+		[InlineData(false, true, 1)]
+		[InlineData(true, true, 1)]
+		[InlineData(false, true, 3)]
+		public async Task AnimatedVerticalLoopStartupPublishesPositionInHandlerSubscriptionOrder(bool disableLoop, bool replaceSource, int expectedPosition)
 		{
 			SetupBuilder();
 			var items = CreateItems();
+			var selectedItems = replaceSource ? CreateItems() : items;
 			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.ItemsSource = null;
 			carouselView.CurrentItem = items[1];
@@ -730,6 +734,12 @@ namespace Microsoft.Maui.DeviceTests
 			carouselView.ScrollToRequested += (_, _) =>
 			{
 				notifications.Add($"early request at {carouselView.Position}");
+				if (replaceSource)
+				{
+					carouselView.ItemsSource = selectedItems;
+					if (expectedPosition != 1)
+						carouselView.CurrentItem = selectedItems[expectedPosition];
+				}
 				if (disableLoop)
 					carouselView.Loop = false;
 			};
@@ -746,11 +756,12 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
-				var physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
-				Assert.True(disableLoop ? physicalPosition == 1 : physicalPosition >= items.Length);
-				Assert.Equal(["early request at 0", "position 1", "late request at 1"], notifications);
-				Assert.Equal(1, carouselView.Position);
-				Assert.Same(items[1], carouselView.CurrentItem);
+				var physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.True(disableLoop ? physicalPosition == expectedPosition : physicalPosition >= items.Length);
+				Assert.Equal(["early request at 0", $"position {expectedPosition}", $"late request at {expectedPosition}"], notifications);
+				Assert.Equal(expectedPosition, carouselView.Position);
+				Assert.Same(selectedItems[expectedPosition], carouselView.CurrentItem);
 			});
 		}
 
