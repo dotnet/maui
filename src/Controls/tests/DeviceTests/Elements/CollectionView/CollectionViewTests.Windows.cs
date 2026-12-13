@@ -2270,6 +2270,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task TemplatedGroupsCaptureSelectionWithoutQuadraticComparisonsAfterTapOptOut()
+		{
+			SetupBuilderCollectionView2();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const int rowCount = 128;
+				var comparisons = 0;
+				var unselected = Enumerable.Range(0, rowCount).Select(i => new CountingSelectionRow(i, () => comparisons++)).ToArray();
+				var selected = Enumerable.Range(rowCount, rowCount).Select(i => (object)new CountingSelectionRow(i, () => comparisons++)).ToArray();
+				var groups = new ObservableCollection<IEnumerable> { unselected.Where(_ => true), selected.Where(_ => true) };
+				var owner = new CollectionView { SelectionMode = SelectionMode.Multiple };
+				EventHandler<ItemTappedEventArgs> observer = (_, _) => { };
+				owner.ItemTapped += observer;
+				var projection = new GroupedItemTemplateCollection2(groups, new DataTemplate(() => new Label()), null, null, owner);
+				try
+				{
+					var retained = projection[rowCount];
+					owner.UpdateSelectedItems(selected);
+					owner.ItemTapped -= observer;
+					comparisons = 0;
+
+					groups.Add(new[] { "Sibling" });
+
+					Assert.InRange(comparisons, 0, rowCount * 4);
+					Assert.Same(retained, projection[rowCount]);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingPrunesRemovedSelectionBeforeLoading()
 		{
 			SetupBuilderCollectionView2();

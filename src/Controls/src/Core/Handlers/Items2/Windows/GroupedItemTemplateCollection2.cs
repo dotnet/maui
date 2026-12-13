@@ -361,6 +361,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				 { SelectionMode: SelectionMode.Multiple, SelectedItems.Count: > 0 })))
 			return null;
 
+		var selectedItem = selection?.SelectedItem;
+		var selectedItems = selection is { SelectionMode: SelectionMode.Multiple }
+			? new HashSet<object>(selection.SelectedItems) : null;
 		Dictionary<int, (object Group, object?[] Items)>? snapshots = null;
 		var rowIndex = 0;
 		foreach (var entry in _groupEntries)
@@ -371,7 +374,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			if (entry.Group is not IList && !ReferenceEquals(entry.Group, changedGroup) &&
 				(entry.Group is not ICollection collection || collection.Count == entry.ItemCount ||
 					HasDeferredGroupChanged(entry.Group)) &&
-				(preserveAll || HasSelectedRow(selection!, rowIndex, entry.ItemCount)))
+				(preserveAll || HasSelectedRow(selectedItem, selectedItems, rowIndex, entry.ItemCount)))
 			{
 				var newPosition = MapSourceIndex(entry.SourceIndex, change);
 				if (pendingChanges is not null)
@@ -406,14 +409,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		return snapshots;
 	}
 
-	bool HasSelectedRow(SelectableItemsView selection, int firstRow, int count)
+	bool HasSelectedRow(object? selectedItem, HashSet<object>? selectedItems, int firstRow, int count)
 	{
 		for (var i = 0; i < count; i++)
 		{
 			if (Items[firstRow + i] is ItemTemplateContext2 { Item: { } item } &&
-				(selection.SelectionMode == SelectionMode.Single
-					? Equals(selection.SelectedItem, item)
-					: selection.SelectedItems.Contains(item)))
+				(selectedItems?.Contains(item) ?? Equals(selectedItem, item)))
 				return true;
 		}
 
