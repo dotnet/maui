@@ -167,7 +167,11 @@ public static class AsyncBindingExpression
 					(SimpleNameSyntax)Visit(node.Name)!).WithTriviaFrom(node);
 
 			var receiver = (ExpressionSyntax)Visit(node.Expression)!;
-			var receiverType = model.GetTypeInfo(node.Expression).Type;
+			var receiverType = GetReadType(node.Expression);
+			if (symbol is null && receiverType is { TypeKind: not TypeKind.Error }
+				&& model.GetTypeInfo(node.Expression).Type is null or IErrorTypeSymbol)
+				symbol = model.LookupSymbols(node.SpanStart, receiverType, node.Name.Identifier.ValueText)
+					.FirstOrDefault(static candidate => candidate is IPropertySymbol { IsStatic: false } or IFieldSymbol { IsStatic: false });
 			if (symbol is IPropertySymbol or IFieldSymbol or IMethodSymbol
 				&& !IsReflectionType(receiverType)
 				&& receiverType is not { IsValueType: true }
@@ -193,10 +197,31 @@ public static class AsyncBindingExpression
 		}
 
 		bool IsGeneratedPropertyRead(ExpressionSyntax node, SimpleNameSyntax name, ITypeSymbol? receiverType)
+			=> GetGeneratedPropertyType(node, name, receiverType) is not null;
+
+		ITypeSymbol? GetGeneratedPropertyType(ExpressionSyntax node, SimpleNameSyntax name, ITypeSymbol? receiverType)
 			=> name is IdentifierNameSyntax && receiverType is { IsReferenceType: true, TypeKind: not TypeKind.Error }
 				&& model.GetSymbolInfo(node) is { Symbol: null, CandidateReason: CandidateReason.None }
 				&& receiverType.TryGetObservablePropertyType(name.Identifier.ValueText, model.Compilation, out var propertyType)
-				&& propertyType is { TypeKind: not TypeKind.Error };
+				&& propertyType is { TypeKind: not TypeKind.Error } ? propertyType : null;
+
+		ITypeSymbol? GetReadType(ExpressionSyntax node)
+		{
+			var type = model.GetTypeInfo(node).Type;
+			if (type is not (null or IErrorTypeSymbol))
+				return type;
+			if (node is ParenthesizedExpressionSyntax parenthesized)
+				return GetReadType(parenthesized.Expression);
+			if (node is MemberAccessExpressionSyntax member && GetReadType(member.Expression) is { TypeKind: not TypeKind.Error } receiver)
+				return GetGeneratedPropertyType(member, member.Name, receiver)
+					?? (model.LookupSymbols(node.SpanStart, receiver, member.Name.Identifier.ValueText).FirstOrDefault() switch
+					{
+						IPropertySymbol { IsStatic: false } property => property.Type,
+						IFieldSymbol { IsStatic: false } field => field.Type,
+						_ => type,
+					});
+			return type;
+		}
 
 		ExpressionSyntax RewriteExtensionMethodGroup(MemberAccessExpressionSyntax node, ExpressionSyntax receiver,
 			IMethodSymbol method, IMethodSymbol extension, INamedTypeSymbol delegateType, IMethodSymbol invoke)

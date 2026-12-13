@@ -1229,6 +1229,47 @@ public class AsyncBindingTests
 	}
 
 	[Fact]
+	public void ExplicitAsyncGetterObservesReadsAfterSiblingGeneratedProperty()
+	{
+		const string source = """
+			using System;
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class ObservablePropertyAttribute : Attribute { }
+			public sealed partial class VM
+			{
+				[ObservableProperty] User _user = new();
+			}
+			public sealed class User : UserBase { }
+			public class UserBase : INotifyPropertyChanged
+			{
+				public Task<string> NameTask { get; private set; } = Task.FromResult("ready");
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Rename()
+				{
+					NameTask = Task.FromResult("changed");
+					PropertyChanged?.Invoke(this, new(nameof(NameTask)));
+				}
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, Binding.Create(static async Task<string> (VM vm) => await vm.User.NameTask));
+					if (label.Text != "ready") return "initial failed";
+					vm.User.Rename();
+					return label.Text;
+				}
+			}
+			""";
+		const string sibling = "public sealed partial class VM { public User User => _user; }";
+		Assert.Equal("changed", RunScenario(source, sibling));
+	}
+
+	[Fact]
 	public void ExplicitAsyncGetterReportsUnboundTypeParameterAtTheCaller()
 	{
 		const string source = """
