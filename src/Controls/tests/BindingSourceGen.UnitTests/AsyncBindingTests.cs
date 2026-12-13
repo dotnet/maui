@@ -1024,6 +1024,37 @@ public class AsyncBindingTests
 		Assert.Equal("1:Run:vm.Name", RunScenario(source));
 	}
 
+	[Theory]
+	[InlineData("new Request(vm.Name)")]
+	[InlineData("new(vm.Name)")]
+	[InlineData("new Request { Value = \"ready\" }")]
+	public void ExplicitAsyncGetterKeepsConstructorCallerInformation(string creation)
+	{
+		var source = $$"""
+			using System.Runtime.CompilerServices;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { public string Name => "ready"; }
+			public sealed class Request(string value = "",
+				[CallerArgumentExpression(nameof(value))] string expression = "", [CallerMemberName] string member = "")
+			{
+				public string Value { get; init; } = value;
+				public string Result => $"{Value}:{member}:{expression}";
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static async (VM vm) =>
+						(await Task.FromResult<Request>({{creation}})).Result));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal(creation.Contains("vm.Name", StringComparison.Ordinal) ? "ready:Run:vm.Name" : "ready:Run:", RunScenario(source));
+	}
+
 	[Fact]
 	public void ExplicitAsyncGetterSupportsRefLikeExtensionReceivers()
 	{

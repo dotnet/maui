@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -600,7 +601,7 @@ public static class AsyncBindingExpression
 								SyntaxFactory.CollectionExpression(SyntaxFactory.SeparatedList<CollectionElementSyntax>(elements.Select(SyntaxFactory.ExpressionElement))));
 						arguments = arguments.WithArguments(SyntaxFactory.SeparatedList(arguments.Arguments.Take(explicitCount).Append(NamedArgument(parameter, value))));
 					}
-					arguments = AddImplicitArguments(arguments, operation, callerInformationOnly: false);
+					arguments = AddImplicitArguments(arguments, operation?.Arguments ?? [], callerInformationOnly: false);
 					return SyntaxFactory.InvocationExpression(
 						SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
 							Qualify(extension.ContainingType, name), methodName),
@@ -611,19 +612,37 @@ public static class AsyncBindingExpression
 				&& model.GetConstantValue(node) is { HasValue: true, Value: string constantName })
 				return SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(constantName)).WithTriviaFrom(node);
 			var rewritten = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
-			return rewritten.WithArgumentList(AddImplicitArguments(rewritten.ArgumentList, model.GetOperation(node) as IInvocationOperation,
-				callerInformationOnly: true));
+			return model.GetOperation(node) is IInvocationOperation invocation
+				? rewritten.WithArgumentList(AddImplicitArguments(rewritten.ArgumentList, invocation.Arguments, callerInformationOnly: true))
+				: rewritten;
+		}
+
+		public override SyntaxNode? VisitObjectCreationExpression(ObjectCreationExpressionSyntax node)
+		{
+			var rewritten = (ObjectCreationExpressionSyntax)base.VisitObjectCreationExpression(node)!;
+			if (model.GetOperation(node) is not IObjectCreationOperation operation)
+				return rewritten;
+			var arguments = AddImplicitArguments(rewritten.ArgumentList ?? SyntaxFactory.ArgumentList(), operation.Arguments, callerInformationOnly: true);
+			return rewritten.ArgumentList is not null || arguments.Arguments.Count != 0
+				? rewritten.WithArgumentList(arguments)
+				: rewritten;
+		}
+
+		public override SyntaxNode? VisitImplicitObjectCreationExpression(ImplicitObjectCreationExpressionSyntax node)
+		{
+			var rewritten = (ImplicitObjectCreationExpressionSyntax)base.VisitImplicitObjectCreationExpression(node)!;
+			return model.GetOperation(node) is IObjectCreationOperation operation
+				? rewritten.WithArgumentList(AddImplicitArguments(rewritten.ArgumentList, operation.Arguments, callerInformationOnly: true))
+				: rewritten;
 		}
 
 		static ArgumentSyntax NamedArgument(IParameterSymbol parameter, ExpressionSyntax expression)
 			=> SyntaxFactory.Argument(SyntaxFactory.NameColon(SyntaxFactory.IdentifierName("@" + parameter.Name)), default, expression);
 
-		static ArgumentListSyntax AddImplicitArguments(ArgumentListSyntax arguments, IInvocationOperation? operation, bool callerInformationOnly)
+		static ArgumentListSyntax AddImplicitArguments(ArgumentListSyntax arguments, ImmutableArray<IArgumentOperation> implicitArguments, bool callerInformationOnly)
 		{
-			if (operation is null)
-				return arguments;
 			var format = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-			foreach (var optional in operation.Arguments)
+			foreach (var optional in implicitArguments)
 			{
 				if (optional is not { ArgumentKind: ArgumentKind.DefaultValue, Parameter: { } parameter }
 					|| ContainsAnonymousType(parameter.Type) || (callerInformationOnly && !parameter.GetAttributes().Any(static attribute =>
