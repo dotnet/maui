@@ -3428,6 +3428,32 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task ExcludedCompatibilityLabelDescriptionDoesNotRefreshAttachedAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView();
+			AutomationProperties.SetExcludedWithChildren(child, true);
+			SemanticProperties.SetDescription(child, "Initial action");
+			var renderer = CreateHandler<StockLabelRenderer>(child);
+			var host = new ContentView { Content = new Grid { child } };
+			SemanticProperties.SetDescription(host, "Actions");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			var native = Assert.IsType<UILabel>(((IElementHandler)renderer).PlatformView);
+			Assert.True(native.AccessibilityElementsHidden);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+
+			int updates = parent.SemanticsUpdates;
+			SemanticProperties.SetDescription(child, "Updated action");
+			Assert.Equal("Updated action", native.AccessibilityLabel);
+			Assert.True(native.AccessibilityElementsHidden);
+			Assert.Equal(updates, parent.SemanticsUpdates);
+
+			AutomationProperties.SetExcludedWithChildren(child, false);
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
 	public Task CompatibilityNativeWidgetOpacityCallbackStillRefreshesAncestor() =>
 		InvokeOnMainThreadAsync(() =>
 		{

@@ -449,13 +449,16 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& ContentSemantics.IsAccessibleSubtree(this, opacityView!);
 				bool isVisibility = property is nameof(IView.Visibility) or nameof(VisualElement.IsVisible);
 				bool isAutomationRole = property == AutomationProperties.IsInAccessibleTreeProperty.PropertyName;
-				var previousView = isSemantics ? ((IElementHandler)this).PlatformView as PlatformView : null;
-				bool wasAccessibleLeaf = previousView is not null && ElementPropertyChanged is null
+				var previousView = isSemantics && Handle != IntPtr.Zero ? ((IElementHandler)this).PlatformView as PlatformView : null;
+				bool canSkipSemanticsRefresh = previousView is not null && ElementPropertyChanged is null
 					&& ViewHandler.ViewMapper is PropertyMapper { HasOnlyFrameworkMappings: true }
 					&& _mapper is PropertyMapper
 					&& ReferenceEquals(_mapper.GetProperty(property), ViewHandler.ViewMapper.GetProperty(property))
-					&& ContentSemantics.IsAccessibleLeaf(this, previousView)
 					&& GetFrameworkPropertyChangedCallbacks().UsesFrameworkCallback;
+				bool wasAccessibleLeaf = canSkipSemanticsRefresh && ContentSemantics.IsAccessibleLeaf(this, previousView!);
+				bool wasExcludedLabel = canSkipSemanticsRefresh && _mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
+					&& previousView is UIKit.UILabel && previousView.GetType() == typeof(UIKit.UILabel)
+					&& previousView.AccessibilityElementsHidden && ReferenceEquals(previousView.Superview, this);
 				bool exclusionChanged = property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName;
 				bool contentChanged = property == nameof(IContentView.Content) && element is IContentView;
 				bool affectsRole = enabled && (contentChanged || exclusionChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
@@ -493,8 +496,9 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					return;
 
 				if (contentChanged || exclusionChanged || isVisibility || isAutomationRole || isOpacity
-					|| (isSemantics && (!wasAccessibleLeaf || !ReferenceEquals(previousView, platformView)
-						|| !ContentSemantics.IsAccessibleLeaf(this, platformView)
+					|| (isSemantics && (!ReferenceEquals(previousView, platformView)
+						|| !((wasAccessibleLeaf && ContentSemantics.IsAccessibleLeaf(this, platformView))
+							|| (wasExcludedLabel && platformView.AccessibilityElementsHidden && ReferenceEquals(platformView.Superview, this)))
 						|| ContentSemantics.HasCustomContentRoleProvider(platformView.Superview))))
 				{
 					ContentSemantics.RefreshAncestorContentRoles(platformView);
