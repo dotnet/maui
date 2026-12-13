@@ -541,7 +541,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return snapshot.Items;
 		}
 
-		static bool IsSameGroup(object expected, object current) =>
+		internal static bool IsSameGroup(object expected, object current) =>
 			ReferenceEquals(expected, current) || (expected is ValueType && Equals(expected, current));
 
 		static bool IsDeferredGroup(object group) => group is IEnumerable and not (IList or string);

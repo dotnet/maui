@@ -53,7 +53,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool TryReuseDeferredGroup(IEnumerable group, int section)
 		{
-			if (!_grouped || _itemsSource is IList || !ReferenceEquals(group, _itemsSource))
+			if (!_grouped || _itemsSource is IList || !ObservableGroupedSource.IsSameGroup(_itemsSource, group))
 				return false;
 
 			_section = section;

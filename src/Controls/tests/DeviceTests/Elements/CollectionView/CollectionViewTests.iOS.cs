@@ -3008,6 +3008,57 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task QueuedProjectedInsertSurvivesOuterEdits(bool valueTypeGroup)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableGeneratingGroup();
+				var wrapped = new ObservableGeneratingGroupValue(group);
+				var groups = new ObservableCollection<IEnumerable> { group };
+				var valueGroups = new ObservableCollection<ObservableGeneratingGroupValue> { wrapped };
+				using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+				controller.CollectionView.Hidden = true;
+				using var source = new ObservableGroupedSource(valueTypeGroup ? valueGroups : groups, controller, materializeDeferredGroups: true);
+				using var originalIndex = NSIndexPath.FromItemSection(0, 0);
+				var survivor = source[originalIndex];
+				var worker = new System.Threading.Thread(() =>
+				{
+					if (!valueTypeGroup)
+					{
+						groups.Insert(0, new[] { "First" });
+						groups.Insert(0, new[] { "Second" });
+					}
+					group.InsertFirst(2);
+				});
+				worker.Start();
+				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+				if (valueTypeGroup)
+					valueGroups.Add(new ObservableGeneratingGroupValue(new ObservableGeneratingGroup()));
+
+				var section = valueTypeGroup ? 0 : 2;
+				await AssertEventually(() => source.GroupCount == (valueTypeGroup ? 2 : 3) && source.ItemCountInGroup(section) == 3);
+				using var first = NSIndexPath.FromItemSection(0, section);
+				using var second = NSIndexPath.FromItemSection(1, section);
+				Assert.Equal("Item 2", source[first].ToString());
+				Assert.Same(survivor, source[second]);
+			});
+		}
+
+		readonly struct ObservableGeneratingGroupValue(ObservableGeneratingGroup group) : IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
+		{
+			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => group.CollectionChanged += value;
+				remove => group.CollectionChanged -= value;
+			}
+
+			public IEnumerator GetEnumerator() => group.GetEnumerator();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task QueuedProjectedInsertsDispatchThroughTheCollectionViewHandler(bool useItems2)
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
