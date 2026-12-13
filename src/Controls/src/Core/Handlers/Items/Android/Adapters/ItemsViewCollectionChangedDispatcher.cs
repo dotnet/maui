@@ -158,7 +158,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				bool allowOtherGroupShifts, int groupIndex, bool replacementsOnly, bool reorder, bool replaceAcrossMoves)
 			{
 				// Wait for all queued root edits before revalidating group membership.
-				if (_unsupported != 0 || (HasMoves && !reorder && !(replaceAcrossMoves && grouped is null)) ||
+				if (_unsupported != 0 || (HasMoves && !reorder && !replaceAcrossMoves) ||
 					(replacementsOnly && _shiftCount != 0))
 					return false;
 				if (grouped is null)
@@ -181,7 +181,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return _nonUnique == 0 && grouped.IsUniqueGroupSnapshot(snapshot);
 				if (_children.Count > 1 && _nonUnique != 0)
 					return false;
-				return child.CanOvertake(start, end);
+				return child.CanOvertake(start, end) && (!replaceAcrossMoves || !child.OverlapsMove(start, end));
 			}
 
 			internal bool CanReplaceInRepeatedGroup(MarshalingObservableCollection snapshot, int start, int end)
@@ -1238,7 +1238,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				replacementsOnly: !_deliveringBackgroundChange && !canOvertakeGroupInsertion &&
 					_collectionView is { IsGrouped: true,
 						ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView },
-				replaceAcrossMoves: !_deliveringBackgroundChange && !IsReorderingAhead && IsUnanchoredListCollection(snapshot)) ||
+				replaceAcrossMoves: !_deliveringBackgroundChange && !IsReorderingAhead &&
+					(IsUnanchoredListCollection(snapshot) || (groupIndex >= 0 && snapshot.OriginalCollection is IList))) ||
 				(!_deliveringBackgroundChange && !IsReorderingAhead &&
 				 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
 				 GroupedSource is { } offsetGrouped && !offsetGrouped.IsUniqueGroupSnapshot(snapshot) &&

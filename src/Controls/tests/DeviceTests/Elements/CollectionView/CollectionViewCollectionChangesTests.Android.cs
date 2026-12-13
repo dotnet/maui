@@ -2366,11 +2366,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 1, 3, 2, false)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, 3, 4, 0, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, 1, 3, 2, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 4, 0, true, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 1, 3, 2, false, true)]
 		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundMove(ItemsUpdatingScrollMode scrollMode,
-			int moveFrom, int moveTo, int replacedIndex, bool inline)
+			int moveFrom, int moveTo, int replacedIndex, bool inline, bool grouped = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
-			var view = CreateCollectionView(items);
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
