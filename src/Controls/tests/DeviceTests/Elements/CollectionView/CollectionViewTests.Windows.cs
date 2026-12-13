@@ -718,6 +718,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task StableCountableGroupDoesNotReportIndexForSilentlyReplacedRow(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			var displayedItem = new GeneratedRow(1);
+			var group = new LinkedList<GeneratedRow>(new[] { new GeneratedRow(0), displayedItem });
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				group.Last!.Value = new GeneratedRow(1);
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Same(displayedItem, tap.Item);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(-1, tap.ItemIndex);
+			});
+		}
+
 		sealed class CountableProjectingGroup : ICollection
 		{
 			public int Count => 2;
