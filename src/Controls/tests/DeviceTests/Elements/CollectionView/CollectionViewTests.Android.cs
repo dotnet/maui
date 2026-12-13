@@ -1185,6 +1185,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task QueuedProjectedInsertsPreserveTheRowsFromEachNotification()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var items = new ProjectingNotifyingGroup();
+				var owner = new CollectionView();
+				owner.ItemTapped += (_, _) => { };
+				using var source = new ObservableItemsSource(items, owner, new MockCollectionChangedNotifier());
+				var survivor = source.GetItem(0);
+				var applied = 0;
+				source.CollectionItemsSourceChanged += (_, _) => applied++;
+				var worker = new System.Threading.Thread(() =>
+				{
+					items.InsertFirst(2);
+					items.InsertFirst(3);
+				});
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+
+				Assert.Equal(0, applied);
+				await AssertEventually(() => applied == 2);
+				Assert.Equal("Item 3", source.GetItem(0).ToString());
+				Assert.Equal("Item 2", source.GetItem(1).ToString());
+				Assert.Same(survivor, source.GetItem(2));
+			});
+		}
+
 		[Fact(DisplayName = "CollectionView with SelectionMode None should not have click listeners")]
 		public async Task SelectionModeNoneDoesNotSetClickListeners()
 		{
@@ -1863,7 +1892,14 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void ReplaceLastItem() => _items[1]++;
 
-			public System.Collections.IEnumerator GetEnumerator() => _items.Select(_ => new object()).GetEnumerator();
+			public void InsertFirst(int item) => _items.Insert(0, item);
+
+			public System.Collections.IEnumerator GetEnumerator() => _items.Select(item => new ProjectedGroupRow(item)).GetEnumerator();
+
+			sealed class ProjectedGroupRow(int item)
+			{
+				public override string ToString() => $"Item {item}";
+			}
 		}
 
 		[Fact]

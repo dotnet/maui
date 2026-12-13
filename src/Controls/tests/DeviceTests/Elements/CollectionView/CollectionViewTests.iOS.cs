@@ -3005,6 +3005,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueuedProjectedInsertsDispatchThroughTheCollectionViewHandler(bool useItems2)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var items = new ObservableGeneratingGroup();
+			var collectionView = new CollectionView { ItemsSource = items };
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+#pragma warning restore CS0618
+				using var first = NSIndexPath.FromItemSection(0, 0);
+				var survivor = source[first];
+				var worker = new System.Threading.Thread(() =>
+				{
+					items.InsertFirst(2);
+					items.InsertFirst(3);
+				});
+				worker.Start();
+				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+				Assert.Equal(2, source.ItemCount);
+				await AssertEventually(() => source.ItemCount == 4);
+				using var second = NSIndexPath.FromItemSection(1, 0);
+				using var third = NSIndexPath.FromItemSection(2, 0);
+				Assert.Equal("Item 3", source[first].ToString());
+				Assert.Equal("Item 2", source[second].ToString());
+				Assert.Same(survivor, source[third]);
+			});
+		}
+
 		sealed class ObservableGeneratingGroup : IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly ObservableCollection<int> _items = new() { 0, 1 };
