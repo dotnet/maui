@@ -612,6 +612,66 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NegativePeekVerticalSourceReplacementResetsOffsetEarlyOnlyForSingleton(bool replaceWithMultipleItems)
+		{
+			SetupCarouselViewHandler2();
+			var items = new[] { "First" };
+			var replacement = replaceWithMultipleItems ? new[] { "New First", "New Second" } : new[] { "New First" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				WidthRequest = 200,
+				HeightRequest = 300,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				PeekAreaInsets = new Thickness(0, -20),
+				IsScrollAnimated = false,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				var collectionView = controller.CollectionView;
+				Assert.False(controller.IsScrollInteractionActive());
+				Assert.Equal(0, carousel.Position);
+				Assert.Same(items[0], carousel.CurrentItem);
+				var centeredOffset = collectionView.ContentOffset.Y;
+				Assert.True(centeredOffset > 0);
+
+				(object Item, int Position)? selectionAtOffsetReset = null;
+				bool selectionReset = false;
+				carousel.Scrolled += (_, _) =>
+				{
+					if (!selectionReset && selectionAtOffsetReset is null && collectionView.ContentOffset.Y == 0)
+						selectionAtOffsetReset = (carousel.CurrentItem, carousel.Position);
+				};
+				carousel.CurrentItemChanged += (_, args) => selectionReset |= args.CurrentItem is null;
+
+				carousel.ItemsSource = replacement;
+
+				Assert.True(selectionReset);
+				if (replaceWithMultipleItems)
+				{
+					Assert.Null(selectionAtOffsetReset);
+				}
+				else
+				{
+					var (item, position) = selectionAtOffsetReset.GetValueOrDefault();
+					Assert.Same(items[0], item);
+					Assert.Equal(0, position);
+				}
+				await AssertEventually(() => carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, replacement[0]) &&
+					Math.Abs((double)(collectionView.ContentOffset.Y - centeredOffset)) <= 1);
+			});
+		}
+
 #if MACCATALYST
 		[Fact]
 		public Task SourceOffsetRepairAllowsReentrantScrollToFirstPage() =>

@@ -32,7 +32,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isInternalCollectionUpdate = false;
 		bool _isResettingSourceOffset;
 		bool _isReloadingSource;
-		bool _preserveSourceResetScrollOrder;
+		(bool Preserve, bool RequiresSingleton) _sourceResetScrollOrder;
 		(Items.IItemsViewSource Source, int Position)? _sourceResetPositionSync;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The reset scope holds the source only during synchronous notification or offset repair and restores the previous value in finally.")]
 		(Items.IItemsViewSource Source, bool IsOffsetRepair)? _sourceResetScope;
@@ -490,7 +490,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		private protected override bool ShouldResetContentOffsetAfterReload =>
 			!InitialPositionSet || IsHorizontal ||
-			(_preserveSourceResetScrollOrder && (ItemsView?.Loop != true || ItemsSource is { ItemCount: 1 })) ||
+			(_sourceResetScrollOrder.Preserve &&
+				(ItemsSource is { ItemCount: 1 } || (!_sourceResetScrollOrder.RequiresSingleton && ItemsView?.Loop != true))) ||
 			ItemsSource is not { ItemCount: > 0 };
 
 		public override void UpdateItemsSource()
@@ -498,14 +499,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var current = ItemsView;
 			var itemsVersion = ItemsVersion;
 			var verticalPeek = current?.PeekAreaInsets.VerticalThickness ?? 0;
-			// With positive peek, centering the first non-looping page still clamps to the leading edge.
-			// A looping singleton can also reset early: both the original and the replacement
-			// must be singletons, so the loop pages cannot show another item.
+			bool negativePeek = verticalPeek < 0;
+			// Negative peek can leave page zero away from the origin. Reset early only when
+			// both sources have one item, then let the usual offset repair recenter it.
 			// Snap settings affect gesture targets, not this programmatic reset.
 			bool preserveScrollOrder = InitialPositionSet && !IsHorizontal &&
 				current is { ItemsLayout: LinearItemsLayout } &&
-				(!current.Loop || ItemsSource is { ItemCount: 1 }) &&
-				verticalPeek >= 0 &&
+				(negativePeek
+					? !current.Loop && ItemsSource is { ItemCount: 1 } && CollectionView.Window is not null
+					: verticalPeek >= 0 && (!current.Loop || ItemsSource is { ItemCount: 1 })) &&
 				!_orientationChangePending && !_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
 				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive();
 			// Only peek along the paging axis changes the first page's native offset.
@@ -523,9 +525,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_gotoPosition = -1;
 			ClearScrollToRange();
 			bool wasReloadingSource = _isReloadingSource;
-			bool previouslyPreservedScrollOrder = _preserveSourceResetScrollOrder;
+			var previousScrollOrder = _sourceResetScrollOrder;
 			_isReloadingSource = true;
-			_preserveSourceResetScrollOrder = preserveScrollOrder;
+			_sourceResetScrollOrder = (preserveScrollOrder, negativePeek);
 			try
 			{
 				base.UpdateItemsSource();
@@ -548,7 +550,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			finally
 			{
 				_isReloadingSource = wasReloadingSource;
-				_preserveSourceResetScrollOrder = previouslyPreservedScrollOrder;
+				_sourceResetScrollOrder = previousScrollOrder;
 			}
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);
