@@ -555,11 +555,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0, false, false)]
-		[InlineData(20, false, false)]
-		[InlineData(100, true, false)]
-		[InlineData(0, false, true)]
-		public async Task LoopedCarouselCanScrollBackwardsFromInitialItem(double peek, bool smallViewport, bool scrollToMissingItem)
+		[InlineData(0, false, null)]
+		[InlineData(20, false, null)]
+		[InlineData(100, true, null)]
+		[InlineData(0, false, ScrollToMode.Element)]
+		[InlineData(0, false, ScrollToMode.Position)]
+		public async Task LoopedCarouselCanScrollBackwardsFromInitialItem(double peek, bool smallViewport, ScrollToMode? invalidRequest)
 		{
 			SetupBuilder();
 			const ItemsLayoutOrientation orientation = ItemsLayoutOrientation.Vertical;
@@ -576,8 +577,8 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			}
 
-			bool requestedMissingItem = false;
-			if (scrollToMissingItem)
+			bool requestedInvalidTarget = false;
+			if (invalidRequest.HasValue)
 			{
 				carouselView.HandlerChanged += (_, _) =>
 				{
@@ -586,18 +587,21 @@ namespace Microsoft.Maui.DeviceTests
 
 					Assert.False(handler.InitialPositionSet);
 					var list = handler.PlatformView;
-					list.LayoutUpdated += ScrollToMissingItem;
+					list.LayoutUpdated += ScrollToInvalidTarget;
 
-					void ScrollToMissingItem(object sender, object args)
+					void ScrollToInvalidTarget(object sender, object args)
 					{
 						if (!handler.InitialPositionSet
 							|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")
 							|| GetPrivateField<int>(handler, "_initialVerticalLoopIndex") != -1)
 							return;
 
-						list.LayoutUpdated -= ScrollToMissingItem;
-						requestedMissingItem = true;
-						carouselView.ScrollTo(new object(), position: ScrollToPosition.Start, animate: false);
+						list.LayoutUpdated -= ScrollToInvalidTarget;
+						requestedInvalidTarget = true;
+						if (invalidRequest == ScrollToMode.Position)
+							carouselView.ScrollTo(items.Length, position: ScrollToPosition.Start, animate: false);
+						else
+							carouselView.ScrollTo(new object(), position: ScrollToPosition.Start, animate: false);
 						Assert.True(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
 					}
 				};
@@ -611,7 +615,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					handler.PlatformView.UpdateLayout();
 					initialPhysicalPosition = GetCenteredPhysicalPosition(handler, scrollViewer, logicalPosition: 0);
-					return initialPhysicalPosition > 0;
+					return initialPhysicalPosition > 0
+						&& (!invalidRequest.HasValue || !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
 				}, timeout: 10000);
 				var loopSource = GetPrivateField<object>(handler, "_loopableCollectionView");
 				Assert.True(loopReady, $"The initial item must have preceding loop items. " +
@@ -620,8 +625,8 @@ namespace Microsoft.Maui.DeviceTests
 					$"SourceCount={GetPrivateProperty<int>(loopSource, "Count")}, " +
 					$"Offset={GetOffset(scrollViewer, orientation)}, PhysicalPosition={initialPhysicalPosition}, " +
 					$"Initialized={GetPrivateProperty<bool>(handler, "InitialPositionSet")}.");
-				if (scrollToMissingItem)
-					Assert.True(requestedMissingItem, "The request must run before startup chooses its native target.");
+				if (invalidRequest.HasValue)
+					Assert.True(requestedInvalidTarget, "The request must run before startup chooses its native target.");
 
 				var itemLength = GetItemLength(GetItemContainer(handler, initialPhysicalPosition), orientation);
 				var initialOffset = GetOffset(scrollViewer, orientation);
