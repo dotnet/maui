@@ -36,7 +36,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Start, int Position, int Count)? _pendingInsertionBetweenChanges;
 		(int Group, int Offset) _nativeRangeLookup;
 		bool _nativeGroupCountsUncertain;
-		(int Start, long End, long Change, bool Mixed)? _unreconciledNativeCountChange;
+		(int Start, long End, long Change, bool Mixed, List<(int Position, int Change)> Operations)? _unreconciledNativeCountChange;
 		bool _pendingSnapshotRefresh;
 		bool _disposed;
 
@@ -572,7 +572,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var end = Math.Max(previous.End, position - previous.Change - Math.Min(change, 0));
 				var total = previous.Change + change;
 				var mixed = previous.Mixed || (previous.Change < 0) != (change < 0);
-				if (mixed && TryReconcileMixedNativeGroupCount(start, end, total))
+				var operations = previous.Operations;
+				if (!_hasGroupHeaders && !_hasGroupFooters)
+				{
+					operations ??= new() { (previous.Start, (int)previous.Change) };
+					if (operations.Count < MaxPendingNativeRangeChanges)
+						operations.Add((position, change));
+				}
+				if (mixed && (TryReconcileMixedNativeGroupCount(start, end, total)
+					|| operations is { Count: < MaxPendingNativeRangeChanges }
+						&& TryReconcileMixedNativeGroupCounts(operations, total)))
 				{
 					_nativeRangeLookup = default;
 					_unreconciledNativeCountChange = null;
@@ -582,7 +591,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (_nativeGroupCountsUncertain)
 				{
-					_unreconciledNativeCountChange = (start, end, total, mixed);
+					_unreconciledNativeCountChange = (start, end, total, mixed, operations);
 					return;
 				}
 
@@ -609,7 +618,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					MarkUnreconciledNativeRange(position, change);
 					if (_nativeGroupCountsUncertain)
-						_unreconciledNativeCountChange = (position, (long)position - change, change, false);
+						_unreconciledNativeCountChange = (position, (long)position - change, change, false, null);
 				}
 				return;
 			}
@@ -668,7 +677,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!TryReconcileNativeGroupInsertion(position, change))
 			{
 				MarkUnreconciledNativeRange(position, change);
-				_unreconciledNativeCountChange = (position, position, change, false);
+				_unreconciledNativeCountChange = (position, position, change, false, null);
 			}
 		}
 
@@ -727,6 +736,65 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			_groupCounts[match] = _groups[match].Count;
+			return true;
+		}
+
+		bool TryReconcileMixedNativeGroupCounts(List<(int Position, int Change)> operations, long netChange)
+		{
+			long publishedEnd = HasHeader ? 1 : 0;
+			long liveEnd = publishedEnd;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				// An observable group may still have a managed callback queued.
+				if (!CanReconcileNativeCount(group))
+					return false;
+
+				publishedEnd += _groupCounts[n];
+				liveEnd += group.Count;
+			}
+
+			if (liveEnd - publishedEnd != netChange)
+				return false;
+
+			foreach (var (position, change) in operations)
+			{
+				if (position < (HasHeader ? 1 : 0) || position - (long)Math.Min(change, 0) > publishedEnd)
+					return false;
+				publishedEnd += change;
+			}
+
+			publishedEnd = liveEnd = HasHeader ? 1 : 0;
+			for (int n = 0; n < _groups.Count - 1; n++)
+			{
+				publishedEnd += _groupCounts[n];
+				liveEnd += _groups[n].Count;
+
+				// Track where this boundary can land without moving a surviving row
+				// into another group. An insertion at the boundary can straddle it.
+				var first = publishedEnd;
+				var last = publishedEnd;
+				foreach (var (position, change) in operations)
+				{
+					if (change < 0)
+					{
+						first -= Math.Clamp(first - position, 0, -(long)change);
+						last -= Math.Clamp(last - position, 0, -(long)change);
+					}
+					else
+					{
+						if (position < first)
+							first += change;
+						if (position <= last)
+							last += change;
+					}
+				}
+				if (liveEnd < first || liveEnd > last)
+					return false;
+			}
+
+			for (int n = 0; n < _groups.Count; n++)
+				_groupCounts[n] = _groups[n].Count;
 			return true;
 		}
 

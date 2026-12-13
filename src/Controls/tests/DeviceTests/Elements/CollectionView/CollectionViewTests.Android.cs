@@ -1794,6 +1794,64 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public async Task RemovingGroupAfterMixedNativeChangesRequiresPublishedBoundaries(bool publishBoundaries, bool pendingObservableChange)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a", "b" };
+				var second = new List<string> { "c", "d" };
+				var groups = new ObservableCollection<IEnumerable<string>> { first, second, new List<string> { "e" } };
+				var prefix = new ObservableEnumerableGroup { "Prefix" };
+				int offset = pendingObservableChange ? 1 : 0;
+				if (pendingObservableChange)
+					groups.Insert(0, prefix);
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					first.RemoveAt(1);
+					first.AddRange(["x", "y"]);
+					second.RemoveAt(1);
+					second.AddRange(["z", "w"]);
+					if (pendingObservableChange)
+						RunWhileUiQueueIsBlocked(() => prefix.Add("Unpublished"));
+					adapter.NotifyItemRemoved(offset + 1);
+					adapter.NotifyItemRemoved(offset + 2);
+					adapter.NotifyItemRangeInserted(offset + (publishBoundaries ? 1 : 2), 2);
+					adapter.NotifyItemRangeInserted(offset + 4, 2);
+					observer.Removals.Clear();
+
+					groups.RemoveAt(offset);
+					if (publishBoundaries && !pendingObservableChange)
+					{
+						Assert.Equal((0, 3), Assert.Single(observer.Removals));
+						Assert.Equal(0, observer.ResetCount);
+					}
+					else
+					{
+						Assert.Empty(observer.Removals);
+						Assert.Equal(1, observer.ResetCount);
+					}
+					Assert.Equal(pendingObservableChange ? 6 : 4, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData("disjoint")]
 		[InlineData("unresolved")]
 		[InlineData("overlap")]
