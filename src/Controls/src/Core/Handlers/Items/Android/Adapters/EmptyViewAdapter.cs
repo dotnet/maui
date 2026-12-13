@@ -691,7 +691,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
 						HasExplicitSource(binding)),
 				Layout { Count: > 1 } container when !hasStatesOrTriggers &&
-					(element.GetType() == typeof(Grid) || element.GetType() == typeof(VerticalStackLayout)) &&
+					(element.GetType() == typeof(Grid) || element.GetType() == typeof(VerticalStackLayout) ||
+						element.GetType() == typeof(HorizontalStackLayout)) &&
 					HasOnlyEmptyGridChildren(container) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || IsTransformProperty(property) ||
@@ -706,6 +707,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
 							property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
+				VerticalStackLayout { Count: 1, HeightRequest: -1 } stack when !hasStatesOrTriggers && !inheritsDisabled &&
+					HasOnlyEmptyGridChildren(stack) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationProperty(property) || IsTransformProperty(property) ||
+							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
+						HasExplicitSource(binding)),
 				VerticalStackLayout when !hasStatesOrTriggers => element.HasBindingsOtherThan(static (property, binding) =>
 					(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
 						property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),

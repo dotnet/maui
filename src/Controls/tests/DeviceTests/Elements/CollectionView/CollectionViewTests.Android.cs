@@ -840,8 +840,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.Scale), false, typeof(VerticalStackLayout), true)]
 		[InlineData(null, nameof(VisualElement.Scale), false, typeof(VerticalStackLayout), true, false, false, 1)]
 		[InlineData(null, nameof(VisualElement.Scale), false, typeof(FooterStack))]
+		[InlineData(null, nameof(VisualElement.Scale), false, typeof(FooterStack), true)]
 		[InlineData(null, nameof(VisualElement.Scale), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Scale), false, typeof(HorizontalStackLayout), true)]
+		[InlineData(null, nameof(VisualElement.Scale), false, typeof(HorizontalStackLayout), true, false, false, 1)]
 		[InlineData(null, nameof(VisualElement.ScaleX), false)]
 		[InlineData(null, nameof(VisualElement.ScaleY), false)]
 		[InlineData(null, nameof(VisualElement.Opacity), false)]
@@ -1022,9 +1024,11 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(typeof(VerticalStackLayout))]
+		[InlineData(typeof(FooterStack))]
 		[InlineData(typeof(ContentView))]
 		[InlineData(typeof(Grid), true)]
 		[InlineData(typeof(VerticalStackLayout), true)]
+		[InlineData(typeof(HorizontalStackLayout), true)]
 		[InlineData(typeof(Grid), false, true)]
 		public async Task VerticalEmptyViewWaitsForContextBoundFooterGridRow(Type footerType, bool addEmptySibling = false, bool rowOnRoot = false)
 		{
@@ -1059,6 +1063,8 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						footer = footerType == typeof(Grid) ? new Grid()
 							: footerType == typeof(ContentView) ? new ContentView { Content = gridWithBoundRow }
+							: footerType == typeof(FooterStack) ? new FooterStack()
+							: footerType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout()
 							: new VerticalStackLayout();
 						if (footer is Layout layout)
 						{
