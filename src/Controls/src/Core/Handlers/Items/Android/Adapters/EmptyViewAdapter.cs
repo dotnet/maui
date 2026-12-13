@@ -703,10 +703,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(element.GetType() == typeof(Grid) || element.GetType() == typeof(VerticalStackLayout) ||
 						element.GetType() == typeof(HorizontalStackLayout)) &&
 					HasOnlyEmptyGridChildren(container) =>
-					element.HasBindingsOtherThan(static (property, binding) =>
-						(IsPresentationProperty(property) || IsTransformProperty(property) ||
+					element.HasBindingsOtherThan(container is Grid && !inheritsDisabled
+						? static (property, binding) => (IsPresentationOrTransformProperty(property) ||
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
-						HasExplicitSource(binding)),
+							HasExplicitSource(binding)
+						: static (property, binding) => (IsPresentationProperty(property) || IsTransformProperty(property) ||
+							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
+							HasExplicitSource(binding)),
 				Grid when !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
