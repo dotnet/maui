@@ -50,6 +50,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static Dictionary<Element, (int Count, bool Pending)>? s_valueStateReplays;
 
 		[ThreadStatic]
+		static Dictionary<Element, (int Count, bool Pending)>? s_classReplays;
+
+		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_thicknessReplays;
 
 		[ThreadStatic]
@@ -78,6 +81,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						ApplySubtree(next.Element, next.Sheets);
 					else if (next.Kind == WalkKind.Class)
 					{
+						if (s_classReplays is { } classReplays)
+							classReplays[next.Element] = (classReplays[next.Element].Count, false);
 						ApplySubtree(next.Element, next.Element.GetStyleSheetsInScope(cascadeOrder: true));
 						RestyleFollowingSiblings(next.Element);
 					}
@@ -108,6 +113,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			{
 				s_pendingWalks = null;
 				s_valueStateReplays = null;
+				s_classReplays = null;
 				s_thicknessReplays = null;
 				s_parentValueReplays = null;
 				s_walking = false;
@@ -269,7 +275,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (s_walking)
 			{
 				// The active walk may not have recorded descendant-local sibling rules yet.
-				(s_pendingWalks ??= new()).Enqueue((element, null, WalkKind.Class));
+				// Bound feedback if applying CSS keeps changing style classes.
+				QueueCallbackReplay(element, WalkKind.Class, ref s_classReplays);
 				return;
 			}
 

@@ -88,6 +88,27 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void ClassChangesDuringCssCallbacksHaveBoundedReplays()
+		{
+			var label = new Label { StyleClass = ["a"] };
+			var changes = 0;
+			void ToggleClass(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+			{
+				// Stop even on an unfixed build so the regression fails without hanging.
+				if (e.PropertyName == nameof(Label.Opacity) && ++changes < 12)
+					label.StyleClass = [label.Opacity == 0.5 ? "b" : "a"];
+			}
+			label.PropertyChanged += ToggleClass;
+
+			CreatePage(".a { opacity: 0.5; } .b { opacity: 0.2; }", label);
+
+			Assert.InRange(changes, 2, 11);
+			label.PropertyChanged -= ToggleClass;
+			label.StyleClass = ["b"];
+			Assert.Equal(0.2, label.Opacity);
+		}
+
+		[Fact]
 		public void UnchangedDashArrayDoesNotReplayClassChangeFeedback()
 		{
 			var border = new Border { StyleClass = ["dash"] };
