@@ -1021,8 +1021,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_unreconciledNativeCountChange = null;
-			if (args.Action != NotifyCollectionChangedAction.Add)
-				_pendingNativeRangeChange = null;
+			if (args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove))
+				_pendingNativeRangeChanges?.Clear();
 			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 			{
 				// An outer change can invalidate a deferred range or need still-unassigned native rows.

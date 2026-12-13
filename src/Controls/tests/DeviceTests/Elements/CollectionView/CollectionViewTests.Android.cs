@@ -4394,6 +4394,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("outer addition", false)]
 		[InlineData("outer addition", true)]
 		[InlineData("outer addition at shifted boundary", false)]
+		[InlineData("outer removal", false)]
+		[InlineData("outer removal", true)]
 		public async Task InterleavedChangeHandlesPendingNativeRangeChange(string change, bool before)
 		{
 			SetupBuilder();
@@ -4407,6 +4409,7 @@ namespace Microsoft.Maui.DeviceTests
 					: new ObservableCollection<string> { "Unrelated", "Other" };
 				var shiftedBoundary = change == "outer addition at shifted boundary";
 				var outerAddition = shiftedBoundary || change == "outer addition";
+				var outerRemoval = change == "outer removal";
 				var offset = before && !outerAddition ? unrelated.Count : 0;
 				var groups = new ObservableCollection<IList<string>> { first, second };
 				if (!outerAddition)
@@ -4440,6 +4443,13 @@ namespace Microsoft.Maui.DeviceTests
 						}
 						offset = before ? 1 : 0;
 					}
+					else if (outerRemoval)
+					{
+						groups.RemoveAt(before ? 0 : groups.Count - 1);
+						Assert.Equal((before ? 0 : 4, unrelated.Count), Assert.Single(removals.Removals));
+						removals.Removals.Clear();
+						offset = 0;
+					}
 					else if (change == "managed move")
 					{
 						((ObservableCollection<string>)unrelated).Move(0, 1);
@@ -4455,7 +4465,7 @@ namespace Microsoft.Maui.DeviceTests
 						adapter.NotifyItemRangeChanged(offset + 2, 2);
 
 					var previousCount = adapter.ItemCount;
-					groups.RemoveAt(before ? 1 : 0);
+					groups.RemoveAt(before && !outerRemoval ? 1 : 0);
 					Assert.Equal((offset, 1), Assert.Single(removals.Removals));
 					Assert.Equal(previousCount - 1, adapter.ItemCount);
 					Assert.Equal(shiftedBoundary ? 1 : 0, removals.ResetCount);
