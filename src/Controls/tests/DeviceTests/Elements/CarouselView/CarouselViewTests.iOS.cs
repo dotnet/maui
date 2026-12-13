@@ -520,8 +520,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 0, 0, true, false)]
 		[InlineData(0, 0, 0, true, true)]
 		[InlineData(0, 20, 20, false, false)]
+		[InlineData(0, 20, 20, false, false, SnapPointsType.Mandatory)]
+		[InlineData(0, 20, 20, false, false, SnapPointsType.MandatorySingle)]
+		[InlineData(0, 20, 20, false, false, SnapPointsType.Mandatory, SnapPointsAlignment.Start)]
+		[InlineData(0, 20, 20, false, false, SnapPointsType.Mandatory, SnapPointsAlignment.End)]
 		public async Task FullPageVerticalReplacementPreservesOffsetAndSelectionResetOrder(
-			int itemSpacing, int topPeek, int bottomPeek, bool loop, bool replaceWithMultipleItems)
+			int itemSpacing, int topPeek, int bottomPeek, bool loop, bool replaceWithMultipleItems,
+			SnapPointsType snapPointsType = SnapPointsType.None, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center)
 		{
 			SetupCarouselViewHandler2();
 			var items = loop ? new[] { "First" } : new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -539,7 +544,8 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Center,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
 				{
-					SnapPointsType = SnapPointsType.None,
+					SnapPointsType = snapPointsType,
+					SnapPointsAlignment = snapPointsAlignment,
 					ItemSpacing = itemSpacing
 				},
 				PeekAreaInsets = new Thickness(0, topPeek, 0, bottomPeek),
@@ -649,7 +655,6 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Center,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
 				{
-					// Keep the clamped positive-peek case on the late repair path.
 					SnapPointsType = clampedLastPage ? SnapPointsType.Mandatory : SnapPointsType.None,
 					ItemSpacing = !loop && !useNegativePeek && !clampedLastPage ? 8 : 0
 				},
@@ -696,6 +701,14 @@ namespace Microsoft.Maui.DeviceTests
 						}
 					}
 				};
+
+				if (clampedLastPage)
+				{
+					// Settled positive-peek layouts reset before selection clears. A pending
+					// orientation hint keeps this case on the late repair path without moving the clamp.
+					NSNotificationCenter.DefaultCenter.PostNotificationName(
+						UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+				}
 
 				carousel.ItemsSource = replacement;
 				Assert.True(redirected, "Native offset repair did not raise Scrolled with the replacement selection still unset.");

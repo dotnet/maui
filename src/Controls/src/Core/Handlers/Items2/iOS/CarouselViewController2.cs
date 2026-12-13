@@ -498,12 +498,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var current = ItemsView;
 			var itemsVersion = ItemsVersion;
 			var verticalPeek = current?.PeekAreaInsets.VerticalThickness ?? 0;
-			// Preserve the early Scrolled event for a settled, non-looping snap-free layout
-			// with positive peek as well; its first page is clamped to the leading edge.
+			// With positive peek, centering the first non-looping page still clamps to the leading edge.
+			// Snap settings affect gesture targets, not this programmatic reset.
 			bool preserveScrollOrder = InitialPositionSet && !IsHorizontal &&
-				current is { ItemsLayout: LinearItemsLayout layout } &&
+				current is { ItemsLayout: LinearItemsLayout } &&
 				(!current.Loop || ItemsSource is { ItemCount: 1 }) &&
-				(verticalPeek == 0 || (!current.Loop && layout.SnapPointsType == SnapPointsType.None && verticalPeek > 0)) &&
+				(verticalPeek == 0 || (!current.Loop && verticalPeek > 0)) &&
 				!_orientationChangePending && !_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
 				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive();
 			// Only peek along the paging axis changes the first page's native offset.
