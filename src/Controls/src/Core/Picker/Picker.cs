@@ -1580,7 +1580,7 @@ namespace Microsoft.Maui.Controls
 					RemoveItems(e);
 					break;
 				default: //Move, Replace, Reset
-					ResyncItemsAndReconcileSelection(e.Action is NotifyCollectionChangedAction.Move or NotifyCollectionChangedAction.Replace);
+					ResyncItemsAndReconcileSelection();
 					break;
 			}
 
@@ -1673,7 +1673,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void ResyncItemsAndReconcileSelection(bool isMoveOrReplace)
+		void ResyncItemsAndReconcileSelection()
 		{
 			if (ItemsSource == null)
 				return;
@@ -1687,7 +1687,7 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			if (!IsApplyingBindingContext || !CanReconcileIndependentCollectionInOrder ||
-				CanMapCollectionBeforeReattachedIndex(isMoveOrReplace))
+				CanMapCollectionBeforeReattachedIndex())
 				UpdateHandlerItems();
 
 			if (SelectedItem is not null)
@@ -1700,12 +1700,12 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		bool CanMapCollectionBeforeReattachedIndex(bool isMoveOrReplace)
+		bool CanMapCollectionBeforeReattachedIndex()
 		{
 #if ANDROID
-			if (Handler is not PickerHandler && !(isMoveOrReplace && Handler is IMaterialPickerHandler))
+			if (Handler is not (PickerHandler or IMaterialPickerHandler))
 #else
-			if (!isMoveOrReplace || Handler is not PickerHandler)
+			if (Handler is not PickerHandler)
 #endif
 				return false;
 

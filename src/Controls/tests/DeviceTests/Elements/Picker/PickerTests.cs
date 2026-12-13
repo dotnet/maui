@@ -1357,11 +1357,13 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(false, true)]
+		[InlineData(false, false, true)]
 #if ANDROID
 		[InlineData(true)]
 		[InlineData(true, true)]
+		[InlineData(true, false, true)]
 #endif
-		public async Task ReattachedLocalIndexPreservesItemsMapperOrder(bool material, bool replace = false)
+		public async Task ReattachedLocalIndexPreservesItemsMapperOrder(bool material, bool replace = false, bool reset = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var previous = new AncestorItemContext { Index = 1, Choice = "First" };
@@ -1381,6 +1383,8 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					if (replace)
 						Assert.Equal("C", view.GetItem(1));
+					if (reset)
+						Assert.Empty(view.Items);
 					observed.Add(("Items", view.SelectedIndex));
 				});
 				picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex));
@@ -1388,7 +1392,9 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					if (args.PropertyName == nameof(Picker.Title))
 					{
-						if (replace)
+						if (reset)
+							items.Clear();
+						else if (replace)
 							items[1] = "C";
 						else
 							items.Move(1, 0);
@@ -1399,12 +1405,12 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					picker.BindingContext = next;
 
-					var expectedIndex = replace ? -1 : 0;
+					var expectedIndex = replace || reset ? -1 : 0;
 					Assert.Equal(new[] { ("Items", 1), ("Index", expectedIndex) }, observed);
-					Assert.Equal((expectedIndex, replace ? null : (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+					Assert.Equal((expectedIndex, expectedIndex == -1 ? null : (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 					Assert.Equal(1, previous.Index);
 					Assert.Equal(expectedIndex, next.Index);
-					if (replace && handler is PickerHandler legacyHandler)
+					if (expectedIndex == -1 && handler is PickerHandler legacyHandler)
 					{
 #if WINDOWS
 						Assert.Equal(-1, legacyHandler.PlatformView.SelectedIndex);
@@ -1413,7 +1419,7 @@ namespace Microsoft.Maui.DeviceTests
 #endif
 					}
 #if ANDROID
-					if (replace && handler is PickerHandler2 materialHandler)
+					if (expectedIndex == -1 && handler is PickerHandler2 materialHandler)
 						Assert.Empty(materialHandler.PlatformView.Picker.Text ?? string.Empty);
 #endif
 				}
