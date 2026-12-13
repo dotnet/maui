@@ -420,8 +420,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& (group.Count > _groupCounts[n]
 						// An interior insertion is unambiguous even if a later move
 						// takes a row back out of this group.
-						|| group.Count == _groupCounts[n] && toPosition > offset && toPosition < end
-							&& !_hasGroupHeaders && !_hasGroupFooters))
+						|| group.Count == _groupCounts[n] && toPosition > offset && toPosition < end))
 				{
 					if (toGroup < 0)
 						toGroup = n;

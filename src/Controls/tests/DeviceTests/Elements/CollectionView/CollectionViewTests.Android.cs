@@ -4510,6 +4510,66 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0, true)]
+		[InlineData(1, true)]
+		[InlineData(3, true)]
+		[InlineData(1, false)]
+		public async Task RemovingGroupAfterNativeMovesThroughDecoratedTransitGroup(int insertionIndex, bool completeBatch)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A0", "A1" };
+				var transit = new List<string> { "B0", "B1", "B2" };
+				var last = new List<string> { "C0" };
+				var groups = new ObservableCollection<List<string>> { first, transit, last };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label())
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					transit.Insert(insertionIndex, first[1]);
+					first.RemoveAt(1);
+					var outgoingIndex = transit.IndexOf("B2");
+					last.Add(transit[outgoingIndex]);
+					transit.RemoveAt(outgoingIndex);
+
+					adapter.NotifyItemMoved(2, 4 + insertionIndex);
+					if (completeBatch)
+						adapter.NotifyItemMoved(4 + outgoingIndex, 10);
+					groups.RemoveAt(0);
+
+					if (completeBatch)
+					{
+						Assert.Equal((0, 3), Assert.Single(observer.Removals));
+						Assert.Equal(0, observer.ResetCount);
+					}
+					else
+					{
+						Assert.Empty(observer.Removals);
+						Assert.Equal(1, observer.ResetCount);
+					}
+					Assert.Equal(9, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ReorderDoesNotReconcileUnrelatedSilentCountDeltas()
 		{
