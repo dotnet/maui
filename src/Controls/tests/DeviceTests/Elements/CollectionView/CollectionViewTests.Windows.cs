@@ -688,6 +688,48 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task CountableProjectingGroupReportsDisplayedItemIndex(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			var group = new CountableProjectingGroup();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { group },
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var row = Assert.IsType<GroupedItemTemplateCollection2>(handler.GroupedRows)[1];
+				var displayedItem = row is ItemTemplateContext2 context ? context.Item : row;
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count > 0);
+				var tap = Assert.Single(taps);
+				Assert.Same(displayedItem, tap.Item);
+				Assert.Same(group, tap.Group);
+				Assert.Equal(2, tap.ItemIndex);
+			});
+		}
+
+		sealed class CountableProjectingGroup : ICollection
+		{
+			public int Count => 2;
+			public bool IsSynchronized => false;
+			public object SyncRoot => this;
+			public IEnumerator GetEnumerator() => Enumerable.Range(0, Count).Select(i => new GeneratedRow(i)).GetEnumerator();
+			public void CopyTo(Array array, int index)
+			{
+				foreach (var item in this)
+					array.SetValue(item, index++);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task NotifyingDeferredOuterSourceReportsDisplayedGroupedItemIndex(bool templated)
 		{
 			SetupBuilderCollectionView2();

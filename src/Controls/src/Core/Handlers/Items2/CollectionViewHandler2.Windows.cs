@@ -362,7 +362,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			// Value-type groups are boxed again when the source is enumerated.
 			if (!GroupedItemTemplateCollection2.IsSameGroup(group.Group, candidate) || occurrence-- > 0)
 			{
-				var count = items is ICollection collection ? collection.Count : projection?.GetMaterializedGroupCount(candidate, groupIndex) ?? -1;
+				var count = items is ICollection precedingCollection ? precedingCollection.Count : projection?.GetMaterializedGroupCount(candidate, groupIndex) ?? -1;
 				if (count < 0)
 					(uncountedGroups ??= new()).Add((items, sourceIndex,
 						projection?.GetDisplayedGroupCount(candidate, groupIndex, sourceIndex) ?? -1));
@@ -376,7 +376,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				offset += CountUnmatchedGroups(groups, projection, uncountedGroups);
 
 			// Non-countable groups have already been materialized for display.
-			if (items is not ICollection)
+			if (items is not ICollection collection)
 				return offset + snapshotIndex;
 
 			var isValueType = item?.GetType().IsValueType == true;
@@ -390,6 +390,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 				var liveMatches = 0;
 				var resolvedIndex = -1;
+				object? liveSnapshotItem = null;
 				if (items is IList list)
 				{
 					for (var i = 0; i < list.Count; i++)
@@ -399,7 +400,14 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				{
 					var i = 0;
 					foreach (var current in items)
+					{
+						if (i == snapshotIndex)
+							liveSnapshotItem = current;
 						MatchOccurrence(current, i++);
+					}
+
+					if (liveMatches == 0 && IsRegeneratedRow(collection, group, snapshotIndex, liveSnapshotItem))
+						return offset + snapshotIndex;
 				}
 
 				// A silent insertion or removal of indistinguishable rows makes their identity unknown.
@@ -418,8 +426,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 			var index = 0;
 			var firstMatch = -1;
+			object? liveItemAtSnapshotIndex = null;
 			foreach (var current in items)
 			{
+				if (index == snapshotIndex)
+					liveItemAtSnapshotIndex = current;
+
 				if (IsSameItem(current, item, isValueType))
 				{
 					if (index == snapshotIndex)
@@ -432,7 +444,9 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				index++;
 			}
 
-			return firstMatch;
+			return firstMatch < 0 && items is not IList &&
+				IsRegeneratedRow(collection, group, snapshotIndex, liveItemAtSnapshotIndex)
+				? offset + snapshotIndex : firstMatch;
 		}
 
 		return -1;
@@ -440,6 +454,23 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		// Don't mistake an equal replacement object for the row that was tapped.
 		static bool IsSameItem(object? current, object? item, bool isValueType) =>
 			ReferenceEquals(current, item) || (isValueType && Equals(current, item));
+
+		static bool IsRegeneratedRow(ICollection collection, GroupedItemTemplateCollection2.GroupEntry group,
+			int index, object? firstRead)
+		{
+			// A countable non-list group can still manufacture fresh references on each read.
+			// Keep live identity/occurrence matching for stable collections such as LinkedList.
+			if (collection.Count != group.ItemCount || firstRead is null or ValueType)
+				return false;
+
+			foreach (var candidate in collection)
+			{
+				if (index-- == 0)
+					return candidate?.GetType() == firstRead.GetType() && !ReferenceEquals(candidate, firstRead);
+			}
+
+			return false;
+		}
 	}
 
 	static bool IsRegeneratedGroup(GroupedItemTemplateCollection2 projection, object firstRead, object? candidate) =>
