@@ -835,7 +835,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 						_suppressNotifications = false;
 					}
 					OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
-				});
+				}, restoreTemplatedSelection: updateProjectedRows);
 			else if (e.Action == NotifyCollectionChangedAction.Move)
 				UpdateGroupedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e),
 					restoreTemplatedSelection: group is not IList && updateProjectedRows);
@@ -1052,7 +1052,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		NotifyCollectionChangedAction.Add => e.NewStartingIndex >= 0,
 		NotifyCollectionChangedAction.Remove => e.OldStartingIndex >= 0,
 		NotifyCollectionChangedAction.Replace => e.NewStartingIndex >= 0 && e.NewStartingIndex == e.OldStartingIndex &&
-			(!IsUnequalReplacement(e) || (_itemTemplate is null && updateProjectedRows && group is not IList)),
+			(!IsUnequalReplacement(e) || (updateProjectedRows && group is not IList)),
 		NotifyCollectionChangedAction.Move => e.NewStartingIndex >= 0 && e.OldStartingIndex >= 0 &&
 			e.OldItems is { Count: > 0 } moved && (moved.Count == 1 || _itemTemplate is null || updateProjectedRows),
 		_ => false

@@ -2338,6 +2338,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task TemplatedProjectedUnequalReplaceKeepsUnchangedSelection()
+		{
+			SetupBuilderCollectionView2();
+			var group = new ProjectingNotifyingGroup(0, count: 3);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemTemplate = new DataTemplate(() => new Label()),
+				ItemsSource = new[] { group }
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				var original = rows.Cast<ItemTemplateContext2>().ToArray();
+				foreach (var row in original)
+					collectionView.SelectedItems.Add(row.Item);
+				await AssertEventually(() => platform.SelectedItems.Count() == 3);
+
+				group.ReplaceRange(1, 1, [3, 4]);
+
+				Assert.Equal(4, rows.Count);
+				Assert.Same(original[0], rows[0]);
+				Assert.Equal("Item 3", Assert.IsType<ItemTemplateContext2>(rows[1]).Item?.ToString());
+				Assert.Equal("Item 4", Assert.IsType<ItemTemplateContext2>(rows[2]).Item?.ToString());
+				Assert.Same(original[2], rows[3]);
+				await AssertEventually(() => platform.SelectedItems.Count() == 2 && collectionView.SelectedItems.Count == 2);
+				Assert.Contains(original[0], platform.SelectedItems);
+				Assert.Contains(original[2], platform.SelectedItems);
+				Assert.Contains(original[0].Item, collectionView.SelectedItems);
+				Assert.Contains(original[2].Item, collectionView.SelectedItems);
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingKeepsSelectionWhenSelectedRowMoves()
 		{
 			SetupBuilderCollectionView2();
