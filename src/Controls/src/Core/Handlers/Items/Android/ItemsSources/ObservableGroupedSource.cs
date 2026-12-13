@@ -1214,7 +1214,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return InsertGroups(newIndex, newGroups, prepared);
 			}
 
-			var snapshots = CaptureGroupSnapshots(oldIndex, oldCount, includePlainLists: true, includeMaterializedGroups: true);
+			var snapshots = CaptureGroupSnapshots(oldIndex, oldCount, includePlainLists: true, includeMaterializedGroups: true,
+				includeLiveObservables: true);
 			for (int n = oldIndex; n < oldIndex + oldCount; n++)
 				if (HasLiveCount(_groups[n]))
 					_liveCountGroups--;
