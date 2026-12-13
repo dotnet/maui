@@ -3568,14 +3568,15 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
 		public Task MainThreadGroupRemovalOvertakesOnlyIndependentReplacement(bool sameGroup, bool otherGroup,
-			ItemsUpdatingScrollMode scrollMode)
+			ItemsUpdatingScrollMode scrollMode, ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
 		{
 			var first = new ObservableCollection<string> { "a", "b", "c" };
 			var second = new ObservableCollection<string> { "d", "e" };
 			var view = CreateCollectionView(new[] { first, second });
 			view.IsGrouped = true;
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
