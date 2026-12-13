@@ -745,6 +745,80 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, "Normal")]
+		[InlineData(true, "Disabled")]
+		public async Task CollectionView2ClearsSelectionWhenReboundToDisabledItem(
+			bool hasDisabledState, string expectedState)
+		{
+			SetupBuilderCollectionView2();
+			var selectedItem = new { IsEnabled = true };
+			var disabledItem = new { IsEnabled = false };
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var template = new Controls.DataTemplate(() =>
+				{
+					var row = new Label { TextColor = Colors.Black };
+					row.SetBinding(Label.IsEnabledProperty, new Controls.Binding(nameof(selectedItem.IsEnabled)));
+					var commonStates = new Controls.VisualStateGroup { Name = "CommonStates" };
+					commonStates.States.Add(new Controls.VisualState { Name = "Normal" });
+					commonStates.States.Add(new Controls.VisualState
+					{
+						Name = "Selected",
+						Setters = { new Controls.Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+					});
+					if (hasDisabledState)
+						commonStates.States.Add(new Controls.VisualState { Name = "Disabled" });
+					Controls.VisualStateManager.SetVisualStateGroups(row, new VisualStateGroupList { commonStates });
+					return row;
+				});
+				var collectionView = new CollectionView
+				{
+					SelectionMode = SelectionMode.Single,
+					ItemsSource = new[] { selectedItem, disabledItem },
+					SelectedItem = selectedItem,
+					ItemTemplate = template
+				};
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				var factory = Assert.IsType<ItemFactory>(handler.PlatformView.ItemTemplate);
+				var container = factory.GetElement(new ElementFactoryGetArgs
+				{
+					Data = new ItemTemplateContext2(template, selectedItem, collectionView)
+				});
+
+				try
+				{
+					var row = Assert.Single(collectionView.LogicalChildrenInternal.OfType<Label>());
+					var commonStates = Assert.Single(Controls.VisualStateManager.GetVisualStateGroups(row));
+					Assert.True(row.IsEnabled);
+					Assert.True(row.IsItemSelected);
+					Assert.Equal("Selected", commonStates.CurrentState?.Name);
+					Assert.Equal(Colors.Red, row.TextColor);
+
+					var original = container;
+					factory.RecycleElement(new ElementFactoryRecycleArgs { Element = original });
+					container = null;
+					container = factory.GetElement(new ElementFactoryGetArgs
+					{
+						Data = new ItemTemplateContext2(template, disabledItem, collectionView)
+					});
+
+					Assert.Same(original, container);
+					Assert.Same(row, Assert.Single(collectionView.LogicalChildrenInternal.OfType<Label>()));
+					Assert.False(row.IsEnabled);
+					Assert.False(row.IsItemSelected);
+					Assert.Equal(expectedState, commonStates.CurrentState?.Name);
+					Assert.Equal(Colors.Black, row.TextColor);
+				}
+				finally
+				{
+					if (container is not null)
+						factory.RecycleElement(new ElementFactoryRecycleArgs { Element = container });
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Fact]
 		public async Task LegacyCollectionResetRefreshesWholeItemBinding()
 		{

@@ -138,6 +138,13 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 					if (visualElement.IsItemSelected != isSelected)
 					{
 						visualElement.IsItemSelected = isSelected;
+
+						// Without a Disabled state, ChangeVisualState can leave Selected applied.
+						if (!isSelected && !visualElement.IsEnabled && visualElement.HasVisualStateGroups() &&
+							!visualElement.HasVisualState(VisualStateManager.CommonStates.Disabled))
+						{
+							VisualStateManager.GoToState(visualElement, VisualStateManager.CommonStates.Normal);
+						}
 					}
 					else
 					{
