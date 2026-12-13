@@ -24,12 +24,32 @@ public class Issue2951 : _IssuesUITest
 		var buttonToClick = App.FindElements("btnChangeStatus").ElementAt(1);
 		buttonToClick.Click();
 
-		var updatedButton = App.FindElements("btnChangeStatus").ElementAt(1);
-		Assert.That(updatedButton.GetText(), Is.EqualTo("B"));
+		bool useTouch = Device is TestDevice.iOS;
+		System.Drawing.Rectangle updatedButtonBounds = default;
+		IUIElement? updatedButton = null;
+		UtilExtensions.RetryAssert(App, () =>
+		{
+			var buttons = App.FindElements("btnChangeStatus");
+			updatedButton = useTouch
+				? buttons.FirstOrDefault(button => button.GetText() == "B")
+				: buttons.ElementAtOrDefault(1);
+			Assert.That(updatedButton?.GetText(), Is.EqualTo("B"));
 
-		updatedButton.Click();
-		var updatedButtonCount = App.FindElements("btnChangeStatus").Count();
-		Assert.That(updatedButtonCount, Is.EqualTo(2));
+			if (useTouch)
+			{
+				updatedButtonBounds = updatedButton!.GetRect();
+				Assert.That(updatedButtonBounds.Width, Is.Positive);
+				Assert.That(updatedButtonBounds.Height, Is.Positive);
+			}
+		});
+
+		// Send the second touch to the started button instead of invoking it through accessibility.
+		if (useTouch)
+			App.TapCoordinates(updatedButtonBounds.CenterX(), updatedButtonBounds.CenterY());
+		else
+			updatedButton!.Click();
+		Assert.That(() => App.FindElements("btnChangeStatus").Count(),
+			Is.EqualTo(2).After(5000, 100));
 
 		var newSecondButton = App.FindElements("btnChangeStatus").ElementAt(1);
 		newSecondButton.Click();

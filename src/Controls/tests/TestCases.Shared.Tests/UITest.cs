@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 #if MACUITEST
 using System.Runtime.InteropServices;
@@ -56,6 +57,23 @@ namespace Microsoft.Maui.TestCases.Tests
 		readonly IImageEditorFactory _imageEditorFactory;
 		readonly VisualTestContext _visualTestContext;
 
+		protected virtual string? StartupTest => null;
+
+		protected bool UseDirectLaunch
+		{
+			get
+			{
+				if (StartupTest is null)
+					return false;
+
+				var setting = Environment.GetEnvironmentVariable($"MAUI_UITEST_DIRECT_LAUNCH_{_testDevice.ToString().ToUpperInvariant()}")
+					?? Environment.GetEnvironmentVariable("MAUI_UITEST_DIRECT_LAUNCH");
+				return setting is null
+					? _testDevice is TestDevice.Android or TestDevice.iOS or TestDevice.Mac
+					: bool.TryParse(setting, out var enabled) && enabled;
+			}
+		}
+
 		protected UITest(TestDevice testDevice) : base(testDevice)
 		{
 			string? ciArtifactsDirectory = Environment.GetEnvironmentVariable("BUILD_ARTIFACTSTAGINGDIRECTORY");
@@ -84,6 +102,9 @@ namespace Microsoft.Maui.TestCases.Tests
 
 			IConfig config = new Config();
 			config.SetProperty("AppId", "com.microsoft.maui.uitests");
+			config.SetProperty("DirectLaunch", UseDirectLaunch);
+			if (UseDirectLaunch)
+				config.SetTestConfigurationArg("test", StartupTest!);
 
 			switch (_testDevice)
 			{
@@ -156,7 +177,12 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		public override void Reset()
 		{
-			App.ResetApp();
+			if (_testDevice == TestDevice.Windows && UseDirectLaunch)
+				base.Reset();
+			else
+				App.ResetApp();
+
+			MarkFixtureLaunchReady();
 		}
 
 		public override void Close()
@@ -658,11 +684,13 @@ namespace Microsoft.Maui.TestCases.Tests
 
 		protected virtual void TryToResetTestState()
 		{
-			Reset();
+			if (!UseDirectLaunch)
+				Reset();
 		}
 
 		protected override void FixtureSetup()
 		{
+			var timer = Stopwatch.StartNew();
 			int retries = 0;
 			int instrumentationCrashRetries = 0;
 			while (true)
@@ -670,11 +698,13 @@ namespace Microsoft.Maui.TestCases.Tests
 				try
 				{
 					base.FixtureSetup();
+					PrepareFixtureLaunch(UseDirectLaunch);
 #if ANDROID || MACCATALYST
 					App.ToggleSystemAnimations(false);
 #endif
 					TryToResetTestState();
 
+					TestContext.Progress.WriteLine($"UITest fixture: device={Device}, directLaunch={UseDirectLaunch}, target={StartupTest}, elapsedMs={timer.ElapsedMilliseconds}, retries={retries}, sessionRetries={instrumentationCrashRetries}");
 					break;
 				}
 				catch (Exception e)
@@ -702,7 +732,8 @@ namespace Microsoft.Maui.TestCases.Tests
 
 					if (retries++ < SetupMaxRetries)
 					{
-						App.Back();
+						if (!UseDirectLaunch)
+							App.Back();
 #if ANDROID || MACCATALYST
 						App.ToggleSystemAnimations(true);
 #endif
