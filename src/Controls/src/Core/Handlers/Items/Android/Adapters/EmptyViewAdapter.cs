@@ -645,7 +645,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Grid { Count: 0 } grid when !hasStatesOrTriggers && !inheritsDisabled && HasNoGridDefinitions(grid) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(property == VisualElement.ZIndexProperty || property == Element.AutomationIdProperty ||
-							IsTransformProperty(property)) && HasExplicitSource(binding) ||
+							property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
+							HasExplicitSource(binding) ||
 						IsExplicitSourceLeafGridBinding(property, binding)),
 				Grid { Count: 0 } => element.HasBindingsOtherThan(hasStatesOrTriggers
 					? IsExplicitSourceLeafGridBinding
@@ -733,7 +734,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					element.HasBindingsOtherThan(inheritsDisabled
 						? IsNonSizingLeafContentViewBinding
 						: static (property, binding) => IsNonSizingLeafContentViewBinding(property, binding) ||
-							((property == VisualElement.IsEnabledProperty || IsTransformProperty(property)) &&
+							((property == VisualElement.IsEnabledProperty ||
+								property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
 								HasExplicitSource(binding))),
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: 0 } contentView
 					when !HasStatesOrTriggers(contentView) =>

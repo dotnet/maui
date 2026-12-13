@@ -868,6 +868,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false)]
 		[InlineData(null, nameof(VisualElement.Background), false)]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.Background), false, typeof(FooterGrid))]
+		[InlineData(null, nameof(VisualElement.Background), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(ContentView))]
@@ -1103,11 +1105,17 @@ namespace Microsoft.Maui.DeviceTests
 		public Task VerticalEmptyViewWaitsForRotatedGridFooterHeightOnDisabledParent() =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(FooterGridWithDisabledHeight));
 
+		[Theory]
+		[InlineData(typeof(FooterGridWithDisabledHeight))]
+		[InlineData(typeof(FooterContentViewWithDisabledHeight))]
+		public Task VerticalEmptyViewWaitsForBackgroundBoundFooterHeightOnDisabledParent(Type footerType) =>
+			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(footerType, bindBackground: true);
+
 		[Fact]
 		public Task VerticalEmptyViewWaitsForFooterHeightFromChildTrigger() =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(ContentView), triggerOnChild: true);
 
-		async Task AssertVerticalEmptyViewWaitsForInheritedFooterHeight(Type footerType, bool triggerOnChild = false)
+		async Task AssertVerticalEmptyViewWaitsForInheritedFooterHeight(Type footerType, bool triggerOnChild = false, bool bindBackground = false)
 		{
 			SetupBuilder();
 			bool useBoundZeroHeight = footerType == typeof(FooterContentView) || footerType == typeof(HorizontalFooterStack);
@@ -1145,7 +1153,7 @@ namespace Microsoft.Maui.DeviceTests
 						triggerTarget = new Grid();
 						Assert.IsType<ContentView>(footer).Content = triggerTarget;
 					}
-					if (!useBoundIsEnabled && !useBoundTranslation && !useBoundScale && !useBoundRotation)
+					if (!bindBackground && !useBoundIsEnabled && !useBoundTranslation && !useBoundScale && !useBoundRotation)
 					{
 						triggerTarget.Triggers.Add(new Trigger(triggerTarget.GetType())
 						{
@@ -1154,7 +1162,9 @@ namespace Microsoft.Maui.DeviceTests
 							Setters = { new Setter { Property = triggerSetter, Value = 48d } }
 						});
 					}
-					if (useBoundIsEnabled)
+					if (bindBackground)
+						footer.SetBinding(VisualElement.BackgroundProperty, new Binding(".", source: new SolidColorBrush(Colors.Red)));
+					else if (useBoundIsEnabled)
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
 					else if (footerType == typeof(VerticalStackLayout) || useBoundScale)
 						footer.SetBinding(VisualElement.ScaleProperty, new Binding(".", source: 1d));
@@ -1196,7 +1206,7 @@ namespace Microsoft.Maui.DeviceTests
 				var footerHolder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(1));
 				var realizedFooter = Assert.IsAssignableFrom<View>(footerHolder.View);
 				Assert.False(realizedFooter.IsEnabled);
-				Assert.Equal(useBoundIsEnabled, realizedFooter.GetIsBound(VisualElement.IsEnabledProperty));
+				Assert.Equal(useBoundIsEnabled && !bindBackground, realizedFooter.GetIsBound(VisualElement.IsEnabledProperty));
 				if (triggerOnChild)
 				{
 					Assert.Equal(-1d, realizedFooter.HeightRequest);
