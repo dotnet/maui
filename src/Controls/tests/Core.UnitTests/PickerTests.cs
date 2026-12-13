@@ -2251,9 +2251,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, false, true)]
 		[InlineData(false, false, true, false, false, false, true)]
 		[InlineData(false, false, false, false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, false, false, false, BindingMode.TwoWay)]
+		[InlineData(false, false, false, false, false, false, false, false, BindingMode.TwoWay, BindingMode.OneWayToSource)]
 		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false,
 			bool useSelf = false, bool bindSelfItems = false, bool useTemplatedParent = false, bool bindAncestorItems = false,
-			bool bindTemplatedItems = false, bool bindCompositeItems = false)
+			bool bindTemplatedItems = false, bool bindCompositeItems = false, BindingMode itemMode = BindingMode.OneWay,
+			BindingMode indexMode = BindingMode.TwoWay)
 		{
 			var picker = new SelfSelectionPicker();
 			var source = new PickerOptionsHost { Index = 0 };
@@ -2274,10 +2277,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options),
 					BindingMode.OneWay, source: RelativeBindingSource.Self));
 			}
-			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
-			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.SetBinding(Picker.SelectedIndexProperty,
-				new Binding(nameof(PickerOptionsHost.Index), BindingMode.TwoWay, source: useAncestor
+				new Binding(nameof(PickerOptionsHost.Index), indexMode, source: useAncestor
 					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))
 					: useSelf ? RelativeBindingSource.Self : useTemplatedParent ? RelativeBindingSource.TemplatedParent : source));
 			if (bindItems)
@@ -2297,7 +2300,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.Items.Add("A");
 				picker.Items.Add("B");
 			}
-			picker.BindingContext = new { Choice = "A", Caption = "First" };
+			var previous = new PickerSelectionContext(null, "A") { Caption = "First" };
+			var next = new PickerSelectionContext(null, "B") { Caption = "Second" };
+			picker.BindingContext = previous;
+			var outgoingWrites = previous.ItemWrites;
 
 			var observed = new List<(string Notification, int Index, int SourceIndex)>();
 			int GetSourceIndex() => useSelf ? picker.Index : source.Index;
@@ -2307,10 +2313,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				if (args.PropertyName == nameof(Picker.Title))
 					observed.Add(("Title", picker.SelectedIndex, GetSourceIndex()));
 			};
-			picker.BindingContext = new { Choice = "B", Caption = "Second" };
+			picker.BindingContext = next;
 
-			Assert.Equal(new[] { ("Index", 1, 1), ("Title", 1, 1) }, observed);
+			Assert.Equal(indexMode == BindingMode.OneWayToSource
+				? new[] { ("Title", 0, 0), ("Index", 1, 1) }
+				: new[] { ("Index", 1, 1), ("Title", 1, 1) }, observed);
 			Assert.Equal((1, (object)"B", 1), (picker.SelectedIndex, picker.SelectedItem, GetSourceIndex()));
+			Assert.Equal(outgoingWrites, previous.ItemWrites);
+			Assert.Equal("B", next.SelectedItem);
 		}
 
 		[Theory]
