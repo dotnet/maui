@@ -181,7 +181,10 @@ namespace Microsoft.Maui.Handlers
 				isDefaultOpacityMapping |= PropertyMapper.IsSameMapping(LabelHandler.DefaultLabelOpacityMapping, opacityMapping)
 					&& IsStockLabel(opacityView);
 #endif
-				if (!isDefaultOpacityMapping)
+				if (!isDefaultOpacityMapping
+					|| !Platform.SemanticExtensions.UsesDefaultAlphaSetter(opacityView)
+					|| (opacityHandler.ContainerView is UIKit.UIView container && !ReferenceEquals(container, opacityView)
+						&& !Platform.SemanticExtensions.UsesDefaultAlphaSetter(container)))
 				{
 					Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 					RefreshAncestorContentRoles();

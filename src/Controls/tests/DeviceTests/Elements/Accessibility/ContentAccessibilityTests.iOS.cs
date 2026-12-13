@@ -4325,6 +4325,48 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Fact]
+	public Task CustomNativeAlphaSetterCanChangeParentParticipation() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new BoxView();
+			var childHandler = CreateHandler<AlphaSetterHandler>(child);
+			var grid = new Grid { child };
+			var parent = new ContentView { Content = grid };
+			SemanticProperties.SetDescription(parent, "Actions");
+			var nativeParent = CreateHandler<ContentViewHandler>(parent).PlatformView;
+			var nativeGrid = Assert.IsAssignableFrom<UIView>(grid.Handler!.PlatformView);
+			Assert.True(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.False(nativeParent.IsAccessibilityElement);
+
+			child.Opacity = 0.5;
+			Assert.True(nativeGrid.AccessibilityElementsHidden);
+			Assert.True(nativeParent.IsAccessibilityElement);
+
+			child.Opacity = 1;
+			Assert.False(nativeGrid.AccessibilityElementsHidden);
+			Assert.False(nativeParent.IsAccessibilityElement);
+		});
+
+	sealed class AlphaSetterHandler() : ViewHandler<IView, UIView>(ViewMapper)
+	{
+		protected override UIView CreatePlatformView() => new ParentHidingAlphaView { IsAccessibilityElement = true };
+	}
+
+	sealed class ParentHidingAlphaView : UIView
+	{
+		public override System.Runtime.InteropServices.NFloat Alpha
+		{
+			get => base.Alpha;
+			set
+			{
+				base.Alpha = value;
+				if (Superview is { } parent)
+					parent.AccessibilityElementsHidden = (double)value < 0.75;
+			}
+		}
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
