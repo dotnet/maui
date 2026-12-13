@@ -3427,12 +3427,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false, true, 4)]
-		[InlineData(true, false, false, 2)]
-		[InlineData(false, false, true, 0)]
-		[InlineData(true, true, true, 0)]
+		[InlineData(true, false, true, 0, 4)]
+		[InlineData(true, false, false, 0, 2)]
+		[InlineData(false, false, true, 0, 0)]
+		[InlineData(true, true, true, 0, 0)]
+		[InlineData(true, false, true, 2, 4)]
 		public async Task IndexlessReplacementOfDistinctGroupsRetainsInBoundsLegacyAliasRange(
-			bool legacy, bool strict, bool equalAliasRange, int rangeCount)
+			bool legacy, bool strict, bool equalAliasRange, int replacedIndex, int rangeCount)
 		{
 			SetupBuilder();
 
@@ -3455,12 +3456,12 @@ namespace Microsoft.Maui.DeviceTests
 					System.AppContext.SetSwitch(legacySwitch, legacy);
 					System.AppContext.SetSwitch(strictSwitch, strict);
 					first[0] = "Updated alias";
-					groups.ReplaceRangeWithoutIndex(0, new object[] { first, second },
+					groups.ReplaceRangeWithoutIndex(replacedIndex, new object[] { first, second },
 						new object[] { new List<string> { "X" }, new List<string> { "Y" } });
 
 					Assert.Equal(rangeCount == 0 ? ("Reset", -1, 0) : ("Change", 0, rangeCount),
 						Assert.Single(notifier.Changes));
-					Assert.Equal("Updated alias", source.GetItem(2));
+					Assert.Equal("Updated alias", source.GetItem(2 - replacedIndex));
 				}
 				finally
 				{

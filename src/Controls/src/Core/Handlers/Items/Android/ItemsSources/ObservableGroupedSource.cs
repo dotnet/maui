@@ -1726,6 +1726,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 				}
 			}
+			else if (legacyReplacement && start > 0)
+			{
+				var oldGroups = new HashSet<object>(ReferenceEqualityComparer.Instance);
+				for (int n = 0; n < groupCount; n++)
+					oldGroups.Add(args.OldItems[n]);
+
+				for (int n = 0; n < start; n++)
+				{
+					var group = _groupItems[n];
+					if (oldGroups.Contains(group) || group is ValueType && ContainsSameGroup(args.OldItems, group))
+					{
+						refreshStart = n;
+						break;
+					}
+				}
+			}
 			if (RefreshGroupSnapshots(start, groupCount, ref refreshStart, ref refreshEnd))
 			{
 				return;
@@ -1762,6 +1778,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			NotifyRefreshedRows(refreshStart, refreshEnd);
+		}
+
+		static bool ContainsSameGroup(IList groups, object group)
+		{
+			for (int n = 0; n < groups.Count; n++)
+			{
+				if (SameGroup(group, groups[n]))
+					return true;
+			}
+
+			return false;
 		}
 
 		bool MatchesLegacyReplacement(int start, int groupCount, int count, object oldGroup, object newGroup)
