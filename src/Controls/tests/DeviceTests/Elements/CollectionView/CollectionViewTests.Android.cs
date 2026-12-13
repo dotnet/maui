@@ -4590,8 +4590,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task RemovingGroupAfterOverlappingReorderDoesNotUseDisputedCounts()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingGroupAfterOverlappingReorderRequiresCompleteCoverage(bool completeCoverage)
 		{
 			SetupBuilder();
 
@@ -4612,13 +4614,17 @@ namespace Microsoft.Maui.DeviceTests
 					first.RemoveRange(1, 2);
 					adapter.NotifyItemChanged(1);
 					Assert.True(Assert.IsAssignableFrom<IItemTouchHelperAdapter>(adapter).OnItemMove(1, 2));
-					adapter.NotifyItemChanged(1);
+					if (completeCoverage)
+						adapter.NotifyItemChanged(1);
 					adapter.NotifyItemRangeChanged(3, 2);
 
 					var count = adapter.ItemCount;
 					groups.RemoveAt(0);
-					Assert.Empty(observer.Removals);
-					Assert.Equal(1, observer.ResetCount);
+					if (completeCoverage)
+						Assert.Equal((0, 1), Assert.Single(observer.Removals));
+					else
+						Assert.Empty(observer.Removals);
+					Assert.Equal(completeCoverage ? 0 : 1, observer.ResetCount);
 					Assert.Equal(count - 1, adapter.ItemCount);
 				}
 				finally

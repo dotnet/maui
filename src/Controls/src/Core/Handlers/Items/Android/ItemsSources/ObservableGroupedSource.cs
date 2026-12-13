@@ -253,7 +253,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
 			{
-				if (_pendingNativeRangeChanges is { } ranges)
+				if (fromPosition != toPosition && _pendingNativeRangeChanges is { Count: > 0 } ranges)
 				{
 					var start = Math.Min(fromPosition, toPosition);
 					var end = Math.Max(fromPosition, toPosition);
@@ -261,12 +261,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (index < ranges.Count && ranges[index].End == start)
 						index++;
 					if (index < ranges.Count && ranges[index].Start <= end)
-					{
-						// A move shifts published rows inside this interval. Until a reset,
-						// the saved counts cannot reliably locate the next managed change.
-						ranges.Clear();
-						_nativeGroupCountsUncertain = true;
-					}
+						RebaseNativeRangesForMove(ranges, fromPosition, toPosition);
 				}
 				return;
 			}
@@ -721,6 +716,56 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (CanReconcileNativeCount(_groups[n]))
 					_groupCounts[n] = _groups[n].Count;
+			}
+		}
+
+		void RebaseNativeRangesForMove(List<(int Start, long End)> ranges, int from, int to)
+		{
+			var start = Math.Min(from, to);
+			var end = (long)Math.Max(from, to) + 1;
+			var rebased = new List<(int Start, long End)>(ranges.Count);
+			Copy(0, start, 0);
+			if (from < to)
+			{
+				Copy(start + 1L, end, -1);
+				Copy(start, start + 1L, to - from);
+			}
+			else
+			{
+				Copy(end - 1, end, to - from);
+				Copy(start, end - 1, 1);
+			}
+			Copy(end, long.MaxValue, 0);
+
+			if (rebased.Count > MaxPendingNativeRangeChanges)
+			{
+				ranges.Clear();
+				_nativeGroupCountsUncertain = true;
+			}
+			else
+			{
+				_pendingNativeRangeChanges = rebased;
+			}
+
+			void Copy(long lower, long upper, int shift)
+			{
+				if (lower >= upper || lower > int.MaxValue)
+					return;
+
+				for (var index = FindFirstTouchingNativeRange(ranges, (int)lower);
+					index < ranges.Count && ranges[index].Start < upper; index++)
+				{
+					var range = ranges[index];
+					var left = Math.Max(range.Start, lower);
+					var right = Math.Min(range.End, upper);
+					if (left >= right)
+						continue;
+
+					if (rebased.Count > 0 && rebased[^1].End >= left + shift)
+						rebased[^1] = (rebased[^1].Start, right + shift);
+					else
+						rebased.Add(((int)(left + shift), right + shift));
+				}
 			}
 		}
 
