@@ -414,6 +414,12 @@ namespace Microsoft.Maui.Handlers
 			if (type == typeof(Platform.MauiShapeView))
 				return !((Platform.MauiShapeView)view).HasMovedToWindowListeners && view.Subviews.Length == 0;
 
+			if (type == typeof(Platform.MauiLabel))
+				return LabelHandler.PlatformViewFactory is null
+					&& LabelHandler.Mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
+					&& !((Platform.MauiLabel)view).HasMovedToWindowListeners
+					&& !Platform.SemanticExtensions.IsAccessibleBranch(view) && view.Subviews.Length == 0;
+
 			if (depth == MaxDecorativeProbeDepth)
 				return false;
 

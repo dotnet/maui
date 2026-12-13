@@ -4276,6 +4276,65 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutReplacementOfHiddenLabelsDoesNotProbeExistingChildren(bool clipped) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			Label CreateHiddenLabel() => new()
+			{
+				Text = "Hidden",
+				IsVisible = false,
+				Clip = clipped ? new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) } : null,
+			};
+
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var layout = new VerticalStackLayout { sentinel };
+			for (int i = 0; i < 32; i++)
+				layout.Add(CreateHiddenLabel());
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			nativeSentinel.HiddenReads = 0;
+			int updates = handler.SemanticsUpdates;
+			for (int i = 1; i < layout.Count; i++)
+				layout[i] = CreateHiddenLabel();
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var labelHandler = Assert.IsType<LabelHandler>(layout[1].Handler);
+			var label = Assert.IsType<MauiLabel>(labelHandler.PlatformView);
+			if (clipped)
+				Assert.True(Assert.IsType<WrapperView>(labelHandler.ContainerView).Hidden);
+			else
+				Assert.True(label.Hidden);
+
+			var lifecycle = (IUIViewLifeCycleEvents)label;
+			EventHandler listener = static (_, _) => { };
+			lifecycle.MovedToWindow += listener;
+			try
+			{
+				nativeSentinel.HiddenReads = 0;
+				layout[1] = CreateHiddenLabel();
+				Assert.True(nativeSentinel.HiddenReads > 0);
+			}
+			finally
+			{
+				lifecycle.MovedToWindow -= listener;
+			}
+
+			var visible = new Label { Text = "Visible replacement" };
+			SemanticProperties.SetDescription(visible, "Visible replacement");
+			layout[1] = visible;
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
 	[InlineData(false, false, false)]
 	[InlineData(true, false, false)]
 	[InlineData(false, true, false)]
