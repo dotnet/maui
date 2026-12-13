@@ -1072,6 +1072,26 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void WindowMediaRefreshBoundsRepeatingWidthChanges()
+		{
+			var label = new Label();
+			var (window, _) = CreateWindow("@media (min-width: 768px) { label { opacity: 0.5; } }",
+				label, width: 500);
+			Assert.Equal(1, label.Opacity);
+			var changes = 0;
+			// Stop the feedback in the fixture too, so the unfixed cascade returns and fails.
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity) && ++changes <= 12)
+					window.Width = label.Opacity == 0.5 ? 500 : 1024;
+			};
+
+			((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
+
+			Assert.InRange(changes, 2, 5);
+		}
+
+		[Fact]
 		public void LaterSheetsWithinTheNearestScopeWin()
 		{
 			var label = new Label();

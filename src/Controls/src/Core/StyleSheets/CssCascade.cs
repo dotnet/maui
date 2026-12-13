@@ -67,7 +67,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_resourceScopeReplays;
 
-		enum WalkKind { Subtree, Class, Children, Reparent, ResourceScope, State, ThicknessRefresh, ParentValueRefresh }
+		[ThreadStatic]
+		static Dictionary<Element, (int Count, bool Pending)>? s_windowReplays;
+
+		enum WalkKind { Subtree, Class, Children, Reparent, ResourceScope, State, ThicknessRefresh, ParentValueRefresh, WindowMedia }
 
 		public static void ApplyInScope(Element element, bool parentChanged)
 		{
@@ -144,6 +147,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						if (s_states.TryGetValue(next.Element, out var state) && state.UsesThicknessFallback)
 							ApplySubtree(next.Element, state.AppliedSheets);
 					}
+					else if (next.Kind == WalkKind.WindowMedia)
+					{
+						if (s_windowReplays is { } windowReplays)
+							windowReplays[next.Element] = (windowReplays[next.Element].Count, false);
+						var window = (Window)next.Element;
+						if (HasWindowMediaChanged(window))
+							ApplySubtree(window, window.GetStyleSheetsInScope(cascadeOrder: true));
+					}
 					else
 					{
 						if (s_stateReplays is { } replays)
@@ -162,6 +173,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				s_childrenReplays = null;
 				s_reparentReplays = null;
 				s_resourceScopeReplays = null;
+				s_windowReplays = null;
 				s_walking = false;
 			}
 		}
@@ -372,22 +384,27 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>Restyles a window when the result of an <c>@media</c> condition changes with its size or the app theme.</summary>
 		public static void OnWindowChanged(Window window)
 		{
-			if (!s_mediaResults.TryGetValue(window, out var state) || state.Results.Count == 0)
+			if (!HasWindowMediaChanged(window))
 				return;
-			var changed = state.HasPartialTransition;
-			if (!changed)
-			{
-				var context = new Context(window);
-				foreach (var (query, previous) in state.Results)
-				{
-					if (previous == context.Evaluate(query))
-						continue;
-					changed = true;
-					break;
-				}
-			}
-			if (changed)
+			if (s_walking)
+				QueueCallbackReplay(window, WalkKind.WindowMedia, ref s_windowReplays);
+			else
 				window.ApplyStyleSheets();
+		}
+
+		static bool HasWindowMediaChanged(Window window)
+		{
+			if (!s_mediaResults.TryGetValue(window, out var state) || state.Results.Count == 0)
+				return false;
+			if (state.HasPartialTransition)
+				return true;
+			var context = new Context(window);
+			foreach (var (query, previous) in state.Results)
+			{
+				if (previous != context.Evaluate(query))
+					return true;
+			}
+			return false;
 		}
 
 		static Context StartWindowWalk(Window window)
