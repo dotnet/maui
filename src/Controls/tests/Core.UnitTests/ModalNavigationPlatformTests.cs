@@ -1287,6 +1287,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task PromotingPendingModalToRootPreservesWindowOwnership()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+			var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			platform.PushTaskBehavior = (_, _) => pending.Task;
+
+			var push = window.Navigation.PushModalAsync(modal);
+			var attempt = Assert.Single(platform.Attempts);
+			Assert.False(push.IsCompleted);
+			window.Page = modal;
+			pending.SetResult();
+
+			await push.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, await attempt.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Same(modal, window.Page);
+			Assert.Same(window, modal.Parent);
+			Assert.Contains(modal, window.LogicalChildrenInternal);
+			Assert.Contains(modal, ((IVisualTreeElement)window).GetVisualChildren());
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Empty(platform.Popped);
+		}
+
+		[Fact]
 		public async Task TiedPopDoesNotDismissAfterItsRequestWasCleared()
 		{
 			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
