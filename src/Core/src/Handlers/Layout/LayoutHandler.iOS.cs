@@ -414,7 +414,17 @@ namespace Microsoft.Maui.Handlers
 			if (type == typeof(Platform.MauiShapeView))
 				return !((Platform.MauiShapeView)view).HasMovedToWindowListeners && view.Subviews.Length == 0;
 
-			if (depth == MaxDecorativeProbeDepth || (type != typeof(Platform.ContentView) && type != typeof(LayoutView))
+			if (depth == MaxDecorativeProbeDepth)
+				return false;
+
+			if (type == typeof(WrapperView) && view is WrapperView { Clip: not null, HasMovedToWindowListeners: false })
+			{
+				var wrappedSubviews = view.Subviews;
+				return wrappedSubviews.Length == 1
+					&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrappedSubviews[0], depth + 1);
+			}
+
+			if ((type != typeof(Platform.ContentView) && type != typeof(LayoutView))
 				|| ((Platform.MauiView)view).HasMovedToWindowListeners)
 				return false;
 

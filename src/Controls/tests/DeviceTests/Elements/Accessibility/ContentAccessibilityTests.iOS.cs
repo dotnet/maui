@@ -3835,18 +3835,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Theory]
-	[InlineData(DecorationWrapper.None)]
-	[InlineData(DecorationWrapper.Border)]
-	[InlineData(DecorationWrapper.Grid)]
-	[InlineData(DecorationWrapper.GridWithBorderWithGrid)]
-	public Task LayoutReplacementOfDecorativeViewsDoesNotProbeExistingChildren(DecorationWrapper wrapper) =>
+	[InlineData(DecorationWrapper.None, false)]
+	[InlineData(DecorationWrapper.None, true)]
+	[InlineData(DecorationWrapper.Border, false)]
+	[InlineData(DecorationWrapper.Grid, false)]
+	[InlineData(DecorationWrapper.Grid, true)]
+	[InlineData(DecorationWrapper.GridWithBorderWithGrid, false)]
+	public Task LayoutReplacementOfDecorativeViewsDoesNotProbeExistingChildren(DecorationWrapper wrapper, bool clipped) =>
 		InvokeOnMainThreadAsync(() =>
 		{
+			BoxView CreateDecoration() => new()
+			{
+				Clip = clipped ? new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) } : null,
+			};
+
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var layout = new VerticalStackLayout { sentinel };
 			for (int i = 0; i < 32; i++)
-				layout.Add(WrapDecoration(new BoxView(), wrapper));
+				layout.Add(WrapDecoration(CreateDecoration(), wrapper));
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Items");
 			var handler = CreateHandler<CountingContentViewHandler>(host);
@@ -3854,29 +3861,43 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			nativeSentinel.HiddenReads = 0;
 			for (int i = 1; i < layout.Count; i++)
-				layout[i] = WrapDecoration(new BoxView(), wrapper);
+				layout[i] = WrapDecoration(CreateDecoration(), wrapper);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			if (clipped)
+			{
+				var nativeRoot = Assert.IsType<WrapperView>(((IViewHandler)layout[1].Handler!).ContainerView);
+				Assert.Same(layout.Handler!.PlatformView, nativeRoot.Superview);
+			}
 
-			var button = new Button { Text = "Action" };
-			layout[1] = WrapDecoration(button, wrapper);
+			View action = clipped ? CreateDecoration() : new Button { Text = "Action" };
+			if (clipped)
+				SemanticProperties.SetDescription(action, "Accessible swatch");
+			layout[1] = WrapDecoration(action, wrapper);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
-			layout[1] = WrapDecoration(new BoxView(), wrapper);
+			layout[1] = WrapDecoration(CreateDecoration(), wrapper);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(true, false)]
-	[InlineData(false, true)]
-	[InlineData(true, true)]
-	public Task LayoutReplacementWithWindowListenerRefreshesAncestorRole(bool listenOnIncoming, bool nestedLayout) =>
+	[InlineData(false, false, false)]
+	[InlineData(true, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(true, true, false)]
+	[InlineData(false, false, true)]
+	[InlineData(true, false, true)]
+	public Task LayoutReplacementWithWindowListenerRefreshesAncestorRole(bool listenOnIncoming, bool nestedLayout, bool listenOnWrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var existing = new Border { Content = new BoxView() };
 			var incoming = new Border { Content = new BoxView() };
+			if (listenOnWrapper)
+			{
+				existing.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
+				incoming.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
+			}
 			var layout = new VerticalStackLayout { sentinel, nestedLayout ? new Grid { existing } : existing };
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Items");
@@ -3884,11 +3905,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var borderHandler = listenOnIncoming
 				? CreateHandler<BorderHandler>(incoming)
 				: Assert.IsType<BorderHandler>(existing.Handler);
-			((IUIViewLifeCycleEvents)borderHandler.PlatformView).MovedToWindow += static (_, _) => { };
+			var lifecycle = listenOnWrapper
+				? Assert.IsType<WrapperView>(borderHandler.ContainerView)
+				: (IUIViewLifeCycleEvents)borderHandler.PlatformView;
+			EventHandler listener = static (_, _) => { };
+			lifecycle.MovedToWindow += listener;
 
-			nativeSentinel.HiddenReads = 0;
-			layout[1] = nestedLayout ? new Grid { incoming } : incoming;
-			Assert.True(nativeSentinel.HiddenReads > 0);
+			try
+			{
+				nativeSentinel.HiddenReads = 0;
+				layout[1] = nestedLayout ? new Grid { incoming } : incoming;
+				Assert.True(nativeSentinel.HiddenReads > 0);
+			}
+			finally
+			{
+				lifecycle.MovedToWindow -= listener;
+			}
 		});
 
 	[Theory]
