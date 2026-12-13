@@ -62,6 +62,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return true;
 		}
 
+		internal bool BeginDeferredGroupMaterialization(IEnumerable group)
+		{
+			if (!ObservableGroupedSource.IsSameGroup(_itemsSource, group))
+				return false;
+
+			InvalidateQueuedChanges();
+			return true;
+		}
+
+		internal void SetDeferredGroupCount(int count) => Count = count;
+
 		public object this[int index] => ElementAt(index);
 
 		public void Dispose()
@@ -130,34 +141,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var snapshotVersion = Volatile.Read(ref _snapshotVersion);
 			if (!ApplicationModel.MainThread.IsMainThread)
 			{
-				var snapshotVersion = Volatile.Read(ref _snapshotVersion);
 				var captured = _itemsSource is not IList && (_deferredItems is not null ||
 					(_groupedSource?.TryGetTarget(out var grouped) == true && grouped.MaterializesDeferredGroups))
 					? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
 					: default;
-				ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
-				{
-					if (snapshotVersion == _snapshotVersion)
-						CollectionChanged(args, captured);
-				});
+				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionChanged(args, snapshotVersion, captured));
 			}
 			else
 			{
-				CollectionChanged(args);
+				CollectionChanged(args, snapshotVersion);
 			}
 		}
 
-		void CollectionChanged(NotifyCollectionChangedEventArgs args, DeferredItemsSnapshot.CapturedChange captured = default)
+		void CollectionChanged(NotifyCollectionChangedEventArgs args, int snapshotVersion, DeferredItemsSnapshot.CapturedChange captured = default)
 		{
-			if (_disposed || !_collectionViewController.TryGetTarget(out var controller))
+			if (_disposed || snapshotVersion != _snapshotVersion || !_collectionViewController.TryGetTarget(out var controller))
 				return;
 
 			// Force UICollectionView to get the internal accounting straight
 			var collectionView = controller.CollectionView;
 			if (!collectionView.Hidden)
 				collectionView.NumberOfItemsInSection(_section);
+
+			if (snapshotVersion != _snapshotVersion)
+				return;
 
 			if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args, captured))
 			{

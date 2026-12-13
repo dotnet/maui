@@ -539,8 +539,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_deferredGroups ??= new();
 			if (!_deferredGroups.TryGetValue(groupIndex, out var snapshot) || !IsSameGroup(snapshot.Group, group))
 			{
+				// First materialization already includes edits waiting for their main-thread callbacks.
+				ObservableItemsSource child = null;
+				if (group is INotifyCollectionChanged)
+				{
+					foreach (var candidate in _groups)
+					{
+						if (candidate.Section == groupIndex && candidate.BeginDeferredGroupMaterialization(items))
+						{
+							child = candidate;
+							break;
+						}
+					}
+				}
 				snapshot = (group, new ListSource(items));
 				_deferredGroups[groupIndex] = snapshot;
+				child?.SetDeferredGroupCount(snapshot.Items.Count);
 			}
 
 			return snapshot.Items;

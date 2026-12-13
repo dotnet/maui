@@ -3045,6 +3045,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task FirstGroupMaterializationDoesNotReplayQueuedInsert()
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableGeneratingGroup();
+				var groups = new ObservableCollection<IEnumerable> { new ObservableCollection<string> { "Sibling" } };
+				using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+				controller.CollectionView.Hidden = true;
+				using var source = new ObservableGroupedSource(groups, controller, materializeDeferredGroups: true);
+				groups.Add(group);
+
+				var drained = new TaskCompletionSource();
+				var worker = new System.Threading.Thread(() =>
+				{
+					group.InsertFirst(2);
+					ApplicationModel.MainThread.BeginInvokeOnMainThread(drained.SetResult);
+				});
+				worker.Start();
+				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+				using var first = NSIndexPath.FromItemSection(0, 1);
+				Assert.Equal(3, source.ItemCountInGroup(1));
+				var projected = source[first];
+				Assert.Equal("Item 2", projected.ToString());
+				await drained.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+				Assert.Equal(3, source.ItemCountInGroup(1));
+				Assert.Equal(3, source.GroupItemsViewSource(first).ItemCount);
+				Assert.Same(projected, source[first]);
+
+				group.InsertFirst(3);
+				Assert.Equal(4, source.ItemCountInGroup(1));
+				Assert.Equal(4, source.GroupItemsViewSource(first).ItemCount);
+				Assert.Equal("Item 3", source[first].ToString());
+				using var second = NSIndexPath.FromItemSection(1, 1);
+				Assert.Same(projected, source[second]);
+			});
+		}
+
 		readonly struct ObservableGeneratingGroupValue(ObservableGeneratingGroup group) : IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged
