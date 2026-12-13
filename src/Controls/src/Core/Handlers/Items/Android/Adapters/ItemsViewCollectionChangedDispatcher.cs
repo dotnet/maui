@@ -1159,8 +1159,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(_pendingSelectionCount != 0 || _indexScroll is not null))
 				return false;
 
+			// A trailing insertion in this group leaves its replacement indices and flattened offset unchanged.
+			var canOvertakeGroupInsertion = _collectionView is
+				{ IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } &&
+				_indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) &&
+				_orderedRemovalCount == 0;
 			return end > start && end <= snapshot.Count && (CanOvertake(snapshot, start, end, allowOtherGroups: true,
-				allowOtherGroupShifts: _deliveringBackgroundChange, replacementsOnly: !_deliveringBackgroundChange &&
+				allowOtherGroupShifts: _deliveringBackgroundChange, replacementsOnly: !_deliveringBackgroundChange && !canOvertakeGroupInsertion &&
 					_collectionView is { IsGrouped: true,
 						ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView }) ||
 				(!_deliveringBackgroundChange && !IsReorderingAhead &&

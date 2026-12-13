@@ -45,9 +45,10 @@ namespace Microsoft.Maui.Controls
 	/// can precede pending indexed background replacements entirely before the removed range. Other removals may
 	/// wait behind pending changes, delaying adapter lookup updates and removal notifications until delivery.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and <see cref="ScrollAnchorMode.None"/>,
-	/// an indexed ungrouped replacement outside native layout can precede disjoint indexed background replacements
-	/// and trailing insertions. An indexed replacement in a uniquely occurring group can precede disjoint indexed
-	/// background replacements when no other changes are pending.
+	/// an indexed replacement outside native layout in an ungrouped collection or uniquely occurring group can
+	/// precede disjoint indexed background replacements and trailing insertions in the same collection.
+	/// A replacement in a uniquely occurring group can also precede disjoint indexed background replacements in
+	/// other uniquely occurring groups when no other changes are pending.
 	/// A move in an ungrouped collection can also precede indexed background replacements outside the moved
 	/// range and insertions after it. In a uniquely occurring group, a move can precede disjoint indexed
 	/// background replacements in that group when no other changes are pending.
