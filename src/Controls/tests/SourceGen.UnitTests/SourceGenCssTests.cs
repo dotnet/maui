@@ -896,11 +896,12 @@ namespace Test
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public void CompiledCssPreservesImportantDeclarationBeforeNormalDuplicate(bool inline)
+		[InlineData(true, "label { color: red !important; color: blue; }")]
+		[InlineData(false, "label { color: red !important; color: blue; }")]
+		[InlineData(true, ":root { --accent: red; } .title { color: var(--accent) !important; } #title { color: blue; }")]
+		[InlineData(false, ":root { --accent: red; } .title { color: var(--accent) !important; } #title { color: blue; }")]
+		public void CompiledCssPreservesImportantDeclaration(bool inline, string css)
 		{
-			const string css = "label { color: red !important; color: blue; }";
 			const string cssPath = "Important.css";
 			var sheet = inline ? $"<StyleSheet>{css}</StyleSheet>" : $"<StyleSheet Source=\"{cssPath}\" />";
 			var xaml = $$"""
@@ -908,7 +909,7 @@ namespace Test
 					<ContentPage.Resources>
 						{{sheet}}
 					</ContentPage.Resources>
-					<Label />
+					<Label StyleId="title" StyleClass="title" />
 				</ContentPage>
 				""";
 			var code = """

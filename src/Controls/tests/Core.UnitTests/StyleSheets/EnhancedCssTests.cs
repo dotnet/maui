@@ -1665,6 +1665,14 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void ResolvedVariablePreservesImportanceOverHigherSpecificity()
+		{
+			var label = new Label { StyleId = "title", StyleClass = ["title"] };
+			CreatePage(":root { --accent: red; } .title { color: var(--accent) !important; } #title { color: blue; }", label);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Fact]
 		public void SelectorSpecificityBreaksTiesBetweenImportantDeclarations()
 		{
 			var label = new Label { StyleId = "x" };
