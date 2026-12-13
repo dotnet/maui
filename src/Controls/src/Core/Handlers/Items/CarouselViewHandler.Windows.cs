@@ -34,6 +34,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		Size _currentSize;
 		bool _isCarouselViewReady;
 		bool _initialVerticalLoopScrollPending;
+		int _initialVerticalLoopIndex = -1;
+		bool _initialVerticalLoopScrollSettled;
 		bool _centerInitialVerticalLoopItem;
 		bool _isInternalPositionUpdate;
 		bool _isPositionUpdateFromCollection;
@@ -117,6 +119,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			_initialVerticalLoopScrollPending = false;
+			_initialVerticalLoopIndex = -1;
+			_initialVerticalLoopScrollSettled = false;
 			_centerInitialVerticalLoopItem = false;
 			InitialPositionSet = false;
 			_positionUpdateFromScroll = -1;
@@ -390,7 +394,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// If the initial position hasn't been set, we have a UpdateInitialPosition call on CarouselViewHandler
 			// that will handle this so we want to skip this mapper call. We need to wait for the LIstView to be ready
-			if (handler.InitialPositionSet)
+			if (handler.InitialPositionSet
+				&& !(handler._initialVerticalLoopScrollPending && handler._isInternalPositionUpdate))
 			{
 				handler.UpdatePosition();
 			}
@@ -603,34 +608,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (CarouselItemsLayout.Orientation == ItemsLayoutOrientation.Vertical)
 					{
 						var itemsView = ItemsView;
-						var initialItem = itemsView.CurrentItem;
-						var position = initialItem is null ? itemsView.Position : GetItemPositionInCarousel(initialItem);
 						_initialVerticalLoopScrollPending = true;
-						_centerInitialVerticalLoopItem = initialItem is not null && position >= 0;
-						var wasInternalPositionUpdate = _isInternalPositionUpdate;
-						_isInternalPositionUpdate = true;
-						try
+						_centerInitialVerticalLoopItem = itemsView.CurrentItem is not null;
+						if (itemsView.CurrentItem is null)
 						{
-							SetCarouselViewPosition(position);
-							if (!IsInitialVerticalLoopSelectionActive(itemsView))
-								return;
-
-							SetCarouselViewCurrentItem(position);
-							if (!IsInitialVerticalLoopSelectionActive(itemsView))
-								return;
-
-							var selectedPosition = GetItemPositionInCarousel(itemsView.CurrentItem);
-							if (selectedPosition >= 0 && selectedPosition != position)
+							var wasInternalPositionUpdate = _isInternalPositionUpdate;
+							_isInternalPositionUpdate = true;
+							try
 							{
-								_centerInitialVerticalLoopItem = true;
-								SetCarouselViewPosition(selectedPosition);
-								if (!IsInitialVerticalLoopSelectionActive(itemsView))
-									return;
+								SetCarouselViewCurrentItem(itemsView.Position);
 							}
-						}
-						finally
-						{
-							_isInternalPositionUpdate = wasInternalPositionUpdate;
+							finally
+							{
+								_isInternalPositionUpdate = wasInternalPositionUpdate;
+							}
+
+							if (!IsInitialVerticalLoopSelectionActive(itemsView))
+								return;
 						}
 						InitialPositionSet = true;
 						ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
@@ -665,24 +659,82 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_initialVerticalLoopScrollPending && ItemsView?.Loop != true)
 			{
 				_initialVerticalLoopScrollPending = false;
+				_initialVerticalLoopIndex = -1;
+				_initialVerticalLoopScrollSettled = false;
 				_centerInitialVerticalLoopItem = false;
 				ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
 				return;
 			}
 
 			if (!_initialVerticalLoopScrollPending || !InitialPositionSet
-				|| _loopableCollectionView?.RealCount is not > 0 || !IsValidPosition(ItemsView.Position)
+				|| _loopableCollectionView?.RealCount is not > 0
 				|| _scrollViewer?.ViewportHeight is not > 0
 				|| ListViewBase?.ItemsPanelRoot is not ItemsStackPanel panel
 				|| panel.FirstVisibleIndex < 0
 				|| ListViewBase.ContainerFromIndex(panel.FirstVisibleIndex) is not FrameworkElement { ActualHeight: > 0 })
 				return;
 
+			if (_initialVerticalLoopIndex >= 0)
+			{
+				if (_initialVerticalLoopScrollSettled)
+					CompleteInitialVerticalLoopScroll();
+				return;
+			}
+
+			var position = ItemsView.CurrentItem is { } item ? GetItemPositionInCarousel(item) : -1;
+			if (position < 0)
+				position = ItemsView.Position;
+			if (!IsValidPosition(position))
+				return;
+
 			// Keep the middle-copy lookup active for vertical loops so subsequent
 			// WinUI layout anchoring cannot move the current item back to the first copy.
-			ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
 			_loopableCollectionView.CenterMode = true;
-			ListViewBase.ScrollIntoView(ListViewBase.Items[ItemsView.Position], ScrollIntoViewAlignment.Leading);
+			var target = ListViewBase.Items[position];
+			_initialVerticalLoopIndex = _loopableCollectionView.IndexOf(target);
+			_initialVerticalLoopScrollSettled = false;
+			ListViewBase.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
+		}
+
+		void CompleteInitialVerticalLoopScroll()
+		{
+			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
+			if (itemsView?.Loop != true || _loopableCollectionView?.RealCount is not > 0
+				|| _initialVerticalLoopIndex < 0
+				|| _scrollViewer?.VerticalOffset is not > 0
+				|| ListViewBase.ItemsPanelRoot is not ItemsStackPanel panel
+				|| _initialVerticalLoopIndex < panel.FirstVisibleIndex || _initialVerticalLoopIndex > panel.LastVisibleIndex
+				|| ListViewBase.ContainerFromIndex(_initialVerticalLoopIndex) is not FrameworkElement { ActualHeight: > 0 })
+				return;
+
+			var position = _initialVerticalLoopIndex % _loopableCollectionView.RealCount;
+			var centerWithoutSnapPoints = _centerInitialVerticalLoopItem
+				&& CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
+			_initialVerticalLoopIndex = -1;
+			_initialVerticalLoopScrollSettled = false;
+			_centerInitialVerticalLoopItem = false;
+			ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
+
+			// PositionChanged runs before the Position mapper. Preserve any selection
+			// made by that callback before allowing a mapper to scroll again.
+			var wasInternalPositionUpdate = _isInternalPositionUpdate;
+			_isInternalPositionUpdate = true;
+			try
+			{
+				SetPositionFromScroll(position);
+			}
+			finally
+			{
+				_isInternalPositionUpdate = wasInternalPositionUpdate;
+			}
+			if (!IsInitialVerticalLoopSelectionActive(itemsView))
+				return;
+
+			_initialVerticalLoopScrollPending = false;
+			QueueCenterCarouselItem(
+				position,
+				preferCenterItemIndexFromScroll: true,
+				centerWithoutSnapPoints: centerWithoutSnapPoints);
 		}
 
 		void UpdateCurrentItem()
@@ -716,6 +768,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_isInternalPositionUpdate)
 			{
+				return;
+			}
+
+			if (_initialVerticalLoopScrollPending)
+			{
+				if (_initialVerticalLoopIndex >= 0)
+				{
+					_initialVerticalLoopIndex = -1;
+					ListViewBase.DispatcherQueue.TryEnqueue(
+						Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+						() => OnInitialVerticalLoopLayoutUpdated(null, null));
+				}
 				return;
 			}
 
@@ -936,6 +1000,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (ItemsView.ItemsSource is null)
 				return;
 
+			if (_initialVerticalLoopScrollPending)
+				_initialVerticalLoopScrollSettled = false;
+
 			if (_isPointerPressed)
 				OnUserScrollStarting();
 
@@ -991,18 +1058,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_initialVerticalLoopScrollPending)
 			{
-				if (ListViewBase.ItemsPanelRoot is not ItemsStackPanel initialPanel
-					|| initialPanel.FirstVisibleIndex < _loopableCollectionView.RealCount)
-					return;
-				_initialVerticalLoopScrollPending = false;
-				ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
-				var centerWithoutSnapPoints = _centerInitialVerticalLoopItem
-					&& CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
-				_centerInitialVerticalLoopItem = false;
-				QueueCenterCarouselItem(
-					ItemsView.Position,
-					preferCenterItemIndexFromScroll: true,
-					centerWithoutSnapPoints: centerWithoutSnapPoints);
+				if (_initialVerticalLoopIndex >= 0)
+				{
+					_initialVerticalLoopScrollSettled = true;
+					CompleteInitialVerticalLoopScroll();
+				}
 				return;
 			}
 
