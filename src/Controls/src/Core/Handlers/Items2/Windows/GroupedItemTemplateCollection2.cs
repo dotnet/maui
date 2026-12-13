@@ -298,7 +298,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 					var dispatched = false;
 					try
 					{
-						var canApply = CanApplyGroupItemsChange(e, updateProjectedRows: true);
+						var canApply = CanApplyGroupItemsChange(e, updateProjectedRows: true, group);
 						var captured = group is IList && canApply ? default :
 							DeferredItemsSnapshot.CaptureChange((IEnumerable)group,
 								canApply ? e : new(NotifyCollectionChangedAction.Reset));
@@ -804,7 +804,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			return;
 
 		if (_updatingGroupItems || replacement is not null ||
-			(!CanApplyGroupItemsChange(e, updateProjectedRows) && !TryResolveTemplatedAppend(group, ref e) &&
+			(!CanApplyGroupItemsChange(e, updateProjectedRows, group) && !TryResolveTemplatedAppend(group, ref e) &&
 				!TryResolveTemplatedFirstRemoval(group, ref e) && !TryResolveTemplatedFirstReplacement(group, ref e)) ||
 			(group is not IList && !updateProjectedRows))
 		{
@@ -822,6 +822,20 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			if (group is not IList && (!CanApplyDeferredGroupChange(group, e) ||
 				(!rowsCaptured && !TryCaptureProjectedRows((IEnumerable)group, ref e))))
 				Reset(changedGroup: group);
+			else if (IsUnequalReplacement(e))
+				UpdateGroupedRows(() =>
+				{
+					try
+					{
+						_suppressNotifications = true;
+						ApplyGroupItemsChange(group, subscription.Occurrences, e);
+					}
+					finally
+					{
+						_suppressNotifications = false;
+					}
+					OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+				});
 			else if (e.Action == NotifyCollectionChangedAction.Move)
 				UpdateGroupedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e),
 					restoreTemplatedSelection: group is not IList && updateProjectedRows);
@@ -1030,12 +1044,15 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			? new NotifyCollectionChangedEventArgs(change.Action, projectedItems, change.NewStartingIndex)
 			: new NotifyCollectionChangedEventArgs(change.Action, projectedItems, change.OldItems!, change.NewStartingIndex);
 
-	bool CanApplyGroupItemsChange(NotifyCollectionChangedEventArgs e, bool updateProjectedRows) => e.Action switch
+	static bool IsUnequalReplacement(NotifyCollectionChangedEventArgs e) =>
+		e.Action == NotifyCollectionChangedAction.Replace && e.OldItems!.Count != e.NewItems!.Count;
+
+	bool CanApplyGroupItemsChange(NotifyCollectionChangedEventArgs e, bool updateProjectedRows, object group) => e.Action switch
 	{
 		NotifyCollectionChangedAction.Add => e.NewStartingIndex >= 0,
 		NotifyCollectionChangedAction.Remove => e.OldStartingIndex >= 0,
 		NotifyCollectionChangedAction.Replace => e.NewStartingIndex >= 0 && e.NewStartingIndex == e.OldStartingIndex &&
-			e.NewItems?.Count == e.OldItems?.Count,
+			(!IsUnequalReplacement(e) || (_itemTemplate is null && updateProjectedRows && group is not IList)),
 		NotifyCollectionChangedAction.Move => e.NewStartingIndex >= 0 && e.OldStartingIndex >= 0 &&
 			e.OldItems is { Count: > 0 } moved && (moved.Count == 1 || _itemTemplate is null || updateProjectedRows),
 		_ => false
@@ -1063,7 +1080,14 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 						HandleGroupItemsRemove(e, flatIndex);
 						break;
 					case NotifyCollectionChangedAction.Replace:
-						HandleGroupItemsReplace(e, flatIndex, entry);
+						if (IsUnequalReplacement(e))
+						{
+							entry.ItemCount += e.NewItems!.Count - e.OldItems!.Count;
+							HandleGroupItemsRemove(e, flatIndex);
+							HandleGroupItemsAdd(e, flatIndex, entry);
+						}
+						else
+							HandleGroupItemsReplace(e, flatIndex, entry);
 						break;
 					case NotifyCollectionChangedAction.Move:
 						HandleGroupItemsMove(e, flatIndex, entry);

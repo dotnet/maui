@@ -1261,6 +1261,14 @@ namespace Microsoft.Maui.DeviceTests
 				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Replace, _values[^1], (object)oldValue, _values.Count - 1));
 			}
 
+			public void ReplaceRange(int index, int oldCount, int[] values)
+			{
+				var removed = _values.GetRange(index, oldCount);
+				_values.RemoveRange(index, oldCount);
+				_values.InsertRange(index, values);
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Replace, values, removed, index));
+			}
+
 			public void AddRange(int index, int[] values)
 			{
 				_values.InsertRange(index, values);
@@ -2284,6 +2292,41 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Collection(collectionView.SelectedItems,
 					item => Assert.Same(original[0], item),
 					item => Assert.Same(original[1], item));
+			});
+		}
+
+		[Fact]
+		public Task UntemplatedProjectedUnequalReplaceKeepsUnchangedSelection()
+		{
+			SetupBuilderCollectionView2();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ProjectingNotifyingGroup(0, count: 3);
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					SelectionMode = SelectionMode.Multiple,
+					ItemsSource = new[] { group }
+				};
+				collectionView.ItemTapped += (_, _) => { };
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				Assert.False(handler.PlatformView.IsLoaded);
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var original = rows.Cast<object>().ToArray();
+				collectionView.SelectedItems.Add(original[0]);
+				collectionView.SelectedItems.Add(original[1]);
+				collectionView.SelectedItems.Add(original[2]);
+
+				group.ReplaceRange(1, 1, [3, 4]);
+
+				Assert.Equal(4, rows.Count);
+				Assert.Same(original[0], rows[0]);
+				Assert.Equal("Item 3", Assert.IsType<GeneratedRow>(rows[1]).ToString());
+				Assert.Equal("Item 4", Assert.IsType<GeneratedRow>(rows[2]).ToString());
+				Assert.Same(original[2], rows[3]);
+				Assert.Collection(collectionView.SelectedItems,
+					item => Assert.Same(original[0], item),
+					item => Assert.Same(original[2], item));
 			});
 		}
 
