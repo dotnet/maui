@@ -632,10 +632,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			bool hasBindings = element switch
 			{
 				// Keep the broader exemptions limited to plain, childless Grid templates.
-				Grid { Count: 0 } when element.GetType() == typeof(Grid) && !hasStatesOrTriggers =>
-					element.HasBindingsOtherThan(static (property, binding) =>
-						IsLeafGridNonSizingBinding(property, binding) || IsPresentationProperty(property) ||
-						((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) && HasExplicitSource(binding))),
+				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) && !hasStatesOrTriggers =>
+					element.HasBindingsOtherThan(grid.GetIsBound(VisualElement.WidthRequestProperty) && HasNoGridDefinitions(grid)
+						? static (property, binding) => IsPlainLeafGridNonSizingBinding(property, binding) ||
+							(property == VisualElement.WidthRequestProperty && HasExplicitSource(binding))
+						: IsPlainLeafGridNonSizingBinding),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
 						? static (property, binding) => IsLeafGridNonSizingBinding(property, binding) ||
@@ -807,6 +808,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			property == VisualElement.ZIndexProperty ||
 			property == Element.AutomationIdProperty ||
 			(property == VisualElement.HeightRequestProperty && HasExplicitSource(binding));
+
+		static bool IsPlainLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
+			IsLeafGridNonSizingBinding(property, binding) || IsPresentationProperty(property) ||
+			((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) && HasExplicitSource(binding));
 
 		static bool IsExplicitSourceLeafGridBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||

@@ -923,6 +923,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(FooterStack))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalFooterStack))]
+		[InlineData(null, nameof(VisualElement.WidthRequest), false)]
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
@@ -1014,6 +1015,11 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == nameof(VisualElement.HeightRequest))
 						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.WidthRequest))
+					{
+						footer.SetBinding(VisualElement.WidthRequestProperty, new Binding(".", source: 100d));
+						Assert.Equal(100d, footer.WidthRequest);
+					}
 					return footer;
 				}),
 				EmptyView = empty
@@ -1041,7 +1047,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(typeof(Grid), true, true)]
 		[InlineData(typeof(Grid), false, true)]
 		[InlineData(typeof(FooterGrid), false, true)]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterGridRow(Type footerType, bool addEmptySibling = false, bool rowOnRoot = false)
+		[InlineData(typeof(Grid), false, true, true)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterGridRow(Type footerType, bool addEmptySibling = false, bool rowOnRoot = false, bool bindWidthOnChildlessRoot = false)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -1068,7 +1075,7 @@ namespace Microsoft.Maui.DeviceTests
 					View footer;
 					if (rowOnRoot)
 					{
-						if (footerType != typeof(FooterGrid))
+						if (footerType != typeof(FooterGrid) && !bindWidthOnChildlessRoot)
 						{
 							gridWithBoundRow.Add(new Grid());
 							if (addEmptySibling)
@@ -1090,7 +1097,12 @@ namespace Microsoft.Maui.DeviceTests
 							layout.Add(gridWithBoundRow);
 						}
 					}
-					if (rowOnRoot && !addEmptySibling && footerType != typeof(FooterGrid))
+					if (bindWidthOnChildlessRoot)
+					{
+						footer.SetBinding(VisualElement.WidthRequestProperty, new Binding(".", source: 100d));
+						Assert.Equal(100d, footer.WidthRequest);
+					}
+					else if (rowOnRoot && !addEmptySibling && footerType != typeof(FooterGrid))
 						footer.SetBinding(VisualElement.BackgroundProperty, new Binding(".", source: new SolidColorBrush(Colors.Red)));
 					else
 						footer.SetBinding(VisualElement.ScaleProperty, new Binding(".", source: 1d));
