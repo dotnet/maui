@@ -640,19 +640,20 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(SnapPointsType.None, false, 0)]
-		[InlineData(SnapPointsType.None, false, 20)]
-		[InlineData(SnapPointsType.None, true, 0)]
-		[InlineData(SnapPointsType.None, true, 20)]
-		[InlineData(SnapPointsType.Mandatory, true, 0)]
-		[InlineData(SnapPointsType.MandatorySingle, true, 0)]
-		[InlineData(SnapPointsType.Mandatory, false, 0)]
-		[InlineData(SnapPointsType.MandatorySingle, false, 0)]
-		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup(SnapPointsType snapPointsType, bool useDefaultAnimation, double peek)
+		[InlineData(SnapPointsType.None, false, 0, false)]
+		[InlineData(SnapPointsType.None, false, 20, false)]
+		[InlineData(SnapPointsType.None, true, 0, false)]
+		[InlineData(SnapPointsType.None, true, 20, false)]
+		[InlineData(SnapPointsType.Mandatory, true, 0, false)]
+		[InlineData(SnapPointsType.MandatorySingle, true, 0, false)]
+		[InlineData(SnapPointsType.Mandatory, false, 0, false)]
+		[InlineData(SnapPointsType.MandatorySingle, false, 0, false)]
+		[InlineData(SnapPointsType.None, false, 0, true)]
+		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup(SnapPointsType snapPointsType, bool animate, double peek, bool overrideAnimation)
 		{
 			SetupBuilder();
 			var items = CreateItems();
-			var carouselView = new StartupScrollObserverCarousel(items.Length)
+			var carouselView = new StartupScrollObserverCarousel(items.Length, overrideAnimation)
 			{
 				HeightRequest = 200,
 				WidthRequest = 400,
@@ -667,10 +668,10 @@ namespace Microsoft.Maui.DeviceTests
 				Loop = true,
 				CurrentItem = items[1],
 			};
-			if (!useDefaultAnimation)
+			if (!animate && !overrideAnimation)
 				carouselView.IsScrollAnimated = false;
 
-			Assert.Equal(useDefaultAnimation, carouselView.IsScrollAnimated);
+			Assert.Equal(animate || overrideAnimation, carouselView.IsScrollAnimated);
 			bool? positionChangedDuringInitialization = null;
 			int selectionNotifications = 0;
 			carouselView.PositionChanged += (_, args) =>
@@ -706,12 +707,12 @@ namespace Microsoft.Maui.DeviceTests
 					return carouselView.PositionAtInitialScroll.HasValue
 						&& !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending");
 				}));
-				Assert.Equal(useDefaultAnimation, positionChangedDuringInitialization);
+				Assert.Equal(animate, positionChangedDuringInitialization);
 				Assert.Equal(1, selectionNotifications);
 				Assert.Equal(1, carouselView.PositionAtInitialScroll);
-				if (useDefaultAnimation)
+				if (animate)
 					Assert.Equal(1, positionAtScrolled);
-				else if (snapPointsType != SnapPointsType.None)
+				else if (overrideAnimation || snapPointsType != SnapPointsType.None)
 					Assert.Equal(0, positionAtScrolled);
 			});
 		}
@@ -833,8 +834,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class StartupScrollObserverCarousel(int itemCount) : CarouselView
+		sealed class StartupScrollObserverCarousel(int itemCount, bool overrideAnimation) : CarouselView
 		{
+			public override bool AnimateCurrentItemChanges => !overrideAnimation && base.AnimateCurrentItemChanges;
+
 			public int? PositionAtInitialScroll { get; private set; }
 
 			protected override void OnScrolled(ItemsViewScrolledEventArgs args)
