@@ -604,6 +604,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task DisconnectFromPositionChangedDuringVerticalLoopStartupDoesNotCrash()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.CurrentItem = items[1];
+			Assert.Equal(0, carouselView.Position);
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CarouselViewHandler>(carouselView);
+				bool disconnected = false;
+				carouselView.PositionChanged += (_, args) =>
+				{
+					if (args.CurrentPosition != 1)
+						return;
+
+					((IElementHandler)handler).DisconnectHandler();
+					disconnected = true;
+				};
+
+				InvokePrivateMethod(handler, "Resize", new WSize(400, 200));
+
+				Assert.True(disconnected);
+				Assert.Null(((IElementHandler)handler).VirtualView);
+				Assert.False(handler.InitialPositionSet);
+				Assert.False(GetPrivateField<bool>(handler, "_isCarouselViewReady"));
+			});
+		}
+
 		[Theory]
 		[InlineData(0)]
 		[InlineData(1)]

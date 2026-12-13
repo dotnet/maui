@@ -600,27 +600,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					if (CarouselItemsLayout.Orientation == ItemsLayoutOrientation.Vertical)
 					{
+						var itemsView = ItemsView;
 						_initialVerticalLoopScrollPending = true;
-						ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
-						ListViewBase.LayoutUpdated += OnInitialVerticalLoopLayoutUpdated;
-						ListViewBase.DispatcherQueue.TryEnqueue(
-							Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-							() => OnInitialVerticalLoopLayoutUpdated(null, null));
-						var position = ItemsView.CurrentItem is null
-							? ItemsView.Position
-							: GetItemPositionInCarousel(ItemsView.CurrentItem);
+						var position = itemsView.CurrentItem is null
+							? itemsView.Position
+							: GetItemPositionInCarousel(itemsView.CurrentItem);
 						var wasInternalPositionUpdate = _isInternalPositionUpdate;
 						_isInternalPositionUpdate = true;
 						try
 						{
 							SetCarouselViewPosition(position);
+							if (!IsInitialVerticalLoopSelectionActive(itemsView))
+								return;
+
 							SetCarouselViewCurrentItem(position);
+							if (!IsInitialVerticalLoopSelectionActive(itemsView))
+								return;
 						}
 						finally
 						{
 							_isInternalPositionUpdate = wasInternalPositionUpdate;
 						}
 						InitialPositionSet = true;
+						ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
+						ListViewBase.LayoutUpdated += OnInitialVerticalLoopLayoutUpdated;
+						ListViewBase.DispatcherQueue.TryEnqueue(
+							Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+							() => OnInitialVerticalLoopLayoutUpdated(null, null));
 						return;
 					}
 
@@ -638,6 +644,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				InitialPositionSet = true;
 			}
 		}
+
+		bool IsInitialVerticalLoopSelectionActive(CarouselView itemsView) =>
+			_initialVerticalLoopScrollPending && CollectionViewSource is not null
+				&& ReferenceEquals(((IElementHandler)this).VirtualView, itemsView);
 
 		void OnInitialVerticalLoopLayoutUpdated(object sender, object args)
 		{
@@ -1605,7 +1615,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_isCarouselViewReady)
 					InvalidateItemSize();
 				else
+				{
+					var itemsView = ItemsView;
 					InitialSetup();
+					if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+						return;
+				}
 
 				_isCarouselViewReady = true;
 			}
