@@ -763,13 +763,28 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{= await Child?.NameTask}", null, "restored")]
 	[InlineData("{Binding Path=(await Value) + (Child?.GeneratedCount ?? 42)}", "ready42", "ready7")]
 	[InlineData("{= (await Value) + (Child?.GeneratedCount ?? 42)}", "ready42", "ready7")]
+	[InlineData("{Binding Path=await Child?.GeneratedUser.NameTask, FallbackValue=pending}", "pending", "restored")]
+	[InlineData("{= await Child?.GeneratedUser.NameTask}", null, "restored")]
+	[InlineData("{= (await Value) + (Child?.GeneratedUser.Count ?? 42)}", "ready42", "ready7")]
+	[InlineData("{= await Child?.GeneratedUsers[0].NameTask}", null, "restored")]
+	[InlineData("{= await Child?.GeneratedFactory().NameTask}", null, "restored")]
 	public void ExplicitAwaitSupportsConditionalSiblingGeneratedProperties(string expression, string? initial, string restored)
 	{
-		var code = ModelCode.Replace("public class User :", "public partial class User :", StringComparison.Ordinal)
-			.Replace("public Task<string> NameTask", """
+		var code = ModelCode.Replace("public class User :", """
+			public sealed class NestedUser
+			{
+				public Task<string> NameTask => Task.FromResult("restored");
+				public int Count => 7;
+			}
+			public partial class User :
+			""", StringComparison.Ordinal)
+			.Replace("public Task<string> NameTask { get; init; }", """
 				[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] Task<string> _nameTask = Task.FromResult("restored");
 				[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] int _generatedCount = 7;
-				public Task<string> ExistingNameTask
+				[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] NestedUser _generatedUser = new();
+				[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] NestedUser[] _generatedUsers = [new()];
+				[CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] Func<NestedUser> _generatedFactory = static () => new();
+				public Task<string> ExistingNameTask { get; init; }
 				""", StringComparison.Ordinal)
 			.Replace("new User { NameTask =", "new User { ExistingNameTask =", StringComparison.Ordinal);
 		const string attribute = """
@@ -782,6 +797,9 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			{
 				public System.Threading.Tasks.Task<string> NameTask => _nameTask;
 				public int GeneratedCount => _generatedCount;
+				public NestedUser GeneratedUser => _generatedUser;
+				public NestedUser[] GeneratedUsers => _generatedUsers;
+				public System.Func<NestedUser> GeneratedFactory => _generatedFactory;
 			}
 			""";
 		var (initialized, _, model) = Compile(expression, modelCode: code, attribute: attribute, sibling: sibling);
