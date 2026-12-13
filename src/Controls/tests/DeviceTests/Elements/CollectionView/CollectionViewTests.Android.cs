@@ -870,6 +870,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false)]
 		[InlineData(null, nameof(VisualElement.Background), false)]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.Background), false, typeof(FooterStack))]
+		[InlineData(null, nameof(VisualElement.Background), false, typeof(HorizontalFooterStack))]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(FooterGrid))]
@@ -1125,6 +1127,8 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(typeof(FooterGridWithDisabledHeight))]
 		[InlineData(typeof(FooterContentViewWithDisabledHeight))]
+		[InlineData(typeof(HorizontalFooterStackWithDisabledHeight))]
+		[InlineData(typeof(VerticalFooterStackWithDisabledHeight))]
 		public Task VerticalEmptyViewWaitsForBackgroundBoundFooterHeightOnDisabledParent(Type footerType) =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(footerType, bindBackground: true);
 

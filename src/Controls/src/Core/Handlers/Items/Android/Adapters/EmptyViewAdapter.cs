@@ -660,7 +660,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) && HasExplicitSource(binding))),
 				VerticalStackLayout { Count: 0, HeightRequest: -1 } when !hasStatesOrTriggers && !inheritsDisabled =>
 					element.HasBindingsOtherThan(static (property, binding) =>
-						IsNonSizingLeafStackBinding(property, binding) || (IsTransformProperty(property) && HasExplicitSource(binding))),
+						IsNonSizingLeafStackBinding(property, binding) ||
+						((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
+							HasExplicitSource(binding))),
 				StackBase { Count: 0 } when !hasStatesOrTriggers &&
 					(element is VerticalStackLayout || element.GetType() == typeof(HorizontalStackLayout)) =>
 					element.HasBindingsOtherThan(IsNonSizingLeafStackBinding),
@@ -668,7 +670,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				HorizontalStackLayout { Count: 0, HeightRequest: -1 } when !hasStatesOrTriggers && !inheritsDisabled =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
-							IsTransformProperty(property)) && HasExplicitSource(binding)),
+							property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
+						HasExplicitSource(binding)),
 				HorizontalStackLayout { Count: 0, HeightRequest: 0 } when !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
