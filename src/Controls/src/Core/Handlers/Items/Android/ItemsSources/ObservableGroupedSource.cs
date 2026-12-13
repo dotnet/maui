@@ -1160,7 +1160,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (oldCount == 1 && newGroups.Count == 1)
 			{
 				var single = _groups[oldIndex];
-				if ((single is ObservableItemsSource observable && ReferenceEquals(observable.OriginalCollection, newGroups[0])) ||
+				if ((single is ObservableItemsSource observable && ReferenceEquals(observable.SourceCollection, newGroups[0])) ||
 					(single is ListSource list && ReferenceEquals(list.OriginalSource, newGroups[0])))
 				{
 					var previousCount = single.Count;

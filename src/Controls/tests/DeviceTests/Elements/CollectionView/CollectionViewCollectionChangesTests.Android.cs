@@ -4361,11 +4361,12 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, false, false, true)]
 		[InlineData(true, true, false, false, true)]
 		[InlineData(true, false, true, false, true)]
+		[InlineData(true, false, false, false, false, true)]
 		public Task QueuedGroupedIndexScrollRequiresTheOriginalGroupOccurrence(
-			bool retainsGroup, bool bulk, bool indexlessRemove, bool repeated, bool materialized)
+			bool retainsGroup, bool bulk, bool indexlessRemove, bool repeated, bool materialized, bool live = false)
 		{
 			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
-			IEnumerable<string> first = materialized ? rows.Where(_ => true) : rows;
+			IEnumerable<string> first = live ? new ObservableEnumerable(rows.ToArray()) : materialized ? rows.Where(_ => true) : rows;
 			var second = new List<string> { "second" };
 			var groups = new RangeObservableCollection<IEnumerable<string>> { first };
 			if (bulk || repeated)
@@ -4380,6 +4381,8 @@ namespace Microsoft.Maui.DeviceTests
 				var recycler = handler.PlatformView;
 				var source = (ObservableGroupedSource)adapter.ItemsSource;
 				var originalGroup = source.GetGroupItemsViewSource(0);
+				if (live)
+					Assert.True(Assert.IsType<ObservableItemsSource>(originalGroup).HasLiveCount);
 				var insertions = 0;
 				var initialCount = adapter.ItemCount;
 				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
@@ -4420,7 +4423,7 @@ namespace Microsoft.Maui.DeviceTests
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}", finalNotification }, observer.Events);
 					if (materialized && !indexlessRemove)
 						Assert.Equal("refreshed", adapter.ItemsSource.GetItem(0));
-					if (indexlessRemove && retainsGroup && materialized)
+					if (live || (indexlessRemove && retainsGroup && materialized))
 						Assert.Same(originalGroup, source.GetGroupItemsViewSource(0));
 					Layout(recycler);
 					Assert.Equal(retainsGroup ? 60 : 0,
@@ -4430,7 +4433,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					adapter.UnregisterAdapterDataObserver(observer);
 				}
-			});
+			}, liveEnumerable: live);
 		}
 
 		[Theory]
@@ -5944,7 +5947,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		async Task WithRecyclerView(CollectionView view,
 			Func<CollectionViewHandler, ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>, Task> run,
-			bool useOffsetHandler = false)
+			bool useOffsetHandler = false, bool liveEnumerable = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -5957,7 +5960,20 @@ namespace Microsoft.Maui.DeviceTests
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var handler = useOffsetHandler ? CreateHandler<OffsetCollectionHandler>(view) : CreateHandler<CollectionViewHandler>(view);
+				CollectionViewHandler handler;
+				const string switchName = ItemsSourceFactory.LiveEnumerableSwitch;
+				AppContext.TryGetSwitch(switchName, out var originalValue);
+				try
+				{
+					if (liveEnumerable)
+						AppContext.SetSwitch(switchName, true);
+					handler = useOffsetHandler ? CreateHandler<OffsetCollectionHandler>(view) : CreateHandler<CollectionViewHandler>(view);
+				}
+				finally
+				{
+					if (liveEnumerable)
+						AppContext.SetSwitch(switchName, originalValue);
+				}
 				var recyclerView = handler.PlatformView;
 				try
 				{

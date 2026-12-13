@@ -31,6 +31,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal event NotifyCollectionChangedEventHandler CollectionItemsSourceChanged;
 
 		internal IEnumerable OriginalCollection => (_itemsSource as MarshalingObservableCollection)?.OriginalCollection;
+		internal IEnumerable SourceCollection => OriginalCollection ?? _itemsSource;
 		internal MarshalingObservableCollection Snapshot => _itemsSource as MarshalingObservableCollection;
 		internal int GroupOccurrenceVersion { get; set; }
 
