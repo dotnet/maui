@@ -1130,17 +1130,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			   (HasScrollAnchor(view) &&
 				view.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView)) &&
 			  (!view.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true))) ||
-			 (_carouselView?.Position < snapshot.Count - change.OldItems.Count && UsesSynchronousCarouselStructuralCompatibility(snapshot)) ||
-			 CanRemoveAfterFirstCarouselItem(change.OldStartingIndex)) &&
+			 (_carouselView is { Position: var position } && position < snapshot.Count - change.OldItems.Count &&
+			  UsesSynchronousCarouselStructuralCompatibility(snapshot,
+				  allowKeepItemsInView: position >= 0 && change.OldStartingIndex > position))) &&
 			HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex;
 
 		static bool HasScrollAnchor(CollectionView view) =>
 			(view.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None;
-
-		bool CanRemoveAfterFirstCarouselItem(int index) =>
-			index > 0 && _pendingSelectionCount == 0 &&
-			_recyclerView is MauiCarouselRecyclerView { IsInitialized: true } &&
-			_carouselView is { Loop: false, Position: 0, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView };
 
 		bool UsesSynchronousCarouselStructuralCompatibility(MarshalingObservableCollection snapshot, bool allowKeepItemsInView = false) =>
 			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||

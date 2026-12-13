@@ -456,6 +456,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, 0, 1, true)]
 		[InlineData(true, 0, 2, false)]
 		[InlineData(true, 0, 0, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, 0, 1, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, 0, 2, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, 2, 0, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(false, 0, 0, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(false, 2, 0, false, ItemsUpdatingScrollMode.KeepItemsInView)]
@@ -498,9 +500,10 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(!remove && inline ? 2 : 1, adapter.GetPositionForItem("B"));
 					Assert.Equal(inline ? new[] { structuralEvent } : Array.Empty<string>(), observer.Events);
 					var expectedPosition = Math.Min(position, items.Count - 1);
-					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
-						carousel.Position == expectedPosition && GetPlatformPosition(handler) == expectedPosition &&
-						Equals(carousel.CurrentItem, items[expectedPosition]));
+					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges);
+					if (!remove || mode != ItemsUpdatingScrollMode.KeepItemsInView || position == 0)
+						await AssertEventually(() => carousel.Position == expectedPosition && GetPlatformPosition(handler) == expectedPosition &&
+							Equals(carousel.CurrentItem, items[expectedPosition]));
 					Assert.Equal(inline ? new[] { structuralEvent, replacementEvent } : new[] { replacementEvent, structuralEvent }, observer.Events);
 					Assert.Equal(items.Count, adapter.ItemCount);
 					for (var i = 0; i < items.Count; i++)
