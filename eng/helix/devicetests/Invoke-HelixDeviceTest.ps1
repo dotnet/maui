@@ -146,6 +146,9 @@ function Initialize-DotNet {
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
     $env:DOTNET_NOLOGO = '1'
+    # The payload SDK only carries this platform's packs; without this every `dotnet test`
+    # re-downloads the rest of the installed workloads before running.
+    $env:DOTNET_SKIP_WORKLOAD_INTEGRITY_CHECK = 'true'
     $env:MSBUILDDISABLENODEREUSE = '1'
     $env:DOTNET_PATH = $dotnet
     $env:DOTNET_HOST_PATH = $dotnet
