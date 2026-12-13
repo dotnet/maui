@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -1236,6 +1237,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task QueuedProjectedResetReportsEmptySourceBeforeAdd()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(async () =>
+			{
+				var items = new ProjectingNotifyingGroup();
+				var owner = new CollectionView { ItemsSource = items };
+				owner.ItemTapped += (_, _) => { };
+				using var source = new ObservableItemsSource(items, owner, new MockCollectionChangedNotifier());
+				Assert.Equal("Item 0", source.GetItem(0).ToString());
+				var changes = new List<(NotifyCollectionChangedAction Action, int Count, string First)>();
+				source.CollectionItemsSourceChanged += (_, args) =>
+					changes.Add((args.Action, source.Count, source.GetItem(0)?.ToString()));
+				var worker = new System.Threading.Thread(() =>
+				{
+					items.Clear();
+					items.InsertFirst(2);
+				});
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+
+				Assert.Empty(changes);
+				await AssertEventually(() => changes.Count == 2);
+				Assert.Equal((NotifyCollectionChangedAction.Reset, 0, (string)null), changes[0]);
+				Assert.Equal((NotifyCollectionChangedAction.Add, 1, "Item 2"), changes[1]);
+			});
+		}
+
+		[Fact]
 		public async Task TapOptInDoesNotReplayQueuedRemovalIntoNewSnapshot()
 		{
 			SetupBuilder();
@@ -2237,6 +2267,8 @@ namespace Microsoft.Maui.DeviceTests
 			public void InsertFirst(int item) => _items.Insert(0, item);
 
 			public void RemoveFirst() => _items.RemoveAt(0);
+
+			public void Clear() => _items.Clear();
 
 			public System.Collections.IEnumerator GetEnumerator()
 			{
