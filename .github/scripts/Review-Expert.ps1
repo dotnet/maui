@@ -182,6 +182,53 @@ function Get-ExpertFeedback {
     }
 }
 
+function Get-ExpertCarriedResults {
+    # An Autopilot review that stopped part-way (for example at the per-run AI credits cap) keeps the dimension
+    # results it finished. A retry on the same code reuses them instead of paying for them again.
+    param([string]$Head, [string]$Base, [int[]]$Dimensions, [string]$Directory)
+
+    $carried = @{}
+    $since = [DateTime]::UtcNow.AddDays(-7).ToString('yyyy-MM-ddTHH:mm:ssZ')
+    try {
+        $runs = Invoke-ExpertGh -Arguments @("repos/$Repository/actions/workflows/copilot-review-expert.lock.yml/runs?event=workflow_dispatch&status=failure&per_page=100&created=%3E%3D$since")
+    } catch {
+        Write-Warning 'Earlier expert-review attempts could not be listed; reviewing every dimension.'
+        return $carried
+    }
+    foreach ($run in @($runs.workflow_runs | Sort-Object { [string]$_.created_at } -Descending)) {
+        $id = [long]$run.id
+        if ($id -eq [long]$env:GITHUB_RUN_ID -or $run.head_branch -cne 'main') { continue }
+        $download = Join-Path ([IO.Path]::GetTempPath()) "expert-carry-$id"
+        Remove-Item -LiteralPath $download -Recurse -Force -ErrorAction SilentlyContinue
+        & gh run download $id -R $Repository -n "expert-context-$id" -D (Join-Path $download 'context') 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) { continue }
+        try {
+            $earlier = Read-ExpertJson (Join-Path $download 'context/context.json') 1MB
+        } catch { continue }
+        if ($earlier.pr_number -ne $PRNumber -or $earlier.head_sha -cne $Head -or $earlier.base_sha -cne $Base) { continue }
+        & gh run download $id -R $Repository -n "expert-results-$id" -D (Join-Path $download 'results') 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) { continue }
+        foreach ($dimension in $Dimensions) {
+            $file = Get-ChildItem -LiteralPath (Join-Path $download 'results') -Recurse -File -Filter "$dimension.json" |
+                Where-Object { $_.Directory.Name -ceq 'dimensions' } | Select-Object -First 1
+            if (-not $file -or $file.Length -gt 1MB) { continue }
+            try { $worker = Read-ExpertJson $file.FullName 1MB } catch { continue }
+            # Same contract the publisher enforces; only finished results are carried.
+            if ($worker -isnot [Collections.IDictionary] -or
+                (($worker.Keys | Sort-Object) -join ',') -cne 'complete,dimension,findings' -or
+                $worker.dimension -ne $dimension -or $worker.complete -isnot [bool] -or -not $worker.complete -or
+                $worker.findings -isnot [array]) { continue }
+            [void][IO.Directory]::CreateDirectory($Directory)
+            Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $Directory "$dimension.json")
+            $carried[$dimension] = $id
+        }
+        Remove-Item -LiteralPath $download -Recurse -Force -ErrorAction SilentlyContinue
+        # The newest matching attempt is the one the retry continues.
+        break
+    }
+    return $carried
+}
+
 function Get-ExpertRequest {
     if (-not $env:GITHUB_EVENT_PATH) { throw 'A trusted GitHub event is required for request completion.' }
     if ($env:GITHUB_RUN_ATTEMPT -cne '1') { throw 'Use a fresh expert-review request, not a workflow rerun.' }
@@ -652,6 +699,15 @@ function Invoke-ExpertGather {
         expected_dimensions = $expectedDimensions
     }
     if ($scope) { $context.review_scope = $scope }
+    if ($env:EXPERT_REVIEW_SCOPE -ceq 'incremental') {
+        $carried = Get-ExpertCarriedResults -Head $head -Base $base -Dimensions @($expectedDimensions) `
+            -Directory (Join-Path $OutputDirectory 'resumed')
+        if ($carried.Count) {
+            $context.resumed_dimensions = @($carried.Keys | Sort-Object)
+            $context.resumed_from_run = @($carried.Values)[0]
+            Write-Host "Reusing $($carried.Count) finished dimension result(s) from expert-review run $($context.resumed_from_run)."
+        }
+    }
     Write-ExpertJson (Join-Path $OutputDirectory 'context.json') $context
     foreach ($file in Get-ChildItem -LiteralPath $OutputDirectory -File) {
         if ($file.Length -gt 16MB) { throw 'A context file exceeds the bounded review evidence limit.' }
