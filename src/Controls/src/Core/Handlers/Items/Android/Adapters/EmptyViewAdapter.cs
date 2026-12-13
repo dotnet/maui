@@ -688,9 +688,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					: static (property, binding) => ((property == VisualElement.ZIndexProperty ||
 						property == Element.AutomationIdProperty) && HasExplicitSource(binding)) ||
 						IsExplicitSourceLeafGridBinding(property, binding)),
-				StackBase { Count: 0 } when !hasStatesOrTriggers &&
+				StackBase { Count: 0 } stack when !hasStatesOrTriggers &&
 					(element.GetType() == typeof(VerticalStackLayout) || element.GetType() == typeof(HorizontalStackLayout)) =>
-					element.HasBindingsOtherThan(IsStockLeafStackNonSizingBinding),
+					element.HasBindingsOtherThan(stack is VerticalStackLayout && stack.GetIsBound(View.MarginProperty) && stack.Margin.IsEmpty
+						? static (property, binding) => IsStockLeafStackNonSizingBinding(property, binding) ||
+							IsLiteralZeroMarginBinding(property, binding)
+						: IsStockLeafStackNonSizingBinding),
 				VerticalStackLayout { Count: 0, HeightRequest: -1 } when !hasStatesOrTriggers && !inheritsDisabled =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsNonSizingLeafStackBinding(property, binding) ||
@@ -928,6 +931,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			binding is Binding
 			{
 				Path: ".", Source: string, Converter: null, StringFormat: null,
+				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+			};
+
+		static bool IsLiteralZeroMarginBinding(BindableProperty property, BindingBase binding) =>
+			property == View.MarginProperty &&
+			binding is Binding
+			{
+				Path: ".", Source: Thickness { IsEmpty: true }, Converter: null, StringFormat: null,
 				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
 			};
 

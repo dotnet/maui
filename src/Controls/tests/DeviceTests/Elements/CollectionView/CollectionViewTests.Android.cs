@@ -1041,6 +1041,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(RowDefinition.HeightProperty), false)]
 		[InlineData(null, nameof(BindableObject.BindingContext), false)]
 		[InlineData(null, nameof(View.Margin), false)]
+		[InlineData(null, nameof(View.Margin), false, typeof(VerticalStackLayout))]
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
@@ -1184,8 +1185,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterMargin()
+		[Theory]
+		[InlineData(typeof(Grid))]
+		[InlineData(typeof(VerticalStackLayout))]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterMargin(Type footerType)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -1203,7 +1206,7 @@ namespace Microsoft.Maui.DeviceTests
 				Footer = new Thickness(0, 24),
 				FooterTemplate = new DataTemplate(() =>
 				{
-					var footer = new Grid();
+					View footer = footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout() : new Grid();
 					footer.SetBinding(View.MarginProperty, new Binding(".") { FallbackValue = new Thickness(0) });
 					Assert.True(footer.Margin.IsEmpty);
 					return footer;
