@@ -941,7 +941,8 @@ namespace Microsoft.Maui.Controls
 					GetStandaloneTwoWayTypedAncestorIndexBinding(out _) is not null &&
 					(itemsSourceBinding is null ||
 					 (IsImplicitBinding(itemsSourceBinding) && !_handlerItemsPending) ||
-					 ((HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding)) && !_handlerItemsPending) ||
+					 (!_handlerItemsPending && (HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
+					  (itemsSourceBinding is MultiBinding && HasOnlyIndependentSources(itemsSourceBinding)))) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						allowStableItemsMappingCustomization: HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
 							HasAncestorElementSource(itemsSourceBinding) || HasIndependentAncestorContextSource(itemsSourceBinding) ||

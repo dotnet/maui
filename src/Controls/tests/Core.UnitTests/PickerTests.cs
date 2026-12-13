@@ -6209,10 +6209,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, true, false, false, false, false, false, false, true)]
 		[InlineData(true, true)]
 		[InlineData(false, true, false, false, false, false, false, false, false, true)]
+		[InlineData(false, true, false, false, false, false, false, false, false, false, true)]
 		public void TypedAncestorTwoWayIndexPreservesNotificationOrderWithStableItems(
 			bool implicitItems, bool attachIndependentHandler, bool bindItemsLast = false, bool replaceItems = false,
 			bool assignItemsSource = false, bool composite = false, bool useAuxiliary = false, bool twoWritableChildren = false,
-			bool bindExplicitItems = false, bool bindSelfItems = false)
+			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindCompositeItems = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var previous = new PickerSelectionContext(items, selectedIndex: 0);
@@ -6233,6 +6234,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else if (bindSelfItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options),
 					BindingMode.OneWay, source: RelativeBindingSource.Self));
+			else if (bindCompositeItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
+				{
+					Bindings = [new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay, source: previous)],
+					Converter = new PickerItemConverter(),
+					Mode = BindingMode.OneWay
+				});
 			else if (!implicitItems)
 			{
 				picker.Items.Add("A");
