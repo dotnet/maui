@@ -2365,6 +2365,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData("insert")]
+		[InlineData("remove")]
+		public async Task OuterPrefixChangePreservesPendingDecoratedNativeChanges(string edit)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var last = new List<string> { "a" };
+				var groups = new ObservableCollection<List<string>> { new() { "m" }, last };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupFooterTemplate = new DataTemplate(() => new Label()),
+				});
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					last.AddRange(["x", "y"]);
+					last.RemoveAt(2);
+					adapter.NotifyItemRangeInserted(5, 2);
+					if (edit == "insert")
+						groups.Insert(0, new() { "n" });
+					else
+						groups.RemoveAt(0);
+
+					var prefixSize = edit == "insert" ? 6 : 0;
+					adapter.NotifyItemRemoved(prefixSize + 3);
+					observer.Removals.Clear();
+					groups.RemoveAt(groups.Count - 1);
+
+					Assert.Equal((prefixSize, 4), Assert.Single(observer.Removals));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(prefixSize, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData("disjoint")]
 		[InlineData("unresolved")]
 		[InlineData("overlap")]

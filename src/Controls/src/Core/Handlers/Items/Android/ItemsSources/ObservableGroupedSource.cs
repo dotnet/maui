@@ -1461,7 +1461,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void RebasePendingNativeCountChange(int groupIndex, int change)
 		{
-			if (_unreconciledNativeCountChange is not { } batch)
+			if (_unreconciledNativeCountChange == null)
 				return;
 
 			var header = HasHeader ? 1 : 0;
@@ -1469,17 +1469,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = 0; n <= groupIndex; n++)
 				groupEnd += _groupCounts[n];
 
-			// A managed edit entirely before the batch shifts every saved coordinate equally.
-			var start = (long)batch.Start + change;
-			if (groupIndex >= 0 && groupEnd <= batch.Start && start >= header && start <= int.MaxValue
-				&& TryShiftNativeCountChanges(batch.Operations, change))
-			{
-				_unreconciledNativeCountChange = ((int)start, batch.End + change, batch.Change, batch.Mixed, batch.Operations);
+			if (groupIndex >= 0 && TryRebasePendingNativeCountChange(groupEnd, change))
 				return;
-			}
 
 			_unreconciledNativeCountChange = null;
 			_nativeGroupCountsUncertain = true;
+		}
+
+		bool TryRebasePendingNativeCountChange(long previousEnd, int change)
+		{
+			if (_unreconciledNativeCountChange is not { } batch)
+				return true;
+
+			// A managed edit entirely before the batch shifts every saved coordinate equally.
+			var start = (long)batch.Start + change;
+			if (previousEnd <= batch.Start && start >= (HasHeader ? 1 : 0) && start <= int.MaxValue
+				&& TryShiftNativeCountChanges(batch.Operations, change))
+			{
+				_unreconciledNativeCountChange = ((int)start, batch.End + change, batch.Change, batch.Mixed, batch.Operations);
+				return true;
+			}
+
+			return false;
 		}
 
 		static bool TryShiftNativeCountChanges(List<(int Position, int Change)> operations, int offset)
@@ -1601,9 +1612,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_nativeRangeLookup = default;
-			_unreconciledNativeCountChange = null;
 			if (args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove))
+			{
 				_pendingNativeRangeChanges?.Clear();
+				if (_unreconciledNativeCountChange != null)
+					_nativeGroupCountsUncertain = true;
+			}
 			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _overflowNativeRangeChanges is { Count: > 0 }
 				|| _pendingNativeInsertion != null || _pendingNativeMove != null)
 			{
@@ -1695,6 +1709,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Determine the absolute starting position and the number of items in the groups being added
 			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);
 			var itemCount = CountItemsInGroups(groupIndex, groupCount);
+			if (!TryRebasePendingNativeCountChange(absolutePosition, itemCount))
+			{
+				Reload();
+				return;
+			}
 
 			if (itemCount == 0)
 			{
@@ -1854,6 +1873,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Figure out how many items are in the groups we're removing
 			var itemCount = CountItemsInGroups(groupIndex, groupCount);
 			var previousGroupCount = _groups.Count;
+			if (!TryRebasePendingNativeCountChange((long)absolutePosition + itemCount, -itemCount))
+			{
+				Reload();
+				return;
+			}
 
 			for (int n = groupIndex + groupCount - 1; n >= groupIndex; n--)
 			{
