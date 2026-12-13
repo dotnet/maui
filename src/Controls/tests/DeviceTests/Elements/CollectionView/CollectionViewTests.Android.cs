@@ -958,6 +958,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.TranslationX), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(VisualElement.ZIndex), false)]
@@ -1002,6 +1003,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), true)]
+		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), true, false, false, 1)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView))]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
@@ -1020,6 +1022,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(Element.ClassId), false)]
+		[InlineData(null, nameof(Element.ClassId), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(Grid), true)]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(Grid), true, false, false, 0, true)]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(Grid), false, false, false, 0, true)]
@@ -1079,7 +1082,8 @@ namespace Microsoft.Maui.DeviceTests
 					else if (addEmptyChild)
 					{
 						if (footer is ContentView contentView)
-							contentView.Content = emptyChildType == typeof(VerticalStackLayout) ? new VerticalStackLayout() : new Grid();
+							contentView.Content = emptyChildType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
+								: emptyChildType == typeof(HorizontalStackLayout) ? new HorizontalStackLayout() : new Grid();
 						else
 						{
 							var layout = Assert.IsAssignableFrom<Layout>(footer);

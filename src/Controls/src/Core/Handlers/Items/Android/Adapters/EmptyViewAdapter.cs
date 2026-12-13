@@ -670,6 +670,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							IsPresentationProperty(property)),
 				Grid { Count: 0 } grid when !hasStatesOrTriggers && !inheritsDisabled && HasNoGridDefinitions(grid) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
+						IsLiteralElementIdBinding(property, binding) ||
 						(property == VisualElement.ZIndexProperty || property == Element.AutomationIdProperty ||
 							property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
 							HasExplicitSource(binding) ||
@@ -736,7 +737,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					element.HasBindingsOtherThan(container is Grid && !inheritsDisabled
 						? static (property, binding) => (IsPresentationOrTransformProperty(property) ||
 							property == Element.AutomationIdProperty || property == Element.ClassIdProperty ||
-							property == VisualElement.ZIndexProperty) &&
+							property == VisualElement.ZIndexProperty || IsSemanticTextProperty(property)) &&
 							HasExplicitSource(binding)
 						: static (property, binding) => (IsPresentationProperty(property) || IsTransformProperty(property) ||
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
@@ -783,8 +784,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							(IsSemanticTextProperty(property) && HasExplicitSource(binding))
 						: static (property, binding) => IsExplicitSourceContainerPresentationBinding(property, binding) ||
 							(IsSemanticTextProperty(property) && HasExplicitSource(binding))),
-				ContentView { Content: VerticalStackLayout { Count: 0 } child, ControlTemplate: null } contentView
-					when element.GetType() == typeof(ContentView) && child.GetType() == typeof(VerticalStackLayout) &&
+				ContentView { Content: StackBase { Count: 0 } child, ControlTemplate: null } contentView
+					when element.GetType() == typeof(ContentView) &&
+						(child.GetType() == typeof(VerticalStackLayout) || child.GetType() == typeof(HorizontalStackLayout)) &&
 						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(property == VisualElement.OpacityProperty || property == Element.ClassIdProperty ||
