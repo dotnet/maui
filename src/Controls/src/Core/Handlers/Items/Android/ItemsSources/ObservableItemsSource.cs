@@ -184,8 +184,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								Interlocked.Decrement(ref _queuedDeferredChanges);
 						}
 
-						if (deferred && !HasQueuedDeferredChanges)
+						if (deferred && !HasQueuedDeferredChanges && !_disposed)
+						{
 							DeferredChangesDrained?.Invoke();
+							if (_notifier is ObservableGroupedSource grouped)
+								grouped.OnChildDeferredChangesDrained(this);
+						}
 					});
 				}
 				finally
@@ -251,7 +255,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var start = AdjustPositionForHeader(Math.Min(args.OldStartingIndex, args.NewStartingIndex));
 			var end = AdjustPositionForHeader(Math.Max(args.OldStartingIndex, args.NewStartingIndex) + count);
-			ItemsInvalidating?.Invoke(start, end - start);
+			InvalidateItems(start, end - start);
 			_notifier.NotifyItemRangeChanged(this, start, end);
 		}
 
@@ -286,7 +290,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// If we have a start index, we can be more clever about removing the item(s) (and get the nifty animations)
 			var count = args.OldItems.Count;
-			ItemsInvalidating?.Invoke(startIndex, count);
+			InvalidateItems(startIndex, count);
 
 			if (count == 1)
 			{
@@ -305,7 +309,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (newCount == args.OldItems.Count)
 			{
-				ItemsInvalidating?.Invoke(startIndex, newCount);
+				InvalidateItems(startIndex, newCount);
 				// We are replacing one set of items with a set of equal size; we can do a simple item or range 
 				// notification to the adapter
 				if (newCount == 1)
@@ -347,6 +351,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(enumerator as IDisposable)?.Dispose();
 			}
 			return count;
+		}
+
+		void InvalidateItems(int start, int count)
+		{
+			ItemsInvalidating?.Invoke(start, count);
+			if (HasDeferredItems && _notifier is ObservableGroupedSource grouped)
+				grouped.OnChildItemsInvalidating(this, start, count);
 		}
 
 		internal object ElementAt(int index)

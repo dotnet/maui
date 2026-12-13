@@ -42,6 +42,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int GroupCount => _groups.Count;
 		internal bool HasDeferredItems { get; private set; }
+		internal event Action<int, int> ItemsInvalidating;
+		internal event Action<ObservableItemsSource> DeferredChangesDrained;
+
+		internal bool HasQueuedDeferredChanges =>
+			Volatile.Read(ref _queuedOuterChanges) != 0 ||
+			_groups.Exists(static source => source is ObservableItemsSource { HasQueuedDeferredChanges: true });
+
+		internal void OnChildItemsInvalidating(ObservableItemsSource source, int start, int count)
+		{
+			if (ItemsInvalidating is { } invalidate)
+			{
+				_groupOffsets.Invalidate();
+				invalidate(GetAbsolutePosition(source, start), count);
+			}
+		}
+
+		internal void OnChildDeferredChangesDrained(ObservableItemsSource source) => DeferredChangesDrained?.Invoke(source);
 
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }
@@ -159,7 +176,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return _groupSource[groupIndex];
 		}
 
-		internal void KeepDisplayedItem(int position, object item)
+		internal void KeepDisplayedItem(int position, object item, HashSet<ObservableItemsSource> eligibleSources = null)
 		{
 			if (Volatile.Read(ref _queuedOuterChanges) != 0 || (uint)position >= (uint)Count ||
 				IsHeader(position) || IsFooter(position))
@@ -168,6 +185,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var (group, index) = GetGroupAndIndex(position);
 			if ((uint)group < (uint)_groups.Count &&
 				_groups[group] is ObservableItemsSource { HasDeferredItems: true, HasQueuedDeferredChanges: false } source &&
+				(eligibleSources is null || eligibleSources.Contains(source)) &&
 				!source.IsHeader(index) && !source.IsFooter(index))
 			{
 				source.KeepDisplayedItem(index, item);
@@ -226,6 +244,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// the changes)
 		public void NotifyDataSetChanged()
 		{
+			// A full refresh also invalidates old positions past the new count.
+			ItemsInvalidating?.Invoke(0, int.MaxValue);
 			// A queued outer edit has not updated the displayed group indices yet.
 			if (HasDeferredItems && _dispatchedGroupSource is null && Volatile.Read(ref _queuedOuterChanges) != 0)
 				_groupOffsets.Invalidate();
@@ -296,6 +316,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (disposing)
 			{
+				ItemsInvalidating = null;
+				DeferredChangesDrained = null;
 				ClearGroupTracking();
 
 				if (_proxy is not null)
@@ -540,6 +562,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						{
 							Interlocked.Decrement(ref _queuedOuterChanges);
 						}
+
+						if (!_disposed && Volatile.Read(ref _queuedOuterChanges) == 0)
+							DeferredChangesDrained?.Invoke(null);
 					});
 				}
 				finally

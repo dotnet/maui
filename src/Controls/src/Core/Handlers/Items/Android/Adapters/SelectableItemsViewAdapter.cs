@@ -19,6 +19,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _hasUsedDeferredTapIdentity;
 		bool _itemTapWasEnabled;
 		bool _seedDeferredSnapshotAfterDrain;
+		HashSet<ObservableItemsSource> _pendingGroupedSnapshotSeeds;
 		SelectableViewHolder _clickedDeferredHolder;
 
 		EventHandler<int> SelectableClickedHandler => _selectableClicked ??= SelectableClicked;
@@ -29,8 +30,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_itemTapWasEnabled = selectableItemsView.IsItemTapEnabled;
 			if (UngroupedDeferredSource is { } source)
 			{
-				source.ItemsInvalidating += UngroupedItemsInvalidating;
+				source.ItemsInvalidating += ItemsInvalidating;
 				source.DeferredChangesDrained += SeedDeferredSnapshotAfterDrain;
+			}
+			else if (ItemsSource is ObservableGroupedSource grouped)
+			{
+				grouped.ItemsInvalidating += ItemsInvalidating;
+				grouped.DeferredChangesDrained += SeedGroupedDeferredSnapshotAfterDrain;
 			}
 		}
 
@@ -55,7 +61,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void UngroupedItemsInvalidating(int start, int count)
+		void SeedGroupedDeferredSnapshotAfterDrain(ObservableItemsSource source)
+		{
+			if (_recyclerView is null || !ItemsView.IsItemTapEnabled || ItemsSource is not ObservableGroupedSource grouped)
+				return;
+
+			if (source is { DeferredGroupSnapshot: null })
+				(_pendingGroupedSnapshotSeeds ??= new()).Add(source);
+
+			// A different group's queued change can shift the absolute positions of these holders.
+			if (_pendingGroupedSnapshotSeeds is not { } pending || grouped.HasQueuedDeferredChanges)
+				return;
+
+			_pendingGroupedSnapshotSeeds = null;
+			foreach (var holder in _currentViewHolders)
+			{
+				if (holder.CanSeedDeferredSnapshot && holder.BindingAdapterPosition is >= 0 and var position)
+					grouped.KeepDisplayedItem(position, holder.BoundItem, pending);
+			}
+		}
+
+		void ItemsInvalidating(int start, int count)
 		{
 			foreach (var holder in _currentViewHolders)
 			{
@@ -176,6 +202,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (tapEnabled != _itemTapWasEnabled)
 			{
 				_itemTapWasEnabled = tapEnabled;
+				_pendingGroupedSnapshotSeeds = null;
 				if (ItemsSource is ObservableGroupedSource { HasDeferredItems: true } groupedSource)
 					groupedSource.UpdateTapSelectionRetention(ItemsView, tapEnabled);
 				else if (tapEnabled && UngroupedDeferredSource is { } source)
@@ -363,6 +390,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_recyclerView = null;
 			_clickedDeferredHolder = null;
 			_seedDeferredSnapshotAfterDrain = false;
+			_pendingGroupedSnapshotSeeds = null;
 			base.OnDetachedFromRecyclerView(recyclerView);
 		}
 
