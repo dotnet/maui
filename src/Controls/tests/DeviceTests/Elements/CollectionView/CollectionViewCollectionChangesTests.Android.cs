@@ -3321,31 +3321,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(3, true)]
-		[InlineData(1, false)]
-		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundMove(int backgroundFrom, bool inline)
+		[InlineData(3, true, false)]
+		[InlineData(1, false, false)]
+		[InlineData(3, true, true)]
+		[InlineData(1, false, true)]
+		[InlineData(3, false, true, true)]
+		[InlineData(3, false, true, false, true)]
+		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundMove(int backgroundFrom, bool inline, bool grouped,
+			bool repeated = false, bool duringLayout = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
-			var view = CreateCollectionView(items);
+			var view = CreateCollectionView(grouped ? (repeated ? new[] { items, items } : new[] { items }) : items);
+			view.IsGrouped = grouped;
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
-				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, repeated ? 4 : 2);
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
 					Layout(recycler);
 					Task.Run(() => items.Move(backgroundFrom, 4)).GetAwaiter().GetResult();
-					items.Move(0, 1);
+					if (duringLayout)
+					{
+						var manager = new ReentrantLayoutManager(recycler.Context, () => items.Move(0, 1));
+						recycler.SetLayoutManager(manager);
+						Layout(recycler);
+						Assert.True(manager.Invoked);
+					}
+					else
+						items.Move(0, 1);
 					Assert.Equal(inline ? 1 : 0, adapter.GetPositionForItem("a"));
 					Assert.Equal(inline ? new[] { "move:0:1:1|b,a,c,d,e" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(inline
-						? new[] { "move:0:1:1|b,a,c,d,e", "move:3:4:1|b,a,c,e,d" }
-						: new[] { "move:1:4:1|a,c,d,e,b", "move:0:1:1|c,a,d,e,b" }, observer.Events);
-					Assert.Equal(items, Items(adapter.ItemsSource));
+					if (repeated)
+						Assert.Equal(4, observer.Events.Count);
+					else
+						Assert.Equal((inline, duringLayout) switch
+						{
+							(true, _) => new[] { "move:0:1:1|b,a,c,d,e", "move:3:4:1|b,a,c,e,d" },
+							(_, true) => new[] { "move:3:4:1|a,b,c,e,d", "move:0:1:1|b,a,c,e,d" },
+							_ => new[] { "move:1:4:1|a,c,d,e,b", "move:0:1:1|c,a,d,e,b" }
+						}, observer.Events);
+					Assert.Equal(repeated ? items.Concat(items) : items, Items(adapter.ItemsSource));
 					Assert.False(observer.NotifiedDuringLayout);
 				}
 				finally

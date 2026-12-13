@@ -49,7 +49,8 @@ namespace Microsoft.Maui.Controls
 	/// a replacement can precede disjoint indexed background replacements or trailing insertions in the same group.
 	/// In either scroll mode, an ungrouped UI-thread move can also precede indexed background replacements and
 	/// insertions that don't affect the moved range. In <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,
-	/// a move in an ungrouped <c>IList</c> can also precede queued disjoint indexed moves and replacements.
+	/// a move in an ungrouped <c>IList</c> or within a uniquely occurring <c>IList</c> group can also precede
+	/// queued disjoint indexed moves and replacements in the same list.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
 	/// or <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, disjoint replacements can also run immediately
 	/// when all queued changes are indexed background replacements in other occurrences of the same group or in the group itself.

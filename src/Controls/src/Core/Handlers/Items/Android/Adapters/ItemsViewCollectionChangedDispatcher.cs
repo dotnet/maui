@@ -1114,7 +1114,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
 			var canOvertakeMoves = unanchoredListOffset && !_deliveringBackgroundChange &&
 				!_deliveringMainThreadChange && !IsReorderingAhead && _pendingMainThreadChangeCount == 0 &&
-				_pending.Count == _pendingChangeCount && _collectionView is { IsGrouped: false } && _indexScroll is null &&
+				_pending.Count == _pendingChangeCount && _indexScroll is null &&
 				_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot);
 			var canOvertakeOtherGroup = unanchoredListOffset && !_deliveringBackgroundChange &&
 				_collectionView!.IsGrouped && _indexScroll is null && _indexedSuffixSnapshot is { IsGroupedRoot: false } other &&
