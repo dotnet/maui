@@ -139,11 +139,9 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 					{
 						visualElement.IsItemSelected = isSelected;
 
-						// Without a Disabled state, ChangeVisualState can leave Selected applied.
-						if (!isSelected && !visualElement.IsEnabled && visualElement.HasVisualStateGroups() &&
-							!visualElement.HasVisualState(VisualStateManager.CommonStates.Disabled))
+						if (!isSelected && !visualElement.IsEnabled)
 						{
-							VisualStateManager.GoToState(visualElement, VisualStateManager.CommonStates.Normal);
+							ResetDisabledSelection(visualElement);
 						}
 					}
 					else
@@ -291,6 +289,39 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 		}
 
 		itemsView.RemoveLogicalChild(wrapperView);
+	}
+
+	static void ResetDisabledSelection(VisualElement element)
+	{
+		if (!element.HasVisualStateGroups())
+			return;
+
+		// Disabled can be active in another group without replacing Selected.
+		var groups = VisualStateManager.GetVisualStateGroups(element);
+		var hasDisabledState = false;
+		var isDisabledStateActive = false;
+		var hasStaleSelection = false;
+		for (var i = 0; i < groups.Count; i++)
+		{
+			var group = groups[i];
+			var currentState = group.CurrentState?.Name;
+			isDisabledStateActive |= currentState == VisualStateManager.CommonStates.Disabled;
+			for (var j = 0; j < group.States.Count; j++)
+			{
+				var name = group.States[j].Name;
+				hasStaleSelection |= currentState == VisualStateManager.CommonStates.Selected &&
+					name == VisualStateManager.CommonStates.Normal;
+				hasDisabledState |= name == VisualStateManager.CommonStates.Disabled;
+			}
+		}
+
+		if ((hasStaleSelection || !hasDisabledState) &&
+			VisualStateManager.GoToState(element, VisualStateManager.CommonStates.Normal) &&
+			isDisabledStateActive)
+		{
+			// Leaving Selected can clear a setter shared with the already-active Disabled state.
+			VisualStateManager.GoToState(element, VisualStateManager.CommonStates.Disabled, force: true);
+		}
 	}
 
 	/// <summary>

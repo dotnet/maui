@@ -757,10 +757,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, "Normal")]
-		[InlineData(true, "Disabled")]
+		[InlineData(null, "Normal")]
+		[InlineData("CommonStates", "Disabled")]
+		[InlineData("AvailabilityStates", "Normal")]
 		public async Task CollectionView2ClearsSelectionWhenReboundToDisabledItem(
-			bool hasDisabledState, string expectedState)
+			string disabledGroupName, string expectedState)
 		{
 			SetupBuilderCollectionView2();
 			var selectedItem = new { IsEnabled = true };
@@ -776,11 +777,30 @@ namespace Microsoft.Maui.DeviceTests
 					commonStates.States.Add(new Controls.VisualState
 					{
 						Name = "Selected",
-						Setters = { new Controls.Setter { Property = Label.TextColorProperty, Value = Colors.Red } }
+						Setters =
+						{
+							new Controls.Setter { Property = Label.TextColorProperty, Value = Colors.Red },
+							new Controls.Setter { Property = Label.OpacityProperty, Value = 0.75 }
+						}
 					});
-					if (hasDisabledState)
-						commonStates.States.Add(new Controls.VisualState { Name = "Disabled" });
-					Controls.VisualStateManager.SetVisualStateGroups(row, new VisualStateGroupList { commonStates });
+					var groups = new VisualStateGroupList { commonStates };
+					if (disabledGroupName is not null)
+					{
+						var disabledGroup = commonStates;
+						if (disabledGroupName != commonStates.Name)
+						{
+							disabledGroup = new Controls.VisualStateGroup { Name = disabledGroupName };
+							groups.Add(disabledGroup);
+						}
+
+						disabledGroup.States.Add(new Controls.VisualState
+						{
+							Name = "Disabled",
+							Setters = { new Controls.Setter { Property = Label.OpacityProperty, Value = 0.5 } }
+						});
+					}
+
+					Controls.VisualStateManager.SetVisualStateGroups(row, groups);
 					return row;
 				});
 				var collectionView = new CollectionView
@@ -800,11 +820,13 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					var row = Assert.Single(collectionView.LogicalChildrenInternal.OfType<Label>());
-					var commonStates = Assert.Single(Controls.VisualStateManager.GetVisualStateGroups(row));
+					var groups = Controls.VisualStateManager.GetVisualStateGroups(row);
+					var commonStates = Assert.Single(groups, group => group.Name == "CommonStates");
 					Assert.True(row.IsEnabled);
 					Assert.True(row.IsItemSelected);
 					Assert.Equal("Selected", commonStates.CurrentState?.Name);
 					Assert.Equal(Colors.Red, row.TextColor);
+					Assert.Equal(0.75, row.Opacity);
 
 					var original = container;
 					factory.RecycleElement(new ElementFactoryRecycleArgs { Element = original });
@@ -820,6 +842,16 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.False(row.IsItemSelected);
 					Assert.Equal(expectedState, commonStates.CurrentState?.Name);
 					Assert.Equal(Colors.Black, row.TextColor);
+					if (disabledGroupName is not null)
+					{
+						var disabledGroup = Assert.Single(groups, group => group.Name == disabledGroupName);
+						Assert.Equal("Disabled", disabledGroup.CurrentState?.Name);
+						Assert.Equal(0.5, row.Opacity);
+					}
+					else
+					{
+						Assert.Equal(1d, row.Opacity);
+					}
 				}
 				finally
 				{
