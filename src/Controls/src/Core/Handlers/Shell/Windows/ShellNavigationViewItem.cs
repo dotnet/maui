@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Controls.Platform
 		long _flyoutSelectionToken;
 		bool _trackingItem;
 		bool _updatingItem;
+		bool _refreshItemPending;
 		bool _refreshAfterUnload;
 		bool IsDefaultTabItem => Tag is "MauiTabNavigationItem";
 		bool UsesFrameworkTemplate => IsDefaultTabItem || Tag is "MauiFlyoutNavigationItem";
@@ -158,54 +159,70 @@ namespace Microsoft.Maui.Controls.Platform
 		void UpdateNavigationItem(string propertyName = null)
 		{
 			if (_updatingItem)
+			{
+				_refreshItemPending = true;
 				return;
+			}
 
 			try
 			{
 				_updatingItem = true;
-				bool updateAll = string.IsNullOrEmpty(propertyName);
-				if (updateAll || propertyName == nameof(NavigationViewItemViewModel.MenuItemsSource))
+				// Native property callbacks can change the model while a refresh is in progress.
+				do
 				{
-					if (_viewModel != null)
-						TemplateValueSource.Update(ref _templateMenuItemsSource, this, MenuItemsSourceProperty, _viewModel.MenuItemsSource);
-					else
-						TemplateValueSource.Clear(ref _templateMenuItemsSource, this, MenuItemsSourceProperty);
+					_refreshItemPending = false;
+					ApplyNavigationItem(_viewModel, propertyName);
+					propertyName = null;
 				}
-
-				if (!IsDefaultTabItem)
-					return;
-
-				if (_viewModel == null)
-				{
-					TemplateValueSource.Clear(ref _templateContent, this, ContentProperty);
-					TemplateValueSource.Clear(ref _templateIcon, this, IconProperty);
-					TemplateValueSource.Clear(ref _templateBackground, this, BackgroundProperty);
-					TemplateValueSource.Clear(ref _templateIsEnabled, this, IsEnabledProperty);
-					TemplateValueSource.Clear(ref _templateAutomationId, this, WAutomationProperties.AutomationIdProperty);
-					TemplateValueSource.Clear(ref _templateAccessibilityView, this, WAutomationProperties.AccessibilityViewProperty);
-				}
-				else
-				{
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.AutomationId))
-						TemplateValueSource.Update(ref _templateAutomationId, this, WAutomationProperties.AutomationIdProperty, _viewModel.AutomationId);
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.AccessibilityView))
-						TemplateValueSource.Update(ref _templateAccessibilityView, this, WAutomationProperties.AccessibilityViewProperty, _viewModel.AccessibilityView);
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Content))
-						TemplateValueSource.Update(ref _templateContent, this, ContentProperty, _viewModel.Content);
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Icon))
-						TemplateValueSource.Update(ref _templateIcon, this, IconProperty, _viewModel.Icon);
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Background))
-						TemplateValueSource.Update(ref _templateBackground, this, BackgroundProperty, _viewModel.Background);
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsEnabled))
-						TemplateValueSource.Update(ref _templateIsEnabled, this, IsEnabledProperty, _viewModel.IsEnabled);
-				}
-
-				UpdateBadge(propertyName);
+				while (_refreshItemPending && _trackingItem);
 			}
 			finally
 			{
 				_updatingItem = false;
 			}
+		}
+
+		void ApplyNavigationItem(NavigationViewItemViewModel viewModel, string propertyName)
+		{
+			bool updateAll = string.IsNullOrEmpty(propertyName);
+			if (updateAll || propertyName == nameof(NavigationViewItemViewModel.MenuItemsSource))
+			{
+				if (viewModel != null)
+					TemplateValueSource.Update(ref _templateMenuItemsSource, this, MenuItemsSourceProperty, viewModel.MenuItemsSource);
+				else
+					TemplateValueSource.Clear(ref _templateMenuItemsSource, this, MenuItemsSourceProperty);
+			}
+
+			if (!IsDefaultTabItem)
+				return;
+
+			if (viewModel == null)
+			{
+				TemplateValueSource.Clear(ref _templateContent, this, ContentProperty);
+				TemplateValueSource.Clear(ref _templateIcon, this, IconProperty);
+				TemplateValueSource.Clear(ref _templateBackground, this, BackgroundProperty);
+				TemplateValueSource.Clear(ref _templateIsEnabled, this, IsEnabledProperty);
+				TemplateValueSource.Clear(ref _templateAutomationId, this, WAutomationProperties.AutomationIdProperty);
+				TemplateValueSource.Clear(ref _templateAccessibilityView, this, WAutomationProperties.AccessibilityViewProperty);
+			}
+			else
+			{
+				if (updateAll || propertyName == nameof(NavigationViewItemViewModel.AutomationId))
+					TemplateValueSource.Update(ref _templateAutomationId, this, WAutomationProperties.AutomationIdProperty, viewModel.AutomationId);
+				if (updateAll || propertyName == nameof(NavigationViewItemViewModel.AccessibilityView))
+					TemplateValueSource.Update(ref _templateAccessibilityView, this, WAutomationProperties.AccessibilityViewProperty, viewModel.AccessibilityView);
+				if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Content))
+					TemplateValueSource.Update(ref _templateContent, this, ContentProperty, viewModel.Content);
+				if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Icon))
+					TemplateValueSource.Update(ref _templateIcon, this, IconProperty, viewModel.Icon);
+				if (updateAll || propertyName == nameof(NavigationViewItemViewModel.Background))
+					TemplateValueSource.Update(ref _templateBackground, this, BackgroundProperty, viewModel.Background);
+				if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsEnabled))
+					TemplateValueSource.Update(ref _templateIsEnabled, this, IsEnabledProperty, viewModel.IsEnabled);
+			}
+
+			if (!_refreshItemPending && _trackingItem)
+				UpdateBadge(propertyName);
 		}
 
 		void UpdateBadge(string propertyName = null)

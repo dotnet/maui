@@ -177,6 +177,56 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task StockTabRefreshReconcilesReentrantDataContextChanges(bool replaceContext) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			item.DataContext = new NavigationViewItemViewModel { Content = "Initial tab" };
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => Equals(item.Content, "Initial tab"));
+				var intermediate = new NavigationViewItemViewModel
+				{
+					AutomationId = "Intermediate",
+					Content = "Intermediate tab",
+					Icon = new UI.Xaml.Controls.SymbolIcon()
+				};
+				var replacement = replaceContext ? new NavigationViewItemViewModel
+				{
+					AutomationId = "Final",
+					Content = "Final tab",
+					Icon = new UI.Xaml.Controls.SymbolIcon()
+				} : null;
+				var property = WNavigationViewItem.ContentProperty;
+				bool reentered = false;
+				long token = item.RegisterPropertyChangedCallback(property, (_, _) =>
+				{
+					if (Equals(item.Content, intermediate.Content))
+					{
+						reentered = true;
+						item.DataContext = replacement;
+					}
+				});
+				try
+				{
+					item.DataContext = intermediate;
+					Assert.True(reentered);
+					Assert.Same(replacement, item.DataContext);
+					Assert.Equal(replacement?.Content, item.Content);
+					Assert.Same(replacement?.Icon, item.Icon);
+					Assert.Equal(replacement?.AutomationId ?? string.Empty, NativeAutomationProperties.GetAutomationId(item));
+				}
+				finally
+				{
+					item.UnregisterPropertyChangedCallback(property, token);
+				}
+			}, MauiContext);
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task ClearingStockTabModelRestoresStyleBackground(bool clearWhileUnloaded) => InvokeOnMainThreadAsync(async () =>
 		{
 			SetupBuilder();
