@@ -174,13 +174,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						return false;
 					foreach (var other in _children.Values)
 						if (!ReferenceEquals(other, child) && other.ShiftCount != 0 &&
-							grouped.GetUniqueGroupIndex(other.Snapshot) <= groupIndex)
+							!grouped.HasOnlyGroupOccurrencesAfter(other.Snapshot, groupIndex))
+							return false;
+				}
+				if ((child is null || _children.Count > 1) && _nonUnique != 0)
+				{
+					if (groupIndex < 0 || _shiftCount == 0)
+						return false;
+					foreach (var other in _children.Values)
+						if (other.IsNonUnique && !grouped.HasOnlyGroupOccurrencesAfter(other.Snapshot, groupIndex))
 							return false;
 				}
 				if (child is null)
-					return _nonUnique == 0 && grouped.IsUniqueGroupSnapshot(snapshot);
-				if (_children.Count > 1 && _nonUnique != 0)
-					return false;
+					return grouped.IsUniqueGroupSnapshot(snapshot);
 				return child.CanOvertake(start, end) && (!replaceAcrossMoves || !child.OverlapsMove(start, end));
 			}
 
@@ -1314,9 +1320,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			bool CanOvertakeOtherGroup(MarshalingObservableCollection? other) =>
 				allowOtherGroups && GroupedSource is { } grouped && !snapshot.IsGroupedRoot &&
 				other is { IsGroupedRoot: false } && !ReferenceEquals(snapshot.OriginalCollection, other.OriginalCollection) &&
-				grouped.IsUniqueGroupSnapshot(snapshot) && grouped.IsUniqueGroupSnapshot(other) &&
-				(allowOtherGroupShifts || (_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0) ||
-					(groupIndex >= 0 && grouped.GetUniqueGroupIndex(other) > groupIndex));
+				grouped.IsUniqueGroupSnapshot(snapshot) &&
+				((groupIndex >= 0 && grouped.HasOnlyGroupOccurrencesAfter(other, groupIndex) &&
+				  (_orderedAddIndices is { Count: > 0 } || _orderedRemovalCount != 0)) ||
+				 (grouped.IsUniqueGroupSnapshot(other) &&
+				  (allowOtherGroupShifts || (_orderedAddIndices is not { Count: > 0 } && _orderedRemovalCount == 0))));
 		}
 
 		IndexedBacklog GetIndexedBacklog()

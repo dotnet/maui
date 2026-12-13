@@ -1930,11 +1930,12 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]
-		public Task MainThreadGroupedReplacementOvertakesOnlyLaterUniqueGroupInsertion(bool pendingGroupBeforeReplacement, bool repeatedPendingGroup)
+		[InlineData(true, true)]
+		public Task MainThreadGroupedReplacementOvertakesOnlyLaterGroupInsertions(bool pendingGroupBeforeReplacement, bool repeatedPendingGroup)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var other = new ObservableCollection<object> { "d" };
-			var groups = pendingGroupBeforeReplacement ? new[] { other, items }
+			var groups = pendingGroupBeforeReplacement ? repeatedPendingGroup ? new[] { other, items, other } : new[] { other, items }
 				: repeatedPendingGroup ? new[] { items, other, other } : new[] { items, other };
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
@@ -1951,14 +1952,16 @@ namespace Microsoft.Maui.DeviceTests
 					Task.Run(() => other.Add("e")).GetAwaiter().GetResult();
 					Assert.Empty(observer.Events);
 					items[1] = "y";
-					var inline = !pendingGroupBeforeReplacement && !repeatedPendingGroup;
+					var inline = !pendingGroupBeforeReplacement;
 					Assert.Equal(inline ? 1 : -1, adapter.GetPositionForItem("y"));
-					Assert.Equal(inline ? new[] { "change:1:1|a,y,c,d" } : Array.Empty<string>(), observer.Events);
+					Assert.Equal(inline ? new[] { repeatedPendingGroup ? "change:1:1|a,y,c,d,d" : "change:1:1|a,y,c,d" }
+						: Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					Assert.Equal((pendingGroupBeforeReplacement, repeatedPendingGroup) switch
 					{
-						(true, _) => new[] { "insert:1:1|d,e,a,b,c", "change:3:1|d,e,a,y,c" },
-						(_, true) => new[] { "insert:4:1|a,b,c,d,e,d", "insert:6:1|a,b,c,d,e,d,e", "change:1:1|a,y,c,d,e,d,e" },
+						(true, true) => new[] { "insert:1:1|d,e,a,b,c,d", "insert:6:1|d,e,a,b,c,d,e", "change:3:1|d,e,a,y,c,d,e" },
+						(true, false) => new[] { "insert:1:1|d,e,a,b,c", "change:3:1|d,e,a,y,c" },
+						(false, true) => new[] { "change:1:1|a,y,c,d,d", "insert:4:1|a,y,c,d,e,d", "insert:6:1|a,y,c,d,e,d,e" },
 						_ => new[] { "change:1:1|a,y,c,d", "insert:4:1|a,y,c,d,e" },
 					}, observer.Events);
 					Assert.False(observer.NotifiedDuringLayout);

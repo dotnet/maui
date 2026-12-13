@@ -60,10 +60,12 @@ namespace Microsoft.Maui.Controls
 	/// A move in an ungrouped collection or uniquely occurring group can also precede indexed background
 	/// replacements outside the moved range and insertions after it in the same collection.
 	/// With <see cref="ScrollAnchorMode.None"/> and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>,
-	/// a replacement in a uniquely occurring group can precede indexed insertions or removals in a later
-	/// uniquely occurring group because they do not shift the replacement's adapter position.
-	/// In the same mode, a uniquely occurring <c>IList</c> group can also replace a range not affected by
-	/// queued indexed moves in the same or another uniquely occurring group.
+	/// a replacement in a uniquely occurring group can precede indexed insertions or removals in another group
+	/// if all its occurrences are later and cannot shift the replacement's adapter position.
+	/// In that scroll mode, an indexed move in a uniquely occurring <c>IList</c> group can precede a trailing
+	/// removal in that group or replacements in another uniquely occurring group.
+	/// With <see cref="ScrollAnchorMode.None"/>, a uniquely occurring <c>IList</c> group can replace a range
+	/// not affected by queued indexed moves in the same or another uniquely occurring group in all three modes.
 	/// With <see cref="ScrollAnchorMode.Start"/>, <see cref="ScrollAnchorMode.End"/>, or both, the same switch
 	/// lets an indexed replacement outside native layout precede disjoint background replacements in the same
 	/// ungrouped collection or uniquely occurring group. In these anchor modes with

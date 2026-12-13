@@ -19,7 +19,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _dispatchStopped;
 		Dictionary<IEnumerable, Queue<ObservableItemsSource>> _deliveringGroupSnapshots;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
-		Dictionary<IEnumerable, (MarshalingObservableCollection Snapshot, int Index)> _uniqueSnapshots;
+		Dictionary<IEnumerable, (MarshalingObservableCollection Snapshot, int Index, bool Repeated)> _groupSnapshots;
 		readonly bool _hasGroupHeaders;
 		readonly bool _hasGroupFooters;
 		readonly GroupOffsetTable _groupOffsets = new GroupOffsetTable();
@@ -108,16 +108,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int GetUniqueGroupIndex(MarshalingObservableCollection snapshot)
 		{
-			if (_uniqueSnapshots is null)
+			return GetGroupSnapshots().TryGetValue(snapshot.OriginalCollection, out var group) &&
+				!group.Repeated && ReferenceEquals(group.Snapshot, snapshot) ? group.Index : -1;
+		}
+
+		internal bool HasOnlyGroupOccurrencesAfter(MarshalingObservableCollection snapshot, int index) =>
+			GetGroupSnapshots().TryGetValue(snapshot.OriginalCollection, out var group) && group.Index > index;
+
+		Dictionary<IEnumerable, (MarshalingObservableCollection Snapshot, int Index, bool Repeated)> GetGroupSnapshots()
+		{
+			if (_groupSnapshots is null)
 			{
-				_uniqueSnapshots = new(ReferenceEqualityComparer.Instance);
+				_groupSnapshots = new(ReferenceEqualityComparer.Instance);
 				for (int i = 0; i < _groups.Count; i++)
-					if (_groups[i] is ObservableItemsSource { Snapshot: { } child } &&
-						!_uniqueSnapshots.TryAdd(child.OriginalCollection, (child, i)))
-						_uniqueSnapshots[child.OriginalCollection] = default;
+					if (_groups[i] is ObservableItemsSource { Snapshot: { } child })
+					{
+						if (_groupSnapshots.TryGetValue(child.OriginalCollection, out var first))
+							_groupSnapshots[child.OriginalCollection] = (first.Snapshot, first.Index, true);
+						else
+							_groupSnapshots.Add(child.OriginalCollection, (child, i, false));
+					}
 			}
-			return _uniqueSnapshots.TryGetValue(snapshot.OriginalCollection, out var unique) &&
-				ReferenceEquals(unique.Snapshot, snapshot) ? unique.Index : -1;
+			return _groupSnapshots;
 		}
 
 		public void Dispose()
@@ -577,7 +589,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ClearGroupTracking()
 		{
-			_uniqueSnapshots = null;
+			_groupSnapshots = null;
 			_groupOffsets.Invalidate();
 			_liveCountGroups = 0;
 			var groups = _groups;
@@ -611,7 +623,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
 		{
-			_uniqueSnapshots = null;
+			_groupSnapshots = null;
 			if (_dispatcher is ItemsViewCollectionChangedDispatcher dispatcher)
 				dispatcher.InvalidateGroupedBacklog();
 			var prepared = _deliveringGroupSnapshots;
