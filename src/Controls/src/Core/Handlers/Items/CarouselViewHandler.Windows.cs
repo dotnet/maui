@@ -351,6 +351,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override async Task ScrollTo(ScrollToRequestEventArgs args)
 		{
+			if (InitialPositionSet && _initialVerticalLoopScrollPending && CollectionViewSource is not null
+				&& (args.Mode == ScrollToMode.Position
+					? IsValidPosition(args.Index)
+					: GetItemPositionInCarousel(args.Item) >= 0))
+			{
+				CancelInitialVerticalLoopScroll();
+			}
+
 			_centerRequestVersion++;
 			var loopableCollectionView = _centerLoopedCollectionCurrentItemOverride
 				? _loopableCollectionView
@@ -652,6 +660,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollPending && CollectionViewSource is not null
 				&& ReferenceEquals(((IElementHandler)this).VirtualView, itemsView);
 
+		void CancelInitialVerticalLoopScroll()
+		{
+			_initialVerticalLoopScrollPending = false;
+			_initialVerticalLoopIndex = -1;
+			_initialVerticalLoopScrollSettled = false;
+			if (ListViewBase is { } list)
+				list.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
+		}
+
 		void RetargetInitialVerticalLoopScroll()
 		{
 			if (!_initialVerticalLoopScrollPending || _initialVerticalLoopIndex < 0)
@@ -668,10 +685,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_initialVerticalLoopScrollPending && ItemsView?.Loop != true)
 			{
-				_initialVerticalLoopScrollPending = false;
-				_initialVerticalLoopIndex = -1;
-				_initialVerticalLoopScrollSettled = false;
-				ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
+				CancelInitialVerticalLoopScroll();
 				return;
 			}
 
@@ -1073,6 +1087,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnUserScrollStarting()
 		{
+			if (InitialPositionSet && _initialVerticalLoopScrollPending && CollectionViewSource is not null)
+				CancelInitialVerticalLoopScroll();
+
 			_isCollectionChanged = false;
 			_isCollectionChangeScrollPending = false;
 			_centerItemIndexFromScroll = -1;

@@ -722,6 +722,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LoopedVerticalCarouselHonorsScrollToDuringStartup()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			bool redirected = false;
+			carouselView.Scrolled += (_, args) =>
+			{
+				if (redirected || args.VerticalOffset <= 0
+					|| carouselView.Handler is not CarouselViewHandler handler
+					|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"))
+					return;
+
+				redirected = true;
+				carouselView.ScrollTo(3, position: ScrollToPosition.Start, animate: false);
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() => redirected && carouselView.Position == 3));
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 3);
+				Assert.True(position >= items.Length);
+				Assert.Equal(3, carouselView.Position);
+				Assert.Same(items[3], carouselView.CurrentItem);
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
