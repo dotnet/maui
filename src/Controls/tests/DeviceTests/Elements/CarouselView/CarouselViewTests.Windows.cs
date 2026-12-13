@@ -604,15 +604,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LoopedVerticalCarouselCentersExplicitInitialItemWithoutSnapPoints()
+		[Theory]
+		[InlineData(true)]
+		public async Task LoopedVerticalCarouselCentersInitialSelectionWithoutSnapPoints(bool selectByItem)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.PeekAreaInsets = new Thickness(0, 20);
 			carouselView.IsScrollAnimated = false;
-			carouselView.CurrentItem = items[1];
+			bool positionChanged = false;
+			bool selectionWasVisible = false;
+			if (selectByItem)
+			{
+				carouselView.CurrentItem = items[1];
+				carouselView.PositionChanged += (_, args) =>
+				{
+					if (positionChanged || args.CurrentPosition != 1)
+						return;
+
+					positionChanged = true;
+					if (carouselView.IsScrolling || carouselView.Handler is not CarouselViewHandler handler
+						|| handler.PlatformView.GetChildren<WScrollViewer>().SingleOrDefault()?.VerticalOffset is not > 0
+						|| handler.PlatformView.ItemsPanelRoot is not Microsoft.UI.Xaml.Controls.ItemsStackPanel panel)
+						return;
+
+					for (int index = panel.FirstVisibleIndex; index <= panel.LastVisibleIndex; index++)
+					{
+						if (index >= items.Length && index % items.Length == 1
+							&& handler.PlatformView.ContainerFromIndex(index) is WFrameworkElement { ActualHeight: > 0 })
+						{
+							selectionWasVisible = true;
+							break;
+						}
+					}
+				};
+			}
+			else
+			{
+				carouselView.Position = 1;
+				Assert.Null(carouselView.CurrentItem);
+			}
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
@@ -622,6 +654,36 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(scrollViewer.ViewportHeight - GetItemContainer(handler, position).ActualHeight > 2);
 				Assert.Equal(1, carouselView.Position);
 				Assert.Same(items[1], carouselView.CurrentItem);
+				if (selectByItem)
+					Assert.True(selectionWasVisible, "PositionChanged must follow native scrolling to the selected item.");
+			});
+		}
+
+		[Fact]
+		public async Task LoopedVerticalCarouselRetargetsPendingStartupScroll()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.CurrentItem = items[1];
+			bool redirected = false;
+			carouselView.Scrolled += (_, args) =>
+			{
+				if (redirected || args.VerticalOffset <= 0)
+					return;
+
+				redirected = true;
+				carouselView.Position = 2;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2);
+				Assert.True(position >= items.Length);
+				Assert.True(redirected);
+				Assert.Equal(2, carouselView.Position);
+				Assert.Same(items[2], carouselView.CurrentItem);
 			});
 		}
 
@@ -633,23 +695,21 @@ namespace Microsoft.Maui.DeviceTests
 			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.CurrentItem = items[1];
 			Assert.Equal(0, carouselView.Position);
-			await InvokeOnMainThreadAsync(() =>
+			var layout = new Grid { Children = { carouselView } };
+			IElementHandler disconnectedHandler = null;
+			carouselView.PositionChanged += (_, args) =>
 			{
-				var handler = CreateHandler<CarouselViewHandler>(carouselView);
-				bool disconnected = false;
-				carouselView.PositionChanged += (_, args) =>
-				{
-					if (args.CurrentPosition != 1)
-						return;
+				if (args.CurrentPosition != 1 || carouselView.Handler is not CarouselViewHandler handler)
+					return;
 
-					((IElementHandler)handler).DisconnectHandler();
-					disconnected = true;
-				};
-
-				InvokePrivateMethod(handler, "Resize", new WSize(400, 200));
-
-				Assert.True(disconnected);
-				Assert.Null(((IElementHandler)handler).VirtualView);
+				disconnectedHandler = handler;
+				disconnectedHandler.DisconnectHandler();
+			};
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				Assert.True(await Wait(() => disconnectedHandler is not null));
+				var handler = Assert.IsType<CarouselViewHandler>(disconnectedHandler);
+				Assert.Null(disconnectedHandler.VirtualView);
 				Assert.False(handler.InitialPositionSet);
 				Assert.False(GetPrivateField<bool>(handler, "_isCarouselViewReady"));
 			});
