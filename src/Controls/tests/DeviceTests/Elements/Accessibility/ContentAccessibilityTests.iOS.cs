@@ -168,6 +168,33 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task TapCountChangeDoesNotRestoreGesturesAfterSemanticsDetachesHandler() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var tap = new TapGestureRecognizer();
+			var border = new Border { Content = new BoxView(), GestureRecognizers = { tap } };
+			SemanticProperties.SetDescription(border, "Action");
+			var mapper = new PropertyMapper<IBorderView, IBorderHandler>(BorderHandler.Mapper);
+			bool detach = false;
+			mapper.AppendToMapping(nameof(IView.Semantics), (_, view) =>
+			{
+				if (detach)
+					view.Handler = null;
+			});
+			var handler = new BorderHandler(mapper);
+			InitializeViewHandler(border, handler, MauiContext);
+			var native = handler.PlatformView;
+			Assert.Single(native.GestureRecognizers!, gesture => gesture is UITapGestureRecognizer);
+
+			detach = true;
+			tap.NumberOfTapsRequired = 2;
+
+			Assert.Null(border.Handler);
+			Assert.DoesNotContain(native.GestureRecognizers ?? Array.Empty<UIGestureRecognizer>(),
+				gesture => gesture is UITapGestureRecognizer);
+		});
+
+	[Fact]
 	public async Task RadioButtonWithoutSemanticTextKeepsNativeAccessibility()
 	{
 		var radio = new RadioButton { IsChecked = true };

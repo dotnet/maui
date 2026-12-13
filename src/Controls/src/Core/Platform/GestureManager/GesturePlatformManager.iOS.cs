@@ -1267,6 +1267,9 @@ namespace Microsoft.Maui.Controls.Platform
 			_defaultAccessibilityRespondsToUserInteraction = null;
 			using var refresh = Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh();
 			bool remappedSemantics = Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler);
+			if (_disposed || !ReferenceEquals(_handler.VirtualView, _view))
+				return;
+
 			LoadRecognizers();
 			UpdateReadOnlyEntryInteraction();
 			if (remappedSemantics && _handler.PlatformView is UIView nativeView)
