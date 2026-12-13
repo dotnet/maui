@@ -160,7 +160,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool contentChange = e.PropertyName == nameof(IContentView.Content) && element is IContentView
 					&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
 #pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
-				using var frameContent = contentChange ? new FrameRenderer.ContentMappingScope(this) : default;
+				using var frameContent = contentChange ? new FrameRenderer.ContentMappingScope(this, trackRoleWrites: true) : default;
 #pragma warning restore CS0618
 				if (e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
 					|| (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName

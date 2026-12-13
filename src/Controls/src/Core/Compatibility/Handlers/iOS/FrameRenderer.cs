@@ -44,12 +44,14 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			readonly FrameRenderer _renderer;
 			readonly FrameRenderer _previousRenderer;
 			readonly (IContentView View, IView Content, bool IsElement, bool GroupsChildren)? _previousRole;
+			readonly ContentSemantics.ContentRoleWriteScope _roleWrite;
 
-			internal ContentMappingScope(IElementHandler handler)
+			internal ContentMappingScope(IElementHandler handler, bool trackRoleWrites = false)
 			{
 				_renderer = RuntimeFeature.IsAccessibilityContentHierarchyEnabled ? handler as FrameRenderer : null;
 				_previousRenderer = s_mappingContent;
 				_previousRole = s_mappedContentRole;
+				_roleWrite = new(trackRoleWrites ? _renderer?._actualView : null);
 				if (_renderer is not null)
 				{
 					s_mappingContent = _renderer;
@@ -68,17 +70,18 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				s_mappedContentRole = null;
 				bool isElement = native.IsAccessibilityElement;
 				bool groupsChildren = native.ShouldGroupAccessibilityChildren;
+				bool hasMappedRole = _roleWrite.Role.HasValue;
 				ContentSemantics.RefreshContentSemantics(_renderer);
 				if (!_renderer._isDisposed && ReferenceEquals(_renderer._actualView, native)
 					&& ReferenceEquals(_renderer.Element, role.View)
 					&& ReferenceEquals(role.View.PresentedContent, role.Content))
 				{
 					// The native child tree is now final, but a mapper's host override still wins.
-					if (isElement != role.IsElement)
+					if (hasMappedRole || isElement != role.IsElement)
 						native.IsAccessibilityElement = isElement;
 					if (groupsChildren != role.GroupsChildren)
 						native.ShouldGroupAccessibilityChildren = groupsChildren;
-					else if (isElement && isElement != role.IsElement)
+					else if (isElement && (hasMappedRole || isElement != role.IsElement))
 						native.ShouldGroupAccessibilityChildren = false;
 				}
 
@@ -87,6 +90,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			public void Dispose()
 			{
+				_roleWrite.Dispose();
 				if (_renderer is not null)
 				{
 					s_mappingContent = _previousRenderer;
@@ -166,7 +170,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& !_isDisposed && _actualView is { } native
 					&& view is IContentView owner && ReferenceEquals(Element, owner)
 					&& ReferenceEquals(owner.PresentedContent, content))
+				{
 					s_mappedContentRole = (owner, owner.PresentedContent, native.IsAccessibilityElement, native.ShouldGroupAccessibilityChildren);
+					ContentSemantics.ResetContentRoleWrite(native);
+				}
 			}
 		}
 
