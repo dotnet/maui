@@ -267,6 +267,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			base.ViewDidLayoutSubviews();
 
 			InvalidateMeasureIfContentSizeChanged(afterLayout: true);
+
+			// Update the horizontal EmptyView as UIKit resolves supplementary size estimates.
+			if (IsHorizontal
+				&& CollectionView?.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout layout
+				&& layout.IsEmptyViewAttached
+				&& layout.ConsumeSupplementaryWidthsChanged())
+			{
+				LayoutEmptyView();
+			}
 		}
 
 		void InvalidateLayoutIfItemsMeasureChanged()
@@ -656,7 +665,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			if (_emptyViewDisplayed)
 			{
 				// Preserve empty-slot measurement independently of the template's rendered size.
-				return _emptyViewSlotSize.ToSize();
+				var size = _emptyViewSlotSize.ToSize();
+				if (CollectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout { IsEmptyViewAttached: true } layout)
+				{
+					size.Width = Math.Max(size.Width, layout.CollectionViewContentSize.Width);
+					size.Height = CollectionView.Bounds.Height;
+				}
+
+				return size;
 			}
 
 			return CollectionView.CollectionViewLayout.CollectionViewContentSize.ToSize();
@@ -799,6 +815,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
+		internal bool IsEmptyViewAttached => _emptyUIView?.Superview is not null;
+
+		private protected nfloat MeasureEmptyViewWidth(CGSize availableSize) =>
+			_emptyViewFormsElement is IView view
+				? (nfloat)view.Measure(availableSize.Width, availableSize.Height).Width
+				: _emptyUIView?.SizeThatFits(availableSize).Width ?? 0;
+
 		void ShowEmptyView()
 		{
 			if (_emptyViewDisplayed || _emptyUIView == null)
@@ -830,6 +853,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_emptyUIView.RemoveFromSuperview();
 
 			_emptyViewDisplayed = false;
+
+			if (CollectionView.CollectionViewLayout is LayoutFactory2.CustomUICollectionViewCompositionalLayout { IsEmptyViewAttached: true } layout)
+			{
+				layout.SetEmptyView(CGRect.Empty, false);
+			}
 		}
 
 		void TearDownEmptyView()
@@ -844,7 +872,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_emptyViewSlotSize = CGSize.Empty;
 		}
 
-		virtual internal CGRect LayoutEmptyView()
+		virtual internal CGRect LayoutEmptyView() => LayoutEmptyView(frameIsCollectionLocal: false);
+
+		private protected CGRect LayoutEmptyView(bool frameIsCollectionLocal)
 		{
 			if (!_initialized || _emptyUIView == null || _emptyUIView.Superview == null)
 			{
@@ -856,8 +886,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var isWrapped = _emptyUIView is GeneralWrapperView;
 			var nativeFrame = frame;
 
-			// Direct templates use collection-local coordinates, retaining the header offset.
-			if (!isWrapped && _emptyViewFormsElement != null)
+			// The legacy slot needs converting for direct templates; the horizontal slot is already local.
+			if (!frameIsCollectionLocal && !isWrapped && _emptyViewFormsElement != null)
 			{
 				nativeFrame.X = CollectionView.Bounds.X;
 				nativeFrame.Y -= CollectionView.Frame.Y;
@@ -873,6 +903,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				// Only wrapped content uses local coordinates; templates are direct CollectionView children.
 				var bounds = isWrapped ? new Rect(0, 0, frame.Width, frame.Height) : nativeFrame.ToRectangle();
+				if (frameIsCollectionLocal && !isWrapped &&
+					CollectionView.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft)
+				{
+					// Reflect the slot before MAUI mirrors the direct child, so RTL alignment stays within the slot.
+					var viewport = CollectionView.Bounds;
+					bounds.X = viewport.X + viewport.Right - nativeFrame.Right;
+				}
+
 				_emptyViewFormsElement.Arrange(bounds);
 
 				if (!isWrapped)

@@ -6,6 +6,8 @@ using Xunit;
 using AContext = Android.Content.Context;
 using AInsets = AndroidX.Core.Graphics.Insets;
 using AView = Android.Views.View;
+using SoftInput = Android.Views.SoftInput;
+using WindowManagerLayoutParams = Android.Views.WindowManagerLayoutParams;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -94,6 +96,34 @@ namespace Microsoft.Maui.DeviceTests
 				// for the remainder of the animation
 				listener.OnApplyWindowInsets(exempt, insets);
 				Assert.Equal(1, exempt.HandledCount);
+
+				listener.OnEnd(animation);
+			});
+		}
+
+		[Theory]
+		[InlineData(SoftInput.AdjustResize, true)]
+		[InlineData(SoftInput.AdjustPan, false)]
+		[InlineData(SoftInput.AdjustNothing, false)]
+		[InlineData(SoftInput.AdjustUnspecified, false)]
+		public async Task ResizeWindowAppliesImeInsetsWhenTheAnimationStarts(SoftInput adjustMode, bool appliesDuringAnimation)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var listener = new MauiWindowInsetListener();
+				var view = new InsetRecordingView(MauiContext.Context!)
+				{
+					LayoutParameters = new WindowManagerLayoutParams { SoftInputMode = adjustMode }
+				};
+				var insets = CreateInsets();
+				var animation = CreateImeAnimation();
+
+				listener.OnApplyWindowInsets(view, insets);
+				Assert.Equal(1, view.HandledCount);
+
+				listener.OnPrepare(animation);
+				listener.OnApplyWindowInsets(view, insets);
+				Assert.Equal(appliesDuringAnimation ? 2 : 1, view.HandledCount);
 
 				listener.OnEnd(animation);
 			});

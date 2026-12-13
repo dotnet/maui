@@ -25,6 +25,196 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CollectionViewTests
 	{
+		static UICollectionViewLayoutAttributes GetGlobalSupplementaryAttributes(UICollectionViewLayout layout, NSString kind)
+		{
+			// Layout-wide boundary elements do not use a section item index path.
+			var attributes = layout.LayoutAttributesForElementsInRect(new CGRect(CGPoint.Empty, layout.CollectionViewContentSize));
+			return Array.Find(attributes, item => item.RepresentedElementKind == kind);
+		}
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, true)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, true)]
+		public async Task HorizontalEmptyViewWithHeaderFooterRendersInEitherPropertyOrder(bool setLayoutFirst, bool useViewEmptyView, bool useLongText)
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+					handlers.AddHandler<Label, LabelHandler>();
+					handlers.AddHandler<Grid, LayoutHandler>();
+				});
+			});
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 320,
+				HeightRequest = 240
+			};
+			var headerText = useLongText ? "CollectionView Header(String)" : "Header";
+			var footerText = useLongText ? "CollectionView Footer(String)" : "Footer";
+			var emptyText = useLongText ? "No Items Available(Grid View)" : "Empty";
+			object emptyView = useViewEmptyView
+				? new Grid
+				{
+					Padding = 10,
+					Children = { new Label { Text = emptyText } }
+				}
+				: emptyText;
+			var frame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(frame, collectionView);
+
+				var platformView = handler.Controller.CollectionView;
+				var originalInset = platformView.ContentInset;
+				Action[] updates = setLayoutFirst
+					? new Action[]
+					{
+						() => collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+						() => collectionView.Header = headerText,
+						() => collectionView.Footer = footerText,
+						() => collectionView.EmptyView = emptyView
+					}
+					: new Action[]
+					{
+						() => collectionView.EmptyView = emptyView,
+						() => collectionView.Footer = footerText,
+						() => collectionView.Header = headerText,
+						() => collectionView.ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal)
+					};
+
+				foreach (var update in updates)
+				{
+					update();
+					platformView.SetNeedsLayout();
+					platformView.LayoutIfNeeded();
+				}
+
+				var layout = platformView.CollectionViewLayout;
+				UICollectionViewLayoutAttributes GetSupplementaryAttributes(NSString kind)
+				{
+					var attributes = layout.LayoutAttributesForElementsInRect(new CGRect(CGPoint.Empty, layout.CollectionViewContentSize));
+					return Array.Find(attributes, item => item.RepresentedElementKind == kind);
+				}
+
+				await AssertEventually(() =>
+				{
+					var header = GetSupplementaryAttributes(UICollectionElementKindSectionKey.Header);
+					var footer = GetSupplementaryAttributes(UICollectionElementKindSectionKey.Footer);
+					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+
+					return header is not null && header.Frame.Width > 0
+						&& footer is not null && footer.Frame.Width > 0
+						&& empty is not null && !empty.Hidden && empty.Frame.Width > 0 && empty.Frame.Height > 0
+						&& header.Frame.Right <= empty.Frame.X + 1
+						&& Math.Abs((double)(footer.Frame.X - empty.Frame.Right)) <= 1
+						&& platformView.ContentSize.Width >= footer.Frame.Right - 1;
+				}, message: "Horizontal CollectionView should reserve scrollable space for its EmptyView in either property order.");
+
+				await AssertEventually(() =>
+				{
+					// Scrolling can replace UIKit's estimated footer width and change the end offset.
+					var endOffset = Math.Max(0, (double)(platformView.ContentSize.Width - platformView.Bounds.Width));
+					platformView.SetContentOffset(new CGPoint(endOffset, 0), false);
+					platformView.LayoutIfNeeded();
+
+					var header = GetSupplementaryAttributes(UICollectionElementKindSectionKey.Header);
+					var footer = Array.Find(platformView.GetVisibleSupplementaryViews(UICollectionElementKindSectionKey.Footer),
+						view => !view.Hidden && view.Tag == StructuredItemsViewController2<ReorderableItemsView>.FooterTag);
+					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+					return header is not null && footer is not null && empty is not null
+						&& !empty.Hidden && empty.Frame.Width > 0 && empty.Frame.Height > 0
+						&& header.Frame.Right <= empty.Frame.X + 1
+						&& footer.Frame.IntersectsWith(platformView.Bounds)
+						&& footer.Frame.Right <= platformView.Bounds.Right + 1
+						&& Math.Abs((double)(footer.Frame.X - empty.Frame.Right)) <= 1
+						&& platformView.ContentSize.Width >= footer.Frame.Right - 1
+						&& (!useLongText || (header.Frame.Width + footer.Frame.Width > platformView.Bounds.Width
+							&& platformView.ContentSize.Width > platformView.Bounds.Width));
+				}, message: "The footer's trailing edge should be reachable after scrolling to the end.");
+
+				Assert.Equal(originalInset, platformView.ContentInset);
+				var emptyFrame = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag).Frame;
+				var contentWidth = platformView.ContentSize.Width;
+
+				platformView.SetContentOffset(CGPoint.Empty, false);
+				collectionView.EmptyView = null;
+				platformView.SetNeedsLayout();
+				platformView.LayoutIfNeeded();
+
+				await AssertEventually(() =>
+				{
+					var footer = GetSupplementaryAttributes(UICollectionElementKindSectionKey.Footer);
+					return platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is null
+						&& footer is not null && footer.Frame.X < emptyFrame.Right - 1
+						&& platformView.ContentSize.Width < contentWidth - 1;
+				}, message: "Clearing EmptyView should remove its reserved space.");
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalEmptyViewPreMountMeasurementUsesAvailableHeight(bool useMaximumHeight)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView
+				{
+					ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+					EmptyView = new Label { Text = "Empty", WidthRequest = 200, HeightRequest = 100 }
+				};
+				if (useMaximumHeight)
+				{
+					collectionView.MaximumHeightRequest = 240;
+				}
+
+				var handler = new CollectionViewHandler2();
+				handler.SetMauiContext(MauiContext);
+				collectionView.Handler = handler;
+				try
+				{
+					var platformView = handler.Controller.CollectionView;
+					Assert.Null(platformView.Window);
+					var originalFrame = platformView.Frame;
+					Assert.Equal(0, (double)platformView.Bounds.Height);
+					Assert.True(handler.Controller.GetSize().Width > 0);
+
+					if (useMaximumHeight)
+					{
+						Assert.Equal(240, handler.GetDesiredSize(320, double.PositiveInfinity).Height, 1);
+						Assert.Equal(originalFrame, platformView.Frame);
+					}
+					else
+					{
+						Assert.Equal(0, handler.GetDesiredSize(320, double.PositiveInfinity).Height);
+						Assert.Equal(originalFrame, platformView.Frame);
+
+						Assert.Equal(240, handler.GetDesiredSize(320, 240).Height, 1);
+						Assert.Equal(originalFrame, platformView.Frame);
+
+						Assert.Equal(320, handler.GetDesiredSize(320, 320).Height, 1);
+						Assert.Equal(originalFrame, platformView.Frame);
+					}
+				}
+				finally
+				{
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
@@ -95,6 +285,392 @@ namespace Microsoft.Maui.DeviceTests
 
 					((IElementHandler)handler).DisconnectHandler();
 				}
+			});
+		}
+
+		[Fact]
+		public async Task HorizontalEmptyViewDesiredWidthIncludesHeaderAndFooterAndShrinksWhenCleared()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				handlers.AddHandler<Label, LabelHandler>();
+				handlers.AddHandler<Grid, LayoutHandler>();
+			}));
+
+			const double headerWidth = 80;
+			const double emptyWidth = 200;
+			const double footerWidth = 100;
+			const double height = 240;
+			var collectionView = new CollectionView
+			{
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				Header = new Label { Text = "Header", WidthRequest = headerWidth },
+				EmptyView = new Label { Text = "Empty", WidthRequest = emptyWidth },
+				Footer = new Label { Text = "Footer", WidthRequest = footerWidth }
+			};
+			var container = new Grid
+			{
+				WidthRequest = 320,
+				HeightRequest = height,
+				Children = { collectionView }
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(container, async _ =>
+			{
+				var handler = Assert.IsType<CollectionViewHandler2>(collectionView.Handler);
+				var platformView = handler.Controller.CollectionView;
+
+				await AssertEventually(() =>
+				{
+					var header = GetGlobalSupplementaryAttributes(platformView.CollectionViewLayout, UICollectionElementKindSectionKey.Header);
+					return header is not null && Math.Abs((double)header.Frame.Width - headerWidth) < 1;
+				}, message: "The header should self-size before measuring the horizontal CollectionView.");
+
+				await AssertEventually(() =>
+				{
+					var endOffset = Math.Max(0, (double)(platformView.ContentSize.Width - platformView.Bounds.Width));
+					platformView.SetContentOffset(new CGPoint(endOffset, 0), false);
+					platformView.LayoutIfNeeded();
+
+					var layout = platformView.CollectionViewLayout;
+					var header = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
+					var footer = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer);
+					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+					var desiredSize = handler.GetDesiredSize(double.PositiveInfinity, height);
+
+					return header is not null && footer is not null && empty is not null
+						&& Math.Abs((double)header.Frame.Width - headerWidth) < 1
+						&& Math.Abs((double)footer.Frame.Width - footerWidth) < 1
+						&& Math.Abs((double)empty.Frame.Width - emptyWidth) < 1
+						&& Math.Abs(desiredSize.Width - (headerWidth + emptyWidth + footerWidth)) < 1;
+				}, message: "Without WidthRequest, the measured width should include the header, EmptyView, and footer.");
+
+				platformView.SetContentOffset(CGPoint.Empty, false);
+				collectionView.EmptyView = null;
+				platformView.SetNeedsLayout();
+				platformView.LayoutIfNeeded();
+
+				await AssertEventually(() =>
+				{
+					var desiredSize = handler.GetDesiredSize(double.PositiveInfinity, height);
+					return platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is null
+						&& Math.Abs(desiredSize.Width - (headerWidth + footerWidth)) < 1;
+				}, message: "Clearing EmptyView should shrink the measured width to the header and footer.");
+			});
+		}
+
+		[Theory]
+		[InlineData(FlowDirection.LeftToRight)]
+		[InlineData(FlowDirection.RightToLeft)]
+		public async Task HorizontalEmptyViewTemplateReservesRequestedWidth(FlowDirection flowDirection)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+
+			const double emptyWidth = 200;
+			const double headerWidth = 180;
+			const double footerWidth = 240;
+			const double collectionOffset = 60;
+			Label realizedTemplate = null;
+			var collectionView = new CollectionView
+			{
+				FlowDirection = flowDirection,
+				WidthRequest = 320,
+				HeightRequest = 240,
+				ItemsSource = Array.Empty<string>(),
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				Header = new Label { Text = "Header", WidthRequest = headerWidth },
+				Footer = new Label { Text = "Footer", WidthRequest = footerWidth },
+				EmptyView = "Empty",
+				EmptyViewTemplate = new DataTemplate(() => realizedTemplate = new Label
+				{
+					Text = "Empty",
+					WidthRequest = emptyWidth
+				})
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				var controller = handler.Controller;
+				var platformView = controller.CollectionView;
+				var isRightToLeft = flowDirection == FlowDirection.RightToLeft;
+				var expectedDirection = isRightToLeft
+					? UIUserInterfaceLayoutDirection.RightToLeft
+					: UIUserInterfaceLayoutDirection.LeftToRight;
+				Assert.Equal(expectedDirection, platformView.EffectiveUserInterfaceLayoutDirection);
+
+				CGRect? GetTemplateFrame()
+				{
+					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+					return empty is { Hidden: false } && empty.Superview == platformView
+						&& ReferenceEquals(empty, realizedTemplate?.Handler?.PlatformView)
+						? empty.ConvertRectToView(empty.Bounds, platformView)
+						: null;
+				}
+
+				await AssertEventually(() =>
+				{
+					platformView.LayoutIfNeeded();
+					return GetTemplateFrame().HasValue;
+				}, message: "The EmptyViewTemplate root should be attached directly.");
+
+				double GetEdgeOffset(bool atEnd)
+				{
+					var inset = platformView.AdjustedContentInset;
+					var start = -(double)inset.Left;
+					return atEnd
+						? Math.Max(start, (double)(platformView.ContentSize.Width - platformView.Bounds.Width + inset.Right))
+						: start;
+				}
+
+				CGRect? GetVisibleSupplementaryFrame(NSString kind)
+				{
+					var view = Array.Find(platformView.GetVisibleSupplementaryViews(kind), view => !view.Hidden
+						&& view.ConvertRectToView(view.Bounds, platformView).IntersectsWith(platformView.Bounds));
+					return view?.ConvertRectToView(view.Bounds, platformView);
+				}
+
+				void ScrollTo(double offset)
+				{
+					platformView.SetContentOffset(new CGPoint(offset, -platformView.AdjustedContentInset.Top), false);
+					platformView.SetNeedsLayout();
+					platformView.LayoutIfNeeded();
+				}
+
+				var headerKind = UICollectionElementKindSectionKey.Header;
+				var footerKind = UICollectionElementKindSectionKey.Footer;
+				await AssertEventually(() =>
+				{
+					ScrollTo(GetEdgeOffset(atEnd: isRightToLeft));
+					return GetVisibleSupplementaryFrame(headerKind) is CGRect header
+						&& Math.Abs((double)header.Width - headerWidth) < 1;
+				}, message: "The header should self-size at the leading scroll edge.");
+
+				bool IsTemplateFrame(CGRect frame) =>
+					frame.Height > 0 && Math.Abs((double)frame.Width - emptyWidth) < 1
+					&& Math.Abs((double)frame.Y) < 1;
+
+				bool AtCollectionOffset(Func<bool> checkGeometry)
+				{
+					// Set the native origin used by EmptyView layout, not the outer MAUI layout's padding.
+					var originalFrame = platformView.Frame;
+					try
+					{
+						platformView.Frame = new CGRect(originalFrame.X, collectionOffset, originalFrame.Width, originalFrame.Height);
+						return checkGeometry() && Math.Abs((double)platformView.Frame.Y - collectionOffset) < 1;
+					}
+					finally
+					{
+						platformView.Frame = originalFrame;
+						controller.LayoutEmptyView();
+					}
+				}
+
+				await AssertEventually(() => AtCollectionOffset(() =>
+				{
+					ScrollTo(GetEdgeOffset(atEnd: !isRightToLeft));
+					controller.LayoutEmptyView();
+
+					return GetTemplateFrame() is CGRect frame && IsTemplateFrame(frame)
+						&& GetVisibleSupplementaryFrame(footerKind) is CGRect footer
+						&& Math.Abs((double)footer.Width - footerWidth) < 1
+						&& GetEdgeOffset(atEnd: true) - GetEdgeOffset(atEnd: false) > 1
+						&& Math.Abs((double)platformView.ContentOffset.X - GetEdgeOffset(atEnd: !isRightToLeft)) < 1
+						&& (isRightToLeft ? footer.X >= platformView.Bounds.X - 1 : footer.Right <= platformView.Bounds.Right + 1)
+						&& platformView.ContentSize.Width >= headerWidth + emptyWidth + footerWidth - 1;
+				}), message: "Horizontal EmptyView should reserve the template root's requested width at the trailing edge.");
+
+				await AssertEventually(() => AtCollectionOffset(() =>
+				{
+					// The middle viewport intersects both supplementaries once they are self-sized.
+					ScrollTo((GetEdgeOffset(atEnd: false) + GetEdgeOffset(atEnd: true)) / 2);
+					controller.LayoutEmptyView();
+
+					return GetTemplateFrame() is CGRect frame && IsTemplateFrame(frame)
+						&& GetVisibleSupplementaryFrame(headerKind) is CGRect header
+						&& GetVisibleSupplementaryFrame(footerKind) is CGRect footer
+						&& Math.Abs((double)header.Width - headerWidth) < 1
+						&& Math.Abs((double)footer.Width - footerWidth) < 1
+						&& Math.Abs((double)(isRightToLeft ? frame.Right - header.X : frame.X - header.Right)) < 1
+						&& Math.Abs((double)(isRightToLeft ? footer.Right - frame.X : footer.X - frame.Right)) < 1;
+				}), message: "The direct template should sit between both sized boundary views at collection-local Y=0.");
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task HorizontalEmptyViewSnappingBypassRequiresOptInAndReservedWidth(bool useVisibleEmptyView)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				handlers.AddHandler<Label, LabelHandler>();
+				handlers.AddHandler<Grid, LayoutHandler>();
+			}));
+
+			var headerWidth = useVisibleEmptyView ? 110 : 400;
+			const double offsetInsideElement = 20;
+			const double subpixelWidth = 0.25;
+			var items = new ObservableCollection<string>();
+			View emptyView = useVisibleEmptyView
+				? new Label { Text = "Empty", WidthRequest = 180 }
+				: new Grid { WidthRequest = subpixelWidth, HeightRequest = 0 };
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 180,
+				HeightRequest = 180,
+				ItemsSource = items,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal)
+				{
+					SnapPointsType = SnapPointsType.Mandatory,
+					SnapPointsAlignment = SnapPointsAlignment.Start
+				},
+				Header = new Label { Text = "Header", WidthRequest = headerWidth },
+				EmptyView = emptyView,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Item", WidthRequest = 260 })
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				var platformView = handler.Controller.CollectionView;
+				var layout = platformView.CollectionViewLayout;
+				var emptyOffset = CGPoint.Empty;
+				await AssertEventually(() =>
+				{
+					var header = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
+					var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+					if (header is null || empty is null || Math.Abs((double)empty.Frame.Width - emptyView.WidthRequest) >= 0.01)
+						return false;
+
+					// The header is the only native layout attribute in this viewport, so Mandatory would snap to it.
+					emptyOffset = new CGPoint(header.Frame.X + offsetInsideElement, 0);
+					if (Math.Abs((double)header.Frame.Width - headerWidth) >= 1
+						|| platformView.ContentSize.Width <= emptyOffset.X + platformView.Bounds.Width)
+						return false;
+
+					var attributes = layout.LayoutAttributesForElementsInRect(new CGRect(emptyOffset, platformView.Bounds.Size));
+					return attributes.Length == 1 && attributes[0].RepresentedElementKind == UICollectionElementKindSectionKey.Header;
+				});
+				const string switchName = LayoutFactory2.CustomUICollectionViewCompositionalLayout.DisableHorizontalEmptyViewSnappingSwitch;
+				var velocity = new CGPoint(1, 0);
+				var headerStart = (double)(emptyOffset.X - offsetInsideElement);
+
+				if (!AppContext.TryGetSwitch(switchName, out _))
+				{
+					Assert.Equal(headerStart, (double)layout.TargetContentOffset(emptyOffset, velocity).X, 0.01);
+				}
+
+				CGPoint GetTargetOffset(CGPoint proposed, bool disableSnapping)
+				{
+					AppContext.TryGetSwitch(switchName, out var previous);
+					try
+					{
+						AppContext.SetSwitch(switchName, disableSnapping);
+						return layout.TargetContentOffset(proposed, velocity);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, previous);
+					}
+				}
+
+				Assert.Equal(headerStart, (double)GetTargetOffset(emptyOffset, disableSnapping: false).X, 0.01);
+				Assert.Equal(emptyOffset, GetTargetOffset(emptyOffset, disableSnapping: true));
+
+				if (!useVisibleEmptyView)
+				{
+					emptyView.WidthRequest = 0;
+					handler.Controller.LayoutEmptyView();
+					await AssertEventually(() =>
+						platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is { } empty && empty.Frame.Width == 0
+						&& Math.Abs((double)GetTargetOffset(emptyOffset, disableSnapping: true).X - headerStart) < 1,
+						message: "Shrinking the EmptyView from a subpixel reservation to zero should restore header snapping.");
+					return;
+				}
+
+				items.Add("Item");
+				var itemIndexPath = NSIndexPath.FromItemSection(0, 0);
+				await AssertEventually(() =>
+				{
+					if (platformView.NumberOfItemsInSection(0) != 1
+						|| platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is not null
+						|| layout.LayoutAttributesForItem(itemIndexPath) is not { } item)
+						return false;
+
+					var proposed = new CGPoint(item.Frame.X + offsetInsideElement, 0);
+					return item.Frame.Width > offsetInsideElement + platformView.Bounds.Width
+						&& platformView.ContentSize.Width > proposed.X + platformView.Bounds.Width
+						&& Math.Abs((double)(GetTargetOffset(proposed, disableSnapping: true).X - item.Frame.X)) < 1;
+				}, message: "Mandatory snapping should align to the item after the EmptyView detaches.");
+				Assert.Same(layout, platformView.CollectionViewLayout);
+			});
+		}
+
+		[Fact]
+		public async Task HorizontalGroupedEmptyViewWithNoGroupsPreservesExistingSlot()
+		{
+			SetupBuilder();
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 320,
+				HeightRequest = 240,
+				IsGrouped = true,
+				ItemsSource = Array.Empty<ObservableCollection<string>>(),
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal),
+				Header = new Label { Text = "Header", WidthRequest = 80 },
+				Footer = new Label { Text = "Footer", WidthRequest = 100 }
+			};
+			var initialFrame = collectionView.Frame;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await WaitForUIUpdate(initialFrame, collectionView);
+				var controller = handler.Controller;
+				var platformView = controller.CollectionView;
+				var layout = Assert.IsType<LayoutFactory2.CustomUICollectionViewCompositionalLayout>(platformView.CollectionViewLayout);
+				await AssertEventually(() => platformView.Bounds.Width > 0 && platformView.Bounds.Height > 0);
+				Assert.Equal(0, (int)platformView.NumberOfSections());
+				platformView.LayoutIfNeeded();
+
+				var originalWidth = layout.CollectionViewContentSize.Width;
+				var originalHeader = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
+				Assert.NotNull(originalHeader);
+				var originalHeaderFrame = originalHeader.Frame;
+				var originalFooterFrame = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer)?.Frame;
+				collectionView.EmptyView = new Label { Text = "Empty", WidthRequest = 500 };
+				await AssertEventually(() => platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag) is not null);
+				var slot = controller.LayoutEmptyView();
+				platformView.LayoutIfNeeded();
+				var empty = platformView.ViewWithTag(ItemsViewController2<ReorderableItemsView>.EmptyTag);
+
+				Assert.NotNull(empty);
+				Assert.Equal(0, (int)platformView.NumberOfSections());
+				var header = GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Header);
+				Assert.NotNull(header);
+				Assert.Equal(originalHeaderFrame, header.Frame);
+				Assert.Equal(originalFooterFrame, GetGlobalSupplementaryAttributes(layout, UICollectionElementKindSectionKey.Footer)?.Frame);
+				var headerHeight = platformView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.HeaderTag)?.Frame.Height ?? 0;
+				var footerHeight = platformView.ViewWithTag(StructuredItemsViewController2<ReorderableItemsView>.FooterTag)?.Frame.Height ?? 0;
+				Assert.Equal(platformView.Frame.X, slot.X, 1);
+				Assert.Equal(platformView.Frame.Y + headerHeight, slot.Y, 1);
+				Assert.Equal(platformView.Frame.Width, slot.Width, 1);
+				Assert.Equal(Math.Abs(platformView.Frame.Height - headerHeight - footerHeight), slot.Height, 1);
+				Assert.Equal(slot.X, empty.Frame.X, 1);
+				Assert.Equal(slot.Y, empty.Frame.Y, 1);
+				Assert.Equal(slot.Width, empty.Frame.Width, 1);
+				Assert.Equal(slot.Height, empty.Frame.Height, 1);
+				Assert.Equal(originalWidth, layout.CollectionViewContentSize.Width, 1);
+				Assert.False(layout.IsEmptyViewAttached);
 			});
 		}
 

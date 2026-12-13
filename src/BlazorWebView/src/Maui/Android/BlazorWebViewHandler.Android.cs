@@ -41,6 +41,7 @@ namespace Microsoft.AspNetCore.Components.WebView.Maui
 #pragma warning restore 618
 			};
 #pragma warning restore CA1416, CA1412, CA1422 // Validate platform compatibility
+			blazorAndroidWebView.ReapplyAppCompatNightMode();
 
 			BlazorAndroidWebView.SetWebContentsDebuggingEnabled(enabled: DeveloperTools.Enabled);
 
