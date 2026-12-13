@@ -10,3 +10,4 @@
 
 :root { --space: calc(1rem + 4px); }
 .nested { padding: calc(var(--space) / 2); }
+.unit-like-placeholder { -maui-placeholder: 20px; }

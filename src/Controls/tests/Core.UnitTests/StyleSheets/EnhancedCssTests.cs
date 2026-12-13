@@ -822,6 +822,20 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			return StyleSheet.FromResource("ResourceFixtures/cascade.css", typeof(EnhancedCssTests).Assembly);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void UnitLikePlaceholderIsAppliedAsText(bool compiled)
+		{
+			var entry = new Entry { StyleClass = ["unit-like-placeholder"] };
+			var sheet = compiled ? GetGeneratedCascadeSheet() : StyleSheet.FromString(
+				".unit-like-placeholder { -maui-placeholder: 20px; }");
+			var page = new ContentPage { Content = entry };
+			page.Resources.Add(sheet);
+
+			Assert.Equal("20px", entry.Placeholder);
+		}
+
 		[Fact]
 		public void MediaQueriesAcceptNewlinesAndCommaLists()
 		{
