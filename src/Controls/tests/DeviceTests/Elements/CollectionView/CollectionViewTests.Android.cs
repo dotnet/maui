@@ -3222,6 +3222,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false, 4)]
+		[InlineData(true, false, 4)]
+		[InlineData(true, true, 2)]
+		public async Task UniqueIndexlessMultiGroupRefreshIncludesAliasUnlessStrict(bool legacy, bool strict, int rows)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
+				var first = new List<string> { "Old" };
+				var second = new List<string> { "Second" };
+				var groups = new IndexlessGroupCollection { first, second, new List<string> { "Third" }, first };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, legacy);
+					System.AppContext.SetSwitch(strictSwitch, strict);
+					first[0] = "New";
+					groups.RefreshRangeWithoutIndex(new object[] { first, second });
+					Assert.Equal(("Change", 0, rows), Assert.Single(notifier.Changes));
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, 4)]
 		[InlineData(1, 2)]
 		public async Task IndexedEqualSizeReplacementRetainsHistoricalRangeWhenInBounds(int index, int changedRows)
