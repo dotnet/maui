@@ -117,6 +117,8 @@ function Invoke-TestWithTimeout([string] $Dotnet, [string[]] $Arguments) {
     $start = [Diagnostics.ProcessStartInfo]::new($Dotnet)
     $Arguments | ForEach-Object { $start.ArgumentList.Add($_) }
     $start.UseShellExecute = $false
+    # Push-Location does not change the process working directory, and global.json (MTP runner) is found from it.
+    $start.WorkingDirectory = (Get-Location).ProviderPath
     $process = [Diagnostics.Process]::Start($start)
     if ($process.WaitForExit([int]([TimeSpan]::FromMinutes($TestTimeoutMinutes).TotalMilliseconds))) {
         $process.WaitForExit()
