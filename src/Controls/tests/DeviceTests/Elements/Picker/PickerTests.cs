@@ -584,7 +584,6 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-#if ANDROID || IOS || MACCATALYST
 		sealed class NamedOption(int id, string name)
 		{
 			public int Id { get; } = id;
@@ -617,20 +616,28 @@ namespace Microsoft.Maui.DeviceTests
 
 			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
 			{
-				Assert.Equal("Before", handler.PlatformView.Text);
+				string MappedText()
+				{
+#if WINDOWS
+					return (string)handler.PlatformView.SelectedItem;
+#else
+					return handler.PlatformView.Text;
+#endif
+				}
+				Assert.Equal("Before", MappedText());
 				var originalMapper = handler._mapper;
 				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
 				var observed = new List<(string, string)>();
 				var unselectedSnapshot = picker.Items[1];
 				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) => unselectedSnapshot = view.Items[1]);
 				mapper.PrependToMapping(nameof(Picker.ItemsSource), (_, _) =>
-					observed.Add((handler.PlatformView.Text, unselectedSnapshot)));
+					observed.Add((MappedText(), unselectedSnapshot)));
 				handler._mapper = mapper;
 				try
 				{
 					parent.BindingContext = new NamedOptionContext([new(1, selectedName), new(2, unselectedName)], 0);
 					Assert.Equal((selectedName, unselectedName), Assert.Single(observed));
-					Assert.Equal(selectedName, handler.PlatformView.Text);
+					Assert.Equal(selectedName, MappedText());
 				}
 				finally
 				{
@@ -639,6 +646,7 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 		}
 
+#if ANDROID || IOS || MACCATALYST
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

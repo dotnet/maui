@@ -1685,7 +1685,7 @@ namespace Microsoft.Maui.Controls
 
 			int previousCount = Items.Count;
 			bool compareDisplay = false;
-#if ANDROID || IOS || MACCATALYST
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 			// A prepended ItemsSource callback can read native items before the stock mapping runs.
 			compareDisplay = reconcileInOrder && Handler is PickerHandler legacyHandler &&
 				!ReferenceEquals(legacyHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping);
