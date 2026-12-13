@@ -2981,6 +2981,9 @@ namespace Microsoft.Maui.DeviceTests
 			view.IsGrouped = grouped;
 			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, true, false, ScrollAnchorMode.Start)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true, false, ScrollAnchorMode.Start)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, true, false, ScrollAnchorMode.End)]
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
