@@ -966,7 +966,8 @@ namespace Microsoft.Maui.Controls
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 				{ Mode: BindingMode.OneWayToSource, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } binding &&
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
-			 IsContextIndependentItemsSource(itemsBinding) || IsIndependentItemsSourceMultiBinding(itemsBinding) ||
+			 IsContextIndependentItemsSource(itemsBinding) || HasTemplatedParentSource(itemsBinding) ||
+			 IsIndependentItemsSourceMultiBinding(itemsBinding) ||
 			 IsImplicitBinding(itemsBinding)) &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null
 				? binding : null;

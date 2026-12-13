@@ -5897,14 +5897,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, false, false, true)]
 		public void TypedOutputAncestorIndexWritesAfterContextObserversWithFixedItems(bool editInObserver, bool assignItemsSource,
 			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindAncestorItems = false, bool bindImplicitItems = false,
-			bool bindCompositeItems = false)
+			bool bindCompositeItems = false, bool bindTemplatedItems = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var previous = new PickerSelectionContext(items, selectedIndex: -1);
 			var next = new PickerSelectionContext(items, selectedIndex: -1);
-			var picker = bindSelfItems ? new SelfSelectionPicker { Options = items } : assignItemsSource || bindAncestorItems || bindImplicitItems || bindCompositeItems
+			var picker = bindSelfItems ? new SelfSelectionPicker { Options = items } : assignItemsSource || bindAncestorItems || bindImplicitItems || bindCompositeItems || bindTemplatedItems
 				? new Picker()
 				: new Picker { Items = { "A", "B" } };
 			if (bindSelfItems)
@@ -5922,7 +5923,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				});
 			else if (assignItemsSource)
 				picker.ItemsSource = items;
-			var parent = new PickerOptionsHost { Content = picker, BindingContext = previous };
+			ContentView parent = bindTemplatedItems
+				? new ItemsTemplateHost
+				{
+					Options = items,
+					BindingContext = previous,
+					ControlTemplate = new ControlTemplate(() => picker)
+				}
+				: new PickerOptionsHost { Content = picker, BindingContext = previous };
+			if (bindTemplatedItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(ItemsTemplateHost.Options),
+					BindingMode.OneWay, source: RelativeBindingSource.TemplatedParent));
 			if (bindImplicitItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			if (bindAncestorItems)
