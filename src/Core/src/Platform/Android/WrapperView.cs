@@ -38,6 +38,7 @@ namespace Microsoft.Maui.Platform
 			base.OnLayout(changed, left, top, right, bottom);
 
 			_borderView?.BringToFront();
+			ClearShadowCaptureBounds();
 
 			if (ChildCount == 0 || GetChildAt(0) is not AView child)
 				return;
@@ -53,8 +54,25 @@ namespace Microsoft.Maui.Platform
 				childTop = (int)Math.Floor(renderingBounds.Top * density);
 				childWidth = (int)Math.Ceiling(renderingBounds.Right * density) - childLeft;
 				childHeight = (int)Math.Ceiling(renderingBounds.Bottom * density) - childTop;
-				if (shapeView.ShouldMirrorDrawing && shapeView.LayoutDirection == global::Android.Views.LayoutDirection.Rtl)
+				var mirror = shapeView.ShouldMirrorDrawing && shapeView.LayoutDirection == global::Android.Views.LayoutDirection.Rtl;
+				if (mirror)
 					childLeft = right - left - childLeft - childWidth;
+
+				if (_borderView is null && shapeView.Background is null && shapeView.BackgroundColor is null &&
+					shapeView.Drawable is ShapeDrawable { ShadowBounds: { } shadowBounds })
+				{
+					// Match the rendering scale in PlatformGraphicsView; include a pixel for antialiasing.
+					var logicalWidth = MathF.Round(childWidth / density);
+					var logicalHeight = MathF.Round(childHeight / density);
+					var scaleX = logicalWidth > 0 && logicalHeight > 0 ? childWidth / logicalWidth : density;
+					var scaleY = logicalWidth > 0 && logicalHeight > 0 ? childHeight / logicalHeight : density;
+					var x1 = Math.Max(0, (int)Math.Floor((shadowBounds.Left - renderingBounds.Left) * scaleX) - 1);
+					var x2 = Math.Min(childWidth, (int)Math.Ceiling((shadowBounds.Right - renderingBounds.Left) * scaleX) + 1);
+					var y1 = Math.Max(0, (int)Math.Floor((shadowBounds.Top - renderingBounds.Top) * scaleY) - 1);
+					var y2 = Math.Min(childHeight, (int)Math.Ceiling((shadowBounds.Bottom - renderingBounds.Top) * scaleY) + 1);
+					SetShadowCaptureBounds(childLeft + (mirror ? childWidth - x2 : x1), childTop + y1,
+						childLeft + (mirror ? childWidth - x1 : x2), childTop + y2);
+				}
 			}
 
 			var widthMeasureSpec = MeasureSpecMode.Exactly.MakeMeasureSpec(childWidth);

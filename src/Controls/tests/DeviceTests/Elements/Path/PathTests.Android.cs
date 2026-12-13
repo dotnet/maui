@@ -90,10 +90,39 @@ namespace Microsoft.Maui.DeviceTests
 				using var type = JavaClass.FromType(typeof(PlatformWrapperView));
 				using var field = type.GetDeclaredField("shadowBitmap");
 				field.Accessible = true;
+				Assert.Null(field.Get(pathHandler.ContainerView));
+			});
+		});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RenderTransformShadowDoesNotCaptureGapBeforeTranslatedPath(bool hasBackground) => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				Fill = Brush.Red,
+				Background = hasBackground ? Brush.Yellow : null,
+				Stroke = null,
+				RenderTransform = new TranslateTransform { X = 400, Y = 400 },
+				Shadow = new Shadow { Brush = Brush.Black, Opacity = 1, Radius = 0, Offset = new Point(-400, -380) },
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), async handler =>
+			{
+				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { Width: > 0 });
+				var pathHandler = Assert.IsType<PathHandler>(path.Handler);
+				await AssertOverflowPixel(handler, pathHandler, Colors.Black, 25, 110);
+
+				using var type = JavaClass.FromType(typeof(PlatformWrapperView));
+				using var field = type.GetDeclaredField("shadowBitmap");
+				field.Accessible = true;
 				var shadowBitmap = Assert.IsType<ABitmap>(field.Get(pathHandler.ContainerView));
 				var wrapper = (WrapperView)pathHandler.ContainerView;
-				Assert.InRange(shadowBitmap.Width, 1, wrapper.Width + 47);
-				Assert.InRange(shadowBitmap.Height, 1, wrapper.Height + 47);
+				Assert.InRange(shadowBitmap.Width, 1, wrapper.Width + 52);
+				Assert.InRange(shadowBitmap.Height, 1, wrapper.Height + 52);
 			});
 		});
 

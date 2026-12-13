@@ -42,6 +42,8 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
     private final BitmapPool bitmapPool;
     private final Rect viewBounds;
     private RectF shadowClipBounds;
+    private Rect shadowCaptureBounds;
+    private boolean hasShadowCaptureBounds;
 
     private Paint shadowPaint;
     private Bitmap shadowBitmap;
@@ -169,6 +171,18 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
         return this.hasShadow && child == target;
     }
 
+    protected final void setShadowCaptureBounds(int left, int top, int right, int bottom) {
+        if (this.shadowCaptureBounds == null) {
+            this.shadowCaptureBounds = new Rect();
+        }
+        this.shadowCaptureBounds.set(left, top, right, bottom);
+        this.hasShadowCaptureBounds = true;
+    }
+
+    protected final void clearShadowCaptureBounds() {
+        this.hasShadowCaptureBounds = false;
+    }
+
     // API 25 and below: invalidateChildInParent() is the legacy path called when a
     // descendant calls invalidate() in software or pre-26 hardware-accelerated mode.
     // Same shadow-stale problem applies — force wrapper redraw when shadow is active.
@@ -263,6 +277,12 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
             int captureTop = Math.min(0, child.getTop());
             int captureRight = Math.max(viewWidth, child.getRight());
             int captureBottom = Math.max(viewHeight, child.getBottom());
+            if (this.hasShadowCaptureBounds) {
+                captureLeft = this.shadowCaptureBounds.left;
+                captureTop = this.shadowCaptureBounds.top;
+                captureRight = this.shadowCaptureBounds.right;
+                captureBottom = this.shadowCaptureBounds.bottom;
+            }
             Path clipPath = this.hasClip ? getClipPath(normalizeForPool(viewWidth), normalizeForPool(viewHeight)) : null;
             if (clipPath != null && !clipPath.isInverseFillType()) {
                 if (this.shadowClipBounds == null) {
@@ -308,6 +328,9 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
             Bitmap extractAlpha = this.bitmapPool.get(normalizeForPool(captureWidth), normalizeForPool(captureHeight), Bitmap.Config.ALPHA_8);
             Canvas alphaCanvas = new Canvas(extractAlpha);
             alphaCanvas.translate(-captureLeft, -captureTop);
+            if (this.hasShadowCaptureBounds) {
+                alphaCanvas.clipRect(captureLeft, captureTop, captureRight, captureBottom);
+            }
             if (clipPath != null) {
                 alphaCanvas.clipPath(clipPath);
             }

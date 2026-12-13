@@ -111,6 +111,9 @@ namespace Microsoft.Maui.Controls.Handlers
 				return false;
 
 			var previousBounds = drawable.RenderingBounds;
+#if ANDROID
+			var previousShadowBounds = drawable.ShadowBounds;
+#endif
 			if (_usesRenderingSurface && VirtualView is Path path &&
 				size.Width > 0 && size.Height > 0 && drawable.RenderTransform is { } transform)
 			{
@@ -125,6 +128,10 @@ namespace Microsoft.Maui.Controls.Handlers
 				var geometry = ((IShape)path).PathForBounds(drawingBounds);
 				geometry.Transform(transform);
 				var bounds = geometry.Bounds;
+#if ANDROID
+				var shadowBounds = new RectF((float)(bounds.Left - extent), (float)(bounds.Top - extent),
+					(float)(bounds.Width + extent * 2), (float)(bounds.Height + extent * 2));
+#endif
 				var left = (float)Math.Min(0, bounds.Left - extent);
 				var top = (float)Math.Min(0, bounds.Top - extent);
 				var width = (float)(Math.Max(size.Width, bounds.Right + extent) - left);
@@ -133,7 +140,12 @@ namespace Microsoft.Maui.Controls.Handlers
 				{
 					drawable.DrawingBounds = new RectF(0, 0, (float)size.Width, (float)size.Height);
 					drawable.RenderingBounds = new RectF(left, top, width, height);
+#if ANDROID
+					drawable.ShadowBounds = shadowBounds;
+					return previousBounds != drawable.RenderingBounds || previousShadowBounds != shadowBounds;
+#else
 					return previousBounds != drawable.RenderingBounds;
+#endif
 				}
 			}
 
@@ -141,6 +153,9 @@ namespace Microsoft.Maui.Controls.Handlers
 			{
 				drawable.DrawingBounds = null;
 				drawable.RenderingBounds = null;
+#if ANDROID
+				drawable.ShadowBounds = null;
+#endif
 			}
 			return previousBounds.HasValue;
 		}

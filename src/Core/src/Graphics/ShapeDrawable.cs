@@ -35,6 +35,9 @@ namespace Microsoft.Maui.Graphics
 		internal Matrix3x2? RenderTransform { get; set; }
 		internal RectF? DrawingBounds { get; set; }
 		internal RectF? RenderingBounds { get; set; }
+#if ANDROID
+		internal RectF? ShadowBounds { get; set; }
+#endif
 
 		public void UpdateShapeView(IShapeView? shape)
 		{
