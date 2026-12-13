@@ -1545,6 +1545,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 
 		[Theory]
 		[InlineData("700 16px Arial", FontAttributes.Bold, 16, "Arial")]
+		[InlineData("bolder 16 Arial", FontAttributes.Bold, 16, "Arial")]
 		[InlineData("italic 600 1rem/1.5 \"Open Sans\", sans-serif", FontAttributes.Bold | FontAttributes.Italic, 16, "Open Sans")]
 		[InlineData("16px 'My  Font', sans-serif", FontAttributes.None, 16, "My  Font")]
 		[InlineData("16px \"My\\\"  Font\", sans-serif", FontAttributes.None, 16, "My\"  Font")]
@@ -1641,6 +1642,16 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 
 			label.StyleClass = [];
 			Assert.Equal(FontAttributes.Italic, label.FontAttributes);
+		}
+
+		[Theory]
+		[InlineData("bolder", FontAttributes.Bold)]
+		[InlineData("bold; font-weight: lighter", FontAttributes.None)]
+		public void FontWeightKeywordsMapToFontAttributes(string weight, FontAttributes expected)
+		{
+			var label = new Label();
+			CreatePage($"label {{ font-weight: {weight}; }}", label);
+			Assert.Equal(expected, label.FontAttributes);
 		}
 
 		[Theory]
