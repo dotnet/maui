@@ -282,13 +282,14 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 	}
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(true, false)]
-	[InlineData(true, true)]
-	public async Task UntemplatedProjectionReleasesRetiredGroupAfterSiblingReset(bool observeTap, bool linked)
+	[InlineData(false, false, false)]
+	[InlineData(true, false, false)]
+	[InlineData(true, true, false)]
+	[InlineData(true, true, true)]
+	public async Task UntemplatedProjectionReleasesRetiredGroupAfterSiblingReset(bool observeTap, bool linked, bool replace)
 	{
 		CollectionView2MemoryTests.SetupHandlers(this);
-		var (owner, projection, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(() => CreateProjectionWithRetiredGroup(observeTap, linked));
+		var (owner, projection, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(() => CreateProjectionWithRetiredGroup(observeTap, linked, replace));
 		try
 		{
 			await AssertionExtensions.WaitForGC(retiredGroup, retiredItem);
@@ -302,7 +303,7 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	static (CollectionView Owner, GroupedItemTemplateCollection2 Projection, WeakReference Group, WeakReference Item)
-		CreateProjectionWithRetiredGroup(bool observeTap, bool linked)
+		CreateProjectionWithRetiredGroup(bool observeTap, bool linked, bool replace)
 	{
 		var owner = new CollectionView();
 		if (observeTap)
@@ -317,11 +318,16 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 		Assert.Equal(2, projection.Count);
 
 		Assert.True(groups.Remove(retired));
+		if (replace)
+			groups.Add(new());
 		if (observeTap && !linked)
 			retired.Clear();
 		sibling.Clear();
 		Assert.Empty(projection);
-		Assert.Equal(1, projection.GroupCount);
+		Assert.Equal(groups.Count, projection.GroupCount);
+		Assert.True(projection.HasDisplayedGroup(sibling));
+		if (replace)
+			Assert.True(projection.HasDisplayedGroup(groups.Last()));
 		return (owner, projection, new WeakReference(retired), new WeakReference(item));
 	}
 

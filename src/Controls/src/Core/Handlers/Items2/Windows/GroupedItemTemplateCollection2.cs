@@ -587,6 +587,41 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		return referenceOccurrences;
 	}
 
+	List<object?>? CaptureStableOuterEdit(int count)
+	{
+		var current = new List<object?>(count);
+		var groupIndex = 0;
+		var matchesDisplayed = true;
+		foreach (var candidate in _itemsSource)
+		{
+			if (candidate is IEnumerable and not string)
+			{
+				matchesDisplayed &= groupIndex < _groupEntries.Count &&
+					_groupEntries[groupIndex].SourceIndex == current.Count &&
+					IsSameGroup(_groupEntries[groupIndex].Group, candidate);
+				groupIndex++;
+			}
+			current.Add(candidate);
+		}
+
+		if (matchesDisplayed && groupIndex == _groupEntries.Count)
+			return null;
+
+		// ICollection can also project fresh groups on each enumeration. Only
+		// replace displayed groups when a repeat read confirms a stable edit.
+		var index = 0;
+		foreach (var candidate in _itemsSource)
+		{
+			if (index >= current.Count)
+				return null;
+			var previous = current[index++];
+			if (candidate is IEnumerable and not string ? !IsSameGroup(previous, candidate) : previous is IEnumerable and not string)
+				return null;
+		}
+
+		return index == current.Count ? current : null;
+	}
+
 	void OnGroupsChanged(object? sender, NotifyCollectionChangedEventArgs args)
 	{
 		if (!ObservesChanges && _itemTemplate is null)
@@ -1097,10 +1132,15 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			var childOnly = outerChange is null &&
 				(changedGroup is not null || pendingChanges is { Count: > 0 }) &&
 				(pendingChanges is null || pendingChanges.TrueForAll(change => change.OuterChange is null && change.ChangedGroup is not null));
-			// A count change can signal a silent outer edit. Leave queued outer edits to their own reset.
+			// Leave queued outer edits to their own reset, and retain deferred outer snapshots.
 			var reuseOuterSnapshot = childOnly && _itemsSource is not IList && ShouldPreserveDeferredRows() &&
 				(_itemsSource is not ICollection collection || collection.Count == _outerSourceCount ||
 					Volatile.Read(ref _queuedOuterChanges) != 0);
+			if (reuseOuterSnapshot && _itemsSource is ICollection countable && Volatile.Read(ref _queuedOuterChanges) == 0)
+			{
+				outerGroups = CaptureStableOuterEdit(countable.Count);
+				reuseOuterSnapshot = outerGroups is null;
+			}
 			var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows,
 				reuseOuterSnapshot: reuseOuterSnapshot,
 				outerGroups: outerGroups, replacementGroupRows: replacementGroupRows);
