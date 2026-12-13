@@ -572,7 +572,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					(inheritParent ??= new HashSet<string>(StringComparer.Ordinal)).Add(candidate.Name);
 
 				var forChild = candidate.AsInherited();
-				if (!IsKeyword(candidate.Value, "initial") && element is VisualElement visual
+				if (element is VisualElement visual
 					&& ((IStylable)visual).GetProperty(candidate.Name, inheriting: false) is { } property)
 				{
 					if (!TryConvert(visual, property, candidate, parentState, state, out var value))

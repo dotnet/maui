@@ -1490,8 +1490,10 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			}
 		}
 
-		[Fact]
-		public void InheritedNamedFontSizeUsesTheDeclaringControlType()
+		[Theory]
+		[InlineData("Default")]
+		[InlineData("initial")]
+		public void InheritedFontSizeUsesTheDeclaringControlType(string value)
 		{
 			var previous = DependencyService.Get<IFontNamedSizeService>();
 			DependencyService.RegisterSingleton<IFontNamedSizeService>(new TargetSpecificFontSizeService());
@@ -1504,7 +1506,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 				parent.AddLogicalChild(child);
 				parent.AddLogicalChild(new StackLayout { Children = { nested } });
 				var unsupported = new StackLayout { StyleClass = ["named-size"], Children = { childOfUnsupported } };
-				var page = CreatePage(".named-size { font-size: Default; }",
+				var page = CreatePage($".named-size {{ font-size: {value}; }}",
 					new StackLayout { Children = { parent, unsupported } });
 
 				Assert.Equal(23, parent.FontSize);
@@ -1522,9 +1524,15 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			}
 		}
 
-		sealed class NamedSizeLabel : Label { }
+		sealed class NamedSizeLabel : Label, IFontElement
+		{
+			double IFontElement.FontSizeDefaultValueCreator() => 23;
+		}
 
-		sealed class NamedSizeButton : Button { }
+		sealed class NamedSizeButton : Button, IFontElement
+		{
+			double IFontElement.FontSizeDefaultValueCreator() => 29;
+		}
 
 		[Obsolete]
 		sealed class TargetSpecificFontSizeService : IFontNamedSizeService
