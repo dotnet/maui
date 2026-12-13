@@ -166,6 +166,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task SynchronousGroupHeaderLookupDoesNotAllocateReplayCallback()
+		{
+			SetupBuilder();
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = new[] { new[] { "Item" } },
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Item" }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60, Text = "Group" })
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var recycler = Assert.IsAssignableFrom<RecyclerView>(collectionView.ToPlatform(MauiContext));
+				using var host = new LinearLayout(recycler.Context);
+				int viewport = (int)recycler.Context.ToPixels(240);
+				host.AddView(recycler, viewport, viewport);
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						await AssertEventually(() => recycler.IsAttachedToWindow && recycler.IsLaidOut &&
+							recycler.GetLayoutManager()?.FindViewByPosition(0) is not null);
+						var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>>(recycler.GetAdapter());
+						Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+						Assert.False(adapter.CollectionChangedDispatcher.HasPendingChanges);
+						var scrollHandler = Assert.IsAssignableFrom<IGroupHeaderScrollHandler>(collectionView.Handler);
+
+						// An absent group exercises replay bookkeeping without triggering native scrolling.
+						const int missingGroup = 1;
+						Assert.False(scrollHandler.TryScrollToGroupHeader(missingGroup, null, animate: false));
+						for (int i = 0; i < 64; i++)
+							scrollHandler.TryScrollToGroupHeader(missingGroup, null, animate: false);
+
+						long start = GC.GetAllocatedBytesForCurrentThread();
+						for (int i = 0; i < 256; i++)
+							scrollHandler.TryScrollToGroupHeader(missingGroup, null, animate: false);
+						long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+						Assert.InRange(allocated, 0, 512);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					collectionView.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
