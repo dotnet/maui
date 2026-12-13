@@ -641,6 +641,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(false, 0)]
+		[InlineData(false, 20)]
 		[InlineData(true, 0)]
 		[InlineData(true, 20)]
 		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup(bool useDefaultAnimation, double peek)
@@ -741,7 +742,7 @@ namespace Microsoft.Maui.DeviceTests
 						return;
 
 					positionChanged = true;
-					if (carouselView.IsScrolling || carouselView.Handler is not CarouselViewHandler handler
+					if (carouselView.Handler is not CarouselViewHandler handler
 						|| handler.PlatformView.GetChildren<WScrollViewer>().SingleOrDefault()?.VerticalOffset is not > 0
 						|| handler.PlatformView.ItemsPanelRoot is not Microsoft.UI.Xaml.Controls.ItemsStackPanel panel)
 						return;
