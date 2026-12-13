@@ -177,7 +177,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>Resolves an <c>@import</c> url against the path of the importing resource. Returns <see langword="null"/> for urls that aren't resource paths.</summary>
 		internal static string? CombineResourcePath(string resourcePath, string url)
 		{
-			if (url.Length == 0 || url.IndexOf(":", StringComparison.Ordinal) >= 0 || url.StartsWith("//", StringComparison.Ordinal))
+			if (url.Contains('%', StringComparison.Ordinal))
+				url = Uri.UnescapeDataString(url);
+			if (url.Length == 0 || url.IndexOf(":", StringComparison.Ordinal) >= 0 || url.StartsWith("//", StringComparison.Ordinal)
+				|| url.Contains('\\', StringComparison.Ordinal) || url.Contains('\0', StringComparison.Ordinal))
 				return null;
 
 			var segments = new List<string>();

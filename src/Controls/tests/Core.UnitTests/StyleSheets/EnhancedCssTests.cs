@@ -8,7 +8,7 @@ using Microsoft.Maui.Graphics;
 using Xunit;
 
 [assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ImportFixtures.App.app.css", "ImportFixtures/App/app.css", null)]
-[assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ImportFixtures.Shared.theme.css", "ImportFixtures/Shared/theme(1).css", null)]
+[assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ImportFixtures.Shared.theme.css", "ImportFixtures/Shared/theme (1).css", null)]
 [assembly: Microsoft.Maui.Controls.Xaml.XamlResourceId("EnhancedCss.ResourceFixtures.grammar.css", "ResourceFixtures/grammar.css", null)]
 
 namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
@@ -1979,10 +1979,10 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		public void ImportsOfRegisteredResourcesAreApplied()
 		{
 			var assembly = typeof(EnhancedCssTests).Assembly;
-			StyleSheet.RegisterCompiledEnhancedCss(assembly, "Styles/theme/colors.css",
+			StyleSheet.RegisterCompiledEnhancedCss(assembly, "Styles/theme/base colors.css",
 				() => [new CompiledCssRule(":root", [new("--c", "red")])], []);
 			StyleSheet.RegisterCompiledEnhancedCss(assembly, "Styles/app.css",
-				() => [new CompiledCssRule("label", [new("color", "var(--c)")])], ["theme/colors.css"]);
+				() => [new CompiledCssRule("label", [new("color", "var(--c)")])], ["theme%2Fbase%20colors.css"]);
 
 			var label = new Label();
 			var page = new ContentPage { Content = label };
@@ -2128,6 +2128,9 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		[InlineData("Styles/app.css", "/Other/theme.css", "Other/theme.css")]
 		[InlineData("app.css", "./theme.css", "theme.css")]
 		[InlineData("app.css", "../theme.css", null)]
+		[InlineData("Styles/app.css", "%2e%2e/theme.css", "theme.css")]
+		[InlineData("app.css", "%2e%2e%2Ftheme.css", null)]
+		[InlineData("app.css", "%2F%2Fexample.com/theme.css", null)]
 		[InlineData("app.css", "https://example.com/theme.css", null)]
 		public void ImportUrlsAreResolvedAgainstTheImportingResource(string resource, string url, string expected)
 			=> Assert.Equal(expected, StyleSheet.CombineResourcePath(resource, url));
