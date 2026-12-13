@@ -2832,6 +2832,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, true, false)]
 		[InlineData(false, false, false, true)]
 		[InlineData(true, false, false, true)]
+		[InlineData(false, true, false, true)]
+		[InlineData(true, true, false, true)]
 		public async Task IndexlessRepeatedGroupRefreshPreservesFirstRangeObserverCallbackUnlessOptedOut(bool enabled, bool replaceReference, bool legacy, bool hasHeader)
 		{
 			SetupBuilder();

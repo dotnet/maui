@@ -1423,8 +1423,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var legacy = AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh", out var enabled) && enabled;
 			var strict = AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh", out var strictEnabled) && strictEnabled;
-			// Keep the servicing default for verified, undecorated single-group replacements.
-			var compatibleSingleGroup = newItems.Count == 1 && !HasHeader && !HasFooter && !_hasGroupHeaders && !_hasGroupFooters && !strict;
+			// Collection decorations don't affect matching the underlying groups.
+			var compatibleSingleGroup = newItems.Count == 1 && !_hasGroupHeaders && !_hasGroupFooters && !strict;
 			var changesReferences = false;
 			for (int n = 0; n < newItems.Count; n++)
 			{
