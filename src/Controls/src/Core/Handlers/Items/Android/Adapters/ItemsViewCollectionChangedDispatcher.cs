@@ -962,8 +962,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
 			(!_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
 			 ((append && (_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } ||
-				_collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } collectionView &&
-				(collectionView.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None)) ||
+				_collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } collectionView &&
+				HasScrollAnchor(collectionView))) ||
 			  _collectionView is
 			  {
 				  AnchorMode: ScrollAnchorMode.None,

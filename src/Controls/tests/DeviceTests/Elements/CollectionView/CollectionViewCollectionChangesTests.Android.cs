@@ -2355,8 +2355,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, ScrollAnchorMode.Start)]
 		[InlineData(false, ScrollAnchorMode.End)]
 		[InlineData(true, ScrollAnchorMode.End)]
-		public Task AnchoredAppendCompatibilitySwitchOvertakesPendingBackgroundReplacement(bool synchronous, ScrollAnchorMode anchorMode)
-			=> VerifySynchronousInsertion(synchronous, false, ItemsUpdatingScrollMode.KeepScrollOffset, 3, inline: synchronous, anchorMode: anchorMode);
+		[InlineData(false, ScrollAnchorMode.Start, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, ScrollAnchorMode.Start, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, ScrollAnchorMode.End, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, ScrollAnchorMode.End, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public Task AnchoredAppendCompatibilitySwitchOvertakesPendingBackgroundReplacement(bool synchronous, ScrollAnchorMode anchorMode,
+			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset)
+			=> VerifySynchronousInsertion(synchronous, false, mode, 3, inline: synchronous, anchorMode: anchorMode);
 
 		[Theory]
 		[InlineData(true, false, false)]
@@ -3053,10 +3058,12 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.End)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start | ScrollAnchorMode.End)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start, false, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, ScrollAnchorMode.None, true)]
 		public Task SynchronousAppendSwitchDoesNotAllowNotificationsDuringNativeLayout(ItemsUpdatingScrollMode scrollMode,
-			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool grouped = false)
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool grouped = false, bool append = false)
 		{
+			append |= anchorMode == ScrollAnchorMode.None;
 			var items = new ObservableCollection<string> { "a", "b", "c" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
 			view.IsGrouped = grouped;
@@ -3069,7 +3076,7 @@ namespace Microsoft.Maui.DeviceTests
 				using var manager = new ReentrantLayoutManager(recycler.Context, () =>
 				{
 					Assert.True(recycler.IsComputingLayout);
-					if (anchorMode == ScrollAnchorMode.None)
+					if (append)
 						items.Add("d");
 					else
 						items[1] = "y";
@@ -3098,7 +3105,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(new[]
 					{
 						"change:0:1|x,b,c",
-						anchorMode == ScrollAnchorMode.None ? "insert:3:1|x,b,c,d" : "change:1:1|x,y,c"
+						append ? "insert:3:1|x,b,c,d" : "change:1:1|x,y,c"
 					}, observer.Events);
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
