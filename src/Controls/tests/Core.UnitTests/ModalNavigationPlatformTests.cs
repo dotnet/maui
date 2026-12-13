@@ -1672,6 +1672,98 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				pending.SetResult();
 			});
 
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		public Task HandlerReplacementPublishesPendingPushOnCurrentPlatform(bool useBuiltIn, bool replacePendingLegacy, bool throwInNavigatedTo) =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var first = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var pendingLegacy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var modal = new ContentPage();
+				var events = new List<string>();
+				first.PushTaskBehavior = (_, _) => pending.Task;
+				var navigationFailure = new InvalidOperationException("navigated to");
+				modal.NavigatedTo += (_, _) =>
+				{
+					events.Add("navigated to");
+					if (throwInNavigatedTo)
+						throw navigationFailure;
+				};
+				window.ModalPushed += (_, _) =>
+				{
+					events.Add("pushed");
+					published.TrySetResult();
+				};
+				window.ModalPopped += (_, _) => events.Add("popped");
+
+				var push = window.Navigation.PushModalAsync(modal);
+				var legacyFactory = useBuiltIn ? null : new StubModalNavigationPlatformFactory(host =>
+					new RecordingModalNavigationPlatform(host)
+					{
+						PushTaskBehavior = replacePendingLegacy ? (_, _) => pendingLegacy.Task : null
+					});
+				try
+				{
+					window.Handler = CreateHandler(legacyFactory);
+					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => push.WaitAsync(TimeSpan.FromSeconds(5)));
+					if (throwInNavigatedTo)
+					{
+						var exceptionContext = new ExceptionRecordingSynchronizationContext();
+						var originalContext = SynchronizationContext.Current;
+						try
+						{
+							SynchronizationContext.SetSynchronizationContext(exceptionContext);
+							Host(window).RequestSync();
+						}
+						finally
+						{
+							SynchronizationContext.SetSynchronizationContext(originalContext);
+						}
+#if DEBUG
+						Assert.Same(navigationFailure, await exceptionContext.Exception.WaitAsync(TimeSpan.FromSeconds(5)));
+#endif
+					}
+					else
+					{
+						Host(window).RequestSync();
+					}
+
+					if (replacePendingLegacy)
+					{
+						Assert.Empty(events);
+						var finalFactory = new StubModalNavigationPlatformFactory(host =>
+							new RecordingModalNavigationPlatform(host) { PushBehavior = (_, _) => events.Add("final presentation") });
+						window.Handler = CreateHandler(finalFactory);
+						Host(window).RequestSync();
+						pendingLegacy.SetResult();
+					}
+
+					await published.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					var expected = replacePendingLegacy
+						? new[] { "final presentation", "navigated to", "pushed" }
+						: new[] { "navigated to", "pushed" };
+					Assert.Equal(expected, events);
+					Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+					Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+					Assert.Contains(modal, ((IVisualTreeElement)window).GetVisualChildren());
+					Assert.Same(modal, await window.Navigation.PopModalAsync());
+					Assert.Equal("popped", events[^1]);
+					Assert.Equal(expected.Length + 1, events.Count);
+				}
+				finally
+				{
+					pending.SetResult();
+					pendingLegacy.TrySetResult();
+				}
+			});
+
 		[Fact]
 		public async Task InvalidationCancelsQueuedOperationsBehindPendingPop()
 		{

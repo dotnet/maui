@@ -727,38 +727,24 @@ namespace Microsoft.Maui.Controls.Platform
 
 		async Task PushReconciledModalAsync(NavigationStepRequest request)
 		{
+			bool unpublished = _unpublishedPushes.TryGetValue(request, out var previousPage);
+			var generation = ScopeGeneration;
 			if (PlatformOverride is not IModalNavigationPlatformWithPushLifecycle platform)
 			{
 				await PushModalPlatformAsync(request.Page, request.IsAnimated);
+				if (unpublished && generation == ScopeGeneration)
+					PublishReconciledModal(request, previousPage, generation);
 				return;
 			}
 
-			bool unpublished = _unpublishedPushes.TryGetValue(request, out var previousPage);
 			var attempt = new PushAttemptState(request, platform, ScopeGeneration) { Publishing = !unpublished };
 			_activePushAttempts.Add(attempt);
 			Exception? failure = null;
 			try
 			{
 				await PushPlatformAttemptAsync(request.Page, request.IsAnimated, attempt);
-				if (unpublished && _modalPages.Contains(request))
-				{
-					if (FireLifeCycleEvents)
-					{
-						InvokeQueuedCallback(() => previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Push)));
-						if (_modalPages.Contains(request))
-							InvokeQueuedCallback(() => SendModalNavigatedTo(previousPage, attempt));
-					}
-
-					if (attempt.Completed)
-						throw new OperationCanceledException("The modal navigation scope was invalidated.");
-					if (_modalPages.Contains(request))
-					{
-						attempt.Publishing = true;
-						attempt.PublicationStarted = true;
-						_unpublishedPushes.Remove(request);
-						InvokeQueuedCallback(() => _window.OnModalPushed(request.Page));
-					}
-				}
+				if (unpublished)
+					PublishReconciledModal(request, previousPage, attempt.Generation, attempt);
 			}
 			catch (Exception exception)
 			{
@@ -777,7 +763,52 @@ namespace Microsoft.Maui.Controls.Platform
 				ExceptionDispatchInfo.Capture(failure).Throw();
 		}
 
-		void SendModalNavigatedTo(Page? previousPage, PushAttemptState? attempt)
+		void PublishReconciledModal(NavigationStepRequest request, Page? previousPage, int generation, PushAttemptState? attempt = null)
+		{
+			if (!_modalPages.Contains(request))
+				return;
+
+			Exception? notificationFailure = null;
+			if (FireLifeCycleEvents)
+			{
+				try
+				{
+					InvokeQueuedCallback(() => previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Push)));
+					if (_modalPages.Contains(request) && generation == ScopeGeneration)
+						InvokeQueuedCallback(() => SendModalNavigatedTo(previousPage, request));
+				}
+				catch (Exception exception) when (attempt is null)
+				{
+					// The legacy backend has accepted the modal and has no abort callback.
+					// Publish its managed counterpart before reporting the notification failure.
+					notificationFailure = exception;
+				}
+			}
+
+			if (attempt?.Completed == true)
+				throw new OperationCanceledException("The modal navigation scope was invalidated.");
+			if (generation == ScopeGeneration && _modalPages.Contains(request))
+			{
+				if (attempt is not null)
+				{
+					attempt.Publishing = true;
+					attempt.PublicationStarted = true;
+				}
+				_unpublishedPushes.Remove(request);
+				try
+				{
+					InvokeQueuedCallback(() => _window.OnModalPushed(request.Page));
+				}
+				catch (Exception exception) when (notificationFailure is not null)
+				{
+					throw new AggregateException(notificationFailure, exception);
+				}
+			}
+			if (notificationFailure is not null)
+				ExceptionDispatchInfo.Capture(notificationFailure).Throw();
+		}
+
+		void SendModalNavigatedTo(Page? previousPage, NavigationStepRequest? unpublishedRequest)
 		{
 			var page = CurrentPage;
 			if (page is null)
@@ -785,7 +816,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			var args = new NavigatedToEventArgs(previousPage, NavigationType.Push);
 			// Only the unpublished modal can be retried if its notification fails or replaces the root.
-			if (ReferenceEquals(page, attempt?.Request.Page))
+			if (ReferenceEquals(page, unpublishedRequest?.Page))
 				SendUnpublishedModalNavigatedTo(page, args);
 			else
 				page.SendNavigatedTo(args);
@@ -1395,7 +1426,7 @@ namespace Microsoft.Maui.Controls.Platform
 						IsModalPushAbandoned(request, operationVersion))
 						goto PushDone;
 
-					InvokeQueuedCallback(() => SendModalNavigatedTo(previousPage, attempt));
+					InvokeQueuedCallback(() => SendModalNavigatedTo(previousPage, attempt?.Request));
 				}
 
 				if (attempt?.Completed == true)
