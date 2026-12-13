@@ -238,11 +238,15 @@ namespace Microsoft.Maui.Handlers
 					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
 				|| (child.Handler is ImageHandler imageHandler && imageHandler.GetType() == typeof(ImageHandler)
 					&& ImageHandler.PlatformViewFactory is null && imageHandler.UsesOnlyFrameworkMappings
-					&& imageHandler.PlatformView?.GetType() == typeof(Platform.MauiImageView)
-					&& (ReferenceEquals(imageHandler.PlatformView, childPlatformView)
-						|| (childPlatformView.GetType() == typeof(WrapperView)
-							&& ReferenceEquals(imageHandler.ContainerView, childPlatformView)))
-					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+					&& imageHandler.PlatformView is Platform.MauiImageView { HasMovedToWindowListeners: false } image
+					&& image.GetType() == typeof(Platform.MauiImageView)
+					&& (ReferenceEquals(image, childPlatformView)
+						? excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(image)
+							|| (child is Platform.IContentViewAccessibility { IsInAccessibleTree: false }
+								&& !image.IsAccessibilityElement && image.Subviews.Length == 0)
+						: childPlatformView.GetType() == typeof(WrapperView)
+							&& ReferenceEquals(imageHandler.ContainerView, childPlatformView)
+							&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))))
 				|| (child.Handler is LabelHandler labelHandler && labelHandler.GetType() == typeof(LabelHandler)
 					&& LabelHandler.PlatformViewFactory is null && labelHandler.UsesOnlyFrameworkMappings
 					&& labelHandler.PlatformView?.GetType() == typeof(Platform.MauiLabel)

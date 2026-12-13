@@ -1343,6 +1343,45 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
+	[Fact]
+	public Task BindableLayoutExplicitlyExcludedImagesDoNotRescanAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var items = new ObservableCollection<int>();
+			var layout = new VerticalStackLayout();
+			BindableLayout.SetItemTemplate(layout, new DataTemplate(() =>
+			{
+				var image = new Image();
+				SemanticProperties.SetDescription(image, "Image item");
+				AutomationProperties.SetIsInAccessibleTree(image, false);
+				return image;
+			}));
+			BindableLayout.SetItemsSource(layout, items);
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			var updates = handler.SemanticsUpdates;
+			for (int i = 0; i < 12; i++)
+				items.Add(i);
+
+			var image = Assert.IsType<Image>(layout[0]);
+			var native = Assert.IsType<MauiImageView>(Assert.IsType<ImageHandler>(image.Handler).PlatformView);
+			Assert.False(native.Hidden);
+			Assert.True(native.Alpha > 0);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.Empty(native.Subviews);
+			Assert.Same(layout.Handler!.PlatformView, native.Superview);
+			while (items.Count > 1)
+				items.RemoveAt(items.Count - 1);
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			AutomationProperties.SetIsInAccessibleTree(image, true);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
