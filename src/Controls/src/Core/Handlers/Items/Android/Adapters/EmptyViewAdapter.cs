@@ -634,14 +634,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Keep the broader exemptions limited to plain, childless Grid templates.
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) && !hasStatesOrTriggers &&
 					grid.GetIsBound(View.MarginProperty) && grid.Margin.IsEmpty && HasNoGridDefinitions(grid) =>
-					element.HasBindingsOtherThan(static (property, binding) => IsPlainLeafGridNonSizingBinding(property, binding) ||
-						(property == VisualElement.WidthRequestProperty && HasExplicitSource(binding)) ||
+					element.HasBindingsOtherThan(static (property, binding) => IsDefinitionlessLeafGridNonSizingBinding(property, binding) ||
 						(property == View.MarginProperty &&
 							binding is Binding { Path: ".", Source: Thickness { IsEmpty: true }, Converter: null })),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) && !hasStatesOrTriggers =>
-					element.HasBindingsOtherThan(grid.GetIsBound(VisualElement.WidthRequestProperty) && HasNoGridDefinitions(grid)
-						? static (property, binding) => IsPlainLeafGridNonSizingBinding(property, binding) ||
-							(property == VisualElement.WidthRequestProperty && HasExplicitSource(binding))
+					element.HasBindingsOtherThan(HasNoGridDefinitions(grid)
+						? IsDefinitionlessLeafGridNonSizingBinding
 						: IsPlainLeafGridNonSizingBinding),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
@@ -662,10 +660,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						IsExplicitSourceLeafGridBinding(property, binding)),
 				StackBase { Count: 0 } when !hasStatesOrTriggers &&
 					(element.GetType() == typeof(VerticalStackLayout) || element.GetType() == typeof(HorizontalStackLayout)) =>
-					element.HasBindingsOtherThan(element is VerticalStackLayout
-						? static (property, binding) => IsStockLeafStackNonSizingBinding(property, binding) ||
-							(property == VisualElement.WidthRequestProperty && HasExplicitSource(binding))
-						: IsStockLeafStackNonSizingBinding),
+					element.HasBindingsOtherThan(IsStockLeafStackNonSizingBinding),
 				VerticalStackLayout { Count: 0, HeightRequest: -1 } when !hasStatesOrTriggers && !inheritsDisabled =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsNonSizingLeafStackBinding(property, binding) ||
@@ -700,10 +695,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				StackBase { Count: > 0, IsEnabled: true } container when !hasStatesOrTriggers && !inheritsDisabled &&
 					(container.GetType() == typeof(VerticalStackLayout) || container.GetType() == typeof(HorizontalStackLayout)) &&
 					HasOnlyEmptyGridChildren(container) =>
-					element.HasBindingsOtherThan(container is VerticalStackLayout
-						? static (property, binding) => IsEmptyGridStackNonSizingBinding(property, binding) ||
-							(property == VisualElement.IsEnabledProperty && HasExplicitSource(binding))
-						: IsEmptyGridStackNonSizingBinding),
+					element.HasBindingsOtherThan(IsPlainContainerNonSizingBinding),
 				// For stacks, exclude child grids with rows that could size themselves through bindings.
 				Layout { Count: 1 } container when !hasStatesOrTriggers &&
 					container[0] is Grid { Count: 0 } child && child.GetType() == typeof(Grid) && !HasStatesOrTriggers(child) &&
@@ -753,15 +745,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
 							IsPresentationOrTransformProperty(property)) &&
 						HasExplicitSource(binding)),
-				// InputTransparent can cascade, so only exempt it for an empty child without states or triggers.
+				// InputTransparent and IsEnabled can cascade; keep their exemptions limited to plain children.
 				ContentView { Content: Grid { Count: 0 } child, ControlTemplate: null } contentView
 					when element.GetType() == typeof(ContentView) && child.GetType() == typeof(Grid) &&
 						(!child.IsSet(Grid.RowDefinitionsProperty) || child.RowDefinitions.Count == 0) &&
 						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
-					element.HasBindingsOtherThan(static (property, binding) =>
-						(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty ||
-							property == VisualElement.ZIndexProperty) &&
-						HasExplicitSource(binding)),
+					element.HasBindingsOtherThan(!inheritsDisabled && contentView.IsEnabled && HasNoGridDefinitions(child)
+						? IsPlainContainerNonSizingBinding
+						: IsExplicitSourceContainerPresentationBinding),
 				// A subclass can react to inheriting a disabled state when attached.
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
 					when !HasStatesOrTriggers(contentView) =>
@@ -821,6 +812,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			IsLeafGridNonSizingBinding(property, binding) || IsPresentationProperty(property) ||
 			((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) && HasExplicitSource(binding));
 
+		static bool IsDefinitionlessLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
+			IsPlainLeafGridNonSizingBinding(property, binding) ||
+			((property == VisualElement.WidthRequestProperty || property == SemanticProperties.DescriptionProperty) &&
+				HasExplicitSource(binding));
+
 		static bool IsExplicitSourceLeafGridBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||
 				property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding);
@@ -832,9 +828,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsStockLeafStackNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsNonSizingLeafStackBinding(property, binding) ||
-			((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) && HasExplicitSource(binding));
+			((property == VisualElement.WidthRequestProperty || property == VisualElement.BackgroundProperty ||
+				IsTransformProperty(property)) && HasExplicitSource(binding));
 
-		static bool IsEmptyGridStackNonSizingBinding(BindableProperty property, BindingBase binding) =>
+		static bool IsPlainContainerNonSizingBinding(BindableProperty property, BindingBase binding) =>
+			IsExplicitSourceContainerPresentationBinding(property, binding) ||
+			(property == VisualElement.IsEnabledProperty && HasExplicitSource(binding));
+
+		static bool IsExplicitSourceContainerPresentationBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty ||
 				property == VisualElement.ZIndexProperty) && HasExplicitSource(binding);
 
