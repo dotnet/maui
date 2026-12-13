@@ -1270,6 +1270,9 @@ namespace Microsoft.Maui.Controls
 					 HasReattachedSelectionSources(itemBinding, BindingContext, allowIndependentMultiBinding: true));
 				return indexBinding == _reattachedIndexBinding &&
 					((indexBinding is null && reattachedOutputItem) || indexMode is BindingMode.OneWay or BindingMode.OneTime ||
+					 (CanReconcileWithReattachedOutputIndex(indexBinding) &&
+					  (reattachedOutputItem || HasAppliedExplicitSource(itemBinding) ||
+					   HasReattachedSelectionSources(itemBinding, BindingContext, allowIndependentMultiBinding: true))) ||
 					 (indexMode == BindingMode.TwoWay &&
 					  (itemsBinding is null || independentItems ||
 					   (IsImplicitBinding(itemsBinding) && itemsBinding.HasAppliedSource(BindingContext))) &&
