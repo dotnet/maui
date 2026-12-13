@@ -52,7 +52,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_thicknessReplays;
 
-		enum WalkKind { Subtree, Class, Children, State, ValueState, ThicknessRefresh, ActiveThicknessRefresh }
+		[ThreadStatic]
+		static Dictionary<Element, (int Count, bool Pending)>? s_parentValueReplays;
+
+		enum WalkKind { Subtree, Class, Children, State, ValueState, ThicknessRefresh, ActiveThicknessRefresh, ParentValueRefresh }
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
@@ -80,6 +83,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					}
 					else if (next.Kind == WalkKind.Children)
 						RestyleSiblingScopes(next.Element, null);
+					else if (next.Kind == WalkKind.ParentValueRefresh)
+					{
+						if (s_parentValueReplays is { } parentValueReplays)
+							parentValueReplays[next.Element] = (parentValueReplays[next.Element].Count, false);
+						ApplySubtree(next.Element, next.Element.GetStyleSheetsInScope(cascadeOrder: true));
+					}
 					else if (next.Kind is WalkKind.ThicknessRefresh or WalkKind.ActiveThicknessRefresh)
 					{
 						if (next.Kind == WalkKind.ActiveThicknessRefresh && s_thicknessReplays is { } thicknessReplays)
@@ -100,6 +109,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				s_pendingWalks = null;
 				s_valueStateReplays = null;
 				s_thicknessReplays = null;
+				s_parentValueReplays = null;
 				s_walking = false;
 			}
 		}
@@ -188,7 +198,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			// A callback can change the parent before the current child's dependencies are published.
 			var pendingChild = applyingElement?.Parent == parent
 				&& s_applyingState?.ParentProperties?.Contains(property) == true ? applyingElement : null;
-			pendingChild?.ApplyStyleSheets();
+			if (pendingChild != null)
+				QueueCallbackReplay(pendingChild, WalkKind.ParentValueRefresh, ref s_parentValueReplays);
 
 			if (!s_parentsWithInheritedValues.TryGetValue(parent, out _))
 				return;
@@ -203,9 +214,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				hasDependencies = true;
 				if (child != pendingChild && properties.Contains(property))
 				{
-					// Deferred work must not reapply a scope already changed by the callback.
+					// Coalesce callback feedback and read the current scope when replaying.
 					if (s_walking)
-						child.ApplyStyleSheets();
+						QueueCallbackReplay(child, WalkKind.ParentValueRefresh, ref s_parentValueReplays);
 					else
 						Apply(child, state.AppliedSheets);
 				}

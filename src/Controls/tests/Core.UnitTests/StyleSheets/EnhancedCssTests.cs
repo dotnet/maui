@@ -653,6 +653,30 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void ExplicitInheritBoundsMutableParentValueFeedback()
+		{
+			var child = new Border { StyleId = "child" };
+			var parent = new Border { Content = child, StrokeDashArray = new DoubleCollection { 1, 2 } };
+			var changes = 0;
+			var feedback = true;
+			child.PropertyChanged += (_, e) =>
+			{
+				// Stop the feedback even without a replay limit so the regression fails without hanging.
+				if (feedback && e.PropertyName == nameof(Border.StrokeDashArray) && ++changes < 12)
+					parent.StrokeDashArray = new DoubleCollection { 1, 2 };
+			};
+
+			child.Resources.Add(StyleSheet.FromString("#child { stroke-dasharray: inherit; }"));
+
+			Assert.InRange(changes, 2, 11);
+			Assert.Equal(new double[] { 1, 2 }, child.StrokeDashArray);
+			feedback = false;
+			var replacement = new DoubleCollection { 3, 4 };
+			parent.StrokeDashArray = replacement;
+			Assert.Same(replacement, child.StrokeDashArray);
+		}
+
+		[Fact]
 		public void ExplicitInheritUsesParentsEffectiveValueOverCssDeclaration()
 		{
 			var child = new Label { StyleId = "child" };
