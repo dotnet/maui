@@ -1686,10 +1686,14 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false)]
-		[InlineData(false, false)]
-		[InlineData(true, true)]
-		public async Task RemovingGroupsAfterThreeNativeInsertionsUsesOnlyFullyPublishedCounts(bool publishThird, bool growLast)
+		[InlineData(true, false, false)]
+		[InlineData(false, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, false, true)]
+		[InlineData(false, false, true)]
+		[InlineData(true, true, true)]
+		public async Task RemovingGroupsAfterThreeNativeInsertionsUsesOnlyFullyPublishedCounts(
+			bool publishThird, bool growLast, bool descending)
 		{
 			SetupBuilder();
 
@@ -1707,15 +1711,16 @@ namespace Microsoft.Maui.DeviceTests
 
 				try
 				{
-					first.Add("Added to first");
-					second.Add("Added to second");
-					third.Add("Added to third");
+					var insertionIndex = descending ? 0 : 1;
+					first.Insert(insertionIndex, "Added to first");
+					second.Insert(insertionIndex, "Added to second");
+					third.Insert(insertionIndex, "Added to third");
 					if (growLast)
 						groups[3].Add("Unpublished");
-					adapter.NotifyItemInserted(1);
-					adapter.NotifyItemInserted(3);
+					adapter.NotifyItemInserted(descending ? 2 : 1);
+					adapter.NotifyItemInserted(descending ? 1 : 3);
 					if (publishThird)
-						adapter.NotifyItemInserted(5);
+						adapter.NotifyItemInserted(descending ? 0 : 5);
 
 					groups.RemoveAt(0);
 					if (publishThird && !growLast)

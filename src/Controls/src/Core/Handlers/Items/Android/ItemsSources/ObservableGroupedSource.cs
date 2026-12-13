@@ -537,16 +537,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_pendingNativeGrowth is { } growth)
 			{
-				if (change <= 0 || position < growth[^1].End)
+				if (change <= 0 || !TryAddNativeGrowthRange(growth, position, change))
 					_pendingNativeGrowth = null;
-				else
+				else if (TryReconcileCompleteNativeGrowth(CollectionsMarshal.AsSpan(growth)))
 				{
-					growth.Add((position, (long)position + change));
-					if (TryReconcileCompleteNativeGrowth(CollectionsMarshal.AsSpan(growth)))
-					{
-						_pendingNativeGrowth = null;
-						_nativeGroupCountsUncertain = false;
-					}
+					_pendingNativeGrowth = null;
+					_nativeGroupCountsUncertain = false;
 				}
 				return;
 			}
@@ -628,6 +624,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& (position < outstanding.Position || position - outstanding.Position > outstanding.Count))
 			{
 				var before = position < outstanding.Position;
+				if (before && outstanding.Position > int.MaxValue - change)
+				{
+					_nativeGroupCountsUncertain = true;
+					return;
+				}
+
 				if (before
 					? TryReconcileCompleteNativeGrowth(position, change, outstanding.Position + change, outstanding.Count)
 					: TryReconcileCompleteNativeGrowth(outstanding.Position, outstanding.Count, position, change))
@@ -643,15 +645,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				}
 
-				// Keep disjoint left-to-right notifications in their final coordinates.
+				// Keep disjoint notifications in their current adapter coordinates.
 				// Don't trust any of this growth until the ranges explain every live count.
-				if (!before && !_hasGroupHeaders && !_hasGroupFooters)
+				if (!_hasGroupHeaders && !_hasGroupFooters)
 				{
-					_pendingNativeGrowth = new()
+					List<(int Start, long End)> growthRanges = new()
 					{
 						(outstanding.Position, (long)outstanding.Position + outstanding.Count),
-						(position, (long)position + change),
 					};
+					if (TryAddNativeGrowthRange(growthRanges, position, change))
+						_pendingNativeGrowth = growthRanges;
 				}
 			}
 
@@ -1043,6 +1046,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryReconcileCompleteNativeGrowth(int first, int firstCount, int second, int secondCount) =>
 			TryReconcileCompleteNativeGrowth([(first, (long)first + firstCount), (second, (long)second + secondCount)]);
+
+		static bool TryAddNativeGrowthRange(List<(int Start, long End)> ranges, int position, int count)
+		{
+			var range = (position, (long)position + count);
+			if (position >= ranges[^1].End)
+			{
+				ranges.Add(range);
+				return true;
+			}
+
+			if (position >= ranges[0].Start || (long)ranges[^1].Start + count > int.MaxValue)
+				return false;
+
+			// A prepend shifts all earlier notifications to the right of the new rows.
+			for (int n = 0; n < ranges.Count; n++)
+			{
+				var (start, end) = ranges[n];
+				ranges[n] = (start + count, end + count);
+			}
+			ranges.Insert(0, range);
+			return true;
+		}
 
 		bool TryReconcileCompleteNativeGrowth(ReadOnlySpan<(int Start, long End)> ranges)
 		{
