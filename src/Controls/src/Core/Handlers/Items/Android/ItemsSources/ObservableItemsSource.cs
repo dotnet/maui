@@ -138,7 +138,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args, int epoch)
 		{
-			if (_disposed || epoch != Volatile.Read(ref _changeEpoch))
+			if (_disposed || epoch != Volatile.Read(ref _changeEpoch) && !IsValidReplacementAfterRefresh(args))
 				return;
 
 			switch (args.Action)
@@ -162,6 +162,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					throw new ArgumentOutOfRangeException();
 			}
 			CollectionItemsSourceChanged?.Invoke(this, args);
+		}
+
+		bool IsValidReplacementAfterRefresh(NotifyCollectionChangedEventArgs args)
+		{
+			// A refresh absorbs pending count changes, but an indexed single-row
+			// replacement can still invalidate an existing row without shifting positions.
+			if (args.Action != NotifyCollectionChangedAction.Replace
+				|| args.NewItems.Count != 1 || args.OldItems.Count != 1
+				|| args.NewStartingIndex < 0 || args.NewStartingIndex == int.MaxValue)
+				return false;
+
+			var end = args.NewStartingIndex + 1;
+			return CountItemsUpTo(end) == end;
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)

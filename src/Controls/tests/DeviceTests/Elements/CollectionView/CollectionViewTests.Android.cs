@@ -4744,9 +4744,61 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void RemoveAt(int index) => _items.RemoveAt(index);
 
+			public void Replace(int index, string item) => _items[index] = item;
+
 			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
 
 			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AdapterRefreshPreservesOnlyInBoundsQueuedReplacements(bool removeReplacedRow)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableEnumerableGroup { "first", "second" };
+				var groups = new ObservableCollection<IEnumerable<string>> { group };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var changes = new ChangeObserver();
+				using var removals = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(removals);
+				try
+				{
+					RunWhileUiQueueIsBlocked(() =>
+					{
+						group.Replace(1, "replacement");
+						if (removeReplacedRow)
+							group.RemoveAt(1);
+					});
+					adapter.NotifyDataSetChanged();
+					Assert.Equal(1, changes.ResetCount);
+					Assert.Empty(changes.Changes);
+
+					await collectionView.Dispatcher.DispatchAsync(() =>
+					{
+						if (removeReplacedRow)
+							Assert.Empty(changes.Changes);
+						else
+							Assert.Equal((1, 1), Assert.Single(changes.Changes));
+						Assert.Empty(removals.Removals);
+						Assert.Equal(1, changes.ResetCount);
+					}).WaitAsync(System.TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(removals);
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
 		}
 
 		[Fact]
