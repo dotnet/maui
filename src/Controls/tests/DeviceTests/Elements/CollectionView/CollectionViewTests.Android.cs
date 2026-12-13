@@ -4561,10 +4561,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(true, true)]
-		public async Task RemovingGroupAfterNativeMovesToThreeEmptyDestinations(bool legacy, bool unpublishedInsertion)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, false, true)]
+		public async Task RemovingGroupAfterNativeMovesToThreeEmptyDestinations(bool legacy, bool unpublishedInsertion, bool unpublishedTransfer)
 		{
 			SetupBuilder();
 
@@ -4573,7 +4574,7 @@ namespace Microsoft.Maui.DeviceTests
 				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyAmbiguousGroupMoveCounts";
 				System.AppContext.TryGetSwitch(legacySwitch, out var previous);
 				var source = new List<string> { "A0", "A1", "A2", "A3" };
-				var groups = new ObservableCollection<List<string>> { source, new(), new(), new() };
+				var groups = new ObservableCollection<List<string>> { source, new(), new(), new(), new() { "E" }, new() { "F" } };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
 				using var observer = new RemovalObserver();
@@ -4587,13 +4588,18 @@ namespace Microsoft.Maui.DeviceTests
 					groups[3].Add(source[2]);
 					if (unpublishedInsertion)
 						groups[3].Add("Unpublished");
+					if (unpublishedTransfer)
+					{
+						groups[5].Add(groups[4][0]);
+						groups[4].Clear();
+					}
 					source.RemoveRange(1, 3);
 					adapter.NotifyItemMoved(1, 3);
 					adapter.NotifyItemMoved(1, 3);
 
 					groups.RemoveAt(0);
 
-					if (legacy && !unpublishedInsertion)
+					if (legacy && !unpublishedInsertion && !unpublishedTransfer)
 					{
 						Assert.Equal((0, 1), Assert.Single(observer.Removals));
 						Assert.Equal(0, observer.ResetCount);
