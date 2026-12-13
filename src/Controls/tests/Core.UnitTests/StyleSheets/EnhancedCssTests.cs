@@ -1718,6 +1718,8 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		[InlineData("var(--invalid-size)")]
 		[InlineData("400 calc(1px / 0)")]
 		[InlineData("-1px")]
+		[InlineData("NaN")]
+		[InlineData("Infinity")]
 		public void FontShorthandWithInvalidSizePreservesEarlierFont(string invalidFont)
 		{
 			var label = new Label();
