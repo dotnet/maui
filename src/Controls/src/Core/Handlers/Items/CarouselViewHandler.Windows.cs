@@ -731,6 +731,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_initialVerticalLoopScrollPending = false;
+			if (IsValidPosition(itemsView.Position) && itemsView.Position != position)
+			{
+				UpdatePosition();
+				return;
+			}
+
 			QueueCenterCarouselItem(
 				position,
 				preferCenterItemIndexFromScroll: true,
