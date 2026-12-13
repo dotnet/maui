@@ -1168,16 +1168,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 #if ANDROID
-		[Fact]
-		public async Task ForwardingItemsMapperPreservesAncestorIndexOrderWithSharedItems()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task ForwardingItemsMapperPreservesAncestorIndexOrderWithSharedItems(bool templated)
 		{
 			string[] items = ["A", "B"];
 			var previous = new AncestorItemContext { Index = 0 };
 			var next = new AncestorItemContext { Index = 1 };
 			var picker = new Picker();
-			var parent = new ContentView { BindingContext = previous, Content = picker };
-			picker.SetBinding(Picker.ItemsSourceProperty, new TypedBinding<AncestorItemContext, string[]>(
-				_ => (items, true), null, null) { Mode = BindingMode.OneWay });
+			ContentView parent;
+			if (templated)
+			{
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Options),
+					BindingMode.OneWay, source: RelativeBindingSource.TemplatedParent));
+				parent = new PickerOptionsHost { Options = items, BindingContext = previous, ControlTemplate = new ControlTemplate(() => picker) };
+			}
+			else
+			{
+				parent = new ContentView { BindingContext = previous, Content = picker };
+				picker.SetBinding(Picker.ItemsSourceProperty, new TypedBinding<AncestorItemContext, string[]>(
+					_ => (items, true), null, null) { Mode = BindingMode.OneWay });
+			}
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<AncestorItemContext, int>(
