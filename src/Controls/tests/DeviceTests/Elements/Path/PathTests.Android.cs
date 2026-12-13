@@ -34,6 +34,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(-50, false, false)]
+		[InlineData(50, false, false)]
+		[InlineData(50, true, false)]
+		[InlineData(-50, false, true)]
+		public Task RenderTransformShadowDrawsOutsideLayoutBounds(int translationX, bool rightToLeft, bool clip) => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				Fill = Brush.Red,
+				Stroke = null,
+				FlowDirection = rightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+				Clip = clip ? new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) } : null,
+				RenderTransform = new TranslateTransform { X = translationX },
+				Shadow = new Shadow { Brush = Brush.Black, Opacity = 1, Radius = 0, Offset = new Point(0, 20) },
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), async handler =>
+			{
+				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { Width: > 0 });
+				var pathHandler = Assert.IsType<PathHandler>(path.Handler);
+				var overflowsToLeft = rightToLeft || translationX < 0;
+				var overflowX = overflowsToLeft ? -25 : 125;
+				await AssertOverflowPixel(handler, pathHandler, clip ? Colors.White : Colors.Red, overflowX, 50);
+				await AssertOverflowPixel(handler, pathHandler, Colors.Black, overflowsToLeft ? 25 : 75, 110);
+				await AssertOverflowPixel(handler, pathHandler, clip ? Colors.White : Colors.Black, overflowX, 110);
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, overflowX, 130);
+				Assert.Equal(OverflowLayoutBounds, ((IView)path).Frame);
+			});
+		});
+
+		[Theory]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, false, false, false)]
 		[InlineData(false, true, false, false)]

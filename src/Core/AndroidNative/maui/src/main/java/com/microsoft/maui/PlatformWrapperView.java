@@ -232,7 +232,7 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
             }
 
             // Otherwise, draw shadow through dispatchDraw / bitmap generation / .. (very expensive)
-            drawShadowViaDispatchDraw(canvas, viewWidth, viewHeight);
+            drawShadowViaDispatchDraw(canvas, viewWidth, viewHeight, child);
         }
     }
 
@@ -252,15 +252,20 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
         canvas.restore();
     }
 
-    private void drawShadowViaDispatchDraw(@NonNull Canvas canvas, int viewWidth, int viewHeight) {
+    private void drawShadowViaDispatchDraw(@NonNull Canvas canvas, int viewWidth, int viewHeight, @NonNull View child) {
         if (this.shadowInvalidated) {
             this.shadowInvalidated = false;
 
+            // Use the laid-out child bounds, including any mirrored overflow, without resizing the wrapper.
+            int captureLeft = Math.min(0, child.getLeft());
+            int captureTop = Math.min(0, child.getTop());
+            int captureWidth = Math.max(viewWidth, child.getRight()) - captureLeft;
+            int captureHeight = Math.max(viewHeight, child.getBottom()) - captureTop;
             int radiusSafeSpace = getRadiusSafeSpace();
-            int bitmapWidth = normalizeForPool(viewWidth + radiusSafeSpace);
-            int bitmapHeight = normalizeForPool(viewHeight + radiusSafeSpace);
-            int drawOriginX = (bitmapWidth - viewWidth) / 2;
-            int drawOriginY = (bitmapHeight - viewHeight) / 2;
+            int bitmapWidth = normalizeForPool(captureWidth + radiusSafeSpace);
+            int bitmapHeight = normalizeForPool(captureHeight + radiusSafeSpace);
+            int drawOriginX = (bitmapWidth - captureWidth) / 2;
+            int drawOriginY = (bitmapHeight - captureHeight) / 2;
 
             if (this.shadowBitmap != null) {
                 if (this.shadowBitmap.getWidth() == bitmapWidth && this.shadowBitmap.getHeight() == bitmapHeight) {
@@ -276,23 +281,37 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
             this.shadowCanvas.setBitmap(this.shadowBitmap);
 
             // Create the local copy of all content to draw bitmap as a bottom layer of natural canvas.
-            Bitmap extractAlpha = this.bitmapPool.get(normalizeForPool(viewWidth), normalizeForPool(viewHeight), Bitmap.Config.ALPHA_8);
+            Bitmap extractAlpha = this.bitmapPool.get(normalizeForPool(captureWidth), normalizeForPool(captureHeight), Bitmap.Config.ALPHA_8);
             Canvas alphaCanvas = new Canvas(extractAlpha);
-            super.dispatchDraw(alphaCanvas);
+            alphaCanvas.translate(-captureLeft, -captureTop);
+            if (this.hasClip) {
+                Path clipPath = getClipPath(normalizeForPool(viewWidth), normalizeForPool(viewHeight));
+                if (clipPath != null) {
+                    alphaCanvas.clipPath(clipPath);
+                }
+            }
+            viewGroupDispatchDraw(alphaCanvas);
 
-            // Apply shadow style
-            this.shadowStyle.applyStyle(this.shadowPaint, bitmapWidth, bitmapHeight, null);
+            // Keep gradient coordinates relative to the original shadow, not the expanded mask.
+            int styleWidth = normalizeForPool(viewWidth + radiusSafeSpace);
+            int styleHeight = normalizeForPool(viewHeight + radiusSafeSpace);
+            int styleOriginX = (styleWidth - viewWidth) / 2;
+            int styleOriginY = (styleHeight - viewHeight) / 2;
+            this.shadowStyle.applyStyle(this.shadowPaint, styleWidth, styleHeight, null);
 
             // Why don't we simply draw the alpha bitmap directly on the view canvas?
             // Reason: setMaskFilter (used by shadowPaint) is *not* supported in hardware accelerated mode
             // https://developer.android.com/develop/ui/views/graphics/hardware-accel
             // If we use `SOFTWARE` layer, than we fall into a view-clipped `Canvas` where we can't draw the outer shadow.
-            this.shadowCanvas.drawBitmap(extractAlpha, drawOriginX, drawOriginY, this.shadowPaint);
+            this.shadowCanvas.save();
+            this.shadowCanvas.translate(drawOriginX - styleOriginX - captureLeft, drawOriginY - styleOriginY - captureTop);
+            this.shadowCanvas.drawBitmap(extractAlpha, styleOriginX + captureLeft, styleOriginY + captureTop, this.shadowPaint);
+            this.shadowCanvas.restore();
 
             this.bitmapPool.put(extractAlpha);
 
-            this.shadowBitmapX = this.offsetX - drawOriginX;
-            this.shadowBitmapY = this.offsetY - drawOriginY;
+            this.shadowBitmapX = this.offsetX + captureLeft - drawOriginX;
+            this.shadowBitmapY = this.offsetY + captureTop - drawOriginY;
         }
     
         // Draw shadow rectangle
