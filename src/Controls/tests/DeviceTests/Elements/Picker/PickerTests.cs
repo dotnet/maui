@@ -233,6 +233,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData("Subclass")]
 		[InlineData("Composite")]
+		[InlineData("CompositeSelf")]
 		[InlineData("Equivalent")]
 		[InlineData("EquivalentWrapped")]
 		[InlineData("EquivalentWrapped", false, true)]
@@ -249,11 +250,12 @@ namespace Microsoft.Maui.DeviceTests
 			string[] items = ["A", "B"];
 			var previous = new AncestorItemContext { Choice = "A", Items = items };
 			var next = new AncestorItemContext { Choice = "B", Items = ["A", "B"] };
-			var picker = new Picker();
+			var picker = scenario == "CompositeSelf" ? new SelfItemsPicker { Options = items } : new Picker();
 			var parent = new PickerOptionsHost { BindingContext = previous, Options = items, Content = picker };
 			picker.SetBinding(Picker.ItemsSourceProperty, scenario switch
 			{
 				"Equivalent" or "EquivalentWrapped" => new Binding(nameof(AncestorItemContext.Items), BindingMode.OneWay),
+				"CompositeSelf" => new Binding(nameof(SelfItemsPicker.Options), BindingMode.OneWay, source: RelativeBindingSource.Self),
 				"Subclass" => new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))),
 				_ => new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay, source: parent)
@@ -269,7 +271,7 @@ namespace Microsoft.Maui.DeviceTests
 			TypedBinding<AncestorItemContext, string> BindItem() => new(
 				model => (model.Choice, true), (model, item) => model.Choice = item, null)
 			{ Mode = BindingMode.TwoWay, Source = source };
-			picker.SetBinding(Picker.SelectedItemProperty, scenario == "Composite"
+			picker.SetBinding(Picker.SelectedItemProperty, scenario is "Composite" or "CompositeSelf"
 				? new MultiBinding { Mode = BindingMode.TwoWay, Bindings = [BindItem(), BindItem()], Converter = new WritableFirstValueConverter() }
 				: BindItem());
 

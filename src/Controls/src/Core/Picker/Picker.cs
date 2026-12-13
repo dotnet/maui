@@ -874,10 +874,8 @@ namespace Microsoft.Maui.Controls
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 					GetTwoWayTypedAncestorItemBinding(out _, allowMultipleWritableChildren: itemsSourceBinding is null ||
 						IsImplicitBinding(itemsSourceBinding) ||
-						(Handler is null && (HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding))) ||
-						(Handler is not null && HasExplicitSource(itemsSourceBinding) &&
-						 CanReconcileEquivalentItemsInOrder())) is not null &&
-					((itemsSourceBinding is null && !_handlerItemsPending) ||
+						IsContextIndependentItemsSource(itemsSourceBinding)) is not null &&
+					(((itemsSourceBinding is null || IsContextIndependentItemsSource(itemsSourceBinding)) && !_handlerItemsPending) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						 allowStableItemsMappingCustomization: independentItems,
 						 allowStableItemsSourceMappingCustomization: (HasExplicitSource(itemsSourceBinding) ||

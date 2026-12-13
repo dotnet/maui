@@ -5627,9 +5627,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, false, false, true)]
 		[InlineData(true, false, false, false, false, true)]
 		[InlineData(false, false, false, true, false, false, true)]
+		[InlineData(false, false, false, false, true, false, true)]
+		[InlineData(true, false, false, false, false, false, false, true)]
 		public void WritableTypedAncestorItemPreservesUnboundItemsSelectionNotificationOrder(bool composite, bool editItems,
 			bool echoSelection = false, bool assignItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false,
-			bool mapItems = false)
+			bool mapItems = false, bool bindAncestorItems = false)
 		{
 			var previous = new PickerSelectionContext(null, "A") { Caption = "Previous" };
 			var next = new PickerSelectionContext(null, "B") { Caption = "Next" };
@@ -5644,12 +5646,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					BindingMode.OneWay, source: new PickerSelectionContext(["A", "B"])));
 			else if (assignItemsSource)
 				picker.ItemsSource = new[] { "A", "B" };
-			else
+			else if (!bindAncestorItems)
 			{
 				picker.Items.Add("A");
 				picker.Items.Add("B");
 			}
-			var parent = new ContentView { Content = picker, BindingContext = previous };
+			var parent = new PickerOptionsHost { Content = picker, BindingContext = previous };
+			if (bindAncestorItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
 			var owner = composite && echoSelection
 				? new ContentView { Content = parent, BindingContext = new PickerSelectionContext(null, "A") }
 				: null;
