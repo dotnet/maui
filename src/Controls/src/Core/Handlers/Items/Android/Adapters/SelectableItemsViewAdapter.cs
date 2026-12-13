@@ -115,6 +115,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_itemTapWasEnabled = tapEnabled;
 				if (ItemsSource is ObservableGroupedSource { HasDeferredItems: true } groupedSource)
 					groupedSource.UpdateTapSelectionRetention(ItemsView, tapEnabled);
+				else if (tapEnabled && UngroupedDeferredSource is { } source)
+				{
+					for (int i = 0; i < _currentViewHolders.Count; i++)
+					{
+						var holder = _currentViewHolders[i];
+						var position = holder.BindingAdapterPosition;
+						if (holder.HasBoundItem && position >= 0 && !source.IsHeader(position))
+							source.KeepDisplayedItem(position, holder.BoundItem);
+					}
+				}
 			}
 
 			if (tapEnabled && ItemsSource is ObservableGroupedSource { HasDeferredItems: true } grouped &&
@@ -323,8 +333,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool UsesDeferredSelectionPosition => (ItemsView.IsItemTapEnabled || _hasUsedDeferredTapIdentity) &&
 			(ItemsSource is ObservableGroupedSource { HasDeferredItems: true } || HasUngroupedDeferredItems);
 
-		bool HasUngroupedDeferredItems => ItemsSource is ObservableItemsSource { HasDeferredItems: true } or
-			UngroupedItemsSource { HasDeferredItems: true };
+		ObservableItemsSource UngroupedDeferredSource => ItemsSource switch
+		{
+			ObservableItemsSource { HasDeferredItems: true } observable => observable,
+			UngroupedItemsSource ungrouped => ungrouped.DeferredItemsSource,
+			_ => null
+		};
+
+		bool HasUngroupedDeferredItems => UngroupedDeferredSource is not null;
 
 		int GetDeferredSelectionPosition(int position, SelectableViewHolder holder, object selectedItem)
 		{

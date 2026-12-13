@@ -1934,8 +1934,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task UngroupedDeferredMultipleSelectionKeepsIdentityAfterRecycling()
+		[Theory]
+		[InlineData(SelectionMode.Multiple, false)]
+		[InlineData(SelectionMode.Multiple, true)]
+		[InlineData(SelectionMode.Single, true)]
+		public async Task UngroupedDeferredSelectionKeepsIdentityAfterRecycling(SelectionMode selectionMode, bool subscribeAfterLayout)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(() =>
@@ -1944,22 +1947,32 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					ItemsSource = new ProjectingNotifyingItemsSource(),
 					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
-					SelectionMode = SelectionMode.Multiple
+					SelectionMode = selectionMode
 				};
-				collectionView.ItemTapped += (_, _) => { };
+				void OnTap(object sender, ItemTappedEventArgs args) { }
+				if (!subscribeAfterLayout)
+					collectionView.ItemTapped += OnTap;
 
 				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
 				var adapter = platform.GetAdapter();
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				var displayed = holder.View.BindingContext;
+				if (subscribeAfterLayout)
+					collectionView.ItemTapped += OnTap;
 				Assert.True(holder.ItemView.PerformClick());
+				Assert.Same(displayed, selectionMode == SelectionMode.Single
+					? collectionView.SelectedItem
+					: Assert.Single(collectionView.SelectedItems));
 				adapter.OnViewRecycled(holder);
 
 				adapter.OnBindViewHolder(holder, 0);
 				Assert.Same(displayed, holder.View.BindingContext);
 				Assert.True(holder.IsSelected);
-				Assert.True(holder.ItemView.PerformClick());
-				Assert.Empty(collectionView.SelectedItems);
+				if (selectionMode == SelectionMode.Multiple)
+				{
+					Assert.True(holder.ItemView.PerformClick());
+					Assert.Empty(collectionView.SelectedItems);
+				}
 				adapter.OnViewRecycled(holder);
 			});
 		}

@@ -45,6 +45,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool ShouldMaterializeItems => _container is SelectableItemsView { IsItemTapEnabled: true };
 
+		internal void KeepDisplayedItem(int position, object item)
+		{
+			var snapshot = GetOrCreateDeferredItems();
+			var index = AdjustIndexForHeader(position);
+			if ((uint)index < (uint)snapshot.Count)
+				snapshot[index] = item;
+		}
+
 		public void Dispose()
 		{
 			Dispose(true);
@@ -62,9 +70,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int GetPosition(object item)
 		{
-			if (_deferredItems is not null)
+			if (_deferredItems is { } snapshot)
 			{
-				var index = _deferredItems.IndexOf(item);
+				var index = snapshot.IndexOf(item);
 				return index < 0 ? -1 : AdjustPositionForHeader(index);
 			}
 
@@ -301,16 +309,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_itemsSource is IList list)
 				return (index >= 0 && index < list.Count) ? list[index] : null;
 
-			if (_deferredItems is null && ShouldMaterializeItems)
-			{
-				var snapshot = new List<object>();
-				foreach (var item in _itemsSource)
-					snapshot.Add(item);
-				_deferredItems = snapshot;
-			}
-
-			if (_deferredItems is not null)
-				return (uint)index < (uint)_deferredItems.Count ? _deferredItems[index] : null;
+			var snapshot = _deferredItems ?? (ShouldMaterializeItems ? GetOrCreateDeferredItems() : null);
+			if (snapshot is not null)
+				return (uint)index < (uint)snapshot.Count ? snapshot[index] : null;
 
 			int count = 0;
 			foreach (var item in _itemsSource)
@@ -321,6 +322,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return null;
+		}
+
+		List<object> GetOrCreateDeferredItems()
+		{
+			if (_deferredItems is { } existing)
+				return existing;
+
+			var snapshot = new List<object>();
+			foreach (var item in _itemsSource)
+				snapshot.Add(item);
+			return _deferredItems = snapshot;
 		}
 	}
 }
