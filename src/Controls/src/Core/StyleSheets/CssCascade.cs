@@ -52,7 +52,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_thicknessReplays;
 
-		enum WalkKind { Subtree, Class, State, ValueState, ThicknessRefresh, ActiveThicknessRefresh }
+		enum WalkKind { Subtree, Class, Children, State, ValueState, ThicknessRefresh, ActiveThicknessRefresh }
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
@@ -78,6 +78,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						ApplySubtree(next.Element, next.Element.GetStyleSheetsInScope(cascadeOrder: true));
 						RestyleFollowingSiblings(next.Element);
 					}
+					else if (next.Kind == WalkKind.Children)
+						RestyleSiblingScopes(next.Element, null);
 					else if (next.Kind is WalkKind.ThicknessRefresh or WalkKind.ActiveThicknessRefresh)
 					{
 						if (next.Kind == WalkKind.ActiveThicknessRefresh && s_thicknessReplays is { } thicknessReplays)
@@ -271,7 +273,17 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		}
 
 		/// <summary>Restyles the children of an element when they change, if sibling selectors are in scope.</summary>
-		public static void OnChildrenChanged(Element parent) => RestyleSiblingScopes(parent, null);
+		public static void OnChildrenChanged(Element parent)
+		{
+			if (s_walking)
+			{
+				// A callback can change child positions before the active walk records scoped sibling rules.
+				(s_pendingWalks ??= new()).Enqueue((parent, null, WalkKind.Children));
+				return;
+			}
+
+			RestyleSiblingScopes(parent, null);
+		}
 
 		static void RestyleSiblingScopes(Element parent, Element? changedElement)
 		{

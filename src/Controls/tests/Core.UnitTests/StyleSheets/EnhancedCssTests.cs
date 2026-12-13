@@ -1266,6 +1266,29 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void FirstChildIsReevaluatedAfterInsertionDuringFirstScopedWalk(bool matchAncestor)
+		{
+			var label = new Label();
+			View first = matchAncestor ? new StackLayout { Children = { label } } : label;
+			var layout = new StackLayout { Children = { first } };
+			var inserted = new Label();
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity) && label.Opacity == 0.5 && inserted.Parent == null)
+					layout.Children.Insert(0, inserted);
+			};
+
+			var selector = matchAncestor ? "stacklayout:first-child > label" : "label:first-child";
+			label.Resources.Add(StyleSheet.FromString($"{selector} {{ opacity: 0.5; }}"));
+
+			Assert.Same(inserted, layout.Children[0]);
+			Assert.Same(first, layout.Children[1]);
+			Assert.Equal(1, label.Opacity);
+		}
+
+		[Theory]
 		[InlineData("+", false)]
 		[InlineData("+", true)]
 		[InlineData("~", false)]
