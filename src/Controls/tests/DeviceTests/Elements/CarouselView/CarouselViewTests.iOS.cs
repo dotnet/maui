@@ -3624,17 +3624,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(ScrollToPosition.MakeVisible, false, false, ItemsLayoutOrientation.Vertical)]
-		[InlineData(ScrollToPosition.Center, false, false, ItemsLayoutOrientation.Vertical)]
-		[InlineData(ScrollToPosition.Start, false, false, ItemsLayoutOrientation.Vertical)]
-		[InlineData(ScrollToPosition.End, false, false, ItemsLayoutOrientation.Vertical)]
-		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Vertical)]
-		[InlineData(ScrollToPosition.Center, true, true, ItemsLayoutOrientation.Vertical)]
-		[InlineData(ScrollToPosition.Center, true, true, ItemsLayoutOrientation.Horizontal)]
-		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Horizontal)]
-		[InlineData(ScrollToPosition.Center, false, false, ItemsLayoutOrientation.Horizontal)]
-		public async Task AnimatedScrollToSettledPageSupersedesPendingPosition(
-			ScrollToPosition alignment, bool replaceSource, bool scrollDuringReset, ItemsLayoutOrientation orientation)
+		[InlineData(ScrollToPosition.MakeVisible, false, false, ItemsLayoutOrientation.Vertical, true)]
+		[InlineData(ScrollToPosition.Center, false, false, ItemsLayoutOrientation.Vertical, true)]
+		[InlineData(ScrollToPosition.Start, false, false, ItemsLayoutOrientation.Vertical, true)]
+		[InlineData(ScrollToPosition.End, false, false, ItemsLayoutOrientation.Vertical, true)]
+		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Vertical, true)]
+		[InlineData(ScrollToPosition.Center, true, true, ItemsLayoutOrientation.Vertical, true)]
+		[InlineData(ScrollToPosition.Center, true, true, ItemsLayoutOrientation.Horizontal, true)]
+		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Horizontal, true)]
+		[InlineData(ScrollToPosition.Center, false, false, ItemsLayoutOrientation.Horizontal, true)]
+		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Horizontal, false)]
+		public async Task ScrollToSettledPageSupersedesPendingPosition(
+			ScrollToPosition alignment, bool replaceSource, bool scrollDuringReset, ItemsLayoutOrientation orientation, bool animate)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -3685,7 +3686,7 @@ namespace Microsoft.Maui.DeviceTests
 							{
 								Assert.Equal(3, carousel.Position);
 								redirected = true;
-								carousel.ScrollTo(0, position: alignment, animate: true);
+								carousel.ScrollTo(0, position: alignment, animate: animate);
 							}
 						}
 					};
@@ -3733,7 +3734,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else
 					{
-						carousel.ScrollTo(0, position: alignment, animate: true);
+						carousel.ScrollTo(0, position: alignment, animate: animate);
 					}
 				}
 

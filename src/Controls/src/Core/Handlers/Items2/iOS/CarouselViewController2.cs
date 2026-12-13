@@ -1739,7 +1739,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				CancelPositionDebounce();
 			}
 
-			if (!args.IsAnimated || (target == carousel.Position && IsNotifyingSourceReset))
+			if ((!args.IsAnimated && (IsCapturingSourceResetScroll || !supersedesSourceResetDebounce)) ||
+				(target == carousel.Position && IsNotifyingSourceReset))
 			{
 				// The first item's path can share a wrapper with the enclosing offset repair scroll.
 				var indexPath = GetScrollToIndexPath(target);
@@ -1767,7 +1768,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			bool alreadyAtDestination = canCompleteAtDestination && target != carousel.Position &&
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment);
-			TrackAnimatedScrollTo(args, target, carousel.Position, alignment);
+			if (args.IsAnimated || alreadyAtDestination)
+			{
+				TrackScrollTo(args, target, carousel.Position, alignment);
+			}
 			return alreadyAtDestination ? target : -1;
 		}
 
@@ -1820,7 +1824,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (args.IsAnimated)
 				{
 					ClearSourceResetScrollTarget();
-					TrackAnimatedScrollTo(args, target, carousel.Position, alignment);
+					TrackScrollTo(args, target, carousel.Position, alignment);
 				}
 				else
 				{
@@ -1854,7 +1858,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		void TrackAnimatedScrollTo(ScrollToRequestEventArgs args, int target, int origin, UICollectionViewScrollPosition alignment)
+		void TrackScrollTo(ScrollToRequestEventArgs args, int target, int origin, UICollectionViewScrollPosition alignment)
 		{
 			if (target == origin)
 			{
