@@ -50,6 +50,7 @@ namespace Microsoft.Maui.Platform
 		static readonly NSString s_subviewsKey = new("subviews");
 		const int MaxAccessibleSubviewDepth = 32;
 		const int MaxCustomAccessibilityVisits = 512;
+		const int MaxIndexedAccessibilityReads = 4096;
 		[ThreadStatic]
 		static ContentRoleRefreshBatch? s_contentRoleRefreshBatch;
 		[ThreadStatic]
@@ -862,7 +863,7 @@ namespace Microsoft.Maui.Platform
 		internal static bool IsAccessibleSubtree(IViewHandler handler, UIView view)
 		{
 			var scan = new AccessibilityScan();
-			return HasAccessibleBranch(handler.ContainerView as UIView ?? view, 0, ref scan);
+			return HasAccessibleBranch(handler.ContainerView as UIView ?? view, 0, ref scan) || scan.IsInconclusive;
 		}
 
 		internal static bool CanDeferVisibilityProbe(IViewHandler handler, UIView view) =>
@@ -876,7 +877,7 @@ namespace Microsoft.Maui.Platform
 			// Inserting or removing a decorative branch cannot change ordinary traversal.
 			// Custom providers can use the child to produce other entries.
 			var scan = new AccessibilityScan();
-			return !ReferenceEquals(child.Superview, layout) || HasAccessibleBranch(child, 0, ref scan)
+			return !ReferenceEquals(child.Superview, layout) || HasAccessibleBranch(child, 0, ref scan) || scan.IsInconclusive
 				|| HasCustomContentRoleProvider(layout);
 		}
 
@@ -905,7 +906,7 @@ namespace Microsoft.Maui.Platform
 		static bool HasAccessibleSubview(UIView platformView)
 		{
 			var scan = new AccessibilityScan();
-			return HasAccessibleSubview(platformView, 0, ref scan);
+			return HasAccessibleSubview(platformView, 0, ref scan) || scan.IsInconclusive;
 		}
 
 		static bool HasAccessibleSubview(UIView platformView, int depth, ref AccessibilityScan scan)
@@ -966,25 +967,33 @@ namespace Microsoft.Maui.Platform
 			HashSet<NSObject>? _deferred;
 			Stack<NSObject>? _pending;
 			int _remainingCustomVisits = MaxCustomAccessibilityVisits;
+			int _remainingIndexedReads = MaxIndexedAccessibilityReads;
 			bool _scanningDeep;
 
 			public bool HasExpandedProvider(NSObject provider) => _customProviders?.Contains(provider) == true;
 
 			public bool CustomVisitBudgetExhausted => _remainingCustomVisits == 0;
 
-			public bool BeginCustomProvider(NSObject provider) =>
-				TryExpandCustomProvider(provider) && TryVisitCustomEntry();
+			public bool IsInconclusive { get; set; }
 
-			public bool TryExpandCustomProvider(NSObject provider) =>
-				_remainingCustomVisits > 0
-				&& (_customProviders ??= new(ReferenceEqualityComparer.Instance)).Add(provider);
-
-			public bool TryVisitCustomEntry()
+			public bool BeginCustomProvider(NSObject provider)
 			{
-				if (_remainingCustomVisits == 0)
+				if (_remainingCustomVisits == 0 || !(_customProviders ??= new(ReferenceEqualityComparer.Instance)).Add(provider))
 					return false;
 
 				_remainingCustomVisits--;
+				return true;
+			}
+
+			public bool TryReadIndexedEntry()
+			{
+				if (_remainingIndexedReads == 0)
+				{
+					IsInconclusive = true;
+					return false;
+				}
+
+				_remainingIndexedReads--;
 				return true;
 			}
 
@@ -1086,22 +1095,23 @@ namespace Microsoft.Maui.Platform
 				return count == 0;
 			}
 
-			// Charge index reads; a nonempty provider consumes at least one visit.
-			bool canExpand = scan.TryExpandCustomProvider(container);
-			for (nint i = 0; i < count; i++)
+			// Count providers separately from index reads. If a custom provider exceeds the
+			// read budget, keep its entries traversable rather than hiding a possible late action.
+			if (!scan.BeginCustomProvider(container))
 			{
-				if (!canExpand || !scan.TryVisitCustomEntry())
+				if (scan.CustomVisitBudgetExhausted && !scan.HasExpandedProvider(container))
+					scan.IsInconclusive = true;
+			}
+			else
+			{
+				for (nint i = 0; i < count && scan.TryReadIndexedEntry(); i++)
 				{
-					// An incomplete indexed scan cannot prove the parent is safe to promote to a leaf.
-					hasAccessibleChild = scan.CustomVisitBudgetExhausted;
-					break;
-				}
-
-				var entry = Runtime.GetNSObject(SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i));
-				if (IsAccessibleEntry(entry, depth, ref scan))
-				{
-					hasAccessibleChild = true;
-					break;
+					var entry = Runtime.GetNSObject(SendAccessibilityElementAtIndex(handle, s_accessibilityElementAtIndexSelector.Handle, i));
+					if (IsAccessibleEntry(entry, depth, ref scan))
+					{
+						hasAccessibleChild = true;
+						break;
+					}
 				}
 			}
 

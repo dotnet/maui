@@ -5438,6 +5438,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("IndexedLater", true)]
 	[InlineData("IndexedAtBudget", false)]
 	[InlineData("IndexedBeyondBudget", true)]
+	[InlineData("IndexedDecorativeBeyondBudget", false)]
+	[InlineData("IndexedLargeDecorative", false)]
+	[InlineData("IndexedUninspectedAction", true)]
 	[InlineData("IndexedInvalidCount", true)]
 	public async Task ContentRoleRecognizesExplicitNativeAccessibilityElements(string mode, bool hasAccessibleChild)
 	{
@@ -5450,12 +5453,20 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		await InvokeOnMainThreadAsync(() =>
 		{
 			Assert.Same(childHandler, child.Handler);
-			if (mode is "IndexedAtBudget" or "IndexedBeyondBudget")
+			int expectedReads = mode switch
+			{
+				"IndexedAtBudget" => 512,
+				"IndexedBeyondBudget" or "IndexedDecorativeBeyondBudget" => 513,
+				"IndexedLargeDecorative" => 1025,
+				"IndexedUninspectedAction" => 4096,
+				_ => 0,
+			};
+			if (expectedReads > 0)
 			{
 				var indexed = Assert.IsType<IndexedAccessibilityContainer>(childHandler.PlatformView);
 				indexed.IndexedEntryReads = 0;
 				parentHandler.UpdateValue(nameof(IView.Semantics));
-				Assert.Equal(512, indexed.IndexedEntryReads);
+				Assert.Equal(expectedReads, indexed.IndexedEntryReads);
 			}
 			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
 			Assert.Equal(mode is "Empty" or "IndexedEmpty" or "IndexedInvalidCount",
@@ -5673,7 +5684,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		protected override UIView CreatePlatformView()
 		{
 			if (VirtualView?.AutomationId is "Indexed" or "IndexedByOpacity" or "IndexedEmpty" or "IndexedIneligible" or "IndexedLater"
-				or "IndexedAtBudget" or "IndexedBeyondBudget" or "IndexedInvalidCount" or "IndexedCycle")
+				or "IndexedAtBudget" or "IndexedBeyondBudget" or "IndexedDecorativeBeyondBudget"
+				or "IndexedLargeDecorative" or "IndexedUninspectedAction" or "IndexedInvalidCount" or "IndexedCycle")
 				return new IndexedAccessibilityContainer(VirtualView.AutomationId);
 
 			var view = new UIView();
@@ -5741,14 +5753,21 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			_invalidCount = mode == "IndexedInvalidCount";
 			_cycle = mode == "IndexedCycle";
 			_dependsOnOpacity = mode == "IndexedByOpacity";
-			_budgetTestCount = mode == "IndexedBeyondBudget" ? 513 : mode == "IndexedAtBudget" ? 512 : 0;
+			_budgetTestCount = mode switch
+			{
+				"IndexedAtBudget" => 512,
+				"IndexedBeyondBudget" or "IndexedDecorativeBeyondBudget" => 513,
+				"IndexedLargeDecorative" => 1025,
+				"IndexedUninspectedAction" => 4097,
+				_ => 0,
+			};
 			if (mode == "IndexedEmpty" || _invalidCount)
 				AddSubview(new UILabel { Text = "Suppressed", IsAccessibilityElement = true });
 			else if (_budgetTestCount != 0)
 				_entry = new UIView { Hidden = true };
 			else
 				_entry = new UIAccessibilityElement(this) { AccessibilityLabel = "Chart segment", IsAccessibilityElement = mode == "Indexed" || _dependsOnOpacity };
-			if (mode is "IndexedLater" or "IndexedCycle" or "IndexedBeyondBudget")
+			if (mode is "IndexedLater" or "IndexedCycle" or "IndexedBeyondBudget" or "IndexedUninspectedAction")
 				_laterEntry = new UIAccessibilityElement(this) { AccessibilityLabel = "Second segment", IsAccessibilityElement = true };
 		}
 
@@ -5763,7 +5782,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			if (_budgetTestCount != 0)
 			{
 				IndexedEntryReads++;
-				return index == 512 ? _laterEntry : _entry;
+				return index == _budgetTestCount - 1 ? _laterEntry ?? _entry : _entry;
 			}
 
 			return index switch
