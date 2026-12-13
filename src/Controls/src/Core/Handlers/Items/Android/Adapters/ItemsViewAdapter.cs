@@ -28,6 +28,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _otherObserverRemoved;
 		bool _synchronousGroupDetachment;
 		bool _synchronousSubclassDetachment;
+		bool _assumeNoReentrantGroupDetachment;
 		bool _groupNotificationPending;
 		protected internal TItemsViewSource ItemsSource;
 
@@ -94,6 +95,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_synchronousSubclassDetachment = AppContext.TryGetSwitch(
 					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterSubclassDetachment", out var synchronousSubclass)
 					&& synchronousSubclass;
+				_assumeNoReentrantGroupDetachment = AppContext.TryGetSwitch(
+					"Microsoft.Maui.Controls.Android.AssumeNoReentrantGroupedAdapterDetachment", out var assumeNoReentrancy)
+					&& assumeNoReentrancy;
 				groupedSource.UpdateGroupCounts();
 				PrioritizeGroupCountObserver();
 			}
@@ -121,17 +125,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_groupCountObserver != null && --_attachedRecyclerViews == 0)
 			{
-				// AndroidX unregisters its own observer before detaching. Defer if an
-				// application observer could still be walking the list after removing itself.
-				// Preserve synchronous reuse when no notification could still be traversing
-				// the observers. Custom RecyclerViews defer by default because they can
-				// detach in their own callbacks. UseSynchronousGroupedAdapterSubclassDetachment
-				// opts in when no callback is pending.
+				// AndroidX unregisters its own observer before detaching, but an app
+				// observer might still be handling the notification after unregistering.
+				// For plain RecyclerView, AssumeNoReentrantGroupedAdapterDetachment opts
+				// into immediate reuse for hosts that never detach inside notifications.
+				// Custom RecyclerViews defer by default. Their separate opt-in applies
+				// only when no callback is pending.
+				var plainRecyclerView = recyclerView.GetType() == typeof(RecyclerView);
 				if (_otherAdapterObservers is not { Count: > 0 } && !_groupCountObserver.IsDispatching
-					&& (recyclerView.GetType() == typeof(RecyclerView)
+					&& (plainRecyclerView
 						|| _synchronousGroupDetachment && _synchronousSubclassDetachment && !_groupNotificationPending)
 					&& (!_otherObserverRemoved
-						|| _synchronousGroupDetachment && !_groupNotificationPending))
+						|| _synchronousGroupDetachment && !_groupNotificationPending
+						|| plainRecyclerView && _assumeNoReentrantGroupDetachment))
 					StopObservingGroupCounts();
 				else
 					ItemsView.Dispatcher.Dispatch(StopObservingDetachedGroupCounts);

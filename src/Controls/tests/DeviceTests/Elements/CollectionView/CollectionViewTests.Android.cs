@@ -2368,6 +2368,62 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task GroupedAdapterReuseAfterNotificationHonorsDetachmentCompatibilitySwitch(bool assumeNoReentrancy)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const string switchName = "Microsoft.Maui.Controls.Android.AssumeNoReentrantGroupedAdapterDetachment";
+				var previousValue = System.AppContext.TryGetSwitch(switchName, out var enabled) && enabled;
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new ObservableCollection<List<string>> { new() { "Initial" } }
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new ChangeObserver();
+				System.AppContext.SetSwitch(switchName, assumeNoReentrancy);
+				try
+				{
+					recyclerView.SetAdapter(adapter);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+				}
+
+				adapter.RegisterAdapterDataObserver(observer);
+				await collectionView.Dispatcher.DispatchAsync(() =>
+				{
+					try
+					{
+						adapter.NotifyItemChanged(0);
+						Assert.Equal((0, 1), Assert.Single(observer.Changes));
+					}
+					finally
+					{
+						adapter.UnregisterAdapterDataObserver(observer);
+						recyclerView.SetAdapter(null);
+					}
+
+					if (assumeNoReentrancy)
+						adapter.HasStableIds = false;
+					else
+						Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+				});
+				await collectionView.Dispatcher.DispatchAsync(() =>
+				{
+					adapter.HasStableIds = false;
+					Assert.False(adapter.HasStableIds);
+				});
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task GroupedAdapterCanDetachFromObserverThatUnregistersItself(bool synchronousCleanup)
 		{
 			SetupBuilder();
