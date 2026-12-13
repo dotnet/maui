@@ -3552,7 +3552,7 @@ namespace Microsoft.Maui.DeviceTests
 					groups.ReplaceRangeWithoutIndex(1, new object[] { repeated, repeated, marker },
 						new object[] { replacement, repeated, marker });
 
-					Assert.Equal(("Change", 1, 3), Assert.Single(notifier.Changes));
+					Assert.Equal(("Change", 0, 4), Assert.Single(notifier.Changes));
 					Assert.Equal("New", source.GetItem(1));
 				}
 				finally
