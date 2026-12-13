@@ -1040,6 +1040,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(typeof(HorizontalStackLayout), true)]
 		[InlineData(typeof(Grid), true, true)]
 		[InlineData(typeof(Grid), false, true)]
+		[InlineData(typeof(FooterGrid), false, true)]
 		public async Task VerticalEmptyViewWaitsForContextBoundFooterGridRow(Type footerType, bool addEmptySibling = false, bool rowOnRoot = false)
 		{
 			SetupBuilder();
@@ -1061,13 +1062,18 @@ namespace Microsoft.Maui.DeviceTests
 					var row = new RowDefinition();
 					row.SetBinding(RowDefinition.HeightProperty, new Binding(nameof(RowDefinition.Height)) { FallbackValue = new GridLength(0) });
 					Assert.Equal(new GridLength(0), row.Height);
-					var gridWithBoundRow = new Grid { RowDefinitions = { row } };
+					Grid gridWithBoundRow = footerType == typeof(FooterGrid)
+						? new FooterGrid { RowDefinitions = { row } }
+						: new Grid { RowDefinitions = { row } };
 					View footer;
 					if (rowOnRoot)
 					{
-						gridWithBoundRow.Add(new Grid());
-						if (addEmptySibling)
+						if (footerType != typeof(FooterGrid))
+						{
 							gridWithBoundRow.Add(new Grid());
+							if (addEmptySibling)
+								gridWithBoundRow.Add(new Grid());
+						}
 						footer = gridWithBoundRow;
 					}
 					else
@@ -1084,7 +1090,7 @@ namespace Microsoft.Maui.DeviceTests
 							layout.Add(gridWithBoundRow);
 						}
 					}
-					if (rowOnRoot && !addEmptySibling)
+					if (rowOnRoot && !addEmptySibling && footerType != typeof(FooterGrid))
 						footer.SetBinding(VisualElement.BackgroundProperty, new Binding(".", source: new SolidColorBrush(Colors.Red)));
 					else
 						footer.SetBinding(VisualElement.ScaleProperty, new Binding(".", source: 1d));
