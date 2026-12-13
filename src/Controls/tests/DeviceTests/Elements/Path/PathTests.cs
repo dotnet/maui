@@ -151,21 +151,21 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { RenderingBounds: { Right: 150 } });
 				var pathHandler = (PathHandler)path.Handler;
-				var frame = ((IView)path).Frame;
 				await AssertOverflowPixel(handler, pathHandler, Colors.Red, 75, 50);
 				await AssertOverflowPixel(handler, pathHandler, Colors.White, 175, 50);
+				Assert.Equal(OverflowLayoutBounds, ((IView)path).Frame);
 
 				transform.X = 100;
 				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 200 });
 				await AssertOverflowPixel(handler, pathHandler, Colors.Red, 175, 50);
 				await AssertOverflowPixel(handler, pathHandler, Colors.White, 75, 50);
-				Assert.Equal(frame, ((IView)path).Frame);
+				Assert.Equal(OverflowLayoutBounds, ((IView)path).Frame);
 
 				path.RenderTransform = new TranslateTransform { X = 25 };
 				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 125 });
 				await AssertOverflowPixel(handler, pathHandler, Colors.White, 175, 50);
 				await AssertOverflowPixel(handler, pathHandler, Colors.Red, 75, 50);
-				Assert.Equal(frame, ((IView)path).Frame);
+				Assert.Equal(OverflowLayoutBounds, ((IView)path).Frame);
 			});
 		});
 
@@ -188,8 +188,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { RenderingBounds: { Right: 110 } });
 				var pathHandler = (PathHandler)path.Handler;
-				var frame = ((IView)path).Frame;
 				await AssertOverflowPixel(handler, pathHandler, Colors.White, 125, 30);
+				Assert.Equal(OverflowLayoutBounds, ((IView)path).Frame);
 
 				var topRight = new LineSegment { Point = new Point(90, 0) };
 				var bottomRight = new LineSegment { Point = new Point(90, 60) };
@@ -205,7 +205,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 				});
 				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 140 });
-				Assert.Equal(frame, ((IView)path).Frame);
+				Assert.Equal(OverflowLayoutBounds, ((IView)path).Frame);
 				Assert.Equal(Stretch.None, path.Aspect);
 				Assert.Same(transform, path.RenderTransform);
 				await AssertOverflowPixel(handler, pathHandler, Colors.Red, 125, 30);
@@ -215,7 +215,7 @@ namespace Microsoft.Maui.DeviceTests
 				bottomRight.Point = new Point(100, 60);
 				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 150 });
 				await AssertOverflowPixel(handler, pathHandler, Colors.Red, 145, 30);
-				Assert.Equal(frame, ((IView)path).Frame);
+				Assert.Equal(OverflowLayoutBounds, ((IView)path).Frame);
 				Assert.Equal(Stretch.None, path.Aspect);
 				Assert.Same(transform, path.RenderTransform);
 			});
@@ -242,8 +242,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { RenderingBounds: { Right: 126 } });
 				var pathHandler = (PathHandler)path.Handler;
-				var frame = ((IView)path).Frame;
 				await AssertOverflowPixel(handler, pathHandler, Colors.White, 133, 40);
+				Assert.Equal(OverflowLayoutBounds, ((IView)path).Frame);
 
 				path.StrokeThickness = 16;
 				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 144 });
@@ -254,15 +254,23 @@ namespace Microsoft.Maui.DeviceTests
 				path.StrokeMiterLimit = 3;
 				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 176, Top: -28 });
 				await AssertOverflowPixel(handler, pathHandler, Colors.Blue, 134, 14);
-				Assert.Equal(frame, ((IView)path).Frame);
+				Assert.Equal(OverflowLayoutBounds, ((IView)path).Frame);
 			});
 		});
 
+		static readonly Rect OverflowLayoutBounds = new Rect(100, 100, 100, 100);
+
 		static AbsoluteLayout CreateOverflowLayout(Path path)
 		{
-			var layout = new AbsoluteLayout { WidthRequest = 300, HeightRequest = 300, BackgroundColor = Colors.White };
+			var layout = new AbsoluteLayout
+			{
+				WidthRequest = 300,
+				HeightRequest = 300,
+				BackgroundColor = Colors.White,
+				SafeAreaEdges = SafeAreaEdges.None,
+			};
 			layout.Add(path);
-			AbsoluteLayout.SetLayoutBounds(path, new Rect(100, 100, 100, 100));
+			AbsoluteLayout.SetLayoutBounds(path, OverflowLayoutBounds);
 			return layout;
 		}
 
