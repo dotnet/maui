@@ -782,6 +782,10 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			return;
 		}
 
+		// Native selection may be newer than the managed selection until the dispatcher runs.
+		var pendingSelection = platformView.IsLoaded && _platformSelectionUpdateQueued
+			? ExtractPlatformSelectedItems()
+			: null;
 		_ignorePlatformSelectionChange = true;
 		try
 		{
@@ -798,7 +802,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			// Publish only the restored selection, excluding any rows removed by the change.
 			if (platformView.IsLoaded)
 			{
-				UpdatePlatformSelection(useSelectionSet: true);
+				UpdatePlatformSelection(useSelectionSet: true, pendingSelection: pendingSelection);
 				QueuePlatformSelectionUpdate(platformView);
 			}
 			else
@@ -1013,7 +1017,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// <summary>
 	/// Reads the current virtual (MAUI) selection state and updates the platform (WinUI) selection accordingly.
 	/// </summary>
-	void UpdatePlatformSelection(bool useSelectionSet = false)
+	void UpdatePlatformSelection(bool useSelectionSet = false, HashSet<object>? pendingSelection = null)
 	{
 		if (((IElementHandler)this).PlatformView is null || ((IElementHandler)this).VirtualView is null)
 		{
@@ -1041,13 +1045,14 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		switch (PlatformView.SelectionMode)
 		{
 			case ItemsViewSelectionMode.Single:
-				if (ItemsView.SelectedItem is null)
+				var selectedItem = pendingSelection is null ? ItemsView.SelectedItem : pendingSelection.FirstOrDefault();
+				if (selectedItem is null)
 				{
 					PlatformView.DeselectAll();
 				}
 				else
 				{
-					var selectedIndex = FindItemIndexInSource(itemList, ItemsView.SelectedItem);
+					var selectedIndex = FindItemIndexInSource(itemList, selectedItem);
 					if (selectedIndex >= 0)
 					{
 						PlatformView.Select(selectedIndex);
@@ -1060,7 +1065,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 				var selectedItems = ItemsView.SelectedItems;
 				HashSet<object?>? selection = null;
-				if (useSelectionSet && selectedItems.Count > 1)
+				if (pendingSelection is null && useSelectionSet && selectedItems.Count > 1)
 				{
 					selection = new HashSet<object?>(selectedItems.Count);
 					for (var index = 0; index < selectedItems.Count; index++)
@@ -1072,11 +1077,11 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				{
 					var nativeItem = itemList[index];
 					if (nativeItem is ItemTemplateContext2 itemPair &&
-						(selection?.Contains(itemPair.Item) ?? selectedItems.Contains(itemPair.Item!)))
+						(pendingSelection?.Contains(itemPair.Item!) ?? selection?.Contains(itemPair.Item) ?? selectedItems.Contains(itemPair.Item!)))
 					{
 						PlatformView.Select(index);
 					}
-					else if (selection?.Contains(nativeItem) ?? selectedItems.Contains(nativeItem))
+					else if (pendingSelection?.Contains(nativeItem) ?? selection?.Contains(nativeItem) ?? selectedItems.Contains(nativeItem))
 					{
 						PlatformView.Select(index);
 					}

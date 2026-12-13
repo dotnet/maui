@@ -1312,6 +1312,51 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedSiblingResetKeepsPendingNativeSelection()
+		{
+			SetupBuilderCollectionView2();
+			var group = new ProjectingNotifyingGroup(1, count: 2);
+			var sibling = new ObservableCollection<object> { new GeneratedRow(3) };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new IEnumerable[] { group, sibling }
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				var first = rows[0];
+				var second = rows[1];
+				collectionView.SelectedItems.Add(first);
+				await AssertEventually(() => platform.SelectedItems.Count() == 1);
+				platform.SelectionChanged += OnNativeSelectionChanged;
+				try
+				{
+					platform.Select(1);
+					await AssertEventually(() => sibling.Count == 0 && collectionView.SelectedItems.Count == 2);
+					Assert.Same(second, rows[1]);
+					Assert.Collection(collectionView.SelectedItems, item => Assert.Same(first, item), item => Assert.Same(second, item));
+					Assert.Contains(second, platform.SelectedItems);
+				}
+				finally
+				{
+					platform.SelectionChanged -= OnNativeSelectionChanged;
+				}
+
+				void OnNativeSelectionChanged(UI.Xaml.Controls.ItemsView sender, UI.Xaml.Controls.ItemsViewSelectionChangedEventArgs args)
+				{
+					sender.SelectionChanged -= OnNativeSelectionChanged;
+					Assert.Single(collectionView.SelectedItems);
+					sibling.Clear();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingKeepsSelectionWhenSelectedRowMoves()
 		{
 			SetupBuilderCollectionView2();

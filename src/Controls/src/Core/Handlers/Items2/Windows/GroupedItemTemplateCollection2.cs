@@ -850,19 +850,22 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			return;
 		}
 
-		_suppressNotifications = true;
-		var deferredRows = outerChange is not null || changedGroup is not null || pendingChanges is not null
-			? CaptureDeferredRows(outerChange, changedGroup, pendingChanges)
-			: null;
-		var childOnly = outerChange is null &&
-			(changedGroup is not null || pendingChanges is { Count: > 0 }) &&
-			(pendingChanges is null || pendingChanges.TrueForAll(change => change.OuterChange is null && change.ChangedGroup is not null));
-		var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows,
-			reuseOuterSnapshot: childOnly && ShouldPreserveDeferredRows() && CanReuseOuterSnapshot(_itemsSource));
-		_suppressNotifications = false;
+		UpdateUntemplatedRows(() =>
+		{
+			_suppressNotifications = true;
+			var deferredRows = outerChange is not null || changedGroup is not null || pendingChanges is not null
+				? CaptureDeferredRows(outerChange, changedGroup, pendingChanges)
+				: null;
+			var childOnly = outerChange is null &&
+				(changedGroup is not null || pendingChanges is { Count: > 0 }) &&
+				(pendingChanges is null || pendingChanges.TrueForAll(change => change.OuterChange is null && change.ChangedGroup is not null));
+			var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows,
+				reuseOuterSnapshot: childOnly && ShouldPreserveDeferredRows() && CanReuseOuterSnapshot(_itemsSource));
+			_suppressNotifications = false;
 
-		UpdateGroupSubscriptions(currentGroups);
-		UpdateUntemplatedRows(() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset)));
+			UpdateGroupSubscriptions(currentGroups);
+			OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+		});
 	}
 
 	void UpdateUntemplatedRows(Action notifyChange)
