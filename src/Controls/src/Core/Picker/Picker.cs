@@ -1075,7 +1075,7 @@ namespace Microsoft.Maui.Controls
 					ancestor ??= candidate;
 				}
 				else if (child.Mode is not (BindingMode.OneWay or BindingMode.OneTime) ||
-					(!HasExplicitSource(child) && !HasAncestorContextSource(child)))
+					(!HasExplicitSource(child) && !HasAncestorContextSource(child) && !HasSelfSource(child)))
 					return null;
 			}
 
