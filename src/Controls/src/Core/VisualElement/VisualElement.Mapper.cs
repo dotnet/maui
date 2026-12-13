@@ -141,27 +141,32 @@ namespace Microsoft.Maui.Controls
 		{
 			UpdateSemantics();
 #if IOS || MACCATALYST
+			UpdateHandlerValueWithContentRoleRefresh(nameof(IView.Semantics));
+			UpdateCollectionViewAccessibilityTraits();
+#else
+			Handler?.UpdateValue(nameof(IView.Semantics));
+#endif
+		}
+
+#if IOS || MACCATALYST
+		void UpdateHandlerValueWithContentRoleRefresh(string property)
+		{
 			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 				&& Handler is ElementHandler handler && OverridesHandlerUpdateValue(handler))
 			{
 				// The override can change UIKit accessibility after the base mapper returns.
 				using var refresh = Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh();
-				((IElementHandler)handler).UpdateValue(nameof(IView.Semantics));
+				((IElementHandler)handler).UpdateValue(property);
 				if (ReferenceEquals(Handler, handler) && ReferenceEquals(handler.VirtualView, this)
 					&& handler.PlatformView is UIView native)
 					Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(native);
 			}
 			else
-#endif
 			{
-				Handler?.UpdateValue(nameof(IView.Semantics));
+				Handler?.UpdateValue(property);
 			}
-#if IOS || MACCATALYST
-			UpdateCollectionViewAccessibilityTraits();
-#endif
 		}
 
-#if IOS || MACCATALYST
 		static readonly ConditionalWeakTable<Type, HandlerUpdateDispatch> s_handlerUpdateDispatch = new();
 
 		sealed class HandlerUpdateDispatch(bool hasOverride)

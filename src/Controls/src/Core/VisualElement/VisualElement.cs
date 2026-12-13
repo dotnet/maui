@@ -2298,6 +2298,13 @@ namespace Microsoft.Maui.Controls
 			if (valueChanged && this.Batched && (property == HeightProperty.PropertyName || property == WidthProperty.PropertyName))
 				return;
 
+#if IOS || MACCATALYST
+			if (valueChanged && property == nameof(IView.Opacity))
+			{
+				UpdateHandlerValueWithContentRoleRefresh(property);
+				return;
+			}
+#endif
 			base.UpdateHandlerValue(property, valueChanged);
 		}
 

@@ -3966,6 +3966,38 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task AncestorRoleUsesFinalOpacityUpdateValueOverride() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Inner");
+			var childHandler = CreateHandler<HideAfterOpacityContentViewHandler>(child);
+			var parent = new ContentView { Content = child };
+			SemanticProperties.SetDescription(parent, "Outer");
+			var nativeParent = CreateHandler<ContentViewHandler>(parent).PlatformView;
+			Assert.True(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.False(nativeParent.IsAccessibilityElement);
+
+			child.Opacity = 0.5;
+			Assert.True(childHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.True(nativeParent.IsAccessibilityElement);
+
+			child.Opacity = 1;
+			Assert.False(childHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.False(nativeParent.IsAccessibilityElement);
+		});
+
+	sealed class HideAfterOpacityContentViewHandler : ContentViewHandler
+	{
+		public override void UpdateValue(string property)
+		{
+			base.UpdateValue(property);
+			if (property == nameof(IView.Opacity))
+				PlatformView.AccessibilityElementsHidden = VirtualView.Opacity < 0.75;
+		}
+	}
+
+	[Fact]
 	public async Task DirectAutomationRoleMappingRefreshesAncestorRole()
 	{
 		var button = new Button { Text = "Action" };
