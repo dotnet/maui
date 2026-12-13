@@ -62,6 +62,53 @@ namespace Microsoft.Maui.DeviceTests
 			}, MauiContext);
 		});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task StockTabSelectionPreservesNativeSelectionBinding(bool bindBeforeLoaded) => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { IsEnabled = true, Content = "Tab" };
+			item.DataContext = model;
+			var source = new WButton { IsEnabled = true };
+			var property = WNavigationViewItem.IsSelectedProperty;
+			var binding = new UI.Xaml.Data.Binding
+			{
+				Source = source,
+				Path = new UI.Xaml.PropertyPath(nameof(WButton.IsEnabled)),
+				Mode = UI.Xaml.Data.BindingMode.OneWay
+			};
+			if (bindBeforeLoaded)
+				item.SetBinding(property, binding);
+
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => Equals(item.Content, model.Content));
+				if (!bindBeforeLoaded)
+					item.SetBinding(property, binding);
+
+				await AssertEventually(() => item.IsSelected);
+				Assert.False(model.IsSelected);
+
+				item.DataContext = null;
+				Assert.Same(source, item.GetBindingExpression(property)?.ParentBinding.Source);
+				Assert.True(item.IsSelected);
+
+				item.DataContext = model;
+				Assert.Same(source, item.GetBindingExpression(property)?.ParentBinding.Source);
+				Assert.True(item.IsSelected);
+
+				source.IsEnabled = false;
+				await AssertEventually(() => !item.IsSelected);
+				model.IsSelected = true;
+				Assert.False(item.IsSelected);
+				source.IsEnabled = true;
+				await AssertEventually(() => item.IsSelected);
+			}, MauiContext);
+		});
+
 		[Fact]
 		public Task StockTabSelectionPreservesNativeBackgroundBinding() => InvokeOnMainThreadAsync(async () =>
 		{

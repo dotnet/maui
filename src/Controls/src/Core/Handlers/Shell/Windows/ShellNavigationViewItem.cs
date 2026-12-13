@@ -181,7 +181,8 @@ namespace Microsoft.Maui.Controls.Platform
 					TemplateValueSource.Clear(ref _templateIcon, this, IconProperty);
 					TemplateValueSource.Clear(ref _templateBackground, this, BackgroundProperty);
 					TemplateValueSource.Clear(ref _templateIsEnabled, this, IsEnabledProperty);
-					ClearValue(IsSelectedProperty);
+					if (GetBindingExpression(IsSelectedProperty) is null)
+						ClearValue(IsSelectedProperty);
 					TemplateValueSource.Clear(ref _templateAutomationId, this, WAutomationProperties.AutomationIdProperty);
 					TemplateValueSource.Clear(ref _templateAccessibilityView, this, WAutomationProperties.AccessibilityViewProperty);
 				}
@@ -199,7 +200,8 @@ namespace Microsoft.Maui.Controls.Platform
 						TemplateValueSource.Update(ref _templateBackground, this, BackgroundProperty, _viewModel.Background);
 					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsEnabled))
 						TemplateValueSource.Update(ref _templateIsEnabled, this, IsEnabledProperty, _viewModel.IsEnabled);
-					if (updateAll || propertyName == nameof(NavigationViewItemViewModel.IsSelected))
+					if ((updateAll || propertyName == nameof(NavigationViewItemViewModel.IsSelected)) &&
+						GetBindingExpression(IsSelectedProperty) is null)
 						IsSelected = _viewModel.IsSelected;
 				}
 
@@ -251,7 +253,7 @@ namespace Microsoft.Maui.Controls.Platform
 					flyoutItemView.IsSelected = IsSelected;
 			}
 			else if (IsDefaultTabItem && DataContext is NavigationViewItemViewModel viewModel &&
-				viewModel.IsSelected != IsSelected)
+				viewModel.IsSelected != IsSelected && GetBindingExpression(IsSelectedProperty) is null)
 				viewModel.IsSelected = IsSelected;
 		}
 
