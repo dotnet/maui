@@ -2478,6 +2478,57 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task TapOptInDoesNotRestoreTheOrderBeforeARangeMove()
+		{
+			SetupBuilder();
+			var items = new RangeMovingEnumerable();
+			var collectionView = new CollectionView
+			{
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 30, Text = "Row" })
+			};
+			var taps = new List<ItemTappedEventArgs>();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var first = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.Equal("A", first.View.BindingContext.ToString());
+				items.MoveFirstTwoToEnd();
+				Assert.Equal("A", first.View.BindingContext.ToString());
+				collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+				platform.GetAdapter().OnBindViewHolder(first, 0);
+				Assert.Equal("C", first.View.BindingContext.ToString());
+				Assert.True(first.ItemView.PerformClick());
+				var tap = Assert.Single(taps);
+				Assert.Same(first.View.BindingContext, tap.Item);
+				Assert.Equal(0, tap.ItemIndex);
+			});
+		}
+
+		sealed class RangeMovingEnumerable : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
+		{
+			string[] _items = ["A", "B", "C"];
+			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged;
+
+			public System.Collections.IEnumerator GetEnumerator() =>
+				_items.Select(item => new ProjectedRow(item)).GetEnumerator();
+
+			public void MoveFirstTwoToEnd()
+			{
+				_items = ["C", "A", "B"];
+				CollectionChanged?.Invoke(this,
+					new(System.Collections.Specialized.NotifyCollectionChangedAction.Move, new[] { "A", "B" }, 1, 0));
+			}
+
+			sealed class ProjectedRow(string value)
+			{
+				public override string ToString() => value;
+			}
+		}
+
 		sealed class ProjectingNotifyingItemsSource(bool yieldNull = false) : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged;

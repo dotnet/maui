@@ -27,14 +27,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_itemTapWasEnabled = selectableItemsView.IsItemTapEnabled;
 			if (UngroupedDeferredSource is { } source)
-				source.ItemsReplacing += UngroupedItemsReplacing;
+				source.ItemsInvalidating += UngroupedItemsInvalidating;
 		}
 
-		void UngroupedItemsReplacing(int start, int count)
+		void UngroupedItemsInvalidating(int start, int count)
 		{
 			foreach (var holder in _currentViewHolders)
 			{
-				// This holder still displays the retired item until RecyclerView rebinds it.
+				// This holder still displays the previous item until RecyclerView rebinds it.
 				if (holder.BindingAdapterPosition is >= 0 and var position &&
 					(uint)(position - start) < (uint)count)
 					holder.CanSeedDeferredSnapshot = false;

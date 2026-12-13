@@ -31,7 +31,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 
 		internal event NotifyCollectionChangedEventHandler CollectionItemsSourceChanged;
-		internal event Action<int, int> ItemsReplacing;
+		internal event Action<int, int> ItemsInvalidating;
 
 		public int Count => ItemsCount() + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 
@@ -123,7 +123,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (disposing)
 			{
 				_proxy.Unsubscribe();
-				ItemsReplacing = null;
+				ItemsInvalidating = null;
 
 				if (_disposeItemsSource)
 				{
@@ -217,6 +217,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var start = AdjustPositionForHeader(Math.Min(args.OldStartingIndex, args.NewStartingIndex));
 			var end = AdjustPositionForHeader(Math.Max(args.OldStartingIndex, args.NewStartingIndex) + count);
+			ItemsInvalidating?.Invoke(start, end - start);
 			_notifier.NotifyItemRangeChanged(this, start, end);
 		}
 
@@ -269,7 +270,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (newCount == args.OldItems.Count)
 			{
-				ItemsReplacing?.Invoke(startIndex, newCount);
+				ItemsInvalidating?.Invoke(startIndex, newCount);
 				// We are replacing one set of items with a set of equal size; we can do a simple item or range 
 				// notification to the adapter
 				if (newCount == 1)
