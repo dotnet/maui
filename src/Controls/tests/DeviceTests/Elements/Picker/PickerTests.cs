@@ -250,6 +250,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("EquivalentWrapped", true)]
 		[InlineData("EquivalentWrapped", true, true)]
 		[InlineData("EquivalentIndexWrapped", true)]
+		[InlineData("EquivalentItemsSourceWrapped", true)]
 		[InlineData("Subclass", true)]
 #endif
 		public async Task WritableAncestorItemPreservesContextObserverOrderWithStableItems(string scenario, bool material = false,
@@ -262,7 +263,7 @@ namespace Microsoft.Maui.DeviceTests
 			var parent = new PickerOptionsHost { BindingContext = previous, Options = items, Content = picker };
 			picker.SetBinding(Picker.ItemsSourceProperty, scenario switch
 			{
-				"Equivalent" or "EquivalentWrapped" or "EquivalentIndexWrapped" =>
+				"Equivalent" or "EquivalentWrapped" or "EquivalentIndexWrapped" or "EquivalentItemsSourceWrapped" =>
 					new Binding(nameof(AncestorItemContext.Items), BindingMode.OneWay),
 				"CompositeSelf" => new Binding(nameof(SelfItemsPicker.Options), BindingMode.OneWay, source: RelativeBindingSource.Self),
 				"Subclass" => new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay,
@@ -329,6 +330,15 @@ namespace Microsoft.Maui.DeviceTests
 						});
 						handler._mapper = mapper;
 					}
+					else if (scenario == "EquivalentItemsSourceWrapped")
+					{
+						mapper.AppendToMapping(nameof(Picker.ItemsSource), (_, view) =>
+						{
+							calls++;
+							view.SelectedIndex = -1;
+						});
+						handler._mapper = mapper;
+					}
 					else if (scenario is "Subclass" or "EquivalentWrapped")
 					{
 						mapper.AppendToMapping(scenario == "Subclass" ? nameof(Picker.ItemsSource) : nameof(IPicker.Items),
@@ -362,11 +372,11 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(clearSelectionFromIndexMapper, clearedSelection);
 					}
 					else
-						Assert.Equal(scenario == "EquivalentWrapped" ? 1 : 0, calls);
+						Assert.Equal(scenario is "EquivalentWrapped" or "EquivalentItemsSourceWrapped" ? 1 : 0, calls);
 					Assert.Equal(scenario == "EquivalentWrapped" ? new[] { "mapper", "context" } : new[] { "context" }, steps);
-					if (scenario is "Equivalent" or "EquivalentWrapped" or "EquivalentIndexWrapped")
+					if (scenario is "Equivalent" or "EquivalentWrapped" or "EquivalentIndexWrapped" or "EquivalentItemsSourceWrapped")
 						Assert.Same(next.Items, picker.ItemsSource);
-					Assert.Equal(clearSelectionFromItemsMapper || clearSelectionFromIndexMapper
+					Assert.Equal(clearSelectionFromItemsMapper || clearSelectionFromIndexMapper || scenario == "EquivalentItemsSourceWrapped"
 						? (1, (object)"B") : (0, (object)"A"), Assert.Single(observed));
 					Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 					Assert.Equal("A", previous.Choice);
