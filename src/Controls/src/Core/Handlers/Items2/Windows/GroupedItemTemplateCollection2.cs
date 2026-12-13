@@ -47,6 +47,17 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	internal bool ObservesChanges { get; }
 	internal int GroupCount => _groupEntries.Count;
 
+	sealed class ItemIdentityComparer : IEqualityComparer<object>
+	{
+		public static readonly ItemIdentityComparer Instance = new();
+
+		bool IEqualityComparer<object>.Equals(object? x, object? y) =>
+			ReferenceEquals(x, y) || (x is ValueType && object.Equals(x, y));
+
+		public int GetHashCode(object item) =>
+			item is ValueType ? item.GetHashCode() : RuntimeHelpers.GetHashCode(item);
+	}
+
 	internal bool HasDisplayedGroup(object group)
 	{
 		if (group is not ICollection)
@@ -101,17 +112,6 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			// The first row of each identity holds the count; duplicates point to that row.
 			var (occurrence, countOrFirstIndex) = _itemOccurrences[index];
 			return (occurrence, occurrence == 0 ? countOrFirstIndex : _itemOccurrences[countOrFirstIndex].CountOrFirstIndex);
-		}
-
-		sealed class ItemIdentityComparer : IEqualityComparer<object>
-		{
-			public static readonly ItemIdentityComparer Instance = new();
-
-			bool IEqualityComparer<object>.Equals(object? x, object? y) =>
-				ReferenceEquals(x, y) || (x is ValueType && object.Equals(x, y));
-
-			public int GetHashCode(object item) =>
-				item is ValueType ? item.GetHashCode() : RuntimeHelpers.GetHashCode(item);
 		}
 	}
 
@@ -626,9 +626,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		return referenceOccurrences;
 	}
 
-	List<object?>? CaptureStableOuterEdit(int count)
+	List<object?>? CaptureStableOuterEdit(int capacity)
 	{
-		var current = new List<object?>(count);
+		var current = new List<object?>(capacity);
 		var groupIndex = 0;
 		var matchesDisplayed = true;
 		foreach (var candidate in _itemsSource)
@@ -646,7 +646,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if (matchesDisplayed && groupIndex == _groupEntries.Count)
 			return null;
 
-		// ICollection can also project fresh groups on each enumeration. Only
+		// The outer source can project fresh groups on each enumeration. Only
 		// replace displayed groups when a repeat read confirms a stable edit.
 		var index = 0;
 		foreach (var candidate in _itemsSource)
@@ -659,6 +659,31 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 
 		return index == current.Count ? current : null;
+	}
+
+	Dictionary<int, (object Group, object?[] Items)> RemapDeferredRows(
+		Dictionary<int, (object Group, object?[] Items)> deferredRows, List<object?> outerGroups)
+	{
+		var positions = new Dictionary<object, Queue<int>>(ItemIdentityComparer.Instance);
+		for (var i = 0; i < outerGroups.Count; i++)
+		{
+			if (outerGroups[i] is not IEnumerable group || group is IList or string)
+				continue;
+
+			if (!positions.TryGetValue(group, out var groupPositions))
+				positions[group] = groupPositions = new();
+			groupPositions.Enqueue(i);
+		}
+
+		// Track occurrences even for groups whose rows were not retained.
+		var remapped = new Dictionary<int, (object Group, object?[] Items)>(deferredRows.Count);
+		foreach (var entry in _groupEntries)
+		{
+			if (positions.TryGetValue(entry.Group, out var groupPositions) && groupPositions.TryDequeue(out var position) &&
+				deferredRows.TryGetValue(entry.SourceIndex, out var snapshot))
+				remapped.Add(position, snapshot);
+		}
+		return remapped;
 	}
 
 	void OnGroupsChanged(object? sender, NotifyCollectionChangedEventArgs args)
@@ -1177,10 +1202,13 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			var reuseOuterSnapshot = childOnly && _itemsSource is not IList && ShouldPreserveDeferredRows() &&
 				(_itemsSource is not ICollection collection || collection.Count == _outerSourceCount ||
 					Volatile.Read(ref _queuedOuterChanges) != 0);
-			if (reuseOuterSnapshot && _itemsSource is ICollection countable && Volatile.Read(ref _queuedOuterChanges) == 0)
+			if (reuseOuterSnapshot && Volatile.Read(ref _queuedOuterChanges) == 0 &&
+				(_itemsSource is ICollection || _itemsSource is not INotifyCollectionChanged))
 			{
-				outerGroups = CaptureStableOuterEdit(countable.Count);
+				outerGroups = CaptureStableOuterEdit((_itemsSource as ICollection)?.Count ?? _outerSourceCount);
 				reuseOuterSnapshot = outerGroups is null;
+				if (_itemsSource is not ICollection && outerGroups is not null && deferredRows is not null)
+					deferredRows = RemapDeferredRows(deferredRows, outerGroups);
 			}
 			var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows,
 				reuseOuterSnapshot: reuseOuterSnapshot,

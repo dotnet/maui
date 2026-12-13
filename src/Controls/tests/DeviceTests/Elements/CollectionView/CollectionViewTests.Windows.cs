@@ -2236,6 +2236,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ShiftedNonCountableOuterProjectionKeepsSelectedDeferredRow()
+		{
+			SetupBuilderCollectionView2();
+			var retired = new[] { new object() };
+			var sibling = new ObservableCollection<object> { "Sibling" };
+			var groups = new List<IEnumerable> { retired, new CountableProjectingGroup(), sibling };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = groups.Where(_ => true),
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				var selected = Assert.IsType<ItemTemplateContext2>(rows[1]);
+				collectionView.SelectedItems.Add(selected.Item);
+				await AssertEventually(() => platform.SelectedItems.Any(row => ReferenceEquals(row, selected)));
+
+				Assert.True(groups.Remove(retired));
+				sibling.Clear();
+
+				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				Assert.Same(selected, rows[0]);
+				Assert.Same(selected, Assert.Single(platform.SelectedItems));
+				Assert.Same(selected.Item, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingPrunesRemovedSelectionBeforeLoading()
 		{
 			SetupBuilderCollectionView2();

@@ -282,14 +282,15 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 	}
 
 	[Theory]
-	[InlineData(false, false, false)]
-	[InlineData(true, false, false)]
-	[InlineData(true, true, false)]
-	[InlineData(true, true, true)]
-	public async Task UntemplatedProjectionReleasesRetiredGroupAfterSiblingReset(bool observeTap, bool linked, bool replace)
+	[InlineData(false, false, false, false)]
+	[InlineData(true, false, false, false)]
+	[InlineData(true, true, false, false)]
+	[InlineData(true, true, true, false)]
+	[InlineData(true, false, false, true)]
+	public async Task UntemplatedProjectionReleasesRetiredGroupAfterSiblingReset(bool observeTap, bool linked, bool replace, bool deferred)
 	{
 		CollectionView2MemoryTests.SetupHandlers(this);
-		var (owner, projection, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(() => CreateProjectionWithRetiredGroup(observeTap, linked, replace));
+		var (owner, projection, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(() => CreateProjectionWithRetiredGroup(observeTap, linked, replace, deferred));
 		try
 		{
 			await AssertionExtensions.WaitForGC(retiredGroup, retiredItem);
@@ -303,7 +304,7 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	static (CollectionView Owner, GroupedItemTemplateCollection2 Projection, WeakReference Group, WeakReference Item)
-		CreateProjectionWithRetiredGroup(bool observeTap, bool linked, bool replace)
+		CreateProjectionWithRetiredGroup(bool observeTap, bool linked, bool replace, bool deferred)
 	{
 		var owner = new CollectionView();
 		if (observeTap)
@@ -314,13 +315,13 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 		ICollection<ObservableCollection<object>> groups = linked
 			? new LinkedList<ObservableCollection<object>>([retired, sibling])
 			: new List<ObservableCollection<object>> { retired, sibling };
-		var projection = new GroupedItemTemplateCollection2(groups, null, null, null, owner);
+		var projection = new GroupedItemTemplateCollection2(deferred ? groups.Where(_ => true) : groups, null, null, null, owner);
 		Assert.Equal(2, projection.Count);
 
 		Assert.True(groups.Remove(retired));
 		if (replace)
 			groups.Add(new());
-		if (observeTap && !linked)
+		if (observeTap && !linked && !deferred)
 			retired.Clear();
 		sibling.Clear();
 		Assert.Empty(projection);
