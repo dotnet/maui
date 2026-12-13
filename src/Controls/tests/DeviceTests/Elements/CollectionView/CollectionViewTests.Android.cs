@@ -4862,8 +4862,10 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
-		[Fact]
-		public async Task FragmentedNativeChangesUseResetRatherThanDisputedCounts()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FragmentedNativeChangesRecoverGroupCountsOnlyAfterCompleteCoverage(bool completeCoverage)
 		{
 			SetupBuilder();
 
@@ -4884,10 +4886,19 @@ namespace Microsoft.Maui.DeviceTests
 					first.RemoveRange(1, 200);
 					for (var position = 199; position > 0; position -= 2)
 						adapter.NotifyItemChanged(position);
+					if (completeCoverage)
+					{
+						for (var position = 2; position <= 200; position += 2)
+							adapter.NotifyItemChanged(position);
+						adapter.NotifyItemChanged(201);
+					}
 
 					groups.RemoveAt(0);
-					Assert.Empty(observer.Removals);
-					Assert.Equal(1, observer.ResetCount);
+					if (completeCoverage)
+						Assert.Equal((0, 1), Assert.Single(observer.Removals));
+					else
+						Assert.Empty(observer.Removals);
+					Assert.Equal(completeCoverage ? 0 : 1, observer.ResetCount);
 					Assert.Equal(201, adapter.ItemCount);
 				}
 				finally

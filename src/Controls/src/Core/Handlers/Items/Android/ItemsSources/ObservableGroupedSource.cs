@@ -23,6 +23,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Position, int Count, int FirstGroup, int LastGroup)? _pendingNativeInsertion;
 		(int Source, int FirstDestination, int SecondDestination)? _pendingNativeMove;
 		List<(int Start, long End)> _pendingNativeRangeChanges;
+		SortedSet<(int Start, long End)> _overflowNativeRangeChanges;
 		(int Group, int Offset) _nativeRangeLookup;
 		bool _nativeGroupCountsUncertain;
 		(int Start, long End, long Change, bool Mixed)? _unreconciledNativeCountChange;
@@ -235,7 +236,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void NotifyItemReordered(int fromPosition, int toPosition, IItemsViewSource fromGroup, IItemsViewSource toGroup)
 		{
-			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
+			if (_nativeGroupCountsUncertain || _overflowNativeRangeChanges is { Count: > 0 }
+				|| _pendingNativeInsertion != null || _pendingNativeMove != null)
 			{
 				Reload();
 				return;
@@ -252,6 +254,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
 		{
+			if (fromPosition != toPosition && DiscardOverflowNativeRanges())
+				_nativeGroupCountsUncertain = true;
+
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
 			{
 				if (fromPosition != toPosition && _pendingNativeRangeChanges is { Count: > 0 } ranges)
@@ -431,6 +436,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void UpdateGroupCounts()
 		{
+			_overflowNativeRangeChanges = null;
 			_nativeRangeLookup = default;
 			_pendingNativeInsertion = null;
 			_pendingNativeMove = null;
@@ -453,6 +459,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (change == 0)
 				return;
+
+			if (DiscardOverflowNativeRanges())
+				_nativeGroupCountsUncertain = true;
 
 			_nativeRangeLookup = default;
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
@@ -657,7 +666,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			position = Math.Max(position, header);
 			var rangeIndex = 0;
-			if (_pendingNativeRangeChanges is { } ranges)
+			var overflow = _overflowNativeRangeChanges;
+			if (overflow is not null)
+				TakeJoinedOverflowNativeRanges(overflow, ref position, ref end);
+			else if (_pendingNativeRangeChanges is { } ranges)
 			{
 				// Adjacent callbacks can publish a boundary that neither covers alone.
 				rangeIndex = FindFirstTouchingNativeRange(ranges, position);
@@ -697,23 +709,37 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (Math.Min(liveEnd, publishedEnd) - (group.HasFooter ? 1 : 0) < position
 						|| Math.Max(liveEnd, publishedEnd) + (_hasGroupHeaders ? 1L : 0) > end)
 					{
-						var pending = _pendingNativeRangeChanges ??= new();
-						if (pending.Count == MaxPendingNativeRangeChanges)
+						if (overflow is not null)
 						{
-							// Bound positional bookkeeping for fragmented bursts. The next
-							// managed update must reset rather than trust the disputed counts.
-							pending.Clear();
-							_nativeGroupCountsUncertain = true;
+							overflow.Add((position, end));
 						}
 						else
 						{
-							pending.Insert(rangeIndex, (position, end));
+							var pending = _pendingNativeRangeChanges ??= new();
+							if (pending.Count == MaxPendingNativeRangeChanges)
+							{
+								// Keep the small-list path, but avoid shifting its suffix for
+								// each insertion in a highly fragmented burst.
+								overflow = new(Comparer<(int Start, long End)>.Create(
+									static (left, right) => left.Start.CompareTo(right.Start)));
+								overflow.UnionWith(pending);
+								overflow.Add((position, end));
+								pending.Clear();
+								_overflowNativeRangeChanges = overflow;
+							}
+							else
+							{
+								pending.Insert(rangeIndex, (position, end));
+							}
 						}
 						return;
 					}
 					shifted = true;
 				}
 			}
+
+			if (overflow is { Count: 0 })
+				_overflowNativeRangeChanges = null;
 
 			if (!shifted || publishedEnd != liveEnd)
 				return;
@@ -723,6 +749,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (CanReconcileNativeCount(_groups[n]))
 					_groupCounts[n] = _groups[n].Count;
 			}
+		}
+
+		static void TakeJoinedOverflowNativeRanges(SortedSet<(int Start, long End)> ranges, ref int start, ref long end)
+		{
+			var previous = ranges.GetViewBetween((0, 0), (start, 0)).Max;
+			if (previous.End >= start && previous.End != 0)
+			{
+				ranges.Remove(previous);
+				start = previous.Start;
+				end = Math.Max(end, previous.End);
+			}
+
+			var lastPosition = Math.Min(end, int.MaxValue);
+			while (ranges.GetViewBetween((start, 0), ((int)lastPosition, 0)).Min is { End: > 0 } next)
+			{
+				ranges.Remove(next);
+				end = Math.Max(end, next.End);
+				lastPosition = Math.Min(end, int.MaxValue);
+			}
+		}
+
+		bool DiscardOverflowNativeRanges()
+		{
+			var hadCoverage = _overflowNativeRangeChanges is { Count: > 0 };
+			_overflowNativeRangeChanges = null;
+			return hadCoverage;
 		}
 
 		internal static (int Group, int Offset) FindNativeRangeGroup(IReadOnlyList<int> groupCounts,
@@ -1137,6 +1189,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ClearGroupTracking()
 		{
+			_overflowNativeRangeChanges = null;
 			_nativeRangeLookup = default;
 			_pendingNativeInsertion = null;
 			_pendingNativeMove = null;
@@ -1172,7 +1225,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_unreconciledNativeCountChange = null;
 			if (args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove))
 				_pendingNativeRangeChanges?.Clear();
-			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
+			if (_pendingSnapshotRefresh || _nativeGroupCountsUncertain || _overflowNativeRangeChanges is { Count: > 0 }
+				|| _pendingNativeInsertion != null || _pendingNativeMove != null)
 			{
 				// An outer change can invalidate a deferred range or need still-unassigned native rows.
 				Reload();
@@ -1875,7 +1929,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryGetPublishedPosition(IItemsViewSource group, ref int index)
 		{
-			if (_nativeGroupCountsUncertain || _pendingNativeMove != null
+			if (_nativeGroupCountsUncertain || _overflowNativeRangeChanges is { Count: > 0 } || _pendingNativeMove != null
 				|| _pendingNativeInsertion is { } pending
 					&& (uint)(_groups.IndexOf(group) - pending.FirstGroup) <= pending.LastGroup - pending.FirstGroup
 				|| _pendingNativeRangeChanges is { Count: > 0 } && HasDisputedGroupStart(_groups.IndexOf(group)))
