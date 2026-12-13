@@ -740,7 +740,7 @@ jobs:
               const note = bot.filter(c => (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
               const reason = (note?.body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\*\*MAUI Autopilot\*\*[^\n]*\n+/, '').trim().replace(/^❌\s*/, '');
               const summary = baseFix !== undefined
-                ? `❌ The build already fails at this PR's merge base, not because of this PR. ${baseFix ? `Waiting for [#${baseFix.number}](${baseFix.html_url}) to merge and this PR's head to include it. Autopilot will then resume.` : `Apply the base fix${reason ? ' (see Why for details)' : ''}, update the PR branch, then comment \`/review autopilot\`.`}`
+                ? `❌ The build already fails at this PR's merge base, not because of this PR. ${baseFix ? `Waiting for [#${baseFix.number}](${baseFix.html_url}) to merge; Autopilot resumes automatically when it does.` : `Apply the base fix${reason ? ' (see Why for details)' : ''}, update the PR branch, then comment \`/review autopilot\`.`}`
                 : incomplete
                 ? '❌ The fix round could not complete. Review the blocker before restarting Autopilot.'
                 : failed
@@ -850,15 +850,18 @@ jobs:
             if (baseBroken) {
               const { data: fixes } = await github.rest.pulls.list({ ...context.repo, state: 'open',
                 head: `${context.repo.owner}:autopilot/base-fix-pr-${number}`, per_page: 1 });
+              // Or an existing fix the round named: MAUI_AUTOPILOT_BASE_BROKEN: #<n> ...
+              const named = /^MAUI_AUTOPILOT_BASE_BROKEN:\s*#(\d+)\b/.exec(noop)?.[1];
+              const other = !fixes[0] && named && (await github.rest.pulls.get({ ...context.repo, pull_number: Number(named) }).catch(() => null))?.data;
               await stop();
-              const fix = fixes[0];
+              const fix = fixes[0] || (other && ['main', 'net11'].includes(other.base.ref) && (other.state === 'open' || other.merged) ? other : null);
               await finishNoop(false, '', fix || null);
               const label = fix ? 's/autopilot-waiting-for-unblock-pr' : 's/autopilot-needs-maintainer-decision';
               await github.rest.issues.createLabel({ ...context.repo, name: label, color: fix ? 'C5DEF5' : 'B60205',
                 description: fix ? 'MAUI Autopilot is waiting for a separate fix PR' : 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' })
                 .catch(e => { if (e.status !== 422) throw e; });
               await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: [label] });
-              return core.info(`#${number}: the base branch is broken${fixes[0] ? `; fix in #${fixes[0].number}` : ''}. The loop stops.`);
+              return core.info(`#${number}: the base branch is broken${fix ? `; waiting for #${fix.number}` : ''}.`);
             }
             if (retrying && !failed)
               await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: 's/autopilot-retrying' }).catch(() => {});
@@ -1800,7 +1803,9 @@ Use this for the fix round's own validation and for build or restore failures th
    fix PR in this round, the workflow looks it up after publication and links it in the final status; do not
    invent a PR number or URL. For `source: tests`, include the
    failing CI build link and say which selected tests did not run. Then call `noop` with a message starting
-   `MAUI_AUTOPILOT_BASE_BROKEN:` and one line on the break. Restart only after the PR branch includes the fix.
+   `MAUI_AUTOPILOT_BASE_BROKEN:` and one line on the break. When an existing open or merged PR fixes it, start the
+   line with that PR, `MAUI_AUTOPILOT_BASE_BROKEN: #<number> <line>`, so the loop waits for it and resumes once it
+   merges. Don't name a PR you opened this round; the workflow finds that one itself.
 
 ## agent: `autopilot-mai-fixer`
 ---
