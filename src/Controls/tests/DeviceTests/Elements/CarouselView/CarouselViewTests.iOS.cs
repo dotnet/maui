@@ -613,16 +613,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task NegativePeekVerticalSourceReplacementResetsOffsetEarlyOnlyForSingleton(bool replaceWithMultipleItems)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task NegativePeekVerticalSourceReplacementResetsOffsetEarlyOnlyForSingleton(bool loop, bool replaceWithMultipleItems)
 		{
 			SetupCarouselViewHandler2();
 			var items = new[] { "First" };
 			var replacement = replaceWithMultipleItems ? new[] { "New First", "New Second" } : new[] { "New First" };
 			var carousel = new CarouselView
 			{
-				Loop = false,
+				Loop = loop,
 				WidthRequest = 200,
 				HeightRequest = 300,
 				HorizontalOptions = LayoutOptions.Center,

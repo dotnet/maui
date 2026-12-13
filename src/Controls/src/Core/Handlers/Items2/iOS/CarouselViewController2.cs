@@ -506,7 +506,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool preserveScrollOrder = InitialPositionSet && !IsHorizontal &&
 				current is { ItemsLayout: LinearItemsLayout } &&
 				(negativePeek
-					? !current.Loop && ItemsSource is { ItemCount: 1 } && CollectionView.Window is not null
+					? ItemsSource is { ItemCount: 1 } && CollectionView.Window is not null
 					: verticalPeek >= 0 && (!current.Loop || ItemsSource is { ItemCount: 1 })) &&
 				!_orientationChangePending && !_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
 				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive();
