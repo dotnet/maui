@@ -2698,6 +2698,52 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public void EqualNullBoundSelectionDoesNotSelectReplacementItem(bool bindSelectionFirst)
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedItemProperty, bindSelectionFirst);
+			var previous = new PickerSelectionContext(new[] { null, "A" });
+			var next = new PickerSelectionContext(new[] { "B" });
+			picker.BindingContext = previous;
+			picker.SelectedIndex = 0;
+			Assert.Equal(0, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			var previousWrites = previous.ItemWrites;
+			var itemNotifications = new List<object>();
+			picker.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(Picker.SelectedItem))
+					itemNotifications.Add(picker.SelectedItem);
+			};
+
+			picker.BindingContext = next;
+
+			Assert.Equal(-1, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			Assert.DoesNotContain("B", itemNotifications);
+			Assert.Null(next.SelectedItem);
+			Assert.Equal(0, next.ItemWrites);
+			Assert.Equal(previousWrites, previous.ItemWrites);
+		}
+
+		[Fact]
+		public void EqualNullBoundSelectionRetainsIndexWhenSlotStillContainsNull()
+		{
+			var picker = CreatePickerWithSelectionBindings(Picker.SelectedItemProperty, bindSelectionFirst: false);
+			var previous = new PickerSelectionContext(new[] { null, "A", null });
+			var next = new PickerSelectionContext(new[] { null, "B", null });
+			picker.BindingContext = previous;
+			picker.SelectedIndex = 2;
+
+			picker.BindingContext = next;
+
+			Assert.Equal(2, picker.SelectedIndex);
+			Assert.Null(picker.SelectedItem);
+			Assert.Equal(0, next.ItemWrites);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public void ChangingBindingContextKeepsIndexWithOutputOnlyItemBinding(bool bindSelectionFirst)
 		{
 			var picker = CreatePickerWithSelectionBindings(

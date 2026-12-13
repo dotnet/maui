@@ -1993,6 +1993,7 @@ namespace Microsoft.Maui.Controls
 				indexRequestedAfterItemBinding = false;
 			}
 			var manualIndexAfterBindingRequest = _manualIndexAfterBindingRequest;
+			var itemBindingApplied = _itemBindingApplied;
 			bool emptyWithPendingIndex = _hasPendingSelectedIndex && SelectedIndex == -1 && SelectedItem is null && Items.Count == 0;
 			bool keepManualPendingIndex = request is null && indexRequestedAfterItemChange && emptyWithPendingIndex &&
 				GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null;
@@ -2028,10 +2029,16 @@ namespace Microsoft.Maui.Controls
 			var itemBinding = itemsChanged && !itemSupersedesIndex && (request is null || request.Value.Index == SelectedIndex)
 				? GetContext(SelectedItemProperty)?.Bindings.GetValue()
 				: null;
+			// An equal incoming null doesn't raise SelectedItemChanged. Do not retain an old null slot
+			// if it now contains a different item and there is no index binding request to select it.
+			bool clearReplacedNullItem = itemsReset && itemBindingApplied && request is null && SelectedItem is null &&
+				itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource &&
+				ItemsSource is { } currentItems && SelectedIndex >= 0 && SelectedIndex < currentItems.Count &&
+				currentItems[SelectedIndex] is not null;
 			bool useLaterIndex = !reconcileItemAfterDeferredIndex &&
 				(indexRequestedAfterItemChange || (itemsChanged && indexRequestedAfterItemBinding)) &&
 				(Items.Count > 0 || keepPendingIndex);
-			if (!useLaterIndex && (selectedItemChanged || reconcileItemAfterDeferredIndex ||
+			if (!useLaterIndex && (selectedItemChanged || reconcileItemAfterDeferredIndex || clearReplacedNullItem ||
 				(SelectedItem is not null && itemBinding is not null &&
 				itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource)))
 			{
@@ -2046,7 +2053,7 @@ namespace Microsoft.Maui.Controls
 				}
 
 				if (!keepManualPendingIndex)
-					UpdateSelectedIndex(SelectedItem);
+					UpdateSelectedIndex(clearReplacedNullItem ? -1 : GetIndexOfItem(SelectedItem));
 				if (itemsChanged && SelectedIndex == -1 && SelectedItem is not null)
 					UpdateSelectedItem(-1);
 			}
@@ -2343,8 +2350,6 @@ namespace Microsoft.Maui.Controls
 		}
 
 		int GetIndexOfItem(object item) => ItemsSource?.IndexOf(item) ?? Items.IndexOf(item);
-
-		void UpdateSelectedIndex(object selectedItem) => UpdateSelectedIndex(GetIndexOfItem(selectedItem));
 
 		void UpdateSelectedIndex(int index)
 		{
