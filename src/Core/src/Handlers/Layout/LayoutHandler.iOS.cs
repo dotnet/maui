@@ -418,9 +418,7 @@ namespace Microsoft.Maui.Handlers
 				return !((Platform.MauiShapeView)view).HasMovedToWindowListeners && view.Subviews.Length == 0;
 
 			if (type == typeof(Platform.MauiLabel))
-				return LabelHandler.PlatformViewFactory is null
-					&& LabelHandler.Mapper is PropertyMapper { HasOnlyFrameworkMappings: true }
-					&& !((Platform.MauiLabel)view).HasMovedToWindowListeners
+				return !((Platform.MauiLabel)view).HasMovedToWindowListeners
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(view) && view.Subviews.Length == 0;
 
 			if (type == typeof(Platform.MauiImageView))
@@ -440,7 +438,7 @@ namespace Microsoft.Maui.Handlers
 
 				// ButtonHandler needs a wrapper even when it has no clip.
 				return !Platform.SemanticExtensions.IsAccessibleBranch(wrapper)
-					&& (wrappedSubviews[0] is UIButton button && IsStockButtonNativeTree(button)
+					&& (wrappedSubviews[0] is UIButton button && IsButtonNativeTreeWithoutWindowCallbacks(button)
 						|| wrappedSubviews[0].GetType() == typeof(Platform.MauiImageView)
 							&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrappedSubviews[0], depth + 1));
 			}
@@ -462,10 +460,9 @@ namespace Microsoft.Maui.Handlers
 			return true;
 		}
 
-		static bool IsStockButtonNativeTree(UIButton button)
+		static bool IsButtonNativeTreeWithoutWindowCallbacks(UIButton button)
 		{
-			if (button.GetType() != typeof(UIButton) || ButtonHandler.PlatformViewFactory is not null
-				|| ButtonHandler.Mapper is not PropertyMapper { HasOnlyFrameworkMappings: true })
+			if (button.GetType() != typeof(UIButton))
 				return false;
 
 			// A custom child could change another branch when it moves off-window.
