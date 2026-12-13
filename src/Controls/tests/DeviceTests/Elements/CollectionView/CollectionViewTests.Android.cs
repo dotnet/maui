@@ -1025,7 +1025,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(typeof(ContentView))]
 		[InlineData(typeof(Grid), true)]
 		[InlineData(typeof(VerticalStackLayout), true)]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterGridRow(Type footerType, bool addEmptySibling = false)
+		[InlineData(typeof(Grid), false, true)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterGridRow(Type footerType, bool addEmptySibling = false, bool rowOnRoot = false)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -1046,15 +1047,25 @@ namespace Microsoft.Maui.DeviceTests
 					var row = new RowDefinition();
 					row.SetBinding(RowDefinition.HeightProperty, new Binding(nameof(RowDefinition.Height)) { FallbackValue = new GridLength(0) });
 					Assert.Equal(new GridLength(0), row.Height);
-					var child = new Grid { RowDefinitions = { row } };
-					View footer = footerType == typeof(Grid) ? new Grid()
-						: footerType == typeof(ContentView) ? new ContentView { Content = child }
-						: new VerticalStackLayout();
-					if (footer is Layout layout)
+					var gridWithBoundRow = new Grid { RowDefinitions = { row } };
+					View footer;
+					if (rowOnRoot)
 					{
-						if (addEmptySibling)
-							layout.Add(new Grid());
-						layout.Add(child);
+						gridWithBoundRow.Add(new Grid());
+						gridWithBoundRow.Add(new Grid());
+						footer = gridWithBoundRow;
+					}
+					else
+					{
+						footer = footerType == typeof(Grid) ? new Grid()
+							: footerType == typeof(ContentView) ? new ContentView { Content = gridWithBoundRow }
+							: new VerticalStackLayout();
+						if (footer is Layout layout)
+						{
+							if (addEmptySibling)
+								layout.Add(new Grid());
+							layout.Add(gridWithBoundRow);
+						}
 					}
 					footer.SetBinding(VisualElement.ScaleProperty, new Binding(".", source: 1d));
 					return footer;
