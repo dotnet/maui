@@ -2202,6 +2202,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task TemplatedProjectedRangeMoveKeepsSelectionInsideMovedRange()
+		{
+			SetupBuilderCollectionView2();
+			var group = new ProjectingNotifyingGroup(0, count: 6);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new[] { group },
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				var selected = Assert.IsType<ItemTemplateContext2>(rows[1]);
+				collectionView.SelectedItems.Add(selected.Item);
+				await AssertEventually(() => platform.SelectedItems.Any(row => ReferenceEquals(row, selected)));
+
+				group.MoveRange(1, 3, 2);
+
+				var drained = new TaskCompletionSource();
+				Assert.True(platform.DispatcherQueue.TryEnqueue(
+					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+				await drained.Task;
+				Assert.Same(selected, rows[3]);
+				Assert.Same(selected, Assert.Single(platform.SelectedItems));
+				Assert.Same(selected.Item, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingPrunesRemovedSelectionBeforeLoading()
 		{
 			SetupBuilderCollectionView2();

@@ -761,7 +761,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				(!rowsCaptured && !TryCaptureProjectedRows((IEnumerable)group, ref e))))
 				Reset(changedGroup: group);
 			else if (e.Action == NotifyCollectionChangedAction.Move)
-				UpdateGroupedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e));
+				UpdateGroupedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e),
+					restoreTemplatedSelection: group is not IList && updateProjectedRows);
 			else
 				ApplyGroupItemsChange(group, subscription.Occurrences, e);
 		}
