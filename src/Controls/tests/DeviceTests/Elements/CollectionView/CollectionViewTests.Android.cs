@@ -3022,6 +3022,26 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0, 4)]
+		[InlineData(1, 2)]
+		public async Task IndexedEqualSizeReplacementRetainsHistoricalRangeWhenInBounds(int index, int changedRows)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<List<string>> { new() { "A", "B" }, new() { "C", "D" } };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+
+				groups[index] = ["New", "Other"];
+
+				Assert.Equal(("Change", index * 2, changedRows), Assert.Single(notifier.Changes));
+				Assert.Equal("New", source.GetItem(index * 2));
+			});
+		}
+
 		[Fact]
 		public async Task LegacyIndexlessReplacementFindsDifferentReferencesInRepeatedRange()
 		{
