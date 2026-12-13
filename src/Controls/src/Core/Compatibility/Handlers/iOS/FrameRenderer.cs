@@ -59,17 +59,18 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 
 			internal bool Complete()
 			{
-				if (_renderer is null || s_mappedContentRole is not { } role
+				if (_renderer is null || _renderer._isDisposed || _renderer._actualView is not { } native
+					|| s_mappedContentRole is not { } role
 					|| !ReferenceEquals(_renderer.Element, role.View)
 					|| !ReferenceEquals(role.View.PresentedContent, role.Content))
 					return false;
 
 				s_mappedContentRole = null;
-				var native = _renderer._actualView;
 				bool isElement = native.IsAccessibilityElement;
 				bool groupsChildren = native.ShouldGroupAccessibilityChildren;
 				ContentSemantics.RefreshContentSemantics(_renderer);
-				if (ReferenceEquals(_renderer.Element, role.View)
+				if (!_renderer._isDisposed && ReferenceEquals(_renderer._actualView, native)
+					&& ReferenceEquals(_renderer.Element, role.View)
 					&& ReferenceEquals(role.View.PresentedContent, role.Content))
 				{
 					// The native child tree is now final, but a mapper's host override still wins.
@@ -162,9 +163,10 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			{
 				var view = Element;
 				if (ContentSemantics.RefreshContentSemantics(this) && captureRole
+					&& !_isDisposed && _actualView is { } native
 					&& view is IContentView owner && ReferenceEquals(Element, owner)
 					&& ReferenceEquals(owner.PresentedContent, content))
-					s_mappedContentRole = (owner, owner.PresentedContent, _actualView.IsAccessibilityElement, _actualView.ShouldGroupAccessibilityChildren);
+					s_mappedContentRole = (owner, owner.PresentedContent, native.IsAccessibilityElement, native.ShouldGroupAccessibilityChildren);
 			}
 		}
 

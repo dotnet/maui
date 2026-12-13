@@ -377,12 +377,14 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			_tempElement = null;
 
 			if (RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+				&& Handle != IntPtr.Zero
 				&& ((IElementHandler)this).PlatformView is PlatformView platformView)
 			{
 				using var refresh = ContentSemantics.BeginContentRoleRefresh();
 				if (!frameContent.Complete())
 					ContentSemantics.RefreshContentSemantics(this);
-				ContentSemantics.RefreshAncestorContentRoles(platformView);
+				if (platformView.Handle != IntPtr.Zero)
+					ContentSemantics.RefreshAncestorContentRoles(platformView);
 			}
 		}
 #else
@@ -435,7 +437,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
 #if IOS || MACCATALYST
 				}
-				if (!affectsRole || !ReferenceEquals(Element, element))
+				if (!affectsRole || Handle == IntPtr.Zero || !ReferenceEquals(Element, element))
 					return;
 
 				if (opacityView is not null && ReferenceEquals(opacityView.Superview, this))
