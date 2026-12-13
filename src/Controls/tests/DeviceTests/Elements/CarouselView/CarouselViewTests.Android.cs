@@ -403,7 +403,8 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
 				carousel.CurrentItem = replaceCurrent ? "B" : "C";
 				var currentIndex = replaceCurrent ? 1 : 2;
-				await AssertEventually(() => GetPlatformPosition(handler) is var position && position >= 0 && position % items.Count == currentIndex);
+				await AssertEventually(() => carousel.Position == currentIndex &&
+					GetPlatformPosition(handler) is var position && position >= 0 && position % items.Count == currentIndex);
 				var before = GetPlatformPosition(handler);
 				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				using var observer = new ReplacementObserver();
@@ -412,16 +413,15 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Task.Run(() => items[0] = "X").GetAwaiter().GetResult();
 					items[1] = "Y";
-					Assert.Equal(replaceCurrent ? -1 : 1, adapter.GetPositionForItem("Y"));
-					if (replaceCurrent)
-						Assert.Empty(observer.Events);
-					else
-						Assert.Equal("change:1:1", observer.Events.FirstOrDefault());
+					Assert.Equal(1, adapter.GetPositionForItem("Y"));
+					Assert.Equal(currentIndex, carousel.Position);
+					Assert.Equal("change:1:1", observer.Events.FirstOrDefault());
 					if (!loop)
 						carousel.CurrentItem = "Y";
 					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
+						carousel.Position == (loop ? currentIndex : 1) &&
 						GetPlatformPosition(handler) == (loop ? before : 1) && Equals(carousel.CurrentItem, loop && !replaceCurrent ? "C" : "Y"));
-					Assert.Equal(replaceCurrent ? new[] { "change:0:1", "change:1:1" } : new[] { "change:1:1", "change:0:1" },
+					Assert.Equal(new[] { "change:1:1", "change:0:1" },
 						loop ? observer.Events.Where(change => change is "change:1:1" or "change:0:1") : observer.Events);
 				}
 				finally

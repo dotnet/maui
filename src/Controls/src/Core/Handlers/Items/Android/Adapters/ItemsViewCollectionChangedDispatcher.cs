@@ -1153,11 +1153,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool CanDeliverReplacementInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{
 			var start = change.NewStartingIndex;
+			var end = start + change.NewItems!.Count;
 			if (!_deliveringBackgroundChange && _carouselView is { Loop: true } carousel &&
-				carousel.Position >= start && carousel.Position - start < change.NewItems!.Count)
+				carousel.Position >= start && carousel.Position < end &&
+				(_pendingSelectionCount != 0 || _indexScroll is not null))
 				return false;
 
-			var end = start + change.NewItems!.Count;
 			return end > start && end <= snapshot.Count && (CanOvertake(snapshot, start, end, allowOtherGroups: true,
 				allowOtherGroupShifts: _deliveringBackgroundChange, replacementsOnly: !_deliveringBackgroundChange &&
 					_collectionView is { IsGrouped: true,

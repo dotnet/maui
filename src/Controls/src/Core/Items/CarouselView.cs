@@ -34,10 +34,10 @@ namespace Microsoft.Maui.Controls
 	/// restores immediate insertion outside native layout when only indexed background replacements in the same
 	/// collection are queued and the insertion is at the end or after every queued replacement range.
 	/// The insertion notification then precedes those replacement notifications.
-	/// In a looping carousel, an immediate replacement must leave the selected position unchanged.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, or with <see cref="Loop"/> disabled and
 	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, an indexed UI-thread replacement outside native layout
-	/// can precede disjoint indexed background replacements without enabling the switch.
+	/// can precede disjoint indexed background replacements without enabling the switch, including at the selected
+	/// position in a looping carousel.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, an indexed UI-thread move can also precede
 	/// disjoint indexed background replacements, and an indexed removal can precede replacements before the removed
 	/// range if the current position remains valid. Changes still wait during native layout or pending selection replay.
