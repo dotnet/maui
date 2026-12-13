@@ -97,6 +97,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		});
 
+		[Fact]
+		public Task RenderTransformShadowGradientStaysInWrapperCoordinates() => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				Fill = Brush.Red,
+				Stroke = null,
+				RenderTransform = new TranslateTransform { X = -60 },
+				Shadow = new Shadow
+				{
+					Brush = new LinearGradientBrush
+					{
+						StartPoint = new Point(0, 0),
+						EndPoint = new Point(1, 0),
+						GradientStops =
+						{
+							new GradientStop(Colors.Blue, 0.15f),
+							new GradientStop(Colors.Lime, 0.27f),
+						},
+					},
+					Opacity = 1,
+					Radius = 0,
+					Offset = new Point(0, 20),
+				},
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), async handler =>
+			{
+				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { Width: > 0 });
+				var pathHandler = Assert.IsType<PathHandler>(path.Handler);
+				await AssertOverflowPixel(handler, pathHandler, Colors.Blue, -25, 110);
+				await AssertOverflowPixel(handler, pathHandler, Colors.Lime, 30, 110);
+			});
+		});
+
 		[Theory]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, false, false, false)]
