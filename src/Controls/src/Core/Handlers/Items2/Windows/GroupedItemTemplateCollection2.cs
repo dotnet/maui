@@ -357,7 +357,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			if (_groupHeaderTemplate is not null)
 				rowIndex++;
 
-			if (entry.Group is not ICollection && !ReferenceEquals(entry.Group, changedGroup))
+			if (entry.Group is not IList && !ReferenceEquals(entry.Group, changedGroup) &&
+				(entry.Group is not ICollection collection || collection.Count == entry.ItemCount))
 			{
 				var newPosition = MapSourceIndex(entry.SourceIndex, change);
 				if (pendingChanges is not null)

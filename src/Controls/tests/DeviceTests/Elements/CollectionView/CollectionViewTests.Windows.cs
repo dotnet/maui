@@ -756,6 +756,47 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AppendingGroupPreservesCountableProjectedRows(bool templated)
+		{
+			SetupBuilderCollectionView2();
+			var groups = new ObservableCollection<IEnumerable> { new CountableProjectingGroup() };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = groups,
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				var selected = rows[0];
+				if (!templated)
+				{
+					collectionView.SelectedItems.Add(selected);
+					await AssertEventually(() => platform.SelectedItems.Any(item => ReferenceEquals(selected, item)));
+				}
+
+				groups.Add(new[] { "Sibling" });
+
+				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				Assert.Equal(3, rows.Count);
+				Assert.Same(selected, rows[0]);
+				if (!templated)
+				{
+					await AssertEventually(() => platform.SelectedItems.Count() == 1);
+					Assert.Same(selected, Assert.Single(platform.SelectedItems));
+					Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
+				}
+			});
+		}
+
 		sealed class CountableProjectingGroup : ICollection
 		{
 			public int Count => 2;
