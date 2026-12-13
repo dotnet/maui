@@ -283,21 +283,25 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			{
 				var dispatcher = container.Dispatcher;
 				var canUpdateProjectedRows = CanUpdateProjectedRows(group);
-				var deferredChangePending = group is not IList && HasQueuedDeferredChanges(group);
+				var deferredChangePending = HasQueuedDeferredChanges(group);
 				if (!dispatcher.IsDispatchRequired && !deferredChangePending)
 				{
 					OnGroupItemsChanged(group, e, updateProjectedRows: canUpdateProjectedRows);
 					return;
 				}
 
-				if (canUpdateProjectedRows || deferredChangePending)
+				// Queue list edits too so a UI-thread add cannot overtake a worker-thread reset.
+				if (canUpdateProjectedRows || deferredChangePending ||
+					(group is IList && _itemTemplate is null && ShouldPreserveDeferredRows()))
 				{
 					UpdateQueuedDeferredChanges(group, 1);
 					var dispatched = false;
 					try
 					{
-						var captured = DeferredItemsSnapshot.CaptureChange((IEnumerable)group,
-							CanApplyGroupItemsChange(e, updateProjectedRows: true) ? e : new(NotifyCollectionChangedAction.Reset));
+						var canApply = CanApplyGroupItemsChange(e, updateProjectedRows: true);
+						var captured = group is IList && canApply ? default :
+							DeferredItemsSnapshot.CaptureChange((IEnumerable)group,
+								canApply ? e : new(NotifyCollectionChangedAction.Reset));
 						if (captured.Inserted is { } inserted)
 							e = WithProjectedRows(e, inserted);
 						dispatched = dispatcher.Dispatch(() =>
@@ -384,7 +388,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			if (_groupHeaderTemplate is not null)
 				rowIndex++;
 
-			if (entry.Group is not IList && !ReferenceEquals(entry.Group, changedGroup) &&
+			if ((entry.Group is not IList || (_itemTemplate is null && HasQueuedDeferredChanges(entry.Group))) &&
+				!ReferenceEquals(entry.Group, changedGroup) &&
 				(entry.Group is not ICollection collection || collection.Count == entry.ItemCount ||
 					HasDeferredGroupChanged(entry.Group)) &&
 				(preserveAll || HasSelectedRow(selectedItem, selectedItems, rowIndex, entry.ItemCount)))

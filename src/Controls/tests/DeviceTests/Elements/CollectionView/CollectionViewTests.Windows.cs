@@ -1342,6 +1342,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		public async Task QueuedUntemplatedListGroupResetDoesNotReplayInsertTwice(bool resetSibling, bool addOnUIThread)
+		{
+			SetupBuilderCollectionView2();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableCollection<string> { "A" };
+				var sibling = new ObservableCollection<string> { "Sibling" };
+				var owner = new CollectionView { IsGrouped = true };
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(new[] { sibling, group }, null, null, null, owner);
+				try
+				{
+					var applied = 0;
+					projection.CollectionChanged += (_, _) => applied++;
+					var worker = new System.Threading.Thread(() =>
+					{
+						(resetSibling ? sibling : group).Clear();
+						if (!addOnUIThread)
+							group.Add("B");
+					});
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+					if (addOnUIThread)
+						group.Add("B");
+
+					await AssertEventually(() => applied == 2);
+					Assert.Equal(resetSibling ? new[] { "A", "B" } : new[] { "Sibling", "B" }, projection.Cast<string>());
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task UntemplatedQueuedOuterInsertsKeepTheSelectedDeferredRow(bool secondEditOnUIThread)
