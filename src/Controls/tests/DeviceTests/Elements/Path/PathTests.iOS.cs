@@ -15,13 +15,14 @@ namespace Microsoft.Maui.DeviceTests
 	public partial class PathTests
 	{
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(true, false, false)]
-		[InlineData(false, true, false)]
-		[InlineData(true, true, false)]
-		[InlineData(false, false, true)]
-		[InlineData(true, false, true)]
-		public async Task RenderTransformDrawsOutsideLayoutBounds(bool rotate, bool rightToLeft, bool clip)
+		[InlineData(false, false, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(true, true, false, true)]
+		[InlineData(false, false, false, true)]
+		[InlineData(false, false, true, false)]
+		[InlineData(true, false, true, false)]
+		public Task RenderTransformDrawsOutsideLayoutBounds(bool rotate, bool rightToLeft, bool clip, bool parentRightToLeft) => WithOverflowSwitch(true, async () =>
 		{
 			SetupBuilder();
 			var path = new Path
@@ -38,7 +39,7 @@ namespace Microsoft.Maui.DeviceTests
 			var layout = new AbsoluteLayout
 			{
 				WidthRequest = 300, HeightRequest = 300, BackgroundColor = Colors.White,
-				FlowDirection = path.FlowDirection
+				FlowDirection = parentRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
 			};
 			layout.Add(path);
 			AbsoluteLayout.SetLayoutBounds(path, new Rect(100, 100, 100, 100));
@@ -56,6 +57,12 @@ namespace Microsoft.Maui.DeviceTests
 				var y = (int)Math.Round((double)wrapper.Frame.Top + 50);
 				using var bitmap = await handler.PlatformView.ToBitmap(MauiContext);
 				bitmap.AssertColorAtPoint(clip ? UIColor.White : UIColor.Red, x, y);
+				if (clip)
+				{
+					bitmap.AssertColorAtPoint(UIColor.Red, (int)Math.Round(originalLeft + 90), y);
+					if (rotate)
+						bitmap.AssertColorAtPoint(UIColor.White, (int)Math.Round(originalLeft - 10), y);
+				}
 				Assert.Equal(100, ((IView)path).Frame.Width);
 				Assert.Equal(100, ((IView)path).Frame.Height);
 
@@ -66,6 +73,6 @@ namespace Microsoft.Maui.DeviceTests
 				clearedBitmap.AssertColorAtPoint(UIColor.White, x, y);
 				clearedBitmap.AssertColorAtPoint(UIColor.Red, (int)Math.Round(originalLeft + 25), y);
 			});
-		}
+		});
 	}
 }
