@@ -708,6 +708,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task AnimatedVerticalLoopStartupPublishesPositionInHandlerSubscriptionOrder(bool disableLoop)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.ItemsSource = null;
+			carouselView.CurrentItem = items[1];
+			var notifications = new List<string>();
+			carouselView.ScrollToRequested += (_, _) =>
+			{
+				notifications.Add($"early request at {carouselView.Position}");
+				if (disableLoop)
+					carouselView.Loop = false;
+			};
+			carouselView.PositionChanged += (_, args) => notifications.Add($"position {args.CurrentPosition}");
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is CarouselViewHandler)
+				{
+					carouselView.ItemsSource = items;
+					carouselView.ScrollToRequested += (_, _) => notifications.Add($"late request at {carouselView.Position}");
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var physicalPosition = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
+				Assert.True(disableLoop ? physicalPosition == 1 : physicalPosition >= items.Length);
+				Assert.Equal(["early request at 0", "position 1", "late request at 1"], notifications);
+				Assert.Equal(1, carouselView.Position);
+				Assert.Same(items[1], carouselView.CurrentItem);
+			});
+		}
+
 		[Fact]
 		public async Task VerticalLoopStartupScrollsToSelectedItemWhenRequestDisablesLoop()
 		{
