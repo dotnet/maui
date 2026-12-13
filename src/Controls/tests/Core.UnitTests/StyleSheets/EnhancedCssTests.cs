@@ -1490,6 +1490,38 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			}
 		}
 
+		[Fact]
+		public void InheritedNamedFontSizeUsesTheDeclaringControlType()
+		{
+			var previous = DependencyService.Get<IFontNamedSizeService>();
+			DependencyService.RegisterSingleton<IFontNamedSizeService>(new TargetSpecificFontSizeService());
+			try
+			{
+				var parent = new NamedSizeLabel { StyleId = "parent", StyleClass = ["named-size"] };
+				var child = new NamedSizeButton();
+				var nested = new NamedSizeButton();
+				var childOfUnsupported = new NamedSizeButton();
+				parent.AddLogicalChild(child);
+				parent.AddLogicalChild(new StackLayout { Children = { nested } });
+				var unsupported = new StackLayout { StyleClass = ["named-size"], Children = { childOfUnsupported } };
+				var page = CreatePage(".named-size { font-size: Default; }",
+					new StackLayout { Children = { parent, unsupported } });
+
+				Assert.Equal(23, parent.FontSize);
+				Assert.Equal(23, child.FontSize);
+				Assert.Equal(23, nested.FontSize);
+				Assert.Equal(29, childOfUnsupported.FontSize);
+
+				page.Resources.Add(StyleSheet.FromString("#parent { font-size: invalid; }"));
+				Assert.Equal(23, parent.FontSize);
+				Assert.Equal(23, nested.FontSize);
+			}
+			finally
+			{
+				DependencyService.RegisterSingleton(previous);
+			}
+		}
+
 		sealed class NamedSizeLabel : Label { }
 
 		sealed class NamedSizeButton : Button { }

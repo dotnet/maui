@@ -567,25 +567,31 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				if (!CssProperties.IsInherited(candidate.Name) || inheritParent?.Contains(candidate.Name) == true)
 					continue;
 
-				if (IsKeyword(candidate.Value, "inherit") || IsKeyword(candidate.Value, "unset") || IsKeyword(candidate.Value, "revert"))
-				{
+				var usesParent = IsKeyword(candidate.Value, "inherit") || IsKeyword(candidate.Value, "unset") || IsKeyword(candidate.Value, "revert");
+				if (usesParent)
 					(inheritParent ??= new HashSet<string>(StringComparer.Ordinal)).Add(candidate.Name);
-					if (element is not VisualElement visual || ((IStylable)visual).GetProperty(candidate.Name, inheriting: false) is not { } property
-						|| !TryConvert(visual, property, candidate, parentState, state, out var value))
+
+				var forChild = candidate.AsInherited();
+				if (!IsKeyword(candidate.Value, "initial") && element is VisualElement visual
+					&& ((IStylable)visual).GetProperty(candidate.Name, inheriting: false) is { } property)
+				{
+					if (!TryConvert(visual, property, candidate, parentState, state, out var value))
 						continue;
 
-					// Carry the resolved value rather than asking a descendant to resolve the keyword again.
-					declared ??= new Dictionary<string, List<Candidate>>(StringComparer.Ordinal);
-					if (!declared.TryGetValue(candidate.Name, out var explicitValues))
-						declared[candidate.Name] = explicitValues = new List<Candidate>();
-					explicitValues.Add(candidate.AsInherited(property.ReturnType, value));
-					continue;
+					if (!usesParent && !TryValidate(visual, property, candidate, ref value, out _))
+						continue;
+
+					// Carry the declaring element's conversion without sharing mutable ordinary values.
+					if (usesParent || CssProperties.CanShareConversion(value))
+						forChild = candidate.AsInherited(property.ReturnType, value);
 				}
+				else if (usesParent)
+					continue;
 
 				declared ??= new Dictionary<string, List<Candidate>>(StringComparer.Ordinal);
 				if (!declared.TryGetValue(candidate.Name, out var values))
 					declared[candidate.Name] = values = new List<Candidate>();
-				values.Add(candidate.AsInherited());
+				values.Add(forChild);
 			}
 
 			if (declared != null && inherited != null)
@@ -747,23 +753,30 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				if (!TryConvert(element, property, candidate, parentState, state, previous, out var value, out var convertedText, out var usesDefault))
 					continue;
 
-				var flags = BindableObject.SetValuePrivateFlags.Default;
-				if (property.ValidateValue != null)
-				{
-					if (!property.TryConvert(ref value))
-					{
-						MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: '{candidate.Name}: {candidate.Value}' cannot be converted to {property.ReturnType}.");
-						continue;
-					}
-					if (!element.ValidateValue(property, value))
-						continue;
-					flags = BindableObject.SetValuePrivateFlags.Converted | BindableObject.SetValuePrivateFlags.Validated;
-				}
+				if (!TryValidate(element, property, candidate, ref value, out var flags))
+					continue;
 				applied = new AppliedValue(candidate.GetSpecificity(), value, convertedText, usesDefault, flags);
 				return true;
 			}
 			applied = default;
 			return false;
+		}
+
+		static bool TryValidate(VisualElement element, BindableProperty property, Candidate candidate, ref object? value, out BindableObject.SetValuePrivateFlags flags)
+		{
+			flags = BindableObject.SetValuePrivateFlags.Default;
+			if (property.ValidateValue == null)
+				return true;
+
+			if (!property.TryConvert(ref value))
+			{
+				MauiLogger<StyleSheet>.Log(LogLevel.Warning, $"CSS: '{candidate.Name}: {candidate.Value}' cannot be converted to {property.ReturnType}.");
+				return false;
+			}
+			if (!element.ValidateValue(property, value))
+				return false;
+			flags = BindableObject.SetValuePrivateFlags.Converted | BindableObject.SetValuePrivateFlags.Validated;
+			return true;
 		}
 
 		static bool TryGetThickness(VisualElement element, BindableProperty property, List<Candidate> candidates,
