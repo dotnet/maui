@@ -282,12 +282,13 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task UntemplatedProjectionReleasesRetiredGroupAfterSiblingReset(bool observeTap)
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public async Task UntemplatedProjectionReleasesRetiredGroupAfterSiblingReset(bool observeTap, bool linked)
 	{
 		CollectionView2MemoryTests.SetupHandlers(this);
-		var (owner, projection, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(() => CreateProjectionWithRetiredGroup(observeTap));
+		var (owner, projection, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(() => CreateProjectionWithRetiredGroup(observeTap, linked));
 		try
 		{
 			await AssertionExtensions.WaitForGC(retiredGroup, retiredItem);
@@ -301,7 +302,7 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	static (CollectionView Owner, GroupedItemTemplateCollection2 Projection, WeakReference Group, WeakReference Item)
-		CreateProjectionWithRetiredGroup(bool observeTap)
+		CreateProjectionWithRetiredGroup(bool observeTap, bool linked)
 	{
 		var owner = new CollectionView();
 		if (observeTap)
@@ -309,12 +310,14 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 		var item = new object();
 		var retired = new ObservableCollection<object> { item };
 		var sibling = new ObservableCollection<object> { new object() };
-		var groups = new List<ObservableCollection<object>> { retired, sibling };
+		ICollection<ObservableCollection<object>> groups = linked
+			? new LinkedList<ObservableCollection<object>>([retired, sibling])
+			: new List<ObservableCollection<object>> { retired, sibling };
 		var projection = new GroupedItemTemplateCollection2(groups, null, null, null, owner);
 		Assert.Equal(2, projection.Count);
 
-		groups.RemoveAt(0);
-		if (observeTap)
+		Assert.True(groups.Remove(retired));
+		if (observeTap && !linked)
 			retired.Clear();
 		sibling.Clear();
 		Assert.Empty(projection);

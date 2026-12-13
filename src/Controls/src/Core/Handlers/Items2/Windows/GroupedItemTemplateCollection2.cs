@@ -27,6 +27,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	readonly WeakNotifyCollectionChangedProxy _groupsProxy = new();
 	readonly NotifyCollectionChangedEventHandler _groupsChanged;
 	List<GroupEntry> _groupEntries = new();
+	int _outerSourceCount;
 	Dictionary<object, GroupEntry>? _materializedReferenceGroups;
 	Dictionary<object, GroupEntry>? _materializedValueGroups;
 	HashSet<object>? _changedDeferredGroups;
@@ -577,6 +578,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			}
 		}
 
+		if (!reuseOuterSnapshot)
+			_outerSourceCount = sourceIndex + 1;
+
 		return referenceOccurrences;
 	}
 
@@ -1085,8 +1089,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			var childOnly = outerChange is null &&
 				(changedGroup is not null || pendingChanges is { Count: > 0 }) &&
 				(pendingChanges is null || pendingChanges.TrueForAll(change => change.OuterChange is null && change.ChangedGroup is not null));
+			// A count change can signal a silent outer edit. Leave queued outer edits to their own reset.
+			var reuseOuterSnapshot = childOnly && _itemsSource is not IList && ShouldPreserveDeferredRows() &&
+				(_itemsSource is not ICollection collection || collection.Count == _outerSourceCount ||
+					Volatile.Read(ref _queuedOuterChanges) != 0);
 			var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows,
-				reuseOuterSnapshot: childOnly && _itemsSource is not IList && ShouldPreserveDeferredRows(),
+				reuseOuterSnapshot: reuseOuterSnapshot,
 				outerGroups: outerGroups, replacementGroupRows: replacementGroupRows);
 			_suppressNotifications = false;
 

@@ -802,18 +802,23 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class CountableProjectingOuterSource(Func<string[]> createGroup) : ICollection
+		sealed class CountableProjectingOuterSource(params Func<object>[] createGroups) : ICollection
 		{
-			public int Count => 1;
+			public int Count => createGroups.Length;
 			public bool IsSynchronized => false;
 			public object SyncRoot => this;
 
 			public IEnumerator GetEnumerator()
 			{
-				yield return createGroup();
+				foreach (var createGroup in createGroups)
+					yield return createGroup();
 			}
 
-			public void CopyTo(Array array, int index) => array.SetValue(createGroup(), index);
+			public void CopyTo(Array array, int index)
+			{
+				foreach (var item in this)
+					array.SetValue(item, index++);
+			}
 		}
 
 		[Theory]
@@ -1767,22 +1772,27 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task UntemplatedGroupingKeepsDisplayedSelectedRowWhenDeferredOuterSiblingResets()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedGroupingKeepsDisplayedSelectedRowWhenDeferredOuterSiblingResets(bool countable)
 		{
 			SetupBuilderCollectionView2();
 			var sibling = new ObservableCollection<object> { new GeneratedRow(2) };
+			Func<object>[] createEntries =
+			[
+				() => new[] { new GeneratedRow(1) },
+				() => "not a group",
+				() => Enumerable.Range(2, 1).Select(value => new GeneratedRow(value)),
+				() => sibling
+			];
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
 				SelectionMode = SelectionMode.Multiple,
-				ItemsSource = Enumerable.Range(0, 4).Select(i => i switch
-				{
-					0 => (object)new[] { new GeneratedRow(1) },
-					1 => "not a group",
-					2 => Enumerable.Range(2, 1).Select(value => new GeneratedRow(value)),
-					_ => sibling
-				})
+				ItemsSource = countable
+					? new CountableProjectingOuterSource(createEntries)
+					: createEntries.Select(createEntry => createEntry())
 			};
 			collectionView.ItemTapped += (_, _) => { };
 
