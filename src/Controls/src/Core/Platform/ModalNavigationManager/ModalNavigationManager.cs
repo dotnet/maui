@@ -745,7 +745,7 @@ namespace Microsoft.Maui.Controls.Platform
 					{
 						InvokeQueuedCallback(() => previousPage?.SendNavigatedFrom(new NavigatedFromEventArgs(CurrentPage, NavigationType.Push)));
 						if (_modalPages.Contains(request))
-							InvokeQueuedCallback(() => CurrentPage?.SendNavigatedTo(new NavigatedToEventArgs(previousPage, NavigationType.Push)));
+							InvokeQueuedCallback(() => SendModalNavigatedTo(previousPage, attempt));
 					}
 
 					if (attempt.Completed)
@@ -774,6 +774,14 @@ namespace Microsoft.Maui.Controls.Platform
 				failure = failure is null ? callbackException : new AggregateException(failure, callbackException);
 			if (failure is not null)
 				ExceptionDispatchInfo.Capture(failure).Throw();
+		}
+
+		void SendModalNavigatedTo(Page? previousPage, PushAttemptState? attempt)
+		{
+			var page = CurrentPage;
+			// Only the unpublished modal can be retried if its notification fails.
+			page?.SendNavigatedTo(new NavigatedToEventArgs(previousPage, NavigationType.Push),
+				resetOnFailure: ReferenceEquals(page, attempt?.Request.Page));
 		}
 
 		void SyncPlatformModalStack([CallerMemberName] string? callerName = null)
@@ -1371,7 +1379,7 @@ namespace Microsoft.Maui.Controls.Platform
 						IsModalPushAbandoned(request, operationVersion))
 						goto PushDone;
 
-					InvokeQueuedCallback(() => CurrentPage?.SendNavigatedTo(new NavigatedToEventArgs(previousPage, NavigationType.Push)));
+					InvokeQueuedCallback(() => SendModalNavigatedTo(previousPage, attempt));
 				}
 
 				if (attempt?.Completed == true)

@@ -919,6 +919,38 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SamePageRepushRetriesNavigatedToAfterCallbackThrows(bool useContainer)
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var page = new ContentPage();
+			Page modal = useContainer ? new NavigationPage(page) : page;
+			int navigatedTo = 0;
+			page.NavigatedTo += (_, _) =>
+			{
+				if (++navigatedTo == 1)
+					throw new InvalidOperationException("first NavigatedTo");
+			};
+
+			var error = await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+			Assert.Equal("first NavigatedTo", error.Message);
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+			Assert.Null(modal.Parent);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Equal(2, navigatedTo);
+			Assert.Equal(ModalNavigationPushOutcome.Published, platform.Completed[1].Outcome);
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+		}
+
 		[Fact]
 		public async Task PopDuringFailedPlatformPushCancelsItsRetainedRequest()
 		{
