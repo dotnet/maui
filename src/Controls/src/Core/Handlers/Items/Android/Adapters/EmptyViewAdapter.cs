@@ -692,9 +692,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// A subclass can change its sizing in response to inheriting a disabled state.
 				HorizontalStackLayout { Count: 0, HeightRequest: -1 } when !hasStatesOrTriggers && !inheritsDisabled =>
 					element.HasBindingsOtherThan(static (property, binding) =>
-						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
+						IsLiteralElementIdBinding(property, binding) ||
+						((IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
 							property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
-						HasExplicitSource(binding)),
+							HasExplicitSource(binding))),
 				HorizontalStackLayout { Count: 0, HeightRequest: 0 } when !hasStatesOrTriggers =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
@@ -719,10 +720,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(element.GetType() == typeof(Grid) ||
 						((element.GetType() == typeof(HorizontalStackLayout) || element.GetType() == typeof(VerticalStackLayout)) &&
 							(!child.IsSet(Grid.RowDefinitionsProperty) || child.RowDefinitions.Count == 0))) =>
-					element.HasBindingsOtherThan(static (property, binding) =>
-						(IsPresentationProperty(property) || IsTransformProperty(property) ||
-							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
-						HasExplicitSource(binding)),
+					element.HasBindingsOtherThan(container is Grid autoGrid && !inheritsDisabled &&
+						HasOnlyUnboundAutoRows(autoGrid) && autoGrid.RowDefinitions.Count == 1 && HasNoGridDefinitions(child)
+						? static (property, binding) => IsSingleEmptyGridChildNonSizingBinding(property, binding) ||
+							(property == Element.ClassIdProperty && HasExplicitSource(binding))
+						: IsSingleEmptyGridChildNonSizingBinding),
 				Layout { Count: > 1 } container when !hasStatesOrTriggers &&
 					(element.GetType() == typeof(Grid) || element.GetType() == typeof(VerticalStackLayout) ||
 						element.GetType() == typeof(HorizontalStackLayout)) &&
@@ -781,7 +783,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					when element.GetType() == typeof(ContentView) && child.GetType() == typeof(VerticalStackLayout) &&
 						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
-						property == VisualElement.OpacityProperty && HasExplicitSource(binding)),
+						(property == VisualElement.OpacityProperty || property == Element.ClassIdProperty) &&
+						HasExplicitSource(binding)),
 				// A subclass can react to inheriting a disabled state when attached.
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
 					when !HasStatesOrTriggers(contentView) =>
@@ -904,6 +907,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty ||
 				property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
 				property == VisualElement.HeightRequestProperty) && HasExplicitSource(binding);
+
+		static bool IsLiteralElementIdBinding(BindableProperty property, BindingBase binding) =>
+			(property == Element.ClassIdProperty || property == Element.AutomationIdProperty) &&
+			binding is Binding
+			{
+				Path: ".", Source: string, Converter: null, StringFormat: null,
+				Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+			};
+
+		static bool IsSingleEmptyGridChildNonSizingBinding(BindableProperty property, BindingBase binding) =>
+			(IsPresentationProperty(property) || IsTransformProperty(property) ||
+				property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
+			HasExplicitSource(binding);
 
 		static bool IsStockLeafStackNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsNonSizingLeafStackBinding(property, binding) ||
