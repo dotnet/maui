@@ -91,12 +91,15 @@ the fix round; it waits 15 minutes and continues.
   (or `net11` for .NET 11 servicing bases). The pull request safe output diffs against the same lane, so a `net11`
   fix isn't diffed against `main`. The branch is written with `AUTOPILOT_PUSH_TOKEN`: `GITHUB_TOKEN` can't create a
   branch whose workflow files differ from `main`, as every `net11` branch does. A base-fix PR may change `src/` or, for a dependency version conflict,
-  version properties in `eng/Versions.props`; other build infrastructure remains maintainer work. Update the PR
-  branch to include the fix before commenting `/review autopilot` again.
+  version properties in `eng/Versions.props`; other build infrastructure remains maintainer work.
+  When Autopilot opens a fix PR, it labels the blocked PR `s/autopilot-waiting-for-unblock-pr`. The watchdog
+  resumes the loop once the fix PR has merged and its merge commit is in the blocked PR's branch.
   When the base can't be built on the Linux runner (for example an iOS or Mac Catalyst target framework), the round
   can still prove a base break from source identity: the failing file and lines are identical at the merge base
   and the PR head, the PR changes nothing that failing project builds from, and a trusted CI run of another PR or
-  of the base branch shows the same diagnostic at the same location. If that evidence isn't available, the round
+  of the base branch shows the same diagnostic at the same location. For binary linker diagnostics without a
+  source line, compare the assembly and member, failing project and target framework, and unchanged build inputs.
+  The evidence collector includes matching raw logs from recent independent runs when available. Otherwise, the round
   stops as incomplete, but its comment names any open PR that fixes the same diagnostic in the same file.
 
 ### Labels show where the PR is

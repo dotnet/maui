@@ -723,8 +723,7 @@ jobs:
               for (const l of labels.filter(l => l.name.startsWith('s/autopilot-')))
                 await github.rest.issues.removeLabel({ ...context.repo, issue_number: n, name: l.name }).catch(() => {});
             };
-            // The round fixed nothing: replace the agent's explanation with a final Stopped comment and hide
-            // the earlier status comments, so the PR ends with one visible result.
+            // Replace the round's explanation with one visible result.
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const finishNoop = async (failed, incomplete, baseFix) => {
               const all = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: number, per_page: 100 });
@@ -732,7 +731,7 @@ jobs:
               const note = bot.filter(c => (c.body || '').includes(`id: ${process.env.RUN_ID},`)).pop();
               const reason = (note?.body || '').replace(/<!--[\s\S]*?-->/g, '').replace(/^\*\*MAUI Autopilot\*\*[^\n]*\n+/, '').trim().replace(/^❌\s*/, '');
               const summary = baseFix !== undefined
-                ? `❌ The build already fails at this PR's merge base, not because of this PR. ${baseFix ? `Integrate ${baseFix}` : `Apply the base fix${reason ? ' (see Why for details)' : ''}`}, update the PR branch to include it, then comment \`/review autopilot\` to run again.`
+                ? `❌ The build already fails at this PR's merge base, not because of this PR. ${baseFix ? `Waiting for [#${baseFix.number}](${baseFix.html_url}) to merge and this PR's head to include it. Autopilot will then resume.` : `Apply the base fix${reason ? ' (see Why for details)' : ''}, update the PR branch, then comment \`/review autopilot\`.`}`
                 : incomplete
                 ? '❌ The fix round could not complete. Review the blocker before restarting Autopilot.'
                 : failed
@@ -743,11 +742,11 @@ jobs:
                 ? '❌ The failing tests could not be fixed automatically (they may be unrelated to this PR). Decide how to continue, or push a fix and comment `/review autopilot`.'
                 : '❌ The last fix round found nothing more it could fix. Decide how to continue, or comment `/review autopilot` to run it again.';
               const why = reason ? `\n\n<details><summary>Why</summary>\n\n${reason}\n\n</details>` : '';
-              // An incomplete round's error is the same text as Why; don't repeat it.
-              await reportError(number, 'Stopped', summary + why, requester, failed && !(incomplete && why) ? errors : null);
+              await reportError(number, baseFix ? 'Waiting for an unblock PR' : 'Stopped',
+                summary + why + (baseFix ? `\n\n<!-- maui-autopilot-unblock-pr: ${baseFix.number} -->` : ''),
+                requester, failed && !(incomplete && why) ? errors : null);
               if (note) await github.rest.issues.deleteComment({ ...context.repo, comment_id: note.id }).catch(() => {});
             };
-            // A PR closed or merged during the round ends the loop: nothing to retry or continue.
             const { data: current } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
             if (current.state !== 'open') {
               await stop();
@@ -755,11 +754,9 @@ jobs:
             }
             const { data: labels } = await github.rest.issues.listLabelsOnIssue({ ...context.repo, issue_number: number });
             const retrying = labels.some(l => l.name === 's/autopilot-retrying');
-            // A failed threat detection skips publishing; count that like a failed agent.
             const jobFailed = process.env.AGENT_RESULT === 'failure' || ['failure', 'skipped'].includes(process.env.SAFE_OUTPUTS_RESULT) ||
               process.env.PUBLISH_DIRECT_RESULT === 'failure';
-            // A round that published nothing because a model was unavailable, or that ended at a checkpoint before
-            // both candidates finished, did not find nothing to fix: count it as a failed round so it is retried once.
+            // Missing model output or a checkpoint is a failed round, not a clean result.
             let jobs = null;
             const readLog = async name => {
               try {
@@ -845,10 +842,13 @@ jobs:
               const { data: fixes } = await github.rest.pulls.list({ ...context.repo, state: 'open',
                 head: `${context.repo.owner}:autopilot/base-fix-pr-${number}`, per_page: 1 });
               await stop();
-              await finishNoop(false, '', fixes[0] ? `#${fixes[0].number}` : '');
-              await github.rest.issues.createLabel({ ...context.repo, name: 's/autopilot-needs-maintainer-decision', color: 'B60205',
-                description: 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' }).catch(() => {});
-              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: ['s/autopilot-needs-maintainer-decision'] });
+              const fix = fixes[0];
+              await finishNoop(false, '', fix || null);
+              const label = fix ? 's/autopilot-waiting-for-unblock-pr' : 's/autopilot-needs-maintainer-decision';
+              await github.rest.issues.createLabel({ ...context.repo, name: label, color: fix ? 'C5DEF5' : 'B60205',
+                description: fix ? 'MAUI Autopilot is waiting for a separate fix PR' : 'MAUI Autopilot stopped: a maintainer needs to decide how to continue' })
+                .catch(e => { if (e.status !== 422) throw e; });
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: [label] });
               return core.info(`#${number}: the base branch is broken${fixes[0] ? `; fix in #${fixes[0].number}` : ''}. The loop stops.`);
             }
             if (retrying && !failed)
@@ -1249,12 +1249,39 @@ steps:
       set +e -uo pipefail
       OUT=/tmp/gh-aw/autopilot/test-failures.md
       API=https://dev.azure.com/dnceng-public/public/_apis/build/builds
+      find_comparison_log() {
+        local diagnostic="$1" task="$2" job="$3" candidate ref sha timeline log match
+        [ -n "${diagnostic}" ] && [ -n "${job}" ] || return 0
+        while IFS=$'\t' read -r candidate ref sha; do
+          case "${ref}" in
+            "refs/pull/${PR_NUMBER}/"*|"refs/heads/run-tests/pr${PR_NUMBER}-"*) continue ;;
+            refs/pull/*/merge|refs/heads/run-tests/pr*-*|refs/heads/main|refs/heads/net11) ;;
+            *) continue ;;
+          esac
+          timeline="$(curl -fsSL --max-time 10 "${API}/${candidate}/timeline?api-version=7.1")" || continue
+          log="$(jq -r --arg task "${task}" --arg job "${job}" '
+            [.records[] | select(.type == "Job" and .identifier == $job and .result == "failed").id] as $jobs |
+            first(.records[] | select(.type == "Task" and .name == $task and .result == "failed" and .log.id != null)
+              | select(.parentId as $parent | $jobs | index($parent)) | .log.id) // empty' <<< "${timeline}")"
+          [ -n "${log}" ] || continue
+          match="$(curl -fsSL --max-time 15 "${API}/${candidate}/logs/${log}?api-version=7.1" |
+            awk -v diagnostic="${diagnostic}" 'index($0, diagnostic) && !seen++ { print }')" || continue
+          [ -n "${match}" ] || continue
+          printf '\nMatching diagnostic in [build %s, log %s](https://dev.azure.com/dnceng-public/public/_build/results?buildId=%s&view=logs&l=%s) (`%s`, `%s`):\n\n```\n%s\n```\n' \
+            "${candidate}" "${log}" "${candidate}" "${log}" "${ref}" "${sha}" "${match}" >> "${OUT}"
+          return 0
+        done <<< "${COMPARISONS}"
+      }
       BODY="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
         --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"<!-- review-run-tests-head: ${HEAD_SHA} -->\"))) | .body" | tail -c 200000)"
       echo "# Failing test evidence for ${HEAD_SHA}" > "${OUT}"
       for BUILD in $(grep -oE 'buildId=[0-9]+' <<< "${BODY}" | cut -d= -f2 | sort -u); do
         TIMELINE="$(curl -fsSL "${API}/${BUILD}/timeline?api-version=7.1")" || { echo "Build ${BUILD}: timeline unavailable" >> "${OUT}"; continue; }
-        RESULT="$(curl -fsSL "${API}/${BUILD}?api-version=7.1" | jq -r '.result // "unknown"')"
+        METADATA="$(curl -fsSL "${API}/${BUILD}?api-version=7.1")" || METADATA='{}'
+        RESULT="$(jq -r '.result // "unknown"' <<< "${METADATA}")"
+        DEFINITION="$(jq -r '.definition.id // empty' <<< "${METADATA}")"
+        QUEUED="$(jq -r '.queueTime // empty' <<< "${METADATA}")"
+        COMPARISONS=""
         printf '\n## Build %s: %s\n\nhttps://dev.azure.com/dnceng-public/public/_build/results?buildId=%s\n' "${BUILD}" "${RESULT}" "${BUILD}" >> "${OUT}"
         jq -r '.records[] | select(.result == "failed" and (.type == "Job" or .type == "Task")) |
           "- \(.type) **\(.name)**: \([.issues[]?.message] | join(" / ") | .[0:400])"' <<< "${TIMELINE}" >> "${OUT}"
@@ -1268,6 +1295,21 @@ steps:
           LINES="$(grep -E 'error [A-Z]+[0-9]+|\[FAIL\]|Failed [A-Za-z]|Assert\.|##\[error\]|Zero tests ran|No tests ran|Test run summary|non-success exit code|contains no executed tests|crashed|were still running|exit code is|\[[0-9]{2}:[0-9]{2}:[0-9]{2}\] \[' <<< "${LOG_TEXT}" | awk '!seen[$0]++' | sed -n 1,40p)"
           if [ -n "${LINES}" ]; then echo "${LINES}" >> "${OUT}"; else tail -n 25 <<< "${LOG_TEXT}" >> "${OUT}"; fi
           printf '```\n' >> "${OUT}"
+          DIAGNOSTIC="$(sed -nE 's/.*(Trim analysis error IL[0-9]+: [^[]+).*/\1/p' <<< "${LOG_TEXT}" | sed -n '1s/[[:space:]]*$//p')"
+          if [ -n "${DIAGNOSTIC}" ] && [ -n "${DEFINITION}" ] && [ -n "${QUEUED}" ]; then
+            if [ -z "${COMPARISONS}" ]; then
+              COMPARISONS="$(curl -fsSL --max-time 15 --get "${API}" \
+                --data-urlencode "definitions=${DEFINITION}" --data-urlencode "maxTime=${QUEUED}" \
+                --data-urlencode 'queryOrder=finishTimeDescending' --data-urlencode 'statusFilter=completed' \
+                --data-urlencode 'resultFilter=failed' \
+                --data-urlencode '$top=12' --data-urlencode 'api-version=7.1' |
+                jq -r '.value[]? | [.id, .sourceBranch, .sourceVersion] | @tsv')" || COMPARISONS=""
+            fi
+            IFS=$'\t' read -r TASK JOB < <(jq -r --argjson log "${LOG}" '
+              .records as $records | $records[] | select(.log.id == $log) | . as $task |
+              [$task.name, ($records[] | select(.id == $task.parentId) | .identifier)] | @tsv' <<< "${TIMELINE}")
+            find_comparison_log "${DIAGNOSTIC}" "${TASK}" "${JOB}"
+          fi
         done
         # Every failed test of the build, by name, with its message and the top of its stack. resultsbybuild lists
         # them but can mislabel names, so each result's own record supplies the name and message.
@@ -1691,7 +1733,11 @@ Use this for the fix round's own validation and for build or restore failures th
    (`git diff <merge_base> HEAD -- <file>` is empty); the PR changes nothing the failing project builds from
    (its project directory, the files it compiles or links, project references, `Directory.Build.*`, `eng/`,
    `global.json`, `NuGet.config`); and a trusted dotnet/maui CI log from a different PR or from `base_fix_branch`
-   shows the same diagnostic code at the same file and line. Link that log.
+   shows the same diagnostic code at the same file and line. For binary diagnostics without a source location
+   (for example ILLink warnings in a package), compare the diagnostic, assembly and member, failing project and
+   target framework, and verify the relevant dependency and toolchain inputs are unchanged. Use the comparison
+   logs in `test-failures.md` and link the matching raw log. A match is evidence, not a substitute for checking
+   those inputs.
    If the equivalent command succeeds on the base, continue PR attribution. Unchanged files alone, matching exit
    codes, missing TRX files, and missing SDKs, workloads, packages or framework references do not establish a base
    defect. If environment setup or unavailable evidence prevents attribution, report the concrete blocker with
@@ -1718,7 +1764,9 @@ Use this for the fix round's own validation and for build or restore failures th
    contributor's branch or to an `autopilot/pr-<pr_number>` follow-up PR.
 4. Stop without pushing to the contributor's PR or replying to or resolving threads. Call `add_comment` once
    with the `**MAUI Autopilot** · round <round>` line, the causal diagnostic, the command or CI link proving it
-   at `merge_base`, and the fix link (or what still needs a maintainer fix). For `source: tests`, include the
+   at `merge_base`, and the existing fix link (or what still needs a maintainer fix). If you requested a new
+   fix PR in this round, the workflow looks it up after publication and links it in the final status; do not
+   invent a PR number or URL. For `source: tests`, include the
    failing CI build link and say which selected tests did not run. Then call `noop` with a message starting
    `MAUI_AUTOPILOT_BASE_BROKEN:` and one line on the break. Restart only after the PR branch includes the fix.
 
