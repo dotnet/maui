@@ -4144,6 +4144,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData("undecorated", 2)]
+		[InlineData("insert then remove twice", 1)]
 		[InlineData("remove then insert", 3)]
 		[InlineData("decorated remove then insert", 5)]
 		[InlineData("decorated start", 4)]
@@ -4159,7 +4160,7 @@ namespace Microsoft.Maui.DeviceTests
 				var moves = scenario == "ambiguous moves";
 				var decorated = scenario.StartsWith("decorated", System.StringComparison.Ordinal);
 				var removesBeforeInsert = scenario is "remove then insert" or "decorated remove then insert";
-				var first = moves || removesBeforeInsert || scenario == "decorated footer shrink"
+				var first = moves || removesBeforeInsert || scenario is "decorated footer shrink" or "insert then remove twice"
 					? new List<string> { "A0", "A1" } : new List<string> { "A" };
 				var second = moves ? new List<string> { "B0", "B1", "B2" } : new List<string> { "B" };
 				var third = new List<string> { "C" };
@@ -4210,6 +4211,14 @@ namespace Microsoft.Maui.DeviceTests
 						first.RemoveRange(1, 2);
 						adapter.NotifyItemInserted(3);
 						adapter.NotifyItemRangeRemoved(2, 2);
+					}
+					else if (scenario == "insert then remove twice")
+					{
+						first.Add("X");
+						first.RemoveRange(0, 2);
+						adapter.NotifyItemInserted(2);
+						adapter.NotifyItemRemoved(0);
+						adapter.NotifyItemRemoved(0);
 					}
 					else if (removesBeforeInsert)
 					{
