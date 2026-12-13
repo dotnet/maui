@@ -1,49 +1,144 @@
 #if ANDROID || IOS || MACCATALYST
 using System;
+using System.Numerics;
+using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform;
 
 namespace Microsoft.Maui.Controls.Handlers
 {
 	public partial class PathHandler
 	{
-		static PathHandler()
+		internal const string RenderTransformOverflowSwitch = "Microsoft.Maui.Controls.Path.EnableRenderTransformOverflow";
+
+		(Size Size, Matrix3x2 Transform, Stretch Aspect, double StrokeInset, double StrokeExtent)? _renderingInputs;
+		bool _usesRenderingSurface;
+
+		static bool UsesRenderingSurface(Path path) =>
+			path.RenderTransform is { } transform && !transform.Value.ToMatrix3X2().IsIdentity &&
+			AppContext.TryGetSwitch(RenderTransformOverflowSwitch, out var enabled) && enabled;
+
+		/// <inheritdoc/>
+		public override bool NeedsContainer =>
+			(VirtualView is Path path && UsesRenderingSurface(path)) || base.NeedsContainer;
+
+		static void UpdatePathDrawable(IShapeViewHandler handler, Path path)
 		{
-			Mapper.AppendToMapping(nameof(IShapeView.StrokeThickness), (handler, _) => handler.UpdateValue(nameof(Path.RenderTransform)));
-			Mapper.AppendToMapping(nameof(IShapeView.StrokeMiterLimit), (handler, _) => handler.UpdateValue(nameof(Path.RenderTransform)));
+			if (handler.PlatformView is not { } platformView)
+				return;
+
+			if (platformView.Drawable is ShapeDrawable drawable && ReferenceEquals(drawable.ShapeView, path))
+			{
+				drawable.UpdateWindingMode(drawable.GetPathWindingMode(path));
+				platformView.InvalidateShape(path);
+			}
+			else
+			{
+				platformView.UpdatePath(path);
+				if (platformView.Drawable is ShapeDrawable newDrawable)
+					newDrawable.UpdateRenderTransform(path.RenderTransform?.Value.ToMatrix3X2());
+				if (handler is PathHandler pathHandler)
+					pathHandler.RefreshRenderingBounds(dataChanged: true);
+			}
 		}
 
-		public override bool NeedsContainer =>
-			VirtualView is Path { RenderTransform: not null } || base.NeedsContainer;
+		static void UpdateRenderTransform(IShapeViewHandler handler, Path path)
+		{
+			if (handler.PlatformView is not { } platformView)
+				return;
 
+			if (platformView.Drawable is ShapeDrawable drawable)
+				drawable.UpdateRenderTransform(path.RenderTransform?.Value.ToMatrix3X2());
+			if (handler is PathHandler pathHandler)
+			{
+				var usesRenderingSurface = UsesRenderingSurface(path);
+				if (usesRenderingSurface != pathHandler._usesRenderingSurface)
+				{
+					pathHandler._usesRenderingSurface = usesRenderingSurface;
+					handler.UpdateValue(nameof(IViewHandler.ContainerView));
+					// When unwrapping, restore the original frame on the platform view itself.
+					if (((IView)path).Frame is { Width: > 0, Height: > 0 } frame)
+						pathHandler.PlatformArrange(frame);
+				}
+				else
+				{
+					pathHandler.RefreshRenderingBounds();
+				}
+			}
+			platformView.InvalidateShape(path);
+		}
+
+		internal void RefreshRenderingBounds(bool dataChanged = false)
+		{
+			if (dataChanged)
+				_renderingInputs = null;
+			if (_usesRenderingSurface && UpdateRenderingBounds(VirtualView.Frame.Size))
+				RequestSurfaceLayout();
+		}
+
+		internal void UpdateRenderingFlowDirection()
+		{
+			if (_usesRenderingSurface)
+				RequestSurfaceLayout();
+		}
+
+		void RequestSurfaceLayout()
+		{
+#if ANDROID
+			ContainerView?.RequestLayout();
+#else
+			ContainerView?.SetNeedsLayout();
+#endif
+		}
+
+		/// <inheritdoc/>
 		public override void PlatformArrange(Rect frame)
 		{
-			if (PlatformView?.Drawable is ShapeDrawable drawable)
+			if (UpdateRenderingBounds(frame.Size))
+				RequestSurfaceLayout();
+
+			base.PlatformArrange(frame);
+		}
+
+		bool UpdateRenderingBounds(Size size)
+		{
+			if (PlatformView?.Drawable is not ShapeDrawable drawable)
+				return false;
+
+			var previousBounds = drawable.RenderingBounds;
+			if (_usesRenderingSurface && VirtualView is Path path &&
+				size.Width > 0 && size.Height > 0 && drawable.RenderTransform is { } transform)
 			{
-				drawable.DrawingBounds = null;
-				drawable.RenderingBounds = null;
-				if (VirtualView is Path { RenderTransform: { } transform } path && frame.Width > 0 && frame.Height > 0)
+				var inset = path.GetPathStrokeInset();
+				var extent = inset * Math.Max(1, path.StrokeMiterLimit);
+				var inputs = (size, transform, path.Aspect, inset, extent);
+				if (_renderingInputs == inputs && drawable.DrawingBounds.HasValue)
+					return false;
+
+				_renderingInputs = inputs;
+				var drawingBounds = new Rect(0, 0, size.Width, size.Height);
+				var geometry = ((IShape)path).PathForBounds(drawingBounds);
+				geometry.Transform(transform);
+				var bounds = geometry.Bounds;
+				var left = (float)Math.Min(0, bounds.Left - extent);
+				var top = (float)Math.Min(0, bounds.Top - extent);
+				var width = (float)(Math.Max(size.Width, bounds.Right + extent) - left);
+				var height = (float)(Math.Max(size.Height, bounds.Bottom + extent) - top);
+				if (float.IsFinite(left) && float.IsFinite(top) && float.IsFinite(width) && float.IsFinite(height))
 				{
-					var drawingBounds = new Rect(0, 0, frame.Width, frame.Height);
-					var geometry = ((IShape)path).PathForBounds(drawingBounds);
-					geometry.Transform(transform.Value.ToMatrix3X2());
-					var bounds = geometry.Bounds;
-					var strokeExtent = path.Stroke is null ? 0 : path.StrokeThickness * Math.Max(1, path.StrokeMiterLimit);
-					var left = Math.Min(0, bounds.Left - strokeExtent);
-					var top = Math.Min(0, bounds.Top - strokeExtent);
-					var right = Math.Max(frame.Width, bounds.Right + strokeExtent);
-					var bottom = Math.Max(frame.Height, bounds.Bottom + strokeExtent);
-					if (double.IsFinite(left) && double.IsFinite(top) && double.IsFinite(right) && double.IsFinite(bottom))
-					{
-						drawable.DrawingBounds = new RectF(0, 0, (float)frame.Width, (float)frame.Height);
-						drawable.RenderingBounds = new RectF((float)left, (float)top, (float)(right - left), (float)(bottom - top));
-					}
+					drawable.DrawingBounds = new RectF(0, 0, (float)size.Width, (float)size.Height);
+					drawable.RenderingBounds = new RectF(left, top, width, height);
+					return previousBounds != drawable.RenderingBounds;
 				}
 			}
 
-			// The wrapper keeps layout, transforms, background and explicit clipping at the
-			// original size. Only its drawing surface expands to include transformed geometry.
-			base.PlatformArrange(frame);
+			if (previousBounds.HasValue)
+			{
+				drawable.DrawingBounds = null;
+				drawable.RenderingBounds = null;
+			}
+			return previousBounds.HasValue;
 		}
 	}
 }

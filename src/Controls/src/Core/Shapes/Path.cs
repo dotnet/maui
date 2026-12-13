@@ -75,6 +75,11 @@ namespace Microsoft.Maui.Controls.Shapes
 		/// <summary>
 		/// Gets or sets the <see cref="Transform"/> applied to the path geometry. This is a bindable property.
 		/// </summary>
+		/// <remarks>
+		/// On Android, iOS, and Mac Catalyst, set the AppContext switch
+		/// <c>Microsoft.Maui.Controls.Path.EnableRenderTransformOverflow</c> to enable drawing
+		/// beyond layout bounds. An explicit <see cref="VisualElement.Clip"/> still applies.
+		/// </remarks>
 		public Transform RenderTransform
 		{
 			set { SetValue(RenderTransformProperty, value); }
