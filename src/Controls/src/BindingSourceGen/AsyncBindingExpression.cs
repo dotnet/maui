@@ -28,11 +28,14 @@ public static class AsyncBindingExpression
 
 	sealed class DependencyRewriter(SemanticModel model, string contextName, ExpressionSyntax expression) : CSharpSyntaxRewriter
 	{
+		const int PublicProperties = 512; // DynamicallyAccessedMemberTypes.PublicProperties
 		readonly Stack<string?> _conditionalReceivers = new();
 		HashSet<string>? _identifiers;
 		readonly INamedTypeSymbol? _reflectionType = model.Compilation.GetTypeByMetadataName("System.Type");
 		readonly bool _canReadIndex = model.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.AsyncBindingContext")
 			?.GetMembers("ReadIndex").Length > 0;
+		readonly bool _canReadIndexedType = model.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.AsyncBindingContext")
+			?.GetMembers("ReadIndex").OfType<IMethodSymbol>().Any(static method => method.Arity == 2) == true;
 		bool _trackDependencies = true;
 
 		public override SyntaxNode? VisitParenthesizedLambdaExpression(ParenthesizedLambdaExpressionSyntax node)
@@ -355,7 +358,8 @@ public static class AsyncBindingExpression
 				|| !(IsAwaitedRead(node, resultType.IsReferenceType) || IsReadAfterAwait(node, receiver, resultType, receiverType is IArrayTypeSymbol)))
 				return rewritten;
 
-			var keyType = model.GetSymbolInfo(node).Symbol switch
+			var symbol = model.GetSymbolInfo(node).Symbol;
+			var keyType = symbol switch
 			{
 				IPropertySymbol { ReturnsByRef: false, ReturnsByRefReadonly: false } indexer when indexer.Parameters.Length == 1
 					&& indexer.Parameters[0] is { RefKind: RefKind.None, IsParams: false } parameter => parameter.Type,
@@ -384,13 +388,25 @@ public static class AsyncBindingExpression
 			else
 			{
 				var receiverTypeName = receiverType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(format);
-				typeArguments = $"<{receiverTypeName}, {keyType.ToDisplayString(format)}, {resultType.ToDisplayString(format)}>";
+				var keyTypeName = keyType.ToDisplayString(format);
+				typeArguments = _canReadIndexedType && HasPublicPropertiesAnnotation(resultType, symbol)
+					? $"<{receiverTypeName}, {keyTypeName}>"
+					: $"<{receiverTypeName}, {keyTypeName}, {resultType.ToDisplayString(format)}>";
 			}
 			return SyntaxFactory.ParseExpression($"""
 				{contextName}.ReadIndex{typeArguments}(
 					{rewritten.Expression}!, {key}, static ({receiverName}, {keyName}) => {receiverName}[{keyName}])
 				""").WithTriviaFrom(node);
 		}
+
+		bool HasPublicPropertiesAnnotation(ITypeSymbol resultType, ISymbol? indexer)
+			=> resultType.NullableAnnotation != NullableAnnotation.Annotated
+				&& SymbolEqualityComparer.Default.Equals(resultType, _reflectionType)
+				&& indexer is IPropertySymbol property
+				&& property.GetAttributes().Any(static attribute =>
+					attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute"
+					&& attribute.ConstructorArguments.Length == 1
+					&& attribute.ConstructorArguments[0].Value is PublicProperties);
 
 		static bool IsReadAfterAwait(ExpressionSyntax node, ExpressionSyntax receiver, ITypeSymbol resultType, bool isArray)
 		{

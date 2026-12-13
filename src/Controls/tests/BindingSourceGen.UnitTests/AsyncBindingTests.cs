@@ -1137,6 +1137,55 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
+	[InlineData("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]", "ReadIndex<global::Registry, int>")]
+	[InlineData("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)]", "ReadIndex<global::Registry, int, global::System.Type>")]
+	[InlineData("", "ReadIndex<global::Registry, int, global::System.Type>")]
+	public void ExplicitAsyncGetterPreservesAnnotatedReflectionIndexer(string annotation, string readIndex)
+	{
+		var source = $$"""
+			using System;
+			using System.Collections.Generic;
+			using System.ComponentModel;
+			using System.Diagnostics.CodeAnalysis;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public Registry Registry { get; } = new();
+				public Task<Registry> TypesTask => Task.FromResult(Registry);
+			}
+			public sealed class Model { public string Name => "ready"; }
+			public sealed class Registry : INotifyPropertyChanged
+			{
+				bool ready;
+				{{annotation}}
+				public Type this[int index] => ready ? typeof(Model) : throw new KeyNotFoundException();
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Load()
+				{
+					ready = true;
+					PropertyChanged?.Invoke(this, new("Item[]"));
+				}
+			}
+			public static class Scenario
+			{
+				public static (string, string) Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM model) =>
+						(await model.TypesTask)[0].GetProperties().Length.ToString(), fallbackValue: "missing");
+					var missing = label.Text;
+					vm.Registry.Load();
+					return (missing, label.Text);
+				}
+			}
+			""";
+		Assert.Equal(("missing", "1"), Assert.IsType<(string, string)>(RunScenario(source, checkGenerated: text =>
+			Assert.Contains(readIndex, text, StringComparison.Ordinal))));
+	}
+
+	[Theory]
 	[InlineData("await vm.NameTask")]
 	[InlineData("await (vm?.NameTask ?? Task.FromResult(\"missing\"))")]
 	public void ExplicitAsyncGetterObservesSiblingGeneratedProperty(string expression)

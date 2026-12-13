@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Microsoft.Maui.Controls.Internals;
 
@@ -13,6 +14,10 @@ namespace Microsoft.Maui.Controls.Internals;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class AsyncBindingContext
 {
+	/// <summary>Reads a type value whose public properties are preserved by trimming.</summary>
+	[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+	public delegate Type ReadType<TReceiver, TIndex>(TReceiver receiver, TIndex index);
+
 	readonly object _gate = new();
 	readonly List<(Listener Proxy, INotifyPropertyChanged? Box)> _listeners;
 	readonly Action _notify;
@@ -101,6 +106,20 @@ public sealed class AsyncBindingContext
 
 	/// <summary>Reads an indexed path in a generated binding, treating an absent index or key as a missing path.</summary>
 	public TResult ReadIndex<TReceiver, TIndex, TResult>(TReceiver receiver, TIndex index, Func<TReceiver, TIndex, TResult> read)
+	{
+		try
+		{
+			return read(receiver, index);
+		}
+		catch (Exception ex) when (ex is KeyNotFoundException or IndexOutOfRangeException or ArgumentOutOfRangeException)
+		{
+			throw new MissingIndexException(ex);
+		}
+	}
+
+	/// <summary>Reads an indexed <see cref="Type"/> while preserving its public-properties annotation.</summary>
+	[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+	public Type ReadIndex<TReceiver, TIndex>(TReceiver receiver, TIndex index, ReadType<TReceiver, TIndex> read)
 	{
 		try
 		{
