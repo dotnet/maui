@@ -1673,8 +1673,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task OrthogonalInteractionCancelsAnimatedHorizontalSourceReset()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OrthogonalInteractionCancelsAnimatedHorizontalSourceReset(bool usePublicScroll)
 		{
 			EnsureHandlerCreated(builder =>
 			{
@@ -1703,14 +1705,23 @@ namespace Microsoft.Maui.DeviceTests
 				carousel.CurrentItemChanged += (_, e) =>
 				{
 					if (e.CurrentItem is null)
-						carousel.CurrentItem = replacement[3];
+					{
+						if (usePublicScroll)
+							carousel.ScrollTo(3, position: ScrollToPosition.Center, animate: true);
+						else
+							carousel.CurrentItem = replacement[3];
+					}
 				};
 
 				carousel.ItemsSource = replacement;
-				Assert.Contains((3, UICollectionViewScrollPosition.CenteredHorizontally, true), controller.SelectionScrolls);
+				if (usePublicScroll)
+					Assert.True(controller.HasPendingAnimatedScrollTo);
+				else
+					Assert.Contains((3, UICollectionViewScrollPosition.CenteredHorizontally, true), controller.SelectionScrolls);
 				controller.SetPosition(1);
 				Assert.Equal(0, carousel.Position);
-				Assert.Same(replacement[3], carousel.CurrentItem);
+				if (!usePublicScroll)
+					Assert.Same(replacement[3], carousel.CurrentItem);
 
 				var collectionView = controller.CollectionView;
 				using var scroller = new InteractingCarouselScrollView();
@@ -1724,15 +1735,36 @@ namespace Microsoft.Maui.DeviceTests
 					scroller.InteractionState = "Dragging";
 					Assert.False(collectionView.Tracking || collectionView.Dragging || collectionView.Decelerating);
 					controller.SectionScrolled(visibleItems, initialOffset, containerSize);
-					controller.SetPosition(1);
-					Assert.Equal(0, carousel.Position);
+					if (!usePublicScroll)
+					{
+						controller.SetPosition(1);
+						Assert.Equal(0, carousel.Position);
+					}
 
 					// Observe interaction before UIKit reports a settled page.
 					controller.SectionScrolled(visibleItems, new CGPoint(120, 0), containerSize);
-					scroller.InteractionState = null;
-					controller.SetPosition(1);
-					Assert.Equal(1, carousel.Position);
-					Assert.Same(replacement[1], carousel.CurrentItem);
+					if (usePublicScroll)
+					{
+						Assert.False(controller.HasPendingAnimatedScrollTo);
+						controller.SetPosition(0);
+						scroller.InteractionState = null;
+						var bounds = collectionView.Bounds;
+						collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width, bounds.Height - 40);
+						controller.ViewWillLayoutSubviews();
+						Assert.Equal(0, controller.PositionBeforeBoundsChange);
+						controller.ViewDidLayoutSubviews();
+
+						Assert.Empty(controller.ReplayedAlignments);
+						Assert.Equal(0, carousel.Position);
+						Assert.Same(replacement[0], carousel.CurrentItem);
+					}
+					else
+					{
+						scroller.InteractionState = null;
+						controller.SetPosition(1);
+						Assert.Equal(1, carousel.Position);
+						Assert.Same(replacement[1], carousel.CurrentItem);
+					}
 				}
 				finally
 				{

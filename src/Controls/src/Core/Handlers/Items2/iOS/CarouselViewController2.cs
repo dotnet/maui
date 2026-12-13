@@ -990,10 +990,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			// UIKit does not send DraggingStarted for the embedded paging scroller.
 			// Check before the page settles, when the scroller still reports interaction.
-			if (!_isUpdating && _gotoPosition >= 0 && _gotoPositionIsHorizontalSourceReset &&
+			bool hasSelectionReset = _gotoPosition >= 0 && _gotoPositionIsHorizontalSourceReset;
+			bool hasPublicReset = _scrollToTarget >= 0 && _scrollToIsSourceReset;
+			if (!_isUpdating && (hasSelectionReset || hasPublicReset) &&
 				!_isInternalCollectionUpdate && !_isResettingSourceOffset && IsScrollInteractionActive())
 			{
-				CancelAnimatedSourceResetScroll();
+				if (hasSelectionReset)
+				{
+					CancelAnimatedSourceResetScroll();
+				}
+
+				if (hasPublicReset)
+				{
+					ClearScrollToRange();
+				}
 			}
 		}
 
