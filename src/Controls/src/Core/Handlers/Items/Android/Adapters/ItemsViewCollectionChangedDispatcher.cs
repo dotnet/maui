@@ -1135,7 +1135,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var optedIntoSynchronousMoves = !unanchoredListOffset &&
 				(IsUnanchoredListCollection(snapshot) ||
 				  (snapshot.OriginalCollection is IList && _collectionView is { IsGrouped: true,
-					  AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView })) &&
+					  AnchorMode: ScrollAnchorMode.None,
+					  ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView })) &&
 				AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled;
 			var canOvertakeTrailingRemovals = unanchoredListOffset ||
 				(optedIntoSynchronousMoves && _indexScroll is null &&

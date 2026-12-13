@@ -3447,6 +3447,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(1, false, true, false, false, ItemsUpdatingScrollMode.KeepItemsInView, true)]
 		[InlineData(3, false, true, true, false, ItemsUpdatingScrollMode.KeepItemsInView, true)]
 		[InlineData(3, false, true, false, true, ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		[InlineData(3, false, true, false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(3, true, true, false, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
+		[InlineData(1, false, true, false, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
+		[InlineData(3, false, true, true, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
 		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundMove(int backgroundFrom, bool inline, bool grouped,
 			bool repeated = false, bool duringLayout = false,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool synchronousMove = false)
@@ -3488,7 +3492,11 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(inline ? new[] { "move:0:1:1|b,a,c,d,e" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					if (repeated)
+					{
 						Assert.Equal(4, observer.Events.Count);
+						Assert.All(observer.Events.Take(2), change => Assert.Matches("^move:(3:4|8:9):1\\|", change));
+						Assert.All(observer.Events.Skip(2), change => Assert.Matches("^move:(0:1|5:6):1\\|", change));
+					}
 					else
 						Assert.Equal((inline, duringLayout) switch
 						{
