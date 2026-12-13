@@ -234,13 +234,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("Subclass")]
 		[InlineData("Composite")]
 		[InlineData("Equivalent")]
+		[InlineData("EquivalentWrapped")]
+		[InlineData("EquivalentWrapped", false, true)]
 #if ANDROID
 		[InlineData("Composite", true)]
 		[InlineData("Equivalent", true)]
-		[InlineData("EquivalentWrapped")]
+		[InlineData("EquivalentWrapped", true)]
+		[InlineData("EquivalentWrapped", true, true)]
 		[InlineData("Subclass", true)]
 #endif
-		public async Task WritableAncestorItemPreservesContextObserverOrderWithStableItems(string scenario, bool material = false)
+		public async Task WritableAncestorItemPreservesContextObserverOrderWithStableItems(string scenario, bool material = false,
+			bool clearSelectionFromItemsMapper = false)
 		{
 			string[] items = ["A", "B"];
 			var previous = new AncestorItemContext { Choice = "A", Items = items };
@@ -255,7 +259,12 @@ namespace Microsoft.Maui.DeviceTests
 				_ => new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay, source: parent)
 			});
 			var observed = new List<(int, object)>();
-			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			var steps = new List<string>();
+			picker.BindingContextChanged += (_, _) =>
+			{
+				observed.Add((picker.SelectedIndex, picker.SelectedItem));
+				steps.Add("context");
+			};
 			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext));
 			TypedBinding<AncestorItemContext, string> BindItem() => new(
 				model => (model.Choice, true), (model, item) => model.Choice = item, null)
@@ -269,7 +278,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				await AttachAndRun<PickerHandler2>(picker, async handler =>
 				{
-					await VerifyOrder(handler);
+					await VerifyOrder(handler, new PropertyMapper<IPicker, PickerHandler2>(handler._mapper));
 					await InvokeOnMainThreadAsync(() => Assert.Equal("B", handler.PlatformView.Picker.Text));
 				});
 				return;
@@ -282,22 +291,33 @@ namespace Microsoft.Maui.DeviceTests
 
 			async Task VerifyLegacyOrder(PickerHandler handler)
 			{
-				await VerifyOrder(handler);
+				await VerifyOrder(handler, new PropertyMapper<IPicker, IPickerHandler>(handler._mapper));
 				Assert.Equal("B", await GetPlatformControlText(handler.PlatformView));
 			}
 
-			Task VerifyOrder(ElementHandler handler) =>
+			Task VerifyOrder<THandler>(ElementHandler handler, PropertyMapper<IPicker, THandler> mapper) where THandler : IElementHandler =>
 				InvokeOnMainThreadAsync(() =>
 				{
 					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 					observed.Clear();
+					steps.Clear();
 					var original = handler._mapper;
 					var calls = 0;
 					if (scenario is "Subclass" or "EquivalentWrapped")
 					{
-						var mapper = new PropertyMapper<IPicker, IPickerHandler>(original);
 						mapper.AppendToMapping(scenario == "Subclass" ? nameof(Picker.ItemsSource) : nameof(IPicker.Items),
-							(_, _) => calls++);
+							(_, view) =>
+							{
+								calls++;
+								steps.Add("mapper");
+								if (clearSelectionFromItemsMapper)
+								{
+									view.SelectedIndex = -1;
+									Assert.Equal(-1, view.SelectedIndex);
+									Assert.Equal("A", previous.Choice);
+									Assert.Equal("B", next.Choice);
+								}
+							});
 						handler._mapper = mapper;
 					}
 
@@ -311,9 +331,10 @@ namespace Microsoft.Maui.DeviceTests
 					}
 
 					Assert.Equal(scenario == "EquivalentWrapped" ? 1 : 0, calls);
+					Assert.Equal(scenario == "EquivalentWrapped" ? new[] { "mapper", "context" } : new[] { "context" }, steps);
 					if (scenario is "Equivalent" or "EquivalentWrapped")
 						Assert.Same(next.Items, picker.ItemsSource);
-					Assert.Equal((0, (object)"A"), Assert.Single(observed));
+					Assert.Equal(clearSelectionFromItemsMapper ? (1, (object)"B") : (0, (object)"A"), Assert.Single(observed));
 					Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 					Assert.Equal("A", previous.Choice);
 					Assert.Equal("B", next.Choice);

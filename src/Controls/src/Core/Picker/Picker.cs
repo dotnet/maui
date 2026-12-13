@@ -1298,7 +1298,8 @@ namespace Microsoft.Maui.Controls
 					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) &&
 					!_hasPendingSelectedIndex && SelectedItem is { } item && SelectedIndex >= 0 &&
 					newValue is not null && newValue.IndexOf(item) == SelectedIndex &&
-					CanKeepWritableAncestorSelectionInOrder(equivalentItemsReload: true) && HaveEquivalentItems(oldValue, newValue);
+					CanReconcileEquivalentItemsInOrder(allowStableItemsMappingCustomization: true) &&
+					HaveEquivalentItems(oldValue, newValue);
 				if (_equivalentItemsSourceChangedWhileApplyingBindingContext && Handler is not null)
 					reconcileEquivalentItemsInOrder = true;
 				if (!_itemsSourceReplacedSelection && HasTypedAncestorSource(itemBinding) &&
@@ -1355,7 +1356,7 @@ namespace Microsoft.Maui.Controls
 			return CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true);
 		}
 
-		bool CanKeepWritableAncestorSelectionInOrder(bool fixedInlineItems = false, bool equivalentItemsReload = false)
+		bool CanKeepWritableAncestorSelectionInOrder(bool fixedInlineItems = false)
 		{
 #if ANDROID
 			// With no list reload, the index mapping only runs after a selection change.
@@ -1366,10 +1367,6 @@ namespace Microsoft.Maui.Controls
 			if (Handler is PickerHandler handler &&
 				!ReferenceEquals(handler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping))
 				return false;
-#endif
-#if ANDROID
-			if (equivalentItemsReload && Handler is PickerHandler)
-				return CanReconcileEquivalentItemsInOrder(allowStableItemsMappingCustomization: true);
 #endif
 			return CanReconcileEquivalentItemsInOrder();
 		}
@@ -1825,7 +1822,8 @@ namespace Microsoft.Maui.Controls
 			}
 
 			// A later binding can still edit the items after a selection binding kept its subscription order.
-			if (itemsChanged && GetTwoWayTypedAncestorItemBinding(out var itemSelection) is { } ancestorItem)
+			if ((itemsChanged || _itemsSourceReplacedSelection) &&
+				GetTwoWayTypedAncestorItemBinding(out var itemSelection) is { } ancestorItem)
 			{
 				var context = BindingContext;
 				if (itemSelection is MultiBinding multiBinding)
