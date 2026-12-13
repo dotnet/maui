@@ -2711,13 +2711,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, false)]
 		[InlineData(2, true)]
 		[InlineData(3, true)]
-		public Task GroupedKeepLastReplacementOvertakesOnlyTrailingBackgroundInsertion(int insertionIndex, bool inline)
+		[InlineData(0, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(1, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(3, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public Task GroupedReplacementOvertakesOnlyTrailingBackgroundInsertion(int insertionIndex, bool inline,
+			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepLastItemInView)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };
 			var view = CreateCollectionView(new[] { new ObservableCollection<object> { "prefix" }, items });
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepLastItemInView;
+			view.ItemsUpdatingScrollMode = mode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
@@ -2727,12 +2731,13 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Layout(recycler);
 					Task.Run(() => items.Insert(insertionIndex, "d")).GetAwaiter().GetResult();
-					items[inline ? 1 : 2] = "y";
+					items[insertionIndex == 0 ? 2 : 1] = "y";
 					Assert.Equal(inline ? 2 : -1, adapter.GetPositionForItem("y"));
 					Assert.Equal(inline ? new[] { "change:2:1|prefix,a,y,c" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					Assert.Equal(insertionIndex switch
 					{
+						1 => new[] { "insert:2:1|prefix,a,d,b,c", "change:2:1|prefix,a,y,b,c" },
 						2 => new[] { "change:2:1|prefix,a,y,c", "insert:3:1|prefix,a,y,d,c" },
 						3 => new[] { "change:2:1|prefix,a,y,c", "insert:4:1|prefix,a,y,c,d" },
 						_ => new[] { "insert:1:1|prefix,d,a,b,c", "change:3:1|prefix,d,a,y,c" }
