@@ -451,10 +451,10 @@ namespace Microsoft.Maui.Controls
 				{
 					if (GetContext(property)?.Bindings.GetSpecificity() == specificity)
 					{
-						if (value is not null && HasTwoInputOnlySelectionBindings &&
+						if ((value is not null && HasTwoInputOnlySelectionBindings && GetIndexOfItem(value) < 0 ||
+							 CanDeferAncestorItemsForLocalItem && !Equals(value, SelectedItem)) &&
 							GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
-							{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
-							GetIndexOfItem(value) < 0)
+							{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } })
 						{
 							var bindingContext = BindingContext;
 							var bindingBeforeRefresh = GetContext(property)?.Bindings.GetValue();
@@ -870,7 +870,8 @@ namespace Microsoft.Maui.Controls
 					return itemsSourceBinding is not TypedBindingBase;
 				}
 
-				return item is not null && !IsInputOnlySelectionBinding(SelectedItemProperty);
+				return item is not null && !IsInputOnlySelectionBinding(SelectedItemProperty) &&
+					!CanDeferAncestorItemsForLocalItem;
 			}
 
 			if (property == SelectedItemProperty)
@@ -948,6 +949,11 @@ namespace Microsoft.Maui.Controls
 			var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
 		}
+
+		bool CanDeferAncestorItemsForLocalItem =>
+			Handler is null && GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
+			GetContext(SelectedItemProperty)?.Bindings.GetValue() is { } item &&
+			IsImplicitBinding(item) && item.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay;
 
 		bool HasMixedTypedAncestorSelectionWithFixedItems
 		{

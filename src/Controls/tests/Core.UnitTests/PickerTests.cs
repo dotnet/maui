@@ -6873,7 +6873,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, true)]
 		[InlineData(true, true)]
 		[InlineData(true, true, false)]
-		public void TypedAncestorItemsSourceRetainsContextNotificationOrderForInputOnlySelection(bool bindItem, bool bindIndex = false, bool selected = true)
+		[InlineData(true, false, true, BindingMode.TwoWay)]
+		public void TypedAncestorItemsSourceRetainsContextNotificationOrderForStableSelection(
+			bool bindItem, bool bindIndex = false, bool selected = true, BindingMode itemMode = BindingMode.OneWay)
 		{
 			var previous = new PickerSelectionContext(new[] { "A", "B" }, selected ? "A" : null, selected ? 0 : -1);
 			var next = new PickerSelectionContext(new[] { "A", "C" }, selected ? "A" : null, selected ? 0 : -1);
@@ -6888,7 +6890,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
 			});
 			if (bindItem)
-				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.OneWay);
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
 			if (bindIndex)
 				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
 
