@@ -1049,6 +1049,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool TryAddNativeGrowthRange(List<(int Start, long End)> ranges, int position, int count)
 		{
+			if (Math.Max(ranges[^1].End, position) + count > int.MaxValue)
+				return false;
+
 			var range = (position, (long)position + count);
 			if (position >= ranges[^1].End)
 			{
@@ -1056,16 +1059,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
-			if (position >= ranges[0].Start || (long)ranges[^1].Start + count > int.MaxValue)
-				return false;
+			var index = FindFirstTouchingNativeRange(ranges, position);
+			var extendsRange = ranges[index].Start <= position;
+			var firstShifted = extendsRange ? index + 1 : index;
 
-			// A prepend shifts all earlier notifications to the right of the new rows.
-			for (int n = 0; n < ranges.Count; n++)
+			// Only previously published rows at or after the insertion move.
+			for (int n = firstShifted; n < ranges.Count; n++)
 			{
 				var (start, end) = ranges[n];
 				ranges[n] = (start + count, end + count);
 			}
-			ranges.Insert(0, range);
+
+			if (extendsRange)
+			{
+				var (start, end) = ranges[index];
+				ranges[index] = (start, end + count);
+			}
+			else
+			{
+				ranges.Insert(index, range);
+			}
+
 			return true;
 		}
 

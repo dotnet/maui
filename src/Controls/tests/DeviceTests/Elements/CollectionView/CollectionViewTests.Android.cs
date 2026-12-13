@@ -1744,6 +1744,56 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingGroupAfterMixedOrderNativeInsertionsUsesOnlyFullyPublishedCounts(bool growLast)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<List<string>> { new() { "A" }, new() { "B" }, new() { "C" }, new() { "D" }, new() { "E" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					groups[0].Add("x");
+					groups[1].Add("y");
+					groups[2].Add("z");
+					groups[3].Add("w");
+					if (growLast)
+						groups[4].Add("Unpublished");
+					adapter.NotifyItemInserted(1);
+					adapter.NotifyItemInserted(4);
+					adapter.NotifyItemInserted(3);
+					adapter.NotifyItemInserted(7);
+
+					groups.RemoveAt(0);
+					if (growLast)
+					{
+						Assert.Empty(observer.Removals);
+						Assert.Equal(1, observer.ResetCount);
+					}
+					else
+					{
+						Assert.Equal((0, 2), Assert.Single(observer.Removals));
+						Assert.Equal(0, observer.ResetCount);
+					}
+					Assert.Equal(growLast ? 8 : 7, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData("disjoint")]
 		[InlineData("unresolved")]
 		[InlineData("overlap")]
