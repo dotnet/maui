@@ -34,6 +34,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal event NotifyCollectionChangedEventHandler CollectionItemsSourceChanged;
 		internal event Action<int, int> ItemsInvalidating;
+		internal event Action DeferredChangesDrained;
 
 		public int Count => ItemsCount() + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
 
@@ -44,6 +45,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
 		internal bool HasDeferredItems => _itemsSource is not IList;
+		internal bool HasQueuedDeferredChanges => Volatile.Read(ref _queuedDeferredChanges) != 0;
 		internal IList DeferredGroupSnapshot => _deferredItems;
 
 		bool ShouldMaterializeItems => _container is SelectableItemsView { IsItemTapEnabled: true };
@@ -129,6 +131,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_proxy.Unsubscribe();
 				ItemsInvalidating = null;
+				DeferredChangesDrained = null;
 
 				if (_disposeItemsSource)
 				{
@@ -180,6 +183,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							if (deferred)
 								Interlocked.Decrement(ref _queuedDeferredChanges);
 						}
+
+						if (deferred && !HasQueuedDeferredChanges)
+							DeferredChangesDrained?.Invoke();
 					});
 				}
 				finally
@@ -280,6 +286,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// If we have a start index, we can be more clever about removing the item(s) (and get the nifty animations)
 			var count = args.OldItems.Count;
+			ItemsInvalidating?.Invoke(startIndex, count);
 
 			if (count == 1)
 			{
@@ -364,7 +371,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return existing;
 
 			// A live snapshot already includes queued changes; do not replay them into it or seed it with old holder positions.
-			if (Volatile.Read(ref _queuedDeferredChanges) != 0)
+			if (HasQueuedDeferredChanges)
 				return null;
 
 			var snapshot = new List<object>();

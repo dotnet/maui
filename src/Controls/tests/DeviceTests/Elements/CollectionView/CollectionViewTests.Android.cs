@@ -1240,6 +1240,50 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task TapOptInDuringQueuedRemovalPreservesSurvivingHolderOnRebind()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var items = new ProjectingNotifyingGroup();
+				var view = new CollectionView
+				{
+					ItemsSource = items,
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+					SelectionMode = SelectionMode.Multiple
+				};
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var adapter = platform.GetAdapter();
+				var source = Assert.IsType<UngroupedItemsSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
+				var applied = false;
+				source.DeferredItemsSource.CollectionItemsSourceChanged += (_, _) => applied = true;
+				var removedHolder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var removed = removedHolder.View.BindingContext;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(1));
+				var displayed = holder.View.BindingContext;
+				var worker = new System.Threading.Thread(items.RemoveFirst);
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+
+				Assert.False(applied);
+				view.ItemTapped += (_, _) => { };
+				await AssertEventually(() => applied);
+
+				var reboundItem = source.DeferredItemsSource.GetItem(0);
+				Assert.Same(displayed, reboundItem);
+				Assert.NotSame(removed, reboundItem);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Same(displayed, Assert.Single(view.SelectedItems));
+				adapter.OnViewRecycled(holder);
+				adapter.OnBindViewHolder(holder, 0);
+				Assert.Same(displayed, holder.View.BindingContext);
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Empty(view.SelectedItems);
+			});
+		}
+
+		[Fact]
 		public async Task QueuedOuterInsertsKeepTheSelectedProjectedRow()
 		{
 			SetupBuilder();

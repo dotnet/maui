@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		EventHandler<int> _selectableClicked;
 		bool _hasUsedDeferredTapIdentity;
 		bool _itemTapWasEnabled;
+		bool _seedDeferredSnapshotAfterDrain;
 		SelectableViewHolder _clickedDeferredHolder;
 
 		EventHandler<int> SelectableClickedHandler => _selectableClicked ??= SelectableClicked;
@@ -27,7 +28,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_itemTapWasEnabled = selectableItemsView.IsItemTapEnabled;
 			if (UngroupedDeferredSource is { } source)
+			{
 				source.ItemsInvalidating += UngroupedItemsInvalidating;
+				source.DeferredChangesDrained += SeedDeferredSnapshotAfterDrain;
+			}
+		}
+
+		void SeedDeferredSnapshotAfterDrain()
+		{
+			if (_seedDeferredSnapshotAfterDrain && ItemsView.IsItemTapEnabled && UngroupedDeferredSource is { } source)
+				SeedDeferredSnapshot(source);
+		}
+
+		void SeedDeferredSnapshot(ObservableItemsSource source)
+		{
+			_seedDeferredSnapshotAfterDrain = source.HasQueuedDeferredChanges;
+			if (_seedDeferredSnapshotAfterDrain)
+				return;
+
+			for (int i = 0; i < _currentViewHolders.Count; i++)
+			{
+				var holder = _currentViewHolders[i];
+				var position = holder.BindingAdapterPosition;
+				if (holder.CanSeedDeferredSnapshot && position >= 0 && !source.IsHeader(position))
+					source.KeepDisplayedItem(position, holder.BoundItem);
+			}
 		}
 
 		void UngroupedItemsInvalidating(int start, int count)
@@ -131,17 +156,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (ItemsSource is ObservableGroupedSource { HasDeferredItems: true } groupedSource)
 					groupedSource.UpdateTapSelectionRetention(ItemsView, tapEnabled);
 				else if (tapEnabled && UngroupedDeferredSource is { } source)
-				{
-					for (int i = 0; i < _currentViewHolders.Count; i++)
-					{
-						var holder = _currentViewHolders[i];
-						var position = holder.BindingAdapterPosition;
-						if (holder.CanSeedDeferredSnapshot && position >= 0 && !source.IsHeader(position))
-							source.KeepDisplayedItem(position, holder.BoundItem);
-					}
-				}
+					SeedDeferredSnapshot(source);
 				else
+				{
+					_seedDeferredSnapshotAfterDrain = false;
 					ReleaseUnusedUngroupedSnapshot();
+				}
 			}
 
 			if (tapEnabled && ItemsSource is ObservableGroupedSource { HasDeferredItems: true } grouped &&
@@ -319,6 +339,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_recyclerView = null;
 			_clickedDeferredHolder = null;
+			_seedDeferredSnapshotAfterDrain = false;
 			base.OnDetachedFromRecyclerView(recyclerView);
 		}
 
