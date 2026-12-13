@@ -962,8 +962,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
 			(!_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
 			 ((append && (_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } ||
-				_collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } collectionView &&
-				HasScrollAnchor(collectionView))) ||
+				_collectionView is { } collectionView && HasScrollAnchor(collectionView) &&
+				(collectionView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset ||
+				 collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView }))) ||
 			  _collectionView is
 			  {
 				  AnchorMode: ScrollAnchorMode.None,
@@ -1012,7 +1013,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool CanAppendAheadOfGroupedReplacements(MarshalingObservableCollection snapshot, int index) =>
-			index == snapshot.Count && _collectionView is { IsGrouped: true } &&
+			index == snapshot.Count && _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None } &&
 			!_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null &&
 			// Appending changes no existing child indices. Pending replacements resolve flattened offsets at delivery.
 			_pendingMainThreadChangeCount == 0 && GroupedSource is not null &&

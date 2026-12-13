@@ -2359,9 +2359,12 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, ScrollAnchorMode.Start, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(false, ScrollAnchorMode.End, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, ScrollAnchorMode.End, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, ScrollAnchorMode.Start, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
+		[InlineData(true, ScrollAnchorMode.Start, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
+		[InlineData(true, ScrollAnchorMode.End, ItemsUpdatingScrollMode.KeepScrollOffset, true)]
 		public Task AnchoredAppendCompatibilitySwitchOvertakesPendingBackgroundReplacement(bool synchronous, ScrollAnchorMode anchorMode,
-			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset)
-			=> VerifySynchronousInsertion(synchronous, false, mode, 3, inline: synchronous, anchorMode: anchorMode);
+			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset, bool grouped = false)
+			=> VerifySynchronousInsertion(synchronous, grouped, mode, 3, inline: synchronous, anchorMode: anchorMode);
 
 		[Theory]
 		[InlineData(true, false, false)]
@@ -2370,14 +2373,15 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, true)]
 		[InlineData(true, false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(true, false, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(true, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
 		public Task GroupedAppendCompatibilitySwitchOvertakesOnlySiblingReplacements(bool synchronous, bool siblingInsert, bool repeatedSibling,
-			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset)
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
 			var sibling = new ObservableCollection<string> { "d" };
 			var view = CreateCollectionView(repeatedSibling ? new[] { items, sibling, sibling } : new[] { items, sibling });
 			view.IsGrouped = true;
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
@@ -2408,7 +2412,7 @@ namespace Microsoft.Maui.DeviceTests
 						AppContext.SetSwitch(switchName, originalValue);
 					}
 
-					var inline = synchronous && !siblingInsert && !repeatedSibling;
+					var inline = synchronous && !siblingInsert && !repeatedSibling && anchorMode == ScrollAnchorMode.None;
 					Assert.Equal(inline || repeatedSibling ? 5 : 4, adapter.ItemCount);
 					Assert.Equal(inline ? 3 : -1, adapter.GetPositionForItem("e"));
 					Assert.Equal(inline ? new[] { "insert:3:1|a,b,c,e,d" } : Array.Empty<string>(), observer.Events);
