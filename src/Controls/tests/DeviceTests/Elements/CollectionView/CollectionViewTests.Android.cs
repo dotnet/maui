@@ -2762,12 +2762,18 @@ namespace Microsoft.Maui.DeviceTests
 		sealed class CustomDetachmentRecyclerView(global::Android.Content.Context context) : RecyclerView(context);
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(false, false, true)]
-		[InlineData(true, false, true)]
-		[InlineData(true, true, false)]
-		[InlineData(true, true, true)]
-		public async Task GroupedAdapterReuseAfterNotificationHonorsDetachmentCompatibilitySwitch(bool subclass, bool subclassOptIn, bool assumeNoReentrancy)
+		[InlineData(false, false, false, false, true)]
+		[InlineData(false, false, true, false, true)]
+		[InlineData(true, false, true, false, true)]
+		[InlineData(true, true, false, false, true)]
+		[InlineData(true, true, true, false, true)]
+		[InlineData(true, false, true, true, true)]
+		[InlineData(true, true, false, true, true)]
+		[InlineData(true, true, true, true, true)]
+		[InlineData(true, true, true, true, false)]
+		[InlineData(false, true, true, true, false)]
+		public async Task GroupedAdapterReuseAfterNotificationHonorsDetachmentCompatibilitySwitch(
+			bool subclass, bool subclassOptIn, bool assumeNoReentrancy, bool detachFirst, bool synchronousCleanup)
 		{
 			SetupBuilder();
 
@@ -2775,8 +2781,10 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				const string switchName = "Microsoft.Maui.Controls.Android.AssumeNoReentrantGroupedAdapterDetachment";
 				const string subclassSwitch = "Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterSubclassDetachment";
+				const string synchronousSwitch = "Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment";
 				var previousValue = System.AppContext.TryGetSwitch(switchName, out var enabled) && enabled;
 				var previousSubclassValue = System.AppContext.TryGetSwitch(subclassSwitch, out var synchronousSubclass) && synchronousSubclass;
+				var previousSynchronousValue = !System.AppContext.TryGetSwitch(synchronousSwitch, out var synchronous) || synchronous;
 				var collectionView = new CollectionView
 				{
 					IsGrouped = true,
@@ -2787,6 +2795,7 @@ namespace Microsoft.Maui.DeviceTests
 				using var observer = new ChangeObserver();
 				System.AppContext.SetSwitch(switchName, assumeNoReentrancy);
 				System.AppContext.SetSwitch(subclassSwitch, subclassOptIn);
+				System.AppContext.SetSwitch(synchronousSwitch, synchronousCleanup);
 				try
 				{
 					recyclerView.SetAdapter(adapter);
@@ -2795,6 +2804,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					System.AppContext.SetSwitch(switchName, previousValue);
 					System.AppContext.SetSwitch(subclassSwitch, previousSubclassValue);
+					System.AppContext.SetSwitch(synchronousSwitch, previousSynchronousValue);
 				}
 
 				adapter.RegisterAdapterDataObserver(observer);
@@ -2807,11 +2817,14 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					finally
 					{
+						if (detachFirst)
+							recyclerView.SetAdapter(null);
 						adapter.UnregisterAdapterDataObserver(observer);
-						recyclerView.SetAdapter(null);
+						if (!detachFirst)
+							recyclerView.SetAdapter(null);
 					}
 
-					if (assumeNoReentrancy && (!subclass || subclassOptIn))
+					if (synchronousCleanup && assumeNoReentrancy && (!subclass || subclassOptIn))
 						adapter.HasStableIds = false;
 					else
 						Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
