@@ -4864,6 +4864,10 @@ namespace Microsoft.Maui.DeviceTests
 		public Task IndexlessRootReplacePreservesUnchangedPlainGroupReplay(bool unequalReplace) =>
 			AssertGroupedScrollAfterIndexlessRootChange(false, false, unequalReplace);
 
+		[Fact]
+		public Task IndexlessRootReplacePreservesSamePlainGroupReplay() =>
+			AssertGroupedScrollAfterIndexlessRootChange(false, false, replaceTargetWithSameReference: true);
+
 		[Theory]
 		[InlineData(0, 0)]
 		[InlineData(2, 62)]
@@ -4923,7 +4927,7 @@ namespace Microsoft.Maui.DeviceTests
 			AssertGroupedScrollAfterIndexlessRootChange(true, insertTarget);
 
 		Task AssertGroupedScrollAfterIndexlessRootChange(
-			bool observable, bool insertTarget, bool unequalReplace = false)
+			bool observable, bool insertTarget, bool unequalReplace = false, bool replaceTargetWithSameReference = false)
 		{
 			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
 			IEnumerable<string> target = observable ? new ObservableCollection<string>(rows) : rows;
@@ -4952,7 +4956,8 @@ namespace Microsoft.Maui.DeviceTests
 						else if (unequalReplace)
 							groups.ReplaceWithoutIndex(1, new[] { "replacement" }, new[] { "extra" });
 						else
-							groups.ReplaceWithoutIndex(1, other);
+							groups.ReplaceWithoutIndex(replaceTargetWithSameReference ? 0 : 1,
+								replaceTargetWithSameReference ? target : other);
 					});
 				recycler.SetAdapter(null);
 				adapter.RegisterAdapterDataObserver(observer);
@@ -4969,8 +4974,10 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal($"reset|count={103 + extraRows}", observer.Events.Last());
 					if (!insertTarget)
 						Assert.Same(originalTarget, source.GetGroupItemsViewSource(0));
-					if (!observable)
+					if (unequalReplace)
 						Assert.Equal(-1, source.IndexOfGroupSource(originalOther));
+					else if (!observable)
+						Assert.Same(originalOther, source.GetGroupItemsViewSource(1));
 					Layout(recycler);
 					Assert.Equal(insertTarget ? 0 : 60, Assert.IsAssignableFrom<LinearLayoutManager>(
 						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());

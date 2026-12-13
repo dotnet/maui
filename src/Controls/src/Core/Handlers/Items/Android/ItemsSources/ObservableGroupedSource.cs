@@ -858,7 +858,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// The range finder accepts equality for boxed values; group occurrences require reference identity.
 			var removed = change.OldItems;
 			var added = change.NewItems;
-			var changed = removed.Count != added.Count;
 			for (int n = 0; n < before.Length; n++)
 			{
 				var expected = n < index ? _groupSource[n] :
@@ -870,10 +869,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (!ReferenceEquals(_groupSource[index + n], added[n]))
 					return -1;
-				changed = changed || !ReferenceEquals(added[n], removed[n]);
 			}
-			// Retain the existing fallback for an indexless replacement with no membership change.
-			return changed ? index : -1;
+			return index;
 		}
 
 		object[] GetGroupReferences()
