@@ -1109,18 +1109,15 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		sealed class Context
 		{
 			readonly Window? _window;
-			readonly AppTheme _theme;
 
-			public Context(Window? window)
-			{
-				_window = window;
-				_theme = Application.Current?.RequestedTheme ?? AppTheme.Unspecified;
-			}
+			public Context(Window? window) => _window = window;
 
 			public bool Evaluate(CssMediaQuery query)
 			{
+				// A CSS property callback can change the theme before this query is first registered.
 				// Until the window has a size, and for elements that aren't in a window, @media rules don't apply.
-				return _window != null && _window.Width > 0 && _window.Height > 0 && query.Matches(_window.Width, _window.Height, _theme);
+				return _window != null && _window.Width > 0 && _window.Height > 0
+					&& query.Matches(_window.Width, _window.Height, Application.Current?.RequestedTheme ?? AppTheme.Unspecified);
 			}
 
 			public bool Matches(CssMediaQuery query)

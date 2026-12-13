@@ -2226,6 +2226,33 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void MediaQueryUsesThemeChangedBeforeItsFirstEvaluation()
+		{
+			var app = Application.Current;
+			app.UserAppTheme = AppTheme.Light;
+			var host = new StackLayout { StyleId = "host" };
+			AttachWindow(new ContentPage { Content = host }, 1024, 768);
+
+			var trigger = new Label { StyleClass = ["trigger"] };
+			trigger.Resources.Add(StyleSheet.FromString("#host .trigger { opacity: 0.5; }"));
+			trigger.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity) && trigger.Opacity == 0.5)
+					app.UserAppTheme = AppTheme.Dark;
+			};
+			var label = new Label();
+			label.Resources.Add(StyleSheet.FromString("@media (prefers-color-scheme: dark) { label { color: blue; } }"));
+			var subtree = new StackLayout { Children = { trigger, label } };
+			Assert.Equal(1, trigger.Opacity);
+			Assert.Equal(AppTheme.Light, app.RequestedTheme);
+
+			host.Children.Add(subtree);
+
+			Assert.Equal(AppTheme.Dark, app.RequestedTheme);
+			Assert.Equal(Colors.Blue, label.TextColor);
+		}
+
+		[Fact]
 		public void ApplicationStyleSheetUsesEachWindowsWidthAndUpdatesBothOnThemeChanges()
 		{
 			var app = Application.Current;
