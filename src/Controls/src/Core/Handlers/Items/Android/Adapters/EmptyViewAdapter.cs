@@ -646,8 +646,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						? IsDefinitionlessLeafGridNonSizingBinding
 						: HasOnlyUnboundAutoRows(grid)
 							? static (property, binding) => IsPlainLeafGridNonSizingBinding(property, binding) ||
-								((property == VisualElement.WidthRequestProperty || property == SemanticProperties.DescriptionProperty) &&
-									HasExplicitSource(binding))
+								((property == VisualElement.WidthRequestProperty || property == SemanticProperties.DescriptionProperty ||
+									property == SemanticProperties.HintProperty) && HasExplicitSource(binding))
 							: IsPlainLeafGridNonSizingBinding),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
@@ -753,7 +753,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
 							property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
 							property == VisualElement.WidthRequestProperty ||
-							property == SemanticProperties.DescriptionProperty || IsPresentationOrTransformProperty(property)) &&
+							property == SemanticProperties.DescriptionProperty || property == SemanticProperties.HintProperty ||
+							IsPresentationOrTransformProperty(property)) &&
 						HasExplicitSource(binding)),
 				// InputTransparent and IsEnabled can cascade; keep their exemptions limited to plain children.
 				ContentView { Content: Grid { Count: 0 } child, ControlTemplate: null } contentView
@@ -867,7 +868,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			IsPlainLeafGridNonSizingBinding(property, binding) ||
 			((property == VisualElement.WidthRequestProperty || property == SemanticProperties.DescriptionProperty ||
 				property == SemanticProperties.HintProperty || property == BindableObject.BindingContextProperty) &&
-				HasExplicitSource(binding));
+				HasExplicitSource(binding)) ||
+			((property == Grid.RowSpacingProperty || property == Grid.ColumnSpacingProperty) &&
+				binding is Binding
+				{
+					Path: ".", Source: 0d, Converter: null, StringFormat: null,
+					Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime
+				});
 
 		static bool IsExplicitSourceLeafGridBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationProperty(property) || property == VisualElement.HeightRequestProperty ||

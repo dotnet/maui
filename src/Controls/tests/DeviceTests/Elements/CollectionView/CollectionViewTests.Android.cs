@@ -936,6 +936,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView))]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false)]
+		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(Grid), false, false, false, 0, true)]
+		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(ContentView))]
+		[InlineData(null, nameof(Grid.RowSpacing), false)]
+		[InlineData(null, nameof(Grid.ColumnSpacing), false)]
 		[InlineData(null, nameof(RowDefinition.HeightProperty), false)]
 		[InlineData(null, nameof(BindableObject.BindingContext), false)]
 		[InlineData(null, nameof(View.Margin), false)]
@@ -1041,6 +1045,10 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(SemanticProperties.DescriptionProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == nameof(SemanticProperties.HintProperty))
 						footer.SetBinding(SemanticProperties.HintProperty, new Binding(".", source: "footer"));
+					else if (footerBinding == nameof(Grid.RowSpacing))
+						footer.SetBinding(Grid.RowSpacingProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(Grid.ColumnSpacing))
+						footer.SetBinding(Grid.ColumnSpacingProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(RowDefinition.HeightProperty))
 					{
 						var row = new RowDefinition();
