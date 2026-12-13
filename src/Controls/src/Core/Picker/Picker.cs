@@ -2190,6 +2190,19 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+		bool HasCustomPickerItemsSourceMapping()
+		{
+			if (Handler is PickerHandler legacyHandler)
+				return !ReferenceEquals(legacyHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping);
+#if ANDROID
+			if (Handler is ElementHandler handler && handler is IMaterialPickerHandler)
+				return handler._mapper.GetProperty(nameof(ItemsSource)) is not null;
+#endif
+			return false;
+		}
+#endif
+
 		private protected override void UpdateHandlerValue(string property, bool valueChanged)
 		{
 			if (property == nameof(ItemsSource) && valueChanged)
@@ -2246,10 +2259,9 @@ namespace Microsoft.Maui.Controls
 				}
 
 #if ANDROID || IOS || MACCATALYST || WINDOWS
-				// A wrapper can change the selection after the legacy ItemsSource mapper returns.
+				// A custom ItemsSource mapper can change selection without using the handler's index setter.
 				if (IsApplyingBindingContext && _itemsSourceChangedSinceBindingsCompleted &&
-					!_itemsSourceReplacedSelection && Handler is PickerHandler legacyHandler &&
-					!ReferenceEquals(legacyHandler._mapper.GetProperty(nameof(ItemsSource)), s_defaultItemsSourceMapping) &&
+					!_itemsSourceReplacedSelection && HasCustomPickerItemsSourceMapping() &&
 					(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null ||
 					 IsInputOnlySelectionBinding(SelectedItemProperty)) &&
 					IsInputOnlySelectionBinding(SelectedIndexProperty))

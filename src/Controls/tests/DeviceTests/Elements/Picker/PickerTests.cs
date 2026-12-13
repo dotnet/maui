@@ -1018,6 +1018,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, nameof(Picker.ItemsSource), true, true)]
 		[InlineData(false, nameof(Picker.ItemsSource), false, false, true)]
 		[InlineData(false, nameof(Picker.ItemsSource), true, false, true)]
+		[InlineData(false, nameof(Picker.ItemsSource), true, true, false, true)]
 #if ANDROID
 		[InlineData(true)]
 		[InlineData(true, nameof(IPicker.SelectedIndex), false, false, false, false, true)]
@@ -1030,6 +1031,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, nameof(IPicker.Items), false, true)]
 		[InlineData(true, nameof(IPicker.Items), true, true)]
 		[InlineData(true, nameof(IPicker.Items), true, true, false, true)]
+		[InlineData(true, nameof(Picker.ItemsSource), true, true, false, true)]
 #endif
 		public async Task PickerHandlersPreserveAncestorIndexOrderWithEquivalentItems(bool material, string customMapping = null,
 			bool changesSelection = false, bool bindItem = false, bool alsoAppendItems = false, bool clearSelectedItem = false,
@@ -1117,7 +1119,9 @@ namespace Microsoft.Maui.DeviceTests
 						mapper.AppendToMapping(customMapping, (_, view) =>
 						{
 							calls++;
-							if (changesSelection)
+							if (clearSelectedItem)
+								((Picker)view).SelectedItem = null;
+							else if (changesSelection)
 								view.SelectedIndex = -1;
 						});
 						if (alsoAppendItems)
