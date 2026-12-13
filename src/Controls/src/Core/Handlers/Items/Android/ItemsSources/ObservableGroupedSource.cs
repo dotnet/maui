@@ -1817,10 +1817,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 			var aliasStart = refreshStart;
-			if (RefreshGroupSnapshots(start, groupCount, ref refreshStart, ref refreshEnd))
+			var snapshotStart = _groups.Count;
+			var snapshotEnd = 0;
+			if (RefreshGroupSnapshots(start, groupCount, ref snapshotStart, ref snapshotEnd))
 			{
 				return;
 			}
+			refreshStart = Math.Min(refreshStart, snapshotStart);
+			refreshEnd = Math.Max(refreshEnd, snapshotEnd);
 
 			var count = CountItemsInGroups(start, groupCount);
 			if (previousCount != count)
@@ -1829,19 +1833,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (count == 1 && groupCount == 1 && aliasStart == start - 1 && aliasStart >= 0
-				&& refreshStart == aliasStart && refreshEnd == end
+			if (count == 1 && groupCount == 1 && aliasStart >= 0 && aliasStart < start && snapshotEnd == 0
 				&& !_hasGroupHeaders && !_hasGroupFooters && _groupableItemsView.ItemTemplate == null
 				&& _groupItems[aliasStart] is IList && _groupItems[start] is IList
 				&& _groups[aliasStart] is ListSource && _groups[start] is ListSource
 				&& _groupCounts[aliasStart] == 1
 				&& AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var legacy) && legacy
 				&& _groupSource.IndexOf(args.NewItems[0]) == start
+				&& _groupSource.IndexOf(args.OldItems[0]) == aliasStart
 				&& _groups[aliasStart].GetItem(0) is string aliasText
 				&& _groups[start].GetItem(0) is string replacementText
 				&& string.Equals(aliasText, replacementText, StringComparison.Ordinal))
 			{
-				// The opt-in reports only the earlier row when the live text matches and no other snapshot needs a refresh.
+				// The opt-in reports only the first alias, even across intervening groups,
+				// when the live text matches and no other snapshot needs a refresh.
+				// Edits to other live rows still require their own notification.
 				_notifier.NotifyItemChanged(this, GetAbsolutePosition(_groups[aliasStart], 0));
 				return;
 			}

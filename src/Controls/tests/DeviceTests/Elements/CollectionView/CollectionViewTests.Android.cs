@@ -3415,12 +3415,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, "Shared", 2)]
-		[InlineData(true, false, "Shared", 1)]
-		[InlineData(true, false, "Different", 2)]
-		[InlineData(true, true, "Shared", 0)]
+		[InlineData(false, false, "Shared", 2, false, false)]
+		[InlineData(true, false, "Shared", 1, false, false)]
+		[InlineData(true, false, "Different", 2, false, false)]
+		[InlineData(true, true, "Shared", 0, false, false)]
+		[InlineData(false, false, "Shared", 3, true, false)]
+		[InlineData(true, false, "Shared", 1, true, false)]
+		[InlineData(true, false, "Different", 3, true, false)]
+		[InlineData(true, true, "Shared", 0, true, false)]
+		[InlineData(true, false, "Shared", 3, true, true)]
 		public async Task IndexlessReplacementOfLaterSingleRowAliasHonorsCompatibilitySwitch(
-			bool legacy, bool strict, string replacementText, int changedRows)
+			bool legacy, bool strict, string replacementText, int changedRows, bool nonadjacent, bool changeSnapshot)
 		{
 			SetupBuilder();
 
@@ -3431,7 +3436,11 @@ namespace Microsoft.Maui.DeviceTests
 				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
 				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
 				var shared = new List<string> { "Shared" };
-				var groups = new IndexlessGroupCollection { shared, shared };
+				var snapshot = new Queue<string>(new[] { "Between" });
+				var groups = new IndexlessGroupCollection { shared };
+				if (nonadjacent)
+					groups.Add(changeSnapshot ? snapshot : new List<string> { "Between" });
+				groups.Add(shared);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
 				using var observer = new ChangeObserver();
@@ -3441,14 +3450,19 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					System.AppContext.SetSwitch(legacySwitch, legacy);
 					System.AppContext.SetSwitch(strictSwitch, strict);
-					groups.ReplaceWithoutIndex(1, new List<string> { new string(replacementText.ToCharArray()) });
+					if (changeSnapshot)
+					{
+						snapshot.Dequeue();
+						snapshot.Enqueue("Updated");
+					}
+					groups.ReplaceWithoutIndex(groups.Count - 1, new List<string> { new string(replacementText.ToCharArray()) });
 
 					if (changedRows == 0)
 						Assert.Empty(observer.Changes);
 					else
 						Assert.Equal((0, changedRows), Assert.Single(observer.Changes));
 					Assert.Equal(strict ? 1 : 0, observer.ResetCount);
-					Assert.Equal(2, adapter.ItemCount);
+					Assert.Equal(groups.Count, adapter.ItemCount);
 				}
 				finally
 				{
