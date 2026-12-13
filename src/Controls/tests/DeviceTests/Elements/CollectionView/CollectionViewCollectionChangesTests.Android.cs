@@ -4623,6 +4623,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task MixedRootReloadPreservesUnchangedPlainGroupReplay()
+		{
+			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
+			var other = new ObservableCollection<string> { "other" };
+			var groups = new ObservableCollection<object> { rows, other };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var retained = source.GetGroupItemsViewSource(0);
+				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
+					onFirstInsert: _ => groups.Add("not a group"));
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => other[0] = "replacement").GetAwaiter().GetResult();
+					other.Add("appended");
+					view.ScrollTo(60, 0, ScrollToPosition.Start, animate: false);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "change:100:1|count=101", "insert:101:1|count=102", "reset|count=102" }, observer.Events);
+					Assert.Same(retained, source.GetGroupItemsViewSource(0));
+					Layout(recycler);
+					Assert.Equal(60, Assert.IsAssignableFrom<LinearLayoutManager>(
+						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
 		public Task QueuedIndexScrollDoesNotJumpWhenItsTargetIsRemoved()
 		{
 			var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));

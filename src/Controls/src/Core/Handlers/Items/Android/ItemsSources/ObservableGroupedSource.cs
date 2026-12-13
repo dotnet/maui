@@ -647,7 +647,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_deliveringGroupSnapshots = null;
 			if (_hasNonGroupItems || ContainsNonGroupItems(args.NewItems) || ContainsNonGroupItems(args.OldItems))
 			{
-				Reload(prepared: prepared);
+				// Keep the full-refresh notification, but retain group identity when an indexed Add proves it survived.
+				Reload(prepared: prepared,
+					logicalChange: args is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } ? args : null,
+					notifyInsertion: false);
 				return;
 			}
 
@@ -687,10 +690,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		void Reload(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null, NotifyCollectionChangedEventArgs logicalChange = null)
+		void Reload(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null,
+			NotifyCollectionChangedEventArgs logicalChange = null, bool notifyInsertion = true)
 		{
 			// A root Add may add groups without adding any adapter rows.
-			var itemsInserted = logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 };
+			var itemsInserted = notifyInsertion && logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 };
 			var previousCount = itemsInserted ? Count : 0;
 			if (_groupSource is MarshalingObservableCollection)
 				ReconcileGroupTracking(prepared, logicalChange);
