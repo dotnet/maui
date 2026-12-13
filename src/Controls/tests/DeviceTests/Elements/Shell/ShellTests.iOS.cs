@@ -1268,6 +1268,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, false, false, true, false)]
 		[InlineData(false, true, false, true, true, true)]
 		[InlineData(true, true, false, true, true, true)]
+		[InlineData(false, true, false, false, true, true)]
+		[InlineData(true, true, false, false, true, true)]
 		public async Task MoreTabAbsoluteRoutePreparesModalBeforeSelection(bool useShellHandler, bool extendModalStack, bool retainNonModalPrefix, bool replaceModal, bool dropNonModalSuffix, bool matchDormantContinuation)
 		{
 			if (useShellHandler)
@@ -1367,7 +1369,7 @@ namespace Microsoft.Maui.DeviceTests
 						var targetModalRoute = replaceModal ? secondRoute : route;
 						var destination = retainNonModalPrefix ? $"//MoreTabs/Tab6/{detailRoute}/{targetModalRoute}" : $"//MoreTabs/Tab6/{targetModalRoute}";
 						if (extendModalStack)
-							destination += $"/{(replaceModal ? continuationRoute : secondRoute)}?{targetModalRoute}.id=new";
+							destination += $"/{(replaceModal || matchDormantContinuation ? continuationRoute : secondRoute)}?{targetModalRoute}.id=new";
 						else
 							destination += "?id=new";
 						if (retainNonModalPrefix)
@@ -1390,6 +1392,11 @@ namespace Microsoft.Maui.DeviceTests
 							Assert.Same(replacement, shell.Navigation.ModalStack[0]);
 							Assert.Equal(1, replacementCreations);
 							Assert.Equal(secondRoute, Routing.GetRoute(shell.Navigation.ModalStack[0]));
+						}
+						else if (matchDormantContinuation)
+						{
+							Assert.NotSame(modal, shell.Navigation.ModalStack[0]);
+							Assert.Equal(route, Routing.GetRoute(shell.Navigation.ModalStack[0]));
 						}
 						else
 						{

@@ -239,9 +239,10 @@ namespace Microsoft.Maui.Controls
 					bool firstModalMatches = modalCount > 0 && nextRouteIndex < routes.Count &&
 						Routing.GetRoute(stack[nonModalCount]) == routes[nextRouteIndex];
 					bool retainsModalAfterTrimming = trimsNonModalSuffix && firstModalMatches && CanTrimNonModalSuffix();
+					// A positional nonmodal match can force replacement even when the first modal route matches.
 					bool canProbe = modalCount == 0
 						? CanProbeMoreRoute(stack, routes, nextRouteIndex)
-						: retainsModalAfterTrimming || !firstModalMatches;
+						: trimsNonModalSuffix || !firstModalMatches;
 					if (!canProbe && modalCount == 0 && nextActiveSection.TryPruneMoreTabStackForRouteExtension(routes))
 					{
 						stack = nextActiveSection.Stack;
