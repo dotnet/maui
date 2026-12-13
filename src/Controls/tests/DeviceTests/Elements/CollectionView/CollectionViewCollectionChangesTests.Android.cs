@@ -2964,6 +2964,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, ScrollAnchorMode.End)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, true, false, ScrollAnchorMode.Start)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, true, false, ScrollAnchorMode.Start)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false, false, ScrollAnchorMode.Start)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false, false, ScrollAnchorMode.Start)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false, false, ScrollAnchorMode.End)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false, false, ScrollAnchorMode.End)]
 		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundReplacement(ItemsUpdatingScrollMode scrollMode, bool overlap, bool grouped,
 			bool replacementAfter = false, ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
 		{
@@ -3014,6 +3018,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView, false)]
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepLastItemInView, false)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepLastItemInView, false)]
 		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundInsertion(bool overlap, bool grouped,
 			ItemsUpdatingScrollMode mode, bool inline)
 		{
