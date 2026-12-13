@@ -502,6 +502,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Fact]
+	public Task ContentMapperCanExcludeFallbackFocusStop() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = ContentViewHandler.Mapper;
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(original);
+			mapper.AppendToMapping(nameof(IContentView.Content), (handler, view) =>
+			{
+				if (view.Content is BoxView)
+					handler.PlatformView.IsAccessibilityElement = false;
+			});
+			ContentViewHandler.Mapper = mapper;
+			try
+			{
+				var view = new ContentView { Content = new Button { Text = "Action" } };
+				SemanticProperties.SetDescription(view, "Actions");
+				var handler = CreateHandler<ContentViewHandler>(view);
+				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+				view.Content = new BoxView();
+
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				ContentViewHandler.Mapper = original;
+			}
+		});
+
 	sealed class DecorativeBorderHandler : BorderHandler
 	{
 		public DecorativeBorderHandler() : base(CreateMapper())

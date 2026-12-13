@@ -226,8 +226,26 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			if ((runningChanged || property is nameof(IView.Visibility) or Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
-				|| (property == nameof(IContentView.Content) && Platform.SemanticExtensions.RefreshesAfterContentMapping(this)))
+			if (property == nameof(IContentView.Content) && Platform.SemanticExtensions.RefreshesAfterContentMapping(this)
+				&& this is IViewHandler contentHandler)
+			{
+				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
+				var view = VirtualView;
+				var native = PlatformView as Platform.ContentView;
+				using var roleWrite = new Platform.SemanticExtensions.ContentRoleWriteScope(UsesOnlyFrameworkMappings ? null : native);
+				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, view, property);
+				bool? mappedRole = roleWrite.Role;
+				var presentedContent = (view as IContentView)?.PresentedContent;
+				Platform.SemanticExtensions.RefreshContentSemantics(contentHandler);
+				if (mappedRole is { } role && native is { Handle: var handle } && handle != IntPtr.Zero
+					&& ReferenceEquals(native, PlatformView) && ReferenceEquals(view, VirtualView)
+					&& ReferenceEquals(presentedContent, (view as IContentView)?.PresentedContent))
+					Platform.SemanticExtensions.RestoreContentRole(native, role);
+				RefreshAncestorContentRoles();
+				return;
+			}
+
+			if ((runningChanged || property is nameof(IView.Visibility) or Platform.SemanticExtensions.ExcludedWithChildrenPropertyName)
 				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler roleHandler)
 			{
 				bool exclusionChanged = property == Platform.SemanticExtensions.ExcludedWithChildrenPropertyName;

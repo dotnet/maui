@@ -11,6 +11,15 @@ namespace Microsoft.Maui.Platform
 {
 	public class ContentView : MauiView
 	{
+		public override bool IsAccessibilityElement
+		{
+			set
+			{
+				base.IsAccessibilityElement = value;
+				SemanticExtensions.RecordContentRoleWrite(this, value);
+			}
+		}
+
 		WeakReference<IBorderStroke>? _clip;
 		CAShapeLayer? _contentMask;
 

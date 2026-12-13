@@ -63,6 +63,52 @@ namespace Microsoft.Maui.Platform
 		static int s_handlerLifecycleCallbackVersion;
 		[ThreadStatic]
 		static HashSet<IViewHandler>? s_refreshingContentSemantics;
+		[ThreadStatic]
+		static ContentView? s_contentRoleWriteTarget;
+		[ThreadStatic]
+		static bool? s_contentRoleWrite;
+
+		internal static void RecordContentRoleWrite(ContentView target, bool value)
+		{
+			if (ReferenceEquals(s_contentRoleWriteTarget, target))
+				s_contentRoleWrite = value;
+		}
+
+		internal static void ResetContentRoleWrite(ContentView target)
+		{
+			if (ReferenceEquals(s_contentRoleWriteTarget, target))
+				s_contentRoleWrite = null;
+		}
+
+		internal readonly struct ContentRoleWriteScope : IDisposable
+		{
+			readonly ContentView? _previousTarget;
+			readonly bool? _previousRole;
+			readonly ContentView? _target;
+
+			internal ContentRoleWriteScope(ContentView? target)
+			{
+				_target = target;
+				_previousTarget = s_contentRoleWriteTarget;
+				_previousRole = s_contentRoleWrite;
+				if (target is not null)
+				{
+					s_contentRoleWriteTarget = target;
+					s_contentRoleWrite = null;
+				}
+			}
+
+			internal bool? Role => _target is null ? null : s_contentRoleWrite;
+
+			public void Dispose()
+			{
+				if (_target is not null)
+				{
+					s_contentRoleWriteTarget = _previousTarget;
+					s_contentRoleWrite = _previousRole;
+				}
+			}
+		}
 
 		internal static int HandlerLifecycleCallbackVersion => s_handlerLifecycleCallbackVersion;
 
@@ -586,6 +632,14 @@ namespace Microsoft.Maui.Platform
 			// Coalesce mapper notifications, but also account for an UpdateValue override's final role.
 			if (handler.PlatformView is UIView platformView)
 				RefreshAncestorContentRoles(platformView);
+		}
+
+		internal static void RestoreContentRole(UIView native, bool role)
+		{
+			if (native.IsAccessibilityElement != role)
+				native.IsAccessibilityElement = role;
+			if (role && native.ShouldGroupAccessibilityChildren)
+				native.ShouldGroupAccessibilityChildren = false;
 		}
 
 		static bool? GetExplicitContentRole(UIView platformView, IContentView view)
