@@ -101,6 +101,26 @@ namespace Microsoft.Maui.Controls
 			return null;
 		}
 
+		// Last Paint produced by GetPaint(); reused while IsCachedPaintValid confirms it still matches the brush.
+		private protected Paint _cachedPaint;
+
+		/// <summary>
+		/// Converts this brush to a <see cref="Paint"/>, reusing the previous conversion while the brush is unchanged.
+		/// Use this from interface getters that are read on every map or draw instead of the allocating implicit conversion.
+		/// </summary>
+		internal Paint GetPaint()
+		{
+			var paint = _cachedPaint;
+			if (paint is null || !IsCachedPaintValid(paint))
+			{
+				_cachedPaint = paint = this;
+			}
+
+			return paint;
+		}
+
+		private protected virtual bool IsCachedPaintValid(Paint paint) => false;
+
 		static ImmutableBrush defaultBrush;
 
 		/// <summary>
