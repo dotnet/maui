@@ -376,7 +376,9 @@ internal class KnownMarkups
 				foreach (var diagnostic in enhanced.Diagnostics)
 					context.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind),
 						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)styleNode, ""), diagnostic.Message));
-				value = Css.CssCodeGenerator.EmitCreateCompiledEnhanced(enhanced.Sheet, styleContent);
+				value = Css.CssCodeGenerator.CanGuardCompiledEnhancedCss(context.Compilation)
+					? Css.CssCodeGenerator.EmitCreateCompiledEnhanced(enhanced.Sheet, styleContent)
+					: $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString({Css.CssCodeGenerator.Literal(styleContent)})";
 				return true;
 			}
 

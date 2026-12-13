@@ -13,6 +13,7 @@ namespace Microsoft.Maui.Controls.SourceGen.Css;
 static class CssCodeGenerator
 {
 	const string StyleSheetsNamespace = "Microsoft.Maui.Controls.StyleSheets.";
+	const string StyleSheetExpression = "global::" + StyleSheetsNamespace + "StyleSheet";
 
 	/// <summary>Whether the referenced Controls.Core can create a stylesheet from compiled rules.</summary>
 	internal static bool CanEmitCompiledCss(Compilation compilation)
@@ -41,7 +42,7 @@ static class CssCodeGenerator
 		var func = compilation.GetTypeByMetadataName("System.Func`1");
 		var assembly = compilation.GetTypeByMetadataName("System.Reflection.Assembly");
 		var method = enhanced ? "RegisterCompiledEnhancedCss" : "RegisterCompiled";
-		return HasGuard("IsCompiledCssEnabled") && (!enhanced || HasGuard("IsCompiledEnhancedCssEnabled"))
+		return HasGuard(sheet, "IsCompiledCssEnabled") && (!enhanced || HasGuard(sheet, "IsCompiledEnhancedCssEnabled"))
 			&& sheet.GetMembers(method).OfType<IMethodSymbol>().Any(m => m.IsStatic
 			&& m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == (enhanced ? 4 : 3) && m.ReturnsVoid
 			&& SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, assembly)
@@ -50,10 +51,14 @@ static class CssCodeGenerator
 			&& SymbolEqualityComparer.Default.Equals(factory.OriginalDefinition, func)
 			&& IsArrayOf(factory.TypeArguments[0], rule)
 			&& (!enhanced || m.Parameters[3].Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String }));
-
-		bool HasGuard(string name) => sheet.GetMembers(name).OfType<IPropertySymbol>().Any(p => p.IsStatic
-			&& p.GetMethod?.DeclaredAccessibility == Accessibility.Public && p.Type.SpecialType == SpecialType.System_Boolean);
 	}
+
+	static bool HasGuard(INamedTypeSymbol sheet, string name) => sheet.GetMembers(name).OfType<IPropertySymbol>().Any(p => p.IsStatic
+		&& p.GetMethod?.DeclaredAccessibility == Accessibility.Public && p.Type.SpecialType == SpecialType.System_Boolean);
+
+	internal static bool CanGuardCompiledEnhancedCss(Compilation compilation)
+		=> compilation.GetTypeByMetadataName(StyleSheetsNamespace + "StyleSheet") is { } sheet
+			&& HasGuard(sheet, "IsCompiledCssEnabled") && HasGuard(sheet, "IsCompiledEnhancedCssEnabled");
 
 	/// <summary>Whether the referenced Controls.Core can create a stylesheet from rules compiled with the enhanced CSS grammar.</summary>
 	internal static bool CanEmitCompiledEnhancedCss(Compilation compilation)
@@ -145,18 +150,22 @@ static class CssCodeGenerator
 		sb.AppendLine("        [global::System.Runtime.CompilerServices.ModuleInitializer]");
 		sb.AppendLine("        internal static void Register()");
 		sb.AppendLine("        {");
-		sb.Append("            if (global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledCssEnabled");
-		if (enhanced)
-			sb.Append(" && global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledEnhancedCssEnabled");
+		sb.Append("            if (").Append(CssGuard(enhanced));
 		sb.AppendLine(")");
 	}
 
-	/// <summary>Emits a <c>StyleSheet.CreateCompiledEnhancedCss(...)</c> expression, used for CSS inlined in XAML.</summary>
+	static string CssGuard(bool enhanced) => enhanced
+		? StyleSheetExpression + ".IsCompiledCssEnabled && " + StyleSheetExpression + ".IsCompiledEnhancedCssEnabled"
+		: StyleSheetExpression + ".IsCompiledCssEnabled";
+
+	/// <summary>Emits a guarded expression that constructs enhanced rules only when enabled at runtime.</summary>
 	internal static string EmitCreateCompiledEnhanced(Microsoft.Maui.Controls.StyleSheets.CssParsedSheet sheet, string css)
 	{
-		var sb = new StringBuilder("global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiledEnhancedCss(");
+		var text = Literal(css);
+		var sb = new StringBuilder("(").Append(CssGuard(enhanced: true)).Append(" ? ")
+			.Append(StyleSheetExpression).Append(".CreateCompiledEnhancedCss(");
 		EmitRuleArray(sb, ToRules(sheet), "");
-		sb.Append(", ").Append(Literal(css)).Append(')');
+		sb.Append(", ").Append(text).Append(") : ").Append(StyleSheetExpression).Append(".FromString(").Append(text).Append("))");
 		return sb.ToString();
 	}
 

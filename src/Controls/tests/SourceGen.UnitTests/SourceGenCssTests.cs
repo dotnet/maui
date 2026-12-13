@@ -9,6 +9,7 @@ using System.Runtime.Loader;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.Maui.Controls.SourceGen;
 using Microsoft.Maui.Controls.SourceGen.Css;
@@ -516,8 +517,15 @@ namespace Test
 	[Theory]
 	[InlineData("label { color: red; }")]
 	[InlineData("@media (min-width: 20px) { label { color: red; } }")]
-	public void EnhancedCssUsesEmbeddedResourceWhenRegistrationGuardIsMissing(string css)
+	public void EnhancedCssUsesRuntimeParsingWhenFeatureGuardIsMissing(string css)
 	{
+		var xaml = $$"""
+<local:UnguardedCssPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:local="clr-namespace:Test" x:Class="Test.InlinePage">
+	<local:UnguardedCssPage.Sheet>
+		<StyleSheet>{{css}}</StyleSheet>
+	</local:UnguardedCssPage.Sheet>
+</local:UnguardedCssPage>
+""";
 		var unguardedApi = CSharpSyntaxTree.ParseText("""
 namespace Microsoft.Maui.Controls.StyleSheets
 {
@@ -527,19 +535,32 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	{
 		public static StyleSheet CreateCompiled(CompiledCssRule[] rules) => throw new System.NotImplementedException();
 		public static StyleSheet CreateCompiledEnhancedCss(CompiledCssRule[] rules, string css) => throw new System.NotImplementedException();
+		public static StyleSheet FromString(string css) => throw new System.NotImplementedException();
 		public static bool IsCompiledCssEnabled => true;
 		public static void RegisterCompiled(System.Reflection.Assembly assembly, string path, System.Func<CompiledCssRule[]> factory) { }
 		public static void RegisterCompiledEnhancedCss(System.Reflection.Assembly assembly, string path, System.Func<CompiledCssRule[]> factory, string[] imports) { }
 	}
 }
+
+namespace Test
+{
+	public class UnguardedCssPage : Microsoft.Maui.Controls.ContentPage
+	{
+		public Microsoft.Maui.Controls.StyleSheets.StyleSheet Sheet { get; set; }
+	}
+}
 """, cancellationToken: TestContext.Current.CancellationToken);
 		var compilation = CreateMauiCompilation().AddSyntaxTrees(unguardedApi);
 		var result = RunGenerator<XamlGenerator>(compilation,
-			new AdditionalCssFile("Styles.css", css, TargetPath: "Styles.css", Enhanced: true));
+			[new AdditionalCssFile("Styles.css", css, TargetPath: "Styles.css", Enhanced: true),
+			 new AdditionalXamlFile("InlinePage.xaml", xaml, Enhanced: true)]);
 
 		Assert.Empty(result.Diagnostics);
 		Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".css.compiled.sg.cs", StringComparison.Ordinal));
 		Assert.Contains(result.GeneratedTrees, t => t.ToString().Contains("XamlResourceId", StringComparison.Ordinal));
+		var inline = result.GeneratedTrees.Single(t => t.FilePath.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)).ToString();
+		Assert.Contains("StyleSheet.FromString(", inline, StringComparison.Ordinal);
+		Assert.DoesNotContain("CreateCompiledEnhancedCss(", inline, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -626,21 +647,26 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	[Fact]
 	public void EnhancedInlineXamlCssIsCompiled()
 	{
-		var xaml =
-"""
+		const string css = "@media (min-width: 768px) { label:hover { color: red; } }";
+		var xaml = $$"""
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.InlinePage">
 	<ContentPage.Resources>
-		<StyleSheet>@media (min-width: 768px) { label:hover { color: red; } }</StyleSheet>
+		<StyleSheet>{{css}}</StyleSheet>
 	</ContentPage.Resources>
 </ContentPage>
 """;
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), new AdditionalXamlFile("InlinePage.xaml", xaml, Enhanced: true));
 
 		Assert.Empty(result.Diagnostics);
-		var generated = result.Results.Single().GeneratedSources.Single(gs => gs.HintName.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
-		Assert.Contains("StyleSheet.CreateCompiledEnhancedCss(", generated, StringComparison.Ordinal);
-		Assert.Contains("\"(min-width: 768px)\"", generated, StringComparison.Ordinal);
+		var generated = result.GeneratedTrees.Single(t => t.FilePath.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase));
+		var guard = Assert.Single(generated.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<ConditionalExpressionSyntax>(),
+			node => node.Condition.ToString().Contains("StyleSheet.IsCompiledEnhancedCssEnabled", StringComparison.Ordinal));
+		Assert.Contains("StyleSheet.IsCompiledCssEnabled", guard.Condition.ToString(), StringComparison.Ordinal);
+		Assert.Contains("StyleSheet.CreateCompiledEnhancedCss(", guard.WhenTrue.ToString(), StringComparison.Ordinal);
+		Assert.Contains("\"(min-width: 768px)\"", guard.WhenTrue.ToString(), StringComparison.Ordinal);
+		Assert.Contains($"StyleSheet.FromString(\"{css}\")", guard.WhenFalse.ToString(), StringComparison.Ordinal);
+		Assert.DoesNotContain("CompiledCssRule", guard.WhenFalse.ToString(), StringComparison.Ordinal);
 	}
 
 	[CollectionDefinition("Enhanced CSS runtime", DisableParallelization = true)]
