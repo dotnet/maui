@@ -3634,6 +3634,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void Add(string item) => _items.Add(item);
 
+			public void RemoveAt(int index) => _items.RemoveAt(index);
+
 			public IEnumerator<string> GetEnumerator() => _items.GetEnumerator();
 
 			IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -4059,6 +4061,35 @@ namespace Microsoft.Maui.DeviceTests
 
 				Assert.Equal(("Change", 0, 4), Assert.Single(notifier.Changes));
 				Assert.Equal(2, observable.ItemsVisited - initialVisits);
+			});
+		}
+
+		[Fact]
+		public async Task ReplacingMultipleRowsRejectsRangeBeyondLiveObservableSuffix()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var suffix = new ObservableEnumerableGroup { "Kept", "Removed" };
+				var groups = new ObservableCollection<IEnumerable<string>>
+				{
+					new List<string> { "First", "Second" },
+					suffix
+				};
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(collectionView, notifier);
+
+				RunWhileUiQueueIsBlocked(() => suffix.RemoveAt(1));
+				Assert.Empty(notifier.Changes);
+
+				groups[0] = new List<string> { "Replacement 1", "Replacement 2" };
+
+				Assert.Equal(("Change", 0, 2), Assert.Single(notifier.Changes));
+				await collectionView.Dispatcher.DispatchAsync(() =>
+					Assert.Equal(new[] { ("Change", 0, 2), ("Remove", 3, 1) }, notifier.Changes))
+					.WaitAsync(System.TimeSpan.FromSeconds(5));
 			});
 		}
 
