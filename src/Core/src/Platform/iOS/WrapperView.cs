@@ -183,9 +183,6 @@ namespace Microsoft.Maui.Platform
 				child.Frame = Bounds;
 			}
 
-			if (MaskLayer is not null)
-				MaskLayer.Frame = Bounds;
-
 			if (BackgroundMaskLayer is not null)
 				BackgroundMaskLayer.Frame = Bounds;
 
@@ -338,6 +335,16 @@ namespace Microsoft.Maui.Platform
 
 			mask ??= MaskLayer = new StaticCAShapeLayer();
 			mask.Path = nativePath;
+			if (FirstSubview is MauiShapeView { RenderingBounds: not null } shapeView)
+			{
+				// The clip stays in wrapper coordinates even though the mask is on the drawing child.
+				var childFrame = shapeView.Frame;
+				mask.Frame = new CGRect(Bounds.X - childFrame.X, Bounds.Y - childFrame.Y, Bounds.Width, Bounds.Height);
+			}
+			else
+			{
+				mask.Frame = Bounds;
+			}
 
 			var backgroundLayer = GetBackgroundLayer();
 
