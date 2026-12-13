@@ -139,6 +139,32 @@ namespace Microsoft.Maui.Controls.Shapes
 			}
 		}
 
+#if ANDROID || IOS || MACCATALYST
+		private protected override void UpdateHandlerValue(string property, bool valueChanged)
+		{
+			base.UpdateHandlerValue(property, valueChanged);
+			// Leave aspect and stroke mappings inherited so application mapper customizations still run.
+			if (valueChanged && Handler is Handlers.PathHandler handler)
+			{
+				switch (property)
+				{
+					case nameof(Data):
+						handler.RefreshRenderingBounds(dataChanged: true);
+						break;
+					case nameof(Aspect):
+					case nameof(Stroke):
+					case nameof(StrokeThickness):
+					case nameof(StrokeMiterLimit):
+						handler.RefreshRenderingBounds();
+						break;
+					case nameof(FlowDirection):
+						handler.UpdateRenderingFlowDirection();
+						break;
+				}
+			}
+		}
+#endif
+
 		public override PathF GetPath()
 		{
 			var path = new PathF();
