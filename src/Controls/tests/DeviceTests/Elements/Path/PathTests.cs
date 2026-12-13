@@ -80,6 +80,66 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		});
 
+		[Fact]
+		public Task ChangingDataResizesAndRedrawsTransformedRenderingSurface() => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var transform = new TranslateTransform { X = 50 };
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 60, 60) },
+				Aspect = Stretch.None,
+				Fill = Brush.Red,
+				Stroke = null,
+				RenderTransform = transform,
+			};
+			var layout = CreateOverflowLayout(path);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { RenderingBounds: { Right: 110 } });
+				var pathHandler = (PathHandler)path.Handler;
+				var frame = ((IView)path).Frame;
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, 125, 30);
+
+				var topRight = new LineSegment { Point = new Point(90, 0) };
+				var bottomRight = new LineSegment { Point = new Point(90, 60) };
+				path.Data = new PathGeometry(new PathFigureCollection
+				{
+					new PathFigure
+					{
+						IsClosed = true,
+						Segments = new PathSegmentCollection
+						{
+							topRight, bottomRight, new LineSegment { Point = new Point(0, 60) }
+						}
+					}
+				});
+				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 140 });
+				Assert.Equal(frame, ((IView)path).Frame);
+				Assert.Equal(Stretch.None, path.Aspect);
+				Assert.Same(transform, path.RenderTransform);
+				await AssertOverflowPixel(handler, pathHandler, Colors.Red, 125, 30);
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, 145, 30);
+
+				topRight.Point = new Point(100, 0);
+				bottomRight.Point = new Point(100, 60);
+				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 150 });
+				await AssertOverflowPixel(handler, pathHandler, Colors.Red, 145, 30);
+				Assert.Equal(frame, ((IView)path).Frame);
+				Assert.Equal(Stretch.None, path.Aspect);
+				Assert.Same(transform, path.RenderTransform);
+			});
+		});
+
+		static AbsoluteLayout CreateOverflowLayout(Path path)
+		{
+			var layout = new AbsoluteLayout { WidthRequest = 300, HeightRequest = 300, BackgroundColor = Colors.White };
+			layout.Add(path);
+			AbsoluteLayout.SetLayoutBounds(path, new Rect(100, 100, 100, 100));
+			return layout;
+		}
+
 		sealed class CountingGeometry : Geometry
 		{
 			public int AppendCount { get; private set; }

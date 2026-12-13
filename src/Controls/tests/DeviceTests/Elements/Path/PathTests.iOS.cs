@@ -14,6 +14,26 @@ namespace Microsoft.Maui.DeviceTests
 {
 	public partial class PathTests
 	{
+		async Task AssertOverflowPixel(LayoutHandler layoutHandler, PathHandler pathHandler, Color color, int x, int y)
+		{
+			var wrapper = (WrapperView)pathHandler.ContainerView;
+			await AssertEventually(() =>
+			{
+				if (pathHandler.PlatformView.Window is null)
+					return false;
+
+				layoutHandler.PlatformView.LayoutIfNeeded();
+				wrapper.LayoutIfNeeded();
+				var bounds = pathHandler.PlatformView.RenderingBounds!.Value;
+				var nativeBounds = pathHandler.PlatformView.Bounds;
+				return (double)nativeBounds.Width == bounds.Width && (double)nativeBounds.Height == bounds.Height;
+			});
+			pathHandler.PlatformView.Layer.DisplayIfNeeded();
+			using var bitmap = await layoutHandler.PlatformView.ToBitmap(MauiContext);
+			bitmap.AssertColorAtPoint(color.ToPlatform(),
+				(int)Math.Round((double)wrapper.Frame.Left + x), (int)Math.Round((double)wrapper.Frame.Top + y));
+		}
+
 		[Theory]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, false, false, false)]
