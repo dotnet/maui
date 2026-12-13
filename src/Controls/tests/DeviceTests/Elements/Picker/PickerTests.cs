@@ -756,6 +756,61 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #endif
 
+		[Theory]
+		[InlineData(false, true)]
+#if ANDROID
+		[InlineData(true, false)]
+#endif
+		public async Task ForwardingIndexMapperPreservesMixedAncestorSelectionObserverOrder(bool material, bool assignedItems)
+		{
+			var previous = new AncestorItemContext { Choice = "A", Index = 0 };
+			var next = new AncestorItemContext { Choice = "B", Index = 1 };
+			var picker = assignedItems ? new Picker { ItemsSource = new[] { "A", "B" } } : new Picker { Items = { "A", "B" } };
+			var parent = new ContentView { Content = picker, BindingContext = previous };
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext));
+			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<AncestorItemContext, string>(
+				model => (model.Choice, true), (model, item) => model.Choice = item, null)
+			{ Mode = BindingMode.TwoWay, Source = source });
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<AncestorItemContext, int>(
+				model => (model.Index, true), null, null)
+			{ Mode = BindingMode.OneWay, Source = source });
+
+			Task AssertOrder(ElementHandler handler) => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+				observed.Clear();
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, IViewHandler>(originalMapper);
+				int indexCalls = 0;
+				mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, _) => indexCalls++);
+				handler._mapper = mapper;
+				try
+				{
+					parent.BindingContext = next;
+					Assert.Equal((0, (object)"A"), Assert.Single(observed));
+					Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+					Assert.Equal("A", previous.Choice);
+					Assert.Equal("B", next.Choice);
+					Assert.True(indexCalls > 0);
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+			});
+
+#if ANDROID
+			if (material)
+			{
+				await AttachAndRun<PickerHandler2>(picker, handler => AssertOrder(handler));
+				return;
+			}
+#endif
+			await AttachAndRun<PickerHandler>(picker, handler => AssertOrder(handler));
+		}
+
 		sealed class AncestorIndexContext(string[] items, int index)
 		{
 			public string[] Items { get; } = items;

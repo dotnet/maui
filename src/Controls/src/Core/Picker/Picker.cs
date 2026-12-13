@@ -918,6 +918,7 @@ namespace Microsoft.Maui.Controls
 			{
 				if (!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					!_itemsSourceChangedSinceBindingsCompleted && !_handlerItemsPending &&
+					(!IsImplicitBinding(itemsSourceBinding) || itemsSourceBinding == _reattachedItemsSourceBinding) &&
 					GetStandaloneOutputAncestorIndexBinding() is not null)
 					return false;
 
@@ -945,27 +946,25 @@ namespace Microsoft.Maui.Controls
 			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
 		}
 
-		bool HasFixedItemsForTypedAncestorSelection
+		bool HasMixedTypedAncestorSelectionWithFixedItems
 		{
 			get
 			{
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-				return (itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding)) &&
-					CanKeepWritableAncestorSelectionInOrder(fixedInlineItems: itemsBinding is null && ItemsSource is null);
+				return (itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
+					 (IsImplicitBinding(itemsBinding) && (!IsApplyingBindingContext || itemsBinding == _reattachedItemsSourceBinding))) &&
+					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
+						{ Mode: BindingMode.OneWay or BindingMode.OneTime,
+						  Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
+					AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null;
 			}
 		}
-
-		bool HasMixedTypedAncestorSelectionWithFixedItems =>
-			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
-				{ Mode: BindingMode.OneWay, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
-			AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null &&
-			HasFixedItemsForTypedAncestorSelection;
 
 		TypedBindingBase GetStandaloneOutputAncestorIndexBinding() =>
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 				{ Mode: BindingMode.OneWayToSource, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } binding &&
 			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
-			 IsContextIndependentItemsSource(itemsBinding)) &&
+			 IsContextIndependentItemsSource(itemsBinding) || IsImplicitBinding(itemsBinding)) &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null
 				? binding : null;
 
@@ -1371,21 +1370,6 @@ namespace Microsoft.Maui.Controls
 
 		static bool IsContextIndependentItemsSource(BindingBase binding) =>
 			HasExplicitSource(binding) || HasSelfSource(binding) || HasAncestorElementSource(binding);
-
-		bool CanKeepWritableAncestorSelectionInOrder(bool fixedInlineItems)
-		{
-#if ANDROID || IOS || MACCATALYST || WINDOWS
-			// With no list reload, the index mapping only runs after a selection change.
-			if (fixedInlineItems && Handler is PickerHandler)
-				return true;
-#endif
-#if ANDROID || IOS || MACCATALYST
-			if (Handler is PickerHandler handler &&
-				!ReferenceEquals(handler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping))
-				return false;
-#endif
-			return CanReconcileEquivalentItemsInOrder();
-		}
 
 		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false, bool skipIndexMappingCheck = false,
 			bool allowStableItemsMappingCustomization = false, bool allowStableItemsSourceMappingCustomization = false)
