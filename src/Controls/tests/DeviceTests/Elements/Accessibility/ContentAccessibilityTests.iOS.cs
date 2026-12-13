@@ -1922,6 +1922,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("CheckBox")]
 	[InlineData("DatePicker")]
 	[InlineData("TimePicker")]
+	[InlineData("ProgressBar")]
+	[InlineData("ClippedProgressBar")]
 	public Task HiddenStockControlDescriptionsDoNotRescanAncestor(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1935,10 +1937,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Slider" => new Slider(),
 					"DatePicker" => new DatePicker(),
 					"TimePicker" => new TimePicker(),
+					"ProgressBar" or "ClippedProgressBar" => new ProgressBar { Progress = 0.5 },
 					_ => new CheckBox(),
 				};
 				children[i] = child;
 				child.IsVisible = false;
+				if (control == "ClippedProgressBar")
+					child.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
 				child.SetBinding(SemanticProperties.DescriptionProperty, new Binding("."));
 				child.BindingContext = "Initial action";
 				grid.Add(child);
@@ -1958,8 +1963,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"Slider" => Assert.IsType<UISlider>(handler.PlatformView),
 					"DatePicker" => Assert.IsType<DatePickerHandler>(handler).PlatformView,
 					"TimePicker" => Assert.IsType<TimePickerHandler>(handler).PlatformView,
+					"ProgressBar" or "ClippedProgressBar" => Assert.IsType<UIProgressView>(Assert.IsType<ProgressBarHandler>(handler).PlatformView),
 					_ => Assert.IsType<MauiCheckBox>(handler.PlatformView),
 				};
+				if (control == "ClippedProgressBar")
+					Assert.True(Assert.IsType<WrapperView>(handler.ContainerView).Hidden);
 				Assert.True(Assert.IsAssignableFrom<UIView>(handler.ContainerView ?? native).Hidden || native.Hidden);
 				Assert.Equal("Initial action", native.AccessibilityLabel);
 				child.BindingContext = "Updated action";
@@ -1972,6 +1980,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			if (children[0] is DatePicker or TimePicker)
 				AutomationProperties.SetIsInAccessibleTree(children[0], true);
 #endif
+			if (children[0] is ProgressBar)
+				AutomationProperties.SetIsInAccessibleTree(children[0], true);
 			children[0].IsVisible = true;
 			Assert.False(parent.PlatformView.IsAccessibilityElement);
 			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);

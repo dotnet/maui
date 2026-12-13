@@ -362,6 +362,8 @@ namespace Microsoft.Maui.Handlers
 					&& GetType() == typeof(TimePickerHandler) && view.GetType() == typeof(NativeTimePicker))
 				|| (this is SliderHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(SliderHandler) && view.GetType() == typeof(UIKit.UISlider))
+				|| (this is ProgressBarHandler { UsedPlatformViewFactory: false }
+					&& GetType() == typeof(ProgressBarHandler) && view.GetType() == typeof(UIKit.UIProgressView))
 				|| (this is SwitchHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(SwitchHandler) && view.GetType() == typeof(UIKit.UISwitch))
 				|| (this is SearchBarHandler { UsedPlatformViewFactory: false }
