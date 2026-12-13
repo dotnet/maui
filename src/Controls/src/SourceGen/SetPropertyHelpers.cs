@@ -1758,7 +1758,7 @@ static class SetPropertyHelpers
 				{
 					SyntaxKind.OpenParenToken => (rootType is not null && ExpressionAnalyzer.HasMethod(rootType, "await"))
 						|| (dataType is not null && ExpressionAnalyzer.HasMethod(dataType, "await")),
-					SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.AmpersandToken or SyntaxKind.AsteriskToken
+					SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.AmpersandToken or SyntaxKind.AsteriskToken or SyntaxKind.ExclamationToken
 						=> MemberResolver.HasMember(rootType, "await", compilation: compilation)
 							|| MemberResolver.HasMember(dataType, "await", compilation: compilation),
 					_ => false,
@@ -1771,7 +1771,10 @@ static class SetPropertyHelpers
 					var legacySource = "__source";
 					while (legacySyntax.DescendantTokens().Any(token => token.ValueText == legacySource))
 						legacySource += "_";
-					if (legacySyntax is BinaryExpressionSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: "await" } left })
+					var left = (legacySyntax as BinaryExpressionSyntax)?.Left;
+					if (left is PostfixUnaryExpressionSyntax suppress && suppress.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+						left = suppress.Operand;
+					if (left is IdentifierNameSyntax { Identifier.ValueText: "await" })
 					{
 						var receiver = MemberResolver.HasMember(dataType, "await", compilation: compilation) ? legacySource : "this";
 						legacy = legacySyntax.ReplaceNode(left, SyntaxFactory.ParseExpression($"{receiver}.@await").WithTriviaFrom(left)).ToFullString();

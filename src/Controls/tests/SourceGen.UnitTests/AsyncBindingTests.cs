@@ -221,16 +221,22 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Theory]
-	[InlineData("await!")]
-	[InlineData("(await!)")]
-	[InlineData("await !")]
-	[InlineData("await!.ToString()")]
-	public void NullForgivingAwaitNamedPagePropertyDoesNotRequireDataType(string expression)
+	[InlineData("await!", "ready")]
+	[InlineData("(await!)", "ready")]
+	[InlineData("await !", "ready")]
+	[InlineData("await!.ToString()", "ready")]
+	[InlineData("await! + ' suffix'", "ready suffix")]
+	[InlineData("await ! + ' suffix'", "ready suffix")]
+	[InlineData("await! + ' suffix'", "ready suffix", true)]
+	public void NullForgivingAwaitNamedPropertyRemainsSynchronous(string expression, string expected, bool typed = false)
 	{
-		var model = ModelCode.Replace("string PagePrefix => \"page \";", "string? @await => \"ready\";", StringComparison.Ordinal);
-		var (page, output, _) = Compile($"{{= {expression}}}", modelCode: model, typed: false);
+		var member = typed ? "public string Name => User.Name;" : "string PagePrefix => \"page \";";
+		var model = ModelCode.Replace(member, "public string? @await => \"ready\";", StringComparison.Ordinal);
+		var markup = $"{{= {expression}}}";
+		var xaml = PageXaml(markup, typed: typed).Replace("<Entry ", "<Label ", StringComparison.Ordinal);
+		var (page, output, _) = Compile(markup, modelCode: model, xaml: xaml);
 		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
-		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+		Assert.Equal(expected, Assert.IsType<Label>(page.Content).Text);
 	}
 
 	[Fact]
