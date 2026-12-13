@@ -4,6 +4,8 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+using CoreGraphics;
+using Foundation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers;
@@ -16,6 +18,8 @@ using Microsoft.Maui.Platform;
 using UIKit;
 using Xunit;
 using ContentView = Microsoft.Maui.Controls.ContentView;
+using Items = Microsoft.Maui.Controls.Handlers.Items;
+using Items2 = Microsoft.Maui.Controls.Handlers.Items2;
 using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests;
@@ -5091,6 +5095,69 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			await AssertEventually(() => !handler.PlatformView.IsAccessibilityElement &&
 				handler.PlatformView.ShouldGroupAccessibilityChildren, timeout: 5000);
 		});
+	}
+
+#pragma warning disable CS0618 // The legacy collection handler still implements supplementary views.
+	[Theory]
+	[InlineData("LegacyGroup")]
+	[InlineData("Group")]
+	[InlineData("Header")]
+	public Task RebindingRetainedSupplementaryContentRefreshesAncestorRole(string kind) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			bool grouped = kind != "Header";
+			var collection = new CollectionView
+			{
+				IsGrouped = grouped,
+				ItemsSource = grouped ? new[] { new[] { "Item" } } : null,
+			};
+			var legacy = kind == "LegacyGroup" ? CreateHandler<Items.CollectionViewHandler>(collection) : null;
+			var current = legacy is null ? CreateHandler<Items2.CollectionViewHandler2>(collection) : null;
+			using UICollectionViewCell cell = legacy is not null
+				? new Items.VerticalSupplementaryView(CGRect.Empty)
+				: new Items2.VerticalSupplementaryView2(CGRect.Empty);
+			using var probe = new RetainedSupplementaryCollectionView(cell);
+			// This collection has no UIKit data source; expose the retained cell's native content explicitly.
+			using var elementsKey = new NSString("accessibilityElements");
+			using var elements = NSArray.FromNSObjects(cell.ContentView);
+			probe.SetValueForKey(elements, elementsKey);
+			var host = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(host, "Actions");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			handler.PlatformView.AddSubview(probe);
+			probe.AddSubview(cell);
+			probe.LayoutSubviews();
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			using var index = NSIndexPath.FromItemSection(0, 0);
+			foreach (bool accessible in new[] { true, false, true })
+			{
+				var button = accessible ? new Button { Text = "Header action" } : null;
+				if (grouped)
+					collection.GroupHeaderTemplate = new DataTemplate(() => (View?)button ?? new BoxView());
+				else
+					collection.Header = (View?)button ?? new BoxView();
+
+				var rebound = legacy is not null
+					? legacy.Controller.GetViewForSupplementaryElement(probe, UICollectionElementKindSectionKey.Header, index)
+					: current!.Controller.GetViewForSupplementaryElement(probe, UICollectionElementKindSectionKey.Header, index);
+				Assert.Same(cell, rebound);
+				Assert.Same(probe, cell.Superview);
+				if (button is not null)
+					Assert.True(Assert.IsAssignableFrom<UIView>(button.Handler?.PlatformView).IsAccessibilityElement);
+
+				// Only the supplementary callback should queue a refresh on this collection.
+				probe.LayoutSubviews();
+				Assert.Equal(!accessible, handler.PlatformView.IsAccessibilityElement);
+				Assert.Equal(accessible, handler.PlatformView.ShouldGroupAccessibilityChildren);
+			}
+		});
+#pragma warning restore CS0618
+
+	sealed class RetainedSupplementaryCollectionView(UICollectionReusableView cell)
+		: Items.MauiCollectionView(CGRect.Empty, new UICollectionViewFlowLayout())
+	{
+		public override NSObject DequeueReusableSupplementaryView(NSString elementKind, NSString reuseIdentifier, NSIndexPath indexPath) => cell;
 	}
 
 	sealed class CountingBorderHandler : BorderHandler
