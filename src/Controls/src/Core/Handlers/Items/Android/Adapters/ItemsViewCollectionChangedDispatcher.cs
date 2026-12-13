@@ -1049,7 +1049,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView
 			} ||
-			(IsAnchoredCollectionWithKeepScrollOffset() && _indexScroll is null && HasOnlyBackgroundReplacements(snapshot)) ||
+			(_collectionView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } anchored &&
+			 HasScrollAnchor(anchored) && _indexScroll is null && HasOnlyBackgroundReplacements(snapshot)) ||
 			(_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } view &&
 			 (!view.IsGrouped || HasOnlyBackgroundReplacements(snapshot)));
 
@@ -1068,8 +1069,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 CanRemoveAfterFirstCarouselItem(change.OldStartingIndex)) &&
 			HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex;
 
-		bool IsAnchoredCollectionWithKeepScrollOffset() =>
-			_collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } view &&
+		static bool HasScrollAnchor(CollectionView view) =>
 			(view.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None;
 
 		bool CanRemoveAfterFirstCarouselItem(int index) =>

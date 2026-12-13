@@ -2915,6 +2915,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, ScrollAnchorMode.Start)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, false, false, ScrollAnchorMode.Start)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false, false, ScrollAnchorMode.End)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, true, false, ScrollAnchorMode.Start)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, true, false, ScrollAnchorMode.Start)]
 		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundReplacement(ItemsUpdatingScrollMode scrollMode, bool overlap, bool grouped,
 			bool replacementAfter = false, ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
 		{
