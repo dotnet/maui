@@ -1248,6 +1248,49 @@ namespace Microsoft.Maui.DeviceTests
 			public string Choice { get; set; } = "B";
 		}
 
+#if ANDROID
+		[Fact]
+		public async Task ReattachedLocalIndexPreservesItemsMapperOrderOnMove()
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			var previous = new AncestorItemContext { Index = 1, Choice = "First" };
+			var next = new AncestorItemContext { Index = 1, Choice = "Second" };
+			var picker = new Picker { BindingContext = previous };
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding("Items", BindingMode.OneWay, source: new { Items = items }));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorItemContext.Index), BindingMode.TwoWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(AncestorItemContext.Choice));
+
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+				var observed = new List<(string, int)>();
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) => observed.Add(("Items", view.SelectedIndex)));
+				picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex));
+				picker.PropertyChanged += (_, args) =>
+				{
+					if (args.PropertyName == nameof(Picker.Title))
+						items.Move(1, 0);
+				};
+				handler._mapper = mapper;
+				try
+				{
+					picker.BindingContext = next;
+
+					Assert.Equal(new[] { ("Items", 1), ("Index", 0) }, observed);
+					Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+					Assert.Equal(1, previous.Index);
+					Assert.Equal(0, next.Index);
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+			}));
+		}
+#endif
+
 		sealed class PickerOption(string text)
 		{
 			public string Text { get; } = text;

@@ -1637,7 +1637,11 @@ namespace Microsoft.Maui.Controls
 			if (DeferItemsUpdateForBindingContext())
 				return;
 
-			if (!IsApplyingBindingContext || !CanReconcileIndependentCollectionInOrder)
+			if (!IsApplyingBindingContext || !CanReconcileIndependentCollectionInOrder
+#if ANDROID
+				|| CanMapAndroidCollectionBeforeReattachedIndex()
+#endif
+				)
 				UpdateHandlerItems();
 
 			if (SelectedItem is not null)
@@ -1649,6 +1653,19 @@ namespace Microsoft.Maui.Controls
 				ClampSelectedIndex(SelectedIndex);
 			}
 		}
+
+#if ANDROID
+		bool CanMapAndroidCollectionBeforeReattachedIndex()
+		{
+			// The legacy mapper only refreshes text. Keep its callback before the index event
+			// when there is no outgoing selection binding left to protect.
+			var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+			return Handler is PickerHandler && HasExplicitItemsSourceBinding &&
+				GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+				IsImplicitBinding(indexBinding) && CanReconcileWithAppliedIndex(indexBinding) &&
+				indexBinding.HasAppliedSource(BindingContext);
+		}
+#endif
 
 		int GetSelectedIndex()
 		{
