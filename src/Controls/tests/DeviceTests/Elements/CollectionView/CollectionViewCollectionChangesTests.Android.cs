@@ -4505,6 +4505,58 @@ namespace Microsoft.Maui.DeviceTests
 			AssertGroupedScrollAfterIndexlessRootChange(false, false, unequalReplace);
 
 		[Theory]
+		[InlineData(0, 0)]
+		[InlineData(2, 62)]
+		public Task IndexlessRootReplacementPreservesOnlyTheUntouchedObservableOccurrence(int targetGroup, int expectedPosition)
+		{
+			var rows = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var other = new ObservableCollection<string> { "other" };
+			var groups = new RangeObservableCollection<IEnumerable<string>> { rows, other, rows };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var removed = source.GetGroupItemsViewSource(0);
+				var unchangedOther = source.GetGroupItemsViewSource(1);
+				var retained = source.GetGroupItemsViewSource(2);
+				var insertions = 0;
+				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
+					onInsert: _ =>
+					{
+						if (++insertions == 2)
+							groups.ReplaceWithoutIndex(0, other);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => groups.Add(new[] { "background" })).GetAwaiter().GetResult();
+					groups.Add(new[] { "appended" });
+					view.ScrollTo(60, targetGroup, ScrollToPosition.Start, animate: false);
+					await DispatchBarrier(view);
+					Assert.Equal(2, insertions);
+					Assert.Equal(-1, source.IndexOfGroupSource(removed));
+					Assert.Same(unchangedOther, source.GetGroupItemsViewSource(1));
+					Assert.Same(retained, source.GetGroupItemsViewSource(2));
+					Layout(recycler);
+					Assert.Equal(expectedPosition, Assert.IsAssignableFrom<LinearLayoutManager>(
+						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public Task IndexlessRootAddRejectsOnlyAmbiguousObservableGroupReplay(bool insertTarget) =>

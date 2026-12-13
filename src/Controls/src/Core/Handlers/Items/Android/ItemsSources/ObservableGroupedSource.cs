@@ -701,6 +701,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, NotifyCollectionChangedEventArgs logicalChange)
 		{
+			if (logicalChange is { Action: NotifyCollectionChangedAction.Replace } &&
+				FindUniqueIndexlessReplacement(logicalChange) is var replacedIndex && replacedIndex >= 0)
+			{
+				ReplaceGroups(replacedIndex, logicalChange.OldItems.Count, replacedIndex, logicalChange.NewItems, prepared);
+				RefreshMaterializedGroups(replacedIndex, replacedIndex + logicalChange.NewItems.Count);
+				return;
+			}
+
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
 			var removed = logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? logicalChange.OldItems : null;
@@ -797,6 +805,54 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			DisposeUnusedGroupSnapshots(snapshots);
 		}
 
+		int FindUniqueIndexlessReplacement(NotifyCollectionChangedEventArgs change)
+		{
+			if (_hasNonGroupItems || ContainsNonGroupItems(change.NewItems) ||
+				GetGroupReferences() is not { } before)
+				return -1;
+
+			var index = MarshalingObservableCollection.FindReplacementIndex(before, _groupSource, change);
+			if (index < 0)
+				return -1;
+
+			// The range finder accepts equality for boxed values; group occurrences require reference identity.
+			var removed = change.OldItems;
+			var added = change.NewItems;
+			var changed = removed.Count != added.Count;
+			for (int n = 0; n < before.Length; n++)
+			{
+				var expected = n < index ? _groupSource[n] :
+					n < index + removed.Count ? removed[n - index] : _groupSource[n + added.Count - removed.Count];
+				if (!ReferenceEquals(before[n], expected))
+					return -1;
+			}
+			for (int n = 0; n < added.Count; n++)
+			{
+				if (!ReferenceEquals(_groupSource[index + n], added[n]))
+					return -1;
+				changed = changed || !ReferenceEquals(added[n], removed[n]);
+			}
+			// Retain the existing fallback for an indexless replacement with no membership change.
+			return changed ? index : -1;
+		}
+
+		object[] GetGroupReferences()
+		{
+			var references = new object[_groups.Count];
+			for (int n = 0; n < references.Length; n++)
+			{
+				references[n] = _groups[n] switch
+				{
+					ObservableItemsSource child => child.OriginalCollection,
+					ListSource list => list.OriginalSource,
+					_ => null
+				};
+				if (references[n] is null)
+					return null;
+			}
+			return references;
+		}
+
 		int FindUniqueIndexlessMove(int destination, IList moved)
 		{
 			if (_groups.Count != _groupSource.Count || destination < 0 || destination > _groupSource.Count - moved.Count)
@@ -814,21 +870,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		int FindUniqueIndexlessRemoval(IList after, IList removed)
 		{
-			if (removed is not { Count: > 0 } || _hasNonGroupItems || _groups.Count - after.Count != removed.Count)
+			if (removed is not { Count: > 0 } || _hasNonGroupItems || _groups.Count - after.Count != removed.Count ||
+				GetGroupReferences() is not { } before)
 				return -1;
-
-			var before = new object[_groups.Count];
-			for (int n = 0; n < before.Length; n++)
-			{
-				before[n] = _groups[n] switch
-				{
-					ObservableItemsSource child => child.OriginalCollection,
-					ListSource list => list.OriginalSource,
-					_ => null,
-				};
-				if (before[n] is null)
-					return -1;
-			}
 
 			// Reversing the change turns removal into insertion. Verify reference identity
 			// as well, since the item matcher also accepts equal boxed values.
