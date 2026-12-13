@@ -67,7 +67,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_resourceScopeReplays;
 
-		enum WalkKind { Subtree, Class, Children, Reparent, ResourceScope, State, ThicknessRefresh, ActiveThicknessRefresh, ParentValueRefresh }
+		enum WalkKind { Subtree, Class, Children, Reparent, ResourceScope, State, ThicknessRefresh, ParentValueRefresh }
 
 		public static void ApplyInScope(Element element, bool parentChanged)
 		{
@@ -137,9 +137,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 							parentValueReplays[next.Element] = (parentValueReplays[next.Element].Count, false);
 						ApplySubtree(next.Element, next.Element.GetStyleSheetsInScope(cascadeOrder: true));
 					}
-					else if (next.Kind is WalkKind.ThicknessRefresh or WalkKind.ActiveThicknessRefresh)
+					else if (next.Kind == WalkKind.ThicknessRefresh)
 					{
-						if (next.Kind == WalkKind.ActiveThicknessRefresh && s_thicknessReplays is { } thicknessReplays)
+						if (s_thicknessReplays is { } thicknessReplays)
 							thicknessReplays[next.Element] = (thicknessReplays[next.Element].Count, false);
 						if (s_states.TryGetValue(next.Element, out var state) && state.UsesThicknessFallback)
 							ApplySubtree(next.Element, state.AppliedSheets);
@@ -275,19 +275,15 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		public static void OnImplicitStyleChanged(Element element)
 		{
-			if (s_walking && ReferenceEquals(element, s_applyingValues))
+			if (s_walking)
 			{
 				// The active write may not have published its first thickness fallback yet.
-				QueueCallbackReplay(element, WalkKind.ActiveThicknessRefresh, ref s_thicknessReplays);
+				if (ReferenceEquals(element, s_applyingValues)
+					|| (s_states.TryGetValue(element, out var applied) && applied.UsesThicknessFallback))
+					QueueCallbackReplay(element, WalkKind.ThicknessRefresh, ref s_thicknessReplays);
 			}
 			else if (s_states.TryGetValue(element, out var state) && state.UsesThicknessFallback)
-			{
-				// Earlier queued walks may replace this element's stylesheet scope before the refresh runs.
-				if (s_walking)
-					(s_pendingWalks ??= new()).Enqueue((element, null, WalkKind.ThicknessRefresh));
-				else
-					Apply(element, state.AppliedSheets);
-			}
+				Apply(element, state.AppliedSheets);
 		}
 
 		static bool RestyleStateDependentDescendants(Element element)

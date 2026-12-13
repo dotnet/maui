@@ -576,6 +576,42 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void ImplicitMarginRefreshBoundsRepeatingSiblingChanges()
+		{
+			var first = new Label();
+			var second = new Label();
+			first.Resources["spacing"] = new Thickness(10);
+			second.Resources["spacing"] = new Thickness(10);
+			var page = new ContentPage { Content = new StackLayout { Children = { first, second } } };
+			page.Resources.Add(new Controls.Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = View.MarginProperty, Value = new DynamicResource("spacing") } },
+			});
+			page.Resources.Add(StyleSheet.FromString("label { margin-left: 1; }"));
+			Assert.Equal(new Thickness(1, 10, 10, 10), first.Margin);
+			Assert.Equal(new Thickness(1, 10, 10, 10), second.Margin);
+
+			var firstChanges = 0;
+			var secondChanges = 0;
+			// Cap the callbacks so a regression fails the assertion instead of hanging the test.
+			first.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Margin) && ++firstChanges <= 12)
+					second.Resources["spacing"] = new Thickness(firstChanges % 2 == 0 ? 10 : 20);
+			};
+			second.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Margin) && ++secondChanges <= 12)
+					first.Resources["spacing"] = new Thickness(secondChanges % 2 == 0 ? 20 : 10);
+			};
+
+			first.Resources["spacing"] = new Thickness(20);
+
+			Assert.InRange(firstChanges, 2, 5);
+			Assert.InRange(secondChanges, 2, 4);
+		}
+
+		[Fact]
 		public void ImplicitMarginRefreshDuringCssWalkKeepsNewStylesheet()
 		{
 			var trigger = new Label { StyleId = "trigger" };
