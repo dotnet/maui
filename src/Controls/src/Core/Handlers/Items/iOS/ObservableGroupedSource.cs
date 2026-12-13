@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
 		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
-		List<ObservableItemsSource> _groups = new List<ObservableItemsSource>();
+		readonly Dictionary<int, ObservableItemsSource> _groups = new();
 		Dictionary<int, (object Group, ListSource Items)> _deferredGroups;
 		volatile bool _materializeDeferredGroups;
 
@@ -98,7 +98,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public IItemsViewSource GroupItemsViewSource(NSIndexPath indexPath)
 		{
-			return _groups[indexPath.Section];
+			return _groups.GetValueOrDefault(indexPath.Section);
 		}
 
 		public int ItemCountInGroup(nint group)
@@ -131,11 +131,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ClearGroupTracking()
 		{
-			for (int n = _groups.Count - 1; n >= 0; n--)
-			{
-				_groups[n].Dispose();
-				_groups.RemoveAt(n);
-			}
+			foreach (var child in _groups.Values)
+				child.Dispose();
+			_groups.Clear();
 		}
 
 		internal void InvalidateDeferredGroups() => _deferredGroups?.Clear();
@@ -203,7 +201,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (IsDeferredGroup(group))
 				{
-					foreach (var child in _groups)
+					foreach (var child in _groups.Values)
 						child.ReconcileCountForReload();
 
 					return true;
@@ -220,9 +218,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			Dictionary<int, ObservableItemsSource> retained = null;
 			// Keep the child that owns pending notifications for a retained section snapshot.
-			foreach (var previous in _groups)
+			foreach (var (oldSection, previous) in _groups)
 			{
-				var section = change is not null ? MoveGroupIndex(previous.Section, change) : -1;
+				var section = change is not null ? MoveGroupIndex(oldSection, change) : -1;
 				if (section >= 0 && _deferredGroups?.ContainsKey(section) == true)
 					(retained ??= new()).Add(section, previous);
 				else
@@ -240,14 +238,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						if (previous.TryReuseDeferredGroup(list, n))
 						{
-							_groups.Add(previous);
+							_groups.Add(n, previous);
 							continue;
 						}
 						previous.Dispose();
 					}
 
 					_weakSelf ??= new(this);
-					_groups.Add(new ObservableItemsSource(list, controller, n, _weakSelf));
+					_groups.Add(n, new ObservableItemsSource(list, controller, n, _weakSelf));
 				}
 			}
 
@@ -540,18 +538,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!_deferredGroups.TryGetValue(groupIndex, out var snapshot) || !IsSameGroup(snapshot.Group, group))
 			{
 				// First materialization already includes edits waiting for their main-thread callbacks.
-				ObservableItemsSource child = null;
-				if (group is INotifyCollectionChanged)
-				{
-					foreach (var candidate in _groups)
-					{
-						if (candidate.Section == groupIndex && candidate.BeginDeferredGroupMaterialization(items))
-						{
-							child = candidate;
-							break;
-						}
-					}
-				}
+				var child = group is INotifyCollectionChanged &&
+					_groups.TryGetValue(groupIndex, out var candidate) &&
+					candidate.BeginDeferredGroupMaterialization(items) ? candidate : null;
 				snapshot = (group, new ListSource(items));
 				_deferredGroups[groupIndex] = snapshot;
 				child?.SetDeferredGroupCount(snapshot.Items.Count);

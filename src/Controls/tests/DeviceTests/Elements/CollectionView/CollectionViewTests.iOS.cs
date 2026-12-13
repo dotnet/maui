@@ -3045,13 +3045,16 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task FirstGroupMaterializationDoesNotReplayQueuedInsert()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FirstGroupMaterializationDoesNotReplayQueuedInsert(bool nonNotifyingSibling)
 		{
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var group = new ObservableGeneratingGroup();
-				var groups = new ObservableCollection<IEnumerable> { new ObservableCollection<string> { "Sibling" } };
+				IEnumerable sibling = nonNotifyingSibling ? new[] { "Sibling" } : new ObservableCollection<string> { "Sibling" };
+				var groups = new ObservableCollection<IEnumerable> { sibling };
 				using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
 				controller.CollectionView.Hidden = true;
 				using var source = new ObservableGroupedSource(groups, controller, materializeDeferredGroups: true);
@@ -3082,6 +3085,22 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal("Item 3", source[first].ToString());
 				using var second = NSIndexPath.FromItemSection(1, 1);
 				Assert.Same(projected, source[second]);
+
+				if (nonNotifyingSibling)
+				{
+					groups.Add(group);
+					using var duplicate = NSIndexPath.FromItemSection(0, 2);
+					var duplicateRow = source[duplicate];
+					var firstChild = source.GroupItemsViewSource(first);
+					var duplicateChild = source.GroupItemsViewSource(duplicate);
+					Assert.NotSame(firstChild, duplicateChild);
+
+					groups.Move(1, 2);
+
+					Assert.Same(duplicateChild, source.GroupItemsViewSource(first));
+					Assert.Same(firstChild, source.GroupItemsViewSource(duplicate));
+					Assert.Same(duplicateRow, source[first]);
+				}
 			});
 		}
 
