@@ -651,8 +651,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_pendingNativeRangeChanges is { } ranges)
 			{
 				// Adjacent callbacks can publish a boundary that neither covers alone.
-				while (rangeIndex < ranges.Count && ranges[rangeIndex].End < position)
-					rangeIndex++;
+				rangeIndex = FindFirstTouchingNativeRange(ranges, position);
 
 				var next = rangeIndex;
 				while (next < ranges.Count && ranges[next].Start <= end)
@@ -704,6 +703,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (CanReconcileNativeCount(_groups[n]))
 					_groupCounts[n] = _groups[n].Count;
 			}
+		}
+
+		internal static int FindFirstTouchingNativeRange(IReadOnlyList<(int Start, long End)> ranges, int position)
+		{
+			var high = ranges.Count;
+			if (high == 0 || ranges[high - 1].End < position)
+				return high;
+
+			var low = 0;
+			while (low < high)
+			{
+				var mid = low + (high - low) / 2;
+				if (ranges[mid].End < position)
+					low = mid + 1;
+				else
+					high = mid;
+			}
+
+			return low;
 		}
 
 		void MarkUnreconciledNativeRange(int position, int change)

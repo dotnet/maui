@@ -4621,6 +4621,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(9_999, 4_999, 14)]
+		[InlineData(10_000, 4_999, 14)]
+		[InlineData(10_001, 5_000, 1)]
+		public void NativeChangeLookupDoesNotScanDisjointPrefix(int position, int firstTouchingRange, int maxReads)
+		{
+			var ranges = new IndexReadCountingNativeRanges(
+				Enumerable.Range(0, 5_000).Select(index => (index * 2 + 1, index * 2 + 2L)).ToArray());
+
+			Assert.Equal(firstTouchingRange, ObservableGroupedSource.FindFirstTouchingNativeRange(ranges, position));
+			Assert.InRange(ranges.IndexReads, 1, maxReads);
+		}
+
+		sealed class IndexReadCountingNativeRanges(IList<(int Start, long End)> ranges)
+			: Collection<(int Start, long End)>(ranges), IReadOnlyList<(int Start, long End)>
+		{
+			public int IndexReads { get; private set; }
+
+			(int Start, long End) IReadOnlyList<(int Start, long End)>.this[int index]
+			{
+				get
+				{
+					IndexReads++;
+					return this[index];
+				}
+			}
+		}
+
+		[Theory]
 		[InlineData(false, "forward")]
 		[InlineData(true, "forward")]
 		[InlineData(false, "backward")]
