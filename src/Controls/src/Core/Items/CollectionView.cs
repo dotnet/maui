@@ -24,6 +24,9 @@ namespace Microsoft.Maui.Controls
 	/// restores immediate lookup and insertion notification outside native layout when the queue contains only indexed background
 	/// replacements in the same ungrouped collection or the same uniquely occurring group and the insertion is at the
 	/// end or after every queued replacement range.
+	/// In an ungrouped collection with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, this also applies
+	/// to a tail append from an adapter observer during a background insertion notification. Register the observer
+	/// before attaching the adapter so RecyclerView receives the original insertion before the nested notification.
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
 	/// uniquely occurring groups when no other changes are pending.
 	/// In either scroll mode, this switch also lets an append of new list groups to the root precede indexed

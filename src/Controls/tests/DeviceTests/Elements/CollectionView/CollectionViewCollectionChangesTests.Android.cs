@@ -2057,6 +2057,68 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task ObserverTailAppendCanOvertakeOnlyBackgroundReplacements(bool synchronous, bool pendingInsertion)
+		{
+			var items = new ObservableCollection<object> { "a", "b", "c" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var inline = synchronous && !pendingInsertion;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, onFirstInsert: _ =>
+				{
+					Assert.Equal(4, adapter.ItemCount);
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						items.Add("e");
+						Assert.Equal(inline ? 5 : 4, adapter.ItemCount);
+						Assert.Equal(inline ? 4 : -1, adapter.GetPositionForItem("e"));
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+				});
+				recycler.SetAdapter(null);
+				// RecyclerView must observe the original insertion before the nested one.
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						items.Add("d");
+						if (pendingInsertion)
+							items.Insert(0, "x");
+						else
+							items[0] = "x";
+					}).GetAwaiter().GetResult();
+
+					await DispatchBarrier(view);
+					Assert.Equal(inline ? new[] { "insert:3:1|a,b,c,d", "insert:4:1|a,b,c,d,e", "change:0:1|x,b,c,d,e" } :
+						pendingInsertion ? new[] { "insert:3:1|a,b,c,d", "insert:0:1|x,a,b,c,d", "insert:5:1|x,a,b,c,d,e" } :
+						new[] { "insert:3:1|a,b,c,d", "change:0:1|x,b,c,d", "insert:4:1|x,b,c,d,e" }, observer.Events);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(NotifyCollectionChangedAction.Replace, false)]
 		[InlineData(NotifyCollectionChangedAction.Add, false)]
 		[InlineData(NotifyCollectionChangedAction.Remove, false)]

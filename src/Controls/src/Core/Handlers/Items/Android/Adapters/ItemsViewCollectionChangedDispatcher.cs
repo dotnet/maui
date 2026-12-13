@@ -37,6 +37,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		volatile int _pendingMainThreadChangeCount;
 		int _pendingReentrantReplacementCount;
 		bool _deliveringBackgroundChange;
+		bool _deliveringBackgroundInsertion;
 		bool _deliveringMainThreadChange;
 		bool _deliveringSelection;
 		bool _reorderingPlainGroup;
@@ -977,8 +978,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool CanDeliverInsertionInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
 			// Keep queued notification order by default. Apps that need the old immediate
 			// lookup can opt into overtaking background replacements.
-			!_deliveringBackgroundChange && !_deliveringSelection &&
+			!_deliveringSelection &&
 			change is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0, NewItems.Count: > 0 } &&
+			(!_deliveringBackgroundChange ||
+			 (_deliveringBackgroundInsertion && change.NewStartingIndex == snapshot.Count &&
+			  !IsReorderingAhead && _indexScroll is null &&
+			  _collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset })) &&
 			(change.NewStartingIndex == snapshot.Count ||
 			 (change.NewStartingIndex < snapshot.Count && _replacementMaxEnd <= change.NewStartingIndex &&
 			  !_deliveringMainThreadChange && !IsReorderingAhead && _indexScroll is null)) &&
@@ -1306,6 +1312,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					try
 					{
 						_deliveringBackgroundChange = pending.Kind == PendingKind.BackgroundChange;
+						_deliveringBackgroundInsertion = _deliveringBackgroundChange && pending.Change?.Action == NotifyCollectionChangedAction.Add;
 						_deliveringMainThreadChange = pending.Kind is PendingKind.MainThreadChange or PendingKind.ReentrantReplacement;
 						_deliveringSelection = pending.Kind == PendingKind.Selection;
 						if (_indexScroll is { Index: >= 0 } scroll && pending.Change is { } change &&
@@ -1319,6 +1326,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					finally
 					{
 						_deliveringBackgroundChange = false;
+						_deliveringBackgroundInsertion = false;
 						_deliveringMainThreadChange = false;
 						_deliveringSelection = false;
 					}
