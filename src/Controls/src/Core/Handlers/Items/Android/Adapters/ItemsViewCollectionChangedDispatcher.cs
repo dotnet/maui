@@ -1106,7 +1106,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 IsSynchronousAppendEnabled() && HasOnlyBackgroundReplacements(snapshot)) ||
 			(_carouselView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
 			 HasOnlyBackgroundReplacements(snapshot)) ||
-			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepLastItemInView } &&
+			(_carouselView is { Loop: false,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
 			 _recyclerView is MauiCarouselRecyclerView { IsInitialized: true } && !IsReorderingAhead &&
 			 _pendingSelectionCount == 0 && _indexScroll is null && snapshot.OriginalCollection is IList &&
 			 _indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) && _orderedRemovalCount == 0 &&

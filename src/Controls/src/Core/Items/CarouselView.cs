@@ -47,6 +47,7 @@ namespace Microsoft.Maui.Controls
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
 	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, an unaffected replacement in such a source
 	/// can also precede a trailing insertion.
+	/// With <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, this also applies to a tail append.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, an indexed UI-thread move can also precede
 	/// disjoint indexed background replacements, and an indexed removal can precede replacements before the removed
 	/// range if the current position remains valid. Changes still wait during native layout or pending selection replay.

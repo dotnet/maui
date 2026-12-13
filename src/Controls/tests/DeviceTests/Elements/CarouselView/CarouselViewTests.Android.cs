@@ -387,6 +387,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false, 3)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false, 0)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false, 3)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, false, false, 0)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, false, 3)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, false, 0)]
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, false, false, 2)]
