@@ -1312,6 +1312,49 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task QueuedSiblingResetBeforeOuterPrependPreservesUnchangedDeferredSelection()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var sibling = new ObservableCollection<string> { "Sibling" };
+				var groups = new ObservableCollection<System.Collections.IEnumerable> { new ProjectingNotifyingGroup(), sibling };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+					SelectionMode = SelectionMode.Multiple
+				};
+				collectionView.ItemTapped += (_, _) => { };
+
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var selected = holder.View.BindingContext;
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
+
+				var worker = new System.Threading.Thread(() =>
+				{
+					sibling.Clear();
+					groups.Insert(0, new[] { "Prefix" });
+				});
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+
+				var adapter = platform.GetAdapter();
+				var source = Assert.IsType<ObservableGroupedSource>(Assert.IsAssignableFrom<IItemsViewAdapter>(adapter).ItemsSource);
+				await AssertEventually(() => source.GroupCount == 3 && adapter.ItemCount == 3);
+				LayoutAndGetViewHolder(platform);
+				var rebound = Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(1));
+				Assert.Same(selected, rebound.View.BindingContext);
+				Assert.True(rebound.IsSelected);
+				Assert.True(rebound.ItemView.PerformClick());
+				Assert.Empty(collectionView.SelectedItems);
+			});
+		}
+
 		[Fact(DisplayName = "CollectionView with SelectionMode None should not have click listeners")]
 		public async Task SelectionModeNoneDoesNotSetClickListeners()
 		{

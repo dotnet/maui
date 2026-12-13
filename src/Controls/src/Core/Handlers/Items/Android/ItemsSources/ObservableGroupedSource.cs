@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -22,6 +23,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _hasLiveCountGroups;
 		bool _buildingGroupOffsets;
 		bool _disposed;
+		int _queuedOuterChanges;
 		ConditionalWeakTable<object, object> _tapSelections;
 		static readonly object NullTapSelection = new();
 		readonly WeakNotifyCollectionChangedProxy _proxy;
@@ -204,7 +206,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// the changes)
 		public void NotifyDataSetChanged()
 		{
-			UpdateGroupTracking(childChange: true);
+			// A queued outer edit has not updated the displayed group indices yet.
+			if (HasDeferredItems && _dispatchedGroupSource is null && Volatile.Read(ref _queuedOuterChanges) != 0)
+				_groupOffsets.Invalidate();
+			else
+				UpdateGroupTracking(childChange: true);
 			_notifier.NotifyDataSetChanged();
 		}
 
@@ -499,8 +505,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (dispatcher.IsDispatchRequired)
 			{
 				// The indices in this notification describe this version of the outer list.
-				var groups = new ArrayList(_liveGroupSource);
-				dispatcher.Dispatch(() => CollectionChanged(args, groups));
+				Interlocked.Increment(ref _queuedOuterChanges);
+				var dispatched = false;
+				try
+				{
+					var groups = new ArrayList(_liveGroupSource);
+					dispatched = dispatcher.Dispatch(() =>
+					{
+						try
+						{
+							CollectionChanged(args, groups);
+						}
+						finally
+						{
+							Interlocked.Decrement(ref _queuedOuterChanges);
+						}
+					});
+				}
+				finally
+				{
+					if (!dispatched)
+						Interlocked.Decrement(ref _queuedOuterChanges);
+				}
 			}
 			else
 			{
