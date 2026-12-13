@@ -2709,10 +2709,9 @@ namespace Microsoft.Maui.DeviceTests
 				GroupHeaderTemplate = template,
 				GroupFooterTemplate = template
 			};
-			collectionView.ItemTappedCommand = new Command(() => { });
-
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
+				handler.PlatformView.IsItemInvokedEnabled = true;
 				await AssertEventually(() =>
 					handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>() is { } realized &&
 					realized.TryGetElement(0) is UI.Xaml.Controls.ItemContainer &&
@@ -2725,10 +2724,16 @@ namespace Microsoft.Maui.DeviceTests
 				var item = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(1));
 				var footer = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(2));
 				var itemPeer = GetPeer(item);
+				var headerPeer = GetPeer(header);
+				var footerPeer = GetPeer(footer);
 
-				Assert.Null(GetPeer(header).GetPattern(PatternInterface.Invoke));
+				Assert.IsAssignableFrom<IInvokeProvider>(headerPeer.GetPattern(PatternInterface.Invoke));
+				Assert.IsAssignableFrom<IInvokeProvider>(footerPeer.GetPattern(PatternInterface.Invoke));
+
+				collectionView.ItemTappedCommand = new Command(() => { });
+				Assert.Null(headerPeer.GetPattern(PatternInterface.Invoke));
 				Assert.IsAssignableFrom<IInvokeProvider>(itemPeer.GetPattern(PatternInterface.Invoke));
-				Assert.Null(GetPeer(footer).GetPattern(PatternInterface.Invoke));
+				Assert.Null(footerPeer.GetPattern(PatternInterface.Invoke));
 
 				// Simulate the role change that occurs when the factory rebinds a cached container.
 				var wrapper = Assert.IsType<ElementWrapper>(item.Child);
@@ -2743,6 +2748,9 @@ namespace Microsoft.Maui.DeviceTests
 				}
 
 				Assert.IsAssignableFrom<IInvokeProvider>(itemPeer.GetPattern(PatternInterface.Invoke));
+				collectionView.ItemTappedCommand = null;
+				Assert.IsAssignableFrom<IInvokeProvider>(headerPeer.GetPattern(PatternInterface.Invoke));
+				Assert.IsAssignableFrom<IInvokeProvider>(footerPeer.GetPattern(PatternInterface.Invoke));
 			});
 
 			static AutomationPeer GetPeer(FrameworkElement element) =>
