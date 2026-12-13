@@ -864,7 +864,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			_unreconciledNativeCountChange = null;
+			if (_unreconciledNativeCountChange is { } pendingCount && (long)position + count > pendingCount.Start)
+			{
+				// At or after the pending structural edit, cached offsets may not match the notification.
+				_nativeGroupCountsUncertain = true;
+				_unreconciledNativeCountChange = null;
+			}
 			_pendingNativeGrowth = null;
 			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 				return;
@@ -919,6 +924,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (Math.Min(liveEnd, publishedEnd) - (group.HasFooter ? 1 : 0) < position
 						|| Math.Max(liveEnd, publishedEnd) + (_hasGroupHeaders ? 1L : 0) > end)
 					{
+						if (_unreconciledNativeCountChange != null)
+						{
+							_nativeGroupCountsUncertain = true;
+							_unreconciledNativeCountChange = null;
+							return;
+						}
+
 						if (overflow is not null)
 						{
 							overflow.Add((position, end));
