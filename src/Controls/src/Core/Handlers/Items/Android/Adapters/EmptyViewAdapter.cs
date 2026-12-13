@@ -709,7 +709,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
 				Grid { Count: 1, HeightRequest: -1 } grid when element.GetType() == typeof(Grid) &&
 					!hasStatesOrTriggers && !inheritsDisabled && HasOnlyEmptyGridChildren(grid) =>
-					element.HasBindingsOtherThan(IsPlainContainerNonSizingBinding),
+					element.HasBindingsOtherThan(static (property, binding) =>
+						IsPlainContainerNonSizingBinding(property, binding) ||
+						(IsSemanticTextProperty(property) && HasExplicitSource(binding))),
 				StackBase { Count: > 0, IsEnabled: true } container when !hasStatesOrTriggers && !inheritsDisabled &&
 					(container.GetType() == typeof(VerticalStackLayout) || container.GetType() == typeof(HorizontalStackLayout)) &&
 					HasOnlyEmptyGridChildren(container) =>

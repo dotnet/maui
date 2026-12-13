@@ -1001,6 +1001,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false)]
+		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView))]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
