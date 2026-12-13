@@ -4933,9 +4933,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task FragmentedNativeChangesRecoverGroupCountsOnlyAfterCompleteCoverage(bool completeCoverage)
+		[InlineData(0)]
+		[InlineData(198)]
+		[InlineData(200)]
+		public async Task FragmentedNativeChangesRecoverGroupCountsOnlyAfterCompleteCoverage(int lastEvenPosition)
 		{
 			SetupBuilder();
 
@@ -4956,13 +4957,14 @@ namespace Microsoft.Maui.DeviceTests
 					first.RemoveRange(1, 200);
 					for (var position = 199; position > 0; position -= 2)
 						adapter.NotifyItemChanged(position);
-					if (completeCoverage)
+					if (lastEvenPosition > 0)
 					{
-						for (var position = 2; position <= 200; position += 2)
+						for (var position = 2; position <= lastEvenPosition; position += 2)
 							adapter.NotifyItemChanged(position);
 						adapter.NotifyItemChanged(201);
 					}
 
+					var completeCoverage = lastEvenPosition == 200;
 					groups.RemoveAt(0);
 					if (completeCoverage)
 						Assert.Equal((0, 1), Assert.Single(observer.Removals));
