@@ -4622,6 +4622,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(true, "Grid")]
 	[InlineData(false, "ActivityIndicator")]
 	[InlineData(true, "ActivityIndicator")]
+	[InlineData(false, "ScrollView")]
+	[InlineData(true, "ScrollView")]
 	public async Task DecorativeWindowListenerRefreshesSiblingRoleOnAddAndRemove(bool listenOnWrapper, string control)
 	{
 		var sibling = new BoxView();
@@ -4629,9 +4631,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			"Grid" => new Grid { new BoxView() },
 			"ActivityIndicator" => new ActivityIndicator { IsRunning = true, IsVisible = false },
+			"ScrollView" => new ScrollView { IsVisible = false, Content = new BoxView() },
 			_ => new BoxView(),
 		};
-		if (listenOnWrapper || control != "BoxView")
+		if (listenOnWrapper || control is "Grid" or "ActivityIndicator")
 			decoration.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
 		var layout = new VerticalStackLayout { sibling };
 		var host = new ContentView { Content = layout, WidthRequest = 120, HeightRequest = 120 };
@@ -4644,6 +4647,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				"Grid" => CreateHandler<LayoutHandler>(decoration),
 				"ActivityIndicator" => CreateHandler<ActivityIndicatorHandler>(decoration),
+				"ScrollView" => CreateHandler<ScrollViewHandler>(decoration),
 				_ => CreateHandler<BoxViewHandler>(decoration),
 			};
 			var nativeDecoration = listenOnWrapper ? (UIView)Assert.IsType<WrapperView>(decorationHandler.ContainerView)

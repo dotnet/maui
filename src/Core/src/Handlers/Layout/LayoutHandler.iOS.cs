@@ -150,7 +150,8 @@ namespace Microsoft.Maui.Handlers
 			if (child is IScrollView scrollContent && child.Handler is ScrollViewHandler scrollHandler
 				&& scrollHandler.GetType() == typeof(ScrollViewHandler)
 				&& ScrollViewHandler.PlatformViewFactory is null && scrollHandler.UsesOnlyFrameworkMappings
-				&& scrollHandler.PlatformView is { } scrollView && scrollView.GetType() == typeof(Platform.MauiScrollView)
+				&& scrollHandler.PlatformView is { HasMovedToWindowListeners: false } scrollView
+				&& scrollView.GetType() == typeof(Platform.MauiScrollView)
 				&& (ReferenceEquals(scrollView, childPlatformView)
 					|| (childPlatformView.GetType() == typeof(WrapperView)
 						&& ReferenceEquals(scrollHandler.ContainerView, childPlatformView)
