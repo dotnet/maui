@@ -23,15 +23,20 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var refreshView = CreateRefreshView(withIndicator);
 				refreshView.RefreshColor = Colors.Red;
+				var handler = CreateHandler<CustomRefreshViewHandler>(refreshView);
+				if (withIndicator)
+					handler.ReplacementTintColor = UIColor.Green;
 				var layout = new Grid { refreshView };
 
 				await AttachAndRun<LayoutHandler>(layout, async _ =>
 				{
-					var platformView = (MauiRefreshView)refreshView.Handler.PlatformView;
+					Assert.Same(handler, refreshView.Handler);
+					var platformView = handler.PlatformView;
 					var firstScrollView = (UIScrollView)refreshView.Content.Handler.PlatformView;
 					await AssertEventually(() => platformView.RefreshControl.Superview == firstScrollView);
 					var firstControl = platformView.RefreshControl;
 					var expectedTint = firstControl.TintColor;
+					Assert.Equal(CustomRefreshViewHandler.RefreshControlIdentifier, firstControl.AccessibilityIdentifier);
 					using var title = new Foundation.NSAttributedString("Pull to refresh", foregroundColor: UIColor.Red);
 					firstControl.AttributedTitle = title;
 					firstControl.BackgroundColor = UIColor.Blue;
@@ -46,7 +51,8 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Null(firstControl.Superview);
 					Assert.NotSame(firstControl, firstScrollView.RefreshControl);
 					Assert.Same(secondControl, secondScrollView.RefreshControl);
-					Assert.Equal(expectedTint, secondControl.TintColor);
+					Assert.Equal(CustomRefreshViewHandler.RefreshControlIdentifier, secondControl.AccessibilityIdentifier);
+					Assert.Equal(handler.ReplacementTintColor ?? expectedTint, secondControl.TintColor);
 					Assert.Equal(UIColor.Blue, secondControl.BackgroundColor);
 					Assert.True(secondControl.AttributedTitle?.IsEqual(title) == true);
 					Assert.True(secondControl.Enabled);
@@ -56,13 +62,48 @@ namespace Microsoft.Maui.DeviceTests
 
 					firstControl.SendActionForControlEvents(UIControlEvent.ValueChanged);
 					Assert.False(refreshView.IsRefreshing);
+					Assert.Equal(0, handler.NativeRefreshCount);
 
 					secondControl.SendActionForControlEvents(UIControlEvent.ValueChanged);
 					Assert.True(refreshView.IsRefreshing);
+					Assert.Equal(1, handler.NativeRefreshCount);
 
 					refreshView.IsRefreshing = false;
 				});
 			});
+		}
+
+		sealed class CustomRefreshViewHandler : RefreshViewHandler
+		{
+			public const string RefreshControlIdentifier = "custom-refresh";
+
+			public int NativeRefreshCount { get; private set; }
+
+			public UIColor ReplacementTintColor { get; set; }
+
+			protected override void ConnectHandler(MauiRefreshView platformView)
+			{
+				base.ConnectHandler(platformView);
+				platformView.RefreshControl.AccessibilityIdentifier = RefreshControlIdentifier;
+				platformView.RefreshControl.ValueChanged += OnNativeRefresh;
+			}
+
+			protected override void DisconnectHandler(MauiRefreshView platformView)
+			{
+				platformView.RefreshControl.ValueChanged -= OnNativeRefresh;
+				base.DisconnectHandler(platformView);
+			}
+
+			protected override void OnRefreshControlReplaced(UIRefreshControl previous, UIRefreshControl current)
+			{
+				base.OnRefreshControlReplaced(previous, current);
+				previous.ValueChanged -= OnNativeRefresh;
+				current.ValueChanged += OnNativeRefresh;
+				if (ReplacementTintColor is not null)
+					current.TintColor = ReplacementTintColor;
+			}
+
+			void OnNativeRefresh(object sender, System.EventArgs e) => NativeRefreshCount++;
 		}
 
 		[Fact]

@@ -26,7 +26,16 @@ namespace Microsoft.Maui.Platform
 		UIView? _contentView;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		IndicatorRefreshControl _refreshControl;
+
+		/// <summary>Gets the native control currently used to handle pull-to-refresh.</summary>
+		/// <remarks>
+		/// Moving to another scroll view may replace this control, even without a custom indicator.
+		/// Subscriptions made directly to an old control do not transfer. Custom handlers can override
+		/// <see cref="Handlers.RefreshViewHandler.OnRefreshControlReplaced(UIRefreshControl, UIRefreshControl)"/>
+		/// to move subscriptions and reapply customizations.
+		/// </remarks>
 		public UIRefreshControl RefreshControl => _refreshControl;
+
 		WeakReference<UIScrollView>? _attachedScrollView;
 		bool _attachViaRefreshControlProperty;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The handler passes a callback that only holds weak references.")]
@@ -320,6 +329,7 @@ namespace Microsoft.Maui.Platform
 
 			_refreshControl = new IndicatorRefreshControl
 			{
+				AccessibilityIdentifier = previous.AccessibilityIdentifier,
 				AttributedTitle = previous.AttributedTitle,
 				TintColor = previous.TintColor,
 				BackgroundColor = previous.BackgroundColor,

@@ -46,6 +46,17 @@ namespace Microsoft.Maui.Handlers
 			base.DisconnectHandler(platformView);
 		}
 
+		/// <summary>Called when the native refresh control is replaced, before the new control is attached to scroll content.</summary>
+		/// <param name="previous">The detached refresh control.</param>
+		/// <param name="current">The replacement refresh control.</param>
+		/// <remarks>
+		/// Override this method to remove native event subscriptions from <paramref name="previous"/>
+		/// and add them to <paramref name="current"/>, or to reapply native customizations.
+		/// </remarks>
+		protected virtual void OnRefreshControlReplaced(UIRefreshControl previous, UIRefreshControl current)
+		{
+		}
+
 		public static void MapBackground(IRefreshViewHandler handler, IRefreshView view)
 			=> handler.PlatformView.RefreshControl.UpdateBackground(view);
 
@@ -123,6 +134,7 @@ namespace Microsoft.Maui.Handlers
 				{
 					handler.UpdateValue(nameof(IRefreshView.Background));
 					handler.UpdateValue(nameof(IRefreshView.RefreshColor));
+					handler.OnRefreshControlReplaced(previous, current);
 				}
 			}
 
