@@ -219,30 +219,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return _groupSource[groupIndex];
 		}
 
-		internal int GetGroupHeaderPosition(int? groupIndex, object group)
+		int GetTrackedHeaderIndex(int index)
 		{
-			int index = groupIndex ?? _groupSource.IndexOf(group);
-			if (!_hasGroupHeaders || (uint)index >= (uint)_groupSource.Count)
+			if (!_hasGroupHeaders || (uint)index >= (uint)_groupSource.Count ||
+				_groupSource[index] is not IEnumerable or string)
 				return -1;
 
-			int position = 0;
+			if (_disposeGroupSource && !_hasNonGroupItems)
+				return (uint)index < (uint)_groups.Count ? index : -1;
+
 			int trackedIndex = 0;
-			for (int i = 0; i <= index; i++)
+			for (int i = 0; i < index; i++)
 			{
-				if (_groupSource[i] is not IEnumerable or string)
-					continue;
-
-				if (trackedIndex >= _groups.Count)
-					return -1;
-
-				if (i == index)
-					return AdjustPositionForHeader(position);
-
-				position += _groups[trackedIndex++].Count;
+				if (_groupSource[i] is IEnumerable and not string)
+					trackedIndex++;
 			}
 
-			return -1;
+			return (uint)trackedIndex < (uint)_groups.Count ? trackedIndex : -1;
 		}
+
+		internal IItemsViewSource GetGroupHeaderOccurrence(int index) =>
+			GetTrackedHeaderIndex(index) is var trackedIndex && trackedIndex >= 0 ? _groups[trackedIndex] : null;
+
+		internal int GetGroupHeaderPosition(int? groupIndex, object group) =>
+			GetGroupHeaderPositionForIndex(GetTrackedHeaderIndex(groupIndex ?? _groupSource.IndexOf(group)));
+
+		internal int GetGroupHeaderPosition(IItemsViewSource occurrence) =>
+			occurrence is not null ? GetGroupHeaderPositionForIndex(_groups.IndexOf(occurrence)) : -1;
+
+		int GetGroupHeaderPositionForIndex(int index) =>
+			index >= 0 ? AdjustPositionForHeader(CountItemsInGroups(0, index)) : -1;
 
 		public IItemsViewSource GetGroupItemsViewSource(int groupIndex)
 		{

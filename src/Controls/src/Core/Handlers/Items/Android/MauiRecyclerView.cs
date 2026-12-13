@@ -889,6 +889,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			var layoutGeneration = _itemsLayoutGeneration;
 			var dispatcher = adapter.CollectionChangedDispatcher;
+			IItemsViewSource groupOccurrence = null;
+			bool resolvedIndex = false;
 			return dispatcher.TryDispatchAfterPendingChanges(ReplayGroupHeader, ordersSelection: true);
 
 			void ReplayGroupHeader()
@@ -897,16 +899,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					!CanReplayScroll(adapter, layoutGeneration))
 					return;
 
-				// Observers of older mutations can enqueue changes behind this request.
+				// Resolve an indexed request at its first replay slot, before younger root edits can shift it.
+				if (groupIndex is int index && !resolvedIndex)
+				{
+					groupOccurrence = source.GetGroupHeaderOccurrence(index);
+					resolvedIndex = true;
+				}
+
 				if (!dispatcher.TryDispatchAfterPendingChanges(ReplayGroupHeader, ordersSelection: true) &&
-					!ScrollToGroupHeader(source, groupIndex, group, animate, requestId))
+					!ScrollToGroupHeader(resolvedIndex ? source.GetGroupHeaderPosition(groupOccurrence) :
+						source.GetGroupHeaderPosition(null, group), animate, requestId))
 					System.Diagnostics.Debug.WriteLine("Unable to scroll to the requested group header.");
 			}
 		}
 
-		bool ScrollToGroupHeader(ObservableGroupedSource source, int? groupIndex, object group, bool animate, long requestId)
+		bool ScrollToGroupHeader(ObservableGroupedSource source, int? groupIndex, object group, bool animate, long requestId) =>
+			ScrollToGroupHeader(source.GetGroupHeaderPosition(groupIndex, group), animate, requestId);
+
+		bool ScrollToGroupHeader(int position, bool animate, long requestId)
 		{
-			int position = source.GetGroupHeaderPosition(groupIndex, group);
 			if (position < 0)
 				return false;
 

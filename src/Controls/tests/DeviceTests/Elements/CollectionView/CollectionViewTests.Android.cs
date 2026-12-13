@@ -275,13 +275,24 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task ScrollToGroupFollowsHeaderMovedByInsertionObserver()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		[InlineData(true, false, true)]
+		[InlineData(true, false, true, true)]
+		public async Task ScrollToGroupFollowsHeaderMovedByInsertionObserver(bool indexed, bool removeFirstGroup,
+			bool repeated = false, bool mixedRoot = false)
 		{
 			SetupBuilder();
 			var first = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => $"First {i}"));
 			var second = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => $"Second {i}"));
-			var groups = new ObservableCollection<ObservableCollection<string>> { first, second };
+			var groups = new ObservableCollection<object> { first, second };
+			if (repeated)
+				groups.Add(second);
+			if (mixedRoot)
+				groups.Insert(0, "Not a group");
+			var firstGroupIndex = mixedRoot ? 1 : 0;
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
@@ -308,17 +319,27 @@ namespace Microsoft.Maui.DeviceTests
 						await AssertEventually(() => layout.FindFirstVisibleItemPosition() == 25);
 
 						var adapter = Assert.IsAssignableFrom<RecyclerView.Adapter>(recycler.GetAdapter());
-						using var observer = new FirstInsertionObserver(() => groups.Move(0, 1));
+						using var observer = new FirstInsertionObserver(() =>
+						{
+							if (removeFirstGroup)
+								groups.RemoveAt(firstGroupIndex);
+							else
+								groups.Move(firstGroupIndex, groups.Count - 1);
+						});
 						adapter.RegisterAdapterDataObserver(observer);
 						try
 						{
 							Task.Run(() => first[0] = "Replacement").GetAwaiter().GetResult();
 							first.Add("Added item");
-							Assert.Equal(202, adapter.ItemCount);
-							collectionView.ScrollToGroup(second, animate: false);
+							Assert.Equal(repeated ? 303 : 202, adapter.ItemCount);
+							if (indexed)
+								collectionView.ScrollToGroup(firstGroupIndex + (repeated ? 2 : 1), animate: false);
+							else
+								collectionView.ScrollToGroup(second, animate: false);
 
-							await AssertEventually(() => ReferenceEquals(groups[0], second) &&
-								adapter.ItemCount == 203 && layout.FindViewByPosition(0) is { } header &&
+							await AssertEventually(() => ReferenceEquals(groups[firstGroupIndex], second) &&
+								adapter.ItemCount == (removeFirstGroup ? 101 : repeated ? 304 : 203) &&
+								layout.FindViewByPosition(repeated ? 101 : 0) is { } header &&
 								Math.Abs(layout.GetDecoratedTop(header) - recycler.PaddingTop) <= 1);
 						}
 						finally
