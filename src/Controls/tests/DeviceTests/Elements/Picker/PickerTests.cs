@@ -925,6 +925,66 @@ namespace Microsoft.Maui.DeviceTests
 			public string Item => Items[Index];
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(false, true)]
+		public async Task TypedAncestorItemsSourceRetainsNotificationOrderWithStockHandler(bool changesSelection, bool customizeIndexMapping = false)
+		{
+			var previous = new PendingItemsContext(["A", "B"], 0);
+			var next = new PendingItemsContext(["A", "C"], changesSelection ? 1 : 0);
+			var picker = new Picker();
+			var parent = new ContentView { BindingContext = previous, Content = picker };
+			var observed = new List<System.Collections.IList>();
+			picker.BindingContextChanged += (_, _) => observed.Add(picker.ItemsSource);
+			picker.SetBinding(Picker.ItemsSourceProperty, new TypedBinding<PendingItemsContext, string[]>(
+				model => (model.Items, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PendingItemsContext))
+			});
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PendingItemsContext.Item), BindingMode.TwoWay);
+
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal("A", picker.SelectedItem);
+				observed.Clear();
+				var previousWrites = previous.IndexWrites;
+				var originalMapper = handler._mapper;
+				if (customizeIndexMapping)
+				{
+					var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+					mapper.AppendToMapping(nameof(IPicker.SelectedIndex), static (_, view) =>
+					{
+						if (view.SelectedIndex > 0)
+							view.SelectedIndex = 0;
+					});
+					handler._mapper = mapper;
+				}
+				try
+				{
+					parent.BindingContext = next;
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+
+				Assert.Same(changesSelection || customizeIndexMapping ? next.Items : previous.Items, Assert.Single(observed));
+				Assert.Same(next.Items, picker.ItemsSource);
+				Assert.Equal(changesSelection ? "C" : "A", picker.SelectedItem);
+				Assert.Equal(changesSelection ? 1 : 0, picker.SelectedIndex);
+				Assert.Equal(previousWrites, previous.IndexWrites);
+				Assert.Equal("A", previous.Item);
+				Assert.Equal(changesSelection ? "C" : "A", next.Item);
+#if WINDOWS
+				Assert.Equal(picker.SelectedIndex, handler.PlatformView.SelectedIndex);
+#else
+				Assert.Equal(picker.SelectedItem, handler.PlatformView.Text);
+#endif
+			}));
+		}
+
 		sealed class PendingItemsContext(string[] items, int index)
 		{
 			public string[] Items { get; } = items;

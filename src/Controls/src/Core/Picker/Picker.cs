@@ -452,7 +452,7 @@ namespace Microsoft.Maui.Controls
 					if (GetContext(property)?.Bindings.GetSpecificity() == specificity)
 					{
 						if ((value is not null && HasTwoInputOnlySelectionBindings && GetIndexOfItem(value) < 0 ||
-							 CanDeferAncestorItemsForLocalItem && !Equals(value, SelectedItem)) &&
+							 !Equals(value, SelectedItem) && CanDeferAncestorItemsForLocalItem) &&
 							GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
 							{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } })
 						{
@@ -963,9 +963,14 @@ namespace Microsoft.Maui.Controls
 		}
 
 		bool CanDeferAncestorItemsForLocalItem =>
-			Handler is null && GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
+			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is { } item &&
-			IsImplicitBinding(item) && item.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay;
+			IsImplicitBinding(item) && item.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+			(Handler is null ||
+			 (!_handlerItemsPending && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
+			  { Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } items &&
+			  items.GetRealizedMode(ItemsSourceProperty) == BindingMode.OneWay &&
+			  CanReconcileEquivalentItemsInOrder(requireDefaultIndexMapping: true)));
 
 		bool CanDeferAncestorItemsForLocalIndex(BindingBase index) =>
 			Handler is null && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
@@ -1423,7 +1428,8 @@ namespace Microsoft.Maui.Controls
 			HasExplicitSource(binding) || HasSelfSource(binding) || HasAncestorElementSource(binding);
 
 		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false, bool skipIndexMappingCheck = false,
-			bool allowStableItemsMappingCustomization = false, bool allowStableItemsSourceMappingCustomization = false)
+			bool allowStableItemsMappingCustomization = false, bool allowStableItemsSourceMappingCustomization = false,
+			bool requireDefaultIndexMapping = false)
 		{
 			var handler = Handler;
 #if ANDROID || IOS || MACCATALYST || WINDOWS
@@ -1458,11 +1464,10 @@ namespace Microsoft.Maui.Controls
 				return false;
 
 #if WINDOWS
-			return skipIndexMappingCheck ||
-				ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
-#else
-			return true;
+			requireDefaultIndexMapping |= !skipIndexMappingCheck;
 #endif
+			return !requireDefaultIndexMapping ||
+				ReferenceEquals(pickerHandler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping);
 #else
 			return handler is null;
 #endif
