@@ -1743,16 +1743,31 @@ static class SetPropertyHelpers
 			// An untyped collection expression cannot be awaited, but "await[0]" is a valid string path.
 			if (awaitExpression.Expression.GetFirstToken().IsKind(SyntaxKind.OpenBracketToken))
 				continue;
-			// A legacy call to a member named await also parses as await of a parenthesized operand.
-			if (awaitExpression.Expression.GetFirstToken().IsKind(SyntaxKind.OpenParenToken)
-				&& compilation is not null
-				&& ((rootType is not null && ExpressionAnalyzer.HasMethod(rootType, "await"))
-					|| (dataType is not null && ExpressionAnalyzer.HasMethod(dataType, "await"))))
-			{
-				var call = CSharpExpressionHelpers.TransformQuotesWithSemantics(awaitExpression.ToString(), compilation, dataType, rootType);
-				if (!SyntaxFactory.ParseExpression(call).ContainsDiagnostics)
+			// A legacy call or binary operation on a member named await can also parse as an await.
+			var operandStart = awaitExpression.Expression.GetFirstToken();
+			if (compilation is not null && (operandStart.Kind() switch
 				{
-					var analysis = ExpressionAnalyzer.Analyze(call, dataType: dataType, rootType: rootType, compilation: compilation);
+					SyntaxKind.OpenParenToken => (rootType is not null && ExpressionAnalyzer.HasMethod(rootType, "await"))
+						|| (dataType is not null && ExpressionAnalyzer.HasMethod(dataType, "await")),
+					SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.AmpersandToken or SyntaxKind.AsteriskToken
+						=> MemberResolver.HasMember(rootType, "await", compilation: compilation)
+							|| MemberResolver.HasMember(dataType, "await", compilation: compilation),
+					_ => false,
+				}))
+			{
+				var legacy = CSharpExpressionHelpers.TransformQuotesWithSemantics(awaitExpression.ToString(), compilation, dataType, rootType);
+				var legacySyntax = SyntaxFactory.ParseExpression(legacy);
+				if (!legacySyntax.ContainsDiagnostics)
+				{
+					var legacySource = "__source";
+					while (legacySyntax.DescendantTokens().Any(token => token.ValueText == legacySource))
+						legacySource += "_";
+					if (legacySyntax is BinaryExpressionSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: "await" } left })
+					{
+						var receiver = MemberResolver.HasMember(dataType, "await", compilation: compilation) ? legacySource : "this";
+						legacy = legacySyntax.ReplaceNode(left, SyntaxFactory.ParseExpression($"{receiver}.@await").WithTriviaFrom(left)).ToFullString();
+					}
+					var analysis = ExpressionAnalyzer.Analyze(legacy, sourceParameterName: legacySource, dataType: dataType, rootType: rootType, compilation: compilation);
 					if (CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType ?? compilation.GetSpecialType(SpecialType.System_Object),
 						rootType, compilation, isAsync: false, out _, validateProbe: true) is not null)
 						continue;

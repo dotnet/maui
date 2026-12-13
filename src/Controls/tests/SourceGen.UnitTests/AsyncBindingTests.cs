@@ -220,6 +220,19 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
 	}
 
+	[Theory]
+	[InlineData("await + 0.25", 0.5)]
+	[InlineData("await - 0.125", 0.125)]
+	public void AwaitNamedPagePropertyInArithmeticDoesNotRequireDataType(string expression, double expected)
+	{
+		var code = ModelCode.Replace("string PagePrefix => \"page \";", "double @await => 0.25;", StringComparison.Ordinal);
+		var xaml = PageXaml(expression, typed: false).Replace($"<Entry Text=\"{expression}\" />",
+			$"<Slider Value=\"{{= {expression}}}\" />", StringComparison.Ordinal);
+		var (page, output, _) = Compile(expression, modelCode: code, xaml: xaml);
+		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Equal(expected, Assert.IsType<Slider>(page.Content).Value);
+	}
+
 	[Fact]
 	public void InapplicableAwaitNamedPageMethodDoesNotHideExplicitAwait()
 	{
