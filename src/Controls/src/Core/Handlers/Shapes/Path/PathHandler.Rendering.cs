@@ -56,7 +56,11 @@ namespace Microsoft.Maui.Controls.Handlers
 				if (usesRenderingSurface != pathHandler._usesRenderingSurface)
 				{
 					pathHandler._usesRenderingSurface = usesRenderingSurface;
+					var hadContainer = handler.HasContainer;
 					handler.UpdateValue(nameof(IViewHandler.ContainerView));
+					if (handler.HasContainer != hadContainer)
+						handler.UpdateValue(nameof(IView.Opacity));
+
 					// When unwrapping, restore the original frame on the platform view itself.
 					if (((IView)path).Frame is { Width: > 0, Height: > 0 } frame)
 						pathHandler.PlatformArrange(frame);

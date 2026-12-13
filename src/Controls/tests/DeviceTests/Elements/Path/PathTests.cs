@@ -16,6 +16,12 @@ using static Microsoft.Maui.DeviceTests.AssertHelpers;
 
 namespace Microsoft.Maui.DeviceTests
 {
+#if ANDROID || IOS || MACCATALYST
+	[CollectionDefinition(nameof(PathTests), DisableParallelization = true)]
+	public class PathTestsCollection { }
+
+	[Collection(nameof(PathTests))]
+#endif
 	[Category(TestCategory.Path)]
 	public partial class PathTests : ControlsHandlerTestBase
 	{
@@ -43,6 +49,40 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				Assert.False(handler.HasContainer);
 				Assert.Same(handler.PlatformView, handler.ToPlatform());
+				return Task.CompletedTask;
+			});
+		});
+
+		[Fact]
+		public Task RenderTransformContainerChangesPreserveOpacity() => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var transform = new TranslateTransform { X = 50 };
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				Fill = Brush.Red,
+				RenderTransform = transform,
+			};
+			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), _ =>
+			{
+				var pathHandler = Assert.IsType<PathHandler>(path.Handler);
+				Assert.True(pathHandler.HasContainer);
+
+				path.Opacity = 0.5;
+				Assert.NotNull(pathHandler.ContainerView);
+				Assert.Equal(0.5, (double)pathHandler.ContainerView.Alpha);
+				Assert.Equal(1d, (double)pathHandler.PlatformView.Alpha);
+
+				path.RenderTransform = null;
+				Assert.False(pathHandler.HasContainer);
+				Assert.Equal(0.5, (double)pathHandler.PlatformView.Alpha);
+
+				path.RenderTransform = transform;
+				Assert.True(pathHandler.HasContainer);
+				Assert.NotNull(pathHandler.ContainerView);
+				Assert.Equal(0.5, (double)pathHandler.ContainerView.Alpha);
+				Assert.Equal(1d, (double)pathHandler.PlatformView.Alpha);
 				return Task.CompletedTask;
 			});
 		});
