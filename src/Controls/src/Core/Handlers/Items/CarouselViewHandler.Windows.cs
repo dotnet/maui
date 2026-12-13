@@ -37,6 +37,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _initialVerticalLoopIndex = -1;
 		bool _initialVerticalLoopScrollSettled;
 		ItemsViewScrolledEventArgs _initialVerticalLoopScrollEvent;
+		ScrollToRequestEventArgs _initialVerticalLoopScrollRequest;
 		bool _isInternalPositionUpdate;
 		bool _isPositionUpdateFromCollection;
 		int _positionUpdateFromScroll = -1;
@@ -352,11 +353,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override async Task ScrollTo(ScrollToRequestEventArgs args)
 		{
-			if (InitialPositionSet && _initialVerticalLoopScrollPending && CollectionViewSource is not null
+			if (ReferenceEquals(args, _initialVerticalLoopScrollRequest))
+				return;
+
+			if ((InitialPositionSet || _initialVerticalLoopScrollRequest is not null)
+				&& _initialVerticalLoopScrollPending && CollectionViewSource is not null
 				&& (args.Mode == ScrollToMode.Position
 					? IsValidPosition(args.Index)
 					: ItemsView.ItemTemplate is not null && FindBoundItem(args) is not null))
 			{
+				// Requests made by a startup observer take over from native loop initialization.
+				InitialPositionSet = true;
 				CancelInitialVerticalLoopScroll();
 			}
 
@@ -400,9 +407,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public static void MapPosition(CarouselViewHandler handler, CarouselView carouselView)
 		{
-			// If the initial position hasn't been set, we have a UpdateInitialPosition call on CarouselViewHandler
-			// that will handle this so we want to skip this mapper call. We need to wait for the LIstView to be ready
-			if (handler.InitialPositionSet
+			// Startup owns the initial position, but a ScrollToRequested observer can redirect it.
+			if ((handler.InitialPositionSet
+					|| (handler._initialVerticalLoopScrollPending && handler._initialVerticalLoopScrollRequest is not null))
 				&& !(handler._initialVerticalLoopScrollPending && handler._isInternalPositionUpdate))
 			{
 				handler.UpdatePosition();
@@ -632,6 +639,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 							if (!IsInitialVerticalLoopSelectionActive(itemsView))
 								return;
+
+							if (!wasInternalPositionUpdate && CollectionViewSource is not null && _gotoPosition == -1
+								&& itemsView.CurrentItem is { } currentItem)
+							{
+								var position = GetItemPositionInCarousel(currentItem);
+								if (IsValidPosition(position))
+									SendInitialVerticalLoopScrollRequest(itemsView, position);
+							}
+
+							if (!IsInitialVerticalLoopSelectionActive(itemsView))
+								return;
 						}
 						else if (itemsView.AnimateCurrentItemChanges && !_isInternalPositionUpdate)
 						{
@@ -665,6 +683,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool IsInitialVerticalLoopSelectionActive(CarouselView itemsView) =>
 			_initialVerticalLoopScrollPending && ReferenceEquals(((IElementHandler)this).VirtualView, itemsView);
+
+		void SendInitialVerticalLoopScrollRequest(CarouselView itemsView, int position)
+		{
+			// Notify app code now, but let startup own the native middle-copy scroll.
+			var request = new ScrollToRequestEventArgs(position, -1, ScrollToPosition.Center, itemsView.AnimateCurrentItemChanges);
+			var previousRequest = _initialVerticalLoopScrollRequest;
+			_initialVerticalLoopScrollRequest = request;
+			try
+			{
+				itemsView.SendScrollToRequested(request);
+			}
+			finally
+			{
+				_initialVerticalLoopScrollRequest = previousRequest;
+			}
+		}
 
 		void PublishAnimatedInitialVerticalLoopPosition(CarouselView itemsView)
 		{

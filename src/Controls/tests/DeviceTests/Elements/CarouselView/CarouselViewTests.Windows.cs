@@ -737,6 +737,8 @@ namespace Microsoft.Maui.DeviceTests
 			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.PeekAreaInsets = new Thickness(0, 20);
 			carouselView.IsScrollAnimated = false;
+			var scrollRequests = new List<ScrollToRequestEventArgs>();
+			carouselView.ScrollToRequested += (_, args) => scrollRequests.Add(args);
 			bool positionChanged = false;
 			bool selectionWasVisible = false;
 			if (selectByItem)
@@ -779,8 +781,78 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(scrollViewer.ViewportHeight - GetItemContainer(handler, position).ActualHeight > 2);
 				Assert.Equal(initialPosition, carouselView.Position);
 				Assert.Same(items[initialPosition], carouselView.CurrentItem);
+				if (!selectByItem)
+				{
+					var request = Assert.Single(scrollRequests);
+					Assert.Equal(ScrollToMode.Position, request.Mode);
+					Assert.Equal(initialPosition, request.Index);
+					Assert.Equal(ScrollToPosition.Center, request.ScrollToPosition);
+					Assert.False(request.IsAnimated);
+				}
 				if (selectByItem)
 					Assert.True(selectionWasVisible, "PositionChanged must follow native scrolling to the selected item.");
+			});
+		}
+
+		[Fact]
+		public async Task DisconnectFromScrollToRequestedDuringVerticalLoopStartupDoesNotCrash()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.Position = 1;
+			var layout = new Grid { Children = { carouselView } };
+			CarouselViewHandler disconnectedHandler = null;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (args.Index != 1 || carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				disconnectedHandler = handler;
+				((IElementHandler)handler).DisconnectHandler();
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				Assert.True(await Wait(() => disconnectedHandler is not null));
+				Assert.Null(((IElementHandler)disconnectedHandler).VirtualView);
+				Assert.False(disconnectedHandler.InitialPositionSet);
+				Assert.False(GetPrivateField<bool>(disconnectedHandler, "_isCarouselViewReady"));
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoopedVerticalCarouselHonorsSelectionFromInitialScrollRequest(bool redirectByScrollTo)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.Position = 1;
+			bool redirected = false;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (redirected || args.Index != 1)
+					return;
+
+				redirected = true;
+				if (redirectByScrollTo)
+					carouselView.ScrollTo(2, position: ScrollToPosition.Center, animate: false);
+				else
+					carouselView.Position = 2;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2);
+				Assert.True(redirected);
+				Assert.True(position >= items.Length);
+				Assert.Equal(2, carouselView.Position);
+				Assert.Same(items[2], carouselView.CurrentItem);
 			});
 		}
 
