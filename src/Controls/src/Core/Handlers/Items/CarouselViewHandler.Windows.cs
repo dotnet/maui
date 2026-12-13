@@ -34,6 +34,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		Size _currentSize;
 		bool _isCarouselViewReady;
 		bool _initialVerticalLoopScrollPending;
+		bool _initialVerticalLoopScrollAnimated;
 		int _initialVerticalLoopIndex = -1;
 		bool _initialVerticalLoopScrollSettled;
 		ItemsViewScrolledEventArgs _initialVerticalLoopScrollEvent;
@@ -634,6 +635,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						var itemsView = ItemsView;
 						_initialVerticalLoopScrollPending = true;
+						_initialVerticalLoopScrollAnimated = false;
 						var hadCurrentItem = itemsView.CurrentItem is not null;
 						var wasInternalPositionUpdate = _isInternalPositionUpdate;
 						if (!hadCurrentItem)
@@ -747,6 +749,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// Notify app code now, but let startup own the native middle-copy scroll.
 			var request = new ScrollToRequestEventArgs(position, -1, ScrollToPosition.Center, itemsView.AnimateCurrentItemChanges);
+			_initialVerticalLoopScrollAnimated = request.IsAnimated;
 			var source = CollectionViewSource;
 			var originalItem = itemsView.CurrentItem;
 			var originalPosition = itemsView.Position;
@@ -1148,7 +1151,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		private protected override void SendScrolled(CarouselView itemsView, ItemsViewScrolledEventArgs args)
 		{
-			if (!InitialPositionSet || !_initialVerticalLoopScrollPending || !itemsView.IsScrollAnimated
+			if (!InitialPositionSet || !_initialVerticalLoopScrollPending || !_initialVerticalLoopScrollAnimated
 				|| itemsView.Position == args.CenterItemIndex || CarouselItemsLayout.SnapPointsType != SnapPointsType.None)
 			{
 				base.SendScrolled(itemsView, args);
@@ -1181,7 +1184,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_initialVerticalLoopScrollPending)
 			{
 				// Noncentered layouts publish selection before the virtual OnScrolled.
-				if (!ItemsView.IsScrollAnimated && !ShouldCenterCarouselItem())
+				if (!_initialVerticalLoopScrollAnimated && !ShouldCenterCarouselItem())
 					CompleteInitialVerticalLoopScroll(e.CenterItemIndex);
 				return;
 			}
