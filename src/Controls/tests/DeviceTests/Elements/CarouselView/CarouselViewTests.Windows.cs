@@ -860,6 +860,86 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LoopedVerticalCarouselStillStartsAfterBackwardWheelAtPhysicalStart()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			bool wheelObserved = false;
+			carouselView.HandlerChanged += (_, _) =>
+			{
+				if (carouselView.Handler is not CarouselViewHandler handler)
+					return;
+
+				var list = handler.PlatformView;
+				list.LayoutUpdated += SimulateBoundaryWheel;
+				void SimulateBoundaryWheel(object sender, object args)
+				{
+					if (!handler.InitialPositionSet
+						|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")
+						|| GetPrivateField<int>(handler, "_initialVerticalLoopIndex") != -1)
+						return;
+
+					list.LayoutUpdated -= SimulateBoundaryWheel;
+					var scrollViewer = list.GetChildren<WScrollViewer>().Single();
+					Assert.Equal(0d, scrollViewer.VerticalOffset);
+					wheelObserved = true;
+					InvokePrivateMethod(handler, "OnUserScrollStarting", 120);
+					Assert.True(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var physicalPosition = await WaitForInitialPositionAsync(handler, scrollViewer);
+				Assert.True(wheelObserved, "The wheel must run before startup chooses its native target.");
+				Assert.True(physicalPosition >= items.Length);
+				Assert.Same(items[0], carouselView.CurrentItem);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoopedVerticalCarouselTracksUserScrollThatSupersedesIssuedStartup(bool wheelInput)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialIndex = await WaitForInitialPositionAsync(handler, scrollViewer);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.True(initialIndex >= items.Length);
+
+				// Keep an issued startup target pending while native scrolling moves past it.
+				SetPrivateField(handler, "_initialVerticalLoopIndex", initialIndex);
+				SetPrivateField(handler, "_initialVerticalLoopScrollPending", true);
+				if (wheelInput)
+					InvokePrivateMethod(handler, "OnUserScrollStarting", -120);
+				else
+					InvokePrivateMethod(handler, "OnScrollViewerPointerPressed", scrollViewer, null);
+				try
+				{
+					var targetOffset = scrollViewer.VerticalOffset + 2 * GetItemContainer(handler, initialIndex).ActualHeight;
+					await ChangeViewAndWaitForSettleAsync(scrollViewer, targetOffset, ItemsLayoutOrientation.Vertical, disableAnimation: false);
+				}
+				finally
+				{
+					if (!wheelInput)
+						InvokePrivateMethod(handler, "OnScrollViewerPointerReleased", scrollViewer, null);
+				}
+
+				Assert.False(GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending"));
+				Assert.Equal(2, carouselView.Position);
+				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
 		public async Task LoopedVerticalCarouselRetargetsStartupScrollAfterItemsAreAdded()
 		{
 			SetupBuilder();

@@ -1221,13 +1221,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void OnScrollViewerPointerReleased(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
 			_isPointerPressed = false;
 
-		void OnScrollViewerPointerWheelChanged(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args) =>
-			OnUserScrollStarting();
+		void OnScrollViewerPointerWheelChanged(object sender, global::Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+		{
+			if (sender is not ScrollViewer scrollViewer || !ReferenceEquals(scrollViewer, _scrollViewer))
+				return;
 
-		void OnUserScrollStarting()
+			var properties = _initialVerticalLoopScrollPending ? args?.GetCurrentPoint(scrollViewer).Properties : null;
+			OnUserScrollStarting(scrollViewer.VerticalScrollMode != WScrollMode.Disabled
+				&& properties is { IsHorizontalMouseWheel: false } ? properties.MouseWheelDelta : 0);
+		}
+
+		void OnUserScrollStarting(int? verticalWheelDelta = null)
 		{
 			if (InitialPositionSet && _initialVerticalLoopScrollPending && CollectionViewSource is not null)
-				CancelInitialVerticalLoopScroll();
+			{
+				// A wheel gesture at the physical boundary may not produce a replacement scroll.
+				var supersedesStartup = verticalWheelDelta switch
+				{
+					null => true,
+					> 0 => _scrollViewer.VerticalOffset > 0,
+					< 0 => _scrollViewer.VerticalOffset < _scrollViewer.ScrollableHeight,
+					_ => false,
+				};
+				if (supersedesStartup)
+					CancelInitialVerticalLoopScroll();
+			}
 
 			_isCollectionChanged = false;
 			_isCollectionChangeScrollPending = false;
