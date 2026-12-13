@@ -1920,6 +1920,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Switch")]
 	[InlineData("Slider")]
 	[InlineData("CheckBox")]
+	[InlineData("DatePicker")]
+	[InlineData("TimePicker")]
 	public Task HiddenStockControlDescriptionsDoNotRescanAncestor(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1931,6 +1933,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				{
 					"Switch" => new Switch(),
 					"Slider" => new Slider(),
+					"DatePicker" => new DatePicker(),
+					"TimePicker" => new TimePicker(),
 					_ => new CheckBox(),
 				};
 				children[i] = child;
@@ -1952,6 +1956,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				{
 					"Switch" => Assert.IsType<UISwitch>(handler.PlatformView),
 					"Slider" => Assert.IsType<UISlider>(handler.PlatformView),
+					"DatePicker" => Assert.IsType<DatePickerHandler>(handler).PlatformView,
+					"TimePicker" => Assert.IsType<TimePickerHandler>(handler).PlatformView,
 					_ => Assert.IsType<MauiCheckBox>(handler.PlatformView),
 				};
 				Assert.True(Assert.IsAssignableFrom<UIView>(handler.ContainerView ?? native).Hidden || native.Hidden);
@@ -1961,6 +1967,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 			Assert.Equal(updates, parent.SemanticsUpdates);
 
+#if MACCATALYST
+			// UIDatePicker can expose its segments rather than itself by default.
+			if (children[0] is DatePicker or TimePicker)
+				AutomationProperties.SetIsInAccessibleTree(children[0], true);
+#endif
 			children[0].IsVisible = true;
 			Assert.False(parent.PlatformView.IsAccessibilityElement);
 			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);

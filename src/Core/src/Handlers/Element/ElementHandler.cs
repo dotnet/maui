@@ -2,6 +2,13 @@
 #if HANDLER_INSTRUMENTATION
 using Microsoft.Maui.Diagnostics;
 #endif
+#if MACCATALYST
+using NativeDatePicker = UIKit.UIDatePicker;
+using NativeTimePicker = UIKit.UIDatePicker;
+#elif __IOS__
+using NativeDatePicker = Microsoft.Maui.Platform.MauiDatePicker;
+using NativeTimePicker = Microsoft.Maui.Platform.MauiTimePicker;
+#endif
 
 namespace Microsoft.Maui.Handlers
 {
@@ -349,6 +356,10 @@ namespace Microsoft.Maui.Handlers
 					&& GetType() == typeof(EditorHandler) && view.GetType() == typeof(Platform.MauiTextView))
 				|| (this is PickerHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(PickerHandler) && view.GetType() == typeof(Platform.MauiPicker))
+				|| (this is DatePickerHandler { UsedPlatformViewFactory: false }
+					&& GetType() == typeof(DatePickerHandler) && view.GetType() == typeof(NativeDatePicker))
+				|| (this is TimePickerHandler { UsedPlatformViewFactory: false }
+					&& GetType() == typeof(TimePickerHandler) && view.GetType() == typeof(NativeTimePicker))
 				|| (this is SliderHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(SliderHandler) && view.GetType() == typeof(UIKit.UISlider))
 				|| (this is SwitchHandler { UsedPlatformViewFactory: false }
