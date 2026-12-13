@@ -16,6 +16,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// be verified from the callbacks. Apps must publish the whole native move
 		// batch before any other collection mutation or adapter notification.
 		const string LegacyAmbiguousGroupMoveCountsSwitch = "Microsoft.Maui.Controls.Android.UseLegacyAmbiguousGroupMoveCounts";
+		const string LegacyIndexlessGroupRefreshSwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
 
 		readonly GroupableItemsView _groupableItemsView;
 		readonly ICollectionChangedNotifier _notifier;
@@ -1742,6 +1743,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 				}
 			}
+			var aliasStart = refreshStart;
 			if (RefreshGroupSnapshots(start, groupCount, ref refreshStart, ref refreshEnd))
 			{
 				return;
@@ -1751,6 +1753,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (previousCount != count)
 			{
 				_notifier.NotifyDataSetChanged();
+				return;
+			}
+
+			if (count == 1 && groupCount == 1 && aliasStart == start - 1 && aliasStart >= 0
+				&& refreshStart == aliasStart && refreshEnd == end
+				&& !_hasGroupHeaders && !_hasGroupFooters && _groupableItemsView.ItemTemplate == null
+				&& _groupItems[aliasStart] is IList && _groupItems[start] is IList
+				&& _groups[aliasStart] is ListSource && _groups[start] is ListSource
+				&& _groupCounts[aliasStart] == 1
+				&& AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var legacy) && legacy
+				&& _groupSource.IndexOf(args.NewItems[0]) == start
+				&& _groups[aliasStart].GetItem(0) is string aliasText
+				&& _groups[start].GetItem(0) is string replacementText
+				&& string.Equals(aliasText, replacementText, StringComparison.Ordinal))
+			{
+				// The opt-in reports only the earlier row when the live text matches and no other snapshot needs a refresh.
+				_notifier.NotifyItemChanged(this, GetAbsolutePosition(_groups[aliasStart], 0));
 				return;
 			}
 
@@ -1839,7 +1858,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (newItems.Count == 0)
 				return -1;
 
-			var legacy = AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh", out var enabled) && enabled;
+			var legacy = AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var enabled) && enabled;
 			var strict = AppContext.TryGetSwitch("Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh", out var strictEnabled) && strictEnabled;
 			// Collection decorations don't affect matching the underlying groups.
 			var compatibleSingleGroup = newItems.Count == 1 && !_hasGroupHeaders && !_hasGroupFooters && !strict;

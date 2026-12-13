@@ -3356,6 +3356,52 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false, "Shared", 2)]
+		[InlineData(true, false, "Shared", 1)]
+		[InlineData(true, false, "Different", 2)]
+		[InlineData(true, true, "Shared", 0)]
+		public async Task IndexlessReplacementOfLaterSingleRowAliasHonorsCompatibilitySwitch(
+			bool legacy, bool strict, string replacementText, int changedRows)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
+				var shared = new List<string> { "Shared" };
+				var groups = new IndexlessGroupCollection { shared, shared };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, legacy);
+					System.AppContext.SetSwitch(strictSwitch, strict);
+					groups.ReplaceWithoutIndex(1, new List<string> { new string(replacementText.ToCharArray()) });
+
+					if (changedRows == 0)
+						Assert.Empty(observer.Changes);
+					else
+						Assert.Equal((0, changedRows), Assert.Single(observer.Changes));
+					Assert.Equal(strict ? 1 : 0, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task LegacyIndexlessReplacementFindsDifferentReferencesInRepeatedRange()
 		{
