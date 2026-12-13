@@ -1733,19 +1733,23 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task HiddenStockEntryDescriptionDoesNotRescanAncestor(bool wrapped) =>
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public Task HiddenStockTextInputDescriptionDoesNotRescanAncestor(bool wrapped, bool multiline) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var grid = new Grid();
-			var entries = new Entry[8];
+			var entries = new InputView[8];
 			for (int i = 0; i < entries.Length; i++)
 			{
-				var entry = entries[i] = new Entry { IsVisible = false };
+				var entry = entries[i] = multiline ? new Editor() : new Entry();
+				entry.IsVisible = false;
 				if (wrapped)
 					entry.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
-				SemanticProperties.SetDescription(entry, "Initial field");
+				entry.SetBinding(SemanticProperties.DescriptionProperty, new Binding("."));
+				entry.BindingContext = "Initial field";
 				grid.Add(entry);
 			}
 
@@ -1756,10 +1760,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			int updates = parent.SemanticsUpdates;
 			foreach (var entry in entries)
 			{
-				var handler = Assert.IsType<EntryHandler>(entry.Handler);
-				Assert.True(wrapped ? Assert.IsType<WrapperView>(handler.ContainerView).Hidden : handler.PlatformView.Hidden);
-				SemanticProperties.SetDescription(entry, "Updated field");
-				Assert.Equal("Updated field", handler.PlatformView.AccessibilityLabel);
+				var handler = Assert.IsAssignableFrom<IViewHandler>(entry.Handler);
+				var native = Assert.IsAssignableFrom<UIView>(handler.PlatformView);
+				Assert.IsType(multiline ? typeof(EditorHandler) : typeof(EntryHandler), handler);
+				Assert.IsType(multiline ? typeof(MauiTextView) : typeof(MauiTextField), native);
+				Assert.True(wrapped ? Assert.IsType<WrapperView>(handler.ContainerView).Hidden
+					: Assert.IsAssignableFrom<UIView>(handler.ContainerView ?? native).Hidden);
+				Assert.Equal("Initial field", native.AccessibilityLabel);
+				entry.BindingContext = "Updated field";
+				Assert.Equal("Updated field", native.AccessibilityLabel);
 			}
 			Assert.Equal(updates, parent.SemanticsUpdates);
 

@@ -320,7 +320,9 @@ namespace Microsoft.Maui.Handlers
 				|| (this is ImageHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(ImageHandler) && view.GetType() == typeof(Platform.MauiImageView))
 				|| (this is EntryHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(EntryHandler) && view.GetType() == typeof(Platform.MauiTextField)))
+					&& GetType() == typeof(EntryHandler) && view.GetType() == typeof(Platform.MauiTextField))
+				|| (this is EditorHandler { UsedPlatformViewFactory: false }
+					&& GetType() == typeof(EditorHandler) && view.GetType() == typeof(Platform.MauiTextView)))
 			&& (!Platform.SemanticExtensions.IsAccessibleBranch(view)
 				|| (handler.ContainerView is Platform.WrapperView container && container.GetType() == typeof(Platform.WrapperView)
 					&& ReferenceEquals(view.Superview, container)
