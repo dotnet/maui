@@ -6451,7 +6451,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(true, true)]
-		public void TypedWritableAncestorSelectionRetainsNotificationOrderWithIndependentItems(bool ancestorContextItems, bool bindIndex = false)
+		[InlineData(false, false, true)]
+		public void TypedWritableAncestorSelectionRetainsNotificationOrderWithIndependentItems(bool ancestorContextItems,
+			bool bindIndex = false, bool twoWritableItems = false)
 		{
 			var picker = new Picker();
 			var previous = new PickerSelectionContext(null, "A", 0);
@@ -6478,9 +6480,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
 				{ Mode = BindingMode.TwoWay, Source = source });
 			else
-				picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+			{
+				TypedBinding<PickerSelectionContext, string> BindItem() => new(
 					model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
-				{ Mode = BindingMode.TwoWay, Source = source });
+				{ Mode = BindingMode.TwoWay, Source = source };
+				picker.SetBinding(Picker.SelectedItemProperty, twoWritableItems ? new MultiBinding
+				{
+					Bindings = [BindItem(), BindItem()],
+					Converter = new PickerItemConverter(skipOtherSources: false),
+					Mode = BindingMode.TwoWay
+				} : BindItem());
+			}
 			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 
 			host.BindingContext = next;
