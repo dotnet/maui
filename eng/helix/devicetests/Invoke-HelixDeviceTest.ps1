@@ -18,6 +18,7 @@ param(
     [string] $Configuration = 'Release',
     [string] $TargetFramework = 'net12.0',
     [string] $XcodeVersion = '',
+    [int] $TestTimeoutMinutes = 75,
     [string] $RepoRoot = '',
     [string] $ResultsDirectory = $env:HELIX_WORKITEM_UPLOAD_ROOT
 )
@@ -111,6 +112,29 @@ function Restore-App {
     if ($apps.Count -ne 1) { throw "Expected one app in $OutputPath after extraction, found $($apps.Count)." }
 }
 
+function Invoke-TestWithTimeout([string] $Dotnet, [string[]] $Arguments) {
+    # Bounded below the Helix work item timeout, so a hung run still uploads diagnostics.
+    $start = [Diagnostics.ProcessStartInfo]::new($Dotnet)
+    $Arguments | ForEach-Object { $start.ArgumentList.Add($_) }
+    $start.UseShellExecute = $false
+    $process = [Diagnostics.Process]::Start($start)
+    if ($process.WaitForExit([int]([TimeSpan]::FromMinutes($TestTimeoutMinutes).TotalMilliseconds))) {
+        $process.WaitForExit()
+        return $process.ExitCode
+    }
+    Write-Host "ERROR: dotnet test did not finish within $TestTimeoutMinutes minutes; collecting diagnostics."
+    $diagnostics = Join-Path $ResultsDirectory 'hang'
+    New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
+    & ps -axo pid,ppid,etime,stat,command *> (Join-Path $diagnostics 'processes.txt')
+    if ($IsMacOS) {
+        & log show --last 15m --style compact --predicate 'process CONTAINS "Tests" OR process CONTAINS "DeviceTests" OR subsystem CONTAINS "com.microsoft.maui"' *> (Join-Path $diagnostics 'unified.log')
+        & screencapture -x (Join-Path $diagnostics 'screen.png') 2>$null
+    }
+    Get-Content -LiteralPath (Join-Path $diagnostics 'processes.txt') | Where-Object { $_ -match 'Tests|dotnet|mlaunch|simctl' } | Write-Host
+    $process.Kill($true)
+    return 124
+}
+
 function Initialize-DotNet {
     $dotnetRoot = Join-Path $RepoRoot '.dotnet'
     $dotnet = Join-Path $dotnetRoot ($IsWindows ? 'dotnet.exe' : 'dotnet')
@@ -196,8 +220,7 @@ try {
     Write-Section 'dotnet test'
     Write-Host "> dotnet $($arguments -join ' ')"
     $timings.testStart = [DateTime]::UtcNow.ToString('O')
-    & $dotnet @arguments
-    $exitCode = $LASTEXITCODE
+    $exitCode = Invoke-TestWithTimeout -Dotnet $dotnet -Arguments $arguments
     $timings.testEnd = [DateTime]::UtcNow.ToString('O')
     Write-Host "dotnet test exit code: $exitCode"
 
