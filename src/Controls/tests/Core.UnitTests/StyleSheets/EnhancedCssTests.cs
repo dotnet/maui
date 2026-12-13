@@ -170,7 +170,7 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
-		public void HoverRestyleDoesNotReplayStateFeedbackOnTheSameElement()
+		public void HoverRestyleReconcilesStateChangesOnTheSameElement()
 		{
 			var label = new Label();
 			CreatePage("label:hover { opacity: 0.5; } label:disabled { opacity: 0.2; }", label);
@@ -188,8 +188,70 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			pointer.SendPointerEntered(label, null);
 
 			Assert.False(label.IsEnabled);
-			Assert.Equal(1, opacityChanges);
+			Assert.Equal(0.2, label.Opacity);
+			Assert.Equal(2, opacityChanges);
+		}
+
+		[Fact]
+		public void InitialCascadeReconcilesStateChangesOnTheSameElement()
+		{
+			var label = new Label();
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity))
+					label.IsEnabled = false;
+			};
+
+			CreatePage("label:enabled { opacity: 0.5; } label:disabled { opacity: 0.2; }", label);
+
+			Assert.False(label.IsEnabled);
+			Assert.Equal(0.2, label.Opacity);
+		}
+
+		[Fact]
+		public void HoverRestyleCoalescesStateChangesAndReplaysUntilStable()
+		{
+			var label = new Label();
+			CreatePage("label:hover { opacity: 0.5; } label:disabled { opacity: 0.2; }", label);
+			var opacityChanges = 0;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(Label.Opacity))
+					return;
+				if (++opacityChanges == 1)
+				{
+					for (var i = 0; i < 5; i++)
+						label.IsEnabled = !label.IsEnabled;
+				}
+				else if (opacityChanges == 2)
+					label.IsEnabled = true;
+			};
+			var pointer = Assert.IsType<PointerGestureRecognizer>(Assert.Single(((IGestureController)label).CompositeGestureRecognizers));
+
+			pointer.SendPointerEntered(label, null);
+
+			Assert.True(label.IsEnabled);
 			Assert.Equal(0.5, label.Opacity);
+			Assert.Equal(3, opacityChanges);
+		}
+
+		[Fact]
+		public void HoverRestyleBoundsOscillatingStateChangesOnTheSameElement()
+		{
+			var label = new Label();
+			CreatePage("label:hover { opacity: 0.5; } label:disabled { opacity: 0.2; }", label);
+			var opacityChanges = 0;
+			label.PropertyChanged += (_, e) =>
+			{
+				// Stop toggling one notification past the replay limit so an unbounded implementation fails without hanging.
+				if (e.PropertyName == nameof(Label.Opacity) && ++opacityChanges < 6)
+					label.IsEnabled = !label.IsEnabled;
+			};
+			var pointer = Assert.IsType<PointerGestureRecognizer>(Assert.Single(((IGestureController)label).CompositeGestureRecognizers));
+
+			pointer.SendPointerEntered(label, null);
+
+			Assert.Equal(5, opacityChanges);
 		}
 
 		[Theory]

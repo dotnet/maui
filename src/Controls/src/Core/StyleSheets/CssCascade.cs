@@ -22,6 +22,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	/// </remarks>
 	static class CssCascade
 	{
+		const int MaxSelfStateReplays = 4;
+
 		static readonly ConditionalWeakTable<Element, ElementState> s_states = new();
 		static readonly ConditionalWeakTable<Element, object> s_parentsWithScopedSiblingRules = new();
 		static readonly object s_scopedSiblingRulesMarker = new();
@@ -42,7 +44,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		static bool s_walking;
 
 		[ThreadStatic]
-		static Queue<(Element Element, List<StyleSheet>? Sheets, bool StateChanged)>? s_pendingWalks;
+		static Queue<(Element Element, List<StyleSheet>? Sheets, WalkKind Kind)>? s_pendingWalks;
+
+		[ThreadStatic]
+		static Dictionary<Element, (int Count, bool Pending)>? s_selfStateReplays;
+
+		enum WalkKind { Subtree, State, SelfState }
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
@@ -50,7 +57,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			// A property callback can invalidate this subtree before its applied values are recorded.
 			if (s_walking)
 			{
-				(s_pendingWalks ??= new()).Enqueue((element, sheets, false));
+				(s_pendingWalks ??= new()).Enqueue((element, sheets, WalkKind.Subtree));
 				return;
 			}
 
@@ -61,15 +68,20 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				while (s_pendingWalks is { Count: > 0 } pending)
 				{
 					var next = pending.Dequeue();
-					if (next.StateChanged)
-						RestyleStateDependentElements(next.Element);
-					else
+					if (next.Kind == WalkKind.Subtree)
 						ApplySubtree(next.Element, next.Sheets);
+					else
+					{
+						if (next.Kind == WalkKind.SelfState && s_selfStateReplays is { } replays)
+							replays[next.Element] = (replays[next.Element].Count, false);
+						RestyleStateDependentElements(next.Element);
+					}
 				}
 			}
 			finally
 			{
 				s_pendingWalks = null;
+				s_selfStateReplays = null;
 				s_walking = false;
 			}
 		}
@@ -94,14 +106,23 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// <summary>Restyles an element when its <c>:hover</c>, <c>:focus</c>, <c>:enabled</c> or <c>:disabled</c> state changes.</summary>
 		public static void OnStateChanged(Element element)
 		{
-			// Ignore feedback on the element being styled, but keep invalidations for other elements.
-			if (element == s_applyingValues)
-				return;
 			if (s_walking)
 			{
-				if ((s_states.TryGetValue(element, out var state) && state.UsesStatePseudoClasses)
+				if (ReferenceEquals(element, s_applyingValues))
+				{
+					// Check the newly applied scope when replaying. Coalesce pending notifications and
+					// bound the number of replays if a callback keeps toggling state.
+					var replays = s_selfStateReplays ??= new(ReferenceEqualityComparer.Instance);
+					replays.TryGetValue(element, out var replay);
+					if (!replay.Pending && replay.Count < MaxSelfStateReplays)
+					{
+						replays[element] = (replay.Count + 1, true);
+						(s_pendingWalks ??= new()).Enqueue((element, null, WalkKind.SelfState));
+					}
+				}
+				else if ((s_states.TryGetValue(element, out var state) && state.UsesStatePseudoClasses)
 					|| s_parentsWithScopedStateRules.TryGetValue(element, out _))
-					(s_pendingWalks ??= new()).Enqueue((element, null, true));
+					(s_pendingWalks ??= new()).Enqueue((element, null, WalkKind.State));
 				return;
 			}
 			RestyleStateDependentElements(element);
