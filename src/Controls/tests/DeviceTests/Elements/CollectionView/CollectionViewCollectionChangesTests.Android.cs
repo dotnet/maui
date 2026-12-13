@@ -156,6 +156,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task GroupedRootLookupCanOptIntoLiveReadsOutsideLayout(bool enabled, bool duringLayout)
+		{
+			var first = new ObservableCollection<string> { "a" };
+			var replacement = new ObservableCollection<string> { "b" };
+			var groups = new ObservableCollection<ObservableCollection<string>> { first };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			IGroupableItemsViewSource source = null;
+			object seenGroup = null;
+			object seenRow = null;
+			groups.CollectionChanged += (_, _) =>
+			{
+				seenGroup = source.GetGroup(0);
+				seenRow = source.GetItem(0);
+			};
+
+			const string switchName = ObservableGroupedSource.LiveGroupedRootLookupSwitch;
+			AppContext.TryGetSwitch(switchName, out var originalValue);
+			AppContext.SetSwitch(switchName, enabled);
+			try
+			{
+				await WithRecyclerView(view, async (handler, adapter) =>
+				{
+					AppContext.SetSwitch(switchName, originalValue);
+					source = adapter.ItemsSource;
+					var recycler = handler.PlatformView;
+					if (duringLayout)
+					{
+						var manager = new ReentrantLayoutManager(recycler.Context, () => groups[0] = replacement);
+						recycler.SetLayoutManager(manager);
+						Layout(recycler);
+						Assert.True(manager.Invoked);
+					}
+					else
+						groups[0] = replacement;
+
+					Assert.Same(enabled && !duringLayout ? replacement : first, seenGroup);
+					Assert.Equal("a", seenRow);
+					await DispatchBarrier(view);
+					Assert.Same(replacement, source.GetGroup(0));
+					Assert.Equal("b", source.GetItem(0));
+				});
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, originalValue);
+			}
+		}
+
 		[Fact]
 		public async Task GroupedLayoutChangesShareOrderingAndPreserveHeaderFooterOffsets()
 		{

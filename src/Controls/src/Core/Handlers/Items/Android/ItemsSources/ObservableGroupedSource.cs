@@ -9,9 +9,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 {
 	internal class ObservableGroupedSource : IGroupableItemsViewSource, ICollectionChangedNotifier, IObservableItemsViewSource
 	{
+		internal const string LiveGroupedRootLookupSwitch = "Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewLiveGroupedRootLookupEnabled";
+
 		readonly GroupableItemsView _groupableItemsView;
 		readonly ICollectionChangedNotifier _notifier;
 		readonly IList _groupSource;
+		readonly IList _liveGroupSource;
 		readonly IDispatcher _dispatcher;
 		readonly bool _disposeGroupSource;
 		readonly HashSet<Dictionary<IEnumerable, Queue<ObservableItemsSource>>> _pendingGroupSnapshots = new();
@@ -62,6 +65,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_dispatcher = dispatcher;
 			if (dispatcher != null && groupSource is INotifyCollectionChanged)
 			{
+				if (AppContext.TryGetSwitch(LiveGroupedRootLookupSwitch, out var enabled) && enabled)
+					_liveGroupSource = groupSource as IList;
+
 				_groupSource = new MarshalingObservableCollection.OwnedSnapshot(groupSource, dispatcher, recoverIndexlessAdd: true, isGroupedRoot: true)
 				{
 					PrepareChange = PrepareGroupChange,
@@ -216,8 +222,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public object GetGroup(int groupIndex)
 		{
-			return _groupSource[groupIndex];
+			var source = _liveGroupSource is not null &&
+				_dispatcher is ItemsViewCollectionChangedDispatcher { CanReadLiveGroupedRoot: true }
+				? _liveGroupSource : _groupSource;
+			return source[groupIndex];
 		}
+
+		internal object GetStagedGroup(int groupIndex) => _groupSource[groupIndex];
 
 		int GetTrackedHeaderIndex(int index)
 		{

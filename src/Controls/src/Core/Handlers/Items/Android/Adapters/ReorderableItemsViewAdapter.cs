@@ -40,12 +40,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 
 				var (fromGroupIndex, fromIndex) = itemsSource.GetGroupAndIndex(fromPosition);
-				var fromList = itemsSource.GetGroup(fromGroupIndex) as IList;
+				var fromList = (itemsSource is ObservableGroupedSource fromGrouped
+					? fromGrouped.GetStagedGroup(fromGroupIndex) : itemsSource.GetGroup(fromGroupIndex)) as IList;
 				var fromItemsSource = itemsSource.GetGroupItemsViewSource(fromGroupIndex);
 				var fromItemIndex = fromIndex - (fromItemsSource?.HasHeader == true ? 1 : 0);
 
 				var (toGroupIndex, toIndex) = itemsSource.GetGroupAndIndex(toPosition);
-				var toList = itemsSource.GetGroup(toGroupIndex) as IList;
+				var toList = (itemsSource is ObservableGroupedSource toGrouped
+					? toGrouped.GetStagedGroup(toGroupIndex) : itemsSource.GetGroup(toGroupIndex)) as IList;
 				var toItemsSource = itemsSource.GetGroupItemsViewSource(toGroupIndex);
 				var toItemIndex = toIndex - (toItemsSource?.HasHeader == true ? 1 : 0);
 

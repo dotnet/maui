@@ -19,6 +19,10 @@ namespace Microsoft.Maui.Controls
 	/// An observable grouped root still uses staged membership, even when it implements <c>IList</c> or the live
 	/// enumerable switch is set. A source event subscriber registered before the handler can see the previous group
 	/// through the adapter until the handler receives and applies the change.
+	/// Set <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewLiveGroupedRootLookupEnabled", true)</c>
+	/// before attaching the handler to restore live adapter <c>GetGroup</c> reads for observable <c>IList</c> roots
+	/// on the UI thread outside native layout when no changes or selections are pending. With this switch, mutate
+	/// the root only on the UI thread. Other adapter reads and notifications still use the staged membership.
 	///
 	/// On Android, a UI-thread insertion may wait behind a background replacement until the pending changes are delivered.
 	/// When using <see cref="ScrollAnchorMode.None"/> with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>

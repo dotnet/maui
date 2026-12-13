@@ -406,6 +406,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal bool CanAttemptReorderAhead => !IsReorderingAhead && !_deliveringBackgroundChange &&
 			!_deliveringSelection && !_disposed && !_dispatcher.IsDispatchRequired && _recyclerView?.IsComputingLayout != true;
 
+		internal bool CanReadLiveGroupedRoot =>
+			!IsDispatchRequired && !IsReorderingAhead && !_deliveringBackgroundChange && !_deliveringMainThreadChange;
+
 		internal bool TryBeginReorderAhead(MarshalingObservableCollection snapshot, int from, int to)
 		{
 			if (!CanAttemptReorderAhead ||
