@@ -322,6 +322,7 @@ namespace Microsoft.Maui.Platform
 			{
 				AttributedTitle = previous.AttributedTitle,
 				TintColor = previous.TintColor,
+				BackgroundColor = previous.BackgroundColor,
 				Enabled = previous.Enabled,
 			};
 
