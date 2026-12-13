@@ -67,93 +67,70 @@ namespace Microsoft.Maui.Graphics
 
 			ApplyTransform(path);
 
-			var renderingBounds = RenderingBounds;
-			if (renderingBounds.HasValue)
-				canvas.SaveState();
-			try
-			{
-				if (renderingBounds is RectF bounds)
-					canvas.Translate(-bounds.X, -bounds.Y);
-
-				// Draw fill first, then stroke on top to ensure stroke is fully visible
-				DrawFillPath(canvas, rect, path);
-				DrawStrokePath(canvas, rect, path);
-			}
-			finally
-			{
-				if (renderingBounds.HasValue)
-					canvas.RestoreState();
-			}
+			var origin = RenderingBounds?.Location ?? default;
+			// Draw fill first, then stroke on top to ensure stroke is fully visible
+			DrawFillPath(canvas, rect, path, origin);
+			DrawStrokePath(canvas, path, origin);
 		}
 
-		void DrawStrokePath(ICanvas canvas, RectF dirtyRect, PathF path)
+		void DrawStrokePath(ICanvas canvas, PathF path, PointF origin)
 		{
 			if (ShapeView == null || ShapeView.Shape == null || ShapeView.StrokeThickness <= 0 || ShapeView.Stroke == null)
 				return;
 
 			canvas.SaveState();
+			try
+			{
+				ApplyRenderingOffset(canvas, origin);
 
-			// Set StrokeThickness
-			float strokeThickness = (float)ShapeView.StrokeThickness;
-			canvas.StrokeSize = strokeThickness;
+				canvas.StrokeSize = (float)ShapeView.StrokeThickness;
+				var stroke = ShapeView.Stroke;
+				// TODO: Add Paint support for Stroke in Microsoft.Maui.Graphics for Windows
+				canvas.StrokeColor = stroke.ToColor();
+				canvas.StrokeLineCap = ShapeView.StrokeLineCap;
+				canvas.StrokeLineJoin = ShapeView.StrokeLineJoin;
+				canvas.StrokeDashPattern = ShapeView.StrokeDashPattern;
+				canvas.StrokeDashOffset = ShapeView.StrokeDashOffset;
+				canvas.MiterLimit = ShapeView.StrokeMiterLimit;
 
-			// Set Stroke
-			var stroke = ShapeView.Stroke;
-
-			// TODO: Add Paint support for Stroke in Microsoft.Maui.Graphics for Windows
-			canvas.StrokeColor = stroke.ToColor();
-
-			// Set StrokeLineCap
-			var strokeLineCap = ShapeView.StrokeLineCap;
-			canvas.StrokeLineCap = strokeLineCap;
-
-			// Set StrokeLineJoin
-			var strokeLineJoin = ShapeView.StrokeLineJoin;
-			canvas.StrokeLineJoin = strokeLineJoin;
-
-			// Set StrokeDashPattern
-			var strokeDashPattern = ShapeView.StrokeDashPattern;
-			canvas.StrokeDashPattern = strokeDashPattern;
-
-			// Set StrokeDashOffset	
-			var strokeDashOffset = ShapeView.StrokeDashOffset;
-			canvas.StrokeDashOffset = strokeDashOffset;
-
-			// Set StrokeMiterLimit
-			var strokeMiterLimit = ShapeView.StrokeMiterLimit;
-			canvas.MiterLimit = strokeMiterLimit;
-
-			// Use SetFillPaint to configure gradient state (shader/CGGradient)
-			// which PlatformDrawPath will apply to the stroke rendering.
-			// Use path.Bounds so the gradient maps to the shape geometry,
-			// not the full dirty rect (which would misalign gradients on
-			// shapes that don't fill the entire view).
-			canvas.SetFillPaint(stroke, path.Bounds);
-			canvas.DrawPath(path);
-
-			canvas.RestoreState();
+				// Map a stroke gradient to the shape geometry rather than the full dirty rect.
+				canvas.SetFillPaint(stroke, path.Bounds);
+				canvas.DrawPath(path);
+			}
+			finally
+			{
+				canvas.RestoreState();
+			}
 		}
 
-		void DrawFillPath(ICanvas canvas, RectF dirtyRect, PathF path)
+		void DrawFillPath(ICanvas canvas, RectF dirtyRect, PathF path, PointF origin)
 		{
 			if (ShapeView == null || ShapeView.Shape == null)
 				return;
 
 			canvas.SaveState();
+			try
+			{
+				ApplyRenderingOffset(canvas, origin);
+				canvas.FillColor = Colors.Transparent;
+				ClipPath(canvas, path);
 
-			canvas.FillColor = Colors.Transparent;
+				var fillPaint = ShapeView.Fill ?? ShapeView.Background;
+				if (fillPaint != null)
+					canvas.SetFillPaint(fillPaint, dirtyRect);
 
-			ClipPath(canvas, path);
+				canvas.FillPath(path);
+			}
+			finally
+			{
+				canvas.RestoreState();
+			}
+		}
 
-			// Set Fill
-			var fillPaint = ShapeView.Fill ?? ShapeView.Background;
-
-			if (fillPaint != null)
-				canvas.SetFillPaint(fillPaint, dirtyRect);
-
-			canvas.FillPath(path);
-
-			canvas.RestoreState();
+		static void ApplyRenderingOffset(ICanvas canvas, PointF origin)
+		{
+			if (origin.X != 0 || origin.Y != 0)
+				canvas.Translate(-origin.X, -origin.Y);
 		}
 
 		void ClipPath(ICanvas canvas, PathF path)
