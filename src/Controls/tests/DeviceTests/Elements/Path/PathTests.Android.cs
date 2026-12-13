@@ -11,6 +11,7 @@ using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using ABitmap = Android.Graphics.Bitmap;
 using ACanvas = Android.Graphics.Canvas;
 using AColor = Android.Graphics.Color;
+using ARect = Android.Graphics.Rect;
 using JavaClass = Java.Lang.Class;
 
 namespace Microsoft.Maui.DeviceTests
@@ -124,6 +125,112 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.InRange(shadowBitmap.Width, 1, wrapper.Width + 52);
 				Assert.InRange(shadowBitmap.Height, 1, wrapper.Height + 52);
 			});
+		});
+
+		[Fact]
+		public Task RenderTransformShadowCaptureFollowsCanvasClip() => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				Fill = Brush.Red,
+				Stroke = null,
+				RenderTransform = new ScaleTransform { ScaleX = 8, ScaleY = 8 },
+				Shadow = new Shadow { Brush = Brush.Black, Opacity = 1, Radius = 4, Offset = new Point(-100, 0) },
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), async handler =>
+			{
+				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { RenderingBounds: { Right: 800 }, Width: > 0 });
+				var pathHandler = Assert.IsType<PathHandler>(path.Handler);
+				var native = handler.PlatformView;
+				var wrapper = (WrapperView)pathHandler.ContainerView;
+				var density = native.Context.GetDisplayDensity();
+				using var bitmap = ABitmap.CreateBitmap(native.Width, native.Height, ABitmap.Config.Argb8888!);
+				using var canvas = new ACanvas(bitmap);
+				using var type = JavaClass.FromType(typeof(PlatformWrapperView));
+				using var field = type.GetDeclaredField("shadowBitmap");
+				field.Accessible = true;
+				var x = wrapper.Left - (int)Math.Round(25 * density);
+				var clipSize = (int)Math.Ceiling(30 * density);
+
+				foreach (var yOffset in new[] { 15, 75 })
+				{
+					var y = wrapper.Top + (int)Math.Round(yOffset * density);
+					int save = canvas.Save();
+					canvas.ClipRect(x - 1, y - 1, x - 1 + clipSize, y - 1 + clipSize);
+					native.Draw(canvas);
+					canvas.RestoreToCount(save);
+					bitmap.AssertColorAtPoint(AColor.Black, x, y);
+					var shadowBitmap = Assert.IsType<ABitmap>(field.Get(wrapper));
+					var padding = (int)Math.Ceiling(36 * density) + 52;
+					Assert.InRange(shadowBitmap.Width, 1, clipSize + padding);
+					Assert.InRange(shadowBitmap.Height, 1, clipSize + padding);
+				}
+			});
+		});
+
+		[Fact]
+		public Task RenderTransformShadowCaptureUsesAncestorClipForHardwareRecording() => WithOverflowSwitch(true, async () =>
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+				return;
+
+			SetupBuilder();
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				Fill = Brush.Red,
+				Stroke = null,
+				RenderTransform = new ScaleTransform { ScaleX = 8, ScaleY = 8 },
+				Shadow = new Shadow { Brush = Brush.Black, Opacity = 1, Radius = 0, Offset = new Point(-50, 0) },
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), async handler =>
+			{
+				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { RenderingBounds: { Right: 800 }, Width: > 0 });
+				var pathHandler = Assert.IsType<PathHandler>(path.Handler);
+				var native = handler.PlatformView;
+				var wrapper = (WrapperView)pathHandler.ContainerView;
+				var density = native.Context.GetDisplayDensity();
+				int clipLeft = wrapper.Left + (int)Math.Ceiling(150 * density);
+				int clipSize = (int)Math.Ceiling(30 * density);
+				using var clip = new ARect(clipLeft, wrapper.Top, clipLeft + clipSize, wrapper.Top + clipSize);
+				using var type = JavaClass.FromType(typeof(PlatformWrapperView));
+				using var invalidatedField = type.GetDeclaredField("shadowInvalidated");
+				invalidatedField.Accessible = true;
+				using var node = new global::Android.Graphics.RenderNode(nameof(PathTests));
+				RecordWrapper(node, wrapper);
+				Assert.False(invalidatedField.GetBoolean(wrapper));
+
+				native.ClipBounds = clip;
+				native.ViewTreeObserver.DispatchOnPreDraw();
+				Assert.True(invalidatedField.GetBoolean(wrapper));
+				RecordWrapper(node, wrapper);
+
+				using var bitmapField = type.GetDeclaredField("shadowBitmap");
+				bitmapField.Accessible = true;
+				var shadowBitmap = Assert.IsType<ABitmap>(bitmapField.Get(wrapper));
+				Assert.InRange(shadowBitmap.Width, 1, clipSize + 52);
+				Assert.InRange(shadowBitmap.Height, 1, clipSize + 52);
+				using var originField = type.GetDeclaredField("shadowBitmapX");
+				originField.Accessible = true;
+				Assert.True(originField.GetFloat(wrapper) > wrapper.Width);
+			});
+
+			static void RecordWrapper(global::Android.Graphics.RenderNode node, WrapperView wrapper)
+			{
+				var canvas = node.BeginRecording(wrapper.Width, wrapper.Height);
+				try
+				{
+					wrapper.Draw(canvas);
+				}
+				finally
+				{
+					node.EndRecording();
+				}
+			}
 		});
 
 		[Fact]
