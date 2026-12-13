@@ -1689,6 +1689,42 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public Task HiddenStockImageDescriptionDoesNotRescanAncestor(bool wrapped) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var grid = new Grid();
+			var images = new Image[8];
+			for (int i = 0; i < images.Length; i++)
+			{
+				var image = images[i] = new Image { IsVisible = false };
+				if (wrapped)
+					image.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
+				SemanticProperties.SetDescription(image, "Initial image");
+				grid.Add(image);
+			}
+
+			var host = new ContentView { Content = grid };
+			SemanticProperties.SetDescription(host, "Items");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+			int updates = parent.SemanticsUpdates;
+			foreach (var image in images)
+			{
+				var handler = Assert.IsType<ImageHandler>(image.Handler);
+				Assert.True(wrapped ? Assert.IsType<WrapperView>(handler.ContainerView).Hidden : handler.PlatformView.Hidden);
+				SemanticProperties.SetDescription(image, "Updated image");
+				Assert.Equal("Updated image", handler.PlatformView.AccessibilityLabel);
+			}
+			Assert.Equal(updates, parent.SemanticsUpdates);
+
+			images[0].IsVisible = true;
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public Task ExcludedLabelWithCustomMappingStillRefreshesAncestorAccessibilityRole(bool clipped) =>
 		InvokeOnMainThreadAsync(() =>
 		{
