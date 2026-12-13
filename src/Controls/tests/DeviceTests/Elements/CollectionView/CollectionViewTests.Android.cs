@@ -2990,9 +2990,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 4)]
-		[InlineData(true, 0)]
-		public async Task IndexlessDecoratedDuplicateGroupRefreshRetainsHistoricalRangeUnlessStrict(bool strict, int rows)
+		[InlineData(false, 4, true)]
+		[InlineData(true, 0, true)]
+		[InlineData(false, 4, false)]
+		public async Task IndexlessDuplicateGroupRefreshRetainsHistoricalRangeUnlessStrict(bool strict, int rows, bool decorated)
 		{
 			SetupBuilder();
 
@@ -3001,17 +3002,20 @@ namespace Microsoft.Maui.DeviceTests
 				const string switchName = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
 				System.AppContext.TryGetSwitch(switchName, out var previousValue);
 				var group = new List<string> { "Repeated" };
+				if (!decorated)
+					group.Add("Other");
 				var groups = new IndexlessGroupCollection { group, group };
 				var notifier = new MockCollectionChangedNotifier();
 				using var source = new ObservableGroupedSource(new CollectionView
 				{
 					IsGrouped = true,
 					ItemsSource = groups,
-					GroupHeaderTemplate = new DataTemplate(() => new Label()),
+					GroupHeaderTemplate = decorated ? new DataTemplate(() => new Label()) : null,
 				}, notifier);
 				try
 				{
 					System.AppContext.SetSwitch(switchName, strict);
+					group[0] = "New";
 					groups.RefreshWithoutIndex(group);
 					Assert.Equal(strict ? ("Reset", -1, 0) : ("Change", 0, rows), Assert.Single(notifier.Changes));
 				}

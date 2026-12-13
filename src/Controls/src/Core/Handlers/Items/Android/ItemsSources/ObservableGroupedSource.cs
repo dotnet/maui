@@ -1486,8 +1486,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (SameGroup(oldItems[0], _groupItems[n])
 						&& (!changesReferences || SameGroup(newItems[0], _groupSource[n])))
 					{
-						if (firstMatch && !_hasGroupHeaders && !_hasGroupFooters)
-							return n;
 						if (start >= 0)
 						{
 							legacyOverlap = firstMatch;
