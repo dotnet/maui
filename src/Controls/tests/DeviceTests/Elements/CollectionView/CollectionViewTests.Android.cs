@@ -4773,6 +4773,46 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ManagedReplacementAtShiftedBoundaryDoesNotPublishNativeRangeChange()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A", "B" };
+				var middle = new ObservableCollection<string> { "M" };
+				var last = new List<string> { "C" };
+				var groups = new ObservableCollection<IList<string>> { first, middle, last };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var changes = new ChangeObserver();
+				using var removals = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				adapter.RegisterAdapterDataObserver(removals);
+				try
+				{
+					last.Insert(0, first[1]);
+					first.RemoveAt(1);
+					middle[0] = "Replacement";
+
+					Assert.Equal((2, 1), Assert.Single(changes.Changes));
+					groups.RemoveAt(1);
+
+					Assert.Equal((2, 1), Assert.Single(removals.Removals));
+					Assert.Equal(0, removals.ResetCount);
+					Assert.Equal(3, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(removals);
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData("managed replacement", false)]
 		[InlineData("managed replacement", true)]
