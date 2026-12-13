@@ -265,6 +265,17 @@ namespace Microsoft.Maui.Handlers
 			if (property == Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
 				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler exclusionHandler)
 			{
+				// The stock exclusion mapper only toggles the subtree's hidden flag.
+				// A decorative shape with no native descendants cannot change participation.
+				if (UsesOnlyFrameworkMappings && this is ShapeViewHandler { IsStockShapeHandler: true, UsedPlatformViewFactory: false }
+					&& PlatformView is Platform.MauiShapeView decoration && decoration.GetType() == typeof(Platform.MauiShapeView)
+					&& !decoration.IsAccessibilityElement && decoration.Subviews.Length == 0
+					&& !Platform.SemanticExtensions.HasCustomContentRoleProvider(decoration))
+				{
+					Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
+					return;
+				}
+
 				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
 				var owner = VirtualView;
 				var native = UsesOnlyFrameworkMappings ? null : GetContentRoleWriteTarget();

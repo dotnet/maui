@@ -4953,6 +4953,37 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
+	[Fact]
+	public Task ExclusionChangesOnStockDecorativeSiblingsDoNotRescanParent() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var layout = new Grid { sentinel };
+			for (int i = 0; i < 32; i++)
+				layout.Add(new BoxView());
+			var parent = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(parent, "Items");
+			var handler = CreateHandler<CountingContentViewHandler>(parent);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			var updates = handler.SemanticsUpdates;
+			nativeSentinel.HiddenReads = 0;
+
+			for (int i = 1; i < layout.Count; i++)
+			{
+				var child = Assert.IsType<BoxView>(layout[i]);
+				var native = Assert.IsType<MauiShapeView>(child.Handler!.PlatformView);
+				AutomationProperties.SetExcludedWithChildren(child, true);
+				Assert.True(native.AccessibilityElementsHidden);
+				AutomationProperties.SetExcludedWithChildren(child, false);
+				Assert.False(native.AccessibilityElementsHidden);
+			}
+
+			Assert.Equal(0, nativeSentinel.HiddenReads);
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+		});
+
 	sealed class CountedAccessibilityHandler : ViewHandler<IView, CountedAccessibilityView>
 	{
 		public CountedAccessibilityHandler() : base(ViewMapper)
@@ -5408,9 +5439,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task DecorativeLayoutStateRefreshesAncestorAccessibilityProvider(bool changeOpacity) =>
+	[InlineData(nameof(IView.Visibility))]
+	[InlineData(nameof(IView.Opacity))]
+	[InlineData(Microsoft.Maui.Platform.SemanticExtensions.ExcludedWithChildrenPropertyName)]
+	public Task DecorativeLayoutStateRefreshesAncestorAccessibilityProvider(string property) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var decoration = new BoxView();
@@ -5423,19 +5455,23 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.False(provider.IsAccessibilityElement);
 			Assert.True(provider.ShouldGroupAccessibilityChildren);
 
-			if (changeOpacity)
+			if (property == nameof(IView.Opacity))
 				decoration.Opacity = 0.5;
-			else
+			else if (property == nameof(IView.Visibility))
 				decoration.IsVisible = false;
+			else
+				AutomationProperties.SetExcludedWithChildren(decoration, true);
 
 			Assert.Equal((nint)0, provider.GetIndexedAccessibilityCount());
 			Assert.True(provider.IsAccessibilityElement);
 			Assert.False(provider.ShouldGroupAccessibilityChildren);
 
-			if (changeOpacity)
+			if (property == nameof(IView.Opacity))
 				decoration.Opacity = 1;
-			else
+			else if (property == nameof(IView.Visibility))
 				decoration.IsVisible = true;
+			else
+				AutomationProperties.SetExcludedWithChildren(decoration, false);
 
 			Assert.Equal((nint)1, provider.GetIndexedAccessibilityCount());
 			Assert.False(provider.IsAccessibilityElement);
@@ -5521,7 +5557,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 		[Foundation.Export("accessibilityElementCount")]
 		public nint GetIndexedAccessibilityCount() =>
-			Subviews is [LayoutView layout] && layout.Subviews is [{ Hidden: false } child] && child.Alpha > 0.5
+			Subviews is [LayoutView layout] && layout.Subviews is [{ Hidden: false, AccessibilityElementsHidden: false } child] && child.Alpha > 0.5
 				&& (RequiredChildLabel is null || child.AccessibilityLabel == RequiredChildLabel
 					|| child.Subviews is [UILabel label] && label.AccessibilityLabel == RequiredChildLabel) ? 1 : 0;
 
