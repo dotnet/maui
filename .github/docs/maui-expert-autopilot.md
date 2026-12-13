@@ -92,8 +92,10 @@ the fix round; it waits 15 minutes and continues.
   fix isn't diffed against `main`. The branch is written with `AUTOPILOT_PUSH_TOKEN`: `GITHUB_TOKEN` can't create a
   branch whose workflow files differ from `main`, as every `net11` branch does. A base-fix PR may change `src/` or, for a dependency version conflict,
   version properties in `eng/Versions.props`; other build infrastructure remains maintainer work.
-  When Autopilot opens a fix PR, it labels the blocked PR `s/autopilot-waiting-for-unblock-pr`. The watchdog
-  resumes the loop once the fix PR has merged and its merge commit is in the blocked PR's branch.
+  When Autopilot opens a fix PR, or finds an existing open or merged one, it labels the blocked PR
+  `s/autopilot-waiting-for-unblock-pr` and links the fix. When that PR merges, the watchdog (on the merge, and every
+  30 minutes) resumes the loop, which first merges the base into a PR branch it can update. A branch it can't update
+  resumes only once it contains the fix.
   When the base can't be built on the Linux runner (for example an iOS or Mac Catalyst target framework), the round
   can still prove a base break from source identity: the failing file and lines are identical at the merge base
   and the PR head, the PR changes nothing that failing project builds from, and a trusted CI run of another PR or
