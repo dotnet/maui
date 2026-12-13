@@ -1517,19 +1517,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task BindableLayoutExcludedSearchBarsDoNotRescanAncestor(bool transparent) =>
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public Task BindableLayoutExcludedSearchBarsDoNotRescanAncestor(bool transparent, bool excluded) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var items = new ObservableCollection<bool>();
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var layout = new VerticalStackLayout();
-			BindableLayout.SetItemTemplate(layout, new DataTemplate(() => new SearchBar
+			BindableLayout.SetItemTemplate(layout, new DataTemplate(() =>
 			{
-				IsVisible = transparent,
-				Opacity = transparent ? 0 : 1,
+				var searchBar = new SearchBar { IsVisible = transparent || excluded, Opacity = transparent ? 0 : 1 };
+				if (excluded)
+					AutomationProperties.SetExcludedWithChildren(searchBar, true);
+				return searchBar;
 			}));
 			BindableLayout.SetItemsSource(layout, items);
 			var host = new ContentView { Content = new VerticalStackLayout { sentinel, layout } };
@@ -1546,12 +1549,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.All(layout.Children, item =>
 			{
 				var searchBar = Assert.IsType<SearchBarHandler>(item.Handler);
-				Assert.Equal(!transparent, searchBar.PlatformView.Hidden);
+				Assert.Equal(!transparent && !excluded, searchBar.PlatformView.Hidden);
+				if (excluded)
+					Assert.True(searchBar.PlatformView.AccessibilityElementsHidden);
 				if (transparent)
 					Assert.Equal(0d, (double)searchBar.PlatformView.Alpha);
 			});
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+
+			nativeSentinel.HiddenReads = 0;
+			foreach (var item in layout.Children)
+				SemanticProperties.SetDescription(Assert.IsType<SearchBar>(item), "Search this list");
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
 			nativeSentinel.HiddenReads = 0;
 			while (items.Count > 0)
