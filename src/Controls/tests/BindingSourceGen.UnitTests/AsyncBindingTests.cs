@@ -963,6 +963,8 @@ public class AsyncBindingTests
 	[InlineData("Load(this object value, object argument)", "Load(object value, string argument)", "\"x\"")]
 	[InlineData("Load(this object value, object argument)", "Load(object value, string argument)", "argument: \"x\"")]
 	[InlineData("Load(this VM value, object argument, params int[] rest)", "Load(VM value, object argument, int rest)", "\"x\", 1")]
+	[InlineData("Load(this VM value, int first, int second, params int[] rest)", "Load(VM value, int first, int second, int rest)", "1, 2, 3")]
+	[InlineData("Load(this VM value, params int[] rest)", "Load(VM value)", "")]
 	public void ExplicitAsyncGetterKeepsReducedExtensionOverOrdinaryStaticOverload(string signature, string ordinary, string arguments)
 	{
 		var source = $$"""

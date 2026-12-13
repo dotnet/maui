@@ -493,15 +493,15 @@ public static class AsyncBindingExpression
 							arguments = arguments.WithArguments(arguments.Arguments.Replace(argument,
 								argument.WithExpression(convertedExpression.WithTriviaFrom(argument.Expression))));
 						}
-						if (expandedArray?.Parameter is { Type: IArrayTypeSymbol arrayType } parameter && !ContainsAnonymousType(arrayType))
-						{
-							// A normal-form call with an explicit params array can't be stolen by a fixed-arity overload.
-							var elements = SyntaxFactory.SeparatedList(arguments.Arguments.Skip(explicitCount).Select(static argument => argument.Expression));
-							var array = SyntaxFactory.ArrayCreationExpression((ArrayTypeSyntax)TypeName(arrayType),
-								SyntaxFactory.InitializerExpression(SyntaxKind.ArrayInitializerExpression, elements));
-							var arrayArgument = SyntaxFactory.Argument(SyntaxFactory.NameColon(SyntaxFactory.IdentifierName("@" + parameter.Name)), default, array);
-							arguments = arguments.WithArguments(SyntaxFactory.SeparatedList(arguments.Arguments.Take(explicitCount).Append(arrayArgument)));
-						}
+					}
+					if (expandedArray?.Parameter is { Type: IArrayTypeSymbol arrayType } parameter && !ContainsAnonymousType(arrayType))
+					{
+						// A normal-form call with an explicit params array can't be stolen by a fixed-arity overload.
+						var elements = SyntaxFactory.SeparatedList(arguments.Arguments.Skip(explicitCount).Select(static argument => argument.Expression));
+						var array = SyntaxFactory.ArrayCreationExpression((ArrayTypeSyntax)TypeName(arrayType),
+							SyntaxFactory.InitializerExpression(SyntaxKind.ArrayInitializerExpression, elements));
+						var arrayArgument = SyntaxFactory.Argument(SyntaxFactory.NameColon(SyntaxFactory.IdentifierName("@" + parameter.Name)), default, array);
+						arguments = arguments.WithArguments(SyntaxFactory.SeparatedList(arguments.Arguments.Take(explicitCount).Append(arrayArgument)));
 					}
 					return SyntaxFactory.InvocationExpression(
 						SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
