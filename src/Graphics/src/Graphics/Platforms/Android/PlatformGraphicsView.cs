@@ -64,12 +64,14 @@ namespace Microsoft.Maui.Graphics.Platform
 			}
 		}
 
+		internal virtual bool ShouldMirrorDrawing => true;
+
 		public override void Draw(Canvas androidCanvas)
 		{
 			if (_drawable == null)
 				return;
 
-			if (LayoutDirection == ALayoutDirection.Rtl)
+			if (ShouldMirrorDrawing && LayoutDirection == ALayoutDirection.Rtl)
 			{
 				int save = androidCanvas.Save();
 				androidCanvas.Translate(Width, 0);
