@@ -301,7 +301,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_itemsSource is IList list)
 				return (index >= 0 && index < list.Count) ? list[index] : null;
 
-			if (_deferredItems is null && _notifier is ObservableGroupedSource && ShouldMaterializeItems)
+			if (_deferredItems is null && ShouldMaterializeItems)
 			{
 				var snapshot = new List<object>();
 				foreach (var item in _itemsSource)

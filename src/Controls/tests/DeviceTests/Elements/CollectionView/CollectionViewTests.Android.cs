@@ -1934,6 +1934,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task UngroupedDeferredMultipleSelectionKeepsIdentityAfterRecycling()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var collectionView = new CollectionView
+				{
+					ItemsSource = new ProjectingNotifyingItemsSource(),
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+					SelectionMode = SelectionMode.Multiple
+				};
+				collectionView.ItemTapped += (_, _) => { };
+
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var adapter = platform.GetAdapter();
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+				Assert.True(holder.ItemView.PerformClick());
+				adapter.OnViewRecycled(holder);
+
+				adapter.OnBindViewHolder(holder, 0);
+				Assert.Same(displayed, holder.View.BindingContext);
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Empty(collectionView.SelectedItems);
+				adapter.OnViewRecycled(holder);
+			});
+		}
+
 		sealed class NotifyingDuplicateItems : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly ObservableCollection<string> _items = new() { "A", "A" };
