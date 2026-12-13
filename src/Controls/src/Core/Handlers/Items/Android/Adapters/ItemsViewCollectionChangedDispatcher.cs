@@ -1132,12 +1132,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 			var unanchoredListOffset = snapshot.OriginalCollection is IList &&
 				_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
-			var synchronousMoves = unanchoredListOffset ||
-				((IsUnanchoredListCollection(snapshot) ||
+			var optedIntoSynchronousMoves = !unanchoredListOffset &&
+				(IsUnanchoredListCollection(snapshot) ||
 				  (snapshot.OriginalCollection is IList && _collectionView is { IsGrouped: true,
 					  AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView })) &&
-				 AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled);
-			var canOvertakeMoves = synchronousMoves && !_deliveringBackgroundChange &&
+				AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled;
+			var canOvertakeTrailingRemovals = unanchoredListOffset ||
+				(optedIntoSynchronousMoves && _indexScroll is null &&
+				 _collectionView is { IsGrouped: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView });
+			var canOvertakeMoves = (unanchoredListOffset || optedIntoSynchronousMoves) && !_deliveringBackgroundChange &&
 				!_deliveringMainThreadChange && !IsReorderingAhead && _pendingMainThreadChangeCount == 0 &&
 				_pending.Count == _pendingChangeCount && _indexScroll is null &&
 				_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot);
@@ -1160,7 +1163,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				 _pendingMainThreadChangeCount != 0 ||
 				 (!canOvertakeMoves && (_indexedSuffixCount != _pending.Count ||
 				  (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) && !canOvertakeOtherGroup))) ||
-				 (_orderedRemovalCount != 0 && (!unanchoredListOffset || (_collectionView.IsGrouped && _indexScroll is not null))) ||
+				 (_orderedRemovalCount != 0 && (!canOvertakeTrailingRemovals || (_collectionView.IsGrouped && _indexScroll is not null))) ||
 				 (_collectionView.IsGrouped && GroupedSource?.IsUniqueGroupSnapshot(snapshot) != true)))
 				return false;
 

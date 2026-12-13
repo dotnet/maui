@@ -3512,13 +3512,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(1, null)]
 		[InlineData(3, "b,a,c", true)]
 		[InlineData(1, null, true)]
-		public Task MainThreadMoveOvertakesOnlyTrailingBackgroundRemoval(int removedIndex, string itemsAfterInlineRemoval, bool grouped = false)
+		[InlineData(3, "b,a,c", false, ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		[InlineData(3, null, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(1, null, false, ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		public Task MainThreadMoveOvertakesOnlyTrailingBackgroundRemoval(int removedIndex, string itemsAfterInlineRemoval, bool grouped = false,
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool synchronousMove = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d" };
 			var view = CreateCollectionView(grouped ? new[] { items } : items);
 			view.IsGrouped = grouped;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
@@ -3528,7 +3532,18 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					Layout(recycler);
 					Task.Run(() => items.RemoveAt(removedIndex)).GetAwaiter().GetResult();
-					items.Move(0, 1);
+					var itemsAfterRemoval = string.Join(",", items);
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
+					AppContext.TryGetSwitch(switchName, out var previous);
+					AppContext.SetSwitch(switchName, synchronousMove);
+					try
+					{
+						items.Move(0, 1);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, previous);
+					}
 					const string inlineMove = "move:0:1:1|b,a,c,d";
 					var inline = itemsAfterInlineRemoval is not null;
 					Assert.Equal(inline ? 1 : 0, adapter.GetPositionForItem("a"));
@@ -3536,7 +3551,7 @@ namespace Microsoft.Maui.DeviceTests
 					await DispatchBarrier(view);
 					Assert.Equal(inline
 						? new[] { inlineMove, $"remove:{removedIndex}:1|{itemsAfterInlineRemoval}" }
-						: new[] { "remove:1:1|a,c,d", "move:0:1:1|c,a,d" }, observer.Events);
+						: new[] { $"remove:{removedIndex}:1|{itemsAfterRemoval}", $"move:0:1:1|{string.Join(",", items)}" }, observer.Events);
 					Assert.Equal(items, Items(adapter.ItemsSource));
 					Assert.False(observer.NotifiedDuringLayout);
 				}
