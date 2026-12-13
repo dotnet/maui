@@ -2331,11 +2331,14 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.False(dispatcher.HasScheduledDrain);
 		}
 
-		[Fact]
-		public void DisjointReplacementBetweenDrainBatchesDoesNotMaterializeMoveCoverage()
+		[Theory]
+		[InlineData(false, 0)]
+		[InlineData(true, 1)]
+		public void DisjointReplacementBetweenDrainBatchesReusesMoveCoverage(bool insideBounds, int expectedBuilds)
 		{
 			const int moveCount = 512;
-			var items = new ObservableCollection<int>(Enumerable.Range(0, moveCount + 2));
+			const int gap = moveCount / 2;
+			var items = new ObservableCollection<int>(Enumerable.Range(0, moveCount + 4));
 			var view = CreateCollectionView(items);
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
@@ -2348,7 +2351,9 @@ namespace Microsoft.Maui.DeviceTests
 			using var dispatcher = new ItemsViewCollectionChangedDispatcher(scheduler, view);
 			var snapshot = new MarshalingObservableCollection.OwnedSnapshot(items, dispatcher);
 			var changes = (MarshalingObservableCollection.ICollectionChangeDispatcher)dispatcher;
-			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, 0, 0);
+			var indexToReplace = insideBounds ? gap : 0;
+			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, indexToReplace, indexToReplace);
+			var deliveredRangeReplacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, 1, 1);
 			int moves = 0;
 			int replacements = 0;
 			long allocated = 0;
@@ -2364,16 +2369,25 @@ namespace Microsoft.Maui.DeviceTests
 					Replace();
 					allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 					Assert.Equal(2, replacements);
+					Assert.Equal(expectedBuilds, dispatcher.PendingMoveCoverageBuildCount);
+					if (insideBounds)
+					{
+						changes.DispatchChange(() => replacements++, true, deliveredRangeReplacement, snapshot);
+						Assert.Equal(3, replacements);
+						Assert.Equal(expectedBuilds + 1, dispatcher.PendingMoveCoverageBuildCount);
+					}
 				});
 			}, false, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, 1, 2, 1), snapshot);
-			scheduler.IsDispatchRequired = false;
-			Replace(); // Warm the authorization path and initialize the indexed backlog.
-			Assert.Equal(1, replacements);
-			scheduler.IsDispatchRequired = true;
-			for (int index = 2; index <= moveCount; index++)
+			for (int i = 2; i <= moveCount; i++)
+			{
+				var index = i >= gap - 1 ? i + 2 : i;
 				changes.DispatchChange(() => moves++, false,
 					new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, index, index + 1, index), snapshot);
+			}
 			scheduler.IsDispatchRequired = false;
+			Replace();
+			Assert.Equal(1, replacements);
+			Assert.Equal(expectedBuilds, dispatcher.PendingMoveCoverageBuildCount);
 			while (uiWork.TryDequeue(out var run))
 				run();
 

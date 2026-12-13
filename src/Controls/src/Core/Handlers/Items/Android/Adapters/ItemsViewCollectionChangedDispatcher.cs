@@ -78,6 +78,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				HasMoves && _unsupported == 0 && _shiftCount == 0 && _children.Count == 1 &&
 				_children.ContainsKey(snapshot);
 
+			internal int MoveCoverageBuildCount
+			{
+				get
+				{
+					var count = 0;
+					foreach (var child in _children.Values)
+						count += child.MoveCoverageBuildCount;
+					return count;
+				}
+			}
 			internal int ShiftRecordCount
 			{
 				get
@@ -250,6 +260,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Dictionary<int, int>? _replacements;
 				Dictionary<(int Start, int End), int>? _moves;
 				List<(int Start, int End)>? _moveCoverage;
+				bool _moveCoverageIncludesDeliveredMoves;
 				(int Start, int End) _moveBounds;
 				long _enqueuedShifts;
 				long _deliveredShifts;
@@ -258,6 +269,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				internal bool IsNonUnique { get; set; }
 				internal long ShiftCount => _enqueuedShifts - _deliveredShifts;
 				internal int ShiftRecordCount => _shifts?.Count ?? 0;
+				internal int MoveCoverageBuildCount { get; private set; }
 
 				internal void Update(NotifyCollectionChangedEventArgs change, bool add)
 				{
@@ -276,8 +288,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							_moveBounds = _moves is { Count: > 0 }
 								? (Math.Min(start, _moveBounds.Start), Math.Max(end, _moveBounds.End))
 								: (start, end);
-						UpdateIndexCount(_moves ??= new(), (start, end), delta);
-						_moveCoverage?.Clear();
+						if (UpdateIndexCount(_moves ??= new(), (start, end), delta) && _moveCoverage is { Count: > 0 })
+						{
+							if (add)
+								_moveCoverage.Clear();
+							else
+								_moveCoverageIncludesDeliveredMoves = true;
+						}
 						return;
 					}
 
@@ -318,7 +335,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				internal bool OverlapsMove(int start, int end)
 				{
-					if (_moves is not { Count: > 0 })
+					if (_moves is not { Count: > 0 } moves)
 						return false;
 					// Delivered moves can leave the bounds wider than necessary, but never too narrow.
 					if (end <= _moveBounds.Start || start >= _moveBounds.End)
@@ -326,14 +343,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 					var coverage = _moveCoverage ??= new();
 					if (coverage.Count == 0)
+						BuildMoveCoverage();
+
+					// Dequeue can only shrink coverage. A gap stays valid; only a hit needs rechecking.
+					if (!OverlapsCoverage(coverage, start, end))
+						return false;
+					if (!_moveCoverageIncludesDeliveredMoves)
+						return true;
+					BuildMoveCoverage();
+					return OverlapsCoverage(coverage, start, end);
+
+					void BuildMoveCoverage()
 					{
-						coverage.AddRange(_moves.Keys);
+						coverage.Clear();
+						coverage.AddRange(moves.Keys);
 						coverage.Sort();
 						// Store prefix maximum ends so one binary search covers nested and overlapping moves.
 						for (int i = 1; i < coverage.Count; i++)
 							coverage[i] = (coverage[i].Start, Math.Max(coverage[i - 1].End, coverage[i].End));
+						_moveCoverageIncludesDeliveredMoves = false;
+						MoveCoverageBuildCount++;
 					}
+				}
 
+				static bool OverlapsCoverage(List<(int Start, int End)> coverage, int start, int end)
+				{
 					var low = 0;
 					var high = coverage.Count;
 					while (low < high)
@@ -402,6 +436,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				lock (_pending)
 					return _indexedBacklog?.RepeatedReplacementScanCount ?? 0;
+			}
+		}
+
+		internal int PendingMoveCoverageBuildCount
+		{
+			get
+			{
+				lock (_pending)
+					return _indexedBacklog?.MoveCoverageBuildCount ?? 0;
 			}
 		}
 
@@ -1279,14 +1322,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UpdateIndexCount(indices, i, delta);
 		}
 
-		static void UpdateIndexCount<TIndex>(Dictionary<TIndex, int> indices, TIndex index, int delta)
+		static bool UpdateIndexCount<TIndex>(Dictionary<TIndex, int> indices, TIndex index, int delta)
 			where TIndex : notnull
 		{
 			indices.TryGetValue(index, out var count);
 			if (count + delta == 0)
-				indices.Remove(index);
-			else
-				indices[index] = count + delta;
+				return indices.Remove(index);
+			indices[index] = count + delta;
+			return count == 0;
 		}
 
 		bool CanDeliverReplacementInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
