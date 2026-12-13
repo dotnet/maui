@@ -6141,6 +6141,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, true, false, true)]
 		[InlineData(true, false, true, true, false, true, false, true)]
 		[InlineData(false, true, false, false, false, false, false, false, true)]
+		[InlineData(true, true)]
 		[InlineData(false, true, false, false, false, false, false, false, false, true)]
 		public void TypedAncestorTwoWayIndexPreservesNotificationOrderWithStableItems(
 			bool implicitItems, bool attachIndependentHandler, bool bindItemsLast = false, bool replaceItems = false,

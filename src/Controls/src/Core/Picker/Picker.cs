@@ -934,6 +934,7 @@ namespace Microsoft.Maui.Controls
 					!_itemsChangedBeforeAbortedBindingContext &&
 					GetStandaloneTwoWayTypedAncestorIndexBinding(out _) is not null &&
 					(itemsSourceBinding is null ||
+					 (IsImplicitBinding(itemsSourceBinding) && !_handlerItemsPending) ||
 					 ((HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding)) && !_handlerItemsPending) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						allowStableItemsMappingCustomization: HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
