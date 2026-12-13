@@ -6995,6 +6995,57 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(false, true)]
+		public void OutputItemSetterCanSelectAnotherItemDuringReattachment(bool typed, bool composite = false)
+		{
+			var picker = new Picker { Items = { "A", "B" } };
+			var previous = new OutputSelection();
+			var next = new OutputSelection();
+			next.Changed = item =>
+			{
+				if (item == "B")
+					picker.SelectedIndex = 0;
+			};
+			picker.BindingContext = previous;
+			BindingBase itemBinding = typed
+				? new TypedBinding<OutputSelection, string>(model => (model.Item, true), (model, item) => model.Item = item, null)
+					{ Mode = BindingMode.OneWayToSource }
+				: new Binding(nameof(OutputSelection.Item), BindingMode.OneWayToSource);
+			picker.SetBinding(Picker.SelectedItemProperty, composite
+				? new MultiBinding { Bindings = [itemBinding], Mode = BindingMode.OneWayToSource, Converter = new PickerItemConverter() }
+				: itemBinding);
+			picker.SelectedIndex = 1;
+			var outgoingWrites = previous.Writes;
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("B", previous.Item);
+			Assert.Equal(outgoingWrites, previous.Writes);
+			Assert.Equal("A", next.Item);
+			Assert.Equal(2, next.Writes);
+		}
+
+		sealed class OutputSelection
+		{
+			string _item;
+			public Action<string> Changed { get; set; }
+			public int Writes { get; private set; }
+			public string Item
+			{
+				get => _item;
+				set
+				{
+					_item = value;
+					Writes++;
+					Changed?.Invoke(value);
+				}
+			}
+		}
+
+		[Theory]
 		[InlineData(BindingMode.OneWayToSource, false, false, false)]
 		[InlineData(BindingMode.TwoWay, true, false, false)]
 		[InlineData(BindingMode.TwoWay, true, true, false)]

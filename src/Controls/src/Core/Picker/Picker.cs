@@ -479,7 +479,8 @@ namespace Microsoft.Maui.Controls
 			if (property == SelectedItemProperty &&
 				(specificity == SetterSpecificity.FromHandler || specificity == SetterSpecificity.ManualValueSetter) &&
 				!_itemBindingApplied && GetContext(property)?.Bindings.GetValue() is { } itemBinding &&
-				itemBinding != _reattachedItemBinding)
+				itemBinding != _reattachedItemBinding &&
+				!HasReattachedSelectionSources(itemBinding, BindingContext))
 			{
 				var (implicitWrite, independentWrite) = GetSelectionBindingWrites(itemBinding, property.DefaultBindingMode);
 				if (implicitWrite)
