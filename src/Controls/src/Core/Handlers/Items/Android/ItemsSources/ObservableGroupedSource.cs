@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Source, int FirstDestination, int SecondDestination)? _pendingNativeMove;
 		List<(int Start, long End)> _pendingNativeRangeChanges;
 		SortedSet<(int Start, long End)> _overflowNativeRangeChanges;
+		(int Start, int Position, int Count)? _pendingInsertionBetweenChanges;
 		(int Group, int Offset) _nativeRangeLookup;
 		bool _nativeGroupCountsUncertain;
 		(int Start, long End, long Change, bool Mixed)? _unreconciledNativeCountChange;
@@ -254,6 +255,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void ReconcileNativeGroupMove(int fromPosition, int toPosition, int count)
 		{
+			if (fromPosition != toPosition)
+				_pendingInsertionBetweenChanges = null;
 			if (fromPosition != toPosition && DiscardOverflowNativeRanges())
 				_nativeGroupCountsUncertain = true;
 
@@ -436,6 +439,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void UpdateGroupCounts()
 		{
+			_pendingInsertionBetweenChanges = null;
 			_overflowNativeRangeChanges = null;
 			_nativeRangeLookup = default;
 			_pendingNativeInsertion = null;
@@ -460,6 +464,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (change == 0)
 				return;
 
+			_pendingInsertionBetweenChanges = null;
 			if (DiscardOverflowNativeRanges())
 				_nativeGroupCountsUncertain = true;
 
@@ -494,6 +499,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				// A native structural change can alter both the disputed group ownership
 				// and the saved positions. Don't use those counts for a managed event.
+				if (change > 0 && !_hasGroupHeaders && !_hasGroupFooters && !_nativeGroupCountsUncertain
+					&& rangesToInvalidate.Count == 1 && rangesToInvalidate[0].End == position)
+				{
+					_pendingInsertionBetweenChanges = (rangesToInvalidate[0].Start, position, change);
+				}
 				rangesToInvalidate.Clear();
 				_nativeGroupCountsUncertain = true;
 				return;
@@ -655,6 +665,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (count <= 0)
 				return;
 
+			if (_pendingInsertionBetweenChanges is { } insertion)
+			{
+				_pendingInsertionBetweenChanges = null;
+				if (position == (long)insertion.Position + insertion.Count
+					&& TryCompleteInsertionBetweenChanges(insertion, (long)position + count))
+				{
+					_nativeGroupCountsUncertain = false;
+				}
+				return;
+			}
+
 			_unreconciledNativeCountChange = null;
 			if (_nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null)
 				return;
@@ -749,6 +770,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (CanReconcileNativeCount(_groups[n]))
 					_groupCounts[n] = _groups[n].Count;
 			}
+		}
+
+		bool TryCompleteInsertionBetweenChanges((int Start, int Position, int Count) insertion, long coverageEnd)
+		{
+			// Only the contiguous coverage of the two change ranges and the
+			// inserted rows can establish the new ownership of published rows.
+			long publishedEnd = HasHeader ? 1 : 0;
+			var liveEnd = publishedEnd;
+			var insertedEnd = (long)insertion.Position + insertion.Count;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				publishedEnd += _groupCounts[n];
+				liveEnd += CanReconcileNativeCount(_groups[n]) ? _groups[n].Count : _groupCounts[n];
+
+				// A boundary at the insertion point could be on either side of the
+				// new rows. Both positions are covered by the structural notification.
+				var before = publishedEnd > insertion.Position ? publishedEnd + insertion.Count : publishedEnd;
+				var after = publishedEnd >= insertion.Position ? publishedEnd + insertion.Count : publishedEnd;
+				if ((liveEnd != before || liveEnd != after)
+					&& (Math.Min(before, liveEnd) < insertion.Start || Math.Max(after, liveEnd) > coverageEnd))
+				{
+					return false;
+				}
+			}
+
+			if (publishedEnd + insertion.Count != liveEnd || insertedEnd > liveEnd
+				|| coverageEnd > liveEnd + (HasFooter ? 1 : 0))
+				return false;
+
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (CanReconcileNativeCount(_groups[n]))
+					_groupCounts[n] = _groups[n].Count;
+			}
+			return true;
 		}
 
 		static void TakeJoinedOverflowNativeRanges(SortedSet<(int Start, long End)> ranges, ref int start, ref long end)
@@ -1107,6 +1163,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void AdjustGroupCount(IItemsViewSource group, int change)
 		{
+			_pendingInsertionBetweenChanges = null;
 			_nativeRangeLookup = default;
 			_unreconciledNativeCountChange = null;
 			var groupIndex = _groups.IndexOf(group);
@@ -1194,6 +1251,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ClearGroupTracking()
 		{
+			_pendingInsertionBetweenChanges = null;
 			_overflowNativeRangeChanges = null;
 			_nativeRangeLookup = default;
 			_pendingNativeInsertion = null;

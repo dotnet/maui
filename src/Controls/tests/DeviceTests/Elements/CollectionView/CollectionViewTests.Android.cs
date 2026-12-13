@@ -4553,6 +4553,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("native insertion", false)]
 		[InlineData("native insertion", true)]
 		[InlineData("native insertion at shifted boundary", false)]
+		[InlineData("incomplete native insertion at shifted boundary", false)]
+		[InlineData("overrun native insertion at shifted boundary", false)]
 		[InlineData("outer addition", false)]
 		[InlineData("outer addition", true)]
 		[InlineData("outer addition at shifted boundary", false)]
@@ -4566,7 +4568,10 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var first = new List<string> { "A", "B", "C" };
 				var second = new List<string> { "D" };
-				var nativeInsertionAtBoundary = change == "native insertion at shifted boundary";
+				var incompleteNativeInsertion = change == "incomplete native insertion at shifted boundary";
+				var overrunNativeInsertion = change == "overrun native insertion at shifted boundary";
+				var invalidNativeInsertion = incompleteNativeInsertion || overrunNativeInsertion;
+				var nativeInsertionAtBoundary = change == "native insertion at shifted boundary" || invalidNativeInsertion;
 				var nativeInsertion = change == "native insertion" || nativeInsertionAtBoundary;
 				IList<string> unrelated = change == "native replacement" || nativeInsertion
 					? new List<string> { "Unrelated" }
@@ -4635,18 +4640,18 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal((before ? 0 : 4, 1), Assert.Single(changes.Changes));
 					}
 					if (nativeInsertionAtBoundary)
-						adapter.NotifyItemRangeChanged(3, 3);
+						adapter.NotifyItemRangeChanged(3, incompleteNativeInsertion ? 1 : overrunNativeInsertion ? 4 : 3);
 					else if (!shiftedBoundary)
 						adapter.NotifyItemRangeChanged(offset + 2, 2);
 
 					var previousCount = adapter.ItemCount;
 					groups.RemoveAt(before && !outerRemoval ? 1 : 0);
-					if (nativeInsertionAtBoundary)
+					if (invalidNativeInsertion)
 						Assert.Empty(removals.Removals);
 					else
 						Assert.Equal((offset, 1), Assert.Single(removals.Removals));
 					Assert.Equal(previousCount - 1, adapter.ItemCount);
-					Assert.Equal(shiftedBoundary || nativeInsertionAtBoundary ? 1 : 0, removals.ResetCount);
+					Assert.Equal(shiftedBoundary || invalidNativeInsertion ? 1 : 0, removals.ResetCount);
 				}
 				finally
 				{
