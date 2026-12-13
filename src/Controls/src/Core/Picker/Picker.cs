@@ -854,7 +854,7 @@ namespace Microsoft.Maui.Controls
 				// With stable items and no index binding, the index mapping only follows the item update.
 				// If a later binding changes the items, completion refreshes the ancestor selection first.
 				bool independentItems = itemsSourceBinding is null || HasOnlyIndependentSources(itemsSourceBinding, this);
-				bool ancestorItemsMappingCustomization = CanAllowStableAncestorItemsSourceMappingCustomization(itemsSourceBinding);
+				bool ancestorItemsMappingCustomization = HasAncestorElementSource(itemsSourceBinding) && Handler is PickerHandler;
 				bool equivalentImplicitReplacement = _equivalentItemsSourceChangedWhileApplyingBindingContext &&
 					IsImplicitBinding(itemsSourceBinding) && !_itemsChangedBeforeAbortedBindingContext &&
 					(Handler is null || (!_itemsChangedWhileApplyingBindingContext && !_handlerItemsPending)) &&
@@ -874,7 +874,7 @@ namespace Microsoft.Maui.Controls
 					   (Handler is ElementHandler handler && handler._mapper.GetProperty(nameof(ItemsSource)) is null &&
 					    handler._mapper.GetProperty(nameof(IPicker.Items)) is null))) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
-						 allowStableItemsMappingCustomization: independentItems && !ancestorItemsMappingCustomization,
+						 allowStableItemsMappingCustomization: independentItems,
 						 allowStableItemsSourceMappingCustomization: (HasExplicitSource(itemsSourceBinding) ||
 							 HasSelfSource(itemsSourceBinding) || ancestorItemsMappingCustomization) && !_handlerItemsPending))))
 					return false;
@@ -960,14 +960,6 @@ namespace Microsoft.Maui.Controls
 
 		bool HasIndependentAncestorContextSource(BindingBase binding) =>
 			HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(this);
-
-		bool CanAllowStableAncestorItemsSourceMappingCustomization(BindingBase binding) =>
-#if ANDROID || IOS || MACCATALYST || WINDOWS
-			HasAncestorElementSource(binding) && Handler is PickerHandler handler &&
-			ReferenceEquals(handler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping);
-#else
-			false;
-#endif
 
 		bool HasOutgoingTwoWayTypedAncestorItemBinding() =>
 			GetTwoWayTypedAncestorItemBinding(out var binding) is { } ancestor &&

@@ -221,8 +221,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else
 						parent.BindingContext = next;
-					var expected = replaceBoundItems ? (1, (object)"D") :
-						wrapItemsMapper && wrapItemsSourceMapper ? (1, (object)"B") : (0, (object)"A");
+					var expected = replaceBoundItems ? (1, (object)"D") : (0, (object)"A");
 					Assert.Equal(expected, Assert.Single(observed));
 					Assert.Equal((1, (object)(replaceBoundItems ? "D" : "B")), (picker.SelectedIndex, picker.SelectedItem));
 					Assert.Equal(("A", 0), (previous.Choice, previous.Index));
