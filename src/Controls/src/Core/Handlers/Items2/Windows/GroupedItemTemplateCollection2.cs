@@ -797,13 +797,14 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			? new NotifyCollectionChangedEventArgs(change.Action, projectedItems, change.NewStartingIndex)
 			: new NotifyCollectionChangedEventArgs(change.Action, projectedItems, change.OldItems!, change.NewStartingIndex);
 
-	static bool CanApplyGroupItemsChange(NotifyCollectionChangedEventArgs e) => e.Action switch
+	bool CanApplyGroupItemsChange(NotifyCollectionChangedEventArgs e) => e.Action switch
 	{
 		NotifyCollectionChangedAction.Add => e.NewStartingIndex >= 0,
 		NotifyCollectionChangedAction.Remove => e.OldStartingIndex >= 0,
 		NotifyCollectionChangedAction.Replace => e.NewStartingIndex >= 0 && e.NewStartingIndex == e.OldStartingIndex &&
 			e.NewItems?.Count == e.OldItems?.Count,
-		NotifyCollectionChangedAction.Move => e.NewStartingIndex >= 0 && e.OldStartingIndex >= 0 && e.OldItems?.Count == 1,
+		NotifyCollectionChangedAction.Move => e.NewStartingIndex >= 0 && e.OldStartingIndex >= 0 &&
+			e.OldItems is { Count: > 0 } moved && (moved.Count == 1 || _itemTemplate is null),
 		_ => false
 	};
 
@@ -832,7 +833,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 						HandleGroupItemsReplace(e, flatIndex, entry);
 						break;
 					case NotifyCollectionChangedAction.Move:
-						HandleGroupItemsMove(e, flatIndex);
+						HandleGroupItemsMove(e, flatIndex, entry);
 						break;
 				}
 
@@ -933,27 +934,39 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			NotifyCollectionChangedAction.Replace, newItems, oldItems, replaceIndex));
 	}
 
-	void HandleGroupItemsMove(NotifyCollectionChangedEventArgs e, int flatIndex)
+	void HandleGroupItemsMove(NotifyCollectionChangedEventArgs e, int flatIndex, GroupEntry group)
 	{
 		if (e.OldItems is null)
 			return;
 
-		int oldIndex = flatIndex + e.OldStartingIndex;
-		int newIndex = flatIndex + e.NewStartingIndex;
-		if (oldIndex < 0 || oldIndex >= Items.Count || newIndex < 0 || newIndex > Items.Count)
+		var count = e.OldItems.Count;
+		var lastStart = group.ItemCount - count;
+		if (lastStart < 0 || (uint)e.OldStartingIndex > (uint)lastStart || (uint)e.NewStartingIndex > (uint)lastStart)
 		{
 			Reset();
 			return;
 		}
-		var movedItems = new List<object?>(e.OldItems.Count);
 
+		var oldIndex = flatIndex + e.OldStartingIndex;
+		var newIndex = flatIndex + e.NewStartingIndex;
+		List<object?> movedItems;
 		_suppressNotifications = true;
-		for (int i = 0; i < e.OldItems.Count; i++)
+		if (Items is List<object?> rows)
 		{
-			var item = Items[oldIndex];
-			Items.RemoveAt(oldIndex);
-			Items.Insert(newIndex + i, item);
-			movedItems.Add(item);
+			movedItems = rows.GetRange(oldIndex, count);
+			rows.RemoveRange(oldIndex, count);
+			rows.InsertRange(newIndex, movedItems);
+		}
+		else
+		{
+			movedItems = new(count);
+			for (int i = 0; i < count; i++)
+			{
+				movedItems.Add(Items[oldIndex]);
+				Items.RemoveAt(oldIndex);
+			}
+			for (int i = 0; i < count; i++)
+				Items.Insert(newIndex + i, movedItems[i]);
 		}
 		_suppressNotifications = false;
 

@@ -1012,6 +1012,14 @@ namespace Microsoft.Maui.DeviceTests
 				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Move, value, newIndex, oldIndex));
 			}
 
+			public void MoveRange(int oldIndex, int newIndex, int count)
+			{
+				var values = _values.GetRange(oldIndex, count);
+				_values.RemoveRange(oldIndex, count);
+				_values.InsertRange(newIndex, values);
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Move, values, newIndex, oldIndex));
+			}
+
 			public void Refresh() =>
 				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 		}
@@ -1595,6 +1603,38 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						sibling.Clear();
 				}
+			});
+		}
+
+		[Fact]
+		public Task UntemplatedProjectedRangeMoveKeepsSelectionBeforeLoaded()
+		{
+			SetupBuilderCollectionView2();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ProjectingNotifyingGroup(0, count: 6);
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					SelectionMode = SelectionMode.Multiple,
+					ItemsSource = new[] { group }
+				};
+				collectionView.ItemTapped += (_, _) => { };
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				Assert.False(handler.PlatformView.IsLoaded);
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var original = rows.Cast<object>().ToArray();
+				collectionView.SelectedItems.Add(original[0]);
+				collectionView.SelectedItems.Add(original[1]);
+
+				group.MoveRange(1, 3, 2);
+
+				var order = new[] { 0, 3, 4, 1, 2, 5 };
+				for (var i = 0; i < order.Length; i++)
+					Assert.Same(original[order[i]], rows[i]);
+				Assert.Collection(collectionView.SelectedItems,
+					item => Assert.Same(original[0], item),
+					item => Assert.Same(original[1], item));
 			});
 		}
 
