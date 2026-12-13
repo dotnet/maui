@@ -31,6 +31,9 @@ public abstract class Issue41103Tests : _IssuesUITest
 
 	protected override bool ResetAfterEachTest => true;
 
+	protected override void TryToResetTestState() =>
+		App.NavigateToGallery(Issue, "AbsoluteRouteToMoreTabButton");
+
 	[TestCase("AbsoluteRouteToMoreTabButton")]
 	[TestCase("RelativeRouteToMoreTabButton")]
 	[ShardedTestCategory(UITestCategories.Shell, shard: 2)]
