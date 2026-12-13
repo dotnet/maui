@@ -954,12 +954,13 @@ namespace Microsoft.Maui.Controls
 			get
 			{
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				var ancestorIndex = indexBinding is MultiBinding { Bindings.Count: 1 } multi ? multi.Bindings[0] : indexBinding;
 				return (itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
 					 HasTemplatedParentSource(itemsBinding) ||
-					 (IsImplicitBinding(itemsBinding) && (!IsApplyingBindingContext || itemsBinding == _reattachedItemsSourceBinding))) &&
-					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
-						{ Mode: BindingMode.OneWay or BindingMode.OneTime,
-						  Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
+					 IsImplicitBinding(itemsBinding)) &&
+					indexBinding?.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime &&
+					ancestorIndex is TypedBindingBase && HasTypedAncestorSource(ancestorIndex) &&
 					AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null;
 			}
 		}
