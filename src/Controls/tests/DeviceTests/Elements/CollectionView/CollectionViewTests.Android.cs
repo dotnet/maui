@@ -1909,6 +1909,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task ReboxedNotifyingGroupPreservesSelectionAfterOuterInsert()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<ReboxedNotifyingGroup> { new(new ProjectingNotifyingGroup()) };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
+					SelectionMode = SelectionMode.Multiple
+				};
+				collectionView.ItemTapped += (_, _) => { };
+
+				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				Assert.True(holder.ItemView.PerformClick());
+				var selected = Assert.Single(collectionView.SelectedItems);
+
+				groups.Add(new(new ProjectingNotifyingGroup()));
+				var adapter = platform.GetAdapter();
+				adapter.OnViewRecycled(holder);
+				adapter.OnBindViewHolder(holder, 0);
+
+				Assert.Same(selected, holder.View.BindingContext);
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Empty(collectionView.SelectedItems);
+			});
+		}
+
+		readonly struct ReboxedNotifyingGroup(ProjectingNotifyingGroup group) : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
+		{
+			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged
+			{
+				add => group.CollectionChanged += value;
+				remove => group.CollectionChanged -= value;
+			}
+
+			public System.Collections.IEnumerator GetEnumerator() => group.GetEnumerator();
+		}
+
 		sealed class ProjectingNotifyingGroup : System.Collections.IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly ObservableCollection<int> _items = new() { 0, 1 };

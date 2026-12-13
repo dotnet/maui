@@ -335,9 +335,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var (group, oldIndex) = _displayedGroups[i];
 					var newIndex = childChange ? oldIndex : MapSourceIndex(oldIndex, change, resolvedAddIndex);
 					if ((uint)newIndex < (uint)_groupSource.Count &&
-						(source is ObservableItemsSource
-							? ReferenceEquals(group, _groupSource[newIndex])
-							: IsSameGroup(group, _groupSource[newIndex])) &&
+						IsSameGroup(group, _groupSource[newIndex]) &&
 						(tapEnabled || (selected is not null && ContainsSelection(source, selected))))
 					{
 						(snapshots ??= new()).Add(newIndex, source);
