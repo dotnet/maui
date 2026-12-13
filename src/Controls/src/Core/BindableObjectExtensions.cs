@@ -10,7 +10,7 @@ using Microsoft.Maui.Graphics;
 namespace Microsoft.Maui.Controls
 {
 	/// <summary>Contains convenience extension methods for <see cref="Microsoft.Maui.Controls.BindableObject"/>.</summary>
-	public static class BindableObjectExtensions
+	public static partial class BindableObjectExtensions
 	{
 		internal static void RefreshPropertyValue(this BindableObject self, BindableProperty property, bool value)
 			=> RefreshPropertyValue(self, property, Internals.BooleanBoxes.Box(value));
@@ -142,8 +142,10 @@ namespace Microsoft.Maui.Controls
 		///   value-type copy; use the overload with a <c>setter</c> parameter to write a method-based value back.
 		///   Arguments may be constants or accessible binding paths rooted at the lambda parameter.
 		///   Each argument path is observed independently, so changing an argument or replacing an intermediate object
-		///   re-evaluates the method. Named arguments, omitted optional arguments, params parameters,
-		///   ref arguments, casts of argument paths, computed argument expressions, and async lambdas are not supported.</para>
+		///   re-evaluates the method. Synchronous getter paths do not support named arguments, omitted optional arguments, params parameters,
+		///   ref arguments, casts of argument paths, or computed argument expressions.</para>
+		///   <para>Explicit async getter lambdas support awaits within expressions and an optional final cancellation-token parameter.
+		///   A task-returning getter without an explicit await binds the task itself.</para>
 		///   <para>When the project uses the updated memory safety rules, the binding source generator rejects (BSG0012) a binding whose generated code would
 		///   read or write a member that requires an unsafe context. Wrapping those member accesses in an <c>unsafe(...)</c> expression inside the getter
 		///   lambda, for example <c>static (PersonViewModel vm) =&gt; unsafe(vm.Address.Street)</c>, accepts the members' safety obligations for every
@@ -164,6 +166,7 @@ namespace Microsoft.Maui.Controls
 		/// <param name="fallbackValue">The value to use instead of the default value for the property, if no specified value exists.</param>
 		/// <param name="targetNullValue">The value to supply for a bound property when the target of the binding is <see langword="null" />.</param>
 		/// <exception cref="ArgumentNullException"></exception>
+		[OverloadResolutionPriority(2)] // Preserve an inferred raw getter type, including Task subclasses.
 		public static void SetBinding<TSource, TProperty>(
 			this BindableObject self,
 			BindableProperty targetProperty,

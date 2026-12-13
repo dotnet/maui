@@ -312,7 +312,27 @@ namespace Microsoft.Maui.Controls
 		// Share the object fallback across typed instantiations without changing inlining on the legacy path.
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		internal void SetValueTypedFallback(BindableProperty property, BindablePropertyContext context, object value, SetValueFlags attributes, SetValuePrivateFlags privateAttributes, SetterSpecificity specificity)
-			=> SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
+		{
+			if ((privateAttributes & SetValuePrivateFlags.SuppressBindingWriteBack) == 0
+				|| (context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
+			{
+				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
+				return;
+			}
+
+			// A binding-owned write can still require the object pipeline (for example, TwoWay uses FromHandler).
+			bool currentlyApplying = _applying;
+			try
+			{
+				SetValueCoreAfterCoerce(property, context, value, attributes, privateAttributes, specificity);
+			}
+			finally
+			{
+				_applying = currentlyApplying;
+				context.DelayedSetters = null;
+				context.Attributes &= ~BindableContextAttributes.IsBeingSet;
+			}
+		}
 
 		// Typed mirror of ClearValueCore: same order of removal, comparison, callbacks and notifications, without boxing.
 		internal void ClearValueTyped<T>(BindableProperty<T> property, BindablePropertyContext<T> context, SetterSpecificity specificity)
@@ -374,7 +394,7 @@ namespace Microsoft.Maui.Controls
 			{
 				SetValueArgs s = delayQueue.Dequeue();
 				if (s != null)
-					SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity);
+					SetValueActual(s.Property, s.Context, s.Value, s.CurrentlyApplying, s.Attributes, s.Specificity, s.PrivateAttributes & SetValuePrivateFlags.SuppressBindingWriteBack);
 			}
 		}
 

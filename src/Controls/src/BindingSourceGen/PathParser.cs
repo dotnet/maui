@@ -95,7 +95,7 @@ public class PathParser
 
 	// Only an unsafe(...) expression within the binding's getter lambda counts. An enclosing unsafe block covers the
 	// caller's lambda, but not the getters, setters and handlers the generator emits from the path.
-	private static bool IsInUnsafeExpression(SyntaxNode node)
+	internal static bool IsInUnsafeExpression(SyntaxNode node)
 		=> node.Ancestors()
 			.TakeWhile(static ancestor => ancestor is not (AnonymousFunctionExpressionSyntax or StatementSyntax or MemberDeclarationSyntax))
 			.Any(static ancestor => ancestor.IsKind(SyntaxKind.UnsafeExpression));
