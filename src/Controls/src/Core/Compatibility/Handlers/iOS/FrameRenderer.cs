@@ -59,13 +59,29 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				}
 			}
 
-			internal bool Complete()
+			internal bool Complete(IContentView updatedOwner = null)
 			{
-				if (_renderer is null || _renderer._isDisposed || _renderer._actualView is not { } native
-					|| s_mappedContentRole is not { } role
+				if (_renderer is null || _renderer._isDisposed || _renderer._actualView is not { } native)
+					return false;
+
+				if (s_mappedContentRole is not { } role
 					|| !ReferenceEquals(_renderer.Element, role.View)
 					|| !ReferenceEquals(role.View.PresentedContent, role.Content))
-					return false;
+				{
+					// A replacement mapper can skip UpdateContent, but its explicit host role still wins.
+					if (updatedOwner is null || !ReferenceEquals(_renderer.Element, updatedOwner)
+						|| _renderer._mapper is PropertyMapper { HasOnlyFrameworkMappings: true })
+						return false;
+
+					var content = updatedOwner.PresentedContent;
+					var replacementRole = _roleWrite.Role;
+					if (ContentSemantics.RefreshContentSemantics(_renderer)
+						&& !_renderer._isDisposed && ReferenceEquals(_renderer._actualView, native)
+						&& ReferenceEquals(_renderer.Element, updatedOwner)
+						&& ReferenceEquals(updatedOwner.PresentedContent, content))
+						ContentSemantics.RestoreContentMappedRole(native, updatedOwner, replacementRole);
+					return true;
+				}
 
 				s_mappedContentRole = null;
 				bool isElement = native.IsAccessibilityElement;

@@ -180,7 +180,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 						_mapper.UpdateProperty(this, element, e.PropertyName);
 					exclusionRole = roleWrite.Role;
 				}
-				frameContent.Complete();
+				frameContent.Complete(contentChange ? element as IContentView : null);
 				if (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
 					&& s_rendererMappingAutomationRole?.TryGetTarget(out var rendererMappingAutomationRole) == true
 					&& ReferenceEquals(rendererMappingAutomationRole, this)
@@ -200,7 +200,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 						ContentSemantics.RestoreContentRole(exclusionView, role);
 				}
 
-				// Frame refreshes inside its default mapping so appended mappings can override the role.
+				// Frame Content refreshes are handled by the mapping scope.
 #pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
 				if (contentChange && (IElementHandler)this is not FrameRenderer && ReferenceEquals(Element, element))
 					ContentSemantics.RefreshContentSemantics(this);

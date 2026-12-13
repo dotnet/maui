@@ -5905,6 +5905,48 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ReplacementFrameContentMappingRefreshesHostRole(bool excludeDecorativeContent) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
+			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original)
+			{
+				[nameof(Frame.Content)] = (renderer, frame) =>
+				{
+					var child = frame.Content.ToPlatform(renderer.MauiContext!);
+					renderer.NativeFrameView.ClearSubviews();
+					renderer.NativeFrameView.AddSubview(child);
+					if (excludeDecorativeContent && frame.Content is BoxView)
+						renderer.NativeFrameView.IsAccessibilityElement = false;
+				},
+			};
+			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
+			try
+			{
+				var frame = new Frame { Content = new Button { Text = "Action" } };
+				SemanticProperties.SetDescription(frame, "Actions");
+				var native = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame).NativeFrameView;
+				Assert.False(native.IsAccessibilityElement);
+				Assert.True(native.ShouldGroupAccessibilityChildren);
+
+				frame.Content = new BoxView();
+				Assert.Equal(!excludeDecorativeContent, native.IsAccessibilityElement);
+				Assert.False(native.ShouldGroupAccessibilityChildren);
+				Assert.Equal("Actions", native.AccessibilityLabel);
+
+				frame.Content = new Button { Text = "Replacement action" };
+				Assert.False(native.IsAccessibilityElement);
+				Assert.True(native.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = original;
+			}
+		});
+
 	[Fact]
 	public Task InitialCompatibilityContentMappingUsesFinalChildState() =>
 		InvokeOnMainThreadAsync(() =>
