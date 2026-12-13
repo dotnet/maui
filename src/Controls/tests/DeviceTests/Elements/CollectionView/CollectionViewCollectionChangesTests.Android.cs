@@ -4499,6 +4499,12 @@ namespace Microsoft.Maui.DeviceTests
 		public Task IndexlessRootReplacePreservesUnchangedPlainGroupReplay(bool unequalReplace) =>
 			AssertGroupedScrollAfterIndexlessRootChange(false, false, unequalReplace);
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task IndexlessRootAddRejectsOnlyAmbiguousObservableGroupReplay(bool insertTarget) =>
+			AssertGroupedScrollAfterIndexlessRootChange(true, insertTarget);
+
 		Task AssertGroupedScrollAfterIndexlessRootChange(
 			bool observable, bool insertTarget, bool unequalReplace = false)
 		{

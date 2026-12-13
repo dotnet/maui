@@ -762,6 +762,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups,
 				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups);
+			if (logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 })
+			{
+				// Reuse existing subscriptions, but don't reinterpret a captured scroll as another occurrence.
+				var invalidated = new HashSet<IEnumerable>(ReferenceEqualityComparer.Instance);
+				foreach (var item in logicalChange.NewItems)
+					if (item is IEnumerable group and INotifyCollectionChanged &&
+						snapshots.TryGetValue(group, out var occurrences) && invalidated.Add(group))
+						foreach (var occurrence in occurrences)
+							if (occurrence is ObservableItemsSource child)
+								child.GroupOccurrenceVersion++;
+			}
 			if (oldMoveIndex < 0 && moved is { Count: > 0 })
 			{
 				// FIFO reuse preserves subscriptions, not the identity of an ambiguous moved occurrence.
