@@ -498,11 +498,13 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var displayedGroups = reuseOuterSnapshot ? _groupEntries :
 			previousUntemplatedRows?.CanReuseOuterSnapshot(_itemsSource) == true
 				? previousUntemplatedRows._groupEntries : null;
-		if (!reuseOuterSnapshot && displayedGroups is not null &&
-			_itemsSource is ICollection countable and not INotifyCollectionChanged)
+		if (!reuseOuterSnapshot && displayedGroups is not null && _itemsSource is not INotifyCollectionChanged &&
+			(_itemsSource is ICollection || displayedGroups.Exists(entry => entry.Group is INotifyCollectionChanged)))
 		{
-			// A countable source without notifications can silently replace a group at the same index.
-			outerGroups = previousUntemplatedRows!.CaptureStableOuterEdit(countable.Count);
+			// A silent outer edit can retire a group even though its child still sends notifications.
+			// Keep the cached projection for non-countable sources with no observable children.
+			outerGroups = previousUntemplatedRows!.CaptureStableOuterEdit(
+				(_itemsSource as ICollection)?.Count ?? previousUntemplatedRows._outerSourceCount);
 			if (outerGroups is not null)
 				displayedGroups = null;
 		}

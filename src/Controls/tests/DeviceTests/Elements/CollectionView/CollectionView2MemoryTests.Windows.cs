@@ -333,6 +333,45 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 	}
 
 	[Fact]
+	public async Task EnablingTapsReleasesRetiredGroupFromNonCountableOuterSource()
+	{
+		CollectionView2MemoryTests.SetupHandlers(this);
+		var (owner, projection, retiredGroup) = await InvokeOnMainThreadAsync(CreateObservedProjectionWithRetiredGroup);
+		try
+		{
+			await AssertionExtensions.WaitForGC(retiredGroup);
+			Assert.Equal(1, projection.GroupCount);
+			GC.KeepAlive(owner);
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(projection.CleanUp);
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (CollectionView Owner, GroupedItemTemplateCollection2 Projection, WeakReference RetiredGroup)
+		CreateObservedProjectionWithRetiredGroup()
+	{
+		var owner = new CollectionView { IsGrouped = true };
+		var retired = new ObservableCollection<string> { "Retired" };
+		var surviving = new ObservableCollection<string> { "Surviving" };
+		var groups = new List<ObservableCollection<string>> { retired, surviving };
+		var outer = groups.Where(_ => true);
+		var previous = new GroupedItemTemplateCollection2(outer, null, null, null, owner, observeChanges: false);
+		Assert.Equal(2, previous.Count);
+		Assert.True(groups.Remove(retired));
+		retired.Clear();
+		previous.CleanUp();
+
+		owner.ItemTapped += (_, _) => { };
+		var projection = new GroupedItemTemplateCollection2(
+			outer, null, null, null, owner, previousUntemplatedRows: previous);
+		Assert.Equal("Surviving", Assert.Single(projection));
+		return (owner, projection, new WeakReference(retired));
+	}
+
+	[Fact]
 	public async Task RecycledItemRebindsWhileOwnerRemainsAlive()
 	{
 		CollectionView2MemoryTests.SetupHandlers(this);
