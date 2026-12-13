@@ -70,8 +70,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			base.UnregisterAdapterDataObserver(observer);
 			if (_otherAdapterObservers?.Remove(observer) == true
-				&& (_otherAdapterObservers.Count != 0 || observer.GetType().DeclaringType != typeof(RecyclerView)))
+				&& (_otherAdapterObservers.Count != 0 || observer.GetType().DeclaringType != typeof(RecyclerView))
+				&& !_otherObserverRemoved)
+			{
 				_otherObserverRemoved = true;
+				// A self-removing observer can still be in the current AndroidX traversal.
+				ItemsView.Dispatcher.Dispatch(() => _otherObserverRemoved = false);
+			}
 		}
 
 		public override void OnAttachedToRecyclerView(RecyclerView recyclerView)
@@ -80,9 +85,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ItemsSource is ObservableGroupedSource groupedSource && _attachedRecyclerViews++ == 0)
 			{
-				if (_groupCountObserver == null)
-					_otherObserverRemoved = false;
-
 				groupedSource.UpdateGroupCounts();
 				PrioritizeGroupCountObserver();
 			}
@@ -121,10 +123,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void StopObservingDetachedGroupCounts()
 		{
 			if (_attachedRecyclerViews == 0)
-			{
 				StopObservingGroupCounts();
-				_otherObserverRemoved = false;
-			}
 		}
 
 		void StopObservingGroupCounts()

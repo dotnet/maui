@@ -2269,12 +2269,14 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task GroupedAdapterCanChangeStableIdsImmediatelyAfterDetachment()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GroupedAdapterCanChangeStableIdsImmediatelyAfterDetachment(bool removeObserver)
 		{
 			SetupBuilder();
 
-			await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
 				var collectionView = new CollectionView
 				{
@@ -2284,10 +2286,24 @@ namespace Microsoft.Maui.DeviceTests
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(collectionView);
 				recyclerView.SetAdapter(adapter);
-				recyclerView.SetAdapter(null);
+				if (removeObserver)
+				{
+					using var observer = new InsertionObserver();
+					adapter.RegisterAdapterDataObserver(observer);
+					adapter.UnregisterAdapterDataObserver(observer);
+					await collectionView.Dispatcher.DispatchAsync(DetachAndChangeStableIds);
+				}
+				else
+				{
+					DetachAndChangeStableIds();
+				}
 
-				adapter.HasStableIds = false;
-				Assert.False(adapter.HasStableIds);
+				void DetachAndChangeStableIds()
+				{
+					recyclerView.SetAdapter(null);
+					adapter.HasStableIds = false;
+					Assert.False(adapter.HasStableIds);
+				}
 			});
 		}
 
