@@ -2316,6 +2316,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 3, 4, 0, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, 1, 3, 2, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 3, 4, 0, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, 1, 3, 2, false)]
+		public Task MainThreadReplacementOvertakesOnlyDisjointBackgroundMove(ItemsUpdatingScrollMode scrollMode,
+			int moveFrom, int moveTo, int replacedIndex, bool inline)
+		{
+			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = scrollMode;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => items.Move(moveFrom, moveTo)).GetAwaiter().GetResult();
+					items[replacedIndex] = "x";
+					Assert.Equal(inline ? replacedIndex : -1, adapter.GetPositionForItem("x"));
+					Assert.Equal(inline ? new[] { "change:0:1|x,b,c,d,e" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(inline
+						? new[] { "change:0:1|x,b,c,d,e", "move:3:4:1|x,b,c,e,d" }
+						: new[] { "move:1:3:1|a,c,d,b,e", "change:2:1|a,c,x,b,e" }, observer.Events);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset)]

@@ -152,14 +152,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			internal bool CanOvertake(ObservableGroupedSource? grouped, MarshalingObservableCollection snapshot, int start, int end,
-				bool allowOtherGroupShifts, int reorderGroupIndex, bool replacementsOnly, bool reorder)
+				bool allowOtherGroupShifts, int reorderGroupIndex, bool replacementsOnly, bool reorder, bool replaceAcrossMoves)
 			{
 				// Wait for all queued root edits before revalidating group membership.
-				if (_unsupported != 0 || (HasMoves && !reorder) || (replacementsOnly && _shiftCount != 0))
+				if (_unsupported != 0 || (HasMoves && !reorder && !(replaceAcrossMoves && grouped is null)) ||
+					(replacementsOnly && _shiftCount != 0))
 					return false;
 				if (grouped is null)
 					return _children.Count == 0 || (_children.Count == 1 &&
-						_children.TryGetValue(snapshot, out var onlyChild) && onlyChild.CanOvertake(start, end));
+						_children.TryGetValue(snapshot, out var onlyChild) && onlyChild.CanOvertake(start, end) &&
+						(!replaceAcrossMoves || !onlyChild.OverlapsMove(start, end)));
 
 				VerifyGroups(grouped);
 				_children.TryGetValue(snapshot, out var child);
@@ -219,7 +221,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				PriorityQueue<long, int>? _shifts;
 				Dictionary<int, int>? _replacements;
-				Dictionary<int, int>? _moveEnds;
+				Dictionary<(int Start, int End), int>? _moves;
+				List<(int Start, int End)>? _moveCoverage;
 				long _enqueuedShifts;
 				long _deliveredShifts;
 				internal MarshalingObservableCollection Snapshot { get; } = snapshot;
@@ -239,8 +242,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 					if (change.Action == NotifyCollectionChangedAction.Move)
 					{
+						var start = Math.Min(change.OldStartingIndex, change.NewStartingIndex);
 						var end = Math.Max(change.OldStartingIndex, change.NewStartingIndex) + change.NewItems!.Count;
-						UpdateIndexCount(_moveEnds ??= new(), end, delta);
+						UpdateIndexCount(_moves ??= new(), (start, end), delta);
+						_moveCoverage?.Clear();
 						return;
 					}
 
@@ -268,15 +273,43 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					if (ShiftCount != 0)
 						return false;
-					if (_moveEnds is not null)
-						foreach (var end in _moveEnds.Keys)
-							if (end > moveBoundary)
+					if (_moves is not null)
+						foreach (var move in _moves.Keys)
+							if (move.End > moveBoundary)
 								return false;
 					if (_replacements is not null)
 						foreach (var replacementIndex in _replacements.Keys)
 							if (replacementIndex >= index)
 								return false;
 					return true;
+				}
+
+				internal bool OverlapsMove(int start, int end)
+				{
+					if (_moves is not { Count: > 0 })
+						return false;
+
+					var coverage = _moveCoverage ??= new();
+					if (coverage.Count == 0)
+					{
+						coverage.AddRange(_moves.Keys);
+						coverage.Sort();
+						// Store prefix maximum ends so one binary search covers nested and overlapping moves.
+						for (int i = 1; i < coverage.Count; i++)
+							coverage[i] = (coverage[i].Start, Math.Max(coverage[i - 1].End, coverage[i].End));
+					}
+
+					var low = 0;
+					var high = coverage.Count;
+					while (low < high)
+					{
+						var mid = low + (high - low) / 2;
+						if (coverage[mid].Start < end)
+							low = mid + 1;
+						else
+							high = mid;
+					}
+					return low > 0 && coverage[low - 1].End > start;
 				}
 
 				internal bool CanOvertake(int start, int end)
@@ -1060,6 +1093,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 anchored.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView &&
 			 _indexScroll is null && HasOnlyBackgroundReplacements(snapshot));
 
+		bool IsUnanchoredListCollection(MarshalingObservableCollection snapshot) =>
+			snapshot.OriginalCollection is IList &&
+			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None };
+
 		bool CanDeliverRemovalInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
 			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !_deliveringSelection && !IsReorderingAhead &&
 			_indexScroll is null &&
@@ -1147,7 +1184,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UpdateIndexCount(indices, i, delta);
 		}
 
-		static void UpdateIndexCount(Dictionary<int, int> indices, int index, int delta)
+		static void UpdateIndexCount<TIndex>(Dictionary<TIndex, int> indices, TIndex index, int delta)
+			where TIndex : notnull
 		{
 			indices.TryGetValue(index, out var count);
 			if (count + delta == 0)
@@ -1184,7 +1222,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return CanOvertake(snapshot, start, end, allowOtherGroups: true,
 				allowOtherGroupShifts: _deliveringBackgroundChange, replacementsOnly: !_deliveringBackgroundChange && !canOvertakeGroupInsertion &&
 					_collectionView is { IsGrouped: true,
-						ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView }) ||
+						ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView },
+				replaceAcrossMoves: !_deliveringBackgroundChange && !IsReorderingAhead && IsUnanchoredListCollection(snapshot)) ||
 				(!_deliveringBackgroundChange && !IsReorderingAhead &&
 				 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
 				 GroupedSource is { } offsetGrouped && !offsetGrouped.IsUniqueGroupSnapshot(snapshot) &&
@@ -1192,7 +1231,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool CanOvertake(MarshalingObservableCollection snapshot, int start, int end, bool allowOtherGroups = false,
-			bool allowOtherGroupShifts = true, int reorderGroupIndex = -1, bool replacementsOnly = false, bool reorder = false)
+			bool allowOtherGroupShifts = true, int reorderGroupIndex = -1, bool replacementsOnly = false, bool reorder = false,
+			bool replaceAcrossMoves = false)
 		{
 			if (_pending.Count != _pendingChangeCount)
 				return false;
@@ -1228,7 +1268,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var backlog = GetIndexedBacklog();
 			if (!backlog.CanOvertake(allowOtherGroups && !snapshot.IsGroupedRoot ? GroupedSource : null, snapshot, start, end,
-				allowOtherGroupShifts, reorderGroupIndex, replacementsOnly, reorder))
+				allowOtherGroupShifts, reorderGroupIndex, replacementsOnly, reorder, replaceAcrossMoves))
 				return false;
 
 			if (reorder && backlog.HasMoves)
