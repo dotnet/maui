@@ -232,6 +232,9 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData("Subclass")]
+#if ANDROID
+		[InlineData("Equivalent")]
+#endif
 		public async Task WritableAncestorItemPreservesContextObserverOrderWithStableItems(string scenario)
 		{
 			string[] items = ["A", "B"];

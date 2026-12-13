@@ -855,8 +855,9 @@ namespace Microsoft.Maui.Controls
 				// If a later binding changes the items, completion refreshes the ancestor selection first.
 				bool independentItems = itemsSourceBinding is null || HasOnlyIndependentSources(itemsSourceBinding, this);
 				bool ancestorItemsMappingCustomization = CanAllowStableAncestorItemsSourceMappingCustomization(itemsSourceBinding);
-				bool equivalentImplicitReplacement = _equivalentItemsSourceChangedWhileApplyingBindingContext && Handler is null &&
+				bool equivalentImplicitReplacement = _equivalentItemsSourceChangedWhileApplyingBindingContext &&
 					IsImplicitBinding(itemsSourceBinding) && !_itemsChangedBeforeAbortedBindingContext &&
+					(Handler is null || (!_itemsChangedWhileApplyingBindingContext && !_handlerItemsPending)) &&
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 					AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null;
 				if (equivalentImplicitReplacement ||
@@ -1276,11 +1277,15 @@ namespace Microsoft.Maui.Controls
 				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 				_equivalentItemsSourceChangedWhileApplyingBindingContext = !itemsChangedEarlier &&
-					!_itemsChangedWhileApplyingBindingContext && Handler is null && indexBinding is null &&
+					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+					!_handlerItemsPending && indexBinding is null &&
 					AsTwoWayTypedAncestorBinding(itemBinding, SelectedItemProperty) is not null &&
 					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) &&
 					!_hasPendingSelectedIndex && SelectedItem is { } item && SelectedIndex >= 0 &&
-					newValue is not null && newValue.IndexOf(item) == SelectedIndex && HaveEquivalentItems(oldValue, newValue);
+					newValue is not null && newValue.IndexOf(item) == SelectedIndex &&
+					CanKeepEquivalentWritableItemReloadInOrder() && HaveEquivalentItems(oldValue, newValue);
+				if (_equivalentItemsSourceChangedWhileApplyingBindingContext && Handler is not null)
+					reconcileEquivalentItemsInOrder = true;
 				if (!_itemsSourceReplacedSelection && HasTypedAncestorSource(itemBinding) &&
 					IsInputOnlySelectionBinding(SelectedItemProperty) && indexBinding is null)
 				{
@@ -1333,6 +1338,18 @@ namespace Microsoft.Maui.Controls
 		{
 			// The reload verifies the retained selection; the index mapper is not needed to preserve it.
 			return CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true);
+		}
+
+		bool CanKeepEquivalentWritableItemReloadInOrder()
+		{
+			if (Handler is null)
+				return true;
+
+#if ANDROID
+			return Handler is PickerHandler and not IMaterialPickerHandler && CanReconcileEquivalentItemsInOrder();
+#else
+			return false;
+#endif
 		}
 
 		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false, bool skipIndexMappingCheck = false,
