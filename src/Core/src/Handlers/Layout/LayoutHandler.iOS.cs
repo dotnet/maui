@@ -143,6 +143,10 @@ namespace Microsoft.Maui.Handlers
 			if (child.Handler is ViewHandler { UsedPlatformViewFactory: true })
 				return false;
 
+			if (childPlatformView is Platform.MauiView { HasMovedToWindowListeners: true }
+				or WrapperView { HasMovedToWindowListeners: true })
+				return false;
+
 			if (child is IScrollView scrollContent && child.Handler is ScrollViewHandler scrollHandler
 				&& scrollHandler.GetType() == typeof(ScrollViewHandler)
 				&& ScrollViewHandler.PlatformViewFactory is null && scrollHandler.UsesOnlyFrameworkMappings
@@ -189,6 +193,7 @@ namespace Microsoft.Maui.Handlers
 					|| (contentHandler.GetType() == typeof(RadioButtonHandler) && RadioButtonHandler.PlatformViewFactory is null))
 				&& contentHandler.UsesOnlyFrameworkMappings
 				&& contentHandler.PlatformView is Platform.ContentView nativeHost
+				&& !nativeHost.HasMovedToWindowListeners
 				&& (contentHandler is RadioButtonHandler
 					? nativeHost.GetType() == typeof(Platform.SemanticSwitchContentView)
 						&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView))
@@ -357,7 +362,7 @@ namespace Microsoft.Maui.Handlers
 			view.Handler is ShapeViewHandler { IsStockShapeHandler: true } handler
 			&& ShapeViewHandler.PlatformViewFactory is null
 			&& handler.UsesOnlyFrameworkMappings
-			&& handler.PlatformView is { } platformView
+			&& handler.PlatformView is { HasMovedToWindowListeners: false } platformView
 			&& platformView.GetType() == typeof(Platform.MauiShapeView)
 			&& (ReferenceEquals(platformView, nativeView)
 				|| (nativeView.GetType() == typeof(WrapperView)

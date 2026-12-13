@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Handlers;
 using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Graphics;
@@ -3688,6 +3689,49 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			layout[1] = nestedLayout ? new Grid { incoming } : incoming;
 			Assert.True(nativeSentinel.HiddenReads > 0);
 		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task DecorativeShapeWindowListenerRefreshesSiblingRoleOnAddAndRemove(bool wrap)
+	{
+		var sibling = new BoxView();
+		var decoration = new BoxView();
+		if (wrap)
+			decoration.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
+		var layout = new VerticalStackLayout { sibling };
+		var host = new ContentView { Content = layout, WidthRequest = 120, HeightRequest = 120 };
+		SemanticProperties.SetDescription(host, "Actions");
+
+		await CreateHandlerAndAddToWindow<ContentViewHandler>(host, handler =>
+		{
+			var nativeSibling = Assert.IsType<MauiShapeView>(sibling.Handler!.PlatformView);
+			var decorationHandler = CreateHandler<BoxViewHandler>(decoration);
+			var nativeDecoration = wrap ? (UIView)Assert.IsType<WrapperView>(decorationHandler.ContainerView)
+				: Assert.IsType<MauiShapeView>(decorationHandler.PlatformView);
+			var lifecycle = (IUIViewLifeCycleEvents)nativeDecoration;
+			void OnMovedToWindow(object? sender, EventArgs args) =>
+				nativeSibling.IsAccessibilityElement = nativeDecoration.Window is not null;
+
+			lifecycle.MovedToWindow += OnMovedToWindow;
+			try
+			{
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+				layout.Add(decoration);
+				Assert.True(nativeSibling.IsAccessibilityElement);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+				layout.Remove(decoration);
+				Assert.False(nativeSibling.IsAccessibilityElement);
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+				Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+			}
+			finally
+			{
+				lifecycle.MovedToWindow -= OnMovedToWindow;
+			}
+		});
+	}
 
 	[Fact]
 	public Task DirectSemanticsMappingRefreshesAncestorRole() =>
