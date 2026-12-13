@@ -720,18 +720,34 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if (ObservesChanges && _container.TryGetTarget(out var container))
 		{
 			var dispatcher = container.Dispatcher;
-			if (dispatcher.IsDispatchRequired && ShouldPreserveDeferredRows())
+			if (Volatile.Read(ref _queuedOuterChanges) != 0 ||
+				(dispatcher.IsDispatchRequired && ShouldPreserveDeferredRows()))
 			{
 				// The change indices describe this notification, not a later enumeration of the outer source.
 				var groups = new List<object?>();
 				foreach (var group in _itemsSource)
 					groups.Add(group);
 				Interlocked.Increment(ref _queuedOuterChanges);
-				dispatcher.Dispatch(() =>
+				var dispatched = false;
+				try
 				{
-					Interlocked.Decrement(ref _queuedOuterChanges);
-					Reset(args, outerGroups: groups);
-				});
+					dispatched = dispatcher.Dispatch(() =>
+					{
+						try
+						{
+							Reset(args, outerGroups: groups);
+						}
+						finally
+						{
+							Interlocked.Decrement(ref _queuedOuterChanges);
+						}
+					});
+				}
+				finally
+				{
+					if (!dispatched)
+						Interlocked.Decrement(ref _queuedOuterChanges);
+				}
 			}
 			else
 				dispatcher.DispatchIfRequired(() => Reset(args));

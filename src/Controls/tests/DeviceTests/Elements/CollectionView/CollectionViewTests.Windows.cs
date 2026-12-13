@@ -1341,8 +1341,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task UntemplatedQueuedOuterInsertsKeepTheSelectedDeferredRow()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedQueuedOuterInsertsKeepTheSelectedDeferredRow(bool secondEditOnUIThread)
 		{
 			SetupBuilderCollectionView2();
 			var groups = new ObservableCollection<IEnumerable> { new ProjectingNotifyingGroup(3) };
@@ -1364,10 +1366,14 @@ namespace Microsoft.Maui.DeviceTests
 				var worker = new System.Threading.Thread(() =>
 				{
 					groups.Insert(0, new[] { "First" });
-					groups.Insert(0, new[] { "Second" });
+					if (!secondEditOnUIThread)
+						groups.Insert(0, new[] { "Second" });
 				});
 				worker.Start();
 				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+				if (secondEditOnUIThread)
+					groups.Insert(0, new[] { "Second" });
+				Assert.Single(rows);
 
 				await AssertEventually(() => rows.Count == 3);
 				Assert.Equal("Second", rows[0]);
