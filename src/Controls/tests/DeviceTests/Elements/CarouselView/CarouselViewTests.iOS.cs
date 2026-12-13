@@ -576,11 +576,18 @@ namespace Microsoft.Maui.DeviceTests
 				ScrollToMode.Position, loop: false, target: 0, useNegativePeek: true);
 #endif
 
+		[Fact]
+		public Task PositionSupersedesAnimatedSourceOffsetRepairScrollTo() =>
+			AssertSourceOffsetRepairRedirectCentersReplacementItem(ScrollToMode.Position, loop: false,
+				animate: true, supersedingPosition: 2);
+
 		async Task AssertSourceOffsetRepairRedirectCentersReplacementItem(
 			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true, int target = 3,
-			bool useNegativePeek = false, int? firstCurrentItem = null, bool equalItems = false, bool animate = false)
+			bool useNegativePeek = false, int? firstCurrentItem = null, bool equalItems = false, bool animate = false,
+			int? supersedingPosition = null)
 		{
-			if (!useNegativePeek && !loop && !OperatingSystem.IsIOSVersionAtLeast(26))
+			if (!useNegativePeek && !loop && supersedingPosition is null &&
+				!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
 				return;
 			}
@@ -652,6 +659,19 @@ namespace Microsoft.Maui.DeviceTests
 
 				carousel.ItemsSource = replacement;
 				Assert.True(redirected, "Native offset repair did not raise Scrolled with the replacement selection still unset.");
+				if (supersedingPosition is int next)
+				{
+					Assert.True(controller.HasPendingAnimatedScrollTo);
+					Assert.Null(carousel.CurrentItem);
+					carousel.Position = next;
+					if (OperatingSystem.IsIOSVersionAtLeast(26))
+					{
+						// An arrival from the superseded native animation must not undo the pending Position.
+						controller.SetPosition(target);
+						Assert.Equal(next, carousel.Position);
+					}
+				}
+				int selected = supersedingPosition ?? target;
 				if (!animate)
 				{
 					Assert.Equal(target, carousel.Position);
@@ -665,13 +685,13 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(replacement[target], carousel.CurrentItem);
 				}
 
-				using var targetPath = controller.GetScrollToIndexPath(target);
+				using var targetPath = controller.GetScrollToIndexPath(selected);
 				await AssertEventually(() =>
 				{
-					if (carousel.Position != target || indicator.Position != target ||
-						!ReferenceEquals(carousel.CurrentItem, replacement[target]) ||
+					if (carousel.Position != selected || indicator.Position != selected ||
+						!ReferenceEquals(carousel.CurrentItem, replacement[selected]) ||
 						collectionView.CellForItem(targetPath) is not TemplatedCell2 { Hidden: false } cell ||
-						cell.PlatformHandler?.VirtualView is not View view || !ReferenceEquals(view.BindingContext, replacement[target]))
+						cell.PlatformHandler?.VirtualView is not View view || !ReferenceEquals(view.BindingContext, replacement[selected]))
 					{
 						return false;
 					}
@@ -690,7 +710,7 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Same(replacement[first], changes[1]);
 					}
 					else
-						Assert.Equal(new object[] { null, replacement[target] }, changes);
+						Assert.Equal(new object[] { null, replacement[selected] }, changes);
 				}
 
 				if (scrollToMode is null)

@@ -2034,6 +2034,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
+			bool supersedesPublicSourceReset = _scrollToIsSourceReset && carouselPosition != _scrollToTarget &&
+				carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount;
+			bool debouncesPosition = OperatingSystem.IsIOSVersionAtLeast(26);
+			if (supersedesPublicSourceReset)
+			{
+				// The new Position must establish selection even if CurrentItem is still null.
+				sourceResetOrigin = 0;
+				if (debouncesPosition)
+				{
+					// The debounce will suppress stale pages; otherwise SetScrollTarget replaces the old range.
+					ClearScrollToRange();
+				}
+			}
+
 			if (_positionBeforeBoundsChange >= 0 && (_isRotating || _isResizing) &&
 				carouselPosition >= 0 && carouselPosition < ItemsSource.ItemCount)
 			{
@@ -2044,7 +2058,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_boundsScrollToAlignment = null;
 			}
 
-			if (OperatingSystem.IsIOSVersionAtLeast(26))
+			if (debouncesPosition)
 			{
 				// Cancel any pending position update to prevent race conditions
 				CancelPositionDebounce();
@@ -2114,6 +2128,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			else
 			{
 				ScrollToPosition(carouselPosition, currentItemPosition, carousel.AnimatePositionChanges,
+					forceScroll: supersedesPublicSourceReset,
 					sourceReset: sourceResetOrigin >= 0, sourceResetFromPosition: sourceResetOrigin >= 0);
 			}
 
