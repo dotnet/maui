@@ -799,12 +799,21 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			firstRow += entry.ItemCount + (_groupFooterTemplate is null ? 0 : 1);
 		}
 
-		// Identical identities provide no evidence that the notification was about the prefix.
 		var prefixChanged = false;
 		for (var i = 0; i < added.Count; i++)
 			prefixChanged |= !HasSameItemIdentity(removed[i], added[i]);
 		if (!prefixChanged)
-			return false;
+		{
+			// A refresh can identify the prefix only if the same sequence does not occur elsewhere.
+			for (var start = 1; start <= list.Count - added.Count; start++)
+			{
+				var offset = 0;
+				while (offset < added.Count && HasSameItemIdentity(added[offset], list[start + offset]))
+					offset++;
+				if (offset == added.Count)
+					return false;
+			}
+		}
 
 		change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, added, removed, 0);
 		return true;

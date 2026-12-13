@@ -352,10 +352,11 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(0, false, NotifyCollectionChangedAction.Replace)]
-		[InlineData(1, false, NotifyCollectionChangedAction.Reset)]
-		[InlineData(1, true, NotifyCollectionChangedAction.Reset)]
-		public Task IndexlessTemplatedGroupReplacementPreservesVerifiedPrefix(int index, bool repeatedIdentity, NotifyCollectionChangedAction expected) =>
+		[InlineData(0, false, false, NotifyCollectionChangedAction.Replace)]
+		[InlineData(0, false, true, NotifyCollectionChangedAction.Replace)]
+		[InlineData(1, false, false, NotifyCollectionChangedAction.Reset)]
+		[InlineData(1, true, true, NotifyCollectionChangedAction.Reset)]
+		public Task IndexlessTemplatedGroupReplacementPreservesVerifiedPrefix(int index, bool repeatedIdentity, bool sameIdentity, NotifyCollectionChangedAction expected) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				var group = new RangeNotifyingGroup { "A", repeatedIdentity ? "A" : "B" };
@@ -372,7 +373,7 @@ namespace Microsoft.Maui.DeviceTests
 					var changes = new List<NotifyCollectionChangedEventArgs>();
 					projection.CollectionChanged += (_, args) => changes.Add(args);
 
-					var replacement = repeatedIdentity ? group[index] : "C";
+					var replacement = sameIdentity ? group[index] : "C";
 					group.ReplaceWithoutIndex(index, replacement);
 
 					var change = Assert.Single(changes);
