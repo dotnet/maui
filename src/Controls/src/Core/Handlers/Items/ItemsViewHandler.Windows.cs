@@ -704,7 +704,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		object FindBoundItem(ScrollToRequestEventArgs args)
+		private protected object FindBoundItem(ScrollToRequestEventArgs args)
 		{
 			if (args.Mode == ScrollToMode.Position)
 			{

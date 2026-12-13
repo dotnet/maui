@@ -355,7 +355,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (InitialPositionSet && _initialVerticalLoopScrollPending && CollectionViewSource is not null
 				&& (args.Mode == ScrollToMode.Position
 					? IsValidPosition(args.Index)
-					: GetItemPositionInCarousel(args.Item) >= 0))
+					: ItemsView.ItemTemplate is not null && FindBoundItem(args) is not null))
 			{
 				CancelInitialVerticalLoopScroll();
 			}
