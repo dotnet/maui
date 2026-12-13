@@ -497,11 +497,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			var current = ItemsView;
 			var itemsVersion = ItemsVersion;
-			// The first page's offset depends on total vertical peek, not individual edges or item spacing.
+			var verticalPeek = current?.PeekAreaInsets.VerticalThickness ?? 0;
+			// Preserve the early Scrolled event for a settled, non-looping snap-free layout
+			// with positive peek as well; its first page is clamped to the leading edge.
 			bool preserveScrollOrder = InitialPositionSet && !IsHorizontal &&
-				current is { ItemsLayout: LinearItemsLayout } &&
+				current is { ItemsLayout: LinearItemsLayout layout } &&
 				(!current.Loop || ItemsSource is { ItemCount: 1 }) &&
-				current.PeekAreaInsets.VerticalThickness == 0 &&
+				(verticalPeek == 0 || (!current.Loop && layout.SnapPointsType == SnapPointsType.None && verticalPeek > 0)) &&
 				!_orientationChangePending && !_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
 				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive();
 			// Only peek along the paging axis changes the first page's native offset.
@@ -510,7 +512,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					_gotoPosition >= 0 || _scrollToTarget >= 0 || _positionBeforeBoundsChange >= 0 ||
 					(!IsHorizontal && CollectionView.ContentOffset.Y != 0) ||
 					(InitialPositionSet && IsScrollInteractionActive()) ||
-					(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : current.PeekAreaInsets.VerticalThickness) != 0);
+					(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : verticalPeek) != 0);
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
 			_isUpdating = true;
 			// Pending scroll and restoration targets belong to the old source.

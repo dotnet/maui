@@ -513,14 +513,15 @@ namespace Microsoft.Maui.DeviceTests
 				equalItems: equalItems, animate: animate);
 
 		[Theory]
-		[InlineData(0, 0, false, false)]
-		[InlineData(8, 0, false, false)]
-		[InlineData(0, 20, false, false)]
-		[InlineData(8, 20, false, false)]
-		[InlineData(0, 0, true, false)]
-		[InlineData(0, 0, true, true)]
+		[InlineData(0, 0, 0, false, false)]
+		[InlineData(8, 0, 0, false, false)]
+		[InlineData(0, 20, -20, false, false)]
+		[InlineData(8, 20, -20, false, false)]
+		[InlineData(0, 0, 0, true, false)]
+		[InlineData(0, 0, 0, true, true)]
+		[InlineData(0, 20, 20, false, false)]
 		public async Task FullPageVerticalReplacementPreservesOffsetAndSelectionResetOrder(
-			int itemSpacing, int topPeek, bool loop, bool replaceWithMultipleItems)
+			int itemSpacing, int topPeek, int bottomPeek, bool loop, bool replaceWithMultipleItems)
 		{
 			SetupCarouselViewHandler2();
 			var items = loop ? new[] { "First" } : new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -541,7 +542,7 @@ namespace Microsoft.Maui.DeviceTests
 					SnapPointsType = SnapPointsType.None,
 					ItemSpacing = itemSpacing
 				},
-				PeekAreaInsets = new Thickness(0, topPeek, 0, -topPeek),
+				PeekAreaInsets = new Thickness(0, topPeek, 0, bottomPeek),
 				IsScrollAnimated = false,
 				ItemsSource = items,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -648,7 +649,8 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Center,
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
 				{
-					SnapPointsType = SnapPointsType.None,
+					// Keep the clamped positive-peek case on the late repair path.
+					SnapPointsType = clampedLastPage ? SnapPointsType.Mandatory : SnapPointsType.None,
 					ItemSpacing = !loop && !useNegativePeek && !clampedLastPage ? 8 : 0
 				},
 				PeekAreaInsets = clampedLastPage ? new Thickness(0, 20) :
