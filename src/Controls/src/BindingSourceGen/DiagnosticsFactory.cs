@@ -156,6 +156,17 @@ internal static class DiagnosticsFactory
 	public static DiagnosticInfo AsyncSetterRequiresAwaitedValue(Location location)
 		=> new DiagnosticInfo(AsyncSetterRequiresAwaitedValueDescriptor, location);
 
+	static readonly DiagnosticDescriptor AsyncGetterUsesEnclosingLocalFunctionDescriptor = new(
+		id: "BSG0017",
+		title: "Asynchronous getter references an enclosing local function",
+		messageFormat: "Generated asynchronous bindings cannot call an enclosing local function. Move the function to an accessible static member and call it from the binding expression instead.",
+		category: "Usage",
+		defaultSeverity: DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	public static DiagnosticInfo AsyncGetterUsesEnclosingLocalFunction(Location location)
+		=> new DiagnosticInfo(AsyncGetterUsesEnclosingLocalFunctionDescriptor, location);
+
 	public static DiagnosticInfo UnableToResolvePath(Location location)
 		=> new DiagnosticInfo(UnableToResolvePathDescriptor, location);
 

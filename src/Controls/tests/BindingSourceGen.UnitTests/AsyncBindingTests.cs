@@ -1269,6 +1269,32 @@ public class AsyncBindingTests
 		Assert.Equal("changed", RunScenario(source, sibling));
 	}
 
+	[Theory]
+	[InlineData("await Read()")]
+	[InlineData("await Run(Read)")]
+	public void ExplicitAsyncGetterReportsEnclosingLocalFunctionAtTheCaller(string expression)
+	{
+		var source = $$"""
+			using System;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { }
+			public class Program
+			{
+				public static BindingBase Make()
+				{
+					static Task<string> Read() => Task.FromResult("ready");
+					return Binding.Create(static async (VM vm) => {{expression}});
+				}
+				public static Task<string> Run(Func<Task<string>> read) => read();
+				public static void Main() { }
+			}
+			""";
+		var diagnostic = Assert.Single(SourceGenHelpers.Run(source).SourceGeneratorDiagnostics);
+		Assert.Equal("BSG0017", diagnostic.Id);
+		Assert.Equal("Read", source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
+	}
+
 	[Fact]
 	public void ExplicitAsyncGetterReportsUnboundTypeParameterAtTheCaller()
 	{

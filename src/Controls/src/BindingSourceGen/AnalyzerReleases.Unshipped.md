@@ -11,3 +11,4 @@ BSG0013 | Usage | Error | A task-returning getter with a value-typed setter requ
 BSG0014 | Usage | Error | An asynchronous getter references an enclosing type parameter that is not available in the generated binding.
 BSG0015 | Usage | Error | An asynchronous getter uses a property, positional, or list pattern whose member reads cannot be observed.
 BSG0016 | Usage | Error | The setter of an asynchronous binding cannot accept its awaited value.
+BSG0017 | Usage | Error | An asynchronous getter references an enclosing local function that is not available in the generated binding.

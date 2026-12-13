@@ -318,6 +318,10 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			while (lambdaResult.Value.DescendantTokens().Any(token => token.ValueText == cancellationParameter))
 				cancellationParameter += "_";
 			var updatedMemorySafetyRules = MemorySafetyOptions.From(context.SemanticModel.Compilation).UpdatedRules;
+			bool IsFoldedNameOf(SyntaxNode node) => node.Ancestors().Any(ancestor =>
+				ancestor is InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } nameOf
+				&& context.SemanticModel.GetConstantValue(nameOf, t) is { HasValue: true, Value: string });
+
 			foreach (var node in expression.DescendantNodesAndSelf())
 			{
 				var symbol = context.SemanticModel.GetSymbolInfo(node, t).Symbol;
@@ -325,10 +329,12 @@ public class BindingSourceGenerator : IIncrementalGenerator
 					&& !SymbolEqualityComparer.Default.Equals(parameter, lambdaParamTypeResult.Value)
 					&& !SymbolEqualityComparer.Default.Equals(parameter, lambdaSymbol.ReturnType)
 					&& !parameter.Locations.Any(location => location.SourceTree == expression.SyntaxTree && expression.Span.Contains(location.SourceSpan))
-					&& !node.Ancestors().Any(ancestor =>
-						ancestor is InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } nameOf
-						&& context.SemanticModel.GetConstantValue(nameOf, t) is { HasValue: true, Value: string }))
+					&& !IsFoldedNameOf(node))
 					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.AsyncGetterUsesUnboundTypeParameter(node.GetLocation()));
+				if (node is SimpleNameSyntax && symbol is IMethodSymbol { MethodKind: MethodKind.LocalFunction } localFunction
+					&& !localFunction.Locations.Any(location => location.SourceTree == expression.SyntaxTree && expression.Span.Contains(location.SourceSpan))
+					&& !IsFoldedNameOf(node))
+					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.AsyncGetterUsesEnclosingLocalFunction(node.GetLocation()));
 				if (updatedMemorySafetyRules && symbol?.RequiresUnsafeContextToRead() == true
 					&& !PathParser.IsInUnsafeExpression(node))
 					return Result<BindingInvocationDescription>.Failure(DiagnosticsFactory.MemberRequiresUnsafeContext(node.GetLocation()));
