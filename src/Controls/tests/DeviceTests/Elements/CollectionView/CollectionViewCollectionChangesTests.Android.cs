@@ -3317,15 +3317,18 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.End)]
 		public Task RootAppendCompatibilityPreservesPendingChildReplacement(bool synchronous, bool repeated,
-			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset)
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
 		{
 			var first = new ObservableCollection<object> { "a", "b", "c" };
 			var added = repeated ? first : new ObservableCollection<object> { "d" };
 			var groups = new ObservableCollection<ObservableCollection<object>> { first };
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
