@@ -513,19 +513,25 @@ namespace Microsoft.Maui.DeviceTests
 				equalItems: equalItems, animate: animate);
 
 		[Theory]
-		[InlineData(0, 0)]
-		[InlineData(8, 0)]
-		[InlineData(0, 20)]
-		[InlineData(8, 20)]
-		public async Task FullPageVerticalReplacementReportsOffsetResetBeforeSelectionReset(int itemSpacing, int topPeek)
+		[InlineData(0, 0, false, false)]
+		[InlineData(8, 0, false, false)]
+		[InlineData(0, 20, false, false)]
+		[InlineData(8, 20, false, false)]
+		[InlineData(0, 0, true, false)]
+		[InlineData(0, 0, true, true)]
+		public async Task FullPageVerticalReplacementPreservesOffsetAndSelectionResetOrder(
+			int itemSpacing, int topPeek, bool loop, bool replaceWithMultipleItems)
 		{
 			SetupCarouselViewHandler2();
-			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
-			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var items = loop ? new[] { "First" } : new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = loop && !replaceWithMultipleItems
+				? new[] { "New First" }
+				: new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			int initialPosition = loop ? 0 : 2;
 			var carousel = new CarouselView
 			{
-				Loop = false,
-				Position = 2,
+				Loop = loop,
+				Position = initialPosition,
 				WidthRequest = 200,
 				HeightRequest = 300,
 				HorizontalOptions = LayoutOptions.Center,
@@ -546,7 +552,8 @@ namespace Microsoft.Maui.DeviceTests
 				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
 				await WaitForInitialPosition(controller);
 				Assert.False(controller.IsScrollInteractionActive());
-				Assert.Same(items[2], carousel.CurrentItem);
+				Assert.Equal(initialPosition, carousel.Position);
+				Assert.Same(items[initialPosition], carousel.CurrentItem);
 				Assert.True(controller.CollectionView.ContentOffset.Y > 0);
 				var events = new List<string>();
 				(object Item, int Position)? selectionAtOffsetReset = null;
@@ -571,11 +578,28 @@ namespace Microsoft.Maui.DeviceTests
 
 				carousel.ItemsSource = replacement;
 
-				Assert.Equal(new[] { "Scrolled", "CurrentItem reset", "Position reset" }, events);
-				var (item, position) = selectionAtOffsetReset.GetValueOrDefault();
-				Assert.Same(items[2], item);
-				Assert.Equal(2, position);
+				if (replaceWithMultipleItems)
+				{
+					Assert.NotEmpty(events);
+					Assert.Equal("CurrentItem reset", events[0]);
+				}
+				else
+				{
+					Assert.Equal(loop ? new[] { "Scrolled", "CurrentItem reset" }
+						: new[] { "Scrolled", "CurrentItem reset", "Position reset" }, events);
+					var (item, position) = selectionAtOffsetReset.GetValueOrDefault();
+					Assert.Same(items[initialPosition], item);
+					Assert.Equal(initialPosition, position);
+				}
 				await AssertEventually(() => carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, replacement[0]));
+				if (loop)
+				{
+					var collectionView = controller.CollectionView;
+					var realPage = controller.GetScrollToIndexPath(0);
+					await AssertEventually(() => collectionView.CellForItem(realPage) is { Hidden: false } cell &&
+						Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).GetMidY() -
+							collectionView.Bounds.GetMidY())) <= 1);
+				}
 			});
 		}
 

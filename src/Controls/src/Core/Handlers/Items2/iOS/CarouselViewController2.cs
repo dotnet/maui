@@ -489,7 +489,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		}
 
 		private protected override bool ShouldResetContentOffsetAfterReload =>
-			!InitialPositionSet || IsHorizontal || _preserveSourceResetScrollOrder ||
+			!InitialPositionSet || IsHorizontal ||
+			(_preserveSourceResetScrollOrder && (ItemsView?.Loop != true || ItemsSource is { ItemCount: 1 })) ||
 			ItemsSource is not { ItemCount: > 0 };
 
 		public override void UpdateItemsSource()
@@ -498,7 +499,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			var itemsVersion = ItemsVersion;
 			// The first page's offset depends on total vertical peek, not individual edges or item spacing.
 			bool preserveScrollOrder = InitialPositionSet && !IsHorizontal &&
-				current is { Loop: false, ItemsLayout: LinearItemsLayout } &&
+				current is { ItemsLayout: LinearItemsLayout } &&
+				(!current.Loop || ItemsSource is { ItemCount: 1 }) &&
 				current.PeekAreaInsets.VerticalThickness == 0 &&
 				!_orientationChangePending && !_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
 				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive();
