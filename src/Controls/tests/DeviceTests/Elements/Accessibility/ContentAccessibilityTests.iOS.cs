@@ -1870,16 +1870,23 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(true)]
-	[InlineData(false)]
-	public Task HiddenStockSwitchAndSliderDescriptionsDoNotRescanAncestor(bool isSwitch) =>
+	[InlineData("Switch")]
+	[InlineData("Slider")]
+	[InlineData("CheckBox")]
+	public Task HiddenStockControlDescriptionsDoNotRescanAncestor(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var grid = new Grid();
 			var children = new View[8];
 			for (int i = 0; i < children.Length; i++)
 			{
-				var child = children[i] = isSwitch ? new Switch() : new Slider();
+				View child = control switch
+				{
+					"Switch" => new Switch(),
+					"Slider" => new Slider(),
+					_ => new CheckBox(),
+				};
+				children[i] = child;
 				child.IsVisible = false;
 				child.SetBinding(SemanticProperties.DescriptionProperty, new Binding("."));
 				child.BindingContext = "Initial action";
@@ -1894,7 +1901,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			foreach (var child in children)
 			{
 				var handler = Assert.IsAssignableFrom<IViewHandler>(child.Handler);
-				var native = isSwitch ? (UIView)Assert.IsType<UISwitch>(handler.PlatformView) : Assert.IsType<UISlider>(handler.PlatformView);
+				UIView native = control switch
+				{
+					"Switch" => Assert.IsType<UISwitch>(handler.PlatformView),
+					"Slider" => Assert.IsType<UISlider>(handler.PlatformView),
+					_ => Assert.IsType<MauiCheckBox>(handler.PlatformView),
+				};
 				Assert.True(Assert.IsAssignableFrom<UIView>(handler.ContainerView ?? native).Hidden || native.Hidden);
 				Assert.Equal("Initial action", native.AccessibilityLabel);
 				child.BindingContext = "Updated action";
