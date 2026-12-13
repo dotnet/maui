@@ -3222,10 +3222,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, 4)]
-		[InlineData(true, false, 4)]
-		[InlineData(true, true, 2)]
-		public async Task UniqueIndexlessMultiGroupRefreshIncludesAliasUnlessStrict(bool legacy, bool strict, int rows)
+		[InlineData(false, false, false, 4, 4)]
+		[InlineData(true, false, false, 4, 4)]
+		[InlineData(false, false, true, 4, 4)]
+		[InlineData(true, false, true, 4, 4)]
+		[InlineData(false, true, false, 4, 2)]
+		[InlineData(true, true, true, 4, 2)]
+		[InlineData(false, false, false, 3, 2)]
+		public async Task UniqueIndexlessMultiGroupRefreshPreservesInBoundsRangeUnlessStrict(
+			bool legacy, bool strict, bool aliasSuffix, int groupCount, int rows)
 		{
 			SetupBuilder();
 
@@ -3237,21 +3242,32 @@ namespace Microsoft.Maui.DeviceTests
 				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
 				var first = new List<string> { "Old" };
 				var second = new List<string> { "Second" };
-				var groups = new IndexlessGroupCollection { first, second, new List<string> { "Third" }, first };
-				var notifier = new MockCollectionChangedNotifier();
-				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				var last = aliasSuffix ? first : new List<string> { "Fourth" };
+				var groups = new IndexlessGroupCollection { first, second };
+				if (groupCount > 3)
+					groups.Add(new List<string> { "Third" });
+				groups.Add(last);
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
 					System.AppContext.SetSwitch(legacySwitch, legacy);
 					System.AppContext.SetSwitch(strictSwitch, strict);
 					first[0] = "New";
 					groups.RefreshRangeWithoutIndex(new object[] { first, second });
-					Assert.Equal(("Change", 0, rows), Assert.Single(notifier.Changes));
+					Assert.Equal((0, rows), Assert.Single(observer.Changes));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(groupCount, adapter.ItemCount);
 				}
 				finally
 				{
 					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
 					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
 				}
 			});
 		}
