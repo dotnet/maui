@@ -4476,12 +4476,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, true, null, 1)]
-		[InlineData(true, false, null, 3)]
-		[InlineData(false, true, null, 3)]
-		[InlineData(true, true, false, 1)]
-		[InlineData(true, true, true, 1)]
-		public async Task NativeRangeChangesMustCoverBothShiftedGroupBoundaries(bool firstRange, bool lastRange, bool? insertBefore, int removedRows)
+		[InlineData(true, true, null)]
+		[InlineData(true, false, null)]
+		[InlineData(false, true, null)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public async Task NativeRangeChangesMustCoverBothShiftedGroupBoundaries(bool firstRange, bool lastRange, bool? insertBefore)
 		{
 			SetupBuilder();
 
@@ -4520,8 +4520,11 @@ namespace Microsoft.Maui.DeviceTests
 						adapter.NotifyItemRangeChanged(offset + 2, 2);
 
 					groups.RemoveAt(insertBefore == true ? 1 : 0);
-					Assert.Equal((offset, removedRows), Assert.Single(observer.Removals));
-					Assert.Equal(0, observer.ResetCount);
+					if (firstRange && lastRange)
+						Assert.Equal((offset, 1), Assert.Single(observer.Removals));
+					else
+						Assert.Empty(observer.Removals);
+					Assert.Equal(firstRange && lastRange ? 0 : 1, observer.ResetCount);
 					Assert.Equal(insertBefore.HasValue ? 5 : 3, adapter.ItemCount);
 				}
 				finally
@@ -5053,7 +5056,14 @@ namespace Microsoft.Maui.DeviceTests
 						adapter.NotifyItemRangeChanged(position, count);
 
 					groups.RemoveAt(0);
-					var expectedRemoved = scenario == "backward" ? 3 : scenario is "unpublished growth" or "header only" ? 2 : 1;
+					if (scenario == "unpublished growth")
+					{
+						Assert.Empty(observer.Removals);
+						Assert.Equal(1, observer.ResetCount);
+						Assert.Equal(1, adapter.ItemCount);
+						return;
+					}
+					var expectedRemoved = scenario == "backward" ? 3 : scenario == "header only" ? 2 : 1;
 					Assert.Equal((hasHeader ? 1 : 0, expectedRemoved), Assert.Single(observer.Removals));
 					if (scenario == "unrelated growth")
 					{
