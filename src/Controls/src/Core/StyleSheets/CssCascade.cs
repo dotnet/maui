@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	/// </remarks>
 	static class CssCascade
 	{
-		const int MaxValueStateReplays = 4;
+		const int MaxCallbackReplays = 4;
 
 		static readonly ConditionalWeakTable<Element, ElementState> s_states = new();
 		static readonly ConditionalWeakTable<Element, object> s_parentsWithScopedSiblingRules = new();
@@ -49,7 +49,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_valueStateReplays;
 
-		enum WalkKind { Subtree, Class, State, ValueState, ThicknessRefresh }
+		[ThreadStatic]
+		static Dictionary<Element, (int Count, bool Pending)>? s_thicknessReplays;
+
+		enum WalkKind { Subtree, Class, State, ValueState, ThicknessRefresh, ActiveThicknessRefresh }
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
@@ -75,8 +78,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						ApplySubtree(next.Element, next.Element.GetStyleSheetsInScope(cascadeOrder: true));
 						RestyleFollowingSiblings(next.Element);
 					}
-					else if (next.Kind == WalkKind.ThicknessRefresh)
+					else if (next.Kind is WalkKind.ThicknessRefresh or WalkKind.ActiveThicknessRefresh)
 					{
+						if (next.Kind == WalkKind.ActiveThicknessRefresh && s_thicknessReplays is { } thicknessReplays)
+							thicknessReplays[next.Element] = (thicknessReplays[next.Element].Count, false);
 						if (s_states.TryGetValue(next.Element, out var state) && state.UsesThicknessFallback)
 							ApplySubtree(next.Element, state.AppliedSheets);
 					}
@@ -92,6 +97,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			{
 				s_pendingWalks = null;
 				s_valueStateReplays = null;
+				s_thicknessReplays = null;
 				s_walking = false;
 			}
 		}
@@ -122,13 +128,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				{
 					// Check the newly applied scope when replaying. Coalesce pending notifications and
 					// bound the number of replays if a callback keeps toggling state.
-					var replays = s_valueStateReplays ??= new(ReferenceEqualityComparer.Instance);
-					replays.TryGetValue(element, out var replay);
-					if (!replay.Pending && replay.Count < MaxValueStateReplays)
-					{
-						replays[element] = (replay.Count + 1, true);
-						(s_pendingWalks ??= new()).Enqueue((element, null, WalkKind.ValueState));
-					}
+					QueueCallbackReplay(element, WalkKind.ValueState, ref s_valueStateReplays);
 				}
 				else if ((s_states.TryGetValue(element, out var state) && state.UsesStatePseudoClasses)
 					|| s_parentsWithScopedStateRules.TryGetValue(element, out _))
@@ -136,6 +136,18 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				return;
 			}
 			RestyleStateDependentElements(element);
+		}
+
+		static void QueueCallbackReplay(Element element, WalkKind kind,
+			ref Dictionary<Element, (int Count, bool Pending)>? replays)
+		{
+			replays ??= new(ReferenceEqualityComparer.Instance);
+			replays.TryGetValue(element, out var replay);
+			if (!replay.Pending && replay.Count < MaxCallbackReplays)
+			{
+				replays[element] = (replay.Count + 1, true);
+				(s_pendingWalks ??= new()).Enqueue((element, null, kind));
+			}
 		}
 
 		static bool IsAncestorOfApplyingStateDependentElement(Element element)
@@ -202,7 +214,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		public static void OnImplicitStyleChanged(Element element)
 		{
-			if (element != s_applyingValues && s_states.TryGetValue(element, out var state) && state.UsesThicknessFallback)
+			if (s_walking && ReferenceEquals(element, s_applyingValues))
+			{
+				// The active write may not have published its first thickness fallback yet.
+				QueueCallbackReplay(element, WalkKind.ActiveThicknessRefresh, ref s_thicknessReplays);
+			}
+			else if (s_states.TryGetValue(element, out var state) && state.UsesThicknessFallback)
 			{
 				// Earlier queued walks may replace this element's stylesheet scope before the refresh runs.
 				if (s_walking)

@@ -412,6 +412,54 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void ImplicitMarginChangeDuringFirstCssApplicationRefreshesTheSameLabel()
+		{
+			static Controls.Style MarginStyle(double margin) => new Controls.Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = View.MarginProperty, Value = new Thickness(margin) } },
+			};
+
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			page.Resources.Add(MarginStyle(10));
+			Assert.Equal(new Thickness(10), label.Margin);
+
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity))
+					page.Resources[typeof(Label).FullName] = MarginStyle(20);
+			};
+
+			page.Resources.Add(StyleSheet.FromString("label { margin-left: 1; opacity: 0.5; }"));
+
+			Assert.Equal(0.5, label.Opacity);
+			Assert.Equal(new Thickness(1, 20, 20, 20), label.Margin);
+		}
+
+		[Fact]
+		public void ImplicitMarginRefreshBoundsRepeatingSameElementChanges()
+		{
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			page.Resources["spacing"] = new Thickness(10);
+			page.Resources.Add(new Controls.Style(typeof(Label))
+			{
+				Setters = { new Setter { Property = View.MarginProperty, Value = new DynamicResource("spacing") } },
+			});
+			var changes = 0;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Margin) && ++changes <= 10)
+					page.Resources["spacing"] = new Thickness(changes % 2 == 0 ? 10 : 20);
+			};
+
+			page.Resources.Add(StyleSheet.FromString("label { margin-left: 1; }"));
+
+			Assert.InRange(changes, 2, 10);
+			Assert.Equal(1, label.Margin.Left);
+		}
+
+		[Fact]
 		public void ImplicitMarginRefreshDuringCssWalkKeepsNewStylesheet()
 		{
 			var trigger = new Label { StyleId = "trigger" };
