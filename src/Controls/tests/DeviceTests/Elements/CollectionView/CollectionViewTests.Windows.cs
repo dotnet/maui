@@ -278,12 +278,15 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(0, NotifyCollectionChangedAction.Remove)]
-		[InlineData(1, NotifyCollectionChangedAction.Reset)]
-		public Task IndexlessTemplatedGroupRemovalPreservesVerifiedPrefixRemoval(int index, NotifyCollectionChangedAction expected) =>
+		[InlineData(0, false, NotifyCollectionChangedAction.Remove)]
+		[InlineData(1, false, NotifyCollectionChangedAction.Reset)]
+		[InlineData(1, true, NotifyCollectionChangedAction.Reset)]
+		public Task IndexlessTemplatedGroupRemovalPreservesVerifiedPrefixRemoval(int index, bool repeatedIdentity, NotifyCollectionChangedAction expected) =>
 			InvokeOnMainThreadAsync(() =>
 			{
-				var group = new RangeNotifyingGroup { "A", "B", "C" };
+				var group = repeatedIdentity
+					? new RangeNotifyingGroup { "A", "A", "B" }
+					: new RangeNotifyingGroup { "A", "B", "C" };
 				var owner = new CollectionView();
 				var projection = new GroupedItemTemplateCollection2(
 					new[] { group, new RangeNotifyingGroup { "Sibling" } }, new DataTemplate(() => new Label()), null, null, owner);
@@ -291,6 +294,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var survivor = projection[1];
 					var sibling = projection[3];
+					var first = projection[0];
 					var changes = new List<NotifyCollectionChangedEventArgs>();
 					projection.CollectionChanged += (_, args) => changes.Add(args);
 
@@ -304,6 +308,10 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(0, change.OldStartingIndex);
 						Assert.Same(survivor, projection[0]);
 						Assert.Same(sibling, projection[2]);
+					}
+					else if (repeatedIdentity)
+					{
+						Assert.NotSame(first, projection[0]);
 					}
 				}
 				finally
