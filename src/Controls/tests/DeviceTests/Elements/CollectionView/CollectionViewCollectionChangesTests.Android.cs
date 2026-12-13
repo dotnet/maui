@@ -3263,6 +3263,65 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task RootAppendCompatibilityAcrossIndependentChildReplacements(bool synchronous, bool repeatsPendingGroup)
+		{
+			var first = new ObservableCollection<string> { "a", "b" };
+			var second = new ObservableCollection<string> { "c", "d" };
+			var groups = new ObservableCollection<ObservableCollection<string>> { first, second };
+			var appended = repeatsPendingGroup ? second : new ObservableCollection<string> { "e" };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						first[0] = "x";
+						second[0] = "y";
+					}).GetAwaiter().GetResult();
+
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var originalValue);
+					try
+					{
+						AppContext.SetSwitch(switchName, synchronous);
+						groups.Add(appended);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, originalValue);
+					}
+
+					var inline = synchronous && !repeatsPendingGroup;
+					Assert.Equal(inline ? 5 : 4, adapter.ItemCount);
+					Assert.Equal(inline ? 4 : -1, adapter.GetPositionForItem("e"));
+					Assert.Equal(inline ? new[] { "insert:4:1|a,b,c,d,e" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(groups.SelectMany(group => group), Items(adapter.ItemsSource));
+					Assert.Equal(inline
+						? new[] { "insert:4:1|a,b,c,d,e", "change:0:1|x,b,c,d,e", "change:2:1|x,b,y,d,e" }
+						: new[] { "change:0:1|x,b,c,d", "change:2:1|x,b,y,d",
+							repeatsPendingGroup ? "insert:4:2|x,b,y,d,y,d" : "insert:4:1|x,b,y,d,e" },
+						observer.Events);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(0, true, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
 		[InlineData(2, false, ItemsUpdatingScrollMode.KeepScrollOffset, false)]
 		[InlineData(0, true, ItemsUpdatingScrollMode.KeepItemsInView, false)]

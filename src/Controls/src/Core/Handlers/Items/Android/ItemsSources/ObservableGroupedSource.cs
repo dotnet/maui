@@ -121,6 +121,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal bool HasOnlyGroupOccurrencesAfter(MarshalingObservableCollection snapshot, int index) =>
 			GetGroupSnapshots().TryGetValue(snapshot.OriginalCollection, out var group) && group.Index > index;
 
+		internal MarshalingObservableCollection GetUniqueSnapshotForGroup(IEnumerable source) =>
+			GetGroupSnapshots().TryGetValue(source, out var group) && !group.Repeated ? group.Snapshot : null;
+
 		Dictionary<IEnumerable, (MarshalingObservableCollection Snapshot, int Index, bool Repeated)> GetGroupSnapshots()
 		{
 			if (_groupSnapshots is null)

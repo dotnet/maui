@@ -78,6 +78,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				HasMoves && _unsupported == 0 && _shiftCount == 0 && _children.Count == 1 &&
 				_children.ContainsKey(snapshot);
 
+			internal bool CanAppendRootGroups(ObservableGroupedSource grouped, IList added)
+			{
+				if (!HasOnlyUniqueChildReplacements(grouped))
+					return false;
+
+				// A second occurrence of a pending child would start with live, not staged, items.
+				for (int i = 0; i < added.Count; i++)
+					if (added[i] is not IList list ||
+						(grouped.GetUniqueSnapshotForGroup(list) is { } snapshot && _children.ContainsKey(snapshot)))
+						return false;
+
+				return true;
+			}
+
+			bool HasOnlyUniqueChildReplacements(ObservableGroupedSource grouped)
+			{
+				if (_unsupported != 0 || _shiftCount != 0 || HasMoves)
+					return false;
+
+				VerifyGroups(grouped);
+				return _nonUnique == 0;
+			}
+
 			internal int MoveCoverageBuildCount
 			{
 				get
@@ -1144,14 +1167,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool CanDeliverRootAppendInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change)
 		{
-			if (!snapshot.IsGroupedRoot || _indexedSuffixSnapshot is not { IsGroupedRoot: false } pendingChild ||
+			if (!snapshot.IsGroupedRoot ||
 				change is not { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 } ||
 				change.NewStartingIndex != snapshot.Count || _deliveringBackgroundChange || _deliveringMainThreadChange ||
 				_deliveringSelection || IsReorderingAhead || _indexScroll is not null ||
 				_collectionView is not { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } ||
-				!IsSynchronousAppendEnabled() || !HasOnlyBackgroundReplacements(pendingChild) ||
-				GroupedSource is not { HasOnlyGroupedItems: true } grouped || !grouped.IsUniqueGroupSnapshot(pendingChild))
+				!IsSynchronousAppendEnabled() || _pending.Count == 0 || _pending.Count != _pendingChangeCount ||
+				_pendingMainThreadChangeCount != 0 || GroupedSource is not { HasOnlyGroupedItems: true } grouped)
+				return false;
+
+			if (_indexedSuffixCount != _pending.Count)
+				return GetIndexedBacklog().CanAppendRootGroups(grouped, change.NewItems!);
+
+			if (_indexedSuffixSnapshot is not { IsGroupedRoot: false } pendingChild ||
+				!HasOnlyBackgroundReplacements(pendingChild) || !grouped.IsUniqueGroupSnapshot(pendingChild))
 				return false;
 
 			// A new occurrence of the pending child would start with the live, not the staged, rows.

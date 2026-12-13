@@ -37,7 +37,8 @@ namespace Microsoft.Maui.Controls
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
 	/// uniquely occurring groups when no other changes are pending.
 	/// In all three scroll modes with this anchor mode, the switch also lets an append of new list groups to the root precede indexed
-	/// background replacements in one uniquely occurring child group.
+	/// background replacements in one or more uniquely occurring child groups, provided the append does not repeat
+	/// any of those groups.
 	/// With the same anchor mode, the switch also restores synchronous insertions after every queued replacement
 	/// range in <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> in an ungrouped collection or a
 	/// uniquely occurring group.
