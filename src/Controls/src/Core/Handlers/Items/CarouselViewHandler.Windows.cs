@@ -36,7 +36,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _initialVerticalLoopScrollPending;
 		int _initialVerticalLoopIndex = -1;
 		bool _initialVerticalLoopScrollSettled;
-		bool _centerInitialVerticalLoopItem;
 		bool _isInternalPositionUpdate;
 		bool _isPositionUpdateFromCollection;
 		int _positionUpdateFromScroll = -1;
@@ -121,7 +120,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollPending = false;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
-			_centerInitialVerticalLoopItem = false;
 			InitialPositionSet = false;
 			_positionUpdateFromScroll = -1;
 			_isPositionUpdateFromCollection = false;
@@ -609,7 +607,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						var itemsView = ItemsView;
 						_initialVerticalLoopScrollPending = true;
-						_centerInitialVerticalLoopItem = itemsView.CurrentItem is not null;
 						if (itemsView.CurrentItem is null)
 						{
 							var wasInternalPositionUpdate = _isInternalPositionUpdate;
@@ -661,7 +658,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_initialVerticalLoopScrollPending = false;
 				_initialVerticalLoopIndex = -1;
 				_initialVerticalLoopScrollSettled = false;
-				_centerInitialVerticalLoopItem = false;
 				ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
 				return;
 			}
@@ -693,7 +689,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var target = ListViewBase.Items[position];
 			_initialVerticalLoopIndex = _loopableCollectionView.IndexOf(target);
 			_initialVerticalLoopScrollSettled = false;
-			_centerInitialVerticalLoopItem |= position > 0;
 			ListViewBase.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
 		}
 
@@ -710,11 +705,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var position = _initialVerticalLoopIndex % _loopableCollectionView.RealCount;
 			var previousItem = itemsView.CurrentItem;
-			var centerWithoutSnapPoints = _centerInitialVerticalLoopItem
-				&& CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
+			var centerWithoutSnapPoints = CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
-			_centerInitialVerticalLoopItem = false;
 			ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
 
 			// PositionChanged runs before the Position mapper. Preserve any selection

@@ -605,9 +605,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task LoopedVerticalCarouselCentersInitialSelectionWithoutSnapPoints(bool selectByItem)
+		[InlineData(0, false)]
+		[InlineData(1, true)]
+		[InlineData(1, false)]
+		public async Task LoopedVerticalCarouselCentersInitialSelectionWithoutSnapPoints(int initialPosition, bool selectByItem)
 		{
 			SetupBuilder();
 			var items = CreateItems();
@@ -618,10 +619,10 @@ namespace Microsoft.Maui.DeviceTests
 			bool selectionWasVisible = false;
 			if (selectByItem)
 			{
-				carouselView.CurrentItem = items[1];
+				carouselView.CurrentItem = items[initialPosition];
 				carouselView.PositionChanged += (_, args) =>
 				{
-					if (positionChanged || args.CurrentPosition != 1)
+					if (positionChanged || args.CurrentPosition != initialPosition)
 						return;
 
 					positionChanged = true;
@@ -632,7 +633,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					for (int index = panel.FirstVisibleIndex; index <= panel.LastVisibleIndex; index++)
 					{
-						if (index >= items.Length && index % items.Length == 1
+						if (index >= items.Length && index % items.Length == initialPosition
 							&& handler.PlatformView.ContainerFromIndex(index) is WFrameworkElement { ActualHeight: > 0 })
 						{
 							selectionWasVisible = true;
@@ -643,18 +644,19 @@ namespace Microsoft.Maui.DeviceTests
 			}
 			else
 			{
-				carouselView.Position = 1;
+				if (initialPosition != 0)
+					carouselView.Position = initialPosition;
 				Assert.Null(carouselView.CurrentItem);
 			}
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
-				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, initialPosition);
 				Assert.True(position >= items.Length);
 				Assert.True(scrollViewer.ViewportHeight - GetItemContainer(handler, position).ActualHeight > 2);
-				Assert.Equal(1, carouselView.Position);
-				Assert.Same(items[1], carouselView.CurrentItem);
+				Assert.Equal(initialPosition, carouselView.Position);
+				Assert.Same(items[initialPosition], carouselView.CurrentItem);
 				if (selectByItem)
 					Assert.True(selectionWasVisible, "PositionChanged must follow native scrolling to the selected item.");
 			});
