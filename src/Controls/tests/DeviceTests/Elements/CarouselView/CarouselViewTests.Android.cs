@@ -466,6 +466,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, 2, 0, false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(false, 0, 0, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(false, 2, 0, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, 0, 0, true, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(false, 0, 1, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(false, 2, 0, false, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		public async Task DisjointMoveOrRemovalKeepsImmediateCarouselLookup(bool remove, int replacementIndex, int position, bool inline,
 			ItemsUpdatingScrollMode mode = ItemsUpdatingScrollMode.KeepScrollOffset)
 		{
@@ -504,7 +507,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal(inline ? -1 : 2, adapter.GetPositionForItem("C"));
 					Assert.Equal(!remove && inline ? 2 : 1, adapter.GetPositionForItem("B"));
 					Assert.Equal(inline ? new[] { structuralEvent } : Array.Empty<string>(), observer.Events);
-					var expectedPosition = Math.Min(position, items.Count - 1);
+					var expectedPosition = mode == ItemsUpdatingScrollMode.KeepLastItemInView ? items.Count - 1 :
+						Math.Min(position, items.Count - 1);
 					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges);
 					if (!remove || mode != ItemsUpdatingScrollMode.KeepItemsInView || position == 0)
 						await AssertEventually(() => carousel.Position == expectedPosition && GetPlatformPosition(handler) == expectedPosition &&

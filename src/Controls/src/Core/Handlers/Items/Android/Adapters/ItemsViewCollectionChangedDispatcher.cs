@@ -1096,7 +1096,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (!UsesSynchronousCarouselStructuralCompatibility(snapshot,
 					allowKeepItemsInView: _carouselView is { Position: >= 0 } carousel &&
-						Math.Min(change.OldStartingIndex, change.NewStartingIndex) > carousel.Position))
+						Math.Min(change.OldStartingIndex, change.NewStartingIndex) > carousel.Position,
+					allowKeepLastItemInView: snapshot.OriginalCollection is IList &&
+						_carouselView is { Position: >= 0 } lastItemCarousel &&
+						Math.Min(change.OldStartingIndex, change.NewStartingIndex) > lastItemCarousel.Position))
 					return false;
 			}
 			else if (!_deliveringBackgroundChange &&
@@ -1150,10 +1153,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool HasScrollAnchor(CollectionView view) =>
 			(view.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None;
 
-		bool UsesSynchronousCarouselStructuralCompatibility(MarshalingObservableCollection snapshot, bool allowKeepItemsInView = false) =>
+		bool UsesSynchronousCarouselStructuralCompatibility(MarshalingObservableCollection snapshot, bool allowKeepItemsInView = false,
+			bool allowKeepLastItemInView = false) =>
 			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
-			 (allowKeepItemsInView && _recyclerView is MauiCarouselRecyclerView { IsInitialized: true } &&
-			  _carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView })) &&
+			 (_recyclerView is MauiCarouselRecyclerView { IsInitialized: true } && _carouselView is { Loop: false } carousel &&
+			  ((allowKeepItemsInView && carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView) ||
+			   (allowKeepLastItemInView && carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)))) &&
 			!_deliveringMainThreadChange && !_deliveringBackgroundChange && !IsReorderingAhead &&
 			_indexScroll is null && _pendingSelectionCount == 0 && HasOnlyBackgroundReplacements(snapshot);
 
