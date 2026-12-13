@@ -131,13 +131,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// never detach inside a notification can opt into immediate reuse after
 				// one returns, without waiting for the dispatcher to clear the guard.
 				var plainRecyclerView = recyclerView.GetType() == typeof(RecyclerView);
+				var allowSynchronousSubclassDetachment = _synchronousGroupDetachment && _synchronousSubclassDetachment;
 				if (_otherAdapterObservers is not { Count: > 0 } && !_groupCountObserver.IsDispatching
 					&& (plainRecyclerView
-						|| _synchronousGroupDetachment && _synchronousSubclassDetachment
+						|| allowSynchronousSubclassDetachment
 							&& (!_groupNotificationPending || _assumeNoReentrantGroupDetachment))
 					&& (!_otherObserverRemoved
 						|| _synchronousGroupDetachment && !_groupNotificationPending
-						|| plainRecyclerView && _assumeNoReentrantGroupDetachment))
+						|| _assumeNoReentrantGroupDetachment))
 					StopObservingGroupCounts();
 				else
 					ItemsView.Dispatcher.Dispatch(StopObservingDetachedGroupCounts);
