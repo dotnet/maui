@@ -624,9 +624,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						var itemsView = ItemsView;
 						_initialVerticalLoopScrollPending = true;
-						if (itemsView.CurrentItem is null)
+						var hadCurrentItem = itemsView.CurrentItem is not null;
+						var wasInternalPositionUpdate = _isInternalPositionUpdate;
+						if (!hadCurrentItem)
 						{
-							var wasInternalPositionUpdate = _isInternalPositionUpdate;
 							_isInternalPositionUpdate = true;
 							try
 							{
@@ -636,22 +637,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							{
 								_isInternalPositionUpdate = wasInternalPositionUpdate;
 							}
-
-							if (!IsInitialVerticalLoopSelectionActive(itemsView))
-								return;
-
-							if (!wasInternalPositionUpdate && CollectionViewSource is not null && _gotoPosition == -1
-								&& itemsView.CurrentItem is { } currentItem)
-							{
-								var position = GetItemPositionInCarousel(currentItem);
-								if (IsValidPosition(position))
-									SendInitialVerticalLoopScrollRequest(itemsView, position);
-							}
-
-							if (!IsInitialVerticalLoopSelectionActive(itemsView))
-								return;
 						}
-						else if (itemsView.AnimateCurrentItemChanges && !_isInternalPositionUpdate)
+
+						if (!IsInitialVerticalLoopSelectionActive(itemsView))
+							return;
+
+						if (!wasInternalPositionUpdate && CollectionViewSource is not null && _gotoPosition == -1
+							&& itemsView.CurrentItem is { } currentItem)
+						{
+							var position = GetItemPositionInCarousel(currentItem);
+							if (IsValidPosition(position))
+								SendInitialVerticalLoopScrollRequest(itemsView, position);
+						}
+
+						if (!IsInitialVerticalLoopSelectionActive(itemsView))
+							return;
+
+						if (hadCurrentItem && itemsView.AnimateCurrentItemChanges && !wasInternalPositionUpdate)
 						{
 							PublishAnimatedInitialVerticalLoopPosition(itemsView);
 							if (!IsInitialVerticalLoopSelectionActive(itemsView))
