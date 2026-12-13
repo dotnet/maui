@@ -883,14 +883,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (adapter.CollectionChangedDispatcher.HasPendingChanges)
 			{
 				var layoutGeneration = _itemsLayoutGeneration;
-				if (adapter.CollectionChangedDispatcher.TryDispatchAfterPendingChanges(() =>
+				var dispatcher = adapter.CollectionChangedDispatcher;
+				if (dispatcher.TryDispatchAfterPendingChanges(ReplayGroupHeader, ordersSelection: true))
+					return true;
+
+				void ReplayGroupHeader()
 				{
-					if (requestId > _lastAcceptedScrollRequest && IsAttachedToWindow &&
-						CanReplayScroll(adapter, layoutGeneration) &&
+					if (requestId <= _lastAcceptedScrollRequest || !IsAttachedToWindow ||
+						!CanReplayScroll(adapter, layoutGeneration))
+						return;
+
+					// Observers of older mutations can enqueue changes behind this request.
+					if (!dispatcher.TryDispatchAfterPendingChanges(ReplayGroupHeader, ordersSelection: true) &&
 						!ScrollToGroupHeader(source, groupIndex, group, animate, requestId))
 						System.Diagnostics.Debug.WriteLine("Unable to scroll to the requested group header.");
-				}, ordersSelection: true))
-					return true;
+				}
 			}
 
 			return ScrollToGroupHeader(source, groupIndex, group, animate, requestId);

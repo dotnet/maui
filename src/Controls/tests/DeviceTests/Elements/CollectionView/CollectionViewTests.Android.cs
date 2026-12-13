@@ -225,6 +225,78 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ScrollToGroupFollowsHeaderMovedByInsertionObserver()
+		{
+			SetupBuilder();
+			var first = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => $"First {i}"));
+			var second = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => $"Second {i}"));
+			var groups = new ObservableCollection<ObservableCollection<string>> { first, second };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				AnchorMode = ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset,
+				ItemTemplate = new DataTemplate(() => new Label { HeightRequest = 60 }),
+				GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 60 })
+			};
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var recycler = Assert.IsAssignableFrom<RecyclerView>(collectionView.ToPlatform(MauiContext));
+				using var host = new LinearLayout(recycler.Context);
+				var viewport = (int)recycler.Context.ToPixels(240);
+				host.AddView(recycler, viewport, viewport);
+				try
+				{
+					await host.AttachAndRun(async () =>
+					{
+						var layout = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
+						await AssertEventually(() => recycler.IsLaidOut && layout.FindViewByPosition(0) is not null);
+						layout.ScrollToPositionWithOffset(25, 0);
+						await AssertEventually(() => layout.FindFirstVisibleItemPosition() == 25);
+
+						var adapter = Assert.IsAssignableFrom<RecyclerView.Adapter>(recycler.GetAdapter());
+						using var observer = new FirstInsertionObserver(() => groups.Move(0, 1));
+						adapter.RegisterAdapterDataObserver(observer);
+						try
+						{
+							Task.Run(() => first[0] = "Replacement").GetAwaiter().GetResult();
+							first.Add("Added item");
+							Assert.Equal(202, adapter.ItemCount);
+							collectionView.ScrollToGroup(second, animate: false);
+
+							await AssertEventually(() => ReferenceEquals(groups[0], second) &&
+								adapter.ItemCount == 203 && layout.FindViewByPosition(0) is { } header &&
+								Math.Abs(layout.GetDecoratedTop(header) - recycler.PaddingTop) <= 1);
+						}
+						finally
+						{
+							adapter.UnregisterAdapterDataObserver(observer);
+						}
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					collectionView.Handler?.DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class FirstInsertionObserver(Action callback) : RecyclerView.AdapterDataObserver
+		{
+			Action _callback = callback;
+
+			public override void OnItemRangeInserted(int positionStart, int itemCount)
+			{
+				var onInsert = _callback;
+				_callback = null;
+				onInsert?.Invoke();
+			}
+		}
+
+		[Fact]
 		public async Task ScrollToGroupResetsMandatorySingleFlingTarget()
 		{
 			SetupBuilder();
