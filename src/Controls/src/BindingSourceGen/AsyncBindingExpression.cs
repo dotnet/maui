@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Microsoft.Maui.Controls.BindingSourceGen;
 
@@ -472,6 +473,36 @@ public static class AsyncBindingExpression
 			return $"{name}[{index}]";
 		}
 
+					var expandedArray = (model.GetOperation(node) as IInvocationOperation)?.Arguments
+						.FirstOrDefault(static argument => argument.ArgumentKind == ArgumentKind.ParamArray);
+					var explicitCount = expandedArray?.Value is IArrayCreationOperation { Initializer.ElementValues.Length: var count }
+						? arguments.Arguments.Count - count : arguments.Arguments.Count;
+					for (var i = 0; i < explicitCount; i++)
+					{
+						var original = node.ArgumentList.Arguments[i];
+						var argument = arguments.Arguments[i];
+						var type = model.GetTypeInfo(original.Expression);
+						if (original.RefKindKeyword.RawKind == 0 && type.ConvertedType is { CanBeReferencedByName: true } converted
+							&& !ContainsAnonymousType(converted) && !SymbolEqualityComparer.Default.Equals(type.Type, converted))
+						{
+							var expression = argument.Expression.WithoutTrivia();
+							var conversion = model.GetConversion(original.Expression);
+							var convertedExpression = conversion.IsUserDefined
+								? SyntaxFactory.ParseExpression($"global::System.ValueTuple.Create<{TypeName(converted)}>({expression}).Item1")
+								: (ExpressionSyntax)SyntaxFactory.CastExpression(TypeName(converted), SyntaxFactory.ParenthesizedExpression(expression));
+							arguments = arguments.WithArguments(arguments.Arguments.Replace(argument,
+								argument.WithExpression(convertedExpression.WithTriviaFrom(argument.Expression))));
+						}
+						if (expandedArray?.Parameter is { Type: IArrayTypeSymbol arrayType } parameter && !ContainsAnonymousType(arrayType))
+						{
+							// A normal-form call with an explicit params array can't be stolen by a fixed-arity overload.
+							var elements = SyntaxFactory.SeparatedList(arguments.Arguments.Skip(explicitCount).Select(static argument => argument.Expression));
+							var array = SyntaxFactory.ArrayCreationExpression((ArrayTypeSyntax)TypeName(arrayType),
+								SyntaxFactory.InitializerExpression(SyntaxKind.ArrayInitializerExpression, elements));
+							var arrayArgument = SyntaxFactory.Argument(SyntaxFactory.NameColon(SyntaxFactory.IdentifierName("@" + parameter.Name)), default, array);
+							arguments = arguments.WithArguments(SyntaxFactory.SeparatedList(arguments.Arguments.Take(explicitCount).Append(arrayArgument)));
+						}
+					}
 		bool UsesPreservedConditionalReceiver(ExpressionSyntax receiver)
 		{
 			if (_conditionalReceivers.Count == 0 || _conditionalReceivers.Peek() is not null)

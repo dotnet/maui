@@ -955,9 +955,12 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
-	[InlineData("Load(this object value)")]
-	[InlineData("Load<T>(this T value)")]
-	public void ExplicitAsyncGetterKeepsReducedExtensionOverOrdinaryStaticOverload(string signature)
+	[InlineData("Load(this object value)", "Load(VM value)", "")]
+	[InlineData("Load<T>(this T value)", "Load(VM value)", "")]
+	[InlineData("Load(this object value, object argument)", "Load(object value, string argument)", "\"x\"")]
+	[InlineData("Load(this object value, object argument)", "Load(object value, string argument)", "argument: \"x\"")]
+	[InlineData("Load(this VM value, object argument, params int[] rest)", "Load(VM value, object argument, int rest)", "\"x\", 1")]
+	public void ExplicitAsyncGetterKeepsReducedExtensionOverOrdinaryStaticOverload(string signature, string ordinary, string arguments)
 	{
 		var source = $$"""
 			using System.Threading.Tasks;
@@ -966,14 +969,14 @@ public class AsyncBindingTests
 			public static class Extensions
 			{
 				public static Task<string> {{signature}} => Task.FromResult("extension");
-				public static Task<string> Load(VM value) => Task.FromResult("ordinary");
+				public static Task<string> {{ordinary}} => Task.FromResult("ordinary");
 			}
 			public static class Scenario
 			{
 				public static string Run()
 				{
 					var label = new Label { BindingContext = new VM() };
-					label.SetBinding(Label.TextProperty, Binding.Create(static async (VM vm) => await vm.Load()));
+					label.SetBinding(Label.TextProperty, Binding.Create(static async (VM vm) => await vm.Load({{arguments}})));
 					return label.Text;
 				}
 			}
