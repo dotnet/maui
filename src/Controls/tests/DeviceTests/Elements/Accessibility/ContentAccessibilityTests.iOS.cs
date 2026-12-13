@@ -1232,6 +1232,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ClippedProgressBar", true)]
 	[InlineData("ActivityIndicator", false)]
 	[InlineData("ActivityIndicator", true)]
+	[InlineData("ClippedActivityIndicator", false)]
+	[InlineData("ClippedActivityIndicator", true)]
 	[InlineData("ImageButton", false)]
 	[InlineData("ImageButton", true)]
 	[InlineData("Stepper", false)]
@@ -1297,6 +1299,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
 					},
 					"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
+					"ClippedActivityIndicator" => new ActivityIndicator
+					{
+						IsRunning = true,
+						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
+					},
 					"ImageButton" => new ImageButton(),
 					"Stepper" => new Stepper(),
 					"RefreshView" => new RefreshView { Content = new BoxView() },
@@ -1374,7 +1381,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"CheckBox" or "ClippedCheckBox" => Assert.IsType<MauiCheckBox>(Assert.IsType<CheckBoxHandler>(itemHandler).PlatformView),
 				"Slider" or "ClippedSlider" => Assert.IsType<UISlider>(Assert.IsType<SliderHandler>(itemHandler).PlatformView),
 				"ProgressBar" or "ClippedProgressBar" => Assert.IsType<UIProgressView>(Assert.IsType<ProgressBarHandler>(itemHandler).PlatformView),
-				"ActivityIndicator" => Assert.IsType<MauiActivityIndicator>(Assert.IsType<ActivityIndicatorHandler>(itemHandler).PlatformView),
+				"ActivityIndicator" or "ClippedActivityIndicator" => Assert.IsType<MauiActivityIndicator>(Assert.IsType<ActivityIndicatorHandler>(itemHandler).PlatformView),
 				"ImageButton" => Assert.IsType<UIButton>(Assert.IsType<ImageButtonHandler>(itemHandler).PlatformView),
 				"Stepper" => Assert.IsType<UIStepper>(Assert.IsType<StepperHandler>(itemHandler).PlatformView),
 				"RefreshView" => Assert.IsType<MauiRefreshView>(Assert.IsType<RefreshViewHandler>(itemHandler).PlatformView),
@@ -1382,7 +1389,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			};
 			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ImageButton"
 				or "ClippedImage" or "ClippedEntry" or "ClippedSlider" or "ClippedCheckBox" or "ClippedProgressBar" or "ClippedDatePicker"
-				or "ClippedTimePicker" or "ClippedPicker" or "ClippedRadioButton"
+				or "ClippedTimePicker" or "ClippedPicker" or "ClippedRadioButton" or "ClippedActivityIndicator"
 				|| ((control is "Editor" or "DatePicker" or "TimePicker" or "Picker") && itemHandler.HasContainer)
 				? Assert.IsType<WrapperView>(itemHandler.ContainerView) : nativeItem;
 			Assert.Same(templateRoot == item ? boundLayout.Handler?.PlatformView : templateRoot.Handler?.PlatformView, nativeRoot.Superview);
@@ -1734,6 +1741,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ProgressBar")]
 	[InlineData("ClippedProgressBar")]
 	[InlineData("ActivityIndicator")]
+	[InlineData("ClippedActivityIndicator")]
 	[InlineData("ClippedImage")]
 	[InlineData("ScrollView")]
 	public Task HiddenStockControlWithCustomMappingStillRefreshesAncestorAccessibilityRole(string control) =>
@@ -1832,11 +1840,18 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				};
 				itemHandler = new ProgressBarHandler(mapper);
 			}
-			else if (control == "ActivityIndicator")
+			else if (control is "ActivityIndicator" or "ClippedActivityIndicator")
 			{
 				var mapper = new PropertyMapper<IActivityIndicator, IActivityIndicatorHandler>(ActivityIndicatorHandler.Mapper).TrackFrameworkMappings();
 				mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSibling.IsAccessibilityElement = true);
-				item = new ActivityIndicator { IsRunning = true, IsVisible = false };
+				item = new ActivityIndicator
+				{
+					IsRunning = true,
+					IsVisible = false,
+					Clip = control == "ClippedActivityIndicator"
+						? new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) }
+						: null,
+				};
 				itemHandler = new ActivityIndicatorHandler(mapper);
 			}
 			else if (control == "CheckBox")
@@ -1856,7 +1871,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			itemHandler.SetMauiContext(handler.MauiContext!);
 			item.Handler = itemHandler;
 			Assert.True(Assert.IsAssignableFrom<UIView>(itemHandler.PlatformView).Hidden);
-			if (control is "ClippedImage" or "ClippedProgressBar" or "ClippedDatePicker" or "ClippedPicker")
+			if (control is "ClippedImage" or "ClippedProgressBar" or "ClippedDatePicker" or "ClippedPicker" or "ClippedActivityIndicator")
 				Assert.True(Assert.IsType<WrapperView>(itemHandler.ContainerView).Hidden);
 			Assert.True(nativeSibling.IsAccessibilityElement);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
@@ -3877,15 +3892,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false, false)]
-	[InlineData(true, false)]
-	[InlineData(false, true)]
-	[InlineData(true, true)]
-	public async Task DecorativeWindowListenerRefreshesSiblingRoleOnAddAndRemove(bool listenOnWrapper, bool useGrid)
+	[InlineData(false, "BoxView")]
+	[InlineData(true, "BoxView")]
+	[InlineData(false, "Grid")]
+	[InlineData(true, "Grid")]
+	[InlineData(false, "ActivityIndicator")]
+	[InlineData(true, "ActivityIndicator")]
+	public async Task DecorativeWindowListenerRefreshesSiblingRoleOnAddAndRemove(bool listenOnWrapper, string control)
 	{
 		var sibling = new BoxView();
-		View decoration = useGrid ? new Grid { new BoxView() } : new BoxView();
-		if (listenOnWrapper || useGrid)
+		View decoration = control switch
+		{
+			"Grid" => new Grid { new BoxView() },
+			"ActivityIndicator" => new ActivityIndicator { IsRunning = true, IsVisible = false },
+			_ => new BoxView(),
+		};
+		if (listenOnWrapper || control != "BoxView")
 			decoration.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
 		var layout = new VerticalStackLayout { sibling };
 		var host = new ContentView { Content = layout, WidthRequest = 120, HeightRequest = 120 };
@@ -3894,9 +3916,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		await CreateHandlerAndAddToWindow<ContentViewHandler>(host, handler =>
 		{
 			var nativeSibling = Assert.IsType<MauiShapeView>(sibling.Handler!.PlatformView);
-			IViewHandler decorationHandler = useGrid
-				? CreateHandler<LayoutHandler>(decoration)
-				: CreateHandler<BoxViewHandler>(decoration);
+			IViewHandler decorationHandler = control switch
+			{
+				"Grid" => CreateHandler<LayoutHandler>(decoration),
+				"ActivityIndicator" => CreateHandler<ActivityIndicatorHandler>(decoration),
+				_ => CreateHandler<BoxViewHandler>(decoration),
+			};
 			var nativeDecoration = listenOnWrapper ? (UIView)Assert.IsType<WrapperView>(decorationHandler.ContainerView)
 				: Assert.IsAssignableFrom<UIView>(decorationHandler.PlatformView);
 			var lifecycle = (IUIViewLifeCycleEvents)nativeDecoration;

@@ -345,11 +345,16 @@ namespace Microsoft.Maui.Handlers
 					&& activityIndicatorHandler.GetType() == typeof(ActivityIndicatorHandler)
 					&& ActivityIndicatorHandler.PlatformViewFactory is null
 					&& activityIndicatorHandler.UsesOnlyFrameworkMappings
-					&& ReferenceEquals(activityIndicatorHandler.PlatformView, childPlatformView)
-					&& childPlatformView.GetType() == typeof(Platform.MauiActivityIndicator)
+					&& activityIndicatorHandler.PlatformView is { HasMovedToWindowListeners: false } indicator
+					&& indicator.GetType() == typeof(Platform.MauiActivityIndicator)
+					&& (ReferenceEquals(indicator, childPlatformView)
+						|| (childPlatformView.GetType() == typeof(WrapperView)
+							&& ReferenceEquals(activityIndicatorHandler.ContainerView, childPlatformView)
+							&& ReferenceEquals(indicator.Superview, childPlatformView)
+							&& childPlatformView.Subviews.Length == 1))
 					&& (excludedByParent || (child.Visibility != Visibility.Visible || child.Opacity <= 0
 						? !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)
-						: childPlatformView.AccessibilityElementsHidden)));
+						: ReferenceEquals(indicator, childPlatformView) && indicator.AccessibilityElementsHidden)));
 		}
 
 		static bool IsStockDecorativeContent(IView? content, PlatformView nativeHost, int depth,
