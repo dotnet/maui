@@ -5184,8 +5184,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 		});
 
-	[Fact]
-	public Task FrameContentMapperPreservesHostRoleWhenHidingNewChild() =>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task FrameContentMapperPreservesHostRoleWhenHidingNewChild(bool initiallyActionable) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
@@ -5202,13 +5204,15 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
 			try
 			{
-				var frame = new Frame { Content = new BoxView() };
+				var button = new Button { Text = "Hidden action" };
+				var frame = new Frame { Content = initiallyActionable ? button : new BoxView() };
 				SemanticProperties.SetDescription(frame, "Actions");
 				var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
-				Assert.True(renderer.NativeFrameView.IsAccessibilityElement);
-
-				var button = new Button { Text = "Hidden action" };
-				frame.Content = button;
+				if (!initiallyActionable)
+				{
+					Assert.True(renderer.NativeFrameView.IsAccessibilityElement);
+					frame.Content = button;
+				}
 
 				Assert.True(Assert.IsAssignableFrom<UIView>(button.Handler?.PlatformView).AccessibilityElementsHidden);
 				Assert.False(renderer.NativeFrameView.IsAccessibilityElement);
