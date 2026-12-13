@@ -624,9 +624,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool HasPotentialSizingBindings(Element element, bool inheritsDisabled)
 		{
-			// The speculative template is not yet a logical child and can still be in the Normal state.
+			// The speculative template has not yet inherited its parent's disabled state.
 			if (inheritsDisabled && element is VisualElement { IsEnabled: true } visual &&
-				HasPotentialSizingDisabledState(visual))
+				(HasPotentialSizingDisabledState(visual) || HasPotentialSizingTrigger(visual, inheritedIsEnabledOnly: true)))
 			{
 				return true;
 			}
@@ -957,18 +957,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||
 				property == VisualElement.ZIndexProperty) && HasExplicitSource(binding);
 
-		static bool HasPotentialSizingTrigger(Grid grid)
+		static bool HasPotentialSizingTrigger(VisualElement element, bool inheritedIsEnabledOnly = false)
 		{
-			if (!grid.IsSet(VisualElement.TriggersProperty))
+			if (!element.IsSet(VisualElement.TriggersProperty))
 				return false;
 
-			var triggers = grid.Triggers;
+			var triggers = element.Triggers;
 			for (int i = 0; i < triggers.Count; i++)
 			{
 				var trigger = triggers[i];
+				if (inheritedIsEnabledOnly &&
+					(trigger is not Trigger propertyTrigger || propertyTrigger.Property != VisualElement.IsEnabledProperty))
+					continue;
+
 				// With multiple triggers, setters can affect another trigger's condition.
-				if (triggers.Count == 1 && trigger is Trigger propertyTrigger &&
-					!IsPresentationProperty(propertyTrigger.Property) && propertyTrigger.Property != VisualElement.ZIndexProperty)
+				if (!inheritedIsEnabledOnly && triggers.Count == 1 && trigger is Trigger singleTrigger &&
+					!IsPresentationProperty(singleTrigger.Property) && singleTrigger.Property != VisualElement.ZIndexProperty)
 					continue;
 
 				if (trigger.EnterActions.Count > 0 || trigger.ExitActions.Count > 0)

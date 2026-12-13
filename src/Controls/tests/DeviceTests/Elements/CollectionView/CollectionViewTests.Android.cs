@@ -1346,6 +1346,10 @@ namespace Microsoft.Maui.DeviceTests
 		public Task VerticalEmptyViewWaitsForFooterHeightFromInheritedIsEnabledTrigger(Type footerType) =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(footerType);
 
+		[Fact]
+		public Task VerticalEmptyViewWaitsForOpacityBoundGridFooterHeightFromInheritedIsEnabledTrigger() =>
+			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(Grid), bindOpacity: true);
+
 		[Theory]
 		[InlineData(typeof(FooterContentViewWithDisabledHeight))]
 		[InlineData(typeof(FooterGridWithDisabledHeight))]
@@ -1386,7 +1390,7 @@ namespace Microsoft.Maui.DeviceTests
 		public Task VerticalEmptyViewWaitsForFooterHeightFromChildTrigger() =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(ContentView), triggerOnChild: true);
 
-		async Task AssertVerticalEmptyViewWaitsForInheritedFooterHeight(Type footerType, bool triggerOnChild = false, bool bindBackground = false, bool addEmptyChild = false, bool addCustomGridChild = false, bool addEmptyGridSibling = false, bool bindIsEnabled = false)
+		async Task AssertVerticalEmptyViewWaitsForInheritedFooterHeight(Type footerType, bool triggerOnChild = false, bool bindBackground = false, bool addEmptyChild = false, bool addCustomGridChild = false, bool addEmptyGridSibling = false, bool bindIsEnabled = false, bool bindOpacity = false)
 		{
 			SetupBuilder();
 			bool useBoundZeroHeight = footerType == typeof(FooterContentView) || footerType == typeof(HorizontalFooterStack);
@@ -1453,7 +1457,7 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
 					else if (useBoundRotation)
 						footer.SetBinding(VisualElement.RotationProperty, new Binding(".", source: 0d));
-					else if (footerType == typeof(Grid) || useBoundTranslation)
+					else if ((footerType == typeof(Grid) && !bindOpacity) || useBoundTranslation)
 						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".", source: 0d));
 					else
 						footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
