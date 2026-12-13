@@ -161,7 +161,7 @@ namespace Microsoft.Maui.Controls
 
 		partial void OnApplyTemplateImpl()
 		{
-			Handler?.UpdateValue(nameof(IContentView.Content));
+			UpdateHandlerValue(nameof(IContentView.Content), valueChanged: true);
 		}
 
 		// Don't delete this override. At some point in the future we'd like to delete Compatibility.Layout

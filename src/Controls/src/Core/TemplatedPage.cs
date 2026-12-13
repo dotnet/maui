@@ -63,7 +63,7 @@ namespace Microsoft.Maui.Controls
 		}
 		void OnApplyTemplateImpl()
 		{
-			Handler?.UpdateValue(nameof(IContentView.Content));
+			UpdateHandlerValue(nameof(IContentView.Content), valueChanged: true);
 		}
 
 		protected override void OnChildRemoved(Element child, int oldLogicalIndex)

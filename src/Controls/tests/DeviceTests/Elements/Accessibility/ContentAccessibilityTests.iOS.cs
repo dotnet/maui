@@ -6517,6 +6517,61 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task ContentReplacementUsesFinalContentUpdateOverride(bool useTemplate) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			var childHandler = CreateHandler<HideAfterContentUpdateHandler>(child);
+			var host = new ContentView { Content = child };
+			SemanticProperties.SetDescription(host, "Parent");
+			var parentHandler = CreateHandler<CountingContentViewHandler>(host);
+			var native = parentHandler.PlatformView;
+			Assert.True(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+
+			int updates = parentHandler.SemanticsUpdates;
+
+			void ReplaceContent()
+			{
+				if (useTemplate)
+					child.ControlTemplate = new ControlTemplate(static () => new BoxView());
+				else
+					child.Content = new BoxView();
+			}
+
+			childHandler.HideContentBranch = true;
+			ReplaceContent();
+
+			Assert.True(childHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+			Assert.Equal(updates + 1, parentHandler.SemanticsUpdates);
+
+			childHandler.HideContentBranch = false;
+			ReplaceContent();
+
+			Assert.False(childHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.False(native.IsAccessibilityElement);
+			Assert.True(native.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class HideAfterContentUpdateHandler : ContentViewHandler
+	{
+		internal bool HideContentBranch { get; set; }
+
+		public override void UpdateValue(string property)
+		{
+			base.UpdateValue(property);
+			if (property == nameof(IContentView.Content))
+				PlatformView.AccessibilityElementsHidden = HideContentBranch;
+		}
+	}
+
 	[Fact]
 	public Task GestureChangeUsesFinalSemanticsUpdateOverride() =>
 		InvokeOnMainThreadAsync(() =>

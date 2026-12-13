@@ -384,7 +384,7 @@ namespace Microsoft.Maui.Controls
 				}
 
 				OnPropertyChanged();
-				Handler?.UpdateValue(nameof(Content));
+				UpdateHandlerValue(nameof(Content), valueChanged: true);
 
 				// A parked element request may have just been orphaned (its target hung off
 				// the old content) — resolve that now rather than at the next arrange, which
