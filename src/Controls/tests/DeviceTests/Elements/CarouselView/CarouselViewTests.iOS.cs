@@ -3554,6 +3554,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Vertical)]
 		[InlineData(ScrollToPosition.Center, true, true, ItemsLayoutOrientation.Vertical)]
 		[InlineData(ScrollToPosition.Center, true, true, ItemsLayoutOrientation.Horizontal)]
+		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Horizontal)]
 		public async Task AnimatedScrollToSettledPageSupersedesPendingPosition(
 			ScrollToPosition alignment, bool replaceSource, bool scrollDuringReset, ItemsLayoutOrientation orientation)
 		{
@@ -3641,6 +3642,13 @@ namespace Microsoft.Maui.DeviceTests
 
 				if (!scrollDuringReset)
 				{
+					if (orientation == ItemsLayoutOrientation.Horizontal)
+					{
+						Assert.Equal(3, carousel.Position);
+						Assert.False(controller.HasPendingAnimatedScrollTo);
+						AssertFirstPageCentered();
+					}
+
 					if (alignment == ScrollToPosition.MakeVisible)
 					{
 						carousel.ScrollTo(0);
@@ -3659,6 +3667,14 @@ namespace Microsoft.Maui.DeviceTests
 				if (orientation == ItemsLayoutOrientation.Horizontal)
 				{
 					AssertFirstPageCentered();
+				}
+
+				if (orientation == ItemsLayoutOrientation.Horizontal && !scrollDuringReset)
+				{
+					carousel.Position = 2;
+					await AssertEventually(() => carousel.Position == 2 && indicator.Position == 2 &&
+						ReferenceEquals(carousel.CurrentItem, expectedItems[2]));
+					return;
 				}
 
 				carousel.ScrollTo(2, position: alignment, animate: true);

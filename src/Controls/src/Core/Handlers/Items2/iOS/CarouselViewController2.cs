@@ -1750,7 +1750,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			ClearSourceResetScrollTarget();
 			var alignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection());
-			bool alreadyAtHorizontalResetDestination = IsNotifyingSourceReset && IsHorizontal &&
+			bool alreadyAtHorizontalResetDestination = (IsNotifyingSourceReset || supersedesSourceResetDebounce) &&
+				IsHorizontal && target != carousel.Position &&
 				IsHorizontalCenterAlignment(alignment) &&
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target);
 			// A pending Position write can disagree with the settled page. UIKit may skip callbacks
@@ -1771,7 +1772,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				(!_scrollToIsSourceReset || IsNotifyingSourceReset) &&
 				_scrollDebounce is null && _gotoPosition < 0 && !_isRotating && !_isResizing &&
 				ItemsView is { Loop: false } carousel && carousel.Position == _scrollToOrigin &&
-				(!IsHorizontal || (_scrollToIsSourceReset && IsHorizontalCenterAlignment(alignment))) &&
+				(!IsHorizontal || IsHorizontalCenterAlignment(alignment)) &&
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment))
 			{
 				if (_scrollToIsSourceReset)
