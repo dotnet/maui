@@ -6,9 +6,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items;
 
 internal static class DeferredItemsSnapshot
 {
-	internal static bool TryUpdate(List<object> items, IEnumerable source, NotifyCollectionChangedEventArgs change)
+	internal readonly record struct CapturedChange(object[]? Inserted, List<object>? Replacement);
+
+	internal static CapturedChange CaptureChange(IEnumerable source, NotifyCollectionChangedEventArgs change)
 	{
-		if (change.Action == NotifyCollectionChangedAction.Reset)
+		// Read projected rows while the collection still reflects this notification.
+		var count = change.NewItems?.Count ?? 0;
+		if (change.Action != NotifyCollectionChangedAction.Reset &&
+			(change.OldItems is not { Count: > 0 } || change.OldStartingIndex >= 0))
+		{
+			if (count == 0 || change.Action == NotifyCollectionChangedAction.Move)
+				return default;
+
+			if (change.NewStartingIndex >= 0)
+			{
+				var inserted = new object[count];
+				if (TryReadRange(source, change.NewStartingIndex, inserted))
+					return new(inserted, null);
+			}
+		}
+
+		var replacement = new List<object>();
+		foreach (var item in source)
+			replacement.Add(item);
+		return new(null, replacement);
+	}
+
+	internal static bool TryUpdate(List<object> items, IEnumerable source, NotifyCollectionChangedEventArgs change,
+		CapturedChange captured = default)
+	{
+		if (change.Action == NotifyCollectionChangedAction.Reset || captured.Replacement is not null)
 			return false;
 
 		var oldCount = change.OldItems?.Count ?? 0;
@@ -28,12 +55,12 @@ internal static class DeferredItemsSnapshot
 			return true;
 		}
 
-		var inserted = new object[newCount];
+		var inserted = captured.Inserted ?? new object[newCount];
 		if (change.Action == NotifyCollectionChangedAction.Move)
 		{
 			items.CopyTo(oldStart, inserted, 0, newCount);
 		}
-		else if (!TryReadRange(source, newStart, inserted))
+		else if (captured.Inserted is null && !TryReadRange(source, newStart, inserted))
 		{
 			return false;
 		}

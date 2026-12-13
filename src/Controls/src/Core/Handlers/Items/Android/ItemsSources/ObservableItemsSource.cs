@@ -15,7 +15,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly WeakNotifyCollectionChangedProxy _proxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
 		bool _disposed;
-		List<object> _deferredGroupItems;
+		volatile List<object> _deferredItems;
 
 		~ObservableItemsSource() => _proxy.Unsubscribe();
 
@@ -41,7 +41,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal bool HasLiveCount => _itemsSource is not MarshalingObservableCollection;
 		internal bool HasDeferredItems => _itemsSource is not IList;
-		internal IList DeferredGroupSnapshot => _deferredGroupItems;
+		internal IList DeferredGroupSnapshot => _deferredItems;
+
+		bool ShouldMaterializeItems => _container is SelectableItemsView { IsItemTapEnabled: true };
 
 		public void Dispose()
 		{
@@ -60,9 +62,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int GetPosition(object item)
 		{
-			if (_deferredGroupItems is not null)
+			if (_deferredItems is not null)
 			{
-				var index = _deferredGroupItems.IndexOf(item);
+				var index = _deferredItems.IndexOf(item);
 				return index < 0 ? -1 : AdjustPositionForHeader(index);
 			}
 
@@ -138,16 +140,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			_container.Dispatcher.DispatchIfRequired(() => CollectionChanged(args));
+			var dispatcher = _container.Dispatcher;
+			if (dispatcher.IsDispatchRequired)
+			{
+				var captured = _deferredItems is not null
+					? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
+					: default;
+				dispatcher.Dispatch(() => CollectionChanged(args, captured));
+			}
+			else
+			{
+				CollectionChanged(args);
+			}
 		}
 
-		void CollectionChanged(NotifyCollectionChangedEventArgs args)
+		void CollectionChanged(NotifyCollectionChangedEventArgs args, DeferredItemsSnapshot.CapturedChange captured = default)
 		{
 			if (_disposed)
 				return;
 
-			if (_deferredGroupItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredGroupItems, _itemsSource, args))
-				_deferredGroupItems = null;
+			if (captured.Replacement is { } replacement)
+			{
+				_deferredItems = ShouldMaterializeItems ? replacement : null;
+				_notifier.NotifyDataSetChanged();
+				CollectionItemsSourceChanged?.Invoke(this, args);
+				return;
+			}
+
+			if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args, captured))
+				_deferredItems = null;
 			switch (args.Action)
 			{
 				case NotifyCollectionChangedAction.Add:
@@ -280,17 +301,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_itemsSource is IList list)
 				return (index >= 0 && index < list.Count) ? list[index] : null;
 
-			if (_deferredGroupItems is null && _notifier is ObservableGroupedSource &&
-				_container is SelectableItemsView { IsItemTapEnabled: true })
+			if (_deferredItems is null && _notifier is ObservableGroupedSource && ShouldMaterializeItems)
 			{
 				var snapshot = new List<object>();
 				foreach (var item in _itemsSource)
 					snapshot.Add(item);
-				_deferredGroupItems = snapshot;
+				_deferredItems = snapshot;
 			}
 
-			if (_deferredGroupItems is not null)
-				return (uint)index < (uint)_deferredGroupItems.Count ? _deferredGroupItems[index] : null;
+			if (_deferredItems is not null)
+				return (uint)index < (uint)_deferredItems.Count ? _deferredItems[index] : null;
 
 			int count = 0;
 			foreach (var item in _itemsSource)

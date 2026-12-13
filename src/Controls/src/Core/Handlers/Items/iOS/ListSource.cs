@@ -63,8 +63,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public int Count => _itemsSource.Count;
 
-		internal bool TryUpdateSnapshot(IEnumerable source, NotifyCollectionChangedEventArgs change) =>
-			_itemsSource is List<object> snapshot && DeferredItemsSnapshot.TryUpdate(snapshot, source, change);
+		internal bool TryUpdateSnapshot(IEnumerable source, NotifyCollectionChangedEventArgs change,
+			DeferredItemsSnapshot.CapturedChange captured) =>
+			_itemsSource is List<object> snapshot && DeferredItemsSnapshot.TryUpdate(snapshot, source, change, captured);
 
 		public bool IsReadOnly => _itemsSource.IsReadOnly;
 

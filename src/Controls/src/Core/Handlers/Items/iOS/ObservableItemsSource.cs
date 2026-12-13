@@ -20,7 +20,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
 		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
-		List<object> _deferredItems;
+		volatile List<object> _deferredItems;
 
 		public ObservableItemsSource(IEnumerable itemSource, UICollectionViewController collectionViewController, int group = -1,
 			WeakReference<ObservableGroupedSource> groupedSource = null, bool materializeDeferredItems = false)
@@ -121,7 +121,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (!ApplicationModel.MainThread.IsMainThread)
 			{
-				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionChanged(args));
+				var captured = _itemsSource is not IList && (_deferredItems is not null ||
+					(_groupedSource?.TryGetTarget(out var grouped) == true && grouped.MaterializesDeferredGroups))
+					? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
+					: default;
+				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionChanged(args, captured));
 			}
 			else
 			{
@@ -129,7 +133,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		void CollectionChanged(NotifyCollectionChangedEventArgs args)
+		void CollectionChanged(NotifyCollectionChangedEventArgs args, DeferredItemsSnapshot.CapturedChange captured = default)
 		{
 			if (_disposed || !_collectionViewController.TryGetTarget(out var controller))
 				return;
@@ -139,15 +143,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!collectionView.Hidden)
 				collectionView.NumberOfItemsInSection(_section);
 
-			if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args))
+			if (_deferredItems is not null && !DeferredItemsSnapshot.TryUpdate(_deferredItems, _itemsSource, args, captured))
 			{
-				_deferredItems = MaterializeItems();
+				_deferredItems = captured.Replacement ?? MaterializeItems();
 				Reload();
 				return;
 			}
 
 			if (_itemsSource is not IList && _groupedSource?.TryGetTarget(out var groupedSource) == true &&
-				groupedSource.DeferredGroupNeedsReload(_section, _itemsSource, args))
+				groupedSource.DeferredGroupNeedsReload(_section, _itemsSource, args, captured))
 			{
 				Reload();
 				return;

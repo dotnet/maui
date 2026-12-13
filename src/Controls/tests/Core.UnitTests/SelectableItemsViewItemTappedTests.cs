@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
 using Microsoft.Maui.Controls.Handlers.Items;
@@ -9,6 +10,45 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 {
 	public class SelectableItemsViewItemTappedTests : BaseTestFixture
 	{
+		[Fact]
+		public void DeferredSnapshotUsesTheRowsProjectedAtEachQueuedInsertion()
+		{
+			var source = new ObservableCollection<string> { "C" };
+			var projection = source.Select(value => new[] { value });
+			var original = Assert.Single(projection);
+			var snapshot = new List<object> { original };
+			var queued = new Queue<(NotifyCollectionChangedEventArgs Change, DeferredItemsSnapshot.CapturedChange Capture)>();
+			source.CollectionChanged += (_, change) => queued.Enqueue((change, DeferredItemsSnapshot.CaptureChange(projection, change)));
+
+			source.Insert(0, "A");
+			source.Insert(0, "B");
+
+			foreach (var (change, capture) in queued)
+				Assert.True(DeferredItemsSnapshot.TryUpdate(snapshot, projection, change, capture));
+
+			Assert.Equal(new[] { "B", "A", "C" }, snapshot.Cast<string[]>().Select(row => Assert.Single(row)));
+			Assert.Same(original, snapshot[2]);
+		}
+
+		[Fact]
+		public void DeferredSnapshotCapturesResetBeforeTheNextQueuedInsertion()
+		{
+			var source = new ObservableCollection<string> { "C" };
+			var projection = source.Select(value => new[] { value });
+			var queued = new Queue<(NotifyCollectionChangedEventArgs Change, DeferredItemsSnapshot.CapturedChange Capture)>();
+			source.CollectionChanged += (_, change) => queued.Enqueue((change, DeferredItemsSnapshot.CaptureChange(projection, change)));
+
+			source.Clear();
+			source.Add("B");
+
+			var reset = queued.Dequeue();
+			var snapshot = Assert.IsType<List<object>>(reset.Capture.Replacement);
+			Assert.Empty(snapshot);
+			var add = queued.Dequeue();
+			Assert.True(DeferredItemsSnapshot.TryUpdate(snapshot, projection, add.Change, add.Capture));
+			Assert.Equal("B", Assert.Single(Assert.IsType<string[]>(Assert.Single(snapshot))));
+		}
+
 		[Fact]
 		public void DeferredSnapshotRemovesRangeWithoutEnumeratingTheSource()
 		{

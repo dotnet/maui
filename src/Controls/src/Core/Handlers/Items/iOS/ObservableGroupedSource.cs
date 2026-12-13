@@ -20,7 +20,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _disposed;
 		List<ObservableItemsSource> _groups = new List<ObservableItemsSource>();
 		Dictionary<int, (object Group, ListSource Items)> _deferredGroups;
-		bool _materializeDeferredGroups;
+		volatile bool _materializeDeferredGroups;
+
+		internal bool MaterializesDeferredGroups => _materializeDeferredGroups;
 
 		public ObservableGroupedSource(IEnumerable groupSource, UICollectionViewController collectionViewController, bool materializeDeferredGroups)
 		{
@@ -218,16 +220,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void InvalidateDeferredGroup(int index) => _deferredGroups?.Remove(index);
 
-		internal bool DeferredGroupNeedsReload(int index, IEnumerable group, NotifyCollectionChangedEventArgs change)
+		internal bool DeferredGroupNeedsReload(int index, IEnumerable group, NotifyCollectionChangedEventArgs change,
+			DeferredItemsSnapshot.CapturedChange captured)
 		{
 			if (_deferredGroups is null || !_deferredGroups.TryGetValue(index, out var snapshot) ||
 				!IsSameGroup(snapshot.Group, group))
 				return false;
 
-			if (snapshot.Items.TryUpdateSnapshot(group, change))
+			if (snapshot.Items.TryUpdateSnapshot(group, change, captured))
 				return false;
 
-			InvalidateDeferredGroup(index);
+			if (captured.Replacement is { } replacement)
+				_deferredGroups[index] = (snapshot.Group, new ListSource((IList)replacement));
+			else
+				InvalidateDeferredGroup(index);
 			return true;
 		}
 
