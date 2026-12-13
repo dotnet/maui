@@ -50,11 +50,11 @@ namespace Microsoft.Maui.Controls
 		private protected virtual bool IsInCssState(CssPseudoClass pseudoClass) => false;
 
 		//on parent set, or on parent stylesheet changed, reapply all
-		internal void ApplyStyleSheets()
+		internal void ApplyStyleSheets(bool parentChanged = false)
 		{
 			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
 			{
-				CssCascade.Apply(this, GetStyleSheetsInScope(cascadeOrder: true));
+				CssCascade.ApplyInScope(this, parentChanged);
 				return;
 			}
 

@@ -864,7 +864,7 @@ namespace Microsoft.Maui.Controls
 		protected virtual void OnParentSet()
 		{
 			_parentSet.Invoke(this, EventArgs.Empty);
-			ApplyStyleSheets();
+			ApplyStyleSheets(parentChanged: true);
 			(this as IPropertyPropagationController)?.PropagatePropertyChanged(null);
 		}
 

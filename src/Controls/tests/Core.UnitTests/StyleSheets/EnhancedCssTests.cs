@@ -1384,6 +1384,62 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(1, label.Opacity);
 		}
 
+		[Fact]
+		public void FirstChildBoundsOscillatingChildListCallbacks()
+		{
+			var label = new Label { StyleId = "target" };
+			var layout = new StackLayout { Children = { label } };
+			var sibling = new Label();
+			var changes = 0;
+			void ToggleSibling(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+			{
+				// Stop on an unfixed build so the assertion fails rather than hanging.
+				if (e.PropertyName != nameof(Label.Opacity) || ++changes >= 12)
+					return;
+				if (label.Opacity == 0.5)
+					layout.Children.Insert(0, sibling);
+				else
+					layout.Children.Remove(sibling);
+			}
+			label.PropertyChanged += ToggleSibling;
+
+			layout.Resources.Add(StyleSheet.FromString("#target:first-child { opacity: 0.5; }"));
+
+			Assert.InRange(changes, 2, 11);
+			label.PropertyChanged -= ToggleSibling;
+			if (sibling.Parent == null)
+				layout.Children.Insert(0, sibling);
+			Assert.Equal(1, label.Opacity);
+			layout.Children.Remove(sibling);
+			Assert.Equal(0.5, label.Opacity);
+		}
+
+		[Fact]
+		public void ParentChangesDuringCssCallbacksHaveBoundedReplays()
+		{
+			var label = new Label();
+			var first = new StackLayout { StyleId = "first", Children = { label } };
+			var second = new StackLayout();
+			var root = new StackLayout { Children = { first, second } };
+			var changes = 0;
+			void ToggleParent(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+			{
+				if (e.PropertyName != nameof(Label.Opacity) || ++changes >= 12 || label.Parent is not StackLayout current)
+					return;
+				current.Children.Remove(label);
+				(ReferenceEquals(current, first) ? second : first).Children.Add(label);
+			}
+			label.PropertyChanged += ToggleParent;
+
+			root.Resources.Add(StyleSheet.FromString("#first > label { opacity: 0.5; }"));
+
+			Assert.InRange(changes, 2, 11);
+			label.PropertyChanged -= ToggleParent;
+			((StackLayout)label.Parent).Children.Remove(label);
+			second.Children.Add(label);
+			Assert.Equal(1, label.Opacity);
+		}
+
 		[Theory]
 		[InlineData("+", false)]
 		[InlineData("+", true)]

@@ -58,7 +58,22 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_parentValueReplays;
 
-		enum WalkKind { Subtree, Class, Children, State, ValueState, ThicknessRefresh, ActiveThicknessRefresh, ParentValueRefresh }
+		[ThreadStatic]
+		static Dictionary<Element, (int Count, bool Pending)>? s_childrenReplays;
+
+		[ThreadStatic]
+		static Dictionary<Element, (int Count, bool Pending)>? s_reparentReplays;
+
+		enum WalkKind { Subtree, Class, Children, Reparent, State, ValueState, ThicknessRefresh, ActiveThicknessRefresh, ParentValueRefresh }
+
+		public static void ApplyInScope(Element element, bool parentChanged)
+		{
+			// A callback may detach and reattach this element before the walk reaches it again.
+			if (parentChanged && s_walking)
+				QueueCallbackReplay(element, WalkKind.Reparent, ref s_reparentReplays);
+			else
+				Apply(element, element.GetStyleSheetsInScope(cascadeOrder: true));
+		}
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
@@ -87,7 +102,17 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						RestyleFollowingSiblings(next.Element);
 					}
 					else if (next.Kind == WalkKind.Children)
+					{
+						if (s_childrenReplays is { } childrenReplays)
+							childrenReplays[next.Element] = (childrenReplays[next.Element].Count, false);
 						RestyleSiblingScopes(next.Element, null);
+					}
+					else if (next.Kind == WalkKind.Reparent)
+					{
+						if (s_reparentReplays is { } reparentReplays)
+							reparentReplays[next.Element] = (reparentReplays[next.Element].Count, false);
+						ApplySubtree(next.Element, next.Element.GetStyleSheetsInScope(cascadeOrder: true));
+					}
 					else if (next.Kind == WalkKind.ParentValueRefresh)
 					{
 						if (s_parentValueReplays is { } parentValueReplays)
@@ -116,6 +141,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				s_classReplays = null;
 				s_thicknessReplays = null;
 				s_parentValueReplays = null;
+				s_childrenReplays = null;
+				s_reparentReplays = null;
 				s_walking = false;
 			}
 		}
@@ -296,7 +323,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			if (s_walking)
 			{
 				// A callback can change child positions before the active walk records scoped sibling rules.
-				(s_pendingWalks ??= new()).Enqueue((parent, null, WalkKind.Children));
+				QueueCallbackReplay(parent, WalkKind.Children, ref s_childrenReplays);
 				return;
 			}
 
