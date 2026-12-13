@@ -282,6 +282,51 @@ public class AsyncTypedBindingTests : IDisposable
 		Assert.Equal(1, converter.Calls);
 	}
 
+	[Fact]
+	public async Task ConverterFailureAfterTaskCompletionReportsDiagnosticAndRecovers()
+	{
+		var pending = new TaskCompletionSource<string>();
+		var model = new Model { Value = pending.Task };
+		var converter = new Converter { Error = new InvalidOperationException("conversion failure") };
+		var binding = new TypedBinding<Model, string>(asyncGetter: (source, _) => source.Value, 1, Listen)
+		{
+			Converter = converter,
+			FallbackValue = "fallback",
+		};
+		string message = null;
+		EventHandler<BindingBaseErrorEventArgs> onFailure = (_, args) =>
+		{
+			if (ReferenceEquals(args.Binding, binding))
+				message = args.Message;
+		};
+		var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
+		AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+		BindingDiagnostics.BindingFailed += onFailure;
+		try
+		{
+			var target = new MockBindable { BindingContext = model };
+			target.SetBinding(ValueProperty, binding);
+			pending.SetResult("result");
+			await _dispatcher.WaitForDelivery();
+			_dispatcher.Drain();
+			Assert.Equal("fallback", target.GetValue(ValueProperty));
+			Assert.Equal("Exception thrown from asynchronous binding: conversion failure", message);
+
+			converter.Error = null;
+			message = null;
+			model.Value = Task.FromResult("recovered");
+			model.Raise();
+			_dispatcher.Drain();
+			Assert.Equal("converted recovered", target.GetValue(ValueProperty));
+			Assert.Null(message);
+		}
+		finally
+		{
+			BindingDiagnostics.BindingFailed -= onFailure;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", diagnostics);
+		}
+	}
+
 	[Theory]
 	[InlineData(FailureKind.MissingPath)]
 	[InlineData(FailureKind.Asynchronous)]
@@ -1237,9 +1282,12 @@ public class AsyncTypedBindingTests : IDisposable
 	sealed class Converter : IValueConverter
 	{
 		public int Calls;
+		public InvalidOperationException Error;
 		public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
 		{
 			Calls++;
+			if (Error != null)
+				throw Error;
 			return value == null ? null : $"converted {value}";
 		}
 		public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
