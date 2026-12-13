@@ -54,6 +54,19 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task IdentityRenderTransformKeepsNativeShapeViewWithOptIn() => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var path = new Path { RenderTransform = new MatrixTransform { Matrix = Matrix.Identity } };
+			await CreateHandlerAndAddToWindow<PathHandler>(path, handler =>
+			{
+				Assert.False(handler.HasContainer);
+				Assert.Same(handler.PlatformView, handler.ToPlatform());
+				return Task.CompletedTask;
+			});
+		});
+
+		[Fact]
 		public Task RenderTransformContainerChangesPreserveOpacity() => WithOverflowSwitch(true, async () =>
 		{
 			SetupBuilder();
