@@ -493,9 +493,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (change > 0)
-				_nativeRangeLookup = default;
-
 			if (_pendingNativeRangeChanges is { Count: > 0 } rangesToInvalidate)
 			{
 				if (change > 0 && TryReconcileInsertionBesidePendingRanges(rangesToInvalidate, position, change))
@@ -804,6 +801,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| coverageEnd > liveEnd + (HasFooter ? 1 : 0))
 				return false;
 
+			_nativeRangeLookup = default;
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				if (CanReconcileNativeCount(_groups[n]))
@@ -997,6 +995,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (remaining != 0)
 				return false;
 
+			_nativeRangeLookup = default;
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				if (CanReconcileNativeCount(_groups[n]))
@@ -1026,10 +1025,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		(int FirstGroup, int LastGroup) FindNativeInsertionGroups(int position, int change)
 		{
-			var offset = HasHeader ? 1 : 0;
+			var header = HasHeader ? 1 : 0;
+			if (position < header)
+				return (-1, -1);
+
+			var (startGroup, relativeOffset) = _nativeRangeLookup =
+				FindNativeRangeGroup(_groupCounts, position - header, _nativeRangeLookup);
+			var offset = relativeOffset + header;
 			var matchingGroup = -1;
 			var lastMatchingGroup = -1;
-			for (int n = 0; n < _groups.Count; n++)
+			for (int n = startGroup; n < _groups.Count; n++)
 			{
 				var group = _groups[n];
 				var oldCount = _groupCounts[n];
@@ -1056,19 +1061,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryReconcileSpanningNativeInsertion(int position, int count)
 		{
-			var offset = HasHeader ? 1 : 0;
+			var header = HasHeader ? 1 : 0;
+			if (position < header)
+				return false;
+
+			// Like removal, insertion changes only counts at or after this cursor.
+			var (startGroup, relativeOffset) = _nativeRangeLookup =
+				FindNativeRangeGroup(_groupCounts, position - header, _nativeRangeLookup);
+			var offset = relativeOffset + header;
 			var firstGroup = -1;
 			var remaining = count;
-			for (int n = 0; n < _groups.Count; n++)
+			for (int n = startGroup; n < _groups.Count; n++)
 			{
 				var group = _groups[n];
 				var oldCount = _groupCounts[n];
 				var oldEnd = offset + oldCount;
-				if (position > oldEnd)
-				{
-					offset = oldEnd;
-					continue;
-				}
 
 				var growth = CanReconcileNativeCount(group) ? group.Count - oldCount : 0;
 				if (position == oldEnd && growth <= 0 && firstGroup < 0)

@@ -4950,6 +4950,54 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public void AscendingNativeInsertionLookupReadsLinearNumberOfPublishedGroups()
+		{
+			const int groupCount = 10_000;
+			var counts = new IndexReadCountingGroupCounts(Enumerable.Repeat(2, groupCount).ToArray());
+			(int Group, int Offset) cursor = default;
+			for (int group = 0; group < groupCount; group++)
+			{
+				cursor = ObservableGroupedSource.FindNativeRangeGroup(counts, group * 3 + 1, cursor);
+				counts[cursor.Group]++;
+			}
+
+			Assert.Equal((groupCount - 1, (groupCount - 1) * 3), cursor);
+			Assert.InRange(counts.IndexReads, groupCount, 2 * groupCount);
+		}
+
+		[Fact]
+		public async Task SequentialNativeAdapterInsertionsKeepThePublishedLookupPrefix()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int groupCount = 10_000;
+				var groups = Enumerable.Range(0, groupCount)
+					.Select(static _ => new List<string> { "First", "Last" })
+					.ToList();
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				var source = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+				recyclerView.SetAdapter(adapter);
+				try
+				{
+					for (int group = 0; group < groupCount; group++)
+					{
+						groups[group].Insert(1, "Inserted");
+						adapter.NotifyItemInserted(group * 3 + 1);
+						Assert.Equal((group, group * 3), source.NativeRangeLookup);
+					}
+				}
+				finally
+				{
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Fact]
 		public void BackwardNativeChangeLookupKeepsFirstGroupEndingAtBoundary()
 		{
 			int[] counts = [2, 0, 0, 3, 1];
