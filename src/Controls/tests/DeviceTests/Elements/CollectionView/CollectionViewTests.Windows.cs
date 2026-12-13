@@ -944,7 +944,7 @@ namespace Microsoft.Maui.DeviceTests
 			public void ReplaceLastItem()
 			{
 				var oldValue = _values[^1]++;
-				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Replace, _values[^1], oldValue, _values.Count - 1));
+				CollectionChanged?.Invoke(this, new(NotifyCollectionChangedAction.Replace, _values[^1], (object)oldValue, _values.Count - 1));
 			}
 
 			public void AddRange(int index, int[] values)
