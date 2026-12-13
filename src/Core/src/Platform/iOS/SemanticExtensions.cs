@@ -674,12 +674,16 @@ namespace Microsoft.Maui.Platform
 
 		internal static void RestoreContentMappedRole(UIView native, IElement owner, bool? role)
 		{
+			SaveContentMappedRole(native, owner, role);
+			if (role is { } isElement)
+				RestoreContentRole(native, isElement);
+		}
+
+		internal static void SaveContentMappedRole(UIView native, IElement owner, bool? role)
+		{
 			if (s_contentSemanticsDefaults.TryGetValue(native, out var saved)
 				&& saved.TryGetContent(out var view) && ReferenceEquals(view, owner))
 				saved.ContentMappedRole = role;
-
-			if (role is { } isElement)
-				RestoreContentRole(native, isElement);
 		}
 
 		static bool? GetExplicitContentRole(UIView platformView, IContentView view)

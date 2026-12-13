@@ -46,12 +46,12 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			readonly (IContentView View, IView Content, bool IsElement, bool GroupsChildren)? _previousRole;
 			readonly ContentSemantics.ContentRoleWriteScope _roleWrite;
 
-			internal ContentMappingScope(IElementHandler handler, bool trackRoleWrites = false)
+			internal ContentMappingScope(IElementHandler handler, bool trackRoleWrites = false, bool bulk = false)
 			{
 				_renderer = RuntimeFeature.IsAccessibilityContentHierarchyEnabled ? handler as FrameRenderer : null;
 				_previousRenderer = s_mappingContent;
 				_previousRole = s_mappedContentRole;
-				_roleWrite = new(trackRoleWrites ? _renderer?._actualView : null);
+				_roleWrite = new(trackRoleWrites ? _renderer?._actualView : null, bulk ? handler : null);
 				if (_renderer is not null)
 				{
 					s_mappingContent = _renderer;
@@ -70,18 +70,19 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				s_mappedContentRole = null;
 				bool isElement = native.IsAccessibilityElement;
 				bool groupsChildren = native.ShouldGroupAccessibilityChildren;
-				bool hasMappedRole = _roleWrite.Role.HasValue;
+				bool? mappedRole = _roleWrite.Role;
 				ContentSemantics.RefreshContentSemantics(_renderer);
 				if (!_renderer._isDisposed && ReferenceEquals(_renderer._actualView, native)
 					&& ReferenceEquals(_renderer.Element, role.View)
 					&& ReferenceEquals(role.View.PresentedContent, role.Content))
 				{
 					// The native child tree is now final, but a mapper's host override still wins.
-					if (hasMappedRole || isElement != role.IsElement)
+					ContentSemantics.SaveContentMappedRole(native, role.View, mappedRole);
+					if (mappedRole.HasValue || isElement != role.IsElement)
 						native.IsAccessibilityElement = isElement;
 					if (groupsChildren != role.GroupsChildren)
 						native.ShouldGroupAccessibilityChildren = groupsChildren;
-					else if (isElement && (hasMappedRole || isElement != role.IsElement))
+					else if (isElement && (mappedRole.HasValue || isElement != role.IsElement))
 						native.ShouldGroupAccessibilityChildren = false;
 				}
 

@@ -5850,9 +5850,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task CompatibilityContentMapperCanExcludeFallbackFocusStop(bool initiallyDecorative) =>
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task CompatibilityContentMapperCanExcludeFallbackFocusStop(bool initiallyDecorative, bool laterMapperOverride) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
@@ -5862,6 +5863,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				if (frame.Content is BoxView && ((IElementHandler)renderer).PlatformView is UIView native)
 					native.IsAccessibilityElement = false;
 			});
+			if (laterMapperOverride)
+			{
+				mapper["AfterContentAccessibilityOverride"] = (renderer, _) =>
+				{
+					if (((IElementHandler)renderer).PlatformView is UIView native)
+						native.IsAccessibilityElement = true;
+				};
+			}
 			Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper = mapper;
 			try
 			{
@@ -5875,7 +5884,20 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					frame.Content = new BoxView();
 				}
 
+				Assert.Equal(laterMapperOverride, native.IsAccessibilityElement);
+				Assert.False(native.ShouldGroupAccessibilityChildren);
+
+				AutomationProperties.SetExcludedWithChildren(frame.Content, true);
 				Assert.False(native.IsAccessibilityElement);
+				AutomationProperties.SetExcludedWithChildren(frame.Content, false);
+				Assert.False(native.IsAccessibilityElement);
+				Assert.False(native.ShouldGroupAccessibilityChildren);
+
+				var replacement = new Grid { new BoxView() };
+				frame.Content = replacement;
+				Assert.True(native.IsAccessibilityElement);
+				AutomationProperties.SetExcludedWithChildren(replacement, true);
+				Assert.True(native.IsAccessibilityElement);
 				Assert.False(native.ShouldGroupAccessibilityChildren);
 			}
 			finally

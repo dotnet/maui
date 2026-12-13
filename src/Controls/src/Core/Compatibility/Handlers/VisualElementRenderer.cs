@@ -374,7 +374,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 		void IElementHandler.SetVirtualView(Maui.IElement view)
 		{
 #pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
-			using var frameContent = new FrameRenderer.ContentMappingScope(this, trackRoleWrites: true);
+			using var frameContent = new FrameRenderer.ContentMappingScope(this, trackRoleWrites: true, bulk: true);
 #pragma warning restore CS0618
 			// _tempElement is used here, because the Element property is accessed before SetVirtualView() returns
 			_tempElement = Element;
