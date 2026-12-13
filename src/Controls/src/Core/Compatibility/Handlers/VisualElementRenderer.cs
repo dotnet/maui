@@ -182,6 +182,11 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& ((IElementHandler)this).PlatformView is PlatformView nativeView)
 					s_mappedAutomationRole = nativeView.IsAccessibilityElement;
 
+				if (e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
+					&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+					&& Handle != IntPtr.Zero && ReferenceEquals(Element, element))
+					ContentSemantics.RefreshContentSemantics(this);
+
 				// Frame refreshes inside its default mapping so appended mappings can override the role.
 #pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
 				if (contentChange && (IElementHandler)this is not FrameRenderer && ReferenceEquals(Element, element))
@@ -470,10 +475,6 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& ReferenceEquals(platformView.Superview, this) && Alpha > 0
 					&& !ContentSemantics.HasCustomContentRoleProvider(this))
 					return;
-
-				// Derived renderers and event subscribers can change the native role after the mapper.
-				if (exclusionChanged)
-					ContentSemantics.RefreshContentSemantics(this);
 
 				if (contentChanged || exclusionChanged || isVisibility || isAutomationRole || isOpacity
 					|| (isSemantics && (!wasAccessibleLeaf || !ReferenceEquals(previousView, platformView)

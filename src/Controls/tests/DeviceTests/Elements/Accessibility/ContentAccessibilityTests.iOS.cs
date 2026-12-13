@@ -5596,6 +5596,27 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task CompatibilityExclusionCallbackCanOverrideFallbackFocusStop() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var frame = new Frame { Content = new BoxView() };
+			SemanticProperties.SetDescription(frame, "Actions");
+			AutomationProperties.SetExcludedWithChildren(frame, true);
+			var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+			var native = Assert.IsAssignableFrom<UIView>(((IElementHandler)renderer).PlatformView);
+			renderer.ElementPropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName)
+					native.IsAccessibilityElement = false;
+			};
+
+			AutomationProperties.SetExcludedWithChildren(frame, false);
+
+			Assert.False(native.AccessibilityElementsHidden);
+			Assert.False(native.IsAccessibilityElement);
+		});
+
+	[Fact]
 	public Task CompatibilityCallbackPreservesExclusionWhenAutomationRoleIsCleared() =>
 		InvokeOnMainThreadAsync(() =>
 		{
