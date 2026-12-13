@@ -3424,6 +3424,50 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(true, false, true, 4)]
+		[InlineData(true, false, false, 2)]
+		[InlineData(false, false, true, 0)]
+		[InlineData(true, true, true, 0)]
+		public async Task IndexlessReplacementOfDistinctGroupsRetainsInBoundsLegacyAliasRange(
+			bool legacy, bool strict, bool equalAliasRange, int rangeCount)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
+				var first = new List<string> { "A" };
+				var second = new List<string> { "B" };
+				var groups = new IndexlessGroupCollection
+				{
+					first, second, first, equalAliasRange ? second : new List<string> { "D0", "D1" }
+				};
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, legacy);
+					System.AppContext.SetSwitch(strictSwitch, strict);
+					first[0] = "Updated alias";
+					groups.ReplaceRangeWithoutIndex(0, new object[] { first, second },
+						new object[] { new List<string> { "X" }, new List<string> { "Y" } });
+
+					Assert.Equal(rangeCount == 0 ? ("Reset", -1, 0) : ("Change", 0, rangeCount),
+						Assert.Single(notifier.Changes));
+					Assert.Equal("Updated alias", source.GetItem(2));
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
 		public async Task ReentrantOuterChangeDuringInsertionPublishesSnapshotRefresh(bool clear)

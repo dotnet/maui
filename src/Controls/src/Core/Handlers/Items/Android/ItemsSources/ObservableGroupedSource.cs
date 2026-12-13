@@ -1626,8 +1626,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var indexed = start >= 0;
 			var legacyOverlap = false;
 			var legacySameReferences = false;
+			var legacyReplacement = false;
 			if (start < 0)
-				start = FindIndexlessRefreshRange(args.OldItems, args.NewItems, out legacyOverlap, out legacySameReferences);
+				start = FindIndexlessRefreshRange(args.OldItems, args.NewItems,
+					out legacyOverlap, out legacySameReferences, out legacyReplacement);
 
 			if (start < 0 || start > _groups.Count - groupCount)
 			{
@@ -1658,6 +1660,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var previousCount = CountItemsInGroups(start, groupCount);
+			// Compare the historical spans against the published counts before
+			// swapping in the replacements, which may redistribute rows.
+			var legacyReplacementRange = legacyReplacement && MatchesLegacyReplacement(
+				start, groupCount, previousCount, args.OldItems[0], args.NewItems[0]);
 			for (int n = start; n < end; n++)
 			{
 				var group = (IEnumerable)args.NewItems[n - start];
@@ -1682,8 +1688,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (count > 1 && (indexed || legacyOverlap || refreshesSameGroup || legacySameReferences
-				|| groupCount == 1 && MatchesLegacySingleReplacement(start, count, args.OldItems[0], args.NewItems[0])))
+			if (count > 1 && (indexed || legacyOverlap || refreshesSameGroup || legacySameReferences || legacyReplacementRange
+				|| groupCount == 1 && MatchesLegacyReplacement(start, 1, count, args.OldItems[0], args.NewItems[0])))
 			{
 				var position = GetAbsolutePosition(_groups[start], 0);
 				var legacyCount = 2L * count;
@@ -1708,15 +1714,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			NotifyRefreshedRows(refreshStart, refreshEnd);
 		}
 
-		bool MatchesLegacySingleReplacement(int start, int count, object oldGroup, object newGroup)
+		bool MatchesLegacyReplacement(int start, int groupCount, int count, object oldGroup, object newGroup)
 		{
 			// The historical notification started at the earlier of the two first
 			// matches in the updated source, and only doubled equal-sized ranges.
 			for (int n = 0; n < _groupItems.Count; n++)
 			{
-				if (SameGroup(_groupItems[n], oldGroup))
-					return n > start && _groupCounts[n] == count;
-				if (n < start && SameGroup(_groupItems[n], newGroup))
+				var group = _groupSource[n];
+				if (SameGroup(group, oldGroup))
+					return n >= start && n <= _groupItems.Count - groupCount
+						&& CountItemsInGroups(n, groupCount) == count;
+				if (n < start && SameGroup(group, newGroup))
 					return false;
 			}
 
@@ -1745,10 +1753,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return count <= 0;
 		}
 
-		int FindIndexlessRefreshRange(IList oldItems, IList newItems, out bool legacyOverlap, out bool legacySameReferences)
+		int FindIndexlessRefreshRange(IList oldItems, IList newItems,
+			out bool legacyOverlap, out bool legacySameReferences, out bool legacyReplacement)
 		{
 			legacyOverlap = false;
 			legacySameReferences = false;
+			legacyReplacement = false;
 			if (newItems.Count == 0)
 				return -1;
 
@@ -1795,6 +1805,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return -1;
 
 			legacySameReferences = !strict && !changesReferences;
+			legacyReplacement = legacy && changesReferences;
 
 			// A prefix table avoids rescanning repeated group references for every start.
 			var replacementItems = changesReferences ? newItems : null;
