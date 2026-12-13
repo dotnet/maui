@@ -46,14 +46,14 @@ namespace Microsoft.Maui.Platform
 			var childTop = 0;
 			var childWidth = right - left;
 			var childHeight = bottom - top;
-			if (child is MauiShapeView { RenderingBounds: { } renderingBounds })
+			if (child is MauiShapeView { RenderingBounds: { } renderingBounds } shapeView)
 			{
 				var density = Context.GetDisplayDensity();
 				childLeft = (int)Math.Floor(renderingBounds.Left * density);
 				childTop = (int)Math.Floor(renderingBounds.Top * density);
 				childWidth = (int)Math.Ceiling(renderingBounds.Right * density) - childLeft;
 				childHeight = (int)Math.Ceiling(renderingBounds.Bottom * density) - childTop;
-				if (LayoutDirection == global::Android.Views.LayoutDirection.Rtl)
+				if (shapeView.ShouldMirrorDrawing && shapeView.LayoutDirection == global::Android.Views.LayoutDirection.Rtl)
 					childLeft = right - left - childLeft - childWidth;
 			}
 

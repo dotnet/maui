@@ -173,7 +173,7 @@ namespace Microsoft.Maui.Platform
 
 			if (child is MauiShapeView { RenderingBounds: { } renderingBounds })
 			{
-				var x = EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft
+				var x = child.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft
 					? Bounds.Width - renderingBounds.Right
 					: renderingBounds.Left;
 				child.Frame = new CGRect(x, renderingBounds.Top, renderingBounds.Width, renderingBounds.Height);
