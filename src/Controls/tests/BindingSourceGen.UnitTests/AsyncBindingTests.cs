@@ -1024,6 +1024,31 @@ public class AsyncBindingTests
 		Assert.Equal("1:Run:vm.Name", RunScenario(source));
 	}
 
+	[Fact]
+	public void ExplicitAsyncGetterSupportsRefLikeExtensionReceivers()
+	{
+		const string source = """
+			using System;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { public string Text => "ready"; }
+			public static class Extensions
+			{
+				public static Task<string> LoadAsync(this ReadOnlySpan<char> value) => Task.FromResult(value.ToString());
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static async (VM vm) => await vm.Text.AsSpan().LoadAsync()));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("ready", RunScenario(source));
+	}
+
 	[Theory]
 	[InlineData("Task.FromResult(__mauiConditional000.Child?.Name)")]
 	[InlineData("RunCallback(() => __mauiConditional000.Child?.Refresh())")]

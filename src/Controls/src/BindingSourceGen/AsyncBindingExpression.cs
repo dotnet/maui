@@ -491,7 +491,8 @@ public static class AsyncBindingExpression
 					else
 					{
 						var formalType = receiverParameter.Type;
-						var tracked = IsReflectionType(receiverType ?? formalType) ? receiver : Track(receiver, extension.Name);
+						var tracked = formalType.IsRefLikeType || receiverType is { IsRefLikeType: true } || IsReflectionType(receiverType ?? formalType)
+							? receiver : Track(receiver, extension.Name);
 						if (receiverParameter.RefKind == RefKind.None && formalType.CanBeReferencedByName && !ContainsAnonymousType(formalType)
 							&& !SymbolEqualityComparer.Default.Equals(receiverType, formalType))
 						{
