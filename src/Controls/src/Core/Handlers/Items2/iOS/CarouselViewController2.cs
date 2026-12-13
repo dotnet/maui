@@ -497,7 +497,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public override void UpdateItemsSource()
 		{
 			var current = ItemsView;
-			var itemsVersion = ItemsVersion;
+			var sourceVersion = ++_sourceReplacementVersion;
 			var verticalPeek = current?.PeekAreaInsets.VerticalThickness ?? 0;
 			bool negativePeek = verticalPeek < 0;
 			// Negative peek can leave page zero away from the origin. Reset early only when
@@ -531,7 +531,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			try
 			{
 				base.UpdateItemsSource();
-				if (ItemsVersion != itemsVersion || !ReferenceEquals(ItemsView, current))
+				if (_sourceReplacementVersion != sourceVersion || !ReferenceEquals(ItemsView, current))
 				{
 					return;
 				}
@@ -979,6 +979,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		// Changes whenever the items change, so a scroll report queued before the change can be dropped.
 		internal int ItemsVersion { get; private set; }
+
+		// In-place edits invalidate scroll reports but do not supersede source replacement.
+		int _sourceReplacementVersion;
 
 		internal void SectionScrolled(INSCollectionLayoutVisibleItem[] visibleItems, CGPoint offset, CGSize containerSize)
 			=> (Delegator as CarouselViewDelegator2)?.SectionScrolled(visibleItems, offset, containerSize);

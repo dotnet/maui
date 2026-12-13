@@ -674,6 +674,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task ReplacementClearedDuringOffsetResetStillClearsSelection()
+		{
+			SetupCarouselViewHandler2();
+			var items = new[] { "First", "Second", "Third" };
+			var replacement = new ObservableCollection<string> { "New First", "New Second", "New Third" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 2,
+				WidthRequest = 200,
+				HeightRequest = 300,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				IsScrollAnimated = false,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				Assert.Same(items[2], carousel.CurrentItem);
+				Assert.True(controller.CollectionView.ContentOffset.Y > 0);
+
+				bool clearedDuringReset = false;
+				carousel.Scrolled += (_, _) =>
+				{
+					if (!clearedDuringReset && controller.CollectionView.ContentOffset.Y == 0 &&
+						ReferenceEquals(carousel.CurrentItem, items[2]))
+					{
+						clearedDuringReset = true;
+						replacement.Clear();
+					}
+				};
+
+				carousel.ItemsSource = replacement;
+
+				Assert.True(clearedDuringReset);
+				Assert.Empty(replacement);
+				Assert.Null(carousel.CurrentItem);
+				Assert.Equal(0, carousel.Position);
+			});
+		}
+
 #if MACCATALYST
 		[Fact]
 		public Task SourceOffsetRepairAllowsReentrantScrollToFirstPage() =>
