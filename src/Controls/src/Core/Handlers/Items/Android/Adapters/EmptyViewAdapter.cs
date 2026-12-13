@@ -762,8 +762,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(!child.IsSet(Grid.RowDefinitionsProperty) || child.RowDefinitions.Count == 0) &&
 						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
 					element.HasBindingsOtherThan(!inheritsDisabled && contentView.IsEnabled && HasNoGridDefinitions(child)
-						? IsPlainContainerNonSizingBinding
-						: IsExplicitSourceContainerPresentationBinding),
+						? static (property, binding) => IsPlainContainerNonSizingBinding(property, binding) ||
+							(property == SemanticProperties.HintProperty && HasExplicitSource(binding))
+						: static (property, binding) => IsExplicitSourceContainerPresentationBinding(property, binding) ||
+							(property == SemanticProperties.HintProperty && HasExplicitSource(binding))),
+				ContentView { Content: VerticalStackLayout { Count: 0 } child, ControlTemplate: null } contentView
+					when element.GetType() == typeof(ContentView) && child.GetType() == typeof(VerticalStackLayout) &&
+						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						property == VisualElement.OpacityProperty && HasExplicitSource(binding)),
 				// A subclass can react to inheriting a disabled state when attached.
 				ContentView { Content: null, ControlTemplate: null, HeightRequest: -1 } contentView
 					when !HasStatesOrTriggers(contentView) =>
@@ -866,8 +873,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsDefinitionlessLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsPlainLeafGridNonSizingBinding(property, binding) ||
-			((property == VisualElement.WidthRequestProperty || property == SemanticProperties.DescriptionProperty ||
-				property == SemanticProperties.HintProperty || property == BindableObject.BindingContextProperty) &&
+			((property == VisualElement.WidthRequestProperty || IsSemanticTextProperty(property) ||
+				property == SemanticProperties.HeadingLevelProperty || property == BindableObject.BindingContextProperty) &&
 				HasExplicitSource(binding)) ||
 			((property == Grid.RowSpacingProperty || property == Grid.ColumnSpacingProperty) &&
 				binding is Binding
@@ -887,7 +894,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsStockLeafStackNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsNonSizingLeafStackBinding(property, binding) ||
-			((property == VisualElement.WidthRequestProperty || property == VisualElement.BackgroundProperty ||
+			((property == VisualElement.WidthRequestProperty || property == VisualElement.BackgroundProperty || IsSemanticTextProperty(property) ||
 				IsTransformProperty(property)) && HasExplicitSource(binding));
 
 		static bool IsPlainContainerNonSizingBinding(BindableProperty property, BindingBase binding) =>
@@ -897,6 +904,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool IsExplicitSourceContainerPresentationBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty ||
 				property == VisualElement.ZIndexProperty) && HasExplicitSource(binding);
+
+		static bool IsSemanticTextProperty(BindableProperty property) =>
+			property == SemanticProperties.DescriptionProperty || property == SemanticProperties.HintProperty;
 
 		static bool IsNonSizingLeafContentViewBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationProperty(property) || property == Element.AutomationIdProperty ||

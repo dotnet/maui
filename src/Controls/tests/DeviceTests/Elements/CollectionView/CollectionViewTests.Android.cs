@@ -892,6 +892,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.TranslationY), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.TranslationX), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(ContentView), true)]
+		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.Opacity), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(VisualElement.ZIndex), false)]
@@ -934,10 +935,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView))]
+		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false)]
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(ContentView))]
+		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(ContentView), true)]
+		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false)]
 		[InlineData(null, nameof(Grid.RowSpacing), false)]
 		[InlineData(null, nameof(Grid.ColumnSpacing), false)]
 		[InlineData(null, nameof(RowDefinition.HeightProperty), false)]
@@ -946,7 +953,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
-		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false, bool bindZeroHeight = false, int additionalEmptyChildren = 0, bool addAutoRow = false)
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false, bool bindZeroHeight = false, int additionalEmptyChildren = 0, bool addAutoRow = false, Type emptyChildType = null)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -986,7 +993,7 @@ namespace Microsoft.Maui.DeviceTests
 					else if (addEmptyChild)
 					{
 						if (footer is ContentView contentView)
-							contentView.Content = new Grid();
+							contentView.Content = emptyChildType == typeof(VerticalStackLayout) ? new VerticalStackLayout() : new Grid();
 						else
 						{
 							var layout = Assert.IsAssignableFrom<Layout>(footer);
@@ -1045,6 +1052,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(SemanticProperties.DescriptionProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == nameof(SemanticProperties.HintProperty))
 						footer.SetBinding(SemanticProperties.HintProperty, new Binding(".", source: "footer"));
+					else if (footerBinding == nameof(SemanticProperties.HeadingLevelProperty))
+						footer.SetBinding(SemanticProperties.HeadingLevelProperty, new Binding(".", source: SemanticHeadingLevel.Level1));
 					else if (footerBinding == nameof(Grid.RowSpacing))
 						footer.SetBinding(Grid.RowSpacingProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(Grid.ColumnSpacing))
