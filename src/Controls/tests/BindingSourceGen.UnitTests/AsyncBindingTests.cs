@@ -1228,10 +1228,12 @@ public class AsyncBindingTests
 		Assert.Equal("changed", RunScenario(source, sibling));
 	}
 
-	[Fact]
-	public void ExplicitAsyncGetterObservesReadsAfterSiblingGeneratedProperty()
+	[Theory]
+	[InlineData("await vm.User.NameTask")]
+	[InlineData("await (vm.User?.NameTask)!")]
+	public void ExplicitAsyncGetterObservesReadsAfterSiblingGeneratedProperty(string expression)
 	{
-		const string source = """
+		var source = $$"""
 			using System;
 			using System.ComponentModel;
 			using System.Threading.Tasks;
@@ -1258,7 +1260,7 @@ public class AsyncBindingTests
 				{
 					var vm = new VM();
 					var label = new Label { BindingContext = vm };
-					label.SetBinding(Label.TextProperty, Binding.Create(static async Task<string> (VM vm) => await vm.User.NameTask));
+					label.SetBinding(Label.TextProperty, Binding.Create(static async Task<string> (VM vm) => {{expression}}));
 					if (label.Text != "ready") return "initial failed";
 					vm.User.Rename();
 					return label.Text;

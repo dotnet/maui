@@ -102,14 +102,17 @@ public static class AsyncBindingExpression
 				_conditionalReceivers.Push(null);
 				var statement = (ExpressionSyntax)Visit(node.WhenNotNull)!;
 				_conditionalReceivers.Pop();
-				if (node.WhenNotNull is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax member })
+				var receiverType = GetReadType(node.Expression);
+				if (!IsReflectionType(receiverType))
 				{
-					if (!IsReflectionType(model.GetTypeInfo(node.Expression).Type))
+					if (node.WhenNotNull is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax method })
+						receiver = Track(receiver, method.Name.Identifier.ValueText);
+					else if (node.WhenNotNull is MemberBindingExpressionSyntax member
+						&& (model.GetSymbolInfo(member).Symbol is IPropertySymbol or IFieldSymbol
+							|| IsGeneratedPropertyRead(member, member.Name, receiverType)
+							|| LookupInstanceRead(member, member.Name, receiverType) is not null))
 						receiver = Track(receiver, member.Name.Identifier.ValueText);
 				}
-				else if (node.WhenNotNull is MemberBindingExpressionSyntax property
-					&& IsGeneratedPropertyRead(property, property.Name, model.GetTypeInfo(node.Expression).Type))
-					receiver = Track(receiver, property.Name.Identifier.ValueText);
 				return node.WithExpression(receiver).WithWhenNotNull(statement);
 			}
 
@@ -173,10 +176,9 @@ public static class AsyncBindingExpression
 
 			var receiver = (ExpressionSyntax)Visit(node.Expression)!;
 			var receiverType = GetReadType(node.Expression);
-			if (symbol is null && receiverType is { TypeKind: not TypeKind.Error }
+			if (symbol is null
 				&& model.GetTypeInfo(node.Expression).Type is null or IErrorTypeSymbol)
-				symbol = model.LookupSymbols(node.SpanStart, receiverType, node.Name.Identifier.ValueText)
-					.FirstOrDefault(static candidate => candidate is IPropertySymbol { IsStatic: false } or IFieldSymbol { IsStatic: false });
+				symbol = LookupInstanceRead(node, node.Name, receiverType);
 			if (symbol is IPropertySymbol or IFieldSymbol or IMethodSymbol
 				&& !IsReflectionType(receiverType)
 				&& receiverType is not { IsValueType: true }
@@ -203,6 +205,12 @@ public static class AsyncBindingExpression
 
 		bool IsGeneratedPropertyRead(ExpressionSyntax node, SimpleNameSyntax name, ITypeSymbol? receiverType)
 			=> GetGeneratedPropertyType(node, name, receiverType) is not null;
+
+		ISymbol? LookupInstanceRead(ExpressionSyntax node, SimpleNameSyntax name, ITypeSymbol? receiverType)
+			=> receiverType is { TypeKind: not TypeKind.Error } && name is IdentifierNameSyntax
+				? model.LookupSymbols(node.SpanStart, receiverType, name.Identifier.ValueText)
+					.FirstOrDefault(static candidate => candidate is IPropertySymbol { IsStatic: false } or IFieldSymbol { IsStatic: false })
+				: null;
 
 		ITypeSymbol? GetGeneratedPropertyType(ExpressionSyntax node, SimpleNameSyntax name, ITypeSymbol? receiverType)
 			=> name is IdentifierNameSyntax && receiverType is { IsReferenceType: true, TypeKind: not TypeKind.Error }
