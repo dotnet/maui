@@ -688,6 +688,35 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LoopedVerticalCarouselHonorsPositionChangedOverrideDuringStartup()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			bool redirected = false;
+			carouselView.PositionChanged += (_, args) =>
+			{
+				if (redirected || args.CurrentPosition != 1)
+					return;
+
+				redirected = true;
+				carouselView.Position = 2;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2);
+				Assert.True(position >= items.Length);
+				Assert.True(redirected);
+				Assert.Equal(2, carouselView.Position);
+				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
 		public async Task DisconnectFromPositionChangedDuringVerticalLoopStartupDoesNotCrash()
 		{
 			SetupBuilder();
