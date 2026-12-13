@@ -10,6 +10,8 @@ using Xunit;
 using AActivity = Android.App.Activity;
 using AApplication = Android.App.Application;
 using ASoftInput = Android.Views.SoftInput;
+using AndroidApplication = Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.Application;
+using WindowSoftInputModeAdjust = Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific.WindowSoftInputModeAdjust;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -78,26 +80,61 @@ namespace Microsoft.Maui.DeviceTests
 				});
 			}
 
-			[Fact]
-			public async Task ExplicitPanOverridesNativeAdjustNothingAfterWindowCreation()
+			public enum PanAssignment
+			{
+				AttachedSetter,
+				SetValue,
+				Binding,
+				TwoWayBinding
+			}
+
+			internal sealed class SoftInputModeSource
+			{
+				public WindowSoftInputModeAdjust Mode { get; set; } = WindowSoftInputModeAdjust.Pan;
+			}
+
+			[Theory]
+			[InlineData(PanAssignment.AttachedSetter)]
+			[InlineData(PanAssignment.SetValue)]
+			[InlineData(PanAssignment.Binding)]
+			[InlineData(PanAssignment.TwoWayBinding)]
+			public async Task ExplicitPanOverridesNativeAdjustNothingAfterWindowCreation(PanAssignment assignment)
 			{
 				var nativeMode = ASoftInput.AdjustNothing | ASoftInput.StateAlwaysVisible;
 				await RunTests((app, windowHandler) =>
 				{
 					Assert.Equal(nativeMode, windowHandler.LastASoftInputSet);
-
-					Controls.PlatformConfiguration.AndroidSpecific.Application.SetWindowSoftInputModeAdjust(
-						app, Controls.PlatformConfiguration.AndroidSpecific.WindowSoftInputModeAdjust.Pan);
-
+					SetExplicitPan(app, assignment);
 					Assert.Equal(ASoftInput.AdjustPan, windowHandler.LastASoftInputSet);
 
 					windowHandler.PlatformView.Window.SetSoftInputMode(nativeMode);
-					Controls.PlatformConfiguration.AndroidSpecific.Application.SetWindowSoftInputModeAdjust(
-						app, Controls.PlatformConfiguration.AndroidSpecific.WindowSoftInputModeAdjust.Pan);
+					SetExplicitPan(app, assignment == PanAssignment.TwoWayBinding ? PanAssignment.SetValue : assignment);
 
 					Assert.Equal(nativeMode, windowHandler.LastASoftInputSet);
 					return Task.CompletedTask;
 				}, (_, activity) => activity.Window.SetSoftInputMode(nativeMode));
+			}
+
+			static void SetExplicitPan(SoftInputModeApplication app, PanAssignment assignment)
+			{
+				var property = AndroidApplication.WindowSoftInputModeAdjustProperty;
+				switch (assignment)
+				{
+					case PanAssignment.AttachedSetter:
+						AndroidApplication.SetWindowSoftInputModeAdjust(app, WindowSoftInputModeAdjust.Pan);
+						break;
+					case PanAssignment.SetValue:
+						app.SetValue(property, WindowSoftInputModeAdjust.Pan);
+						break;
+					case PanAssignment.Binding:
+						app.SetBinding(property, Binding.Create(static (SoftInputModeSource source) => source.Mode,
+							source: new SoftInputModeSource()));
+						break;
+					case PanAssignment.TwoWayBinding:
+						app.SetBinding(property, Binding.Create(static (SoftInputModeSource source) => source.Mode,
+							mode: BindingMode.TwoWay, source: new SoftInputModeSource()));
+						break;
+				}
 			}
 
 			async Task RunTests(Func<SoftInputModeApplication, SoftInputWindowHandlerStub, Task> runTests,

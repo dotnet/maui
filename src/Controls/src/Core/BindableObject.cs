@@ -832,6 +832,15 @@ namespace Microsoft.Maui.Controls
 			else
 			{
 				OnBindablePropertySet(property, original, value, !sameValue, false);
+#if ANDROID
+				// Explicit Pan can override a native window mode even though it equals the bindable default.
+				if (!silent && specificityAndValue.Key == SetterSpecificity.DefaultValue &&
+					specificity != SetterSpecificity.DefaultValue && this is Application application &&
+					property == PlatformConfiguration.AndroidSpecific.Application.WindowSoftInputModeAdjustProperty)
+				{
+					application.Handler?.UpdateValue(property.PropertyName);
+				}
+#endif
 			}
 		}
 

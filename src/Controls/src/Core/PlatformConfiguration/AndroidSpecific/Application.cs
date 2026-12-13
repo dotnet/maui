@@ -35,17 +35,7 @@ namespace Microsoft.Maui.Controls.PlatformConfiguration.AndroidSpecific
 		/// <param name="value">The new property value to assign.</param>
 		public static void SetWindowSoftInputModeAdjust(BindableObject element, WindowSoftInputModeAdjust value)
 		{
-#if ANDROID
-			var application = element as FormsElement;
-			var isFirstExplicitPan = application?.Handler is not null &&
-				value == WindowSoftInputModeAdjust.Pan && !application.IsSet(WindowSoftInputModeAdjustProperty);
-#endif
 			element.SetValue(WindowSoftInputModeAdjustProperty, value);
-#if ANDROID
-			// Setting the default explicitly does not notify the handler, but it can override native AdjustNothing.
-			if (isFirstExplicitPan)
-				application.Handler?.UpdateValue(WindowSoftInputModeAdjustProperty.PropertyName);
-#endif
 		}
 
 		/// <summary>Gets a value that controls whether the soft input mode pans or resizes content to accommodate the on-screen keyboard.</summary>
