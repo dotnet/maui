@@ -43,7 +43,9 @@ public sealed class AsyncBindingContext
 		}
 	}
 
-	~AsyncBindingContext()
+	~AsyncBindingContext() => StopOnAbandon();
+
+	void StopOnAbandon()
 	{
 		try
 		{
@@ -53,6 +55,19 @@ public sealed class AsyncBindingContext
 		catch
 		{
 			// A finalizer cannot propagate an exception from an event accessor or diagnostics.
+		}
+	}
+
+	// A producer may retain its context indefinitely. Only the binding owns this cleanup object.
+	internal sealed class OwnerCleanup
+	{
+		internal AsyncBindingContext? Getter;
+		internal AsyncBindingContext? Setter;
+
+		~OwnerCleanup()
+		{
+			Getter?.StopOnAbandon();
+			Setter?.StopOnAbandon();
 		}
 	}
 

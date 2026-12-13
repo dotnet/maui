@@ -716,6 +716,7 @@ namespace Microsoft.Maui.Controls.Internals
 		readonly int _asyncListenerCount;
 		AsyncBindingOperation<TProperty> _pendingValue;
 		AsyncBindingOperation<TProperty> _pendingSetter;
+		AsyncBindingContext.OwnerCleanup _contextCleanup;
 		int _write;
 
 		/// <summary>Creates an asynchronous binding whose getter tracks dependencies across awaits.</summary>
@@ -821,7 +822,7 @@ namespace Microsoft.Maui.Controls.Internals
 		{
 			_write++;
 			var setter = _pendingSetter;
-			_pendingSetter = null;
+			ClearPendingSetter();
 			CancelPendingGetter();
 			if (setter?.Stop() is { } exception && RuntimeFeature.EnableMauiDiagnostics)
 				BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while stopping an asynchronous setter: {exception.Message}");
@@ -831,6 +832,8 @@ namespace Microsoft.Maui.Controls.Internals
 		{
 			var pending = _pendingValue;
 			_pendingValue = null;
+			if (_contextCleanup is { } cleanup)
+				cleanup.Getter = null;
 			if (pending?.Stop() is { } exception && RuntimeFeature.EnableMauiDiagnostics)
 				BindingDiagnostics.SendBindingFailure(this, "Binding", $"Exception thrown while stopping an asynchronous binding: {exception.Message}");
 		}
@@ -1059,6 +1062,8 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_contextGetter != null)
 			{
 				pending.Context = new AsyncBindingContext(_asyncListenerCount, () => DispatchContextChange(null), error => DispatchContextChange(error), !oneTime);
+				if (!oneTime)
+					(_contextCleanup ??= new()).Getter = pending.Context;
 			}
 
 			void DispatchContextChange(Exception error)
@@ -1166,7 +1171,7 @@ namespace Microsoft.Maui.Controls.Internals
 		bool SupersedePendingWrite(object sourceObject, BindableObject target, BindableProperty property, int version, int write)
 		{
 			var previous = _pendingSetter;
-			_pendingSetter = null;
+			ClearPendingSetter();
 			if (previous?.Stop() is { } cancellationError)
 				ReportSetterException(cancellationError, sourceObject, target, property);
 			if (version != _version || write != _write)
@@ -1177,6 +1182,13 @@ namespace Microsoft.Maui.Controls.Internals
 			if (_pendingValue?.Context == null)
 				CancelPendingGetter();
 			return version == _version && write == _write;
+		}
+
+		void ClearPendingSetter()
+		{
+			_pendingSetter = null;
+			if (_contextCleanup is { } cleanup)
+				cleanup.Setter = null;
 		}
 
 		void StartPendingSetter(TSource source, TProperty value, object sourceObject, BindableObject target, BindableProperty property, int version, int write)
@@ -1191,7 +1203,7 @@ namespace Microsoft.Maui.Controls.Internals
 					|| binding._version != version || binding._write != write || !ReferenceEquals(binding._pendingSetter, operation)
 					|| !weakTarget.TryGetTarget(out var currentTarget))
 					return;
-				binding._pendingSetter = null;
+				binding.ClearPendingSetter();
 				weakSource.TryGetTarget(out var currentSource);
 				if (operation.Context?.Stop() is { } detachError)
 					binding.ReportSetterException(detachError, currentSource, currentTarget, property);
@@ -1218,7 +1230,7 @@ namespace Microsoft.Maui.Controls.Internals
 						if (!weakBinding.TryGetTarget(out var binding) || !weakTarget.TryGetTarget(out var currentTarget)
 							|| !ReferenceEquals(binding._pendingSetter, pending))
 							return;
-						binding._pendingSetter = null;
+						binding.ClearPendingSetter();
 						binding._write++;
 						if (pending.Stop() is { } error)
 							binding.ReportSetterException(error, currentSource, currentTarget, property);
@@ -1231,6 +1243,7 @@ namespace Microsoft.Maui.Controls.Internals
 						binding.ReportSetterException(error, currentSource, currentTarget, property);
 					}
 				}, observe: true);
+				(_contextCleanup ??= new()).Setter = pending.Context;
 				pending.Context.Listen(owner, nameof(BindableObject.BindingContext));
 			}
 			try

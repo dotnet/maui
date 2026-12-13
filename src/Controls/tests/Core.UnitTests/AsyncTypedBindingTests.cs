@@ -1225,6 +1225,86 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public void AbandonedPendingContextGettersUnsubscribeFromLiveSource()
+	{
+		var completion = new TaskCompletionSource<string>();
+		var model = new Model();
+		var baseline = model.SubscriberCount;
+		var owners = CreateAbandonedPendingContextGetters(model, completion.Task);
+
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		Assert.All(owners, owner =>
+		{
+			Assert.False(owner.Binding.IsAlive);
+			Assert.False(owner.Target.IsAlive);
+		});
+		Assert.False(completion.Task.IsCompleted);
+		Assert.Equal(baseline, model.SubscriberCount);
+		GC.KeepAlive(model);
+		GC.KeepAlive(completion);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (WeakReference Binding, WeakReference Target)[] CreateAbandonedPendingContextGetters(Model model, Task<string> task)
+	{
+		var before = model.SubscriberCount;
+		var targets = new MockBindable[3];
+		var owners = new (WeakReference Binding, WeakReference Target)[targets.Length];
+		for (var i = 0; i < targets.Length; i++)
+		{
+			var target = targets[i] = new MockBindable { BindingContext = model };
+			var binding = new TypedBinding<Model, string>((source, context, _) =>
+			{
+				context.Listen(source, nameof(Model.Name));
+				return task;
+			}, 1, null);
+			target.SetBinding(ValueProperty, binding);
+			owners[i] = (new WeakReference(binding), new WeakReference(target));
+		}
+		Assert.Equal(before + targets.Length, model.SubscriberCount);
+		GC.KeepAlive(targets);
+		return owners;
+	}
+
+	[Fact]
+	public void AbandonedPendingProjectedSetterUnsubscribesFromLiveSource()
+	{
+		var completion = new TaskCompletionSource();
+		var source = new ProjectedOwner { BindingContext = new Model { Name = "initial" } };
+		var baseline = source.GetPropertyChangedInvocationList().Length;
+		var (binding, target) = CreateAbandonedPendingProjectedSetter(source, completion.Task);
+
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		Assert.False(binding.IsAlive);
+		Assert.False(target.IsAlive);
+		Assert.False(completion.Task.IsCompleted);
+		Assert.Equal(baseline, source.GetPropertyChangedInvocationList().Length);
+		GC.KeepAlive(source);
+		GC.KeepAlive(completion);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (WeakReference Binding, WeakReference Target) CreateAbandonedPendingProjectedSetter(ProjectedOwner source, Task task)
+	{
+		var before = source.GetPropertyChangedInvocationList().Length;
+		var binding = new TypedBinding<ProjectedOwner, string>(
+			owner => (((Model)owner.BindingContext).Name, true), 0, null,
+			(_, _, _) => task)
+		{
+			Mode = BindingMode.TwoWay,
+			Source = source,
+			UsesSourceBindingContext = true,
+		};
+		var target = new MockBindable();
+		target.SetBinding(ValueProperty, binding);
+		target.SetValue(ValueProperty, "edit");
+		Assert.Equal(before + 1, source.GetPropertyChangedInvocationList().Length);
+		return (new WeakReference(binding), new WeakReference(target));
+	}
+
+	[Fact]
 	public async Task AbandonedContextGettersUnsubscribeFromLiveSource()
 	{
 		var model = new Model();
