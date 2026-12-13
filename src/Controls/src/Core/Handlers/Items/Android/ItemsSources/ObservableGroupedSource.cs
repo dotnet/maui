@@ -682,10 +682,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_deliveringGroupSnapshots = null;
 			if (_hasNonGroupItems || ContainsNonGroupItems(args.NewItems) || ContainsNonGroupItems(args.OldItems))
 			{
-				// Keep the full-refresh notification, but retain group identity when an indexed Add proves it survived.
-				Reload(prepared: prepared,
-					logicalChange: args is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } ? args : null,
-					notifyInsertion: false);
+				// Keep the full-refresh notification, but retain group identity across identifiable root edits.
+				Reload(prepared: prepared, logicalChange: args is
+					{ Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
+					{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 } ? args : null, notifyInsertion: false);
 				return;
 			}
 

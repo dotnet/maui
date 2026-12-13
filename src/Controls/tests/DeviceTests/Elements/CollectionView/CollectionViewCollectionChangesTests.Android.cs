@@ -4993,12 +4993,16 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task MixedRootReloadPreservesUnchangedPlainGroupReplay()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task MixedRootReloadPreservesUnchangedPlainGroupReplay(bool remove)
 		{
 			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
 			var other = new ObservableCollection<string> { "other" };
 			var groups = new ObservableCollection<object> { rows, other };
+			if (remove)
+				groups.Add("not a group");
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
@@ -5010,7 +5014,13 @@ namespace Microsoft.Maui.DeviceTests
 				var source = (ObservableGroupedSource)adapter.ItemsSource;
 				var retained = source.GetGroupItemsViewSource(0);
 				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
-					onFirstInsert: _ => groups.Add("not a group"));
+					onFirstInsert: _ =>
+					{
+						if (remove)
+							groups.RemoveAt(1);
+						else
+							groups.Add("not a group");
+					});
 				recycler.SetAdapter(null);
 				adapter.RegisterAdapterDataObserver(observer);
 				try
@@ -5021,7 +5031,8 @@ namespace Microsoft.Maui.DeviceTests
 					other.Add("appended");
 					view.ScrollTo(60, 0, ScrollToPosition.Start, animate: false);
 					await DispatchBarrier(view);
-					Assert.Equal(new[] { "change:100:1|count=101", "insert:101:1|count=102", "reset|count=102" }, observer.Events);
+					Assert.Equal(new[] { "change:100:1|count=101", "insert:101:1|count=102", remove ? "reset|count=100" : "reset|count=102" },
+						observer.Events);
 					Assert.Same(retained, source.GetGroupItemsViewSource(0));
 					Layout(recycler);
 					Assert.Equal(60, Assert.IsAssignableFrom<LinearLayoutManager>(
