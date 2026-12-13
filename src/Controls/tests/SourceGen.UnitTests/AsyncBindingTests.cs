@@ -23,6 +23,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		#nullable enable
 		using System;
 		using System.ComponentModel;
+		using System.Diagnostics.CodeAnalysis;
 		using System.Threading;
 		using System.Threading.Tasks;
 		using Microsoft.Maui.Controls;
@@ -34,6 +35,13 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 			string name = "ready";
 			public string Name { get => name; set { name = value; PropertyChanged?.Invoke(this, new(nameof(Name))); } }
 			public event PropertyChangedEventHandler? PropertyChanged;
+		}
+		public sealed class Registry
+		{
+			readonly bool ready;
+			public Registry(bool ready) => this.ready = ready;
+			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)]
+			public Type this[int index] => ready ? typeof(User) : throw new IndexOutOfRangeException();
 		}
 		public class VM : INotifyPropertyChanged
 		{
@@ -61,6 +69,13 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 				AwaitedUsers = faulted ? Task.FromException<User[]>(new IndexOutOfRangeException("producer fault"))
 					: Task.FromResult(new[] { new User { Name = "restored" } });
 				PropertyChanged?.Invoke(this, new(nameof(AwaitedUsers)));
+			}
+			public Task<Registry> AwaitedTypes { get; private set; } = Task.FromResult(new Registry(false));
+			public void RestoreAwaitedType(bool faulted)
+			{
+				AwaitedTypes = faulted ? Task.FromException<Registry>(new IndexOutOfRangeException("producer fault"))
+					: Task.FromResult(new Registry(true));
+				PropertyChanged?.Invoke(this, new(nameof(AwaitedTypes)));
 			}
 			public User User { get; } = new();
 			public string Name => User.Name;
@@ -1043,6 +1058,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[InlineData("{= await IndexedUsers[0].NameTask}", null, "RestoreIndexedUser")]
 	[InlineData("{Binding Path=(await AwaitedUsers)[0].Name, FallbackValue=pending}", "pending", "RestoreAwaitedUser")]
 	[InlineData("{= (await AwaitedUsers)[0].Name}", null, "RestoreAwaitedUser")]
+	[InlineData("{= (await AwaitedTypes)[0].GetMethods().Length > 0 ? &quot;restored&quot; : &quot;empty&quot;}", null, "RestoreAwaitedType")]
 	public void GeneratedMissingPathKeepsFallbackWithoutMaskingProducerFault(string expression, string? fallback, string restoreMethod)
 	{
 		var failures = new System.Collections.Generic.List<string>();

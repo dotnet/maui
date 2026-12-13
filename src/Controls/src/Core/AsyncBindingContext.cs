@@ -126,9 +126,9 @@ public sealed class AsyncBindingContext
 		{
 			return read(receiver, index);
 		}
-		catch (Exception ex) when (ex is KeyNotFoundException or IndexOutOfRangeException or ArgumentOutOfRangeException)
+		catch (Exception ex) when (WrapMissingIndexException(ex) is { } missing)
 		{
-			throw new MissingIndexException(ex);
+			throw missing;
 		}
 	}
 
@@ -140,11 +140,17 @@ public sealed class AsyncBindingContext
 		{
 			return read(receiver, index);
 		}
-		catch (Exception ex) when (ex is KeyNotFoundException or IndexOutOfRangeException or ArgumentOutOfRangeException)
+		catch (Exception ex) when (WrapMissingIndexException(ex) is { } missing)
 		{
-			throw new MissingIndexException(ex);
+			throw missing;
 		}
 	}
+
+	/// <summary>Wraps a missing index or key from a generated binding, or returns null for other errors.</summary>
+	public static Exception? WrapMissingIndexException(Exception exception)
+		=> exception is KeyNotFoundException or IndexOutOfRangeException or ArgumentOutOfRangeException
+			? new MissingIndexException(exception)
+			: null;
 
 	internal sealed class MissingReceiverException : NullReferenceException;
 	internal sealed class MissingIndexException(Exception inner) : Exception(null, inner);

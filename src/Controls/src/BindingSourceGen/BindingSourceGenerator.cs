@@ -352,7 +352,8 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				new SetterOptions(false), enabledNullable, interceptedMethodTypeResult.Value, HasBindBack: hasBindBack)
 			{
 				AsyncResultType = result.CreateTypeDescription(enabledNullable),
-				AsyncExpression = AsyncBindingExpression.Rewrite(expression, context.SemanticModel, contextParameter).NormalizeWhitespace().ToFullString(),
+				AsyncExpression = AsyncBindingExpression.Rewrite(expression, context.SemanticModel, contextParameter,
+					taskResultType: isAsyncLambda ? null : result.CreateTypeDescription(enabledNullable).ToString()).NormalizeWhitespace().ToFullString(),
 				AsyncContextParameterName = contextParameter,
 				GetterIsAsync = isAsyncLambda,
 				GetterHasCancellationToken = hasToken,

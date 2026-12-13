@@ -1,6 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Maui.Controls.BindingSourceGen;
 using Microsoft.Maui.Dispatching;
 using Xunit;
@@ -1168,11 +1170,14 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
-	[InlineData("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]", "ReadIndex<global::Registry, int>")]
-	[InlineData("[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)]", "ReadIndex<global::Registry, int, global::System.Type>")]
-	[InlineData("", "ReadIndex<global::Registry, int, global::System.Type>")]
-	public void ExplicitAsyncGetterPreservesAnnotatedReflectionIndexer(string annotation, string readIndex)
+	[InlineData("DynamicallyAccessedMemberTypes.PublicProperties", "GetProperties", DynamicallyAccessedMemberTypes.PublicProperties, false)]
+	[InlineData("DynamicallyAccessedMemberTypes.PublicMethods", "GetMethods", DynamicallyAccessedMemberTypes.PublicMethods, false)]
+	[InlineData("DynamicallyAccessedMemberTypes.PublicMethods", "GetMethods", DynamicallyAccessedMemberTypes.PublicMethods, true)]
+	[InlineData("DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.PublicProperties", "GetMethods", DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.PublicProperties, false)]
+	[InlineData(null, "GetProperties", DynamicallyAccessedMemberTypes.None, false)]
+	public void ExplicitAsyncGetterPreservesAnnotatedReflectionIndexer(string? flags, string reflectionMethod, DynamicallyAccessedMemberTypes expectedFlags, bool nullableGetter)
 	{
+		var annotation = flags is null ? "" : $"[DynamicallyAccessedMembers({flags})]";
 		var source = $$"""
 			using System;
 			using System.Collections.Generic;
@@ -1189,8 +1194,12 @@ public class AsyncBindingTests
 			public sealed class Registry : INotifyPropertyChanged
 			{
 				bool ready;
-				{{annotation}}
-				public Type this[int index] => ready ? typeof(Model) : throw new KeyNotFoundException();
+				{{(nullableGetter ? "" : annotation)}}
+				public Type{{(nullableGetter ? "?" : "")}} this[int index]
+				{
+					{{(nullableGetter ? $"[return: DynamicallyAccessedMembers({flags})]" : "")}}
+					get => ready ? typeof(Model) : throw new KeyNotFoundException();
+				}
 				public event PropertyChangedEventHandler? PropertyChanged;
 				public void Load()
 				{
@@ -1205,15 +1214,25 @@ public class AsyncBindingTests
 					var vm = new VM();
 					var label = new Label { BindingContext = vm };
 					label.SetBinding(Label.TextProperty, static async (VM model) =>
-						(await model.TypesTask)[0].GetProperties().Length.ToString(), fallbackValue: "missing");
+						(await model.TypesTask)[0]{{(nullableGetter ? "!" : "")}}.{{reflectionMethod}}().Length > 0 ? "ready" : "empty", fallbackValue: "missing");
 					var missing = label.Text;
 					vm.Registry.Load();
 					return (missing, label.Text);
 				}
 			}
 			""";
-		Assert.Equal(("missing", "1"), Assert.IsType<(string, string)>(RunScenario(source, checkGenerated: text =>
-			Assert.Contains(readIndex, text, StringComparison.Ordinal))));
+		Assert.Equal(("missing", "ready"), Assert.IsType<(string, string)>(RunScenario(source, checkGeneratedCompilation: (compilation, trees) =>
+		{
+			var reflectionCall = Assert.Single(trees.SelectMany(tree => tree.GetRoot().DescendantNodes().OfType<MemberAccessExpressionSyntax>()),
+				member => member.Name.Identifier.ValueText == reflectionMethod);
+			var receiver = Assert.IsAssignableFrom<IMethodSymbol>(compilation.GetSemanticModel(reflectionCall.SyntaxTree).GetSymbolInfo(reflectionCall.Expression).Symbol);
+			var annotationType = compilation.GetTypeByMetadataName(typeof(DynamicallyAccessedMembersAttribute).FullName!);
+			var attributes = receiver.GetReturnTypeAttributes().Where(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, annotationType));
+			if (expectedFlags == DynamicallyAccessedMemberTypes.None)
+				Assert.Empty(attributes);
+			else
+				Assert.Equal((int)expectedFlags, Assert.Single(attributes).ConstructorArguments[0].Value);
+		})));
 	}
 
 	[Theory]
@@ -1836,7 +1855,8 @@ public class AsyncBindingTests
 		Assert.Equal(0, subscriptionCount);
 	}
 
-	static object? RunScenario(string source, string? sibling = null, Action<string>? checkGenerated = null)
+	static object? RunScenario(string source, string? sibling = null, Action<string>? checkGenerated = null,
+		Action<Compilation, IEnumerable<SyntaxTree>>? checkGeneratedCompilation = null)
 	{
 		var compilation = ((CSharpCompilation)SourceGenHelpers.CreateCompilation(source))
 			.AddReferences(MetadataReference.CreateFromFile(typeof(System.ComponentModel.INotifyPropertyChanged).Assembly.Location))
@@ -1850,6 +1870,7 @@ public class AsyncBindingTests
 		Assert.Empty(diagnostics);
 		if (checkGenerated is not null)
 			checkGenerated(string.Join("\n", output.SyntaxTrees.Skip(compilation.SyntaxTrees.Count())));
+		checkGeneratedCompilation?.Invoke(output, output.SyntaxTrees.Skip(compilation.SyntaxTrees.Count()));
 		if (sibling is not null)
 			output = output.AddSyntaxTrees(CSharpSyntaxTree.ParseText(sibling, (CSharpParseOptions)compilation.SyntaxTrees.First().Options));
 		using var stream = new MemoryStream();

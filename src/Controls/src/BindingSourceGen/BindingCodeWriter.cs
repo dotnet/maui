@@ -461,13 +461,10 @@ public static class BindingCodeWriter
 			}
 			else
 			{
-				var expression = binding.GetterIsAsync
-					? binding.AsyncExpression
-					: $"global::System.Threading.Tasks.Task.FromResult<{binding.AsyncResultType}>({binding.AsyncExpression})";
 				var asyncModifier = binding.GetterIsAsync ? "async " : "";
 				AppendLines($$"""
 					var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.AsyncResultType}}>(
-						asyncGetter: static {{asyncModifier}}({{binding.GetterParameterName}}, {{binding.AsyncContextParameterName}}, {{binding.CancellationTokenParameterName}}) => {{expression}},
+						asyncGetter: static {{asyncModifier}}({{binding.GetterParameterName}}, {{binding.AsyncContextParameterName}}, {{binding.CancellationTokenParameterName}}) => {{binding.AsyncExpression}},
 					""");
 			}
 			Indent();

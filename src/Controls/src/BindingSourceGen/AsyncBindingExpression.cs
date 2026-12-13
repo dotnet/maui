@@ -12,8 +12,8 @@ public static class AsyncBindingExpression
 	public const string ContextParameterName = "__mauiAsyncContext";
 	public const string GeneratedPropertyRead = "MauiGeneratedPropertyRead";
 
-	public static ExpressionSyntax Rewrite(ExpressionSyntax expression, SemanticModel semanticModel, string contextName)
-		=> (ExpressionSyntax)new DependencyRewriter(semanticModel, contextName, expression).Visit(expression)!;
+	public static CSharpSyntaxNode Rewrite(ExpressionSyntax expression, SemanticModel semanticModel, string contextName, string? taskResultType = null)
+		=> new DependencyRewriter(semanticModel, contextName, expression).RewriteBody(taskResultType);
 
 	/// <summary>Finds patterns with implicit member reads in code whose dependencies the binding observes.</summary>
 	public static SyntaxNode? FindUntrackedPattern(ExpressionSyntax expression)
@@ -32,12 +32,23 @@ public static class AsyncBindingExpression
 		const int PublicProperties = 512; // DynamicallyAccessedMemberTypes.PublicProperties
 		readonly Stack<string?> _conditionalReceivers = new();
 		HashSet<string>? _identifiers;
+		List<StatementSyntax>? _indexReaders;
 		readonly INamedTypeSymbol? _reflectionType = model.Compilation.GetTypeByMetadataName("System.Type");
 		readonly bool _canReadIndex = model.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.AsyncBindingContext")
 			?.GetMembers("ReadIndex").Length > 0;
 		readonly bool _canReadIndexedType = model.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.AsyncBindingContext")
 			?.GetMembers("ReadIndex").OfType<IMethodSymbol>().Any(static method => method.Arity == 2) == true;
+		readonly bool _canWrapMissingIndex = model.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.AsyncBindingContext")
+			?.GetMembers("WrapMissingIndexException").Length > 0;
 		bool _trackDependencies = true;
+
+		public CSharpSyntaxNode RewriteBody(string? taskResultType)
+		{
+			var body = (ExpressionSyntax)Visit(expression)!;
+			if (taskResultType is not null)
+				body = SyntaxFactory.ParseExpression($"global::System.Threading.Tasks.Task.FromResult<{taskResultType}>({body})");
+			return _indexReaders is null ? body : SyntaxFactory.Block(_indexReaders.Append(SyntaxFactory.ReturnStatement(body)));
+		}
 
 		public override SyntaxNode? VisitParenthesizedLambdaExpression(ParenthesizedLambdaExpressionSyntax node)
 			=> VisitCallback(node.Modifiers, () => node.ExpressionBody is { } body && RewriteVoidConditional(body) is { } conditional
@@ -136,6 +147,9 @@ public static class AsyncBindingExpression
 		}
 
 		string ReserveConditionalReceiver(ConditionalAccessExpressionSyntax node)
+			=> ReserveIdentifier($"__mauiConditional{node.SpanStart}");
+
+		string ReserveIdentifier(string name)
 		{
 			if (_identifiers is null)
 			{
@@ -144,7 +158,6 @@ public static class AsyncBindingExpression
 				_identifiers = new HashSet<string>(scope.DescendantTokens().Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
 					.Select(static token => token.ValueText), StringComparer.Ordinal);
 			}
-			var name = $"__mauiConditional{node.SpanStart}";
 			while (!_identifiers.Add(name))
 				name += "_";
 			return name;
@@ -427,6 +440,7 @@ public static class AsyncBindingExpression
 			var receiverName = $"{contextName}IndexReceiver{node.SpanStart}";
 			var keyName = $"{contextName}IndexKey{node.SpanStart}";
 			var key = rewritten.ArgumentList.Arguments[0].Expression.ToString();
+			var annotation = GetIndexAnnotation(resultType, symbol);
 			string typeArguments;
 			if (ContainsAnonymousType(receiverType) || ContainsAnonymousType(resultType) || ContainsAnonymousType(keyType))
 			{
@@ -441,7 +455,32 @@ public static class AsyncBindingExpression
 			{
 				var receiverTypeName = receiverType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(format);
 				var keyTypeName = keyType.ToDisplayString(format);
-				typeArguments = _canReadIndexedType && HasPublicPropertiesAnnotation(resultType, symbol)
+				if (annotation != 0 && _canWrapMissingIndex)
+				{
+					// Keep the indexer's contract on a direct call, not on an unannotated Func return.
+					var reader = ReserveIdentifier($"{contextName}ReadIndex{node.SpanStart}");
+					receiverName = ReserveIdentifier(receiverName);
+					keyName = ReserveIdentifier(keyName);
+					var exception = ReserveIdentifier($"{contextName}IndexError{node.SpanStart}");
+					var missing = ReserveIdentifier($"{contextName}MissingIndex{node.SpanStart}");
+					var flags = annotation.ToString(System.Globalization.CultureInfo.InvariantCulture);
+					(_indexReaders ??= []).Add(SyntaxFactory.ParseStatement($$"""
+						[return: global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(
+							(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes)({{flags}}))]
+						static {{resultType.ToDisplayString(format)}} {{reader}}({{receiverTypeName}} {{receiverName}}, {{keyTypeName}} {{keyName}})
+						{
+							try { return {{receiverName}}[{{keyName}}]; }
+							catch (global::System.Exception {{exception}}) when (
+								global::Microsoft.Maui.Controls.Internals.AsyncBindingContext.WrapMissingIndexException({{exception}}) is { } {{missing}})
+							{
+								throw {{missing}};
+							}
+						}
+						"""));
+					return SyntaxFactory.ParseExpression($"{reader}({rewritten.Expression}!, {key})").WithTriviaFrom(node);
+				}
+				typeArguments = _canReadIndexedType && annotation == PublicProperties
+					&& resultType.NullableAnnotation != NullableAnnotation.Annotated
 					? $"<{receiverTypeName}, {keyTypeName}>"
 					: $"<{receiverTypeName}, {keyTypeName}, {resultType.ToDisplayString(format)}>";
 			}
@@ -451,14 +490,22 @@ public static class AsyncBindingExpression
 				""").WithTriviaFrom(node);
 		}
 
-		bool HasPublicPropertiesAnnotation(ITypeSymbol resultType, ISymbol? indexer)
-			=> resultType.NullableAnnotation != NullableAnnotation.Annotated
-				&& SymbolEqualityComparer.Default.Equals(resultType, _reflectionType)
-				&& indexer is IPropertySymbol property
-				&& property.GetAttributes().Any(static attribute =>
-					attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute"
-					&& attribute.ConstructorArguments.Length == 1
-					&& attribute.ConstructorArguments[0].Value is PublicProperties);
+		int GetIndexAnnotation(ITypeSymbol resultType, ISymbol? indexer)
+		{
+			if (!SymbolEqualityComparer.Default.Equals(resultType, _reflectionType) || indexer is not IPropertySymbol property)
+				return 0;
+
+			return ReadAnnotation(property.GetMethod?.GetReturnTypeAttributes() ?? []) ?? ReadAnnotation(property.GetAttributes()) ?? 0;
+
+			static int? ReadAnnotation(ImmutableArray<AttributeData> attributes)
+			{
+				foreach (var attribute in attributes)
+					if (attribute.AttributeClass?.ToDisplayString() is "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute"
+						&& attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Value is int value)
+						return value;
+				return null;
+			}
+		}
 
 		static bool IsReadAfterAwait(ExpressionSyntax node, ExpressionSyntax receiver, ITypeSymbol resultType, bool isArray)
 		{

@@ -1915,9 +1915,13 @@ static class SetPropertyHelpers
 			return true;
 		}
 
+		var blockGetter = isAsync && rewritten.StartsWith("{", StringComparison.Ordinal);
+		CSharpSyntaxNode ParseGetter() => blockGetter
+			? ((ParenthesizedLambdaExpressionSyntax)SyntaxFactory.ParseExpression("async () => " + rewritten)).Body
+			: ParseBindingExpression(rewritten);
 		if (analysis.Captures.Any(static capture => capture.EvaluateInGetter))
 		{
-			var expressionSyntax = ParseBindingExpression(rewritten);
+			var expressionSyntax = ParseGetter();
 			var references = expressionSyntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
 				.Where(identifier => identifier.Identifier.ValueText == rootParameter
 					&& !(identifier.Parent is MemberAccessExpressionSyntax access && access.Name == identifier));
@@ -1934,7 +1938,7 @@ static class SetPropertyHelpers
 		{
 			var dataTypeName = getterDataType.ToFQDisplayString();
 			var resultTypeName = resultType.ToFQDisplayString();
-			var tokens = ParseBindingExpression(rewritten).DescendantTokens();
+			var tokens = ParseGetter().DescendantTokens();
 			var ownerParameter = "__owner";
 			while (tokens.Any(token => token.ValueText == ownerParameter))
 				ownerParameter += "_";
@@ -1944,7 +1948,8 @@ static class SetPropertyHelpers
 			getter = isAsync
 				? $"asyncGetter: ({ownerParameter}, {contextParameter}, ct) => {{ " +
 					$"if ({contextParameter}.Listen({ownerParameter}, \"BindingContext\").BindingContext is not {dataTypeName} {sourceParameter}) return null!; " +
-					$"return {read}(); async global::System.Threading.Tasks.Task<{resultTypeName}> {read}() => {rewritten}; }}"
+					$"return {read}(); async global::System.Threading.Tasks.Task<{resultTypeName}> {read}() " +
+					(blockGetter ? $"{rewritten} }}" : $"=> {rewritten}; }}")
 				: $"getter: {ownerParameter} => {ownerParameter}.BindingContext is {dataTypeName} {sourceParameter} ? ({rewritten}, true) : (default!, false)";
 			if (!isAsync)
 			{
