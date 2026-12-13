@@ -3465,17 +3465,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, "Shared", 2, false, false)]
-		[InlineData(true, false, "Shared", 1, false, false)]
-		[InlineData(true, false, "Different", 2, false, false)]
-		[InlineData(true, true, "Shared", 0, false, false)]
-		[InlineData(false, false, "Shared", 3, true, false)]
-		[InlineData(true, false, "Shared", 1, true, false)]
-		[InlineData(true, false, "Different", 3, true, false)]
-		[InlineData(true, true, "Shared", 0, true, false)]
-		[InlineData(true, false, "Shared", 3, true, true)]
+		[InlineData(false, false, "Shared", 2, false, false, false)]
+		[InlineData(true, false, "Shared", 1, false, false, false)]
+		[InlineData(true, false, "Different", 2, false, false, false)]
+		[InlineData(true, true, "Shared", 0, false, false, false)]
+		[InlineData(false, false, "Shared", 3, true, false, false)]
+		[InlineData(true, false, "Shared", 1, true, false, false)]
+		[InlineData(true, false, "Different", 3, true, false, false)]
+		[InlineData(true, true, "Shared", 0, true, false, false)]
+		[InlineData(true, false, "Shared", 3, true, true, false)]
+		[InlineData(true, false, "Shared", 3, true, false, true)]
 		public async Task IndexlessReplacementOfLaterSingleRowAliasHonorsCompatibilitySwitch(
-			bool legacy, bool strict, string replacementText, int changedRows, bool nonadjacent, bool changeSnapshot)
+			bool legacy, bool strict, string replacementText, int changedRows, bool nonadjacent, bool changeSnapshot,
+			bool hasItemTemplate)
 		{
 			SetupBuilder();
 
@@ -3492,7 +3494,12 @@ namespace Microsoft.Maui.DeviceTests
 					groups.Add(changeSnapshot ? snapshot : new List<string> { "Between" });
 				groups.Add(shared);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
-				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = hasItemTemplate ? new DataTemplate(static () => new Label()) : null,
+				});
 				using var observer = new ChangeObserver();
 				recyclerView.SetAdapter(adapter);
 				adapter.RegisterAdapterDataObserver(observer);
