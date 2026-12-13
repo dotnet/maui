@@ -508,7 +508,13 @@ namespace Microsoft.Maui.Controls
 				return false;
 			}
 
-			if (specificity == SetterSpecificity.ManualValueSetter)
+			var context = GetContext(SelectedIndexProperty);
+			var binding = context?.Bindings.GetValue();
+
+			// MultiBinding proxy updates publish a converted target value at manual specificity.
+			bool compositeUpdate = specificity == SetterSpecificity.ManualValueSetter &&
+				(privateAttributes & SetValuePrivateFlags.Converted) != 0 && binding is MultiBinding;
+			if (specificity == SetterSpecificity.ManualValueSetter && !compositeUpdate)
 			{
 				_manualIndexAfterBindingRequest = _indexRequest is not null;
 				if (GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null)
@@ -519,8 +525,10 @@ namespace Microsoft.Maui.Controls
 			if (!ShouldDeferSelectionForBindingContext)
 				return false;
 
-			var context = GetContext(SelectedIndexProperty);
-			if (context?.Bindings.GetValue() is not { } binding || context.Bindings.GetSpecificity() != specificity)
+			if (binding is null || (!compositeUpdate && context.Bindings.GetSpecificity() != specificity))
+				return false;
+
+			if (compositeUpdate && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null)
 				return false;
 
 			// A composite's cached value is not a request from the incoming ancestor.
@@ -549,6 +557,8 @@ namespace Microsoft.Maui.Controls
 				 CanApplyIndexWithFixedIndependentItemSource(index, itemCount)) &&
 				(indexMode is BindingMode.OneWay or BindingMode.OneTime || (indexMode == BindingMode.TwoWay &&
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
+			if (compositeUpdate && !applyImmediately)
+				privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
 			_indexRequestVersion = unchecked(_indexRequestVersion + 1);
 			_indexWriteDeferredUntilItemsSourceReattaches = false;
 			_indexRequest = (binding, index, attributes, privateAttributes, specificity,
@@ -1889,11 +1899,11 @@ namespace Microsoft.Maui.Controls
 			if (manualIndexAfterBindingRequest && request is { } superseded &&
 				GetContext(SelectedIndexProperty) is { } manualIndexContext &&
 				manualIndexContext.Values.GetValue(SetterSpecificity.ManualValueSetter) is not null &&
-				(superseded.Specificity == SetterSpecificity.FromHandler ||
+				(superseded.Specificity == SetterSpecificity.FromHandler || superseded.Specificity == SetterSpecificity.ManualValueSetter ||
 				 IsIndexBindingOverridden(manualIndexContext, superseded.Specificity)))
 			{
 				// Keep the incoming binding as a fallback, without replaying it over the manual selection.
-				if (superseded.Specificity != SetterSpecificity.FromHandler)
+				if (superseded.Specificity != SetterSpecificity.FromHandler && superseded.Specificity != SetterSpecificity.ManualValueSetter)
 					manualIndexContext.Values.SetValue(superseded.Specificity, superseded.Index.Clamp(-1, Items.Count - 1));
 				request = null;
 				keepManualPendingIndex = emptyWithPendingIndex;

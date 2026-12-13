@@ -5882,6 +5882,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(outgoingWrites, previous.IndexWrites);
 		}
 
+		[Theory]
+		[InlineData("C", 0)]
+		[InlineData("D", 1)]
+		public void ConvertedIndexDoesNotWriteAnItemFromTheOutgoingItemsSource(string incomingItem, int changedItemWrites)
+		{
+			var previous = new PickerSelectionContext(["A", "B"], "B", selectedIndex: 1);
+			var next = new PickerSelectionContext(["C", "D"], incomingItem, selectedIndex: 0);
+			var picker = new Picker { BindingContext = previous };
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, new MultiBinding
+			{
+				Mode = BindingMode.TwoWay,
+				Bindings = [new Binding(nameof(PickerSelectionContext.SelectedIndex), BindingMode.TwoWay)],
+				Converter = new PickerItemConverter()
+			});
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var outgoingWrites = previous.ItemWrites;
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, (object)"C"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("C", next.SelectedItem);
+			Assert.Equal(1 + changedItemWrites, next.ItemWrites);
+			Assert.Equal(changedItemWrites, next.ChangedItemWrites);
+			Assert.Equal(outgoingWrites, previous.ItemWrites);
+		}
+
 		[Fact]
 		public void TypedOutputAncestorIndexRefreshesBeforeContextObserversWhenItemsChangeDuringRebinding()
 		{
