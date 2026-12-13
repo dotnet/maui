@@ -533,6 +533,52 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(0, true)]
+		[InlineData(2, false)]
+		[InlineData(4, false)]
+		public async Task DisjointMoveBeforeLastCarouselSelectionKeepsImmediateLookup(int replacementIndex, bool inline)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object> { "A", "B", "C", "D", "E" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepLastItemInView,
+				IsScrollAnimated = false,
+				Position = 4,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => GetPlatformPosition(handler) == 4 && Equals(carousel.CurrentItem, "E"));
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Task.Run(() => items[replacementIndex] = "X").GetAwaiter().GetResult();
+					items.Move(1, 2);
+
+					const string move = "move:1:2:1";
+					var replace = $"change:{replacementIndex}:1";
+					Assert.Equal(inline ? 2 : 1, adapter.GetPositionForItem("B"));
+					Assert.Equal(inline ? new[] { move } : Array.Empty<string>(), observer.Events);
+					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
+						carousel.Position == 4 && GetPlatformPosition(handler) == 4 && Equals(carousel.CurrentItem, items[4]));
+					Assert.Equal(inline ? new[] { move, replace } : new[] { replace, move }, observer.Events);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(0, true)]
 		[InlineData(3, false)]
 		public async Task DisjointMoveAfterNonzeroCarouselPositionKeepsImmediateLookup(int replacementIndex, bool inline)
 		{

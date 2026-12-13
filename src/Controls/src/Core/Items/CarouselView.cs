@@ -55,7 +55,8 @@ namespace Microsoft.Maui.Controls
 	/// or removal wholly after the selected position can also run immediately.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, a disjoint
 	/// move or removal in an <see cref="IList"/> source wholly after the selected position can also run immediately
-	/// after initialization. For removal, all queued changes must be indexed replacements before the removed range;
+	/// after initialization. A move wholly before a selected last item can also run immediately if no pending
+	/// replacement affects that selection. For removal, all queued changes must be indexed replacements before the removed range;
 	/// adapter count and lookup reflect the removal before those replacement notifications arrive.
 	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, this switch also
 	/// restores tail appends under the same queue conditions. This lets a subsequent direct platform scroll to an
