@@ -257,15 +257,27 @@ namespace Microsoft.Maui.Handlers
 				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler exclusionHandler)
 			{
 				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
-				bool preserveMappedRole;
-				using (var roleWrite = new Platform.SemanticExtensions.ContentRoleWriteScope(
-					UsesOnlyFrameworkMappings ? null : GetContentRoleWriteTarget()))
+				var owner = VirtualView;
+				var native = UsesOnlyFrameworkMappings ? null : GetContentRoleWriteTarget();
+				bool? mappedRole;
+				using (var roleWrite = new Platform.SemanticExtensions.ContentRoleWriteScope(native))
 				{
-					Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
-					preserveMappedRole = roleWrite.Role is null;
+					Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, owner, property);
+					mappedRole = roleWrite.Role;
 				}
 
-				Platform.SemanticExtensions.ContentChanged(exclusionHandler, preserveMappedRole);
+				if (mappedRole is { } role && ReferenceEquals(native, PlatformView) && ReferenceEquals(owner, VirtualView))
+				{
+					var presentedContent = GetPresentedContent(owner);
+					Platform.SemanticExtensions.RefreshContentSemantics(exclusionHandler);
+					if (native is { Handle: var handle } && handle != IntPtr.Zero
+						&& ReferenceEquals(native, PlatformView) && ReferenceEquals(owner, VirtualView)
+						&& ReferenceEquals(presentedContent, GetPresentedContent(owner)))
+						Platform.SemanticExtensions.RestoreContentRole(native, role);
+					RefreshAncestorContentRoles();
+				}
+				else
+					Platform.SemanticExtensions.ContentChanged(exclusionHandler, preserveMappedRole: true);
 				return;
 			}
 

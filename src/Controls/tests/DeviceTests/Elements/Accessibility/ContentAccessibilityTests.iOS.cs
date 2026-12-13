@@ -515,11 +515,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				if (view.Content is BoxView)
 					handler.PlatformView.IsAccessibilityElement = false;
 			});
-			bool overrideOnReinclusion = false;
+			bool? overrideOnReinclusion = null;
 			mapper.AppendToMapping(AutomationProperties.ExcludedWithChildrenProperty.PropertyName, (handler, view) =>
 			{
-				if (overrideOnReinclusion && view is ContentView owner && AutomationProperties.GetExcludedWithChildren(owner) == false)
-					handler.PlatformView.IsAccessibilityElement = true;
+				if (overrideOnReinclusion is { } role && view is ContentView owner && AutomationProperties.GetExcludedWithChildren(owner) == false)
+					handler.PlatformView.IsAccessibilityElement = role;
 			});
 			ContentViewHandler.Mapper = mapper;
 			try
@@ -552,6 +552,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				var decorativeChild = new BoxView();
 				view.Content = new Grid { decorativeChild };
 				AutomationProperties.SetExcludedWithChildren(decorativeChild, true);
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+				overrideOnReinclusion = false;
+				AutomationProperties.SetExcludedWithChildren(view, true);
+				AutomationProperties.SetExcludedWithChildren(view, false);
+				Assert.False(handler.PlatformView.AccessibilityElementsHidden);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+				overrideOnReinclusion = null;
+				AutomationProperties.SetExcludedWithChildren(view, true);
+				AutomationProperties.SetExcludedWithChildren(view, false);
 				Assert.True(handler.PlatformView.IsAccessibilityElement);
 
 				var reusedView = new ContentView { Content = new BoxView() };
