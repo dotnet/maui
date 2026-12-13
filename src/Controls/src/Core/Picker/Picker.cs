@@ -877,10 +877,7 @@ namespace Microsoft.Maui.Controls
 						(Handler is null && (HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding))) ||
 						(Handler is not null && HasExplicitSource(itemsSourceBinding) &&
 						 CanReconcileEquivalentItemsInOrder())) is not null &&
-					((itemsSourceBinding is null && !_handlerItemsPending &&
-					  (ItemsSource is null || Handler is null ||
-					   (Handler is ElementHandler handler && handler._mapper.GetProperty(nameof(ItemsSource)) is null &&
-					    handler._mapper.GetProperty(nameof(IPicker.Items)) is null))) ||
+					((itemsSourceBinding is null && !_handlerItemsPending) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						 allowStableItemsMappingCustomization: independentItems,
 						 allowStableItemsSourceMappingCustomization: (HasExplicitSource(itemsSourceBinding) ||

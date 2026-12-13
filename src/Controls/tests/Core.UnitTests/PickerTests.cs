@@ -5626,8 +5626,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, true, true)]
 		[InlineData(true, false, false, false, true)]
 		[InlineData(true, false, false, false, false, true)]
+		[InlineData(false, false, false, true, false, false, true)]
 		public void WritableTypedAncestorItemPreservesUnboundItemsSelectionNotificationOrder(bool composite, bool editItems,
-			bool echoSelection = false, bool assignItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false)
+			bool echoSelection = false, bool assignItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false,
+			bool mapItems = false)
 		{
 			var previous = new PickerSelectionContext(null, "A") { Caption = "Previous" };
 			var next = new PickerSelectionContext(null, "B") { Caption = "Next" };
@@ -5654,6 +5656,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (!composite)
 			{
 				var mapper = new PropertyMapper<IPicker, IViewHandler>();
+				if (mapItems)
+					mapper.AppendToMapping(nameof(IPicker.Items), static (_, _) => { });
 				if (editItems || echoSelection)
 					mapper.AppendToMapping(nameof(Picker.Title), (_, view) =>
 					{
