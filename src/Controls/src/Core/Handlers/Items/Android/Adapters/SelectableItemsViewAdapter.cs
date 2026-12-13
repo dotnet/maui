@@ -85,8 +85,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!tapEnabledBeforeBinding && ItemsView.IsItemTapEnabled)
 			{
 				// Binding can opt in before a new holder appears in the observer update's seed pass.
-				if (selectable.CanSeedDeferredSnapshot && UngroupedDeferredSource is { HasQueuedDeferredChanges: false } source)
-					source.KeepDisplayedItem(position, selectable.BoundItem);
+				if (selectable.CanSeedDeferredSnapshot)
+				{
+					if (ItemsSource is ObservableGroupedSource grouped)
+						grouped.KeepDisplayedItem(position, selectable.BoundItem);
+					else if (UngroupedDeferredSource is { HasQueuedDeferredChanges: false } source)
+						source.KeepDisplayedItem(position, selectable.BoundItem);
+				}
 				UpdateClickListener(selectable);
 			}
 

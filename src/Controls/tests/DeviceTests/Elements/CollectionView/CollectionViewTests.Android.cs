@@ -1250,15 +1250,19 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public Task TapOptInDuringFirstBindingPreservesRecycledSelection()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task TapOptInDuringFirstBindingPreservesRecycledSelection(bool grouped)
 		{
 			SetupBuilder();
 			return InvokeOnMainThreadAsync(() =>
 			{
+				var items = new ProjectingNotifyingItemsSource();
 				var view = new CollectionView
 				{
-					ItemsSource = new ProjectingNotifyingItemsSource(),
+					IsGrouped = grouped,
+					ItemsSource = grouped ? new[] { items } : items,
 					SelectionMode = SelectionMode.Multiple
 				};
 				void OnTap(object sender, ItemTappedEventArgs args) { }

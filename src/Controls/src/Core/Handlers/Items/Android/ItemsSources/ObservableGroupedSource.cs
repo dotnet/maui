@@ -159,6 +159,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return _groupSource[groupIndex];
 		}
 
+		internal void KeepDisplayedItem(int position, object item)
+		{
+			if (Volatile.Read(ref _queuedOuterChanges) != 0 || (uint)position >= (uint)Count ||
+				IsHeader(position) || IsFooter(position))
+				return;
+
+			var (group, index) = GetGroupAndIndex(position);
+			if ((uint)group < (uint)_groups.Count &&
+				_groups[group] is ObservableItemsSource { HasDeferredItems: true, HasQueuedDeferredChanges: false } source &&
+				!source.IsHeader(index) && !source.IsFooter(index))
+			{
+				source.KeepDisplayedItem(index, item);
+			}
+		}
+
 		internal ItemTappedEventArgs CreateItemTappedEventArgs(object item, int position, int groupIndex)
 		{
 			// The adapter position includes the collection header and group footers, and may omit group headers.
