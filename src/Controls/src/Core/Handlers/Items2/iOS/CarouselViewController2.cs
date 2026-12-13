@@ -32,6 +32,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _isInternalCollectionUpdate = false;
 		bool _isResettingSourceOffset;
 		bool _isReloadingSource;
+		bool _preserveSourceResetScrollOrder;
 		(Items.IItemsViewSource Source, int Position)? _sourceResetPositionSync;
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "The reset scope holds the source only during synchronous notification or offset repair and restores the previous value in finally.")]
 		(Items.IItemsViewSource Source, bool IsOffsetRepair)? _sourceResetScope;
@@ -487,13 +488,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ItemsView?.SetIsDragging(false);
 		}
 
-		// Vertical carousels repair the offset after resetting managed selection, while callbacks can redirect it.
 		private protected override bool ShouldResetContentOffsetAfterReload =>
-			!InitialPositionSet || IsHorizontal || ItemsSource is not { ItemCount: > 0 };
+			!InitialPositionSet || IsHorizontal || _preserveSourceResetScrollOrder ||
+			ItemsSource is not { ItemCount: > 0 };
 
 		public override void UpdateItemsSource()
 		{
 			var current = ItemsView;
+			var itemsVersion = ItemsVersion;
+			// Keep the original Scrolled ordering when zero is the first page and no scroll is in flight.
+			bool preserveScrollOrder = InitialPositionSet && !IsHorizontal &&
+				current is { Loop: false, ItemsLayout: LinearItemsLayout { ItemSpacing: 0 } } &&
+				current.PeekAreaInsets.Top == 0 && current.PeekAreaInsets.Bottom == 0 &&
+				!_orientationChangePending && !_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
+				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive();
 			// Only peek along the paging axis changes the first page's native offset.
 			bool resetNativeOffset = current is not null &&
 				(current.Position != 0 ||
@@ -509,10 +517,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_gotoPosition = -1;
 			ClearScrollToRange();
 			bool wasReloadingSource = _isReloadingSource;
+			bool previouslyPreservedScrollOrder = _preserveSourceResetScrollOrder;
 			_isReloadingSource = true;
+			_preserveSourceResetScrollOrder = preserveScrollOrder;
 			try
 			{
 				base.UpdateItemsSource();
+				if (ItemsVersion != itemsVersion || !ReferenceEquals(ItemsView, current))
+				{
+					return;
+				}
+
 				if (InitialPositionSet && UsesOrthogonalSectionScrolling)
 				{
 					// Establish the replacement layout before selection notifications can start an animation.
@@ -527,6 +542,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			finally
 			{
 				_isReloadingSource = wasReloadingSource;
+				_preserveSourceResetScrollOrder = previouslyPreservedScrollOrder;
 			}
 			//we don't need to Subscribe because base calls CreateItemsViewSource
 			_carouselViewLoopManager?.SetItemsSource(LoopItemsSource);

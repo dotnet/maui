@@ -512,6 +512,63 @@ namespace Microsoft.Maui.DeviceTests
 			AssertSourceOffsetRepairRedirectCentersReplacementItem(mode, loop: loop, firstCurrentItem: 1,
 				equalItems: equalItems, animate: animate);
 
+		[Fact]
+		public async Task FullPageVerticalReplacementReportsOffsetResetBeforeSelectionReset()
+		{
+			SetupCarouselViewHandler2();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = 2,
+				WidthRequest = 200,
+				HeightRequest = 300,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				IsScrollAnimated = false,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				Assert.Same(items[2], carousel.CurrentItem);
+				Assert.True(controller.CollectionView.ContentOffset.Y > 0);
+				var events = new List<string>();
+				(object Item, int Position)? selectionAtOffsetReset = null;
+				carousel.Scrolled += (_, _) =>
+				{
+					if (selectionAtOffsetReset is null && controller.CollectionView.ContentOffset.Y == 0)
+					{
+						events.Add("Scrolled");
+						selectionAtOffsetReset = (carousel.CurrentItem, carousel.Position);
+					}
+				};
+				carousel.CurrentItemChanged += (_, args) =>
+				{
+					if (args.CurrentItem is null)
+						events.Add("CurrentItem reset");
+				};
+				carousel.PositionChanged += (_, args) =>
+				{
+					if (args.CurrentPosition == 0)
+						events.Add("Position reset");
+				};
+
+				carousel.ItemsSource = replacement;
+
+				Assert.Equal(new[] { "Scrolled", "CurrentItem reset", "Position reset" }, events);
+				var (item, position) = selectionAtOffsetReset.GetValueOrDefault();
+				Assert.Same(items[2], item);
+				Assert.Equal(2, position);
+				await AssertEventually(() => carousel.Position == 0 && ReferenceEquals(carousel.CurrentItem, replacement[0]));
+			});
+		}
+
 #if MACCATALYST
 		[Fact]
 		public Task SourceOffsetRepairAllowsReentrantScrollToFirstPage() =>
@@ -545,7 +602,11 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 300,
 				HorizontalOptions = LayoutOptions.Center,
 				VerticalOptions = LayoutOptions.Center,
-				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = SnapPointsType.None,
+					ItemSpacing = !loop && !useNegativePeek ? 8 : 0
+				},
 				PeekAreaInsets = useNegativePeek ? new Thickness(0, -20) : Thickness.Zero,
 				IsScrollAnimated = false,
 				ItemsSource = items,
@@ -3009,7 +3070,11 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 200,
 				VerticalOptions = LayoutOptions.Center,
 				ItemsSource = items,
-				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = SnapPointsType.None,
+					ItemSpacing = fromOffsetRepair && !loop ? 8 : 0
+				},
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
