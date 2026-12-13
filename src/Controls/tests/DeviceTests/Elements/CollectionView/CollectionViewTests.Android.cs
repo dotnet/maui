@@ -1214,6 +1214,35 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task QueuedOuterInsertsKeepTheSelectedProjectedRow()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var groups = new ObservableCollection<System.Collections.IEnumerable> { new ProjectingNotifyingGroup() };
+				var owner = new CollectionView { IsGrouped = true, ItemsSource = groups, SelectionMode = SelectionMode.Multiple };
+				owner.ItemTapped += (_, _) => { };
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(owner, notifier);
+				var selected = source.GetItem(0);
+				owner.SelectedItems.Add(selected);
+				var worker = new System.Threading.Thread(() =>
+				{
+					groups.Insert(0, new[] { "First" });
+					groups.Insert(0, new[] { "Second" });
+				});
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+
+				Assert.Equal(0, notifier.InsertCount);
+				await AssertEventually(() => notifier.InsertCount == 2);
+				Assert.Equal("Second", source.GetItem(0));
+				Assert.Equal("First", source.GetItem(1));
+				Assert.Same(selected, source.GetItem(2));
+			});
+		}
+
 		[Fact(DisplayName = "CollectionView with SelectionMode None should not have click listeners")]
 		public async Task SelectionModeNoneDoesNotSetClickListeners()
 		{

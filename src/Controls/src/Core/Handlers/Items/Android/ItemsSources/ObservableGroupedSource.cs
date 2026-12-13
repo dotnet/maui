@@ -11,7 +11,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		readonly GroupableItemsView _groupableItemsView;
 		readonly ICollectionChangedNotifier _notifier;
-		readonly IList _groupSource;
+		readonly IList _liveGroupSource;
+		IList _dispatchedGroupSource;
+		IList _groupSource => _dispatchedGroupSource ?? _liveGroupSource;
 		List<IItemsViewSource> _groups = new List<IItemsViewSource>();
 		readonly List<(object Group, int SourceIndex)> _displayedGroups = new();
 		readonly bool _hasGroupHeaders;
@@ -48,7 +50,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_groupableItemsView = groupableItemsView;
 			_notifier = notifier;
 			var groupSource = groupableItemsView.ItemsSource;
-			_groupSource = groupSource as IList ?? new ListSource(groupSource);
+			_liveGroupSource = groupSource as IList ?? new ListSource(groupSource);
 
 			_hasGroupFooters = groupableItemsView.GroupFooterTemplate != null;
 			_hasGroupHeaders = groupableItemsView.GroupHeaderTemplate != null;
@@ -495,7 +497,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			_groupableItemsView.Dispatcher.DispatchIfRequired(() => CollectionChanged(args));
+			var dispatcher = _groupableItemsView.Dispatcher;
+			if (dispatcher.IsDispatchRequired)
+			{
+				// The indices in this notification describe this version of the outer list.
+				var groups = new ArrayList(_liveGroupSource);
+				dispatcher.Dispatch(() => CollectionChanged(args, groups));
+			}
+			else
+			{
+				CollectionChanged(args, _dispatchedGroupSource is null ? null : new ArrayList(_liveGroupSource));
+			}
+		}
+
+		void CollectionChanged(NotifyCollectionChangedEventArgs args, IList groups)
+		{
+			if (_disposed)
+				return;
+
+			var previous = _dispatchedGroupSource;
+			_dispatchedGroupSource = groups;
+			try
+			{
+				CollectionChanged(args);
+			}
+			finally
+			{
+				_dispatchedGroupSource = previous;
+			}
 		}
 
 		void CollectionChanged(NotifyCollectionChangedEventArgs args)
