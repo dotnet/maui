@@ -787,17 +787,19 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 		var newItems = new List<object?>(e.NewItems.Count);
 
-		_suppressNotifications = true;
-		foreach (var item in e.NewItems)
+		for (int i = 0; i < e.NewItems.Count; i++)
+			newItems.Add(CreateItemRow(e.NewItems[i], group));
+
+		if (Items is List<object?> rows)
+			rows.InsertRange(insertIndex, newItems);
+		else
 		{
-			var newItem = CreateItemRow(item, group);
-			newItems.Add(newItem);
-			Items.Insert(insertIndex++, newItem);
+			for (int i = 0; i < newItems.Count; i++)
+				Items.Insert(insertIndex + i, newItems[i]);
 		}
-		_suppressNotifications = false;
 
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(
-			NotifyCollectionChangedAction.Add, newItems, insertIndex - newItems.Count));
+			NotifyCollectionChangedAction.Add, newItems, insertIndex));
 	}
 
 	void HandleGroupItemsRemove(NotifyCollectionChangedEventArgs e, int flatIndex)
@@ -813,13 +815,16 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 		var removedItems = new List<object?>(e.OldItems.Count);
 
-		_suppressNotifications = true;
 		for (int i = 0; i < e.OldItems.Count; i++)
+			removedItems.Add(Items[removeIndex + i]);
+
+		if (Items is List<object?> rows)
+			rows.RemoveRange(removeIndex, removedItems.Count);
+		else
 		{
-			removedItems.Add(Items[removeIndex]);
-			Items.RemoveAt(removeIndex);
+			for (int i = 0; i < removedItems.Count; i++)
+				Items.RemoveAt(removeIndex);
 		}
-		_suppressNotifications = false;
 
 		OnCollectionChanged(new NotifyCollectionChangedEventArgs(
 			NotifyCollectionChangedAction.Remove, removedItems, removeIndex));

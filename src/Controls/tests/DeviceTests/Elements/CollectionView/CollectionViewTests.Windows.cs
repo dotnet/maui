@@ -1009,6 +1009,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task UntemplatedGroupRangeEditsKeepScopedNotificationsAndSurvivingRows() =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const int rangeSize = 4096;
+				var group = new ProjectingNotifyingGroup(0, rangeSize * 2);
+				var owner = new CollectionView { IsGrouped = true };
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(new[] { group }, null, null, null, owner);
+				try
+				{
+					var survivor = projection[rangeSize];
+					var changes = new List<NotifyCollectionChangedEventArgs>();
+					projection.CollectionChanged += (_, args) => changes.Add(args);
+
+					group.RemoveRange(0, rangeSize);
+					Assert.Same(survivor, projection[0]);
+					group.AddRange(0, Enumerable.Range(0, rangeSize).ToArray());
+					Assert.Same(survivor, projection[rangeSize]);
+
+					Assert.Collection(changes,
+						change =>
+						{
+							Assert.Equal(NotifyCollectionChangedAction.Remove, change.Action);
+							Assert.Equal(0, change.OldStartingIndex);
+							Assert.Equal(rangeSize, change.OldItems.Count);
+						},
+						change =>
+						{
+							Assert.Equal(NotifyCollectionChangedAction.Add, change.Action);
+							Assert.Equal(0, change.NewStartingIndex);
+							Assert.Equal(rangeSize, change.NewItems.Count);
+						});
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Fact]
 		public async Task UntemplatedIndexedGroupEditsKeepUnchangedSelection()
 		{
 			SetupBuilderCollectionView2();
