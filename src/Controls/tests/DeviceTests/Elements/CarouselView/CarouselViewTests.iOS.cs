@@ -513,9 +513,11 @@ namespace Microsoft.Maui.DeviceTests
 				equalItems: equalItems, animate: animate);
 
 		[Theory]
-		[InlineData(0)]
-		[InlineData(8)]
-		public async Task FullPageVerticalReplacementReportsOffsetResetBeforeSelectionReset(int itemSpacing)
+		[InlineData(0, 0)]
+		[InlineData(8, 0)]
+		[InlineData(0, 20)]
+		[InlineData(8, 20)]
+		public async Task FullPageVerticalReplacementReportsOffsetResetBeforeSelectionReset(int itemSpacing, int topPeek)
 		{
 			SetupCarouselViewHandler2();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -533,6 +535,7 @@ namespace Microsoft.Maui.DeviceTests
 					SnapPointsType = SnapPointsType.None,
 					ItemSpacing = itemSpacing
 				},
+				PeekAreaInsets = new Thickness(0, topPeek, 0, -topPeek),
 				IsScrollAnimated = false,
 				ItemsSource = items,
 				ItemTemplate = new DataTemplate(() => new Label())

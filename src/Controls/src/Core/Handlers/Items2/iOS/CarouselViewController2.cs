@@ -496,10 +496,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		{
 			var current = ItemsView;
 			var itemsVersion = ItemsVersion;
-			// Inter-group spacing changes the page stride, not the first page's offset.
+			// The first page's offset depends on total vertical peek, not individual edges or item spacing.
 			bool preserveScrollOrder = InitialPositionSet && !IsHorizontal &&
 				current is { Loop: false, ItemsLayout: LinearItemsLayout } &&
-				current.PeekAreaInsets.Top == 0 && current.PeekAreaInsets.Bottom == 0 &&
+				current.PeekAreaInsets.VerticalThickness == 0 &&
 				!_orientationChangePending && !_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
 				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive();
 			// Only peek along the paging axis changes the first page's native offset.
