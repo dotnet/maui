@@ -781,6 +781,44 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, 1)]
+		[InlineData(true, 3)]
+		public async Task VerticalLoopStartupPreservesSelectionWhenRequestReplacesSource(bool overrideSelection, int expectedPosition)
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var replacement = CreateItems();
+			Assert.NotSame(items[1], replacement[1]);
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			var sourceReplaced = false;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (sourceReplaced || args.Mode != ScrollToMode.Position || args.Index != 1
+					|| args.ScrollToPosition != ScrollToPosition.Center || args.IsAnimated)
+					return;
+
+				Assert.Equal(0, carouselView.Position);
+				sourceReplaced = true;
+				carouselView.ItemsSource = replacement;
+				if (overrideSelection)
+					carouselView.CurrentItem = replacement[3];
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				Assert.True(sourceReplaced);
+				Assert.True(position >= replacement.Length);
+				Assert.Equal(expectedPosition, carouselView.Position);
+				Assert.Same(replacement[expectedPosition], carouselView.CurrentItem);
+			});
+		}
+
 		sealed class StartupScrollObserverCarousel(int itemCount) : CarouselView
 		{
 			public int? PositionAtInitialScroll { get; private set; }

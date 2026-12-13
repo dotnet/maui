@@ -38,6 +38,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _initialVerticalLoopScrollSettled;
 		ItemsViewScrolledEventArgs _initialVerticalLoopScrollEvent;
 		ScrollToRequestEventArgs _initialVerticalLoopScrollRequest;
+		(int Index, int OriginalPosition, object OriginalItem)? _initialVerticalLoopReplacementSelection;
 		bool _isInternalPositionUpdate;
 		bool _isPositionUpdateFromCollection;
 		int _positionUpdateFromScroll = -1;
@@ -122,6 +123,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollPending = false;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
+			_initialVerticalLoopReplacementSelection = null;
 			InitialPositionSet = false;
 			_positionUpdateFromScroll = -1;
 			_isPositionUpdateFromCollection = false;
@@ -712,11 +714,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// Notify app code now, but let startup own the native middle-copy scroll.
 			var request = new ScrollToRequestEventArgs(position, -1, ScrollToPosition.Center, itemsView.AnimateCurrentItemChanges);
+			var source = CollectionViewSource;
+			var originalItem = itemsView.CurrentItem;
+			var originalPosition = itemsView.Position;
 			var previousRequest = _initialVerticalLoopScrollRequest;
 			_initialVerticalLoopScrollRequest = request;
 			try
 			{
 				itemsView.SendScrollToRequested(request);
+				if (IsInitialVerticalLoopSelectionActive(itemsView)
+					&& !ReferenceEquals(CollectionViewSource, source)
+					&& ReferenceEquals(itemsView.CurrentItem, originalItem) && itemsView.Position == originalPosition)
+				{
+					// The initial index request still applies to the replacement source.
+					_initialVerticalLoopReplacementSelection = (position, originalPosition, originalItem);
+				}
 			}
 			finally
 			{
@@ -760,6 +772,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollPending = false;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
+			_initialVerticalLoopReplacementSelection = null;
 			if (ListViewBase is { } list)
 				list.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
 		}
@@ -800,9 +813,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			var position = ItemsView.CurrentItem is { } item ? GetItemPositionInCarousel(item) : -1;
+			var item = ItemsView.CurrentItem;
+			var position = item is not null ? GetItemPositionInCarousel(item) : -1;
 			if (position < 0)
-				position = ItemsView.Position;
+			{
+				var currentPosition = ItemsView.Position;
+				position = _initialVerticalLoopReplacementSelection is { } selection
+					&& currentPosition == selection.OriginalPosition
+					&& ReferenceEquals(item, selection.OriginalItem) && IsValidPosition(selection.Index)
+					? selection.Index
+					: currentPosition;
+			}
 			if (!IsValidPosition(position))
 				return;
 
@@ -922,6 +943,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void UpdateCurrentItem()
 		{
+			if (_initialVerticalLoopReplacementSelection is { } selection
+				&& !ReferenceEquals(ItemsView?.CurrentItem, selection.OriginalItem))
+				_initialVerticalLoopReplacementSelection = null;
+
 			if (CollectionViewSource == null)
 				return;
 
