@@ -253,11 +253,25 @@ namespace Microsoft.Maui.Handlers
 				return;
 			}
 
-			if ((runningChanged || property is nameof(IView.Visibility) or Platform.SemanticExtensions.ExcludedWithChildrenPropertyName)
+			if (property == Platform.SemanticExtensions.ExcludedWithChildrenPropertyName
+				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler exclusionHandler)
+			{
+				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
+				bool preserveMappedRole;
+				using (var roleWrite = new Platform.SemanticExtensions.ContentRoleWriteScope(
+					UsesOnlyFrameworkMappings ? null : GetContentRoleWriteTarget()))
+				{
+					Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
+					preserveMappedRole = roleWrite.Role is null;
+				}
+
+				Platform.SemanticExtensions.ContentChanged(exclusionHandler, preserveMappedRole);
+				return;
+			}
+
+			if ((runningChanged || property == nameof(IView.Visibility))
 				&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled && this is IViewHandler roleHandler)
 			{
-				bool exclusionChanged = property == Platform.SemanticExtensions.ExcludedWithChildrenPropertyName;
-				using var refresh = exclusionChanged ? Platform.SemanticExtensions.BeginContentRoleRefresh() : default;
 				var visibilityView = property == nameof(IView.Visibility) ? PlatformView as UIKit.UIView : null;
 				// App mappings can affect other branches. During a batched hide, queue the final
 				// ancestor refresh instead of probing each subtree beneath its already-hidden parent.
@@ -268,20 +282,10 @@ namespace Microsoft.Maui.Handlers
 				bool wasAccessible = visibilityView is not null
 					&& Platform.SemanticExtensions.IsAccessibleSubtree(roleHandler, visibilityView);
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
-				if (runningChanged || property == nameof(IView.Visibility))
-				{
-					if (visibilityView is null || wasAccessible || !ReferenceEquals(visibilityView, PlatformView)
-						|| Platform.SemanticExtensions.IsAccessibleSubtree(roleHandler, visibilityView)
-						|| Platform.SemanticExtensions.HasCustomContentRoleProvider(visibilityView.Superview))
-						RefreshAncestorContentRoles();
-				}
-				else
-				{
-					Platform.SemanticExtensions.ContentChanged(roleHandler);
-					// Re-inclusion can leave the remapped host a leaf but still change its ancestor's role.
-					if (exclusionChanged)
-						RefreshAncestorContentRoles();
-				}
+				if (visibilityView is null || wasAccessible || !ReferenceEquals(visibilityView, PlatformView)
+					|| Platform.SemanticExtensions.IsAccessibleSubtree(roleHandler, visibilityView)
+					|| Platform.SemanticExtensions.HasCustomContentRoleProvider(visibilityView.Superview))
+					RefreshAncestorContentRoles();
 				return;
 			}
 

@@ -67,6 +67,8 @@ namespace Microsoft.Maui.Platform
 		[ThreadStatic]
 		static HashSet<IViewHandler>? s_refreshingContentSemantics;
 		[ThreadStatic]
+		static IViewHandler? s_preservingContentMappedRole;
+		[ThreadStatic]
 		static UIView? s_contentRoleWriteTarget;
 		[ThreadStatic]
 		static bool? s_contentRoleWrite;
@@ -644,10 +646,19 @@ namespace Microsoft.Maui.Platform
 			return true;
 		}
 
-		internal static void ContentChanged(IViewHandler handler)
+		internal static void ContentChanged(IViewHandler handler, bool preserveMappedRole = false)
 		{
 			using var refresh = BeginContentRoleRefresh();
-			RefreshContentSemantics(handler);
+			var previous = s_preservingContentMappedRole;
+			s_preservingContentMappedRole = preserveMappedRole ? handler : null;
+			try
+			{
+				RefreshContentSemantics(handler);
+			}
+			finally
+			{
+				s_preservingContentMappedRole = previous;
+			}
 			// Coalesce mapper notifications, but also account for an UpdateValue override's final role.
 			if (handler.PlatformView is UIView platformView)
 				RefreshAncestorContentRoles(platformView);
@@ -686,7 +697,10 @@ namespace Microsoft.Maui.Platform
 				return effectiveRole;
 
 			if (role is null && s_contentSemanticsDefaults.TryGetValue(platformView, out var semantics)
-				&& semantics is { IsRefreshingMapper: true, ContentMappedRole: { } mappedRole }
+				&& (semantics.IsRefreshingMapper || (s_preservingContentMappedRole is not null
+					&& ReferenceEquals(s_preservingContentMappedRole, view.Handler)
+					&& !IsMappingContentRole(s_preservingContentMappedRole, nameof(IContentView.Content))))
+				&& semantics.ContentMappedRole is { } mappedRole
 				&& semantics.TryGetContent(out var owner) && ReferenceEquals(owner, view))
 				return mappedRole;
 

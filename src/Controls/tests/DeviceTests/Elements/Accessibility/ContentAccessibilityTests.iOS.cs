@@ -515,6 +515,12 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				if (view.Content is BoxView)
 					handler.PlatformView.IsAccessibilityElement = false;
 			});
+			bool overrideOnReinclusion = false;
+			mapper.AppendToMapping(AutomationProperties.ExcludedWithChildrenProperty.PropertyName, (handler, view) =>
+			{
+				if (overrideOnReinclusion && view is ContentView owner && AutomationProperties.GetExcludedWithChildren(owner) == false)
+					handler.PlatformView.IsAccessibilityElement = true;
+			});
 			ContentViewHandler.Mapper = mapper;
 			try
 			{
@@ -535,6 +541,14 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				AutomationProperties.SetExcludedWithChildren(view.Content, false);
 				Assert.False(handler.PlatformView.IsAccessibilityElement);
 
+				AutomationProperties.SetExcludedWithChildren(view, true);
+				Assert.True(handler.PlatformView.AccessibilityElementsHidden);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				AutomationProperties.SetExcludedWithChildren(view, false);
+				Assert.False(handler.PlatformView.AccessibilityElementsHidden);
+				Assert.False(handler.PlatformView.IsAccessibilityElement);
+				Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
 				var decorativeChild = new BoxView();
 				view.Content = new Grid { decorativeChild };
 				AutomationProperties.SetExcludedWithChildren(decorativeChild, true);
@@ -547,6 +561,11 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				Assert.Same(native, handler.PlatformView);
 				Assert.Equal("Reused actions", native.AccessibilityLabel);
 				Assert.False(native.IsAccessibilityElement);
+
+				overrideOnReinclusion = true;
+				AutomationProperties.SetExcludedWithChildren(reusedView, false);
+				Assert.True(native.IsAccessibilityElement);
+				Assert.False(native.ShouldGroupAccessibilityChildren);
 			}
 			finally
 			{
