@@ -1237,7 +1237,7 @@ namespace Microsoft.Maui.Controls
 					itemBinding == _reattachedItemBinding && IsInputOnlySelectionBinding(SelectedItemProperty);
 				bool reattachedOutputItem = !_hasPendingSelectedIndex && itemBinding == _reattachedItemBinding &&
 					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource &&
-					HasReattachedSelectionSources(itemBinding, BindingContext);
+					(HasAppliedExplicitSource(itemBinding) || HasReattachedSelectionSources(itemBinding, BindingContext));
 				return indexBinding == _reattachedIndexBinding &&
 					((indexBinding is null && reattachedOutputItem) || indexMode is BindingMode.OneWay or BindingMode.OneTime ||
 					 (indexMode == BindingMode.TwoWay &&

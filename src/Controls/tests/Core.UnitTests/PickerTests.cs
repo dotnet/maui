@@ -4759,6 +4759,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void SharedBoundItemsRemovalPreservesSelectionWithExplicitOutputItem()
+		{
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var output = new PickerSelectionContext(null);
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
+				BindingMode.OneWayToSource, source: output));
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
+			Assert.Equal((1, "B"), (picker.SelectedIndex, output.SelectedItem));
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+			var outputWrites = output.ItemWrites;
+
+			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("B", output.SelectedItem);
+			Assert.Equal(outputWrites, output.ItemWrites);
+		}
+
+		[Fact]
 		public void OutputItemMultiBindingReconcilesRemovalAfterReattaching()
 		{
 			var picker = new Picker();
