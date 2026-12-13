@@ -28,11 +28,9 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var model = new NavigationViewItemViewModel { Content = "Selected tab", IsEnabled = true };
-			var item = new Controls.Platform.ShellNavigationViewItem
-			{
-				Tag = "MauiTabNavigationItem",
-				DataContext = model
-			};
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			item.DataContext = model;
 
 			Assert.False(item.IsLoaded);
 			item.IsSelected = true;
@@ -106,6 +104,28 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(item.IsSelected);
 				source.IsEnabled = true;
 				await AssertEventually(() => item.IsSelected);
+			}, MauiContext);
+		});
+
+		[Fact]
+		public Task StockTabSelectionPreservesLiteralSelection() => InvokeOnMainThreadAsync(async () =>
+		{
+			SetupBuilder();
+			var template = (UI.Xaml.DataTemplate)UI.Xaml.Application.Current.Resources["TabBarNavigationViewMenuItem"];
+			var item = Assert.IsType<Controls.Platform.ShellNavigationViewItem>(template.LoadContent());
+			var model = new NavigationViewItemViewModel { Content = "Tab", IsEnabled = true };
+			item.DataContext = model;
+			await item.AttachAndRun(async () =>
+			{
+				await AssertEventually(() => Equals(item.Content, model.Content));
+				var property = WNavigationViewItem.IsSelectedProperty;
+				item.ClearValue(property);
+				item.IsSelected = true;
+				item.DataContext = null;
+				Assert.True(item.IsSelected);
+				item.DataContext = new NavigationViewItemViewModel { IsEnabled = true };
+				Assert.True(item.IsSelected);
+				Assert.Null(item.GetBindingExpression(property));
 			}, MauiContext);
 		});
 
