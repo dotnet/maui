@@ -2497,6 +2497,52 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.True(queries > 1);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void MoveCoverageTracksArrivalsAndUndeliveredRangesBetweenDrainBatches(bool replaceInFreshRange)
+		{
+			const int moveCount = 512;
+			const int freshMove = moveCount * 3;
+			var pendingMove = replaceInFreshRange ? freshMove : 192;
+			var items = new ObservableCollection<int>(Enumerable.Range(0, freshMove + 2));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
+			using var changes = new ItemsViewCollectionChangedDispatcher(dispatcher, view);
+			var snapshot = new MarshalingObservableCollection.OwnedSnapshot(items, changes);
+			var affectedChanges = new List<NotifyCollectionChangedAction>();
+			snapshot.CollectionChanged += (_, args) =>
+			{
+				if (args.OldStartingIndex == pendingMove)
+					affectedChanges.Add(args.Action);
+			};
+			for (int i = 0; i < freshMove; i += 3)
+				items.Move(i, i + 1);
+			dispatcher.IsDispatchRequired = false;
+			items[2] = -1;
+			Assert.Equal(-1, snapshot[2]);
+			Assert.Equal(1, changes.PendingMoveCoverageBuildCount);
+
+			dispatcher.RunPending();
+			Assert.Empty(affectedChanges);
+			dispatcher.IsDispatchRequired = true;
+			items.Move(freshMove, freshMove + 1);
+			dispatcher.IsDispatchRequired = false;
+			items[5] = -2;
+			Assert.Equal(-2, snapshot[5]);
+			Assert.Equal(1, changes.PendingMoveCoverageBuildCount);
+			items[pendingMove] = -3;
+			Assert.Empty(affectedChanges);
+			Assert.Equal(pendingMove, snapshot[pendingMove]);
+
+			dispatcher.RunAllPending();
+			snapshot.Dispose();
+			Assert.Equal(new[] { NotifyCollectionChangedAction.Move, NotifyCollectionChangedAction.Replace }, affectedChanges);
+			Assert.Equal(items, snapshot.Cast<int>());
+		}
+
 		[Fact]
 		public void CompletedChildBacklogsAreReleasedWhileGroupChangesKeepArriving()
 		{

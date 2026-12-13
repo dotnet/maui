@@ -285,8 +285,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				PriorityQueue<long, int>? _shifts;
 				Dictionary<int, int>? _replacements;
 				Dictionary<(int Start, int End), int>? _moves;
-				List<(int Start, int End)>? _moveCoverage;
-				int[]? _moveCoverageMaxEnds;
+				MoveCoverage? _moveCoverage;
 				(int Start, int End) _moveBounds;
 				long _enqueuedShifts;
 				long _deliveredShifts;
@@ -314,24 +313,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							_moveBounds = _moves is { Count: > 0 }
 								? (Math.Min(start, _moveBounds.Start), Math.Max(end, _moveBounds.End))
 								: (start, end);
-						if (UpdateIndexCount(_moves ??= new(), (start, end), delta) && _moveCoverage is { Count: > 0 } coverage)
-						{
-							if (add)
-								coverage.Clear();
-							else
-							{
-								var node = coverage.Count + coverage.BinarySearch((start, end));
-								var maxEnds = _moveCoverageMaxEnds!;
-								maxEnds[node] = 0;
-								while ((node >>= 1) != 0)
-								{
-									var maxEnd = Math.Max(maxEnds[node * 2], maxEnds[node * 2 + 1]);
-									if (maxEnds[node] == maxEnd)
-										break;
-									maxEnds[node] = maxEnd;
-								}
-							}
-						}
+						if (UpdateIndexCount(_moves ??= new(), (start, end), delta) && _moveCoverage is { } coverage)
+							coverage.Update(start, end, delta);
 						return;
 					}
 
@@ -378,42 +361,61 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (end <= _moveBounds.Start || start >= _moveBounds.End)
 						return false;
 
-					var coverage = _moveCoverage ??= new();
-					if (coverage.Count == 0)
+					if (_moveCoverage is null)
 					{
-						coverage.AddRange(moves.Keys);
-						coverage.Sort();
-						// Keep the sorted slots stable. A segment tree lets delivery clear a slot
-						// and lets queries get the maximum end over a prefix without sorting again.
-						var length = 2 * coverage.Count;
-						if (_moveCoverageMaxEnds is null || _moveCoverageMaxEnds.Length < length)
-							_moveCoverageMaxEnds = new int[length];
-						for (int i = 0; i < coverage.Count; i++)
-							_moveCoverageMaxEnds[coverage.Count + i] = coverage[i].End;
-						for (int i = coverage.Count - 1; i > 0; i--)
-							_moveCoverageMaxEnds[i] = Math.Max(_moveCoverageMaxEnds[i * 2], _moveCoverageMaxEnds[i * 2 + 1]);
+						_moveCoverage = new();
+						foreach (var move in moves.Keys)
+							_moveCoverage.Update(move.Start, move.End, 1);
 						MoveCoverageBuildCount++;
 					}
 
-					var low = 0;
-					var high = coverage.Count;
-					while (low < high)
+					return _moveCoverage.Overlaps(start, end);
+				}
+
+				// Split only occupied ranges; both enqueue and delivery update the same covered segments.
+				sealed class MoveCoverage
+				{
+					const int Limit = int.MaxValue;
+					Node? _root;
+
+					internal void Update(int start, int end, int delta) => Update(ref _root, 0, Limit, start, end, delta);
+
+					internal bool Overlaps(int start, int end) => Overlaps(_root, 0, Limit, start, end);
+
+					static void Update(ref Node? node, int left, int right, int start, int end, int delta)
 					{
-						var mid = low + (high - low) / 2;
-						if (coverage[mid].Start < end)
-							low = mid + 1;
+						node ??= new();
+						if (start <= left && right <= end)
+							node.Count += delta;
 						else
-							high = mid;
+						{
+							var mid = left + (right - left) / 2;
+							if (start < mid)
+								Update(ref node.Left, left, mid, start, end, delta);
+							if (mid < end)
+								Update(ref node.Right, mid, right, start, end, delta);
+						}
+						if (node.Count == 0 && node.Left is null && node.Right is null)
+							node = null;
 					}
-					var maxEnds = _moveCoverageMaxEnds!;
-					for (int left = coverage.Count, right = left + low; left < right; left >>= 1, right >>= 1)
+
+					static bool Overlaps(Node? node, int left, int right, int start, int end)
 					{
-						if ((left & 1) != 0 && maxEnds[left++] > start)
+						if (node is null)
+							return false;
+						if (node.Count > 0 || (start <= left && right <= end))
 							return true;
-						if ((right & 1) != 0 && maxEnds[--right] > start)
-							return true;
+						var mid = left + (right - left) / 2;
+						return (start < mid && Overlaps(node.Left, left, mid, start, end)) ||
+							(mid < end && Overlaps(node.Right, mid, right, start, end));
 					}
-					return false;
+
+					sealed class Node
+					{
+						internal int Count;
+						internal Node? Left;
+						internal Node? Right;
+					}
 				}
 
 				internal bool CanOvertake(int start, int end)
@@ -1520,7 +1522,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsIndexedMove(NotifyCollectionChangedEventArgs change) =>
 			change is { Action: NotifyCollectionChangedAction.Move, OldStartingIndex: >= 0, NewStartingIndex: >= 0,
-				NewItems.Count: > 0 };
+				NewItems.Count: > 0 } &&
+			Math.Max(change.OldStartingIndex, change.NewStartingIndex) <= int.MaxValue - change.NewItems.Count;
 
 		static bool IsIndexedReplacement(NotifyCollectionChangedEventArgs change) =>
 			change.Action == NotifyCollectionChangedAction.Replace &&
