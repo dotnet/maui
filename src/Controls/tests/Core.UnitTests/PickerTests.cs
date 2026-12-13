@@ -5766,16 +5766,20 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true)]
 		[InlineData(false, true, true)]
 		[InlineData(true, true, true)]
+		[InlineData(false, true, false, true)]
 		public void TypedOutputAncestorIndexWritesAfterContextObserversWithFixedItems(bool editInObserver, bool assignItemsSource,
-			bool bindExplicitItems = false)
+			bool bindExplicitItems = false, bool bindSelfItems = false)
 		{
 			var previous = new PickerSelectionContext(null, selectedIndex: -1);
 			var next = new PickerSelectionContext(null, selectedIndex: -1);
 			var items = new ObservableCollection<string> { "A", "B" };
-			var picker = assignItemsSource
+			var picker = bindSelfItems ? new SelfSelectionPicker { Options = items } : assignItemsSource
 				? new Picker()
 				: new Picker { Items = { "A", "B" } };
-			if (bindExplicitItems)
+			if (bindSelfItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options),
+					BindingMode.OneWay, source: RelativeBindingSource.Self));
+			else if (bindExplicitItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items),
 					BindingMode.OneWay, source: new PickerSelectionContext(items)));
 			else if (assignItemsSource)
