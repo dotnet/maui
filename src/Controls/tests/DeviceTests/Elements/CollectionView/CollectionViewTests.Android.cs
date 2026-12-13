@@ -1185,29 +1185,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task QueuedProjectedInsertsPreserveTheRowsFromEachNotification()
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task QueuedProjectedInsertsPreserveTheRowsFromEachNotification(bool secondEditOnUIThread, bool grouped)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				var items = new ProjectingNotifyingGroup();
-				var owner = new CollectionView();
+				var owner = new CollectionView
+				{
+					IsGrouped = grouped,
+					ItemsSource = grouped ? new[] { items } : items
+				};
 				owner.ItemTapped += (_, _) => { };
-				using var source = new ObservableItemsSource(items, owner, new MockCollectionChangedNotifier());
+				var notifier = new MockCollectionChangedNotifier();
+				using IItemsViewSource source = grouped
+					? new ObservableGroupedSource(owner, notifier)
+					: new ObservableItemsSource(items, owner, notifier);
 				var survivor = source.GetItem(0);
-				var applied = 0;
-				source.CollectionItemsSourceChanged += (_, _) => applied++;
 				var worker = new System.Threading.Thread(() =>
 				{
 					items.InsertFirst(2);
-					items.InsertFirst(3);
+					if (!secondEditOnUIThread)
+						items.InsertFirst(3);
 				});
 				worker.Start();
 				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+				if (secondEditOnUIThread)
+					items.InsertFirst(3);
 
-				Assert.Equal(0, applied);
-				await AssertEventually(() => applied == 2);
+				Assert.Equal(0, notifier.InsertCount);
+				await AssertEventually(() => notifier.InsertCount == 2);
 				Assert.Equal("Item 3", source.GetItem(0).ToString());
 				Assert.Equal("Item 2", source.GetItem(1).ToString());
 				Assert.Same(survivor, source.GetItem(2));

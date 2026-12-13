@@ -23,6 +23,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _disposed;
 		volatile List<object> _deferredItems;
 		int _snapshotVersion;
+		int _queuedDeferredChanges;
 
 		public ObservableItemsSource(IEnumerable itemSource, UICollectionViewController collectionViewController, int group = -1,
 			WeakReference<ObservableGroupedSource> groupedSource = null, bool materializeDeferredItems = false)
@@ -142,13 +143,39 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var snapshotVersion = Volatile.Read(ref _snapshotVersion);
-			if (!ApplicationModel.MainThread.IsMainThread)
+			var onMainThread = ApplicationModel.MainThread.IsMainThread;
+			var deferred = _itemsSource is not IList;
+			if (!onMainThread || Volatile.Read(ref _queuedDeferredChanges) != 0)
 			{
-				var captured = _itemsSource is not IList && (_deferredItems is not null ||
-					(_groupedSource?.TryGetTarget(out var grouped) == true && grouped.MaterializesDeferredGroups))
-					? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
-					: default;
-				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionChanged(args, snapshotVersion, captured));
+				if (deferred)
+					Interlocked.Increment(ref _queuedDeferredChanges);
+				var dispatched = false;
+				try
+				{
+					var captured = deferred && (_deferredItems is not null ||
+						(_groupedSource?.TryGetTarget(out var grouped) == true && grouped.MaterializesDeferredGroups))
+						? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
+						: default;
+					// Unlike MainThread.BeginInvokeOnMainThread, this also queues calls from the UI thread.
+					NSRunLoop.Main.BeginInvokeOnMainThread(() =>
+					{
+						try
+						{
+							CollectionChanged(args, snapshotVersion, captured);
+						}
+						finally
+						{
+							if (deferred)
+								Interlocked.Decrement(ref _queuedDeferredChanges);
+						}
+					});
+					dispatched = true;
+				}
+				finally
+				{
+					if (deferred && !dispatched)
+						Interlocked.Decrement(ref _queuedDeferredChanges);
+				}
 			}
 			else
 			{

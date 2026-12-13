@@ -161,7 +161,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var dispatcher = _container.Dispatcher;
-			if (dispatcher.IsDispatchRequired)
+			if (dispatcher.IsDispatchRequired || HasQueuedDeferredChanges)
 			{
 				var deferred = HasDeferredItems;
 				if (deferred)

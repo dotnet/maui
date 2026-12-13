@@ -3208,9 +3208,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task QueuedProjectedInsertsDispatchThroughTheCollectionViewHandler(bool useItems2)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public async Task QueuedProjectedInsertsDispatchThroughTheCollectionViewHandler(bool useItems2, bool secondEditOnUIThread, bool grouped)
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -3222,7 +3226,7 @@ namespace Microsoft.Maui.DeviceTests
 			}));
 
 			var items = new ObservableGeneratingGroup();
-			var collectionView = new CollectionView { ItemsSource = items };
+			var collectionView = new CollectionView { IsGrouped = grouped, ItemsSource = grouped ? new[] { items } : items };
 			collectionView.ItemTapped += (_, _) => { };
 
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
@@ -3236,10 +3240,13 @@ namespace Microsoft.Maui.DeviceTests
 				var worker = new System.Threading.Thread(() =>
 				{
 					items.InsertFirst(2);
-					items.InsertFirst(3);
+					if (!secondEditOnUIThread)
+						items.InsertFirst(3);
 				});
 				worker.Start();
 				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+				if (secondEditOnUIThread)
+					items.InsertFirst(3);
 
 				Assert.Equal(2, source.ItemCount);
 				await AssertEventually(() => source.ItemCount == 4);

@@ -260,11 +260,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	bool HasDeferredGroupChanged(object group)
 	{
-		lock (_groupsProxy)
-		{
-			if (_queuedDeferredChanges?.ContainsKey(group) == true)
-				return true;
-		}
+		if (HasQueuedDeferredChanges(group))
+			return true;
 
 		if (_changedDeferredGroups is not { } changedGroups)
 			return false;
@@ -273,38 +270,54 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			return changedGroups.Contains(group);
 	}
 
+	bool HasQueuedDeferredChanges(object group)
+	{
+		lock (_groupsProxy)
+			return _queuedDeferredChanges?.ContainsKey(group) == true;
+	}
+
 	NotifyCollectionChangedEventHandler CreateGroupItemsChangedHandler(object group) =>
 		(s, e) =>
 		{
 			if (_container.TryGetTarget(out var container))
 			{
 				var dispatcher = container.Dispatcher;
-				if (!dispatcher.IsDispatchRequired)
+				var canUpdateProjectedRows = CanUpdateProjectedRows(group);
+				var deferredChangePending = group is not IList && HasQueuedDeferredChanges(group);
+				if (!dispatcher.IsDispatchRequired && !deferredChangePending)
 				{
-					OnGroupItemsChanged(group, e, updateProjectedRows: CanUpdateProjectedRows(group));
+					OnGroupItemsChanged(group, e, updateProjectedRows: canUpdateProjectedRows);
 					return;
 				}
 
-				if (CanUpdateProjectedRows(group))
+				if (canUpdateProjectedRows || deferredChangePending)
 				{
 					UpdateQueuedDeferredChanges(group, 1);
-					var captured = DeferredItemsSnapshot.CaptureChange((IEnumerable)group,
-						CanApplyGroupItemsChange(e, updateProjectedRows: true) ? e : new(NotifyCollectionChangedAction.Reset));
-					if (captured.Inserted is { } inserted)
-						e = WithProjectedRows(e, inserted);
-					if (!dispatcher.Dispatch(() =>
+					var dispatched = false;
+					try
 					{
-						try
+						var captured = DeferredItemsSnapshot.CaptureChange((IEnumerable)group,
+							CanApplyGroupItemsChange(e, updateProjectedRows: true) ? e : new(NotifyCollectionChangedAction.Reset));
+						if (captured.Inserted is { } inserted)
+							e = WithProjectedRows(e, inserted);
+						dispatched = dispatcher.Dispatch(() =>
 						{
-							OnGroupItemsChanged(group, e, rowsCaptured: true,
-								replacement: captured.Replacement, updateProjectedRows: true);
-						}
-						finally
-						{
+							try
+							{
+								OnGroupItemsChanged(group, e, rowsCaptured: true,
+									replacement: captured.Replacement, updateProjectedRows: true);
+							}
+							finally
+							{
+								UpdateQueuedDeferredChanges(group, -1, onlyWhileActive: true);
+							}
+						});
+					}
+					finally
+					{
+						if (!dispatched)
 							UpdateQueuedDeferredChanges(group, -1, onlyWhileActive: true);
-						}
-					}))
-						UpdateQueuedDeferredChanges(group, -1, onlyWhileActive: true);
+					}
 				}
 				else
 					dispatcher.Dispatch(() => OnGroupItemsChanged(group, e));

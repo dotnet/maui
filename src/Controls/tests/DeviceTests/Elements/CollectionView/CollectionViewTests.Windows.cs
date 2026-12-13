@@ -1378,6 +1378,34 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task ProjectedGroupAppliesWorkerInsertBeforeUIInsert() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ProjectingNotifyingGroup(3);
+				var owner = new CollectionView { IsGrouped = true };
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(new[] { group }, null, null, null, owner);
+				try
+				{
+					var survivor = projection[0];
+					var worker = new System.Threading.Thread(() => group.AddRange(0, [1]));
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+					group.AddRange(0, [2]);
+
+					Assert.Single(projection);
+					await AssertEventually(() => projection.Count == 3);
+					Assert.Equal(new[] { "Item 2", "Item 1", "Item 3" }, projection.Select(row => row?.ToString()));
+					Assert.Same(survivor, projection[2]);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		[Fact]
 		public Task UntemplatedGroupRangeEditsKeepScopedNotificationsAndSurvivingRows() =>
 			InvokeOnMainThreadAsync(() =>
 			{
