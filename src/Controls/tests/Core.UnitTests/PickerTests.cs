@@ -6693,6 +6693,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true)]
 		[InlineData(true, true)]
 		[InlineData(false, false, true)]
+		[InlineData(true, false, true)]
 		public void TypedWritableAncestorSelectionRetainsNotificationOrderWithIndependentItems(bool ancestorContextItems,
 			bool bindIndex = false, bool twoWritableItems = false)
 		{
@@ -6734,11 +6735,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
 
+			var previousWrites = previous.ItemWrites;
 			host.BindingContext = next;
 
 			Assert.Equal((0, (object)"A"), Assert.Single(observed));
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal("A", previous.SelectedItem);
+			Assert.Equal(previousWrites, previous.ItemWrites);
 			Assert.Equal("B", next.SelectedItem);
 			Assert.Equal(0, previous.SelectedIndex);
 			Assert.Equal(1, next.SelectedIndex);

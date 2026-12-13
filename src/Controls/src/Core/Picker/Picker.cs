@@ -903,7 +903,8 @@ namespace Microsoft.Maui.Controls
 					GetTwoWayTypedAncestorItemBinding(out _, allowMultipleWritableChildren: itemsSourceBinding is null ||
 						IsImplicitBinding(itemsSourceBinding) ||
 						IsContextIndependentItemsSource(itemsSourceBinding) ||
-						HasTemplatedParentSource(itemsSourceBinding)) is not null &&
+						HasTemplatedParentSource(itemsSourceBinding) ||
+						HasAncestorContextSource(itemsSourceBinding)) is not null &&
 					(((itemsSourceBinding is null || IsContextIndependentItemsSource(itemsSourceBinding)) && !_handlerItemsPending) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						 allowStableItemsMappingCustomization: independentItems,
