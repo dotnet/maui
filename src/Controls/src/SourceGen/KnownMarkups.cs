@@ -389,9 +389,9 @@ internal class KnownMarkups
 					context.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind),
 						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)styleNode, ""), diagnostic.Message));
 
-				if (result.Rules != null && (result.Rules.Count == 0 || Css.CssCodeGenerator.CanGuardCompiledCss(context.Compilation)))
+				if (result.Rules != null && (!result.RequiresCssEnabled || Css.CssCodeGenerator.CanGuardCompiledCss(context.Compilation)))
 				{
-					value = Css.CssCodeGenerator.EmitCreateCompiled(result.Rules);
+					value = Css.CssCodeGenerator.EmitCreateCompiled(result.Rules, result.RequiresCssEnabled);
 					return true;
 				}
 			}

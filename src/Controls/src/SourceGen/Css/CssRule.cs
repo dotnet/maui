@@ -24,8 +24,9 @@ sealed record CssDiagnostic(CssDiagnosticKind Kind, string Message, int Line, in
 
 /// <summary>
 /// The rules of a stylesheet, or <see langword="null"/> rules when it can't be compiled and must be parsed at runtime.
+/// A declaration block requires CSS support even if the parser discards it.
 /// </summary>
-sealed record CssParseResult(IReadOnlyList<CssRule>? Rules, IReadOnlyList<CssDiagnostic> Diagnostics);
+sealed record CssParseResult(IReadOnlyList<CssRule>? Rules, IReadOnlyList<CssDiagnostic> Diagnostics, bool RequiresCssEnabled);
 
 /// <summary>A stylesheet read with the enhanced CSS grammar (<c>MauiEnhancedCssEnabled</c>), which always loads.</summary>
 sealed record CssEnhancedParseResult(Microsoft.Maui.Controls.StyleSheets.CssParsedSheet Sheet, IReadOnlyList<CssDiagnostic> Diagnostics);

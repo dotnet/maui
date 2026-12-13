@@ -336,9 +336,10 @@ label { color: white; }
 	}
 
 	[Theory]
-	[InlineData("label { color: red; }", true)]
-	[InlineData("label {", false)]
-	public void InlineXamlCssIsCompiled(string css, bool hasRules)
+	[InlineData("label { color: red; }", true, true)]
+	[InlineData("label {", false, true)]
+	[InlineData("label /* { */", false, false)]
+	public void InlineXamlCssIsCompiled(string css, bool hasRules, bool requiresCss)
 	{
 		var xaml = $$"""
 <?xml version="1.0" encoding="utf-8" ?>
@@ -350,15 +351,15 @@ label { color: white; }
 """;
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), new AdditionalXamlFile("InlinePage.xaml", xaml));
 
-		if (hasRules)
-			Assert.Empty(result.Diagnostics);
-		else
+		if (!hasRules && requiresCss)
 			Assert.Equal("MAUIG1051", Assert.Single(result.Diagnostics).Id);
+		else
+			Assert.Empty(result.Diagnostics);
 
 		var generated = result.GeneratedTrees.Single(t => t.FilePath.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase));
 		var guards = generated.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<ConditionalExpressionSyntax>().Where(
 			node => node.Condition.ToString() == "global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledCssEnabled");
-		if (!hasRules)
+		if (!requiresCss)
 		{
 			Assert.Empty(guards);
 			Assert.Contains("StyleSheet.CreateCompiled(global::System.Array.Empty<", generated.ToString(), StringComparison.Ordinal);
@@ -367,7 +368,7 @@ label { color: white; }
 
 		var guard = Assert.Single(guards);
 		Assert.Contains("StyleSheet.CreateCompiled(", guard.WhenTrue.ToString(), StringComparison.Ordinal);
-		Assert.Contains("\"color\", \"red\"", guard.WhenTrue.ToString(), StringComparison.Ordinal);
+		Assert.Contains(hasRules ? "\"color\", \"red\"" : "global::System.Array.Empty<", guard.WhenTrue.ToString(), StringComparison.Ordinal);
 		Assert.IsType<ThrowExpressionSyntax>(guard.WhenFalse);
 		Assert.DoesNotContain("CompiledCssRule", guard.WhenFalse.ToString(), StringComparison.Ordinal);
 	}
@@ -487,14 +488,15 @@ label { color: white; }
 	}
 
 	[Theory]
-	[InlineData(true)]
-	[InlineData(false)]
-	public void EnhancedCssFallsBackWhenEnhancedApisAreMissing(bool hasLegacyGuard)
+	[InlineData(true, "label { color: red; }", false)]
+	[InlineData(false, "label { color: red; }", false)]
+	[InlineData(false, "label {", true)]
+	public void EnhancedCssFallsBackWhenEnhancedApisAreMissing(bool hasLegacyGuard, string css, bool hasIgnoredRule)
 	{
-		const string xaml = """
+		var xaml = $$"""
 <local:LegacyCssPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:local="clr-namespace:Test" x:Class="Test.InlinePage">
 	<local:LegacyCssPage.Sheet>
-		<StyleSheet>label { color: red; }</StyleSheet>
+		<StyleSheet>{{css}}</StyleSheet>
 	</local:LegacyCssPage.Sheet>
 </local:LegacyCssPage>
 """;
@@ -526,7 +528,10 @@ namespace Test
 			[new AdditionalCssFile("Legacy.css", "label { color: red; }", TargetPath: "Legacy.css", Enhanced: true),
 			 new AdditionalXamlFile("InlinePage.xaml", xaml, Enhanced: true)]);
 
-		Assert.Empty(result.Diagnostics);
+		if (hasIgnoredRule)
+			Assert.Equal("MAUIG1051", Assert.Single(result.Diagnostics).Id);
+		else
+			Assert.Empty(result.Diagnostics);
 		var inline = result.GeneratedTrees.Single(t => t.FilePath.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)).ToString();
 		if (hasLegacyGuard)
 		{
@@ -538,7 +543,7 @@ namespace Test
 		else
 		{
 			Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".css.compiled.sg.cs", StringComparison.Ordinal));
-			Assert.Contains("StyleSheet.FromString(@\"label { color: red; }\")", inline, StringComparison.Ordinal);
+			Assert.Contains($"StyleSheet.FromString(@\"{css}\")", inline, StringComparison.Ordinal);
 			Assert.DoesNotContain("StyleSheet.CreateCompiled(", inline, StringComparison.Ordinal);
 		}
 		Assert.DoesNotContain("CreateCompiledEnhancedCss(", inline, StringComparison.Ordinal);
@@ -705,6 +710,58 @@ namespace Test
 	[Collection("Enhanced CSS runtime")]
 	public class EnhancedCssRuntimeTests
 	{
+		[Theory]
+		[InlineData("label {", true)]
+		[InlineData("label /* { */", false)]
+		public void GeneratedLegacyInlineCssPreservesDisabledBehavior(string css, bool throws)
+		{
+			const string cssSwitch = "Microsoft.Maui.RuntimeFeature.IsCssEnabled";
+			const string enhancedSwitch = "Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled";
+			var xaml = $$"""
+				<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.InlinePage">
+					<ContentPage.Resources>
+						<StyleSheet>{{css}}</StyleSheet>
+					</ContentPage.Resources>
+				</ContentPage>
+				""";
+			var code = """
+				namespace Test;
+				public partial class InlinePage : Microsoft.Maui.Controls.ContentPage
+				{
+					public InlinePage() => InitializeComponent();
+				}
+				""";
+			var compilation = CreateMauiCompilation($"LegacyInlineCss{Guid.NewGuid():N}")
+				.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code, cancellationToken: TestContext.Current.CancellationToken));
+			var result = RunGenerator<XamlGenerator>(compilation, new AdditionalXamlFile("InlinePage.xaml", xaml));
+			using var stream = new MemoryStream();
+			var emit = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+			Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+
+			var type = Assembly.Load(stream.ToArray()).GetType("Test.InlinePage", throwOnError: true)!;
+			var previousCss = Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledCssEnabled;
+			AppContext.TryGetSwitch(enhancedSwitch, out var previousEnhanced);
+			try
+			{
+				AppContext.SetSwitch(enhancedSwitch, false);
+				AppContext.SetSwitch(cssSwitch, true);
+				Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(type));
+				AppContext.SetSwitch(cssSwitch, false);
+				if (throws)
+				{
+					var exception = Assert.Throws<TargetInvocationException>(() => Activator.CreateInstance(type));
+					Assert.IsType<NotSupportedException>(exception.InnerException);
+				}
+				else
+					Assert.IsAssignableFrom<ContentPage>(Activator.CreateInstance(type));
+			}
+			finally
+			{
+				AppContext.SetSwitch(cssSwitch, previousCss);
+				AppContext.SetSwitch(enhancedSwitch, previousEnhanced);
+			}
+		}
+
 		[Theory]
 		[InlineData(2, true)]
 		[InlineData(32, true)]

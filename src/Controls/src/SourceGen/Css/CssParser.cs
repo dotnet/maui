@@ -74,7 +74,7 @@ static class CssParser
 			if (inStyle)
 				diagnostics.Add(new CssDiagnostic(CssDiagnosticKind.Ignored, "the last rule is not closed by '}' and is ignored.", position.Line, position.Column));
 
-			return new CssParseResult(rules, diagnostics);
+			return new CssParseResult(rules, diagnostics, RequiresCssEnabled: inStyle || rules.Count != 0);
 		}
 		catch (UnsupportedCssException e)
 		{
@@ -89,7 +89,7 @@ static class CssParser
 		CssParseResult FailsAtRuntime(string message, int line, int column)
 		{
 			diagnostics.Add(new CssDiagnostic(CssDiagnosticKind.FailsAtRuntime, message, line, column));
-			return new CssParseResult(null, diagnostics);
+			return new CssParseResult(null, diagnostics, RequiresCssEnabled: false);
 		}
 	}
 

@@ -176,18 +176,18 @@ static class CssCodeGenerator
 	static List<CssRule> ToRules(Microsoft.Maui.Controls.StyleSheets.CssParsedSheet sheet)
 		=> sheet.Rules.Select(r => new CssRule(r.Selector, r.Declarations) { Media = r.Media }).ToList();
 
-	/// <summary>Emits a guarded expression for legacy CSS inlined in XAML.</summary>
-	internal static string EmitCreateCompiled(IReadOnlyList<CssRule> rules)
+	/// <summary>Emits a legacy inline stylesheet expression, guarded if parsing reached a declaration block.</summary>
+	internal static string EmitCreateCompiled(IReadOnlyList<CssRule> rules, bool requiresCssEnabled)
 	{
 		var sb = new StringBuilder();
-		if (rules.Count != 0)
+		if (requiresCssEnabled)
 			sb.Append('(').Append(CssGuard(enhanced: false)).Append(" ? ");
 
 		sb.Append(StyleSheetExpression).Append(".CreateCompiled(");
 		EmitRuleArray(sb, rules, "");
 		sb.Append(')');
 
-		if (rules.Count != 0)
+		if (requiresCssEnabled)
 			sb.Append(" : throw new global::System.NotSupportedException(")
 				.Append(Literal("CSS stylesheets are disabled because no MauiCss items were found in the project. " +
 					"To enable CSS support, add <MauiCssEnabled>true</MauiCssEnabled> to your project file, " +
