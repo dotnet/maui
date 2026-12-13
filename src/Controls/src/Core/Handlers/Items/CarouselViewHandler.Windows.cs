@@ -760,7 +760,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| Math.Abs(container.ActualHeight - _scrollViewer.ViewportHeight) > CenteringTolerance))
 				return;
 
-			var previousItem = itemsView.CurrentItem;
+			var expectedItem = itemsView.CurrentItem;
 			var collectionChangeVersion = _collectionChangeVersion;
 
 			// PositionChanged runs before the Position mapper. Preserve any selection
@@ -770,6 +770,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			try
 			{
 				SetPositionFromScroll(position);
+				// A replacement source can change the selected item without changing Position.
+				if (IsInitialVerticalLoopSelectionActive(itemsView)
+					&& ReferenceEquals(CollectionViewSource, source)
+					&& collectionChangeVersion == _collectionChangeVersion && targetIndex == _initialVerticalLoopIndex
+					&& itemsView.Position == position && ReferenceEquals(itemsView.CurrentItem, expectedItem)
+					&& GetItemAtPosition(position) is ItemTemplateContext { Item: var targetItem }
+					&& !ReferenceEquals(expectedItem, targetItem))
+				{
+					expectedItem = targetItem;
+					SetCarouselViewCurrentItem(position);
+				}
 			}
 			finally
 			{
@@ -787,7 +798,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			CancelInitialVerticalLoopScroll();
-			if (!ReferenceEquals(itemsView.CurrentItem, previousItem)
+			if (!ReferenceEquals(itemsView.CurrentItem, expectedItem)
 				&& GetItemPositionInCarousel(itemsView.CurrentItem) >= 0)
 			{
 				UpdateCurrentItem();
