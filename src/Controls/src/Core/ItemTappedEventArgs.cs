@@ -17,7 +17,8 @@ namespace Microsoft.Maui.Controls
 			ItemIndex = itemIndex;
 		}
 
-		/// <summary>The group to which the tapped item belongs, or <see langword="null"/> when the items are not grouped.</summary>
+		/// <summary>The group associated with the tapped item.</summary>
+		/// <remarks>For <see cref="SelectableItemsView.ItemTapped"/>, this is <see langword="null"/> when the items are not grouped.</remarks>
 		public object Group { get; private set; }
 
 		/// <summary>The data item that the user tapped.</summary>
