@@ -15,6 +15,8 @@ namespace Microsoft.Maui.Handlers
 {
 	public partial class LayoutHandler : ViewHandler<ILayout, LayoutView>
 	{
+		const int MaxDecorativeProbeDepth = 32;
+
 		protected override LayoutView CreatePlatformView()
 		{
 			if (VirtualView == null)
@@ -132,7 +134,7 @@ namespace Microsoft.Maui.Handlers
 			ref Stack<(IView View, PlatformView Native, bool ExcludedByParent)>? pending)
 		{
 			// Only unusually deep templates need a worklist; keep the normal path allocation-free.
-			if (depth == 32)
+			if (depth == MaxDecorativeProbeDepth)
 			{
 				(pending ??= new()).Push((child, childPlatformView, excludedByParent));
 				return true;
@@ -369,14 +371,14 @@ namespace Microsoft.Maui.Handlers
 			int callbackVersion = useContentHierarchy ? Platform.SemanticExtensions.HandlerLifecycleCallbackVersion : 0;
 			bool removedDecoration = useContentHierarchy && GetType() == typeof(LayoutHandler)
 				&& PlatformView.GetType() == typeof(LayoutView)
-				&& IsShapeOrContentWithoutWindowCallbacks(existing)
+				&& IsDecorativeNativeTreeWithoutWindowCallbacks(existing, 0)
 				&& !Platform.SemanticExtensions.ChildCanChangeContentRole(PlatformView, existing);
 			existing.RemoveFromSuperview();
 			var targetIndex = VirtualView.GetLayoutHandlerIndex(child);
 			var nativeChild = child.ToPlatform(MauiContext);
 			bool addsDecoration = removedDecoration && targetIndex == index
 				&& (uint)index < (uint)VirtualView.Count && ReferenceEquals(VirtualView[index], child)
-				&& nativeChild.Superview is null && IsShapeOrContentWithoutWindowCallbacks(nativeChild)
+				&& nativeChild.Superview is null && IsDecorativeNativeTreeWithoutWindowCallbacks(nativeChild, 0)
 				&& IsStockDecorativeCandidate(child, nativeChild);
 			PlatformView.InsertSubview(nativeChild, targetIndex);
 			PlatformView.SetNeedsLayout();
@@ -386,22 +388,27 @@ namespace Microsoft.Maui.Handlers
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
-		static bool IsShapeOrContentWithoutWindowCallbacks(PlatformView view)
+		static bool IsDecorativeNativeTreeWithoutWindowCallbacks(PlatformView view, int depth)
 		{
-			while (view is Platform.ContentView { HasMovedToWindowListeners: false }
-				&& view.GetType() == typeof(Platform.ContentView))
-			{
-				var children = view.Subviews;
-				if (children.Length == 0)
-					return true;
-				if (children.Length != 1)
-					return false;
+			var type = view.GetType();
+			if (type == typeof(Platform.MauiShapeView))
+				return !((Platform.MauiShapeView)view).HasMovedToWindowListeners && view.Subviews.Length == 0;
 
-				view = children[0];
+			if (depth == MaxDecorativeProbeDepth || (type != typeof(Platform.ContentView) && type != typeof(LayoutView))
+				|| ((Platform.MauiView)view).HasMovedToWindowListeners)
+				return false;
+
+			var children = view.Subviews;
+			if (type == typeof(Platform.ContentView) && children.Length > 1)
+				return false;
+
+			for (int i = 0; i < children.Length; i++)
+			{
+				if (!IsDecorativeNativeTreeWithoutWindowCallbacks(children[i], depth + 1))
+					return false;
 			}
 
-			return view is Platform.MauiShapeView { HasMovedToWindowListeners: false }
-				&& view.GetType() == typeof(Platform.MauiShapeView) && view.Subviews.Length == 0;
+			return true;
 		}
 
 		public void UpdateZIndex(IView child)

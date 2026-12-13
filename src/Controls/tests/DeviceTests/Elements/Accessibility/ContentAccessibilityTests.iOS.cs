@@ -3594,18 +3594,18 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task LayoutReplacementOfDecorativeViewsDoesNotProbeExistingChildren(bool wrapInBorder) =>
+	[InlineData(DecorationWrapper.None)]
+	[InlineData(DecorationWrapper.Border)]
+	[InlineData(DecorationWrapper.Grid)]
+	[InlineData(DecorationWrapper.GridWithBorderWithGrid)]
+	public Task LayoutReplacementOfDecorativeViewsDoesNotProbeExistingChildren(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
-			View NewDecoration() => wrapInBorder ? new Border { Content = new BoxView() } : new BoxView();
-
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var layout = new VerticalStackLayout { sentinel };
 			for (int i = 0; i < 32; i++)
-				layout.Add(NewDecoration());
+				layout.Add(WrapDecoration(new BoxView(), wrapper));
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Items");
 			var handler = CreateHandler<CountingContentViewHandler>(host);
@@ -3613,28 +3613,30 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 			nativeSentinel.HiddenReads = 0;
 			for (int i = 1; i < layout.Count; i++)
-				layout[i] = NewDecoration();
+				layout[i] = WrapDecoration(new BoxView(), wrapper);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
 			var button = new Button { Text = "Action" };
-			layout[1] = wrapInBorder ? new Border { Content = button } : button;
+			layout[1] = WrapDecoration(button, wrapper);
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
-			layout[1] = NewDecoration();
+			layout[1] = WrapDecoration(new BoxView(), wrapper);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task LayoutReplacementWithBorderWindowListenerRefreshesAncestorRole(bool listenOnIncoming) =>
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public Task LayoutReplacementWithWindowListenerRefreshesAncestorRole(bool listenOnIncoming, bool nestedLayout) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var existing = new Border { Content = new BoxView() };
 			var incoming = new Border { Content = new BoxView() };
-			var layout = new VerticalStackLayout { sentinel, existing };
+			var layout = new VerticalStackLayout { sentinel, nestedLayout ? new Grid { existing } : existing };
 			var host = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(host, "Items");
 			CreateHandler<CountingContentViewHandler>(host);
@@ -3644,7 +3646,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			((IUIViewLifeCycleEvents)borderHandler.PlatformView).MovedToWindow += static (_, _) => { };
 
 			nativeSentinel.HiddenReads = 0;
-			layout[1] = incoming;
+			layout[1] = nestedLayout ? new Grid { incoming } : incoming;
 			Assert.True(nativeSentinel.HiddenReads > 0);
 		});
 
