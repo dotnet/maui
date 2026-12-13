@@ -150,7 +150,16 @@ namespace Microsoft.Maui.Handlers
 						&& ReferenceEquals(scrollHandler.ContainerView, childPlatformView)
 						&& ReferenceEquals(scrollView.Superview, childPlatformView)))
 				&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
-				return IsStockDecorativeContent(scrollContent, scrollView, depth, ref pending);
+				return IsStockDecorativeContent(scrollContent.PresentedContent, scrollView, depth, ref pending);
+
+			if (child is IRefreshView refreshContent
+				&& child.Handler is RefreshViewHandler refreshHandler && refreshHandler.GetType() == typeof(RefreshViewHandler)
+				&& RefreshViewHandler.PlatformViewFactory is null && refreshHandler.UsesOnlyFrameworkMappings
+				&& refreshHandler.PlatformView is { HasMovedToWindowListeners: false } refreshView
+				&& refreshView.GetType() == typeof(Platform.MauiRefreshView) && ReferenceEquals(refreshView, childPlatformView)
+				&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
+				return IsStockDecorativeContent((child as IContentView)?.PresentedContent ?? refreshContent.Content,
+					refreshView, depth, ref pending);
 
 			if (child is ILayout layout
 				&& child.Handler is LayoutHandler layoutHandler && layoutHandler.GetType() == typeof(LayoutHandler)
@@ -201,7 +210,7 @@ namespace Microsoft.Maui.Handlers
 				&& child.Handler is Platform.IStockDecorativeAccessibilityHandler stockAccessibilityHandler
 				&& stockAccessibilityHandler.GetStockAccessibilityContentHost(childPlatformView) is { } legacyHost
 				&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(childPlatformView)))
-				return IsStockDecorativeContent(legacyContent, legacyHost, depth, ref pending);
+				return IsStockDecorativeContent(legacyContent.PresentedContent, legacyHost, depth, ref pending);
 
 			return IsStockShape(child, childPlatformView)
 				|| (childPlatformView.GetType() == typeof(WrapperView)
@@ -326,15 +335,12 @@ namespace Microsoft.Maui.Handlers
 						: childPlatformView.AccessibilityElementsHidden)));
 		}
 
-		static bool IsStockDecorativeContent(IContentView view, PlatformView nativeHost, int depth,
-			ref Stack<(IView View, PlatformView Native, bool ExcludedByParent)>? pending)
-		{
-			var content = view.PresentedContent;
-			return content is null
+		static bool IsStockDecorativeContent(IView? content, PlatformView nativeHost, int depth,
+			ref Stack<(IView View, PlatformView Native, bool ExcludedByParent)>? pending) =>
+			content is null
 				|| (GetNativeRoot(content) is { } nativeContent
 					&& ReferenceEquals(nativeContent.Superview, nativeHost)
 					&& IsStockDecorativeCandidate(content, nativeContent, true, depth + 1, ref pending));
-		}
 
 		static PlatformView? GetNativeRoot(IView view) =>
 			view.Handler is IViewHandler handler

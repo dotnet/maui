@@ -1138,6 +1138,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ImageButton", true)]
 	[InlineData("Stepper", false)]
 	[InlineData("Stepper", true)]
+	[InlineData("RefreshView", false)]
+	[InlineData("RefreshView", true)]
 	public Task BindableLayoutExcludedStockItemsDoNotRescanAncestorAndRecoverTheirRole(string control, bool transparent) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1199,6 +1201,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
 					"ImageButton" => new ImageButton(),
 					"Stepper" => new Stepper(),
+					"RefreshView" => new RefreshView { Content = new BoxView() },
 					"ClippedSlider" => new Slider
 					{
 						Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) },
@@ -1213,6 +1216,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					SemanticProperties.SetDescription(templateItem, "CheckBox item");
 				else if (templateItem is ProgressBar)
 					SemanticProperties.SetDescription(templateItem, "Progress item");
+				else if (templateItem is RefreshView)
+					SemanticProperties.SetDescription(templateItem, "Refresh item");
 				if (transparent)
 					templateItem.Opacity = 0;
 				else
@@ -1274,6 +1279,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"ActivityIndicator" => Assert.IsType<MauiActivityIndicator>(Assert.IsType<ActivityIndicatorHandler>(itemHandler).PlatformView),
 				"ImageButton" => Assert.IsType<UIButton>(Assert.IsType<ImageButtonHandler>(itemHandler).PlatformView),
 				"Stepper" => Assert.IsType<UIStepper>(Assert.IsType<StepperHandler>(itemHandler).PlatformView),
+				"RefreshView" => Assert.IsType<MauiRefreshView>(Assert.IsType<RefreshViewHandler>(itemHandler).PlatformView),
 				_ => Assert.IsType<ButtonHandler>(itemHandler).PlatformView,
 			};
 			var nativeRoot = control is "Button" or "GridButton" or "ContentButton" or "BorderButton" or "Switch" or "ImageButton"
