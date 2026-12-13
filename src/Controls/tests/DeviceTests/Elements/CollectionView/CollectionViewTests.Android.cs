@@ -150,6 +150,146 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(SelectionMode.Single, false)]
+		[InlineData(SelectionMode.Single, true)]
+		[InlineData(SelectionMode.Multiple, false)]
+		[InlineData(SelectionMode.Multiple, true)]
+		public Task BindSelectionUsesCustomPositionMapping(SelectionMode mode, bool overrideAdapterPosition)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var rows = new[] { new SelectionRow(1), new SelectionRow(2) };
+				var collectionView = CreatePreselectedCollectionView(mode, rows, new SelectionRow(2));
+				using var adapter = new StableIdSelectionAdapter(collectionView, overrideAdapterPosition);
+				using var textView = new TextView(MauiContext.Context);
+				using var holder = new TextViewHolder(textView);
+
+				// The source maps by ID, while the adapter override can deliberately remap that ID.
+				int selectedPosition = overrideAdapterPosition ? 0 : 1;
+				adapter.OnBindViewHolder(holder, selectedPosition);
+				Assert.True(holder.IsSelected);
+				adapter.OnViewRecycled(holder);
+				adapter.OnBindViewHolder(holder, 1 - selectedPosition);
+				Assert.False(holder.IsSelected);
+				adapter.OnViewRecycled(holder);
+				Assert.Equal(2, adapter.ItemReads);
+			});
+		}
+
+		[Theory]
+		[InlineData(SelectionMode.Single)]
+		[InlineData(SelectionMode.Multiple)]
+		public Task BindSelectionOnlySelectsFirstEqualItem(SelectionMode mode)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var rows = new[] { new EqualSelectionRow(1), new EqualSelectionRow(1) };
+				var collectionView = CreatePreselectedCollectionView(mode, rows, new EqualSelectionRow(1));
+				using var adapter = new SelectableItemsViewAdapter<CollectionView, IItemsViewSource>(collectionView);
+				using var textView = new TextView(MauiContext.Context);
+				using var holder = new TextViewHolder(textView);
+
+				adapter.OnBindViewHolder(holder, 1);
+				Assert.False(holder.IsSelected);
+				adapter.OnViewRecycled(holder);
+				adapter.OnBindViewHolder(holder, 0);
+				Assert.True(holder.IsSelected);
+				adapter.OnViewRecycled(holder);
+				adapter.OnBindViewHolder(holder, 1);
+				Assert.False(holder.IsSelected);
+				adapter.OnViewRecycled(holder);
+			});
+		}
+
+		[Theory]
+		[InlineData(SelectionMode.Single)]
+		[InlineData(SelectionMode.Multiple)]
+		public Task CheckingSelectedPositionDoesNotAllocate(SelectionMode mode)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var rows = new[] { new SelectionRow(1), new SelectionRow(2) };
+				var collectionView = CreatePreselectedCollectionView(mode, rows, rows[0]);
+				using var adapter = new StableIdSelectionAdapter(collectionView, overrideAdapterPosition: false);
+				const int iterations = 128;
+				for (int i = 0; i < iterations; i++)
+					adapter.PositionIsSelected(i & 1);
+
+				int lookupsBefore = adapter.PositionLookupCalls;
+				int selectedCount = 0;
+				long before = System.GC.GetAllocatedBytesForCurrentThread();
+				for (int i = 0; i < iterations; i++)
+					if (adapter.PositionIsSelected(i & 1))
+						selectedCount++;
+				long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
+
+				Assert.Equal(iterations / 2, selectedCount);
+				Assert.Equal(iterations, adapter.PositionLookupCalls - lookupsBefore);
+				Assert.True(allocated < iterations * 16, $"Selection checks allocated {allocated} bytes.");
+			});
+		}
+
+		static CollectionView CreatePreselectedCollectionView(SelectionMode mode, object[] rows, object selection)
+		{
+			var collectionView = new CollectionView { ItemsSource = rows, SelectionMode = mode };
+			if (mode == SelectionMode.Single)
+				collectionView.SelectedItem = selection;
+			else
+				collectionView.SelectedItems.Add(selection);
+			return collectionView;
+		}
+
+		sealed class SelectionRow(int id)
+		{
+			public int Id { get; } = id;
+		}
+
+		sealed record EqualSelectionRow(int Id);
+
+		sealed class StableIdSelectionAdapter(CollectionView view, bool overrideAdapterPosition)
+			: SelectableItemsViewAdapter<CollectionView, IItemsViewSource>(view)
+		{
+			public int ItemReads => ((StableIdItemsSource)ItemsSource).ItemReads;
+			public int PositionLookupCalls { get; private set; }
+
+			protected override IItemsViewSource CreateItemsSource() => new StableIdItemsSource((SelectionRow[])ItemsView.ItemsSource);
+
+			public override int GetPositionForItem(object item)
+			{
+				PositionLookupCalls++;
+				return overrideAdapterPosition && item is SelectionRow { Id: 2 } ? 0 : base.GetPositionForItem(item);
+			}
+		}
+
+		sealed class StableIdItemsSource(SelectionRow[] rows) : IItemsViewSource
+		{
+			public int ItemReads { get; private set; }
+			public int Count => rows.Length;
+			public bool HasHeader { get; set; }
+			public bool HasFooter { get; set; }
+			public bool IsHeader(int position) => false;
+			public bool IsFooter(int position) => false;
+			public void Dispose() { }
+
+			public object GetItem(int position)
+			{
+				ItemReads++;
+				return rows[position];
+			}
+
+			public int GetPosition(object item)
+			{
+				for (int i = 0; i < rows.Length; i++)
+					if (item is SelectionRow row && rows[i].Id == row.Id)
+						return i;
+				return -1;
+			}
+		}
+
+		[Theory]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureAllItems)]
 		[InlineData(ItemsLayoutOrientation.Vertical, ItemSizingStrategy.MeasureFirstItem)]
 		[InlineData(ItemsLayoutOrientation.Horizontal, ItemSizingStrategy.MeasureAllItems)]
@@ -328,6 +468,112 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.True(header.Height > 0, "Header should be arranged");
 					Assert.True(footer.Height > 0, "Footer should be arranged");
 				});
+		}
+
+		[Theory]
+		[InlineData(0, false)]
+		[InlineData(1, false)]
+		[InlineData(2, false)]
+		[InlineData(0, true)]
+		[InlineData(1, true)]
+		[InlineData(2, true)]
+		public async Task EmptyViewFillsHeightAfterSwitchingToHorizontalLayout(int headerFooterKind, bool gridLayout)
+		{
+			SetupBuilder();
+
+			static Grid Header() => new Grid { WidthRequest = 45, HeightRequest = 35 };
+			static Grid Footer() => new Grid { WidthRequest = 65, HeightRequest = 50 };
+			IItemsLayout ItemsLayout(ItemsLayoutOrientation orientation) => gridLayout
+				? new GridItemsLayout(2, orientation)
+				: new LinearItemsLayout(orientation);
+
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 220,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Vertical),
+				EmptyView = new Grid { BackgroundColor = Colors.LightGray }
+			};
+
+			if (headerFooterKind == 1)
+			{
+				collectionView.HeaderTemplate = new DataTemplate(Header);
+				collectionView.FooterTemplate = new DataTemplate(Footer);
+			}
+			else if (headerFooterKind == 2)
+			{
+				collectionView.Header = "Header";
+				collectionView.Footer = "Footer";
+			}
+			else
+			{
+				collectionView.Header = Header();
+				collectionView.Footer = Footer();
+			}
+
+			await CreateHandlerAndAddToWindow<IWindowHandler>(new ContentPage { Content = collectionView }, async _ =>
+			{
+				var recyclerView = Assert.IsType<CollectionViewHandler>(collectionView.Handler).PlatformView;
+
+				async Task AssertEmptyViewHeight(bool horizontal)
+				{
+					await WaitForIssue40308Frames(recyclerView);
+					Assert.IsType<EmptyViewAdapter>(recyclerView.GetAdapter());
+
+					var empty = Assert.IsType<EmptyViewContentView>(
+						recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView);
+					Assert.True(recyclerView.Height > 0);
+					// This fix covers height only: horizontal EmptyView keeps its existing viewport width,
+					// so a nonzero-width header still places the footer beyond the initial viewport.
+					Assert.InRange(System.Math.Abs(recyclerView.Width - empty.Width), 0, 2);
+
+					if (horizontal)
+					{
+						Assert.Equal(0, empty.Top);
+						Assert.InRange(System.Math.Abs(recyclerView.Height - empty.Bottom), 0, 2);
+						Assert.InRange(System.Math.Abs(recyclerView.Height - empty.Height), 0, 2);
+						var content = Assert.IsType<Grid>(collectionView.EmptyView);
+						Assert.InRange(System.Math.Abs(collectionView.Height - content.Height), 0, 1);
+					}
+					else
+					{
+						Assert.InRange(empty.Height, 1, recyclerView.Height - 1);
+						if (headerFooterKind != 2)
+						{
+							int expectedHeight = recyclerView.Height - (int)recyclerView.Context.ToPixels(85);
+							Assert.InRange(System.Math.Abs(expectedHeight - empty.Height), 0, 2);
+						}
+					}
+				}
+
+				await AssertEmptyViewHeight(false);
+
+				collectionView.ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Horizontal);
+				await AssertEmptyViewHeight(true);
+
+				int previousHeight = recyclerView.Height;
+				int resizedHeight = (int)recyclerView.Context.ToPixels(180);
+				Assert.True(System.Math.Abs(previousHeight - resizedHeight) > 2);
+				collectionView.HeightRequest = 180;
+				await AssertEventually(() => recyclerView.Height != previousHeight
+					&& System.Math.Abs(recyclerView.Height - resizedHeight) <= 2);
+				await AssertEmptyViewHeight(true);
+
+				collectionView.ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Vertical);
+				await AssertEmptyViewHeight(false);
+
+				collectionView.ItemsLayout = ItemsLayout(ItemsLayoutOrientation.Horizontal);
+				await AssertEmptyViewHeight(true);
+
+				collectionView.ItemsSource = new[] { "Item" };
+				await WaitForIssue40308Frames(recyclerView);
+				Assert.IsNotType<EmptyViewAdapter>(recyclerView.GetAdapter());
+
+				collectionView.ItemsSource = null;
+				await AssertEmptyViewHeight(true);
+			});
 		}
 
 		[Fact(DisplayName = "CollectionView accessibility item count excludes Header and Footer")]
@@ -776,6 +1022,28 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Null(source.ElementAt(index));
 			Assert.Equal("First", source.ElementAt(0));
 			Assert.Equal("Second", source.ElementAt(1));
+		}
+
+		[Theory]
+		[InlineData(false, 2, 2, 3)]
+		[InlineData(true, 2, 3, 3)]
+		[InlineData(false, 3, -1, 4)]
+		[InlineData(true, 3, -1, 4)]
+		public void ObservableSourceGetPositionEnumeratesNonListOnce(bool hasHeader, int item, int expectedPosition, int expectedMoveNextCount)
+		{
+			SetupBuilder();
+			var items = new CountingObservableEnumerable(3);
+			using var source = new ObservableItemsSource(items, Application.Current, new MockCollectionChangedNotifier())
+			{
+				HasHeader = hasHeader
+			};
+
+			items.ResetCounts();
+			int position = source.GetPosition(item);
+
+			Assert.Equal(expectedPosition, position);
+			Assert.Equal(1, items.EnumerationCount);
+			Assert.Equal(expectedMoveNextCount, items.MoveNextCount);
 		}
 
 		[Fact]
@@ -1316,6 +1584,42 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True((bool)seenField.GetValue(handler));
 				Assert.Same(headerTemplate, lastTemplateField.GetValue(handler));
 			});
+		}
+
+		sealed class CountingObservableEnumerable(int count) : IEnumerable, INotifyCollectionChanged
+		{
+			public int EnumerationCount { get; private set; }
+			public int MoveNextCount { get; private set; }
+
+			event NotifyCollectionChangedEventHandler INotifyCollectionChanged.CollectionChanged
+			{
+				add { }
+				remove { }
+			}
+
+			public void ResetCounts()
+			{
+				EnumerationCount = 0;
+				MoveNextCount = 0;
+			}
+
+			public IEnumerator GetEnumerator()
+			{
+				EnumerationCount++;
+				return Enumerate();
+			}
+
+			IEnumerator Enumerate()
+			{
+				for (int i = 0; i < count; i++)
+				{
+					MoveNextCount++;
+					yield return i;
+				}
+
+				// Count the final MoveNext that returns false.
+				MoveNextCount++;
+			}
 		}
 
 		class MockCollectionChangedNotifier : ICollectionChangedNotifier

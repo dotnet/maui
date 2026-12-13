@@ -202,6 +202,1701 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public async Task ReentrantPopDoesNotPublishBeforeItsPush()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (RecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			var events = new List<string>();
+			Task<Page> pop = null;
+			window.ModalPushed += (_, _) => events.Add("pushed");
+			window.ModalPopped += (_, _) => events.Add("popped");
+			platform.PushBehavior = (_, _) => pop = window.Navigation.PopModalAsync();
+
+			await window.Navigation.PushModalAsync(modal);
+			await pop.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal(new[] { "pushed", "popped" }, events);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Null(modal.Parent);
+		}
+
+		[Fact]
+		public async Task NestedPushAndPopCompleteInsideOuterPlatformPush()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (RecordingModalNavigationPlatform)factory.Created[0];
+			var outer = new ContentPage();
+			var nested = new ContentPage();
+			platform.PushBehavior = (page, _) =>
+			{
+				if (page != outer)
+					return;
+
+				var push = window.Navigation.PushModalAsync(nested);
+				Assert.True(push.Wait(TimeSpan.FromSeconds(5)));
+				var pop = window.Navigation.PopModalAsync();
+				Assert.True(pop.Wait(TimeSpan.FromSeconds(5)));
+				Assert.Same(nested, pop.Result);
+			};
+
+			await window.Navigation.PushModalAsync(outer);
+
+			Assert.Same(outer, Assert.Single(window.Navigation.ModalStack));
+		}
+
+		[Fact]
+		public async Task DeferredPopRepushAndPopRunInOrder()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (RecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			var events = new List<string>();
+			Task<Page> firstPop = null;
+			Task repush = null;
+			Task<Page> secondPop = null;
+			bool first = true;
+			window.ModalPushed += (_, _) => events.Add("push");
+			window.ModalPopped += (_, _) => events.Add("pop");
+			platform.PushBehavior = (_, _) =>
+			{
+				if (!first)
+					return;
+				first = false;
+				firstPop = window.Navigation.PopModalAsync();
+				repush = window.Navigation.PushModalAsync(modal);
+				secondPop = window.Navigation.PopModalAsync();
+			};
+
+			await window.Navigation.PushModalAsync(modal);
+			Assert.Same(modal, await firstPop.WaitAsync(TimeSpan.FromSeconds(5)));
+			await repush.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Same(modal, await secondPop.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Equal(new[] { "push", "pop", "push", "pop" }, events);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Null(modal.Parent);
+		}
+
+		[Fact]
+		public Task LaterPushCanCompleteWhileQueuedPushIsPending() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var outer = new ContentPage();
+				var second = new ContentPage();
+				var third = new ContentPage();
+				var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Task<Page> pop = null;
+				Task secondPush = null;
+				platform.PushBehavior = (page, _) =>
+				{
+					if (page == outer)
+					{
+						pop = window.Navigation.PopModalAsync();
+						secondPush = window.Navigation.PushModalAsync(second);
+					}
+				};
+				platform.PushTaskBehavior = (page, _) =>
+				{
+					if (page != second)
+						return Task.CompletedTask;
+					started.SetResult();
+					return finish.Task;
+				};
+
+				await window.Navigation.PushModalAsync(outer);
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				var thirdPush = window.Navigation.PushModalAsync(third);
+				try
+				{
+					await thirdPush.WaitAsync(TimeSpan.FromSeconds(3));
+					Assert.False(secondPush.IsCompleted);
+					Assert.Contains(platform.Pushed, operation => operation.Page == third);
+				}
+				finally
+				{
+					finish.TrySetResult();
+				}
+
+				await Task.WhenAll(pop, secondPush, thirdPush).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(new[] { second, third }, window.Navigation.ModalStack);
+				Assert.Equal(new[] { second, third }, Host(window).PlatformModalStack);
+			});
+
+		[Fact]
+		public Task QueuedPushAllowsInlineNestedPushAndPop() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (RecordingModalNavigationPlatform)factory.Created[0];
+				var outer = new ContentPage();
+				var queued = new ContentPage();
+				var nested = new ContentPage();
+				Task<Page> pop = null;
+				Task queuedPush = null;
+				platform.PushBehavior = (page, _) =>
+				{
+					if (page == outer)
+					{
+						pop = window.Navigation.PopModalAsync();
+						queuedPush = window.Navigation.PushModalAsync(queued);
+					}
+					else if (page == queued)
+					{
+						var nestedPush = window.Navigation.PushModalAsync(nested);
+						Assert.True(nestedPush.Wait(TimeSpan.FromSeconds(5)));
+						var nestedPop = window.Navigation.PopModalAsync();
+						Assert.True(nestedPop.Wait(TimeSpan.FromSeconds(5)));
+						Assert.Same(nested, nestedPop.Result);
+					}
+				};
+
+				await window.Navigation.PushModalAsync(outer);
+				await Task.WhenAll(pop, queuedPush).WaitAsync(TimeSpan.FromSeconds(7));
+				Assert.Same(queued, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(queued, Assert.Single(Host(window).PlatformModalStack));
+			});
+
+		[Fact]
+		public Task ReplacementPushWaitsForDeferredPopInQueuedPushCallback() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var outer = new ContentPage();
+				var queued = new ContentPage();
+				var replacement = new ContentPage();
+				Task<Page> outerPop = null;
+				Task queuedPush = null;
+				Task<Page> queuedPop = null;
+				Task replacementPush = null;
+				platform.PushBehavior = (page, _) =>
+				{
+					if (page == outer)
+					{
+						outerPop = window.Navigation.PopModalAsync();
+						queuedPush = window.Navigation.PushModalAsync(queued);
+					}
+					else if (page == queued)
+					{
+						queuedPop = window.Navigation.PopModalAsync();
+						replacementPush = window.Navigation.PushModalAsync(replacement);
+					}
+				};
+
+				await window.Navigation.PushModalAsync(outer);
+				Assert.Same(outer, await outerPop.WaitAsync(TimeSpan.FromSeconds(5)));
+				await queuedPush.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(queued, await queuedPop.WaitAsync(TimeSpan.FromSeconds(5)));
+				await replacementPush.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(replacement, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(replacement, Assert.Single(Host(window).PlatformModalStack));
+				Assert.Null(queued.Parent);
+			});
+
+		[Fact]
+		public Task WorkScheduledByQueuedPushCanCompleteWhilePlatformTaskIsPending() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var outer = new ContentPage();
+				var second = new ContentPage();
+				var third = new ContentPage();
+				var follower = new ContentPage();
+				var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var allowLater = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Task<Page> pop = null;
+				Task secondPush = null;
+				Task followerPush = null;
+				Task later = null;
+				async Task PushLater()
+				{
+					await allowLater.Task;
+					await window.Navigation.PushModalAsync(third);
+				}
+				platform.PushBehavior = (page, _) =>
+				{
+					if (page == outer)
+					{
+						pop = window.Navigation.PopModalAsync();
+						secondPush = window.Navigation.PushModalAsync(second);
+						followerPush = window.Navigation.PushModalAsync(follower);
+					}
+					else if (page == second)
+						later = PushLater();
+				};
+				platform.PushTaskBehavior = (page, _) =>
+				{
+					if (page != second)
+						return Task.CompletedTask;
+					started.SetResult();
+					return finish.Task;
+				};
+
+				await window.Navigation.PushModalAsync(outer);
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				allowLater.SetResult();
+				try
+				{
+					await later.WaitAsync(TimeSpan.FromSeconds(3));
+					Assert.False(secondPush.IsCompleted);
+					Assert.Contains(platform.Pushed, operation => operation.Page == third);
+				}
+				finally
+				{
+					finish.TrySetResult();
+				}
+				await Task.WhenAll(pop, secondPush, followerPush, later).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(new[] { second, follower, third }, window.Navigation.ModalStack);
+				Assert.Equal(new[] { second, follower, third }, Host(window).PlatformModalStack);
+			});
+
+		[Fact]
+		public Task QueuedPushAllowsInlineNestedNavigationAfterPlatformAwait() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var outer = new ContentPage();
+				var queued = new ContentPage();
+				var nested = new ContentPage();
+				var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Task<Page> pop = null;
+				Task queuedPush = null;
+				platform.PushBehavior = (page, _) =>
+				{
+					if (page == outer)
+					{
+						pop = window.Navigation.PopModalAsync();
+						queuedPush = window.Navigation.PushModalAsync(queued);
+					}
+				};
+				platform.PushTaskBehavior = (page, _) =>
+				{
+					if (page != queued)
+						return Task.CompletedTask;
+					started.SetResult();
+					return finish.Task;
+				};
+				window.ModalPushed += (_, args) =>
+				{
+					if (args.Modal != queued)
+						return;
+					var nestedPush = window.Navigation.PushModalAsync(nested);
+					Assert.True(nestedPush.Wait(TimeSpan.FromSeconds(5)));
+					var nestedPop = window.Navigation.PopModalAsync();
+					Assert.True(nestedPop.Wait(TimeSpan.FromSeconds(5)));
+					Assert.Same(nested, nestedPop.Result);
+				};
+
+				await window.Navigation.PushModalAsync(outer);
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				finish.SetResult();
+				await Task.WhenAll(pop, queuedPush).WaitAsync(TimeSpan.FromSeconds(7));
+				Assert.Same(queued, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(queued, Assert.Single(Host(window).PlatformModalStack));
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task QueuedPushCanAwaitNestedPushBeforeItsQueuedFollower(bool yieldBeforeNestedPush) =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var outer = new ContentPage();
+				var queued = new ContentPage();
+				var nested = new ContentPage();
+				var follower = new ContentPage();
+				var events = new List<string>();
+				Task<Page> pop = null;
+				Task queuedPush = null;
+				Task followerPush = null;
+				window.ModalPushed += (_, args) =>
+					events.Add(args.Modal == outer ? "outer" : args.Modal == queued ? "queued" : args.Modal == nested ? "nested" : "follower");
+				platform.PushBehavior = (page, _) =>
+				{
+					if (page == outer)
+					{
+						pop = window.Navigation.PopModalAsync();
+						queuedPush = window.Navigation.PushModalAsync(queued);
+						followerPush = window.Navigation.PushModalAsync(follower);
+					}
+				};
+				platform.PushTaskBehavior = async (page, _) =>
+				{
+					if (page != queued)
+						return;
+					if (yieldBeforeNestedPush)
+						await Task.Yield();
+					await window.Navigation.PushModalAsync(nested);
+				};
+
+				await window.Navigation.PushModalAsync(outer);
+				await Task.WhenAll(pop, queuedPush, followerPush).WaitAsync(TimeSpan.FromSeconds(3));
+				Assert.Equal(yieldBeforeNestedPush
+					? new[] { "outer", "follower", "nested", "queued" }
+					: new[] { "outer", "nested", "queued", "follower" }, events);
+				var expectedStack = yieldBeforeNestedPush
+					? new[] { queued, follower, nested }
+					: new[] { queued, nested, follower };
+				Assert.Equal(expectedStack, window.Navigation.ModalStack);
+				Assert.Equal(expectedStack, Host(window).PlatformModalStack);
+			});
+
+		[Fact]
+		public Task LegacyPlatformCompletesAsyncNestedPushWithAnotherPushPending() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform();
+				AttachRootPage(window);
+				var platform = (RecordingModalNavigationPlatform)factory.Created[0];
+				var outer = new ContentPage();
+				var first = new ContentPage();
+				var nested = new ContentPage();
+				var follower = new ContentPage();
+				var events = new List<Page>();
+				Task<Page> pop = null;
+				Task firstPush = null;
+				Task followerPush = null;
+				window.ModalPushed += (_, args) => events.Add(args.Modal);
+				platform.PushBehavior = (page, _) =>
+				{
+					if (page == outer)
+					{
+						pop = window.Navigation.PopModalAsync();
+						firstPush = window.Navigation.PushModalAsync(first);
+						followerPush = window.Navigation.PushModalAsync(follower);
+					}
+				};
+				platform.PushTaskBehavior = async (page, _) =>
+				{
+					if (page != first)
+						return;
+					await Task.Yield();
+					await window.Navigation.PushModalAsync(nested);
+				};
+
+				await window.Navigation.PushModalAsync(outer);
+				await Task.WhenAll(pop, firstPush, followerPush).WaitAsync(TimeSpan.FromSeconds(3));
+				Assert.Contains(follower, events);
+				Assert.Contains(nested, events);
+				Assert.Contains(first, events);
+				Assert.True(events.IndexOf(follower) < events.IndexOf(nested));
+				Assert.True(events.IndexOf(nested) < events.IndexOf(first));
+			});
+
+		[Fact]
+		public Task LegacyPlatformAllowsLaterUnawaitedPushDuringPendingPush() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform();
+				AttachRootPage(window);
+				var platform = (RecordingModalNavigationPlatform)factory.Created[0];
+				var outer = new ContentPage();
+				var first = new ContentPage();
+				var nested = new ContentPage();
+				var follower = new ContentPage();
+				var events = new List<Page>();
+				var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var allowLater = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Task<Page> pop = null;
+				Task firstPush = null;
+				Task followerPush = null;
+				Task later = null;
+				window.ModalPushed += (_, args) => events.Add(args.Modal);
+				async Task PushLater()
+				{
+					await allowLater.Task;
+					await window.Navigation.PushModalAsync(nested);
+				}
+				platform.PushBehavior = (page, _) =>
+				{
+					if (page == outer)
+					{
+						pop = window.Navigation.PopModalAsync();
+						firstPush = window.Navigation.PushModalAsync(first);
+						followerPush = window.Navigation.PushModalAsync(follower);
+					}
+					else if (page == first)
+						later = PushLater();
+				};
+				platform.PushTaskBehavior = (page, _) =>
+				{
+					if (page != first)
+						return Task.CompletedTask;
+					started.SetResult();
+					return finish.Task;
+				};
+
+				await window.Navigation.PushModalAsync(outer);
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				allowLater.SetResult();
+				try
+				{
+					await later.WaitAsync(TimeSpan.FromSeconds(3));
+					Assert.False(firstPush.IsCompleted);
+				}
+				finally
+				{
+					finish.TrySetResult();
+				}
+				await Task.WhenAll(pop, firstPush, followerPush).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Contains(follower, events);
+				Assert.Contains(nested, events);
+				Assert.Contains(first, events);
+				Assert.True(events.IndexOf(follower) < events.IndexOf(nested));
+				Assert.True(events.IndexOf(nested) < events.IndexOf(first));
+			});
+
+		[Fact]
+		public async Task NestedPublishingAttemptDoesNotMaskUnpublishedOuterAttempt()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (RecordingModalNavigationPlatform)factory.Created[0];
+			var outer = new ContentPage();
+			var nested = new ContentPage();
+			var events = new List<string>();
+			Task<Page> outerPop = null;
+			window.ModalPushed += (_, args) =>
+			{
+				events.Add(args.Modal == nested ? "nested push" : "outer push");
+				if (args.Modal != nested)
+					return;
+				var nestedPop = window.Navigation.PopModalAsync();
+				Assert.True(nestedPop.Wait(TimeSpan.FromSeconds(5)));
+				Assert.Same(nested, nestedPop.Result);
+				outerPop = window.Navigation.PopModalAsync();
+				Assert.False(outerPop.IsCompleted);
+			};
+			window.ModalPopped += (_, args) => events.Add(args.Modal == nested ? "nested pop" : "outer pop");
+			platform.PushBehavior = (page, _) =>
+			{
+				if (page == outer)
+				{
+					var nestedPush = window.Navigation.PushModalAsync(nested);
+					Assert.True(nestedPush.Wait(TimeSpan.FromSeconds(5)));
+				}
+			};
+
+			await window.Navigation.PushModalAsync(outer);
+			Assert.Same(outer, await outerPop.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Equal(new[] { "nested push", "nested pop", "outer push", "outer pop" }, events);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+		}
+
+		[Fact]
+		public async Task DeferredPopFailureDoesNotFaultPublishedPush()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			var root = AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			Task<Page> pop = null;
+			var events = new List<string>();
+			window.ModalPushed += (_, _) => events.Add("push");
+			window.ModalPopped += (_, _) => events.Add("pop");
+			root.NavigatedTo += (_, args) =>
+			{
+				if (args.NavigationType == NavigationType.Pop)
+					throw new InvalidOperationException("pop navigated to");
+			};
+			platform.PushBehavior = (_, _) => pop = window.Navigation.PopModalAsync();
+
+			await window.Navigation.PushModalAsync(modal);
+			var error = await Assert.ThrowsAsync<InvalidOperationException>(async () => await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Equal("pop navigated to", error.Message);
+			Assert.Equal(new[] { "push", "pop" }, events);
+			Assert.Equal(ModalNavigationPushOutcome.Published, Assert.Single(platform.Completed).Outcome);
+		}
+
+		[Fact]
+		public async Task AbortedPushSettlesTiedPopWithoutPublishing()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			var root = AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			Task<Page> pop = null;
+			var events = new List<string>();
+			var app = window.Parent;
+			root.SendAppearing();
+			root.Disappearing += (_, _) => events.Add("root disappearing");
+			root.Appearing += (_, _) => events.Add("root appearing");
+			modal.Appearing += (_, _) => events.Add("modal appearing");
+			modal.Disappearing += (_, _) => events.Add("modal disappearing");
+			window.ModalPushed += (_, _) => events.Add("push");
+			window.ModalPopped += (_, _) => events.Add("pop");
+			root.NavigatedFrom += (_, _) => throw new InvalidOperationException("push navigated from");
+			platform.PushBehavior = (_, _) => pop = window.Navigation.PopModalAsync();
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+			Assert.Null(await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Equal(new[] { "root disappearing", "modal appearing", "modal disappearing", "root appearing" }, events);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Null(modal.Parent);
+			Assert.Empty(platform.Popped);
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+			GC.KeepAlive(app);
+		}
+
+		[Fact]
+		public async Task DestroyDuringPushCancelsPushAndTiedPop()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			var root = AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			Task<Page> pop = null;
+			var events = new List<string>();
+			bool nativePresented = false;
+			var app = window.Parent;
+			root.SendAppearing();
+			root.Disappearing += (_, _) => events.Add("root disappearing");
+			modal.Appearing += (_, _) => events.Add("modal appearing");
+			modal.Disappearing += (_, _) => events.Add("modal disappearing");
+			window.ModalPushed += (_, _) => events.Add("modal pushed");
+			window.ModalPopped += (_, _) => events.Add("modal popped");
+			platform.CompletedBehavior = (_, outcome) =>
+			{
+				events.Add(outcome.ToString());
+				nativePresented = false;
+			};
+			platform.PushBehavior = (_, _) =>
+			{
+				nativePresented = true;
+				pop = window.Navigation.PopModalAsync();
+				((IWindow)window).Destroying();
+				throw new ObjectDisposedException("window");
+			};
+
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => window.Navigation.PushModalAsync(modal));
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await pop);
+			Assert.Equal(ModalNavigationPushOutcome.Invalidated, Assert.Single(platform.Completed).Outcome);
+			Assert.Equal(new[] { "root disappearing", "modal appearing", "modal disappearing", "Invalidated" }, events);
+			Assert.False(nativePresented);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Same(window, modal.Parent);
+			GC.KeepAlive(app);
+		}
+
+		[Fact]
+		public async Task FailedPlatformPushCanRetryWithANewAttempt()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			int published = 0;
+			window.ModalPushed += (_, _) => published++;
+			platform.PushBehavior = (_, _) => throw new InvalidOperationException("platform push");
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+			Assert.Empty(platform.Completed);
+			Assert.Same(modal, Assert.Single(platform.Attempts).Page);
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+
+			var exceptionContext = new ExceptionRecordingSynchronizationContext();
+			var originalContext = SynchronizationContext.Current;
+			try
+			{
+				SynchronizationContext.SetSynchronizationContext(exceptionContext);
+				platform.Host.RequestSync();
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(originalContext);
+			}
+
+			Assert.Equal(2, platform.Attempts.Count);
+			Assert.NotSame(platform.Attempts[0], platform.Attempts[1]);
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, await platform.Attempts[1].Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+#if DEBUG
+			Assert.Equal("platform push", (await exceptionContext.Exception.WaitAsync(TimeSpan.FromSeconds(5))).Message);
+#endif
+			Assert.Empty(platform.Completed);
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Same(window, modal.Parent);
+
+			platform.PushBehavior = null;
+			platform.Host.RequestSync();
+			Assert.Equal(3, platform.Attempts.Count);
+			Assert.NotSame(platform.Attempts[1], platform.Attempts[2]);
+			Assert.Equal(ModalNavigationPushOutcome.Published, Assert.Single(platform.Completed).Outcome);
+			Assert.Equal(1, published);
+			Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+		}
+
+		[Fact]
+		public async Task FailedReconciliationOfPublishedRequestAbortsAttemptAndCanRetry()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			platform.IsReadyValue = false;
+			await window.Navigation.PushModalAsync(modal);
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+
+			platform.IsReadyValue = true;
+			platform.PushBehavior = (_, _) => throw new InvalidOperationException("retry failed");
+			var exceptionContext = new ExceptionRecordingSynchronizationContext();
+			var originalContext = SynchronizationContext.Current;
+			try
+			{
+				SynchronizationContext.SetSynchronizationContext(exceptionContext);
+				platform.Host.RequestSync();
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(originalContext);
+			}
+			var failed = Assert.Single(platform.Attempts);
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, await failed.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+#if DEBUG
+			Assert.Equal("retry failed", (await exceptionContext.Exception.WaitAsync(TimeSpan.FromSeconds(5))).Message);
+#endif
+			Assert.Empty(platform.Completed);
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Empty(Host(window).PlatformModalStack);
+
+			platform.PushBehavior = null;
+			platform.Host.RequestSync();
+			Assert.Equal(2, platform.Attempts.Count);
+			Assert.NotSame(failed, platform.Attempts[1]);
+			Assert.Equal(ModalNavigationPushOutcome.Published, await platform.Attempts[1].Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+		}
+
+		[Fact]
+		public Task RootChangeDuringPendingPushDoesNotDismissBeforeAbortCleanup() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var modal = new ContentPage();
+				var events = new List<string>();
+				Task<Page> pop = null;
+				platform.PushBehavior = (_, _) => pop = window.Navigation.PopModalAsync();
+				platform.PushTaskBehavior = (_, _) => pending.Task;
+				platform.PopBehavior = (_, _) => events.Add("platform pop");
+				platform.CompletedBehavior = (_, outcome) => events.Add(outcome.ToString());
+				window.ModalPushed += (_, _) => events.Add("modal pushed");
+				window.ModalPopped += (_, _) => events.Add("modal popped");
+
+				var push = window.Navigation.PushModalAsync(modal);
+				window.Page = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+				platform.Host.RequestSync();
+				try
+				{
+					Assert.Empty(events);
+				}
+				finally
+				{
+					pending.TrySetResult();
+				}
+				await push.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Null(await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Equal(new[] { "Aborted" }, events);
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Empty(Host(window).PlatformModalStack);
+				Assert.Null(modal.Parent);
+			});
+
+		[Fact]
+		public async Task SamePageRepushWaitsUntilAbortedCallbackReturns()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			var root = AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			var events = new List<string>();
+			Task repush = null;
+			bool fail = true;
+			root.NavigatedFrom += (_, _) =>
+			{
+				if (fail)
+				{
+					fail = false;
+					throw new InvalidOperationException("first push");
+				}
+			};
+			platform.PushBehavior = (_, _) => events.Add("platform push");
+			platform.CompletedBehavior = (_, outcome) =>
+			{
+				if (outcome != ModalNavigationPushOutcome.Aborted)
+					return;
+				events.Add("abort start");
+				repush = window.Navigation.PushModalAsync(modal);
+				events.Add("abort end");
+			};
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+			await repush.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Equal(new[] { "platform push", "abort start", "abort end", "platform push" }, events);
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SamePageRepushRetriesNavigatedToAfterCallbackThrows(bool useContainer)
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var page = new ContentPage();
+			Page modal = useContainer ? new NavigationPage(page) : page;
+			int navigatedTo = 0;
+			page.NavigatedTo += (_, _) =>
+			{
+				if (++navigatedTo == 1)
+					throw new InvalidOperationException("first NavigatedTo");
+			};
+
+			var error = await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+			Assert.Equal("first NavigatedTo", error.Message);
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+			Assert.Null(modal.Parent);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Equal(2, navigatedTo);
+			Assert.Equal(ModalNavigationPushOutcome.Published, platform.Completed[1].Outcome);
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SamePageRepushRestartsLifecycleAfterNavigatedToReplacesRoot(bool useContainer)
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var page = new ContentPage();
+			Page modal = useContainer ? new NavigationPage(page) : page;
+			var replacement = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+			int appearing = 0, disappearing = 0, navigatedTo = 0, published = 0;
+			page.Appearing += (_, _) => appearing++;
+			page.Disappearing += (_, _) => disappearing++;
+			page.NavigatedTo += (_, _) =>
+			{
+				if (++navigatedTo == 1)
+					window.Page = replacement;
+			};
+			window.ModalPushed += (_, _) => published++;
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+			Assert.Same(replacement, window.Page);
+			Assert.Null(modal.Parent);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Equal(0, published);
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Equal((2, 1, 2, 1), (appearing, disappearing, navigatedTo, published));
+			Assert.Equal(ModalNavigationPushOutcome.Published, platform.Completed[1].Outcome);
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+		}
+
+		[Fact]
+		public async Task ContainerNavigatedToAbandonmentDoesNotNotifyChild()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var child = new ContentPage();
+			var modal = new NavigationPage(child);
+			var replacement = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+			int containerNavigatedTo = 0, childNavigatedTo = 0;
+			modal.NavigatedTo += (_, _) =>
+			{
+				if (++containerNavigatedTo == 1)
+					window.Page = replacement;
+			};
+			child.NavigatedTo += (_, _) => childNavigatedTo++;
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Equal((1, 0), (containerNavigatedTo, childNavigatedTo));
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Equal((2, 1), (containerNavigatedTo, childNavigatedTo));
+			Assert.Equal(ModalNavigationPushOutcome.Published, platform.Completed[1].Outcome);
+		}
+
+		[Fact]
+		public async Task NavigatedToPromotingModalToRootBeforeThrowPreservesNavigationState()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+			modal.NavigatedTo += (_, _) =>
+			{
+				window.Page = modal;
+				throw new InvalidOperationException("promoted root");
+			};
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+			Assert.Same(modal, window.Page);
+			Assert.Same(window, modal.Parent);
+			Assert.True(modal.HasNavigatedTo);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+		}
+
+		[Fact]
+		public async Task PopDuringFailedPlatformPushCancelsItsRetainedRequest()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			var root = AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			Task<Page> pop = null;
+			var events = new List<string>();
+			var app = window.Parent;
+			root.SendAppearing();
+			root.Disappearing += (_, _) => events.Add("root disappearing");
+			root.Appearing += (_, _) => events.Add("root appearing");
+			modal.Appearing += (_, _) => events.Add("modal appearing");
+			modal.Disappearing += (_, _) => events.Add("modal disappearing");
+			window.ModalPushed += (_, _) => events.Add("modal pushed");
+			window.ModalPopped += (_, _) => events.Add("modal popped");
+			platform.PushBehavior = (_, _) =>
+			{
+				pop = window.Navigation.PopModalAsync();
+				throw new InvalidOperationException("platform push");
+			};
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+			Assert.Null(await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Equal(new[] { "root disappearing", "modal appearing", "modal disappearing", "root appearing" }, events);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Null(modal.Parent);
+			Assert.Empty(platform.Completed);
+			GC.KeepAlive(app);
+		}
+
+		[Fact]
+		public Task FailedPushWithTiedPopCannotReconcileBeforePopCleanup() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var modal = new ContentPage();
+				Task<Page> pop = null;
+				platform.PushBehavior = (_, _) =>
+				{
+					pop = window.Navigation.PopModalAsync();
+					throw new InvalidOperationException("platform push");
+				};
+
+				await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+				Assert.False(pop.IsCompleted);
+				platform.PushBehavior = null;
+				platform.Host.RequestSync();
+				Assert.Single(platform.Attempts);
+				Assert.Empty(Host(window).PlatformModalStack);
+
+				Assert.Null(await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Empty(Host(window).PlatformModalStack);
+				Assert.Null(modal.Parent);
+				Assert.Empty(platform.Completed);
+			});
+
+		[Fact]
+		public Task SyncBlockedByFailedPushPopContinuesAfterCleanup() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				var root = AttachRootPage(window);
+				var app = window.Parent;
+				root.SendAppearing();
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var modal = new ContentPage();
+				var replacement = new ContentPage();
+				Task<Page> pop = null;
+				Task replacementPush = null;
+				platform.PushBehavior = (_, _) =>
+				{
+					pop = window.Navigation.PopModalAsync();
+					throw new InvalidOperationException("platform push");
+				};
+				modal.Disappearing += (_, _) =>
+				{
+					platform.IsReadyValue = false;
+					replacementPush = window.Navigation.PushModalAsync(replacement);
+					platform.IsReadyValue = true;
+				};
+
+				await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+				platform.PushBehavior = null;
+				platform.Host.RequestSync();
+				Assert.Single(platform.Attempts);
+				Assert.Null(await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+				await replacementPush.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(replacement, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(replacement, Assert.Single(Host(window).PlatformModalStack));
+				Assert.Equal(ModalNavigationPushOutcome.Published, Assert.Single(platform.Completed).Outcome);
+				GC.KeepAlive(app);
+			});
+
+		[Fact]
+		public async Task FailedPushCleanupFailureFaultsTiedPopAndStillRevealsRoot()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			var root = AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			var events = new List<string>();
+			Task<Page> pop = null;
+			var app = window.Parent;
+			root.SendAppearing();
+			root.Appearing += (_, _) => events.Add("root appearing");
+			modal.Disappearing += (_, _) => throw new InvalidOperationException("disappearing");
+			platform.PushBehavior = (_, _) =>
+			{
+				pop = window.Navigation.PopModalAsync();
+				throw new InvalidOperationException("platform push");
+			};
+
+			var pushError = await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+			var popError = await Assert.ThrowsAsync<InvalidOperationException>(() => pop.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Equal("platform push", pushError.Message);
+			Assert.Equal("disappearing", popError.Message);
+			Assert.Equal(new[] { "root appearing" }, events);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Null(modal.Parent);
+			GC.KeepAlive(app);
+		}
+
+		[Fact]
+		public Task PopOfRunningQueuedPushDoesNotDismissLowerModalWhenPushAborts() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var lower = new ContentPage();
+				var outer = new ContentPage();
+				var modal = new ContentPage();
+				var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Task<Page> outerPop = null;
+				Task push = null;
+				await window.Navigation.PushModalAsync(lower);
+				lower.NavigatedFrom += (_, args) =>
+				{
+					if (args.NavigationType == NavigationType.Push && args.DestinationPage == modal)
+						throw new InvalidOperationException("abort queued push");
+				};
+				platform.PushBehavior = (page, _) =>
+				{
+					if (page == outer)
+					{
+						outerPop = window.Navigation.PopModalAsync();
+						push = window.Navigation.PushModalAsync(modal);
+					}
+				};
+				platform.PushTaskBehavior = (page, _) =>
+				{
+					if (page != modal)
+						return Task.CompletedTask;
+					started.SetResult();
+					return finish.Task;
+				};
+
+				await window.Navigation.PushModalAsync(outer);
+				await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				var pop = window.Navigation.PopModalAsync();
+				finish.SetResult();
+				Assert.Same(outer, await outerPop.WaitAsync(TimeSpan.FromSeconds(5)));
+				var error = await Assert.ThrowsAsync<InvalidOperationException>(() => push.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Equal("abort queued push", error.Message);
+				Assert.Null(await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Same(lower, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(lower, Assert.Single(Host(window).PlatformModalStack));
+				Assert.Same(window, lower.Parent);
+				Assert.Null(modal.Parent);
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task TiedPopCannotSilentlyRemoveADifferentModalAfterNestedPush(bool failOuterPush) =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var outer = new ContentPage();
+				var temporary = new ContentPage();
+				var nested = new ContentPage();
+				var finishTemporaryPop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var finishOuterPush = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Task<Page> temporaryPop = null;
+				Task<Page> outerPop = null;
+				Task nestedPush = null;
+				platform.PushBehavior = (page, _) =>
+				{
+					if (page != outer)
+						return;
+					var temporaryPush = window.Navigation.PushModalAsync(temporary);
+					Assert.True(temporaryPush.Wait(TimeSpan.FromSeconds(2)));
+					temporaryPop = window.Navigation.PopModalAsync();
+					nestedPush = window.Navigation.PushModalAsync(nested);
+					outerPop = window.Navigation.PopModalAsync();
+				};
+				platform.PushTaskBehavior = (page, _) =>
+					page == outer ? finishOuterPush.Task : Task.CompletedTask;
+				platform.PopTaskBehavior = (page, _) =>
+					page == temporary ? finishTemporaryPop.Task : Task.CompletedTask;
+
+				var outerPush = window.Navigation.PushModalAsync(outer);
+				finishTemporaryPop.SetResult();
+				Assert.Same(temporary, await temporaryPop.WaitAsync(TimeSpan.FromSeconds(5)));
+				await nestedPush.WaitAsync(TimeSpan.FromSeconds(5));
+				if (failOuterPush)
+				{
+					finishOuterPush.SetException(new InvalidOperationException("outer failed"));
+					await Assert.ThrowsAsync<InvalidOperationException>(() => outerPush.WaitAsync(TimeSpan.FromSeconds(5)));
+					Assert.Null(await outerPop.WaitAsync(TimeSpan.FromSeconds(5)));
+					Assert.Same(nested, Assert.Single(window.Navigation.ModalStack));
+					Assert.Same(nested, Assert.Single(Host(window).PlatformModalStack));
+					Assert.Null(outer.Parent);
+				}
+				else
+				{
+					finishOuterPush.SetResult();
+					await outerPush.WaitAsync(TimeSpan.FromSeconds(5));
+					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => outerPop.WaitAsync(TimeSpan.FromSeconds(5)));
+					Assert.Equal(new[] { outer, nested }, window.Navigation.ModalStack);
+					Assert.Equal(new[] { outer, nested }, Host(window).PlatformModalStack);
+				}
+				Assert.DoesNotContain(platform.Popped, operation => operation.Page == outer || operation.Page == nested);
+			});
+
+		[Fact]
+		public Task InvalidatedQueueDoesNotEraseNewScopeRunningOperation() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var oldPlatform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var outer = new ContentPage();
+				var queued = new ContentPage();
+				var newModal = new ContentPage();
+				var nested = new ContentPage();
+				var popStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var finishPop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				Task<Page> oldPop = null;
+				Task canceledPush = null;
+				oldPlatform.PushBehavior = (page, _) =>
+				{
+					if (page == outer)
+					{
+						oldPop = window.Navigation.PopModalAsync();
+						canceledPush = window.Navigation.PushModalAsync(queued);
+					}
+				};
+				oldPlatform.PopTaskBehavior = (_, _) =>
+				{
+					popStarted.SetResult();
+					return finishPop.Task;
+				};
+				await window.Navigation.PushModalAsync(outer);
+				await popStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				var marker = typeof(ModalNavigationManager).GetField("_runningQueuedOperation", BindingFlags.Instance | BindingFlags.NonPublic);
+				var oldMarker = marker.GetValue(window.ModalNavigationManager);
+				Assert.NotNull(oldMarker);
+				window.Handler = CreateHandler(factory);
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceledPush.WaitAsync(TimeSpan.FromSeconds(5)));
+				window.ModalPushed += (_, args) =>
+				{
+					if (args.Modal != newModal)
+						return;
+					var nestedPush = window.Navigation.PushModalAsync(nested);
+					Assert.True(nestedPush.Wait(TimeSpan.FromSeconds(2)));
+					var nestedPop = window.Navigation.PopModalAsync();
+					Assert.True(nestedPop.Wait(TimeSpan.FromSeconds(2)));
+				};
+				var newPush = window.Navigation.PushModalAsync(newModal);
+				for (int i = 0; i < 100 && ReferenceEquals(oldMarker, marker.GetValue(window.ModalNavigationManager)); i++)
+					await Task.Yield();
+				Assert.NotSame(oldMarker, marker.GetValue(window.ModalNavigationManager));
+				Assert.NotNull(marker.GetValue(window.ModalNavigationManager));
+				finishPop.SetResult();
+				await oldPop.WaitAsync(TimeSpan.FromSeconds(5));
+				await newPush.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Same(newModal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(newModal, Assert.Single(Host(window).PlatformModalStack));
+			});
+
+		[Fact]
+		public async Task RootChangeDuringRetryDoesNotPopAnAbortedPresentation()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			platform.PushBehavior = (_, _) => throw new InvalidOperationException("platform push");
+			await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+
+			var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			platform.PushBehavior = null;
+			platform.PushTaskBehavior = (_, _) => pending.Task;
+			platform.Host.RequestSync();
+			var retry = platform.Attempts[1];
+			window.Page = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+			pending.SetResult(true);
+
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, await retry.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Empty(platform.Popped);
+			Assert.Null(modal.Parent);
+		}
+
+		[Fact]
+		public async Task RootChangeDuringPlatformPushAbortsWithoutPublishing()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			int published = 0;
+			window.ModalPushed += (_, _) => published++;
+			platform.PushBehavior = (_, _) =>
+				window.Page = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Equal(0, published);
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Null(modal.Parent);
+		}
+
+		[Fact]
+		public Task FailedPlatformPushAfterRootChangeReleasesModalForReuse() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var modal = new ContentPage();
+				var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var failure = new InvalidOperationException("platform push");
+				var replacement = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+				int appearing = 0, disappearing = 0, replacementAppearing = 0, published = 0;
+				modal.Appearing += (_, _) => appearing++;
+				modal.Disappearing += (_, _) => disappearing++;
+				replacement.Appearing += (_, _) => replacementAppearing++;
+				window.ModalPushed += (_, _) => published++;
+				platform.PushTaskBehavior = (_, _) => pending.Task;
+
+				var push = window.Navigation.PushModalAsync(modal);
+				var attempt = Assert.Single(platform.Attempts);
+				window.Page = replacement;
+				pending.SetException(failure);
+
+				Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => push.WaitAsync(TimeSpan.FromSeconds(5))));
+				Assert.Equal(ModalNavigationPushOutcome.Aborted, await attempt.Completion);
+				Assert.Empty(platform.Completed);
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Empty(Host(window).PlatformModalStack);
+				Assert.Null(modal.Parent);
+				Assert.DoesNotContain(modal, window.LogicalChildrenInternal);
+				Assert.Equal(1, disappearing);
+				Assert.Equal(1, replacementAppearing);
+				Assert.Equal(0, published);
+
+				platform.PushTaskBehavior = null;
+				await window.Navigation.PushModalAsync(modal);
+				Assert.Equal(2, appearing);
+				Assert.Equal(1, published);
+			});
+
+		[Fact]
+		public async Task PromotingPendingModalToRootPreservesWindowOwnership()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+			var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			platform.PushTaskBehavior = (_, _) => pending.Task;
+
+			var push = window.Navigation.PushModalAsync(modal);
+			var attempt = Assert.Single(platform.Attempts);
+			Assert.False(push.IsCompleted);
+			window.Page = modal;
+			pending.SetResult();
+
+			await push.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, await attempt.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Same(modal, window.Page);
+			Assert.Same(window, modal.Parent);
+			Assert.Contains(modal, window.LogicalChildrenInternal);
+			Assert.Contains(modal, ((IVisualTreeElement)window).GetVisualChildren());
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Empty(platform.Popped);
+		}
+
+		[Fact]
+		public async Task TiedPopDoesNotDismissAfterItsRequestWasCleared()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			Task<Page> pop = null;
+			platform.PushBehavior = (_, _) => pop = window.Navigation.PopModalAsync();
+			window.ModalPushed += (_, _) =>
+				window.Page = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Null(await pop.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Equal(ModalNavigationPushOutcome.Published, Assert.Single(platform.Completed).Outcome);
+		}
+
+		[Fact]
+		public async Task InvalidationSettlesAnAttemptWhilePlatformPushIsPending()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			var root = AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task<Page> pop = null;
+			var modal = new ContentPage();
+			var events = new List<string>();
+			bool nativePresented = false;
+			var app = window.Parent;
+			root.SendAppearing();
+			root.Disappearing += (_, _) => events.Add("root disappearing");
+			modal.Appearing += (_, _) => events.Add("modal appearing");
+			modal.Disappearing += (_, _) => events.Add("modal disappearing");
+			window.ModalPushed += (_, _) => events.Add("modal pushed");
+			window.ModalPopped += (_, _) => events.Add("modal popped");
+			platform.PushBehavior = (_, _) =>
+			{
+				nativePresented = true;
+				pop = window.Navigation.PopModalAsync();
+			};
+			platform.CompletedBehavior = (_, outcome) =>
+			{
+				events.Add(outcome.ToString());
+				nativePresented = false;
+			};
+			platform.PushTaskBehavior = (_, _) => pending.Task;
+
+			var push = window.Navigation.PushModalAsync(modal);
+			Assert.False(push.IsCompleted);
+			((IWindow)window).Destroying();
+
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => push.WaitAsync(TimeSpan.FromSeconds(5)));
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pop.WaitAsync(TimeSpan.FromSeconds(5)));
+			var completed = Assert.Single(platform.Completed);
+			Assert.Equal(ModalNavigationPushOutcome.Invalidated, completed.Outcome);
+			Assert.Equal(ModalNavigationPushOutcome.Invalidated, await completed.Attempt.Completion);
+			Assert.Equal(new[] { "root disappearing", "modal appearing", "modal disappearing", "Invalidated" }, events);
+			Assert.False(nativePresented);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Same(window, modal.Parent);
+			pending.SetResult(true);
+			GC.KeepAlive(app);
+		}
+
+		[Fact]
+		public Task DestroyedPendingPushNeedsReconciliationAfterHandlerReattachment() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var first = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var modal = new ContentPage();
+				Task<Page> pop = null;
+				first.PushBehavior = (_, _) => pop = window.Navigation.PopModalAsync();
+				first.PushTaskBehavior = (_, _) => pending.Task;
+
+				var push = window.Navigation.PushModalAsync(modal);
+				((IWindow)window).Destroying();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => push.WaitAsync(TimeSpan.FromSeconds(5)));
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pop.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(window, modal.Parent);
+				Assert.Empty(Host(window).PlatformModalStack);
+
+				window.Handler = CreateHandler(factory);
+				ForceResolvePlatform(window);
+				var second = (LifecycleRecordingModalNavigationPlatform)factory.Created[1];
+				Assert.Equal(1, second.PageAttachedCount);
+				Assert.Empty(second.Attempts);
+				Assert.Empty(Host(window).PlatformModalStack);
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+
+				second.Host.RequestSync();
+				Assert.Equal(ModalNavigationPushOutcome.Published,
+					await Assert.Single(second.Attempts).Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(window, modal.Parent);
+				pending.SetResult();
+			});
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task ReplacementPlatformRequestsSyncWhenReady(bool readyAtAttachment) =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				int created = 0;
+				var (window, _, factory) = CreateWindowWithPlatform(host =>
+					new LifecycleRecordingModalNavigationPlatform(host)
+					{
+						IsReadyValue = created++ == 0 || readyAtAttachment,
+						PageAttachedBehavior = host.RequestSync
+					});
+				AttachRootPage(window);
+				var first = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var modal = new ContentPage();
+				first.PushTaskBehavior = (_, _) => pending.Task;
+				var push = window.Navigation.PushModalAsync(modal);
+				((IWindow)window).Destroying();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => push.WaitAsync(TimeSpan.FromSeconds(5)));
+
+				window.Handler = CreateHandler(factory);
+				ForceResolvePlatform(window);
+				var second = (LifecycleRecordingModalNavigationPlatform)factory.Created[1];
+				if (!readyAtAttachment)
+				{
+					Assert.Empty(second.Attempts);
+					Assert.Empty(Host(window).PlatformModalStack);
+					second.IsReadyValue = true;
+					second.Host.RequestSync();
+				}
+
+				Assert.Equal(ModalNavigationPushOutcome.Published,
+					await Assert.Single(second.Attempts).Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+				pending.SetResult();
+			});
+
+		[Fact]
+		public Task HandlerReplacementReconcilesAnInvalidatedPendingPush() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var first = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var modal = new ContentPage();
+				var events = new List<string>();
+				Task<Page> pop = null;
+				bool oldNativePresented = false;
+				first.PushBehavior = (_, _) =>
+				{
+					oldNativePresented = true;
+					pop = window.Navigation.PopModalAsync();
+				};
+				first.PushTaskBehavior = (_, _) => pending.Task;
+				first.CompletedBehavior = (_, outcome) =>
+				{
+					events.Add(outcome.ToString());
+					oldNativePresented = false;
+				};
+				window.ModalPushed += (_, _) => events.Add("modal pushed");
+				window.ModalPopped += (_, _) => events.Add("modal popped");
+
+				var push = window.Navigation.PushModalAsync(modal);
+				window.Handler = CreateHandler(factory);
+				Host(window).RequestSync();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => push.WaitAsync(TimeSpan.FromSeconds(5)));
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pop.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.False(oldNativePresented);
+				Assert.Equal(2, factory.Created.Count);
+				var second = (LifecycleRecordingModalNavigationPlatform)factory.Created[1];
+				await Assert.Single(second.Attempts).Completion.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(new[] { "Invalidated", "modal pushed" }, events);
+				Assert.Equal(ModalNavigationPushOutcome.Published, Assert.Single(second.Completed).Outcome);
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+				Assert.Same(window, modal.Parent);
+				pending.SetResult();
+			});
+
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, false, true)]
+		public Task HandlerReplacementPublishesPendingPushOnCurrentPlatform(bool useBuiltIn, bool replacePendingLegacy, bool throwInNavigatedTo) =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var first = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var pendingLegacy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var modal = new ContentPage();
+				var events = new List<string>();
+				first.PushTaskBehavior = (_, _) => pending.Task;
+				var navigationFailure = new InvalidOperationException("navigated to");
+				modal.NavigatedTo += (_, _) =>
+				{
+					events.Add("navigated to");
+					if (throwInNavigatedTo)
+						throw navigationFailure;
+				};
+				window.ModalPushed += (_, _) =>
+				{
+					events.Add("pushed");
+					published.TrySetResult();
+				};
+				window.ModalPopped += (_, _) => events.Add("popped");
+
+				var push = window.Navigation.PushModalAsync(modal);
+				var legacyFactory = useBuiltIn ? null : new StubModalNavigationPlatformFactory(host =>
+					new RecordingModalNavigationPlatform(host)
+					{
+						PushTaskBehavior = replacePendingLegacy ? (_, _) => pendingLegacy.Task : null
+					});
+				try
+				{
+					window.Handler = CreateHandler(legacyFactory);
+					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => push.WaitAsync(TimeSpan.FromSeconds(5)));
+					if (throwInNavigatedTo)
+					{
+						var exceptionContext = new ExceptionRecordingSynchronizationContext();
+						var originalContext = SynchronizationContext.Current;
+						try
+						{
+							SynchronizationContext.SetSynchronizationContext(exceptionContext);
+							Host(window).RequestSync();
+						}
+						finally
+						{
+							SynchronizationContext.SetSynchronizationContext(originalContext);
+						}
+#if DEBUG
+						Assert.Same(navigationFailure, await exceptionContext.Exception.WaitAsync(TimeSpan.FromSeconds(5)));
+#endif
+					}
+					else
+					{
+						Host(window).RequestSync();
+					}
+
+					if (replacePendingLegacy)
+					{
+						Assert.Empty(events);
+						var finalFactory = new StubModalNavigationPlatformFactory(host =>
+							new RecordingModalNavigationPlatform(host) { PushBehavior = (_, _) => events.Add("final presentation") });
+						window.Handler = CreateHandler(finalFactory);
+						Host(window).RequestSync();
+						pendingLegacy.SetResult();
+					}
+
+					await published.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					var expected = replacePendingLegacy
+						? new[] { "final presentation", "navigated to", "pushed" }
+						: new[] { "navigated to", "pushed" };
+					Assert.Equal(expected, events);
+					Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+					Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+					Assert.Contains(modal, ((IVisualTreeElement)window).GetVisualChildren());
+					Assert.Same(modal, await window.Navigation.PopModalAsync());
+					Assert.Equal("popped", events[^1]);
+					Assert.Equal(expected.Length + 1, events.Count);
+				}
+				finally
+				{
+					pending.SetResult();
+					pendingLegacy.TrySetResult();
+				}
+			});
+
+		[Fact]
+		public async Task InvalidationCancelsQueuedOperationsBehindPendingPop()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task<Page> pop = null;
+			Task queuedPush = null;
+			Task<Page> queuedPop = null;
+			platform.PushBehavior = (_, _) =>
+			{
+				pop = window.Navigation.PopModalAsync();
+				queuedPush = window.Navigation.PushModalAsync(new ContentPage());
+				queuedPop = window.Navigation.PopModalAsync();
+			};
+			platform.PopTaskBehavior = (_, _) =>
+			{
+				started.TrySetResult(true);
+				return pending.Task;
+			};
+
+			await window.Navigation.PushModalAsync(new ContentPage());
+			await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			((IWindow)window).Destroying();
+
+			try
+			{
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queuedPush.WaitAsync(TimeSpan.FromSeconds(5)));
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queuedPop.WaitAsync(TimeSpan.FromSeconds(5)));
+			}
+			finally
+			{
+				pending.SetResult(true);
+				await pop.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+		}
+
+		[Fact]
+		public async Task DestroyDuringModalPushedReportsPublished()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			window.ModalPushed += (_, _) => ((IWindow)window).Destroying();
+
+			await window.Navigation.PushModalAsync(new ContentPage());
+
+			Assert.Equal(ModalNavigationPushOutcome.Published, Assert.Single(platform.Completed).Outcome);
+		}
+
+		[Fact]
+		public async Task TerminalCallbackFailureIsReportedByTheOwningPush()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			platform.CompletedBehavior = (_, _) => throw new InvalidOperationException("callback");
+
+			var error = await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(new ContentPage()));
+
+			Assert.Equal("callback", error.Message);
+			var completed = Assert.Single(platform.Completed);
+			Assert.Equal(ModalNavigationPushOutcome.Published, completed.Outcome);
+			Assert.Equal(ModalNavigationPushOutcome.Published, await completed.Attempt.Completion);
+		}
+
+		[Fact]
+		public async Task PushAndTerminalCallbackFailuresAreBothReported()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			var root = AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			root.NavigatedFrom += (_, _) => throw new InvalidOperationException("navigation");
+			platform.CompletedBehavior = (_, _) => throw new ArgumentException("callback");
+
+			var error = await Assert.ThrowsAsync<AggregateException>(() => window.Navigation.PushModalAsync(new ContentPage()));
+
+			Assert.Collection(error.InnerExceptions,
+				e => Assert.Equal("navigation", e.Message),
+				e => Assert.Equal("callback", e.Message));
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+		}
+
+		[Fact]
+		public async Task AbortLifecycleFailureStillNotifiesPlatformAndPreservesFailures()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			var root = AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			var app = window.Parent;
+			root.SendAppearing();
+			root.NavigatedFrom += (_, _) => throw new InvalidOperationException("navigation");
+			modal.Disappearing += (_, _) => throw new InvalidOperationException("disappearing");
+			platform.CompletedBehavior = (_, _) => throw new InvalidOperationException("callback");
+
+			var error = await Assert.ThrowsAsync<AggregateException>(() => window.Navigation.PushModalAsync(modal));
+			Assert.Collection(error.Flatten().InnerExceptions,
+				e => Assert.Equal("navigation", e.Message),
+				e => Assert.Equal("disappearing", e.Message),
+				e => Assert.Equal("callback", e.Message));
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Null(modal.Parent);
+			GC.KeepAlive(app);
+		}
+
+		[Fact]
+		public async Task AbortDetachFailureStillNotifiesPlatformAndPreservesFailures()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			var root = AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage();
+			root.NavigatedFrom += (_, _) => throw new InvalidOperationException("navigation");
+			modal.ParentChanged += (_, _) =>
+			{
+				if (modal.Parent is null)
+					throw new InvalidOperationException("detach");
+			};
+
+			var error = await Assert.ThrowsAsync<AggregateException>(() => window.Navigation.PushModalAsync(modal));
+			Assert.Collection(error.Flatten().InnerExceptions,
+				e => Assert.Equal("navigation", e.Message),
+				e => Assert.Equal("detach", e.Message));
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, await Assert.Single(platform.Attempts).Completion);
+		}
+
+		[Fact]
 		public void FactoryIsCalledExactlyOncePerWindow()
 		{
 			var (window, _, factory) = CreateWindowWithPlatform();
@@ -1414,7 +3109,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
-		sealed class RecordingModalNavigationPlatform : IModalNavigationPlatform
+		class RecordingModalNavigationPlatform : IModalNavigationPlatform
 		{
 			public RecordingModalNavigationPlatform(IModalNavigationHost host)
 			{
@@ -1492,6 +3187,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				DisposeCount++;
 				DisposeBehavior?.Invoke();
+			}
+		}
+
+		sealed class LifecycleRecordingModalNavigationPlatform : RecordingModalNavigationPlatform, IModalNavigationPlatformWithPushLifecycle
+		{
+			public LifecycleRecordingModalNavigationPlatform(IModalNavigationHost host) : base(host)
+			{
+			}
+
+			public List<ModalNavigationPushAttempt> Attempts { get; } = new();
+
+			public Task PushModalAsync(Page modal, bool animated, ModalNavigationPushAttempt attempt)
+			{
+				Attempts.Add(attempt);
+				return base.PushModalAsync(modal, animated);
+			}
+
+			public List<(ModalNavigationPushAttempt Attempt, ModalNavigationPushOutcome Outcome)> Completed { get; } = new();
+			public Action<ModalNavigationPushAttempt, ModalNavigationPushOutcome> CompletedBehavior { get; set; }
+
+			public void OnModalPushCompleted(ModalNavigationPushAttempt attempt, ModalNavigationPushOutcome outcome)
+			{
+				Completed.Add((attempt, outcome));
+				CompletedBehavior?.Invoke(attempt, outcome);
 			}
 		}
 	}
