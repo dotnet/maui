@@ -61,6 +61,8 @@ namespace Microsoft.Maui.Handlers
 		public static async Task MapSourceAsync(IImageHandler handler, IImage image) =>
 			await handler.SourceLoader.UpdateImageSourceAsync();
 
+		internal bool MayReloadSourceOnWindowChange => _imageSourcePartLoader?.SourceManager.IsResolutionDependent == true;
+
 		public void OnWindowChanged()
 		{
 			// The platform view can move out of its window after the handler was disconnected,

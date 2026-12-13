@@ -420,6 +420,9 @@ namespace Microsoft.Maui.Handlers
 					&& !((Platform.MauiLabel)view).HasMovedToWindowListeners
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(view) && view.Subviews.Length == 0;
 
+			if (type == typeof(Platform.MauiImageView))
+				return ((Platform.MauiImageView)view).IsStockImageWithoutWindowActions && view.Subviews.Length == 0;
+
 			if (depth == MaxDecorativeProbeDepth)
 				return false;
 
@@ -434,7 +437,9 @@ namespace Microsoft.Maui.Handlers
 
 				// ButtonHandler needs a wrapper even when it has no clip.
 				return !Platform.SemanticExtensions.IsAccessibleBranch(wrapper)
-					&& wrappedSubviews[0] is UIButton button && IsStockButtonNativeTree(button);
+					&& (wrappedSubviews[0] is UIButton button && IsStockButtonNativeTree(button)
+						|| wrappedSubviews[0].GetType() == typeof(Platform.MauiImageView)
+							&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrappedSubviews[0], depth + 1));
 			}
 
 			if ((type != typeof(Platform.ContentView) && type != typeof(LayoutView))

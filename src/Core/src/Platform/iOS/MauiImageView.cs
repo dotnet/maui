@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
+using Microsoft.Maui.Handlers;
 using ObjCRuntime;
 using UIKit;
 
@@ -26,6 +27,14 @@ namespace Microsoft.Maui.Platform
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = IUIViewLifeCycleEvents.UnconditionalSuppressMessage)]
 		EventHandler? _movedToWindow;
 		internal bool HasMovedToWindowListeners => _movedToWindow is not null;
+
+		internal bool IsStockImageWithoutWindowActions =>
+			!HasMovedToWindowListeners
+			&& _handler?.TryGetTarget(out var handler) == true
+			&& handler is ImageHandler { UsedPlatformViewFactory: false, UsesOnlyFrameworkMappings: true } image
+			&& image.GetType() == typeof(ImageHandler)
+			&& ReferenceEquals(image.PlatformView, this)
+			&& !image.MayReloadSourceOnWindowChange;
 
 		event EventHandler IUIViewLifeCycleEvents.MovedToWindow
 		{

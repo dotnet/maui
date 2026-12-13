@@ -4476,6 +4476,70 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task LayoutReplacementOfHiddenImagesDoesNotRescanAncestor(bool clipped) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			Image CreateHiddenImage() => new()
+			{
+				IsVisible = false,
+				Clip = clipped ? new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) } : null,
+			};
+
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var layout = new VerticalStackLayout { sentinel };
+			for (int i = 0; i < 16; i++)
+				layout.Add(CreateHiddenImage());
+
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Actions");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			int updates = handler.SemanticsUpdates;
+			nativeSentinel.HiddenReads = 0;
+			for (int i = 1; i < layout.Count; i++)
+				layout[i] = CreateHiddenImage();
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+
+			var native = Assert.IsType<MauiImageView>(layout[1].Handler?.PlatformView);
+			var lifecycle = (IUIViewLifeCycleEvents)native;
+			EventHandler listener = static (_, _) => { };
+			lifecycle.MovedToWindow += listener;
+			try
+			{
+				layout[1] = CreateHiddenImage();
+				Assert.True(handler.SemanticsUpdates > updates);
+				Assert.True(handler.PlatformView.IsAccessibilityElement);
+			}
+			finally
+			{
+				lifecycle.MovedToWindow -= listener;
+			}
+
+			var customImage = CreateHiddenImage();
+			var mapper = new PropertyMapper<IImage, IImageHandler>(ImageHandler.Mapper).TrackFrameworkMappings();
+			mapper.AppendToMapping(nameof(IView.Visibility), (_, _) => nativeSentinel.IsAccessibilityElement = true);
+			var customHandler = new ImageHandler(mapper);
+			customHandler.SetMauiContext(handler.MauiContext!);
+			customImage.Handler = customHandler;
+			layout[1] = customImage;
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			nativeSentinel.IsAccessibilityElement = false;
+			layout[1] = CreateHiddenImage();
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			var visible = new Image();
+			SemanticProperties.SetDescription(visible, "Visible replacement");
+			AutomationProperties.SetIsInAccessibleTree(visible, true);
+			layout[1] = visible;
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
 	[InlineData(false, false, false)]
 	[InlineData(true, false, false)]
 	[InlineData(false, true, false)]
