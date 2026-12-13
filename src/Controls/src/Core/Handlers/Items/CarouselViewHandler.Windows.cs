@@ -777,7 +777,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ListViewBase.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
 		}
 
-		void CompleteInitialVerticalLoopScroll(int? scrolledPosition = null, bool publishSelectionBeforeScrolled = false)
+		void CompleteInitialVerticalLoopScroll(int? scrolledPosition = null)
 		{
 			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
 			var source = CollectionViewSource;
@@ -795,8 +795,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var centerWithoutSnapPoints = CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
 			var deferCompletion = scrolledPosition.HasValue
 				&& Math.Abs(container.ActualHeight - _scrollViewer.ViewportHeight) > CenteringTolerance;
-			if (scrolledPosition is int reportedPosition && (reportedPosition != position
-				|| (deferCompletion && !publishSelectionBeforeScrolled)))
+			if (scrolledPosition is int reportedPosition && reportedPosition != position)
 				return;
 
 			var expectedItem = itemsView.CurrentItem;
@@ -1035,7 +1034,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollEvent = args;
 			try
 			{
-				CompleteInitialVerticalLoopScroll(args.CenterItemIndex, publishSelectionBeforeScrolled: true);
+				CompleteInitialVerticalLoopScroll(args.CenterItemIndex);
 				if (ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 					base.SendScrolled(itemsView, args);
 			}
