@@ -1086,7 +1086,12 @@ namespace Microsoft.Maui.Controls
 		internal virtual void OnResourcesChanged(object sender, ResourcesChangedEventArgs e)
 		{
 			if (e == ResourcesChangedEventArgs.StyleSheets)
-				ApplyStyleSheets();
+			{
+				if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+					StyleSheets.CssCascade.OnResourceScopeChanged(this);
+				else
+					ApplyStyleSheets();
+			}
 			else
 				OnResourcesChangedKeys(e.Keys, e.Resolver, e.IsRemoval);
 		}
@@ -1154,7 +1159,7 @@ namespace Microsoft.Maui.Controls
 			OnResourcesChangedKeys(newResources?.MergedResourcesKeys, ResolveValue);
 			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled
 				&& (oldResources?.StyleSheets is { Count: > 0 } || newResources?.StyleSheets is { Count: > 0 }))
-				ApplyStyleSheets();
+				StyleSheets.CssCascade.OnResourceScopeChanged(this);
 		}
 
 		Func<string, object> _resourceKeyResolver;

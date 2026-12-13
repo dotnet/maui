@@ -64,7 +64,10 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_reparentReplays;
 
-		enum WalkKind { Subtree, Class, Children, Reparent, State, ValueState, ThicknessRefresh, ActiveThicknessRefresh, ParentValueRefresh }
+		[ThreadStatic]
+		static Dictionary<Element, (int Count, bool Pending)>? s_resourceScopeReplays;
+
+		enum WalkKind { Subtree, Class, Children, Reparent, ResourceScope, State, ValueState, ThicknessRefresh, ActiveThicknessRefresh, ParentValueRefresh }
 
 		public static void ApplyInScope(Element element, bool parentChanged)
 		{
@@ -73,6 +76,15 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				QueueCallbackReplay(element, WalkKind.Reparent, ref s_reparentReplays);
 			else
 				Apply(element, element.GetStyleSheetsInScope(cascadeOrder: true));
+		}
+
+		public static void OnResourceScopeChanged(Element element)
+		{
+			// Several replacements can arrive before replay. Read the current scope when the replay runs.
+			if (s_walking)
+				QueueCallbackReplay(element, WalkKind.ResourceScope, ref s_resourceScopeReplays);
+			else
+				ApplyInScope(element, parentChanged: false);
 		}
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
@@ -113,6 +125,12 @@ namespace Microsoft.Maui.Controls.StyleSheets
 							reparentReplays[next.Element] = (reparentReplays[next.Element].Count, false);
 						ApplySubtree(next.Element, next.Element.GetStyleSheetsInScope(cascadeOrder: true));
 					}
+					else if (next.Kind == WalkKind.ResourceScope)
+					{
+						if (s_resourceScopeReplays is { } resourceScopeReplays)
+							resourceScopeReplays[next.Element] = (resourceScopeReplays[next.Element].Count, false);
+						ApplySubtree(next.Element, next.Element.GetStyleSheetsInScope(cascadeOrder: true));
+					}
 					else if (next.Kind == WalkKind.ParentValueRefresh)
 					{
 						if (s_parentValueReplays is { } parentValueReplays)
@@ -143,6 +161,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				s_parentValueReplays = null;
 				s_childrenReplays = null;
 				s_reparentReplays = null;
+				s_resourceScopeReplays = null;
 				s_walking = false;
 			}
 		}

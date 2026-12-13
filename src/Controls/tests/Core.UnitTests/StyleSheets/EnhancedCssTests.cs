@@ -386,6 +386,52 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void ReplacingStylesheetResourcesDuringCssCallbacksHasBoundedReplays()
+		{
+			var label = new Label();
+			var dimmed = StyleSheet.FromString("label { opacity: 0.2; }");
+			var faded = StyleSheet.FromString("label { opacity: 0.5; }");
+			var changes = 0;
+			var feedback = true;
+			label.PropertyChanged += (_, e) =>
+			{
+				if (feedback && e.PropertyName == nameof(Label.Opacity) && ++changes < 8)
+					label.Resources = new ResourceDictionary { label.Opacity == 0.5 ? dimmed : faded };
+			};
+
+			label.Resources = new ResourceDictionary { faded };
+
+			Assert.InRange(changes, 2, 7);
+			feedback = false;
+			label.Resources = new ResourceDictionary();
+			Assert.Equal(1, label.Opacity);
+		}
+
+		[Fact]
+		public void ResourceChangesDuringCssCallbacksApplyOnlyTheLatestScope()
+		{
+			var label = new Label();
+			var changes = new List<double>();
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(Label.Opacity))
+					return;
+
+				changes.Add(label.Opacity);
+				if (changes.Count == 1)
+				{
+					label.Resources = new ResourceDictionary { StyleSheet.FromString("label { opacity: 0.2; }") };
+					label.Resources.Add(StyleSheet.FromString("label { opacity: 0.4; }"));
+					label.Resources = new ResourceDictionary { StyleSheet.FromString("label { opacity: 0.7; }") };
+				}
+			};
+
+			label.Resources = new ResourceDictionary { StyleSheet.FromString("label { opacity: 0.5; }") };
+
+			Assert.Equal(new[] { 0.5, 0.7 }, changes);
+		}
+
+		[Fact]
 		public void FontWeightInheritsEffectiveParentValueAndTracksChanges()
 		{
 			var parent = new Label { StyleId = "parent", FontAttributes = FontAttributes.Bold | FontAttributes.Italic };
