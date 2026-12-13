@@ -232,6 +232,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData("Subclass")]
+		[InlineData("Composite")]
 #if ANDROID
 		[InlineData("Equivalent")]
 #endif
