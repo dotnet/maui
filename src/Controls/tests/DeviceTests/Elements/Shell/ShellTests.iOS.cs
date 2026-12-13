@@ -1264,6 +1264,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, true, true, true, false)]
 		[InlineData(false, true, false, true, true, false)]
 		[InlineData(true, true, true, true, true, false)]
+		[InlineData(false, false, false, false, true, false)]
+		[InlineData(true, false, false, false, true, false)]
 		[InlineData(false, true, false, true, true, true)]
 		[InlineData(true, true, false, true, true, true)]
 		public async Task MoreTabAbsoluteRoutePreparesModalBeforeSelection(bool useShellHandler, bool extendModalStack, bool retainNonModalPrefix, bool replaceModal, bool dropNonModalSuffix, bool matchDormantContinuation)
@@ -1335,6 +1337,7 @@ namespace Microsoft.Maui.DeviceTests
 					await shell.GoToAsync($"//MoreTabs/Tab1/{route}?id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
 					var modal = Assert.IsType<MoreTabModalPage>(Assert.Single(shell.Navigation.ModalStack));
 					Assert.Equal("old", modal.QueryId);
+					int modalQueryCount = modal.QueryCount;
 					modal.Title = "Unsaved edit";
 					var tabs = shell.CurrentItem;
 					var moreTab = tabs.Items[5];
@@ -1392,6 +1395,7 @@ namespace Microsoft.Maui.DeviceTests
 						{
 							Assert.Same(modal, shell.Navigation.ModalStack[0]);
 							Assert.Equal("Unsaved edit", modal.Title);
+							Assert.Equal(modalQueryCount + 1, modal.QueryCount);
 						}
 						if (retainNonModalPrefix)
 						{
