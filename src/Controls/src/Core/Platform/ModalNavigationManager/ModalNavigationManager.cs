@@ -629,14 +629,14 @@ namespace Microsoft.Maui.Controls.Platform
 			attempt.Completed = true;
 			_activePushAttempts.Remove(attempt);
 
-			bool abortingAcceptedPush = outcome == ModalNavigationPushOutcome.Aborted && attempt.PlatformSucceeded &&
-				IsCurrentPlatformScope(attempt.Platform, attempt.Generation);
-			if (abortingAcceptedPush)
-				_abortingPushCallbacks.Add(attempt);
-
-			if (abortingAcceptedPush)
+			// A failed platform push can be retried only while its managed request still exists.
+			if (outcome == ModalNavigationPushOutcome.Aborted &&
+				IsCurrentPlatformScope(attempt.Platform, attempt.Generation) &&
+				(attempt.PlatformSucceeded || !_modalPages.Contains(attempt.Request)))
 			{
-				RemovePlatformModalAt(attempt.PlatformIndex);
+				_abortingPushCallbacks.Add(attempt);
+				if (attempt.PlatformSucceeded)
+					RemovePlatformModalAt(attempt.PlatformIndex);
 				if (!_platformModalPages.Contains(attempt.Request.Page))
 					_pendingPopAnimations.Remove(attempt.Request.Page);
 				attempt.CallbackException = RemoveUnpublishedRequest(attempt);

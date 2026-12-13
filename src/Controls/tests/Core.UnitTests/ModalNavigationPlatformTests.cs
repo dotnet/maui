@@ -1418,6 +1418,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public Task FailedPlatformPushAfterRootChangeReleasesModalForReuse() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var modal = new ContentPage();
+				var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var failure = new InvalidOperationException("platform push");
+				var replacement = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+				int appearing = 0, disappearing = 0, replacementAppearing = 0, published = 0;
+				modal.Appearing += (_, _) => appearing++;
+				modal.Disappearing += (_, _) => disappearing++;
+				replacement.Appearing += (_, _) => replacementAppearing++;
+				window.ModalPushed += (_, _) => published++;
+				platform.PushTaskBehavior = (_, _) => pending.Task;
+
+				var push = window.Navigation.PushModalAsync(modal);
+				var attempt = Assert.Single(platform.Attempts);
+				window.Page = replacement;
+				pending.SetException(failure);
+
+				Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => push.WaitAsync(TimeSpan.FromSeconds(5))));
+				Assert.Equal(ModalNavigationPushOutcome.Aborted, await attempt.Completion);
+				Assert.Empty(platform.Completed);
+				Assert.Empty(window.Navigation.ModalStack);
+				Assert.Empty(Host(window).PlatformModalStack);
+				Assert.Null(modal.Parent);
+				Assert.DoesNotContain(modal, window.LogicalChildrenInternal);
+				Assert.Equal(1, disappearing);
+				Assert.Equal(1, replacementAppearing);
+				Assert.Equal(0, published);
+
+				platform.PushTaskBehavior = null;
+				await window.Navigation.PushModalAsync(modal);
+				Assert.Equal(2, appearing);
+				Assert.Equal(1, published);
+			});
+
+		[Fact]
 		public async Task PromotingPendingModalToRootPreservesWindowOwnership()
 		{
 			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
