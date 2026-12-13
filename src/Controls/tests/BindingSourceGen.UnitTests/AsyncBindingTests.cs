@@ -1270,6 +1270,45 @@ public class AsyncBindingTests
 	}
 
 	[Theory]
+	[InlineData("(await (vm.Child?.EchoAsync(new { Name = \"ready\" }) ?? Task.FromResult(new { Name = \"missing\" }))).Name")]
+	[InlineData("(await Task.FromResult(vm.Child?.Echo(new { Name = \"ready\" })))?.Name ?? \"missing\"")]
+	[InlineData("(await Task.FromResult(vm.Child?.EchoPair(new { Name = \"ready\" })))?.Item1.Name ?? \"missing\"")]
+	public void ExplicitAsyncGetterPreservesConditionalAccessWithAnonymousResult(string expression)
+	{
+		var source = $$"""
+			using System.ComponentModel;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { public Child? Child { get; init; } }
+			public sealed class Child : INotifyPropertyChanged
+			{
+				public int Calls { get; private set; }
+				public Task<T> EchoAsync<T>(T value) { Calls++; return Task.FromResult(value); }
+				public T Echo<T>(T value) { Calls++; return value; }
+				public (T, int) EchoPair<T>(T value) => (value, ++Calls);
+				public event PropertyChangedEventHandler? PropertyChanged;
+				public void Refresh() => PropertyChanged?.Invoke(this, new(null));
+			}
+			public static class Scenario
+			{
+				public static (string, string, int, int) Run()
+				{
+					var child = new Child();
+					var label = new Label();
+					label.SetBinding(Label.TextProperty, Binding.Create(static async (VM vm) => {{expression}}));
+					label.BindingContext = new VM();
+					var missing = label.Text;
+					label.BindingContext = new VM { Child = child };
+					var callsAfterAssignment = child.Calls;
+					child.Refresh();
+					return (missing, label.Text, callsAfterAssignment, child.Calls);
+				}
+			}
+			""";
+		Assert.Equal(("missing", "ready", 1, 2), Assert.IsType<(string, string, int, int)>(RunScenario(source)));
+	}
+
+	[Theory]
 	[InlineData("await Read()")]
 	[InlineData("await Run(Read)")]
 	public void ExplicitAsyncGetterReportsEnclosingLocalFunctionAtTheCaller(string expression)

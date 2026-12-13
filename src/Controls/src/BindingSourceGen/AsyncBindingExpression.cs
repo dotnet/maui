@@ -94,7 +94,10 @@ public static class AsyncBindingExpression
 		{
 			var receiver = (ExpressionSyntax)Visit(node.Expression)!;
 			var resultType = model.GetTypeInfo(node).Type;
-			if (resultType is null or { TypeKind: TypeKind.Error } or { SpecialType: SpecialType.System_Void })
+			var containsAnonymousType = resultType is not null && ContainsAnonymousType(resultType);
+			var needsAnonymousLift = containsAnonymousType && resultType is { IsValueType: true }
+				&& !SymbolEqualityComparer.Default.Equals(resultType, model.GetTypeInfo(node.WhenNotNull).Type);
+			if (resultType is null or { TypeKind: TypeKind.Error } or { SpecialType: SpecialType.System_Void } || needsAnonymousLift)
 			{
 				_conditionalReceivers.Push(null);
 				var statement = (ExpressionSyntax)Visit(node.WhenNotNull)!;
@@ -114,6 +117,8 @@ public static class AsyncBindingExpression
 			_conditionalReceivers.Push(local);
 			var branch = (ExpressionSyntax)Visit(node.WhenNotNull)!;
 			_conditionalReceivers.Pop();
+			if (containsAnonymousType)
+				return SyntaxFactory.ParseExpression($"(({receiver}) is {{ }} {local} ? ({branch}) : default)");
 			var format = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
 				SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 			var typeName = resultType.ToDisplayString(format);
