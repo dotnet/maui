@@ -1209,9 +1209,13 @@ namespace Microsoft.Maui.DeviceTests
 		public Task VerticalEmptyViewWaitsForFooterHeightFromInheritedIsEnabledTrigger(Type footerType) =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(footerType);
 
-		[Fact]
-		public Task VerticalEmptyViewWaitsForFooterHeightFromBoundIsEnabledOnDisabledParent() =>
-			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(FooterContentViewWithDisabledHeight));
+		[Theory]
+		[InlineData(typeof(FooterContentViewWithDisabledHeight))]
+		[InlineData(typeof(FooterGridWithDisabledHeight))]
+		[InlineData(typeof(HorizontalFooterStackWithDisabledHeight))]
+		[InlineData(typeof(VerticalFooterStackWithDisabledHeight))]
+		public Task VerticalEmptyViewWaitsForFooterHeightFromBoundIsEnabledOnDisabledParent(Type footerType) =>
+			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(footerType, bindIsEnabled: true);
 
 		[Fact]
 		public Task VerticalEmptyViewWaitsForTranslatedHorizontalStackFooterHeightOnDisabledParent() =>
@@ -1245,11 +1249,10 @@ namespace Microsoft.Maui.DeviceTests
 		public Task VerticalEmptyViewWaitsForFooterHeightFromChildTrigger() =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(ContentView), triggerOnChild: true);
 
-		async Task AssertVerticalEmptyViewWaitsForInheritedFooterHeight(Type footerType, bool triggerOnChild = false, bool bindBackground = false, bool addEmptyChild = false, bool addCustomGridChild = false, bool addEmptyGridSibling = false)
+		async Task AssertVerticalEmptyViewWaitsForInheritedFooterHeight(Type footerType, bool triggerOnChild = false, bool bindBackground = false, bool addEmptyChild = false, bool addCustomGridChild = false, bool addEmptyGridSibling = false, bool bindIsEnabled = false)
 		{
 			SetupBuilder();
 			bool useBoundZeroHeight = footerType == typeof(FooterContentView) || footerType == typeof(HorizontalFooterStack);
-			bool useBoundIsEnabled = footerType == typeof(FooterContentViewWithDisabledHeight);
 			bool useBoundTranslation = footerType == typeof(HorizontalFooterStackWithDisabledHeight);
 			bool useBoundScale = footerType == typeof(VerticalFooterStackWithDisabledHeight);
 			bool useBoundRotation = footerType == typeof(FooterGridWithDisabledHeight);
@@ -1273,7 +1276,7 @@ namespace Microsoft.Maui.DeviceTests
 						: useBoundScale ? new VerticalFooterStackWithDisabledHeight()
 						: useBoundRotation ? new FooterGridWithDisabledHeight()
 						: footerType == typeof(FooterContentView) ? new FooterContentView()
-						: useBoundIsEnabled ? new FooterContentViewWithDisabledHeight()
+						: footerType == typeof(FooterContentViewWithDisabledHeight) ? new FooterContentViewWithDisabledHeight()
 						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
 						: footerType == typeof(Grid) ? new Grid()
 						: new ContentView();
@@ -1293,7 +1296,7 @@ namespace Microsoft.Maui.DeviceTests
 							grid.Add(new Grid());
 						grid.Add(triggerTarget);
 					}
-					if (!bindBackground && !useBoundIsEnabled && !useBoundTranslation && !useBoundScale &&
+					if (!bindBackground && !bindIsEnabled && !useBoundTranslation && !useBoundScale &&
 						!useBoundRotation && !addCustomGridChild)
 					{
 						triggerTarget.Triggers.Add(new Trigger(triggerTarget.GetType())
@@ -1305,7 +1308,7 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					if (bindBackground)
 						footer.SetBinding(VisualElement.BackgroundProperty, new Binding(".", source: new SolidColorBrush(Colors.Red)));
-					else if (useBoundIsEnabled)
+					else if (bindIsEnabled)
 						footer.SetBinding(VisualElement.IsEnabledProperty, new Binding(".", source: true));
 					else if (footerType == typeof(VerticalStackLayout) || useBoundScale || addCustomGridChild)
 						footer.SetBinding(VisualElement.ScaleProperty, new Binding(".", source: 1d));
@@ -1347,7 +1350,7 @@ namespace Microsoft.Maui.DeviceTests
 				var footerHolder = Assert.IsType<TemplatedItemViewHolder>(recyclerView.FindViewHolderForAdapterPosition(1));
 				var realizedFooter = Assert.IsAssignableFrom<View>(footerHolder.View);
 				Assert.False(realizedFooter.IsEnabled);
-				Assert.Equal(useBoundIsEnabled && !bindBackground, realizedFooter.GetIsBound(VisualElement.IsEnabledProperty));
+				Assert.Equal(bindIsEnabled, realizedFooter.GetIsBound(VisualElement.IsEnabledProperty));
 				if (triggerOnChild)
 				{
 					Assert.Equal(-1d, realizedFooter.HeightRequest);

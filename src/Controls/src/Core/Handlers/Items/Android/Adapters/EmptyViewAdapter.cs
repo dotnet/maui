@@ -624,6 +624,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
+			// A leaf subclass can change its height when its bound IsEnabled is coerced on attachment.
+			if (inheritsDisabled && element is Layout { Count: 0, IsEnabled: true } &&
+				element is Grid or VerticalStackLayout or HorizontalStackLayout &&
+				element.GetType() != typeof(Grid) && element.GetType() != typeof(VerticalStackLayout) &&
+				element.GetType() != typeof(HorizontalStackLayout) &&
+				element.GetIsBound(VisualElement.IsEnabledProperty))
+			{
+				return true;
+			}
+
 			bool hasStatesOrTriggers = element is Layout layout && HasStatesOrTriggers(layout);
 			// Row definitions are not logical children of their Grid.
 			if (element is Grid gridWithDefinitions && HasPotentialSizingRowBindings(gridWithDefinitions, hasStatesOrTriggers))
