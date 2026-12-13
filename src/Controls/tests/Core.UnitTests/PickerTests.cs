@@ -6328,9 +6328,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, false, true, true)]
 		[InlineData(true, false, false, false, true)]
 		[InlineData(true, false, false, true, true, true)]
+		[InlineData(true, false, false, true, true, false, true)]
 		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithImplicitItems(bool replaceItems, bool bindItemsLast = false,
 			bool equivalentReplacement = false, bool retainSelectedSlot = true, bool useCompositeItem = false,
-			bool useImplicitAuxiliary = false)
+			bool useImplicitAuxiliary = false, bool useAncestorAuxiliary = false)
 		{
 			IList<string> items = equivalentReplacement ? new[] { "A", "B" } : new ObservableCollection<string> { "A", "B" };
 			var picker = new Picker();
@@ -6354,14 +6355,23 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Source = source
 			};
 			if (useCompositeItem)
+			{
+				BindingBase auxiliary = useImplicitAuxiliary
+					? new Binding(nameof(PickerCaptionContext.AuxiliaryCaption), BindingMode.OneWay)
+					: useAncestorAuxiliary
+						? new TypedBinding<PickerCaptionContext, string>(model => (model.AuxiliaryCaption, true), null, null)
+						{
+							Mode = BindingMode.OneWay,
+							Source = source
+						}
+						: null;
 				itemBinding = new MultiBinding
 				{
-					Bindings = useImplicitAuxiliary
-						? [itemBinding, new Binding(nameof(PickerCaptionContext.AuxiliaryCaption), BindingMode.OneWay)]
-						: [itemBinding],
-					Converter = new PickerItemConverter(observe: useImplicitAuxiliary ? values => observedCaptions.Add(values[1]) : null),
+					Bindings = auxiliary is null ? [itemBinding] : [itemBinding, auxiliary],
+					Converter = new PickerItemConverter(observe: auxiliary is null ? null : values => observedCaptions.Add(values[1])),
 					Mode = BindingMode.OneWay
 				};
+			}
 			picker.SetBinding(Picker.SelectedItemProperty, itemBinding);
 			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
 				model => (model.SelectedIndex, true), null, null)
@@ -6384,9 +6394,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((1, (object)incomingItem), selectionAfterAncestorCallbacks);
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal(incomingItem, picker.SelectedItem);
+			if (useImplicitAuxiliary || useAncestorAuxiliary)
+				Assert.Contains("Incoming", observedCaptions);
 			if (useImplicitAuxiliary)
 			{
-				Assert.Contains("Incoming", observedCaptions);
 				observedCaptions.Clear();
 				next.AuxiliaryCaption = "Updated";
 				previous.AuxiliaryCaption = "Stale";

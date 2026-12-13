@@ -1068,7 +1068,7 @@ namespace Microsoft.Maui.Controls
 				if (child.Mode is not (BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime))
 					return false;
 
-				if (!hasTypedAncestor && child is TypedBindingBase && HasTypedAncestorSource(child))
+				if (child is TypedBindingBase && HasTypedAncestorSource(child))
 					hasTypedAncestor = true;
 				else if (!IsImplicitBinding(child))
 					return false;
