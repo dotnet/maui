@@ -30,6 +30,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _synchronousSubclassDetachment;
 		bool _assumeNoReentrantGroupDetachment;
 		bool _groupNotificationPending;
+		bool _lastDetachedFromPlainRecyclerView;
 		protected internal TItemsViewSource ItemsSource;
 
 		IItemsViewSource IItemsViewAdapter.ItemsSource => ItemsSource;
@@ -68,14 +69,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(_otherAdapterObservers ??= new()).Add(observer);
 				if (!_disposed && _attachedRecyclerViews != 0)
 					PrioritizeGroupCountObserver();
+				else
+					_lastDetachedFromPlainRecyclerView = false;
 			}
 		}
 
 		public override void UnregisterAdapterDataObserver(RecyclerView.AdapterDataObserver observer)
 		{
 			base.UnregisterAdapterDataObserver(observer);
-			if (_otherAdapterObservers?.Remove(observer) == true
-				&& (_otherAdapterObservers.Count != 0 || observer.GetType().DeclaringType != typeof(RecyclerView))
+			if (_otherAdapterObservers?.Remove(observer) != true)
+				return;
+
+			if (!_disposed && _attachedRecyclerViews == 0 && _lastDetachedFromPlainRecyclerView && _synchronousGroupDetachment
+				&& _otherAdapterObservers.Count == 0 && !_groupNotificationPending
+				&& _groupCountObserver is { IsDispatching: false })
+			{
+				StopObservingGroupCounts();
+				return;
+			}
+
+			if ((_otherAdapterObservers.Count != 0 || observer.GetType().DeclaringType != typeof(RecyclerView))
 				&& !_otherObserverRemoved)
 			{
 				_otherObserverRemoved = true;
@@ -90,6 +103,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ItemsSource is ObservableGroupedSource groupedSource && _attachedRecyclerViews++ == 0)
 			{
+				_lastDetachedFromPlainRecyclerView = false;
 				_synchronousGroupDetachment = !AppContext.TryGetSwitch(
 					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment", out var synchronous) || synchronous;
 				_synchronousSubclassDetachment = AppContext.TryGetSwitch(
@@ -131,6 +145,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// never detach inside a notification can opt into immediate reuse after
 				// one returns, without waiting for the dispatcher to clear the guard.
 				var plainRecyclerView = recyclerView.GetType() == typeof(RecyclerView);
+				_lastDetachedFromPlainRecyclerView = plainRecyclerView;
 				var allowSynchronousSubclassDetachment = _synchronousGroupDetachment && _synchronousSubclassDetachment;
 				if (_otherAdapterObservers is not { Count: > 0 } && !_groupCountObserver.IsDispatching
 					&& (plainRecyclerView
@@ -350,7 +365,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			void Reconcile(Notification notification, int position = 0, int count = 0, int toPosition = 0)
 			{
 				if (ActiveSource is not { } source)
+				{
+					if (!_adapter._disposed && _adapter._lastDetachedFromPlainRecyclerView
+						&& ReferenceEquals(_adapter._groupCountObserver, this))
+						_adapter.MarkGroupNotificationPending();
 					return;
+				}
 
 				_dispatchDepth++;
 				try

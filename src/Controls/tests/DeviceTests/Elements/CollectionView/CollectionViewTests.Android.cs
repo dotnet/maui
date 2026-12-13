@@ -2528,11 +2528,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(false, false, true)]
-		[InlineData(true, false, false)]
-		[InlineData(true, true, false)]
-		public async Task GroupedAdapterCanChangeStableIdsImmediatelyAfterDetachment(bool removeObserver, bool drainRegistration, bool notify)
+		[InlineData(false, false, false, false)]
+		[InlineData(false, false, true, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(true, false, false, true)]
+		public async Task GroupedAdapterCanChangeStableIdsImmediatelyAfterDetachment(
+			bool removeObserver, bool drainRegistration, bool notify, bool detachFirst)
 		{
 			SetupBuilder();
 
@@ -2553,8 +2555,13 @@ namespace Microsoft.Maui.DeviceTests
 					adapter.RegisterAdapterDataObserver(observer);
 					void UnregisterAndDetach()
 					{
+						if (detachFirst)
+							recyclerView.SetAdapter(null);
 						adapter.UnregisterAdapterDataObserver(observer);
-						DetachAndChangeStableIds();
+						if (detachFirst)
+							ChangeStableIds();
+						else
+							DetachAndChangeStableIds();
 					}
 
 					if (drainRegistration)
@@ -2572,6 +2579,11 @@ namespace Microsoft.Maui.DeviceTests
 				void DetachAndChangeStableIds()
 				{
 					recyclerView.SetAdapter(null);
+					ChangeStableIds();
+				}
+
+				void ChangeStableIds()
+				{
 					adapter.HasStableIds = false;
 					Assert.False(adapter.HasStableIds);
 				}
