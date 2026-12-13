@@ -605,6 +605,27 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LoopedVerticalCarouselCentersExplicitInitialItemWithoutSnapPoints()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.PeekAreaInsets = new Thickness(0, 20);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
+				Assert.True(position >= items.Length);
+				Assert.True(scrollViewer.ViewportHeight - GetItemContainer(handler, position).ActualHeight > 2);
+				Assert.Equal(1, carouselView.Position);
+				Assert.Same(items[1], carouselView.CurrentItem);
+			});
+		}
+
+		[Fact]
 		public async Task DisconnectFromPositionChangedDuringVerticalLoopStartupDoesNotCrash()
 		{
 			SetupBuilder();
