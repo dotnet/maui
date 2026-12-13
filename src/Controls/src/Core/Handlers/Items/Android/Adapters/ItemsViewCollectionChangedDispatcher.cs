@@ -1060,10 +1060,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_indexScroll is null &&
 			change is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems.Count: > 0 } &&
 			change.OldStartingIndex <= snapshot.Count - change.OldItems!.Count &&
-			((_collectionView is { AnchorMode: ScrollAnchorMode.None,
-				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
-			  (!_collectionView.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true))) ||
-			 IsAnchoredCollectionWithKeepScrollOffset() ||
+			((_collectionView is { } view &&
+			  ((view.AnchorMode == ScrollAnchorMode.None &&
+				view.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView) ||
+			   (view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset &&
+				(view.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None)) &&
+			  (!view.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true))) ||
 			 (_carouselView?.Position < snapshot.Count - change.OldItems.Count && UsesSynchronousCarouselStructuralCompatibility(snapshot)) ||
 			 CanRemoveAfterFirstCarouselItem(change.OldStartingIndex)) &&
 			HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex;

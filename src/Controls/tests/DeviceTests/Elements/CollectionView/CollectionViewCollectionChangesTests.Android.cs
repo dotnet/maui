@@ -2803,11 +2803,16 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(2, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.End)]
 		[InlineData(0, true, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start | ScrollAnchorMode.End)]
 		[InlineData(2, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start | ScrollAnchorMode.End)]
+		[InlineData(0, true, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start)]
+		[InlineData(2, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start)]
+		[InlineData(0, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start, true)]
 		public Task MainThreadRemovalOvertakesOnlyUnaffectedBackgroundReplacement(int replacedIndex, bool inline,
-			ItemsUpdatingScrollMode scrollMode, bool grouped, ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
+			ItemsUpdatingScrollMode scrollMode, bool grouped, ScrollAnchorMode anchorMode = ScrollAnchorMode.None,
+			bool repeated = false)
 		{
 			var items = new ObservableCollection<string> { "a", "b", "c" };
-			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			var groups = repeated ? new[] { items, items } : new[] { items };
+			var view = CreateCollectionView(grouped ? groups : items);
 			view.IsGrouped = grouped;
 			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = scrollMode;
@@ -2821,13 +2826,14 @@ namespace Microsoft.Maui.DeviceTests
 					Layout(recycler);
 					Task.Run(() => items[replacedIndex] = "x").GetAwaiter().GetResult();
 					items.RemoveAt(2);
-					Assert.Equal(inline ? 2 : 3, adapter.ItemCount);
+					Assert.Equal(repeated ? 6 : inline ? 2 : 3, adapter.ItemCount);
 					Assert.Equal(inline ? -1 : 2, adapter.GetPositionForItem("c"));
 					Assert.Equal(inline ? new[] { "remove:2:1|a,b" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(inline ? new[] { "remove:2:1|a,b", "change:0:1|x,b" } :
-						new[] { "change:2:1|a,b,x", "remove:2:1|a,b" }, observer.Events);
-					Assert.Equal(items, Items(adapter.ItemsSource));
+					if (!repeated)
+						Assert.Equal(inline ? new[] { "remove:2:1|a,b", "change:0:1|x,b" } :
+							new[] { "change:2:1|a,b,x", "remove:2:1|a,b" }, observer.Events);
+					Assert.Equal(repeated ? groups.SelectMany(group => group) : items, Items(adapter.ItemsSource));
 				}
 				finally
 				{
