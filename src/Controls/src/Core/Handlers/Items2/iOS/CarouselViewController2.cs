@@ -545,7 +545,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
-				if (CompleteScrollRedirect(scrollTarget, fromPositionNotification: true))
+				if (CompleteScrollRedirect(scrollTarget, canSupersedeCurrentItem: true))
 				{
 					return;
 				}
@@ -570,7 +570,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						return;
 					}
 
-					if (CompleteScrollRedirect(sourceOffsetRepairTarget))
+					if (CompleteScrollRedirect(sourceOffsetRepairTarget, canSupersedeCurrentItem: true))
 					{
 						return;
 					}
@@ -613,7 +613,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					}
 				}
 
-				bool CompleteScrollRedirect(int target, bool fromPositionNotification = false)
+				bool CompleteScrollRedirect(int target, bool canSupersedeCurrentItem = false)
 				{
 					if (target < 0 || target >= resetSource.ItemCount)
 					{
@@ -629,8 +629,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					try
 					{
 						// A later public ScrollTo can replace a CurrentItem request recorded during the reset.
-						bool supersedesCurrentItem = fromPositionNotification &&
-							carousel.CurrentItem is { } previousItem && !Equals(item, previousItem);
+						bool supersedesCurrentItem = canSupersedeCurrentItem &&
+							carousel.CurrentItem is { } previousItem && !ReferenceEquals(item, previousItem);
 						SetPosition(target, resetSource, sourceResetFromPosition: supersedesCurrentItem);
 					}
 					finally

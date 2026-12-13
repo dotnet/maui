@@ -500,6 +500,13 @@ namespace Microsoft.Maui.DeviceTests
 		public Task SourceOffsetRepairScrollToRedirectCentersReplacementItem(ScrollToMode scrollToMode, bool loop, int target) =>
 			AssertSourceOffsetRepairRedirectCentersReplacementItem(scrollToMode, loop: loop, target: target);
 
+		[Theory]
+		[InlineData(ScrollToMode.Position, false)]
+		[InlineData(ScrollToMode.Element, false)]
+		[InlineData(ScrollToMode.Position, true)]
+		public Task SourceOffsetRepairScrollToSupersedesCurrentItem(ScrollToMode mode, bool equalItems) =>
+			AssertSourceOffsetRepairRedirectCentersReplacementItem(mode, firstCurrentItem: 1, equalItems: equalItems);
+
 #if MACCATALYST
 		[Fact]
 		public Task SourceOffsetRepairAllowsReentrantScrollToFirstPage() =>
@@ -509,7 +516,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		async Task AssertSourceOffsetRepairRedirectCentersReplacementItem(
 			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true, int target = 3,
-			bool useNegativePeek = false)
+			bool useNegativePeek = false, int? firstCurrentItem = null, bool equalItems = false)
 		{
 			if (!useNegativePeek && !loop && !OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -521,6 +528,9 @@ namespace Microsoft.Maui.DeviceTests
 			SetupCarouselViewHandler2();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
 			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			if (equalItems && firstCurrentItem is int equalItemIndex)
+				replacement[equalItemIndex] = new string(replacement[target].AsSpan());
+
 			var indicator = new IndicatorView();
 			var carousel = new CarouselView
 			{
@@ -552,6 +562,9 @@ namespace Microsoft.Maui.DeviceTests
 					if (!redirected && carousel.CurrentItem is null && carousel.Position == 0)
 					{
 						redirected = true;
+						if (firstCurrentItem is int first)
+							carousel.CurrentItem = replacement[first];
+
 						if (scrollToMode == ScrollToMode.Position)
 						{
 							carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: false);
@@ -599,7 +612,16 @@ namespace Microsoft.Maui.DeviceTests
 				}, message: "The redirect did not bring the requested replacement item into view.");
 				if (!debouncesPositionRedirect)
 				{
-					Assert.Equal(new object[] { null, replacement[target] }, changes);
+					if (firstCurrentItem is int first)
+					{
+						if (equalItems)
+							Assert.Equal(new object[] { null, replacement[first] }, changes);
+						else
+							Assert.Equal(new object[] { null, replacement[first], replacement[target] }, changes);
+						Assert.Same(replacement[first], changes[1]);
+					}
+					else
+						Assert.Equal(new object[] { null, replacement[target] }, changes);
 				}
 
 				if (scrollToMode is null)
