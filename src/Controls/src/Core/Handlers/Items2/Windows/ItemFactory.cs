@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Platform;
 using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using WAccessibilityView = Microsoft.UI.Xaml.Automation.Peers.AccessibilityView;
 using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
@@ -146,7 +147,7 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 			}
 
-			container ??= new ItemContainer()
+			container ??= new TemplatedItemContainer()
 			{
 				Child = wrapper,
 				VerticalAlignment = VerticalAlignment.Stretch,
@@ -331,6 +332,19 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 
 		recyclePool.Clear();
 	}
+}
+
+internal sealed partial class TemplatedItemContainer : ItemContainer
+{
+	protected override AutomationPeer OnCreateAutomationPeer() => new TemplatedItemContainerAutomationPeer(this);
+}
+
+internal sealed partial class TemplatedItemContainerAutomationPeer(ItemContainer owner) : ItemContainerAutomationPeer(owner)
+{
+	protected override object? GetPatternCore(PatternInterface patternInterface) =>
+		patternInterface == PatternInterface.Invoke && Owner is ItemContainer { Child: ElementWrapper { IsHeaderOrFooter: true } }
+			? null
+			: base.GetPatternCore(patternInterface);
 }
 
 /// <summary>

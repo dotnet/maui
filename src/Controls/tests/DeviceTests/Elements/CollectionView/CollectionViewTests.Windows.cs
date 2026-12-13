@@ -2696,6 +2696,60 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task OnlyDataRowsExposeInvokeInTemplatedGroups()
+		{
+			SetupBuilderCollectionView2();
+			var template = new DataTemplate(() => new Label { Text = "Content", HeightRequest = 32 });
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.None,
+				ItemsSource = new[] { new[] { "A" } },
+				ItemTemplate = template,
+				GroupHeaderTemplate = template,
+				GroupFooterTemplate = template
+			};
+			collectionView.ItemTappedCommand = new Command(() => { });
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				await AssertEventually(() =>
+					handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>() is { } realized &&
+					realized.TryGetElement(0) is UI.Xaml.Controls.ItemContainer &&
+					realized.TryGetElement(1) is UI.Xaml.Controls.ItemContainer &&
+					realized.TryGetElement(2) is UI.Xaml.Controls.ItemContainer);
+
+				var repeater = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemsRepeater>(
+					handler.PlatformView.GetFirstDescendant<UI.Xaml.Controls.ItemsRepeater>());
+				var header = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(0));
+				var item = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(1));
+				var footer = Assert.IsAssignableFrom<UI.Xaml.Controls.ItemContainer>(repeater.TryGetElement(2));
+				var itemPeer = GetPeer(item);
+
+				Assert.Null(GetPeer(header).GetPattern(PatternInterface.Invoke));
+				Assert.IsAssignableFrom<IInvokeProvider>(itemPeer.GetPattern(PatternInterface.Invoke));
+				Assert.Null(GetPeer(footer).GetPattern(PatternInterface.Invoke));
+
+				// Simulate the role change that occurs when the factory rebinds a cached container.
+				var wrapper = Assert.IsType<ElementWrapper>(item.Child);
+				try
+				{
+					wrapper.IsHeaderOrFooter = true;
+					Assert.Null(itemPeer.GetPattern(PatternInterface.Invoke));
+				}
+				finally
+				{
+					wrapper.IsHeaderOrFooter = false;
+				}
+
+				Assert.IsAssignableFrom<IInvokeProvider>(itemPeer.GetPattern(PatternInterface.Invoke));
+			});
+
+			static AutomationPeer GetPeer(FrameworkElement element) =>
+				Assert.IsAssignableFrom<AutomationPeer>(FrameworkElementAutomationPeer.CreatePeerForElement(element));
+		}
+
+		[Fact]
 		public async Task InvokedUntemplatedDuplicateReportsCurrentGroup()
 		{
 			SetupBuilderCollectionView2();
