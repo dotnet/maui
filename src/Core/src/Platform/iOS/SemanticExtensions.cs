@@ -624,7 +624,7 @@ namespace Microsoft.Maui.Platform
 				&& UsesContentSemantics(platformView, view)
 				&& view.Semantics is { } semantics && HasContentSemantics(semantics);
 
-		internal static bool RefreshContentSemantics(IViewHandler handler)
+		internal static bool RefreshContentSemantics(IViewHandler handler, bool preserveMappedRole = false)
 		{
 			if (!CanRefreshContentSemantics(handler))
 				return false;
@@ -635,12 +635,15 @@ namespace Microsoft.Maui.Platform
 			if (!refreshing.Add(handler))
 				return false;
 
+			var previous = s_preservingContentMappedRole;
+			s_preservingContentMappedRole = preserveMappedRole ? handler : null;
 			try
 			{
 				handler.UpdateValue(nameof(IView.Semantics));
 			}
 			finally
 			{
+				s_preservingContentMappedRole = previous;
 				refreshing.Remove(handler);
 			}
 			return true;
@@ -649,16 +652,7 @@ namespace Microsoft.Maui.Platform
 		internal static void ContentChanged(IViewHandler handler, bool preserveMappedRole = false)
 		{
 			using var refresh = BeginContentRoleRefresh();
-			var previous = s_preservingContentMappedRole;
-			s_preservingContentMappedRole = preserveMappedRole ? handler : null;
-			try
-			{
-				RefreshContentSemantics(handler);
-			}
-			finally
-			{
-				s_preservingContentMappedRole = previous;
-			}
+			RefreshContentSemantics(handler, preserveMappedRole);
 			// Coalesce mapper notifications, but also account for an UpdateValue override's final role.
 			if (handler.PlatformView is UIView platformView)
 				RefreshAncestorContentRoles(platformView);

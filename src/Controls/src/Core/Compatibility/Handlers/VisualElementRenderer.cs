@@ -161,20 +161,25 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 #if IOS || MACCATALYST
 				bool contentChange = e.PropertyName == nameof(IContentView.Content) && element is IContentView
 					&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled;
+				bool exclusionChange = e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName;
 #pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
 				using var frameContent = contentChange ? new FrameRenderer.ContentMappingScope(this, trackRoleWrites: true) : default;
+				var frameExclusion = exclusionChange && RuntimeFeature.IsAccessibilityContentHierarchyEnabled
+					&& (IElementHandler)this is FrameRenderer renderer ? renderer : null;
 #pragma warning restore CS0618
-				if (e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
-					|| (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
-						&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
-					|| e.PropertyName == nameof(IView.Visibility) || contentChange)
-					ContentSemantics.UpdateContentRoleMapping(_mapper, this, element, e.PropertyName);
-				else
-#endif
+				var exclusionView = frameExclusion?.NativeFrameView;
+				bool? exclusionRole;
+				using (var roleWrite = exclusionView is not null ? new ContentSemantics.ContentRoleWriteScope(exclusionView) : default)
 				{
-					_mapper.UpdateProperty(this, element, e.PropertyName);
+					if (exclusionChange
+						|| (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
+							&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled)
+						|| e.PropertyName == nameof(IView.Visibility) || contentChange)
+						ContentSemantics.UpdateContentRoleMapping(_mapper, this, element, e.PropertyName);
+					else
+						_mapper.UpdateProperty(this, element, e.PropertyName);
+					exclusionRole = roleWrite.Role;
 				}
-#if IOS || MACCATALYST
 				frameContent.Complete();
 				if (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
 					&& s_rendererMappingAutomationRole?.TryGetTarget(out var rendererMappingAutomationRole) == true
@@ -183,16 +188,25 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 					&& ((IElementHandler)this).PlatformView is PlatformView nativeView && nativeView.Handle != IntPtr.Zero)
 					s_mappedAutomationRole = nativeView.IsAccessibilityElement;
 
-				if (e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
+				if (exclusionChange
 					&& RuntimeFeature.IsAccessibilityContentHierarchyEnabled
 					&& Handle != IntPtr.Zero && ReferenceEquals(Element, element))
-					ContentSemantics.RefreshContentSemantics(this);
+				{
+					var content = (element as IContentView)?.PresentedContent;
+					ContentSemantics.RefreshContentSemantics(this, preserveMappedRole: frameExclusion is not null && exclusionRole is null);
+					if (exclusionRole is { } role && exclusionView is { Handle: var handle } && handle != IntPtr.Zero
+						&& ReferenceEquals(frameExclusion?.NativeFrameView, exclusionView) && ReferenceEquals(Element, element)
+						&& ReferenceEquals((element as IContentView)?.PresentedContent, content))
+						ContentSemantics.RestoreContentRole(exclusionView, role);
+				}
 
 				// Frame refreshes inside its default mapping so appended mappings can override the role.
 #pragma warning disable CS0618 // The built-in FrameRenderer is still supported for compatibility.
 				if (contentChange && (IElementHandler)this is not FrameRenderer && ReferenceEquals(Element, element))
 					ContentSemantics.RefreshContentSemantics(this);
 #pragma warning restore CS0618
+#else
+				_mapper.UpdateProperty(this, element, e.PropertyName);
 #endif
 			}
 

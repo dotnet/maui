@@ -5882,10 +5882,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			var original = Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer.Mapper;
 			var mapper = new PropertyMapper<Frame, Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(original);
+			bool overrideExclusion = false;
+			bool overrideSemantics = false;
 			mapper.AppendToMapping(nameof(Frame.Content), (renderer, frame) =>
 			{
 				if (frame.Content is BoxView && ((IElementHandler)renderer).PlatformView is UIView native)
 					native.IsAccessibilityElement = false;
+			});
+			mapper.AppendToMapping(AutomationProperties.ExcludedWithChildrenProperty.PropertyName, (renderer, frame) =>
+			{
+				if (overrideExclusion && AutomationProperties.GetExcludedWithChildren(frame) == false)
+					renderer.NativeFrameView.IsAccessibilityElement = true;
+			});
+			mapper.AppendToMapping(nameof(IView.Semantics), (renderer, _) =>
+			{
+				if (overrideSemantics)
+					renderer.NativeFrameView.IsAccessibilityElement = true;
 			});
 			if (laterMapperOverride)
 			{
@@ -5916,6 +5928,25 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				AutomationProperties.SetExcludedWithChildren(frame.Content, false);
 				Assert.False(native.IsAccessibilityElement);
 				Assert.False(native.ShouldGroupAccessibilityChildren);
+
+				AutomationProperties.SetExcludedWithChildren(frame, true);
+				Assert.True(native.AccessibilityElementsHidden);
+				AutomationProperties.SetExcludedWithChildren(frame, false);
+				Assert.False(native.AccessibilityElementsHidden);
+				Assert.False(native.IsAccessibilityElement);
+				Assert.False(native.ShouldGroupAccessibilityChildren);
+
+				overrideExclusion = true;
+				AutomationProperties.SetExcludedWithChildren(frame, true);
+				AutomationProperties.SetExcludedWithChildren(frame, false);
+				Assert.True(native.IsAccessibilityElement);
+
+				overrideExclusion = false;
+				overrideSemantics = true;
+				AutomationProperties.SetExcludedWithChildren(frame, true);
+				AutomationProperties.SetExcludedWithChildren(frame, false);
+				Assert.True(native.IsAccessibilityElement);
+				overrideSemantics = false;
 
 				var replacement = new Grid { new BoxView() };
 				frame.Content = replacement;
