@@ -1,7 +1,4 @@
 ﻿using System;
-#if WINDOWS
-using System.Linq;
-#endif
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
@@ -12,6 +9,9 @@ using Xunit;
 using CollectionViewHandler = Microsoft.Maui.Controls.Handlers.Items2.CollectionViewHandler2;
 #else
 using Microsoft.Maui.Controls.Handlers.Items;
+#endif
+#if WINDOWS
+using WSwipeItems = Microsoft.UI.Xaml.Controls.SwipeItems;
 #endif
 
 namespace Microsoft.Maui.DeviceTests
@@ -59,8 +59,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
 			{
-				Assert.Equal(new[] { "Left first", "Left second" }, handler.PlatformView.LeftItems.Select(item => item.Text));
-				Assert.Equal(new[] { "Delete", "Favorite" }, handler.PlatformView.RightItems.Select(item => item.Text));
+				AssertSwipeItemTexts(handler.PlatformView.LeftItems, "Left first", "Left second");
+				AssertSwipeItemTexts(handler.PlatformView.RightItems, "Delete", "Favorite");
 			});
 		}
 
@@ -82,7 +82,7 @@ namespace Microsoft.Maui.DeviceTests
 
 				await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
 				{
-					Assert.Equal(new[] { "Favorite", "Delete" }, handler.PlatformView.RightItems.Select(item => item.Text));
+					AssertSwipeItemTexts(handler.PlatformView.RightItems, "Favorite", "Delete");
 				});
 			}
 			finally
@@ -110,8 +110,16 @@ namespace Microsoft.Maui.DeviceTests
 
 			await CreateHandlerAndAddToWindow<SwipeViewHandler>(swipeView, handler =>
 			{
-				Assert.Equal("Favorite", Assert.Single(handler.PlatformView.RightItems).Text);
+				AssertSwipeItemTexts(handler.PlatformView.RightItems, "Favorite");
 			});
+		}
+
+		static void AssertSwipeItemTexts(WSwipeItems swipeItems, params string[] expectedTexts)
+		{
+			// WinUI SwipeItems supports indexing, but its iterator throws NotImplementedException.
+			Assert.Equal(expectedTexts.Length, swipeItems.Count);
+			for (var index = 0; index < expectedTexts.Length; index++)
+				Assert.Equal(expectedTexts[index], swipeItems[index].Text);
 		}
 #endif
 
