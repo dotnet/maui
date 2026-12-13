@@ -6364,6 +6364,53 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.InRange(counts.IndexReads, groupCount, 2 * groupCount);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SequentialNativeWithinGroupMovesDeferUnrelatedCountChecks(bool unpublishedChange)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int groupCount = 256;
+				var groups = new ObservableCollection<CountReadGroup>(
+					Enumerable.Range(0, groupCount).Select(static _ => new CountReadGroup { "first", "second" }));
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(
+					new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				for (int n = 0; n < groupCount; n++)
+					groups[n].CountReads = 0;
+				if (unpublishedChange)
+					groups[^1].Add("unpublished");
+
+				for (int n = 0; n < groupCount - 1; n++)
+				{
+					var group = groups[n];
+					(group[0], group[1]) = (group[1], group[0]);
+					source.ReconcileNativeGroupMove(2 * n, 2 * n + 1, 1);
+					Assert.Equal((n, 2 * n), source.NativeRangeLookup);
+				}
+				Assert.InRange(groups.Sum(static group => group.CountReads), 1, 2 * groupCount);
+				groups.RemoveAt(0);
+				Assert.Equal(unpublishedChange ? ("Reset", -1, 0) : ("Remove", 0, 2), Assert.Single(notifier.Changes));
+			});
+		}
+
+		sealed class CountReadGroup : Collection<string>, IList
+		{
+			public int CountReads { get; set; }
+
+			int ICollection.Count
+			{
+				get
+				{
+					CountReads++;
+					return Count;
+				}
+			}
+		}
+
 		[Fact]
 		public async Task SequentialNativeAdapterInsertionsKeepThePublishedLookupPrefix()
 		{

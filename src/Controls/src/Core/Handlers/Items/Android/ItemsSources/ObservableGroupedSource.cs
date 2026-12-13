@@ -38,6 +38,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Start, int Position, int Count)? _pendingInsertionBetweenChanges;
 		(int Group, int Offset) _nativeRangeLookup;
 		bool _nativeGroupCountsUncertain;
+		bool _checkNativeMoveCounts;
 		(int Start, long End, long Change, bool Mixed, List<(int Position, int Change)> Operations)? _unreconciledNativeCountChange;
 		bool _pendingSnapshotRefresh;
 		bool _disposed;
@@ -249,6 +250,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void NotifyItemReordered(int fromPosition, int toPosition, IItemsViewSource fromGroup, IItemsViewSource toGroup)
 		{
+			CheckDeferredNativeMoveCounts(fromGroup, toGroup);
 			if (_nativeGroupCountsUncertain || _overflowNativeRangeChanges is { Count: > 0 }
 				|| _pendingNativeInsertion != null || _pendingNativeMove != null)
 			{
@@ -287,7 +289,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			_nativeRangeLookup = default;
 			_pendingNativeRangeChanges?.Clear();
 			_unreconciledNativeCountChange = null;
 			_pendingNativeGrowth = null;
@@ -303,6 +304,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_pendingNativeMove is { } pending)
 			{
+				_nativeRangeLookup = default;
 				_pendingNativeMove = null;
 				var first = FindNextNativeTransfer(pending.Source, pending.FirstDestination, fromPosition, toPosition);
 				(int From, int To, bool Complete) second = pending.SecondDestination >= 0
@@ -331,6 +333,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			if (IsCountNeutralNativeMove(fromPosition, toPosition))
+			{
+				// Check unrelated groups only when a managed callback needs the published offsets.
+				_checkNativeMoveCounts = true;
+				return;
+			}
+
+			_nativeRangeLookup = default;
 			var (fromGroup, toGroup, otherDestination) = FindNativeTransfer(fromPosition, toPosition);
 			if (otherDestination == TooManyNativeMoveDestinations)
 			{
@@ -353,14 +363,46 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
-				for (int n = 0; n < _groups.Count; n++)
-				{
-					if (CanReconcileNativeCount(_groups[n]) && _groups[n].Count != _groupCounts[n])
-					{
-						_nativeGroupCountsUncertain = true;
-						break;
-					}
-				}
+				_checkNativeMoveCounts = true;
+				CheckDeferredNativeMoveCounts();
+			}
+		}
+
+		bool IsCountNeutralNativeMove(int fromPosition, int toPosition)
+		{
+			var header = HasHeader ? 1 : 0;
+			var start = Math.Min(fromPosition, toPosition);
+			if (start < header || start - header == int.MaxValue)
+				return false;
+
+			var (index, relativeOffset) = FindNativeRangeGroup(_groupCounts, start - header + 1, _nativeRangeLookup);
+			if (index >= _groups.Count)
+				return false;
+
+			var group = _groups[index];
+			var offset = relativeOffset + header;
+			var size = _groupCounts[index];
+			if (start < offset + (group.HasHeader ? 1 : 0)
+				|| Math.Max(fromPosition, toPosition) >= offset + size - (group.HasFooter ? 1 : 0)
+				|| !CanReconcileNativeCount(group) || group.Count != size)
+				return false;
+
+			_nativeRangeLookup = (index, relativeOffset);
+			return true;
+		}
+
+		void CheckDeferredNativeMoveCounts(IItemsViewSource fromGroup = null, IItemsViewSource toGroup = null)
+		{
+			if (!_checkNativeMoveCounts)
+				return;
+
+			_checkNativeMoveCounts = false;
+			for (int n = 0; n < _groups.Count && !_nativeGroupCountsUncertain; n++)
+			{
+				var group = _groups[n];
+				var expected = _groupCounts[n] - (group == fromGroup ? 1 : 0) + (group == toGroup ? 1 : 0);
+				if (CanReconcileNativeCount(group) && group.Count != expected)
+					_nativeGroupCountsUncertain = true;
 			}
 		}
 
@@ -492,6 +534,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingNativeRangeChanges?.Clear();
 			_unreconciledNativeCountChange = null;
 			_nativeGroupCountsUncertain = false;
+			_checkNativeMoveCounts = false;
 			// A full adapter refresh publishes live data, including unobserved group changes.
 			for (int n = 0; n < _groups.Count; n++)
 			{
@@ -1585,6 +1628,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingNativeMove = null;
 			_unreconciledNativeCountChange = null;
 			_nativeGroupCountsUncertain = false;
+			_checkNativeMoveCounts = false;
 			_pendingNativeRangeChanges?.Clear();
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
@@ -1612,6 +1656,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_nativeRangeLookup = default;
+			CheckDeferredNativeMoveCounts();
 			if (args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove))
 			{
 				_pendingNativeRangeChanges?.Clear();
@@ -2431,6 +2476,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryGetPublishedPosition(IItemsViewSource group, ref int index)
 		{
+			CheckDeferredNativeMoveCounts();
 			if (_nativeGroupCountsUncertain || _overflowNativeRangeChanges is { Count: > 0 } || _pendingNativeMove != null
 				|| _pendingNativeInsertion is { } pending
 					&& (uint)(_groups.IndexOf(group) - pending.FirstGroup) <= pending.LastGroup - pending.FirstGroup
