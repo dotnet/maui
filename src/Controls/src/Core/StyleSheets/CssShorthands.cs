@@ -23,7 +23,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			}
 		}
 
-		// [style] [variant] [weight] size[/line-height] family[, family]*
+		// Optional style, variant and weight (in any order), then size[/line-height] family[, family]*
 		static bool TryExpandFont(string value, bool important, List<CssDeclaration> declarations)
 		{
 			if (IsCssWideKeyword(value))
@@ -54,7 +54,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					continue;
 				else if (Is(token, "bold") || Is(token, "bolder") || Is(token, "lighter"))
 					weight = token;
-				else if (IsNumericWeight(token) && i + 1 < tokens.Count && IsSize(tokens[i + 1]))
+				else if (IsNumericWeight(token) && HasFollowingFontSize(tokens, i + 1))
 					weight = token;
 				else if (IsSize(token))
 				{
@@ -147,6 +147,18 @@ namespace Microsoft.Maui.Controls.StyleSheets
 
 		static bool IsNumericWeight(string token)
 			=> int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out var weight) && weight >= 1 && weight <= 1000;
+
+		static bool HasFollowingFontSize(List<string> tokens, int index)
+		{
+			// A bare number can also be the size. Look past optional modifiers before deciding.
+			for (; index < tokens.Count; index++)
+			{
+				var token = tokens[index];
+				if (!Is(token, "normal") && !Is(token, "italic") && !Is(token, "oblique") && !Is(token, "small-caps"))
+					return IsSize(token);
+			}
+			return false;
+		}
 
 		static bool IsSize(string token)
 		{

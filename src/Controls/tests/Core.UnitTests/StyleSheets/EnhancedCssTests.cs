@@ -1760,12 +1760,15 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 
 		[Theory]
 		[InlineData("700 16px Arial", FontAttributes.Bold, 16, "Arial")]
+		[InlineData("700 italic 16px Arial", FontAttributes.Bold | FontAttributes.Italic, 16, "Arial")]
+		[InlineData("700 small-caps oblique 16 Arial", FontAttributes.Bold | FontAttributes.Italic, 16, "Arial")]
 		[InlineData("bolder 16 Arial", FontAttributes.Bold, 16, "Arial")]
 		[InlineData("italic 600 1rem/1.5 \"Open Sans\", sans-serif", FontAttributes.Bold | FontAttributes.Italic, 16, "Open Sans")]
 		[InlineData("16px 'My  Font', sans-serif", FontAttributes.None, 16, "My  Font")]
 		[InlineData("16px \"My\\\"  Font\", sans-serif", FontAttributes.None, 16, "My\"  Font")]
 		[InlineData("400 20 Arial", FontAttributes.None, 20, "Arial")]
 		[InlineData("12 Arial", FontAttributes.None, 12, "Arial")]
+		[InlineData("16 Italic Works", FontAttributes.None, 16, "Italic Works")]
 		[InlineData("calc(32px / 2) Arial", FontAttributes.None, 16, "Arial")]
 		[InlineData("calc(32px / 2)/1.5 Arial", FontAttributes.None, 16, "Arial")]
 		public void FontShorthandSetsWeightStyleSizeAndFamily(string font, FontAttributes attributes, double size, string family)
@@ -1775,6 +1778,20 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(attributes, label.FontAttributes);
 			Assert.Equal(size, label.FontSize);
 			Assert.Equal(family, label.FontFamily);
+		}
+
+		[Fact]
+		public void CompiledFontShorthandRecognizesWeightBeforeStyleAfterVariableResolution()
+		{
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			page.Resources.Add(StyleSheet.CreateCompiledEnhancedCss(
+				[new CompiledCssRule("label", [new("--font", "700 italic 16px Arial"), new("font", "var(--font)")])],
+				"label { --font: 700 italic 16px Arial; font: var(--font); }"));
+
+			Assert.Equal(FontAttributes.Bold | FontAttributes.Italic, label.FontAttributes);
+			Assert.Equal(16, label.FontSize);
+			Assert.Equal("Arial", label.FontFamily);
 		}
 
 		[Theory]
@@ -1793,6 +1810,17 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(FontAttributes.Bold | FontAttributes.Italic, label.FontAttributes);
 			Assert.Equal("Arial", label.FontFamily);
 			Assert.Equal(1.5, label.LineHeight);
+		}
+
+		[Fact]
+		public void FontShorthandRequiresFamilyAfterWeightBeforeStyle()
+		{
+			var label = new Label();
+			CreatePage("label { font: italic 700 20 Arial; font: 700 italic 16px; }", label);
+
+			Assert.Equal(20, label.FontSize);
+			Assert.Equal(FontAttributes.Bold | FontAttributes.Italic, label.FontAttributes);
+			Assert.Equal("Arial", label.FontFamily);
 		}
 
 		[Fact]
