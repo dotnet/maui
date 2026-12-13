@@ -687,7 +687,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
-		public async Task CollectionView2ClearsInitiallySelectedItemVisualState()
+		public async Task CollectionView2ResynchronizesInitiallySelectedItemVisualState()
 		{
 			SetupBuilderCollectionView2();
 			var items = new[] { "First", "Second" };
@@ -725,9 +725,20 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal("Selected", commonStates.CurrentState?.Name);
 					Assert.True(row.IsItemSelected);
 
-					collectionView.SelectedItem = items[1];
 					var original = container;
 					factory.RecycleElement(new ElementFactoryRecycleArgs { Element = original });
+					container = null;
+					Assert.True(Controls.VisualStateManager.GoToState(row, "Normal"));
+					Assert.Equal("Normal", commonStates.CurrentState?.Name);
+					Assert.True(row.IsItemSelected);
+					container = factory.GetElement(args);
+
+					Assert.Same(original, container);
+					Assert.True(row.IsItemSelected);
+					Assert.Equal("Selected", commonStates.CurrentState?.Name);
+
+					collectionView.SelectedItem = items[1];
+					factory.RecycleElement(new ElementFactoryRecycleArgs { Element = container });
 					container = null;
 					container = factory.GetElement(args);
 
