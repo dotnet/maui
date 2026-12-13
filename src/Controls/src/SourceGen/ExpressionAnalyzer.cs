@@ -197,7 +197,7 @@ internal static class ExpressionAnalyzer
 	/// <summary>
 	/// Checks if a type has a method with the given name.
 	/// </summary>
-	private static bool HasMethod(ITypeSymbol type, string methodName)
+	internal static bool HasMethod(ITypeSymbol type, string methodName)
 	{
 		var currentType = type;
 		while (currentType != null)

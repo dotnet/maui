@@ -212,6 +212,33 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Fact]
+	public void AwaitNamedPageMethodDoesNotRequireDataType()
+	{
+		var model = ModelCode.Replace("string PagePrefix => \"page \";", "string @await(string value) => value;", StringComparison.Ordinal);
+		var (page, output, _) = Compile("{= await('ready')}", modelCode: model, typed: false);
+		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Fact]
+	public void InapplicableAwaitNamedPageMethodDoesNotHideExplicitAwait()
+	{
+		var model = ModelCode.Replace("string PagePrefix => \"page \";", "string @await(string value) => \"wrong\";", StringComparison.Ordinal);
+		var (page, output, _) = Compile("{= await (Value)}", modelCode: model);
+		Assert.Contains("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Fact]
+	public void BindingPathAwaitIsNotHiddenByPageMethod()
+	{
+		var model = ModelCode.Replace("string PagePrefix => \"page \";", "string @await(Task<string> value) => \"wrong\";", StringComparison.Ordinal);
+		var (page, output, _) = Compile("{Binding Path=await (Value)}", modelCode: model);
+		Assert.Contains("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Fact]
 	public void LocalCommandWithAsyncCallbackDoesNotRequireDataType()
 	{
 		const string xaml = """

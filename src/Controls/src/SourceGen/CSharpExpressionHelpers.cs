@@ -4230,8 +4230,8 @@ static class CSharpExpressionHelpers
 		return GetAsyncExpressionLeaf(type).Kind is not null ? type : null;
 	}
 
-	internal static ITypeSymbol? ResolveBindingExpression(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation, bool isAsync, out string rewrittenExpression, ITypeSymbol? contextualType = null, string? contextParameter = null)
-		=> ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out rewrittenExpression, out _, contextualType, contextParameter);
+	internal static ITypeSymbol? ResolveBindingExpression(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType, Compilation compilation, bool isAsync, out string rewrittenExpression, ITypeSymbol? contextualType = null, string? contextParameter = null, bool validateProbe = false)
+		=> ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out rewrittenExpression, out _, contextualType, contextParameter, validateProbe);
 
 	internal static IMethodSymbol? ResolveBindingSetter(string name, ITypeSymbol sourceType, ITypeSymbol? valueType, ITypeSymbol? rootType, Compilation compilation, bool passToken,
 		ExpressionAnalysisResult getter = default, bool getterIsAsync = false)
@@ -4247,7 +4247,7 @@ static class CSharpExpressionHelpers
 
 	static ITypeSymbol? ResolveBindingExpression(ExpressionAnalysisResult analysis, ITypeSymbol dataType, ITypeSymbol? rootType,
 		Compilation compilation, bool isAsync, out string rewrittenExpression, out IMethodSymbol? methodSymbol,
-		ITypeSymbol? contextualType = null, string? contextParameter = null)
+		ITypeSymbol? contextualType = null, string? contextParameter = null, bool validateProbe = false)
 	{
 		rewrittenExpression = analysis.TransformedExpression;
 		methodSymbol = null;
@@ -4290,7 +4290,8 @@ static class CSharpExpressionHelpers
 			if (expression is InvocationExpressionSyntax invocation)
 				methodSymbol = model.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
 			var scopedType = expression is null ? null : GetProbeType(model, expression);
-			if (expression is not null && isAsync && model.GetDiagnostics(expression.Span).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+			if (expression is not null && (isAsync || validateProbe)
+				&& model.GetDiagnostics(validateProbe ? scopedProbe.Span : expression.Span).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
 				return null;
 			if (expression is not null && contextParameter is not null)
 				rewrittenExpression = BindingSourceGen.AsyncBindingExpression.Rewrite(expression, model, contextParameter).NormalizeWhitespace().ToFullString();
@@ -4347,7 +4348,8 @@ static class CSharpExpressionHelpers
 		if (body is InvocationExpressionSyntax invocationExpression)
 			methodSymbol = semanticModel.GetSymbolInfo(invocationExpression).Symbol as IMethodSymbol;
 		var type = GetProbeType(semanticModel, body);
-		if (isAsync && semanticModel.GetDiagnostics(body.Span).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+		if ((isAsync || validateProbe) && semanticModel.GetDiagnostics(validateProbe ? fallbackProbe!.Span : body.Span)
+			.Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
 			return null;
 		if (contextParameter is not null)
 			rewrittenExpression = BindingSourceGen.AsyncBindingExpression.Rewrite(body, semanticModel, contextParameter).NormalizeWhitespace().ToFullString();

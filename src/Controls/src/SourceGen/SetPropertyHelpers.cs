@@ -1284,7 +1284,7 @@ static class SetPropertyHelpers
 		// Try to get x:DataType from the element tree
 		if (!XDataTypeResolver.TryGetXDataType(parentElement, context, out var dataTypeSymbol) || dataTypeSymbol == null)
 		{
-			if (IsExplicitAsyncBinding(expression.Code))
+			if (IsExplicitAsyncBinding(expression.Code, context.RootType, compilation: context.Compilation))
 			{
 				context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError,
 					LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)valueNode, expression.Code),
@@ -1295,7 +1295,7 @@ static class SetPropertyHelpers
 			return false;
 		}
 
-		if (IsExplicitAsyncBinding(expression.Code))
+		if (IsExplicitAsyncBinding(expression.Code, context.RootType, dataTypeSymbol, context.Compilation))
 		{
 			SetExpressionBinding(writer, parentVar, bpFieldSymbol, localName, explicitPropertyName, expression.Code, expression.BindBack, dataTypeSymbol, context, vn);
 			return true;
@@ -1728,16 +1728,40 @@ static class SetPropertyHelpers
 		}
 	}
 
-	internal static bool IsExplicitAsyncBinding(string expression)
-		=> HasAwaitOperand(ParseBindingExpression(expression));
+	internal static bool IsExplicitAsyncBinding(string expression, ITypeSymbol? rootType = null, ITypeSymbol? dataType = null, Compilation? compilation = null)
+		=> HasAwaitOperand(ParseBindingExpression(expression), rootType, dataType, compilation);
 
-	internal static bool HasAwaitOperand(ExpressionSyntax expression)
-		=> expression.DescendantNodesAndSelf(static node => node is not AnonymousFunctionExpressionSyntax and not LocalFunctionStatementSyntax)
-			.Any(static node => node is AwaitExpressionSyntax { Expression.IsMissing: false } awaitExpression
+	internal static bool HasAwaitOperand(ExpressionSyntax expression, ITypeSymbol? rootType = null, ITypeSymbol? dataType = null, Compilation? compilation = null)
+	{
+		foreach (var node in expression.DescendantNodesAndSelf(static node => node is not AnonymousFunctionExpressionSyntax and not LocalFunctionStatementSyntax))
+		{
+			if (node is not AwaitExpressionSyntax { Expression.IsMissing: false } awaitExpression)
+				continue;
 			// "await.Name" is a string path, not an await of a member access with a missing receiver.
-			&& !awaitExpression.Expression.GetFirstToken(includeZeroWidth: true).IsMissing
+			if (awaitExpression.Expression.GetFirstToken(includeZeroWidth: true).IsMissing)
+				continue;
 			// An untyped collection expression cannot be awaited, but "await[0]" is a valid string path.
-			&& !awaitExpression.Expression.GetFirstToken().IsKind(SyntaxKind.OpenBracketToken));
+			if (awaitExpression.Expression.GetFirstToken().IsKind(SyntaxKind.OpenBracketToken))
+				continue;
+			// A legacy call to a member named await also parses as await of a parenthesized operand.
+			if (awaitExpression.Expression.GetFirstToken().IsKind(SyntaxKind.OpenParenToken)
+				&& compilation is not null
+				&& ((rootType is not null && ExpressionAnalyzer.HasMethod(rootType, "await"))
+					|| (dataType is not null && ExpressionAnalyzer.HasMethod(dataType, "await"))))
+			{
+				var call = CSharpExpressionHelpers.TransformQuotesWithSemantics(awaitExpression.ToString(), compilation, dataType, rootType);
+				if (!SyntaxFactory.ParseExpression(call).ContainsDiagnostics)
+				{
+					var analysis = ExpressionAnalyzer.Analyze(call, dataType: dataType, rootType: rootType, compilation: compilation);
+					if (CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType ?? compilation.GetSpecialType(SpecialType.System_Object),
+						rootType, compilation, isAsync: false, out _, validateProbe: true) is not null)
+						continue;
+				}
+			}
+			return true;
+		}
+		return false;
+	}
 
 	internal static ExpressionSyntax ParseBindingExpression(string expression)
 		=> (SyntaxFactory.ParseExpression("async () => " + expression) as ParenthesizedLambdaExpressionSyntax)?.ExpressionBody
@@ -1745,13 +1769,14 @@ static class SetPropertyHelpers
 
 	internal static bool TryGetExplicitBinding(string expression, string? bindBack, ITypeSymbol dataType, ITypeSymbol? rootType,
 		Compilation compilation, out string binding, out ExpressionAnalysisResult analysis, out string? error,
-		ITypeSymbol? referencedBindingContextType = null, ITypeSymbol? parentContextOwnerType = null, bool isSelfPath = false)
+		ITypeSymbol? referencedBindingContextType = null, ITypeSymbol? parentContextOwnerType = null, bool isSelfPath = false,
+		bool isBindingPath = false)
 	{
 		binding = "";
 		error = null;
 		analysis = default;
 		var syntax = ParseBindingExpression(expression);
-		var isAsync = HasAwaitOperand(syntax);
+		var isAsync = HasAwaitOperand(syntax, isBindingPath ? null : rootType, dataType, compilation);
 		IMethodSymbol? legacySetter = null, tokenSetter = null;
 		if (bindBack is not null)
 		{

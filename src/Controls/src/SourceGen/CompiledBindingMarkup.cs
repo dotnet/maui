@@ -269,7 +269,7 @@ internal struct CompiledBindingMarkup
 		if (SetPropertyHelpers.TryGetExplicitBinding(path, bindBack, bindBackSourceType, _context.RootType, _context.Compilation,
 			out var explicitBinding, out var analysis, out var error, IsParentContextBinding ? null : ReferencedBindingContextType,
 			parentContextOwnerType: IsParentContextBinding ? sourceType : null,
-			isSelfPath: IsSourceSelfPath || path.AsSpan().Trim(" .").IsEmpty))
+			isSelfPath: IsSourceSelfPath || path.AsSpan().Trim(" .").IsEmpty, isBindingPath: true))
 		{
 			if (error is not null || analysis.HasLocalCaptures)
 			{
