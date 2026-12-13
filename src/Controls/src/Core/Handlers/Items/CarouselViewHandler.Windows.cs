@@ -245,6 +245,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected override ICollectionView GetCollectionView(CollectionViewSource collectionViewSource)
 		{
+			RetargetInitialVerticalLoopScroll();
 			_loopableCollectionView?.CleanUp();
 			_loopableCollectionView = new LoopableCollectionView(base.GetCollectionView(collectionViewSource));
 
@@ -651,6 +652,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollPending && CollectionViewSource is not null
 				&& ReferenceEquals(((IElementHandler)this).VirtualView, itemsView);
 
+		void RetargetInitialVerticalLoopScroll()
+		{
+			if (!_initialVerticalLoopScrollPending || _initialVerticalLoopIndex < 0)
+				return;
+
+			_initialVerticalLoopIndex = -1;
+			_initialVerticalLoopScrollSettled = false;
+			ListViewBase.DispatcherQueue.TryEnqueue(
+				Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+				() => OnInitialVerticalLoopLayoutUpdated(null, null));
+		}
+
 		void OnInitialVerticalLoopLayoutUpdated(object sender, object args)
 		{
 			if (_initialVerticalLoopScrollPending && ItemsView?.Loop != true)
@@ -662,7 +675,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (!_initialVerticalLoopScrollPending || !InitialPositionSet
+			if (!_initialVerticalLoopScrollPending || !InitialPositionSet || _collectionItemsSource is not null
 				|| _loopableCollectionView?.RealCount is not > 0
 				|| _scrollViewer?.ViewportHeight is not > 0
 				|| ListViewBase?.ItemsPanelRoot is not ItemsStackPanel panel
@@ -688,7 +701,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_loopableCollectionView.CenterMode = true;
 			var target = ListViewBase.Items[position];
 			_initialVerticalLoopIndex = _loopableCollectionView.IndexOf(target);
-			_initialVerticalLoopScrollSettled = false;
+			if (!ItemsView.IsScrolling && _scrollViewer.VerticalOffset > 0
+				&& _initialVerticalLoopIndex >= panel.FirstVisibleIndex
+				&& _initialVerticalLoopIndex <= panel.LastVisibleIndex
+				&& ListViewBase.ContainerFromIndex(_initialVerticalLoopIndex) is FrameworkElement { ActualHeight: > 0 } container
+				&& _scrollViewer.Content is UIElement content)
+			{
+				var leadingOffset = container.TransformToVisual(content).TransformPoint(new Point()).Y;
+				var centeredOffset = leadingOffset - (_scrollViewer.ViewportHeight - container.ActualHeight) / 2;
+				var currentOffset = _scrollViewer.VerticalOffset;
+				if (Math.Abs(currentOffset - leadingOffset) <= CenteringTolerance
+					|| ((ShouldCenterCarouselItem() || CarouselItemsLayout.SnapPointsType == SnapPointsType.None)
+						&& Math.Abs(currentOffset - centeredOffset) <= CenteringTolerance))
+				{
+					// WinUI need not raise ViewChanged when the new target is already aligned.
+					_initialVerticalLoopScrollSettled = true;
+					CompleteInitialVerticalLoopScroll();
+					return;
+				}
+			}
+
 			ListViewBase.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
 		}
 
@@ -781,13 +813,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_initialVerticalLoopScrollPending)
 			{
-				if (_initialVerticalLoopIndex >= 0)
-				{
-					_initialVerticalLoopIndex = -1;
-					ListViewBase.DispatcherQueue.TryEnqueue(
-						Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-						() => OnInitialVerticalLoopLayoutUpdated(null, null));
-				}
+				RetargetInitialVerticalLoopScroll();
 				return;
 			}
 
@@ -1302,6 +1328,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
 			if (itemsView is null)
 				return;
+
+			RetargetInitialVerticalLoopScroll();
 
 			// Set flag to disable animation during collection changes
 			var wasInternalPositionUpdate = _isInternalPositionUpdate;

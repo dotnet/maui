@@ -663,6 +663,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task LoopedVerticalCarouselRetargetsStartupScrollAfterItemsAreAdded()
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object>(CreateItems());
+			var initialItem = items[0];
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			bool appended = false;
+			bool positionChanged = false;
+			carouselView.PositionChanged += (_, _) => positionChanged = true;
+			carouselView.Scrolled += (_, args) =>
+			{
+				if (appended || args.VerticalOffset <= 0)
+					return;
+
+				appended = true;
+				items.Add(new object());
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.True(await Wait(() => appended));
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 0);
+				Assert.True(position >= items.Count);
+				Assert.Equal(0, carouselView.Position);
+				Assert.Same(initialItem, carouselView.CurrentItem);
+				Assert.False(positionChanged);
+			});
+		}
+
+		[Fact]
 		public async Task LoopedVerticalCarouselRetargetsPendingStartupScroll()
 		{
 			SetupBuilder();
