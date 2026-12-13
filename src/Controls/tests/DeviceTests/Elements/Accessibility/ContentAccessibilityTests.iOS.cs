@@ -4201,6 +4201,35 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Fact]
+	public Task AncestorRoleUsesFinalAutomationUpdateValueOverride() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var button = new Button { Text = "Action" };
+			AutomationProperties.SetIsInAccessibleTree(button, false);
+			var child = CreateHandler<ExcludeAfterAutomationButtonHandler>(button);
+			var host = new ContentView { Content = button };
+			SemanticProperties.SetDescription(host, "Actions");
+			var native = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.True(native.IsAccessibilityElement);
+
+			AutomationProperties.SetIsInAccessibleTree(button, true);
+
+			Assert.False(child.PlatformView.IsAccessibilityElement);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class ExcludeAfterAutomationButtonHandler : ButtonHandler
+	{
+		public override void UpdateValue(string property)
+		{
+			base.UpdateValue(property);
+			if (property == AutomationProperties.IsInAccessibleTreeProperty.PropertyName)
+				PlatformView.IsAccessibilityElement = false;
+		}
+	}
+
 	[Theory]
 	[InlineData(DecorationWrapper.None, false)]
 	[InlineData(DecorationWrapper.None, true)]

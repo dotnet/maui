@@ -2299,7 +2299,8 @@ namespace Microsoft.Maui.Controls
 				return;
 
 #if IOS || MACCATALYST
-			if (valueChanged && property == nameof(IView.Opacity))
+			if (valueChanged && (property == nameof(IView.Opacity)
+				|| property == nameof(Microsoft.Maui.Platform.IContentViewAccessibility.IsInAccessibleTree)))
 			{
 				UpdateHandlerValueWithContentRoleRefresh(property);
 				return;
