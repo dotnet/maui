@@ -640,11 +640,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 0)]
-		[InlineData(false, 20)]
-		[InlineData(true, 0)]
-		[InlineData(true, 20)]
-		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup(bool useDefaultAnimation, double peek)
+		[InlineData(SnapPointsType.None, false, 0)]
+		[InlineData(SnapPointsType.None, false, 20)]
+		[InlineData(SnapPointsType.None, true, 0)]
+		[InlineData(SnapPointsType.None, true, 20)]
+		[InlineData(SnapPointsType.Mandatory, true, 0)]
+		[InlineData(SnapPointsType.MandatorySingle, true, 0)]
+		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup(SnapPointsType snapPointsType, bool useDefaultAnimation, double peek)
 		{
 			SetupBuilder();
 			var items = CreateItems();
@@ -653,7 +655,7 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 200,
 				WidthRequest = 400,
 				PeekAreaInsets = new Thickness(0, peek),
-				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = snapPointsType },
 				ItemTemplate = new DataTemplate(() => new Grid { new Label() }),
 				ItemsSource = items,
 				Loop = true,
@@ -664,10 +666,12 @@ namespace Microsoft.Maui.DeviceTests
 
 			Assert.Equal(useDefaultAnimation, carouselView.IsScrollAnimated);
 			bool? positionChangedDuringInitialization = null;
+			int selectionNotifications = 0;
 			carouselView.PositionChanged += (_, args) =>
 			{
 				if (args.CurrentPosition == 1 && carouselView.Handler is CarouselViewHandler handler)
 				{
+					selectionNotifications++;
 					positionChangedDuringInitialization ??= !handler.InitialPositionSet
 						&& GetPrivateField<int>(handler, "_initialVerticalLoopIndex") == -1;
 				}
@@ -693,9 +697,11 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(await Wait(() =>
 				{
 					handler.PlatformView.UpdateLayout();
-					return carouselView.PositionAtInitialScroll.HasValue;
+					return carouselView.PositionAtInitialScroll.HasValue
+						&& !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending");
 				}));
 				Assert.Equal(useDefaultAnimation, positionChangedDuringInitialization);
+				Assert.Equal(1, selectionNotifications);
 				Assert.Equal(1, carouselView.PositionAtInitialScroll);
 				if (useDefaultAnimation)
 					Assert.Equal(1, positionAtScrolled);
@@ -1012,6 +1018,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(SnapPointsType.MandatorySingle, false)]
+		[InlineData(SnapPointsType.MandatorySingle, true)]
 		[InlineData(SnapPointsType.None, false)]
 		[InlineData(SnapPointsType.None, true)]
 		public async Task DisconnectFromPositionChangedDuringVerticalLoopStartupDoesNotCrash(SnapPointsType snapPointsType, bool animated)
