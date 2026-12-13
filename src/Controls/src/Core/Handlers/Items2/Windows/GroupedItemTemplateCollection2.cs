@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Microsoft.Maui.Controls.Handlers.Items;
 
 namespace Microsoft.Maui.Controls.Handlers.Items2;
@@ -31,11 +32,13 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	HashSet<object>? _changedDeferredGroups;
 	int[]? _inactiveSourcePositions;
 	volatile bool _outerSnapshotChanged;
+	int _queuedOuterChanges;
 	bool _suppressNotifications;
 	bool _isCleanedUp;
 	bool _updatingGroupItems;
 	bool _resetAfterGroupUpdate;
 	List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? _pendingGroupChanges;
+	List<object?>? _pendingOuterGroups;
 	Dictionary<object, List<object>>? _pendingGroupRows;
 
 	internal bool ObservesChanges { get; }
@@ -295,7 +298,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	}
 
 	internal bool CanReuseOuterSnapshot(IEnumerable source) =>
-		ReferenceEquals(source, _itemsSource) && source is not ICollection && !_outerSnapshotChanged;
+		ReferenceEquals(source, _itemsSource) && source is not ICollection &&
+		!_outerSnapshotChanged && Volatile.Read(ref _queuedOuterChanges) == 0;
 
 	static IEnumerable GetDisplayedGroups(List<GroupEntry> entries)
 	{
@@ -405,7 +409,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	Dictionary<object, int> RebuildFlatList(GroupedItemTemplateCollection2? previousUntemplatedRows = null,
 		Dictionary<int, (object Group, object?[] Items)>? previousDeferredRows = null,
-		bool reuseOuterSnapshot = false, Dictionary<object, List<object>>? replacementGroupRows = null)
+		bool reuseOuterSnapshot = false, List<object?>? outerGroups = null,
+		Dictionary<object, List<object>>? replacementGroupRows = null)
 	{
 		var displayedGroups = reuseOuterSnapshot ? _groupEntries :
 			previousUntemplatedRows?.CanReuseOuterSnapshot(_itemsSource) == true
@@ -423,7 +428,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var shiftedPositions = previousUntemplatedRows?.GetShiftedUntemplatedPositions();
 
 		// A child-only change or observer switch must not regenerate displayed deferred outer groups.
-		var groups = displayedGroups is not null ? GetDisplayedGroups(displayedGroups) : _itemsSource;
+		var groups = displayedGroups is not null ? GetDisplayedGroups(displayedGroups) : outerGroups ?? _itemsSource;
 		foreach (var group in groups)
 		{
 			sourceIndex++;
@@ -546,7 +551,22 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		_outerSnapshotChanged = true;
 		if (ObservesChanges && _container.TryGetTarget(out var container))
 		{
-			container.Dispatcher.DispatchIfRequired(() => Reset(args));
+			var dispatcher = container.Dispatcher;
+			if (dispatcher.IsDispatchRequired && ShouldPreserveDeferredRows())
+			{
+				// The change indices describe this notification, not a later enumeration of the outer source.
+				var groups = new List<object?>();
+				foreach (var group in _itemsSource)
+					groups.Add(group);
+				Interlocked.Increment(ref _queuedOuterChanges);
+				dispatcher.Dispatch(() =>
+				{
+					Interlocked.Decrement(ref _queuedOuterChanges);
+					Reset(args, outerGroups: groups);
+				});
+			}
+			else
+				dispatcher.DispatchIfRequired(() => Reset(args));
 		}
 	}
 
@@ -603,6 +623,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		_updatingGroupItems = true;
 		bool resetAfterUpdate;
 		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges;
+		List<object?>? outerGroups;
 		Dictionary<object, List<object>>? replacementGroupRows;
 		try
 		{
@@ -621,12 +642,14 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			_resetAfterGroupUpdate = false;
 			pendingChanges = _pendingGroupChanges;
 			_pendingGroupChanges = null;
+			outerGroups = _pendingOuterGroups;
+			_pendingOuterGroups = null;
 			replacementGroupRows = _pendingGroupRows;
 			_pendingGroupRows = null;
 		}
 
 		if (resetAfterUpdate)
-			Reset(pendingChanges: pendingChanges, replacementGroupRows: replacementGroupRows);
+			Reset(pendingChanges: pendingChanges, outerGroups: outerGroups, replacementGroupRows: replacementGroupRows);
 	}
 
 	bool TryResolveTemplatedAppend(object group, ref NotifyCollectionChangedEventArgs change)
@@ -952,7 +975,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	void Reset(NotifyCollectionChangedEventArgs? outerChange = null, object? changedGroup = null,
 		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges = null,
-		List<object>? replacement = null, Dictionary<object, List<object>>? replacementGroupRows = null)
+		List<object?>? outerGroups = null, List<object>? replacement = null,
+		Dictionary<object, List<object>>? replacementGroupRows = null)
 	{
 		if (_isCleanedUp)
 			return;
@@ -965,6 +989,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			else if (!_resetAfterGroupUpdate || _pendingGroupChanges is not null)
 				(_pendingGroupChanges ??= new()).Add((outerChange, changedGroup));
 
+			if (outerChange is not null || changedGroup is null)
+				_pendingOuterGroups = outerGroups;
 			if (replacement is not null)
 				(_pendingGroupRows ??= new(ReferenceEqualityComparer.Instance))[changedGroup!] = replacement;
 			else if (changedGroup is not null)
@@ -989,8 +1015,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				(changedGroup is not null || pendingChanges is { Count: > 0 }) &&
 				(pendingChanges is null || pendingChanges.TrueForAll(change => change.OuterChange is null && change.ChangedGroup is not null));
 			var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows,
-				reuseOuterSnapshot: childOnly && ShouldPreserveDeferredRows() && CanReuseOuterSnapshot(_itemsSource),
-				replacementGroupRows: replacementGroupRows);
+				reuseOuterSnapshot: childOnly && ShouldPreserveDeferredRows(),
+				outerGroups: outerGroups, replacementGroupRows: replacementGroupRows);
 			_suppressNotifications = false;
 
 			UpdateGroupSubscriptions(currentGroups);

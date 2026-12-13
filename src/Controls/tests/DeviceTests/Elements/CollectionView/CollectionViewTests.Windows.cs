@@ -1088,6 +1088,42 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedQueuedOuterInsertsKeepTheSelectedDeferredRow()
+		{
+			SetupBuilderCollectionView2();
+			var groups = new ObservableCollection<IEnumerable> { new ProjectingNotifyingGroup(3) };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = groups
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(handler.PlatformView.ItemsSource);
+				var selected = rows[0];
+				collectionView.SelectedItems.Add(selected);
+				await AssertEventually(() => handler.PlatformView.SelectedItems.Any(item => ReferenceEquals(selected, item)));
+
+				var worker = new System.Threading.Thread(() =>
+				{
+					groups.Insert(0, new[] { "First" });
+					groups.Insert(0, new[] { "Second" });
+				});
+				worker.Start();
+				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+				await AssertEventually(() => rows.Count == 3);
+				Assert.Equal("Second", rows[0]);
+				Assert.Equal("First", rows[1]);
+				Assert.Same(selected, rows[2]);
+				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		[Fact]
 		public Task UntemplatedGroupRangeEditsKeepScopedNotificationsAndSurvivingRows() =>
 			InvokeOnMainThreadAsync(() =>
 			{
