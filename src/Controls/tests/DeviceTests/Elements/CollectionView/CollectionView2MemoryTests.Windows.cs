@@ -281,11 +281,13 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 		});
 	}
 
-	[Fact]
-	public async Task UntemplatedProjectionReleasesRetiredGroupAfterSiblingReset()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task UntemplatedProjectionReleasesRetiredGroupAfterSiblingReset(bool observeTap)
 	{
 		CollectionView2MemoryTests.SetupHandlers(this);
-		var (owner, projection, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(CreateProjectionWithRetiredGroup);
+		var (owner, projection, retiredGroup, retiredItem) = await InvokeOnMainThreadAsync(() => CreateProjectionWithRetiredGroup(observeTap));
 		try
 		{
 			await AssertionExtensions.WaitForGC(retiredGroup, retiredItem);
@@ -299,9 +301,11 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	static (CollectionView Owner, GroupedItemTemplateCollection2 Projection, WeakReference Group, WeakReference Item)
-		CreateProjectionWithRetiredGroup()
+		CreateProjectionWithRetiredGroup(bool observeTap)
 	{
 		var owner = new CollectionView();
+		if (observeTap)
+			owner.ItemTapped += (_, _) => { };
 		var item = new object();
 		var retired = new ObservableCollection<object> { item };
 		var sibling = new ObservableCollection<object> { new object() };
@@ -310,8 +314,11 @@ public class CollectionView2ReattachmentTests : ControlsHandlerTestBase
 		Assert.Equal(2, projection.Count);
 
 		groups.RemoveAt(0);
+		if (observeTap)
+			retired.Clear();
 		sibling.Clear();
 		Assert.Empty(projection);
+		Assert.Equal(1, projection.GroupCount);
 		return (owner, projection, new WeakReference(retired), new WeakReference(item));
 	}
 

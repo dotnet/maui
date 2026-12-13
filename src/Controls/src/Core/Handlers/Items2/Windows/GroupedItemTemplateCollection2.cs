@@ -1076,7 +1076,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				(changedGroup is not null || pendingChanges is { Count: > 0 }) &&
 				(pendingChanges is null || pendingChanges.TrueForAll(change => change.OuterChange is null && change.ChangedGroup is not null));
 			var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows,
-				reuseOuterSnapshot: childOnly && ShouldPreserveDeferredRows(),
+				reuseOuterSnapshot: childOnly && _itemsSource is not IList && ShouldPreserveDeferredRows(),
 				outerGroups: outerGroups, replacementGroupRows: replacementGroupRows);
 			_suppressNotifications = false;
 
