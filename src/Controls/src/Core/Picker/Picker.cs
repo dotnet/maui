@@ -699,13 +699,13 @@ namespace Microsoft.Maui.Controls
 			return binding.HasOutgoingBindingContextSource(this) ? (true, false) : (false, true);
 		}
 
-		static bool HasOnlyIndependentSources(BindingBase binding, Element target = null)
+		static bool HasOnlyIndependentSources(BindingBase binding, Element target)
 		{
 			if (binding is not MultiBinding multiBinding)
 			{
 				return HasExplicitSource(binding) || HasAncestorElementSource(binding) || HasSelfSource(binding) ||
 					HasTemplatedParentSource(binding) ||
-					(target is not null && HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(target));
+					(HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(target));
 			}
 
 			for (var i = 0; i < multiBinding.Bindings.Count; i++)
@@ -904,7 +904,6 @@ namespace Microsoft.Maui.Controls
 					GetTwoWayTypedAncestorItemBinding(out _) is not null &&
 					(((itemsSourceBinding is null || IsContextIndependentItemsSource(itemsSourceBinding) ||
 					   (itemsSourceBinding is MultiBinding && independentItems && Handler is ElementHandler handler &&
-						handler._mapper.GetProperty(nameof(IPicker.Items)) is null &&
 						handler._mapper.GetProperty(nameof(ItemsSource)) is null)) && !_handlerItemsPending) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						 allowStableItemsMappingCustomization: independentItems,
@@ -943,7 +942,7 @@ namespace Microsoft.Maui.Controls
 					(itemsSourceBinding is null ||
 					 (IsImplicitBinding(itemsSourceBinding) && !_handlerItemsPending) ||
 					 (!_handlerItemsPending && (HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
-					  (itemsSourceBinding is MultiBinding && HasOnlyIndependentSources(itemsSourceBinding)))) ||
+					  IsIndependentItemsSourceMultiBinding(itemsSourceBinding))) ||
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						allowStableItemsMappingCustomization: HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
 							HasAncestorElementSource(itemsSourceBinding) || HasIndependentAncestorContextSource(itemsSourceBinding) ||

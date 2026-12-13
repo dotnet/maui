@@ -6220,10 +6220,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true)]
 		[InlineData(false, true, false, false, false, false, false, false, false, true)]
 		[InlineData(false, true, false, false, false, false, false, false, false, false, true)]
+		[InlineData(false, true, false, false, false, false, false, false, false, false, true, true)]
 		public void TypedAncestorTwoWayIndexPreservesNotificationOrderWithStableItems(
 			bool implicitItems, bool attachIndependentHandler, bool bindItemsLast = false, bool replaceItems = false,
 			bool assignItemsSource = false, bool composite = false, bool useAuxiliary = false, bool twoWritableChildren = false,
-			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindCompositeItems = false)
+			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindCompositeItems = false, bool useAncestorOptions = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var previous = new PickerSelectionContext(items, selectedIndex: 0);
@@ -6232,7 +6233,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var parent = new ContentView { BindingContext = previous, Content = picker };
 			var owner = twoWritableChildren && replaceItems
 				? new ContentView { BindingContext = new PickerSelectionContext(null, selectedIndex: 0), Content = parent }
-				: null;
+				: useAncestorOptions ? new ContentView { BindingContext = new PickerOptionsContext(items), Content = parent } : null;
 			void BindItems() => picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			if (implicitItems && !bindItemsLast)
 				BindItems();
@@ -6247,7 +6248,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else if (bindCompositeItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
 				{
-					Bindings = [new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay, source: previous)],
+					Bindings = [useAncestorOptions
+						? new Binding(nameof(PickerOptionsContext.Items), BindingMode.OneWay, source: new RelativeBindingSource(
+							RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerOptionsContext)))
+						: new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay, source: previous)],
 					Converter = new PickerItemConverter(),
 					Mode = BindingMode.OneWay
 				});
@@ -6268,7 +6272,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
 					typeof(PickerSelectionContext), ancestorLevel)
 			};
-			BindingBase indexBinding = BindIndex(owner is null ? 1 : 2);
+			BindingBase indexBinding = BindIndex(owner is null || useAncestorOptions ? 1 : 2);
 			if (composite)
 				indexBinding = new MultiBinding
 				{
@@ -6807,7 +6811,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]
-		public void TypedAncestorItemRetainsNotificationOrderWithCompositeItemsAndIndependentHandler(bool replaceItems, bool editItems)
+		[InlineData(false, false, true)]
+		public void TypedAncestorItemRetainsNotificationOrderWithCompositeItemsAndIndependentHandler(bool replaceItems, bool editItems,
+			bool mapItems = false)
 		{
 			var picker = new Picker();
 			var previous = new PickerSelectionContext(null, "A") { Caption = "Previous" };
@@ -6820,7 +6826,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Converter = new PickerItemConverter(),
 				Mode = BindingMode.OneWay
 			});
-			new IndependentPickerHandler(new PropertyMapper<IPicker, IViewHandler>()).SetVirtualView(picker);
+			int mappingCalls = 0;
+			var mapper = new PropertyMapper<IPicker, IViewHandler>();
+			if (mapItems)
+				mapper[nameof(IPicker.Items)] = (_, _) => mappingCalls++;
+			new IndependentPickerHandler(mapper).SetVirtualView(picker);
+			int callsAtAttach = mappingCalls;
 			if (replaceItems || editItems)
 			{
 				picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
@@ -6853,6 +6864,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(options.Items, picker.ItemsSource);
 			Assert.Equal(previousWrites, previous.ItemWrites);
 			Assert.Equal("B", next.SelectedItem);
+			if (mapItems)
+				Assert.Equal(callsAtAttach, mappingCalls);
 		}
 
 		[Fact]
