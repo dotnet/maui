@@ -1321,6 +1321,84 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public Task DestroyedPendingPushNeedsReconciliationAfterHandlerReattachment() =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+				AttachRootPage(window);
+				var first = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var modal = new ContentPage();
+				Task<Page> pop = null;
+				first.PushBehavior = (_, _) => pop = window.Navigation.PopModalAsync();
+				first.PushTaskBehavior = (_, _) => pending.Task;
+
+				var push = window.Navigation.PushModalAsync(modal);
+				((IWindow)window).Destroying();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => push.WaitAsync(TimeSpan.FromSeconds(5)));
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pop.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(window, modal.Parent);
+				Assert.Empty(Host(window).PlatformModalStack);
+
+				window.Handler = CreateHandler(factory);
+				ForceResolvePlatform(window);
+				var second = (LifecycleRecordingModalNavigationPlatform)factory.Created[1];
+				Assert.Equal(1, second.PageAttachedCount);
+				Assert.Empty(second.Attempts);
+				Assert.Empty(Host(window).PlatformModalStack);
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+
+				second.Host.RequestSync();
+				Assert.Equal(ModalNavigationPushOutcome.Published,
+					await Assert.Single(second.Attempts).Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(window, modal.Parent);
+				pending.SetResult();
+			});
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public Task ReplacementPlatformRequestsSyncWhenReady(bool readyAtAttachment) =>
+			SingleThreadSimulator.Run(async () =>
+			{
+				int created = 0;
+				var (window, _, factory) = CreateWindowWithPlatform(host =>
+					new LifecycleRecordingModalNavigationPlatform(host)
+					{
+						IsReadyValue = created++ == 0 || readyAtAttachment,
+						PageAttachedBehavior = host.RequestSync
+					});
+				AttachRootPage(window);
+				var first = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+				var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var modal = new ContentPage();
+				first.PushTaskBehavior = (_, _) => pending.Task;
+				var push = window.Navigation.PushModalAsync(modal);
+				((IWindow)window).Destroying();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => push.WaitAsync(TimeSpan.FromSeconds(5)));
+
+				window.Handler = CreateHandler(factory);
+				ForceResolvePlatform(window);
+				var second = (LifecycleRecordingModalNavigationPlatform)factory.Created[1];
+				if (!readyAtAttachment)
+				{
+					Assert.Empty(second.Attempts);
+					Assert.Empty(Host(window).PlatformModalStack);
+					second.IsReadyValue = true;
+					second.Host.RequestSync();
+				}
+
+				Assert.Equal(ModalNavigationPushOutcome.Published,
+					await Assert.Single(second.Attempts).Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+				Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+				pending.SetResult();
+			});
+
+		[Fact]
 		public Task HandlerReplacementReconcilesAnInvalidatedPendingPush() =>
 			SingleThreadSimulator.Run(async () =>
 			{
