@@ -965,6 +965,8 @@ public class AsyncBindingTests
 	[InlineData("Load(this VM value, object argument, params int[] rest)", "Load(VM value, object argument, int rest)", "\"x\", 1")]
 	[InlineData("Load(this VM value, int first, int second, params int[] rest)", "Load(VM value, int first, int second, int rest)", "1, 2, 3")]
 	[InlineData("Load(this VM value, params int[] rest)", "Load(VM value)", "")]
+	[InlineData("Load(this VM value, int count = 1)", "Load(VM value)", "")]
+	[InlineData("Load(this VM value, int count = 1, params int[] rest)", "Load(VM value)", "")]
 	public void ExplicitAsyncGetterKeepsReducedExtensionOverOrdinaryStaticOverload(string signature, string ordinary, string arguments)
 	{
 		var source = $$"""
@@ -987,6 +989,33 @@ public class AsyncBindingTests
 			}
 			""";
 		Assert.Equal("extension", RunScenario(source));
+	}
+
+	[Fact]
+	public void ExplicitAsyncGetterKeepsExtensionCallerInformation()
+	{
+		const string source = """
+			using System.Runtime.CompilerServices;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { public string Name => "ready"; }
+			public static class Extensions
+			{
+				public static Task<string> Load(this VM vm, string value, int count = 1,
+					[CallerArgumentExpression(nameof(value))] string expression = "", [CallerMemberName] string member = "")
+					=> Task.FromResult($"{count}:{member}:{expression}");
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static async (VM vm) => await vm.Load(vm.Name)));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("1:Run:vm.Name", RunScenario(source));
 	}
 
 	[Fact]
