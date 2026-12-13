@@ -1881,11 +1881,23 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		static async Task DispatchBarrier(CollectionView view)
+		static async Task DispatchBarrier(CollectionView view, ItemsViewCollectionChangedDispatcher dispatcher = null)
 		{
 			var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-			Assert.True(view.Dispatcher.Dispatch(() => completion.TrySetResult(true)));
-			await completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			dispatcher ??= ((view.Handler as CollectionViewHandler)?.PlatformView.GetAdapter() as
+				ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>)?.CollectionChangedDispatcher;
+			using var timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(5));
+			void CheckDrain()
+			{
+				if (timeout.IsCancellationRequested)
+					return;
+				if (dispatcher?.HasScheduledDrain == true)
+					Assert.True(view.Dispatcher.Dispatch(CheckDrain));
+				else
+					completion.TrySetResult(true);
+			}
+			Assert.True(view.Dispatcher.Dispatch(CheckDrain));
+			await completion.Task.WaitAsync(timeout.Token);
 		}
 
 		[Theory]
@@ -2277,10 +2289,46 @@ namespace Microsoft.Maui.DeviceTests
 
 			dispatcher.IsDispatchRequired = false;
 			var readsBeforeDrain = countedItems.CountReads;
-			dispatcher.RunPending();
+			dispatcher.RunAllPending();
 			Assert.Equal((backgroundAction is null ? 2 : 1) * backlogLength, inlineCount);
 			Assert.InRange(countedItems.CountReads - readsBeforeDrain, 0, 12 * backlogLength);
 			ungroupedSnapshot?.Dispose();
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void PostedCollectionDrainYieldsToOtherDispatcherWork(bool replenish)
+		{
+			const int changeCount = 256;
+			var uiWork = new Queue<Action>();
+			var scheduler = new CollectionChangeTestDispatcher(action =>
+			{
+				uiWork.Enqueue(action);
+				return true;
+			});
+			using var dispatcher = new ItemsViewCollectionChangedDispatcher(scheduler);
+			var delivered = new List<int>();
+			void QueueChange(int index) => Assert.True(dispatcher.Dispatch(() =>
+			{
+				delivered.Add(index);
+				if (replenish && index + 2 < changeCount)
+					QueueChange(index + 2);
+			}));
+
+			for (var i = 0; i < (replenish ? 2 : changeCount); i++)
+				QueueChange(i);
+			Assert.True(scheduler.Dispatch(() =>
+			{
+				Assert.InRange(delivered.Count, 1, changeCount - 1);
+				Assert.True(dispatcher.HasScheduledDrain);
+			}));
+
+			while (uiWork.TryDequeue(out var run))
+				run();
+
+			Assert.Equal(Enumerable.Range(0, changeCount), delivered);
+			Assert.False(dispatcher.HasScheduledDrain);
 		}
 
 		[Fact]
@@ -2320,7 +2368,7 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.True(replaced);
 
 			dispatcher.IsDispatchRequired = true;
-			dispatcher.RunPending();
+			dispatcher.RunAllPending();
 			Assert.Equal(deliveryCount, delivered);
 			Assert.Equal(0, collectionDispatcher.PendingUnverifiedChildCount);
 		}
@@ -2361,7 +2409,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(3, collectionDispatcher.PendingIndexedShiftRecordCount);
 
 				dispatcher.IsDispatchRequired = true;
-				dispatcher.RunPending();
+				dispatcher.RunAllPending();
 				Assert.Equal(deliveryCount, delivered);
 				Assert.Equal(0, collectionDispatcher.PendingIndexedShiftRecordCount);
 			}
@@ -2410,7 +2458,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			dispatcher.IsDispatchRequired = false;
 			var readsBeforeDrain = countedItems.CountReads;
-			dispatcher.RunPending();
+			dispatcher.RunAllPending();
 			Assert.Equal(backlogLength, observerCalls);
 			Assert.InRange(countedItems.CountReads - readsBeforeDrain, 0, 12 * backlogLength);
 		}
@@ -3089,7 +3137,7 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Empty(delivered);
 			Assert.Equal(2, collectionDispatcher.PendingRepeatedReplacementScanCount);
 
-			dispatcher.RunPending();
+			dispatcher.RunAllPending();
 			Assert.Equal(Enumerable.Repeat("earlier", occurrenceCount).Concat(new[] { "overlapping", "deferred" }), delivered);
 		}
 
@@ -4758,7 +4806,7 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						view.ScrollTo(60, position: ScrollToPosition.Start, animate: false);
 
-					await DispatchBarrier(view);
+					await DispatchBarrier(view, adapter.CollectionChangedDispatcher);
 					Layout(recycler);
 					var restoredManager = Assert.IsAssignableFrom<LinearLayoutManager>(recycler.GetLayoutManager());
 					Assert.NotSame(manager, restoredManager);
@@ -5799,6 +5847,12 @@ namespace Microsoft.Maui.DeviceTests
 				var action = _pending;
 				_pending = null;
 				action();
+			}
+
+			public void RunAllPending()
+			{
+				while (_pending is not null)
+					RunPending();
 			}
 
 			public bool DispatchDelayed(TimeSpan delay, Action action) => throw new NotSupportedException();

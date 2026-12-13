@@ -14,6 +14,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		readonly IDispatcher _dispatcher;
 		readonly Action _drain;
+		const int MaxDrainBatchSize = 64;
 		readonly CollectionView? _collectionView;
 		readonly CarouselView? _carouselView;
 		enum PendingKind { FollowUp, Selection, BackgroundChange, MainThreadChange, ReentrantReplacement }
@@ -401,6 +402,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingSelectionCount > 0 || _deliveringSelection || _recyclerView?.IsComputingLayout == true;
 
 		internal bool HasPendingChanges => _pendingChangeCount > 0;
+		internal bool HasScheduledDrain
+		{
+			get
+			{
+				lock (_pending)
+					return _scheduled;
+			}
+		}
 		internal bool HasPendingMainThreadChanges => _pendingMainThreadChangeCount > 0;
 		internal bool HasPendingMainThreadChangesBeforeIndexScroll =>
 			_pendingMainThreadChangeCount > _pendingReentrantReplacementCount;
@@ -1403,7 +1412,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			try
 			{
-				while (true)
+				for (int remaining = MaxDrainBatchSize; remaining > 0; remaining--)
 				{
 					(Action Action, PendingKind Kind, NotifyCollectionChangedEventArgs? Change, MarshalingObservableCollection? Snapshot) pending;
 					lock (_pending)
@@ -1463,6 +1472,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						_deliveringSelection = false;
 					}
 				}
+
+				lock (_pending)
+				{
+					if (_pending.Count == 0)
+					{
+						_scheduled = false;
+						return;
+					}
+				}
+				// Let other UI work run before resuming the queue, even if producers are still adding changes.
 				ScheduleDrain();
 			}
 			catch
