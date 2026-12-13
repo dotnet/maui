@@ -6902,6 +6902,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("D", picker.SelectedItem);
 		}
 
+		[Fact]
+		public void PendingItemsRefreshBeforePrependedItemsSourceCallbackWithImplicitIndex()
+		{
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.BindingContext = new PickerSelectionContext(["A"], "A", 0);
+
+			int snapshot = 0;
+			var summaries = new List<int>();
+			var mapper = new PropertyMapper<IPicker, IViewHandler>();
+			mapper.AppendToMapping(nameof(IPicker.Items), (_, view) => snapshot = view.Items.Count);
+			mapper.PrependToMapping(nameof(Picker.ItemsSource), (_, _) => summaries.Add(snapshot));
+			new IndependentPickerHandler(mapper).SetVirtualView(picker);
+			summaries.Clear();
+
+			picker.BindingContext = new PickerSelectionContext(["A", "B"], "A", 0);
+
+			Assert.Equal(2, snapshot);
+			Assert.Equal(2, Assert.Single(summaries));
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

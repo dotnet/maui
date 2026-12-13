@@ -760,8 +760,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true)]
 		[InlineData(true, true, true)]
 		[InlineData(true, true, true, BindingMode.TwoWay)]
+		[InlineData(true, false, false, BindingMode.OneWay, true)]
 		public async Task PrependedItemsSourceMappingRefreshesPendingItemsForStableWritableSelection(bool bindItem,
-			bool outputOnlyItem = false, bool explicitInputIndex = false, BindingMode explicitIndexMode = BindingMode.OneWay)
+			bool outputOnlyItem = false, bool explicitInputIndex = false, BindingMode explicitIndexMode = BindingMode.OneWay,
+			bool implicitInputIndex = false)
 		{
 			var previous = new PendingItemsContext(["A"], 0);
 			var picker = new Picker { BindingContext = previous };
@@ -774,6 +776,8 @@ namespace Microsoft.Maui.DeviceTests
 			if (explicitInputIndex)
 				picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PendingItemsContext.Index),
 					explicitIndexMode, source: previous));
+			else if (implicitInputIndex)
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PendingItemsContext.Index), BindingMode.OneWay);
 			else if (outputOnlyItem)
 				picker.SelectedIndex = 0;
 
