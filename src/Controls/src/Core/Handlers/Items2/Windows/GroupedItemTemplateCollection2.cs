@@ -31,7 +31,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	Dictionary<object, GroupEntry>? _materializedReferenceGroups;
 	Dictionary<object, GroupEntry>? _materializedValueGroups;
 	HashSet<object>? _changedDeferredGroups;
-	Dictionary<object, int>? _queuedDeferredChanges;
+	Dictionary<object, (int Count, int Version)>? _queuedDeferredChanges;
 	int[]? _inactiveSourcePositions;
 	volatile bool _outerSnapshotChanged;
 	int _queuedOuterChanges;
@@ -284,17 +284,18 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				var dispatcher = container.Dispatcher;
 				var canUpdateProjectedRows = CanUpdateProjectedRows(group);
 				var deferredChangePending = HasQueuedDeferredChanges(group);
-				if (!dispatcher.IsDispatchRequired && !deferredChangePending)
+				var outerChangePending = Volatile.Read(ref _queuedOuterChanges) != 0;
+				if (!dispatcher.IsDispatchRequired && !deferredChangePending && !outerChangePending)
 				{
 					OnGroupItemsChanged(group, e, updateProjectedRows: canUpdateProjectedRows);
 					return;
 				}
 
 				// Queue list edits too so a UI-thread add cannot overtake a worker-thread reset.
-				if (canUpdateProjectedRows || deferredChangePending ||
+				if (canUpdateProjectedRows || deferredChangePending || outerChangePending ||
 					(group is IList && _itemTemplate is null && ShouldPreserveDeferredRows()))
 				{
-					UpdateQueuedDeferredChanges(group, 1);
+					var version = UpdateQueuedDeferredChanges(group, 1);
 					var dispatched = false;
 					try
 					{
@@ -308,8 +309,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 						{
 							try
 							{
-								OnGroupItemsChanged(group, e, rowsCaptured: true,
-									replacement: captured.Replacement, updateProjectedRows: true);
+								if (IsCurrentGroupChange(group, version))
+									OnGroupItemsChanged(group, e, rowsCaptured: true,
+										replacement: captured.Replacement, updateProjectedRows: true);
 							}
 							finally
 							{
@@ -328,19 +330,35 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			}
 		};
 
-	void UpdateQueuedDeferredChanges(object group, int delta, bool onlyWhileActive = false)
+	int UpdateQueuedDeferredChanges(object group, int delta, bool onlyWhileActive = false)
 	{
 		lock (_groupsProxy)
 		{
 			if (onlyWhileActive && _isCleanedUp)
-				return;
+				return 0;
 
 			var changes = _queuedDeferredChanges ??= new(ReferenceEqualityComparer.Instance);
-			changes.TryGetValue(group, out var count);
-			if (count + delta > 0)
-				changes[group] = count + delta;
+			changes.TryGetValue(group, out var pending);
+			if (pending.Count + delta > 0)
+				changes[group] = (pending.Count + delta, pending.Version);
 			else
 				changes.Remove(group);
+			return pending.Version;
+		}
+	}
+
+	bool IsCurrentGroupChange(object group, int version)
+	{
+		lock (_groupsProxy)
+			return _queuedDeferredChanges?.TryGetValue(group, out var pending) == true && pending.Version == version;
+	}
+
+	void InvalidateQueuedGroupChanges(object group)
+	{
+		lock (_groupsProxy)
+		{
+			if (_queuedDeferredChanges?.TryGetValue(group, out var pending) == true)
+				_queuedDeferredChanges[group] = (pending.Count, pending.Version + 1);
 		}
 	}
 
@@ -493,7 +511,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	Dictionary<object, int> RebuildFlatList(GroupedItemTemplateCollection2? previousUntemplatedRows = null,
 		Dictionary<int, (object Group, object?[] Items)>? previousDeferredRows = null,
 		bool reuseOuterSnapshot = false, List<object?>? outerGroups = null,
-		Dictionary<object, List<object>>? replacementGroupRows = null)
+		Dictionary<object, List<object>>? replacementGroupRows = null, bool reconcileQueuedGroupChanges = false)
 	{
 		var displayedGroups = reuseOuterSnapshot ? _groupEntries :
 			previousUntemplatedRows?.CanReuseOuterSnapshot(_itemsSource) == true
@@ -625,8 +643,14 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			}
 			else
 			{
-				var rows = replacementGroupRows is not null && replacementGroupRows.TryGetValue(group, out var replacement)
-					? replacement : itemsList;
+				var rows = itemsList;
+				if (replacementGroupRows is not null && replacementGroupRows.TryGetValue(group, out var replacement))
+					rows = replacement;
+				else if (reconcileQueuedGroupChanges && group is INotifyCollectionChanged)
+				{
+					// The live read includes child edits whose dispatcher callbacks haven't run yet.
+					InvalidateQueuedGroupChanges(group);
+				}
 				foreach (var item in rows)
 				{
 					Items.Add(CreateItemRow(item, groupEntry));
@@ -1281,6 +1305,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			? CaptureDeferredRows(outerChange, changedGroup, pendingChanges)
 			: null;
 		var restoreTemplatedSelection = _itemTemplate is not null && deferredRows is not null;
+		var reconcileQueuedGroupChanges = outerGroups is not null &&
+			(outerChange?.Action == NotifyCollectionChangedAction.Reset ||
+			 pendingChanges?.Exists(static change => change.OuterChange?.Action == NotifyCollectionChangedAction.Reset) == true);
 		UpdateGroupedRows(() =>
 		{
 			_suppressNotifications = true;
@@ -1302,7 +1329,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			}
 			var currentGroups = RebuildFlatList(previousDeferredRows: deferredRows,
 				reuseOuterSnapshot: reuseOuterSnapshot,
-				outerGroups: outerGroups, replacementGroupRows: replacementGroupRows);
+				outerGroups: outerGroups, replacementGroupRows: replacementGroupRows,
+				reconcileQueuedGroupChanges: reconcileQueuedGroupChanges);
 			_suppressNotifications = false;
 
 			UpdateGroupSubscriptions(currentGroups);

@@ -1398,6 +1398,100 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, false, true)]
+		public async Task QueuedOuterResetDoesNotReplayChildInsertTwice(bool listGroup, bool addOnUIThread, bool templated)
+		{
+			SetupBuilderCollectionView2();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ProjectingNotifyingGroup(3);
+				var list = new ObservableCollection<string> { "Item 3" };
+				var groups = new NotifyingDeferredOuterSource([() => listGroup ? list : group]);
+				var owner = new CollectionView { IsGrouped = true };
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(groups,
+					templated ? new DataTemplate(() => new Label()) : null, null, null, owner);
+				try
+				{
+					var worker = new System.Threading.Thread(() =>
+					{
+						groups.Reset();
+						if (!addOnUIThread)
+							AddItem();
+					});
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+					if (addOnUIThread)
+						AddItem();
+
+					var drained = new TaskCompletionSource();
+					Assert.True(owner.Dispatcher.Dispatch(() => drained.SetResult()));
+					await drained.Task;
+					Assert.Equal(new[] { "Item 3", "Item 4" },
+						projection.Select(row => (row is ItemTemplateContext2 context ? context.Item : row)?.ToString()));
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+
+				void AddItem()
+				{
+					if (listGroup)
+						list.Add("Item 4");
+					else
+						group.AddRange(1, [4]);
+				}
+			});
+		}
+
+		[Fact]
+		public async Task QueuedOuterResetKeepsChangesMadeBeforeChildSubscription()
+		{
+			SetupBuilderCollectionView2();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableCollection<string> { "A" };
+				var groups = new RefreshableGroups<string>();
+				var owner = new CollectionView { IsGrouped = true };
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(groups, null, null, null, owner);
+				try
+				{
+					var applied = 0;
+					projection.CollectionChanged += (_, _) =>
+					{
+						if (++applied == 1)
+							group.Add("B");
+					};
+					var worker = new System.Threading.Thread(() =>
+					{
+						groups.Add(group);
+						groups.Refresh();
+						group[0] = "A2";
+					});
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+					await AssertEventually(() => applied == 2);
+					var drained = new TaskCompletionSource();
+					Assert.True(owner.Dispatcher.Dispatch(() => drained.SetResult()));
+					await drained.Task;
+					Assert.Equal(new[] { "A2", "B" }, projection.Cast<string>());
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
