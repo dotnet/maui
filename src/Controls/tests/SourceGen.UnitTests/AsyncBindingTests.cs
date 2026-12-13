@@ -221,6 +221,27 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Theory]
+	[InlineData("await!")]
+	[InlineData("(await!)")]
+	[InlineData("await !")]
+	[InlineData("await!.ToString()")]
+	public void NullForgivingAwaitNamedPagePropertyDoesNotRequireDataType(string expression)
+	{
+		var model = ModelCode.Replace("string PagePrefix => \"page \";", "string? @await => \"ready\";", StringComparison.Ordinal);
+		var (page, output, _) = Compile($"{{= {expression}}}", modelCode: model, typed: false);
+		Assert.DoesNotContain("asyncGetter:", output, StringComparison.Ordinal);
+		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
+	}
+
+	[Fact]
+	public void MalformedAwaitWithoutMatchingMemberStillRequiresDataType()
+	{
+		var (result, _) = RunGenerator(PageXaml("{= await!}", typed: false), ModelCode);
+		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error
+			&& diagnostic.GetMessage().Contains("Explicit asynchronous bindings require x:DataType.", StringComparison.Ordinal));
+	}
+
+	[Theory]
 	[InlineData("await + 0.25", 0.5)]
 	[InlineData("await - 0.125", 0.125)]
 	public void AwaitNamedPagePropertyInArithmeticDoesNotRequireDataType(string expression, double expected)

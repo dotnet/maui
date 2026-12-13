@@ -1737,9 +1737,18 @@ static class SetPropertyHelpers
 		{
 			if (node is not AwaitExpressionSyntax { Expression.IsMissing: false } awaitExpression)
 				continue;
+
 			// "await.Name" is a string path, not an await of a member access with a missing receiver.
 			if (awaitExpression.Expression.GetFirstToken(includeZeroWidth: true).IsMissing)
 				continue;
+
+			// "await!" can be postfix null suppression on an identifier, not an await of logical negation.
+			if (awaitExpression.Expression is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } negation
+				&& negation.Operand.GetFirstToken(includeZeroWidth: true).IsMissing
+				&& (MemberResolver.HasMember(rootType, "await", compilation: compilation)
+					|| MemberResolver.HasMember(dataType, "await", compilation: compilation)))
+				continue;
+
 			// An untyped collection expression cannot be awaited, but "await[0]" is a valid string path.
 			if (awaitExpression.Expression.GetFirstToken().IsKind(SyntaxKind.OpenBracketToken))
 				continue;
