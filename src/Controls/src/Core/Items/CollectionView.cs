@@ -16,6 +16,9 @@ namespace Microsoft.Maui.Controls
 	/// Set <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewLiveEnumerableEnabled", true)</c>
 	/// before attaching the handler to restore live reads. With this switch, avoid mutating the source during native
 	/// RecyclerView layout, since the adapter no longer defers those changes.
+	/// An observable grouped root still uses staged membership, even when it implements <c>IList</c> or the live
+	/// enumerable switch is set. A source event subscriber registered before the handler can see the previous group
+	/// through the adapter until the handler receives and applies the change.
 	///
 	/// On Android, a UI-thread insertion may wait behind a background replacement until the pending changes are delivered.
 	/// When using <see cref="ScrollAnchorMode.None"/> with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>
