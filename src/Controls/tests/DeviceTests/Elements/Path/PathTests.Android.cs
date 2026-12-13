@@ -127,6 +127,45 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task RenderTransformShadowIncludesNativeDrawingBackground() => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				Fill = Brush.Red,
+				Stroke = null,
+				FlowDirection = FlowDirection.LeftToRight,
+				RenderTransform = new TranslateTransform
+				{
+					X = 50,
+					Y = 50,
+				},
+				Shadow = new Shadow
+				{
+					Brush = Brush.Black,
+					Opacity = 1,
+					Radius = 0,
+					Offset = new Point(-50, -30),
+				},
+			};
+			path.HandlerChanged += static (sender, _) =>
+			{
+				if (sender is Path { Handler.PlatformView: MauiShapeView shapeView })
+					shapeView.BackgroundColor = Colors.Yellow;
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), async handler =>
+			{
+				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { Width: > 0 });
+				var pathHandler = Assert.IsType<PathHandler>(path.Handler);
+				await AssertOverflowPixel(handler, pathHandler, Colors.Yellow, 25, 25);
+				// The shadow here comes from the expanded surface at (75, 15), above the translated geometry.
+				await AssertOverflowPixel(handler, pathHandler, Colors.Black, 25, -15);
+			});
+		});
+
+		[Fact]
 		public Task RenderTransformShadowGradientStaysInWrapperCoordinates() => WithOverflowSwitch(true, async () =>
 		{
 			SetupBuilder();
