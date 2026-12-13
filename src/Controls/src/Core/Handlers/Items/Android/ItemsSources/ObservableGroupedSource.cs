@@ -1683,7 +1683,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if ((indexed || legacyOverlap || refreshesSameGroup || legacySameReferences) && count > 1)
+			if (count > 1 && (indexed || legacyOverlap || refreshesSameGroup || legacySameReferences
+				|| groupCount == 1 && MatchesLegacySingleReplacement(start, count, args.OldItems[0], args.NewItems[0])))
 			{
 				var position = GetAbsolutePosition(_groups[start], 0);
 				var legacyCount = 2L * count;
@@ -1706,6 +1707,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			NotifyRefreshedRows(refreshStart, refreshEnd);
+		}
+
+		bool MatchesLegacySingleReplacement(int start, int count, object oldGroup, object newGroup)
+		{
+			// The historical notification started at the earlier of the two first
+			// matches in the updated source, and only doubled equal-sized ranges.
+			for (int n = 0; n < _groupItems.Count; n++)
+			{
+				if (SameGroup(_groupItems[n], oldGroup))
+					return n > start && _groupCounts[n] == count;
+				if (n < start && SameGroup(_groupItems[n], newGroup))
+					return false;
+			}
+
+			return false;
 		}
 
 		bool HasAtLeastLiveRows(long count)

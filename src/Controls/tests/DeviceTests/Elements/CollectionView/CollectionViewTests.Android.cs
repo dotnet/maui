@@ -3292,6 +3292,67 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false, false, false)]
+		[InlineData(false, true, false, false)]
+		[InlineData(true, false, false, false)]
+		[InlineData(true, true, false, false)]
+		[InlineData(true, false, true, false)]
+		[InlineData(true, false, false, true)]
+		public async Task IndexlessReplacementRetainsHistoricalRangeForEqualSizeAliases(
+			bool legacy, bool replacementAlreadyPresent, bool strict, bool aliasGrew)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
+				var oldGroup = new List<string> { "Old", "Other" };
+				var replacement = new List<string>(oldGroup);
+				var groups = replacementAlreadyPresent
+					? new IndexlessGroupCollection { oldGroup, replacement, oldGroup }
+					: new IndexlessGroupCollection { oldGroup, oldGroup };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, legacy);
+					System.AppContext.SetSwitch(strictSwitch, strict);
+					if (!replacementAlreadyPresent)
+						oldGroup[0] = "New";
+					if (aliasGrew)
+						oldGroup.Add("Unreported");
+
+					groups.ReplaceWithoutIndex(0, replacement);
+
+					if (strict || aliasGrew)
+					{
+						Assert.Empty(observer.Changes);
+						Assert.Equal(1, observer.ResetCount);
+					}
+					else
+					{
+						Assert.Equal((0, 4), Assert.Single(observer.Changes));
+						Assert.Equal(0, observer.ResetCount);
+					}
+					Assert.Equal(groups.Count * 2 + (aliasGrew ? 1 : 0), adapter.ItemCount);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task LegacyIndexlessReplacementFindsDifferentReferencesInRepeatedRange()
 		{
