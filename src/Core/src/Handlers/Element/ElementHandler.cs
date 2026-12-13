@@ -318,7 +318,9 @@ namespace Microsoft.Maui.Handlers
 			(IsStockLabel(view) || (this is ButtonHandler { UsedPlatformViewFactory: false }
 				&& GetType() == typeof(ButtonHandler) && view.GetType() == typeof(UIKit.UIButton))
 				|| (this is ImageHandler { UsedPlatformViewFactory: false }
-					&& GetType() == typeof(ImageHandler) && view.GetType() == typeof(Platform.MauiImageView)))
+					&& GetType() == typeof(ImageHandler) && view.GetType() == typeof(Platform.MauiImageView))
+				|| (this is EntryHandler { UsedPlatformViewFactory: false }
+					&& GetType() == typeof(EntryHandler) && view.GetType() == typeof(Platform.MauiTextField)))
 			&& (!Platform.SemanticExtensions.IsAccessibleBranch(view)
 				|| (handler.ContainerView is Platform.WrapperView container && container.GetType() == typeof(Platform.WrapperView)
 					&& ReferenceEquals(view.Superview, container)

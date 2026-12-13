@@ -1725,6 +1725,42 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public Task HiddenStockEntryDescriptionDoesNotRescanAncestor(bool wrapped) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var grid = new Grid();
+			var entries = new Entry[8];
+			for (int i = 0; i < entries.Length; i++)
+			{
+				var entry = entries[i] = new Entry { IsVisible = false };
+				if (wrapped)
+					entry.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 100, 100) };
+				SemanticProperties.SetDescription(entry, "Initial field");
+				grid.Add(entry);
+			}
+
+			var host = new ContentView { Content = grid };
+			SemanticProperties.SetDescription(host, "Fields");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+			int updates = parent.SemanticsUpdates;
+			foreach (var entry in entries)
+			{
+				var handler = Assert.IsType<EntryHandler>(entry.Handler);
+				Assert.True(wrapped ? Assert.IsType<WrapperView>(handler.ContainerView).Hidden : handler.PlatformView.Hidden);
+				SemanticProperties.SetDescription(entry, "Updated field");
+				Assert.Equal("Updated field", handler.PlatformView.AccessibilityLabel);
+			}
+			Assert.Equal(updates, parent.SemanticsUpdates);
+
+			entries[0].IsVisible = true;
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public Task ExcludedLabelWithCustomMappingStillRefreshesAncestorAccessibilityRole(bool clipped) =>
 		InvokeOnMainThreadAsync(() =>
 		{
