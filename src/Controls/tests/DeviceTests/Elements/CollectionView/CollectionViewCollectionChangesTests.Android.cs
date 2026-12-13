@@ -2643,13 +2643,18 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView, true, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, false, ScrollAnchorMode.Start, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, false, ScrollAnchorMode.Start, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false, ScrollAnchorMode.Start, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false, ScrollAnchorMode.Start, false)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true, ScrollAnchorMode.Start, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, false, ScrollAnchorMode.Start, true, true)]
 		public Task MainThreadGroupedReplacementOvertakesOnlyDisjointBackgroundReplacement(
 			ItemsUpdatingScrollMode scrollMode, bool sameGroup, bool overlap, ScrollAnchorMode anchor = ScrollAnchorMode.None,
-			bool synchronous = false)
+			bool synchronous = false, bool repeated = false)
 		{
 			var first = new ObservableCollection<string> { "a", "b" };
 			var second = new ObservableCollection<string> { "c", "d" };
-			var view = CreateCollectionView(new[] { first, second });
+			var groups = repeated ? new[] { first, second, first } : new[] { first, second };
+			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = anchor;
 			view.ItemsUpdatingScrollMode = scrollMode;
@@ -2673,17 +2678,20 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						AppContext.SetSwitch(switchName, originalValue);
 					}
-					var inline = !overlap && (anchor == ScrollAnchorMode.None || synchronous);
+					var inline = !repeated && !overlap && (anchor == ScrollAnchorMode.None || synchronous);
 					Assert.Equal(inline ? 0 : -1, adapter.GetPositionForItem("y"));
 					Assert.Equal(inline ? new[] { "change:0:1|y,b,c,d" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal((inline, overlap, sameGroup) switch
-					{
-						(true, _, true) => new[] { "change:0:1|y,b,c,d", "change:1:1|y,x,c,d" },
-						(true, _, false) => new[] { "change:0:1|y,b,c,d", "change:2:1|y,b,x,d" },
-						(false, true, _) => new[] { "change:0:1|x,b,c,d", "change:0:1|y,b,c,d" },
-						_ => new[] { "change:1:1|a,x,c,d", "change:0:1|y,x,c,d" }
-					}, observer.Events);
+					if (repeated)
+						Assert.Equal(groups.SelectMany(group => group), Items(adapter.ItemsSource));
+					else
+						Assert.Equal((inline, overlap, sameGroup) switch
+						{
+							(true, _, true) => new[] { "change:0:1|y,b,c,d", "change:1:1|y,x,c,d" },
+							(true, _, false) => new[] { "change:0:1|y,b,c,d", "change:2:1|y,b,x,d" },
+							(false, true, _) => new[] { "change:0:1|x,b,c,d", "change:0:1|y,b,c,d" },
+							_ => new[] { "change:1:1|a,x,c,d", "change:0:1|y,x,c,d" }
+						}, observer.Events);
 					Layout(recycler);
 					Assert.False(observer.NotifiedDuringLayout);
 				}
