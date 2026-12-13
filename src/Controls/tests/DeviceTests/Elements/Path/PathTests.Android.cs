@@ -23,10 +23,11 @@ namespace Microsoft.Maui.DeviceTests
 			var native = layoutHandler.PlatformView;
 			var wrapper = (WrapperView)pathHandler.ContainerView;
 			var density = native.Context.GetDisplayDensity();
-			var bounds = pathHandler.PlatformView.RenderingBounds!.Value;
 			await AssertEventually(() => native.Width > 0 &&
-				pathHandler.PlatformView.Width == (int)Math.Ceiling(bounds.Right * density) - (int)Math.Floor(bounds.Left * density) &&
-				pathHandler.PlatformView.Height == (int)Math.Ceiling(bounds.Bottom * density) - (int)Math.Floor(bounds.Top * density));
+				pathHandler.PlatformView.Width > 0 && pathHandler.PlatformView.Height > 0 &&
+				(pathHandler.PlatformView.RenderingBounds is not { } bounds ||
+					(pathHandler.PlatformView.Width == (int)Math.Ceiling(bounds.Right * density) - (int)Math.Floor(bounds.Left * density) &&
+					pathHandler.PlatformView.Height == (int)Math.Ceiling(bounds.Bottom * density) - (int)Math.Floor(bounds.Top * density))));
 
 			using var bitmap = ABitmap.CreateBitmap(native.Width, native.Height, ABitmap.Config.Argb8888!);
 			using var canvas = new ACanvas(bitmap);
@@ -273,6 +274,42 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertOverflowPixel(handler, pathHandler, Colors.Black, 25, -15);
 				pathHandler.PlatformView.BackgroundColor = null;
 				await AssertOverflowPixel(handler, pathHandler, Colors.White, 25, -15);
+			});
+		});
+
+		[Fact]
+		public Task ClippedShadowGradientStaysInWrapperCoordinatesWithoutOverflow() => WithOverflowSwitch(false, async () =>
+		{
+			SetupBuilder();
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				Clip = new RectangleGeometry { Rect = new Rect(50, 0, 50, 100) },
+				Fill = Brush.Red,
+				Stroke = null,
+				Shadow = new Shadow
+				{
+					Brush = new LinearGradientBrush
+					{
+						StartPoint = new Point(0, 0),
+						EndPoint = new Point(1, 0),
+						GradientStops =
+						{
+							new GradientStop(Colors.Blue, 0.30f),
+							new GradientStop(Colors.Lime, 0.31f),
+						},
+					},
+					Opacity = 1,
+					Radius = 0,
+					Offset = new Point(0, 20),
+				},
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), async handler =>
+			{
+				var pathHandler = Assert.IsType<PathHandler>(path.Handler);
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, 25, 110);
+				await AssertOverflowPixel(handler, pathHandler, Colors.Lime, 75, 110);
 			});
 		});
 

@@ -302,7 +302,8 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
                 captureBottom = this.shadowCaptureBounds.bottom;
             }
             Path clipPath = this.hasClip ? getClipPath(normalizeForPool(viewWidth), normalizeForPool(viewHeight)) : null;
-            if (clipPath != null && !clipPath.isInverseFillType()) {
+            // Keep the legacy shadow raster and shader origin for unexpanded controls.
+            if ((overflowing || this.hasShadowCaptureBounds) && clipPath != null && !clipPath.isInverseFillType()) {
                 if (this.shadowClipBounds == null) {
                     this.shadowClipBounds = new RectF();
                 }
