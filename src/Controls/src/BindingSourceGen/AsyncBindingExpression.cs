@@ -509,9 +509,14 @@ public static class AsyncBindingExpression
 							: (SimpleNameSyntax)Visit(name)!;
 					var arguments = (ArgumentListSyntax)Visit(node.ArgumentList)!;
 					var operation = model.GetOperation(node) as IInvocationOperation;
-					var expandedArray = operation?.Arguments.FirstOrDefault(static argument => argument.ArgumentKind == ArgumentKind.ParamArray);
-					var explicitCount = expandedArray?.Value is IArrayCreationOperation { Initializer.ElementValues.Length: var count }
-						? arguments.Arguments.Count - count : arguments.Arguments.Count;
+					var expanded = operation?.Arguments.FirstOrDefault(static argument => argument.ArgumentKind is ArgumentKind.ParamArray or ArgumentKind.ParamCollection);
+					var expandedCount = expanded?.Value switch
+					{
+						IArrayCreationOperation { Initializer.ElementValues.Length: var count } => count,
+						ICollectionExpressionOperation collection => collection.Elements.Length,
+						_ => 0,
+					};
+					var explicitCount = arguments.Arguments.Count - expandedCount;
 					for (var i = 0; i < explicitCount; i++)
 					{
 						var original = node.ArgumentList.Arguments[i];
@@ -529,31 +534,18 @@ public static class AsyncBindingExpression
 								argument.WithExpression(convertedExpression.WithTriviaFrom(argument.Expression))));
 						}
 					}
-					static ArgumentSyntax NamedArgument(IParameterSymbol parameter, ExpressionSyntax expression)
-						=> SyntaxFactory.Argument(SyntaxFactory.NameColon(SyntaxFactory.IdentifierName("@" + parameter.Name)), default, expression);
-					if (expandedArray?.Parameter is { Type: IArrayTypeSymbol arrayType } parameter && !ContainsAnonymousType(arrayType))
+					if (expanded?.Parameter is { Type: { } paramsType } parameter && !ContainsAnonymousType(paramsType))
 					{
-						// A normal-form call with an explicit params array can't be stolen by a fixed-arity overload.
-						var elements = SyntaxFactory.SeparatedList(arguments.Arguments.Skip(explicitCount).Select(static argument => argument.Expression));
-						var array = SyntaxFactory.ArrayCreationExpression((ArrayTypeSyntax)TypeName(arrayType),
-							SyntaxFactory.InitializerExpression(SyntaxKind.ArrayInitializerExpression, elements));
-						arguments = arguments.WithArguments(SyntaxFactory.SeparatedList(arguments.Arguments.Take(explicitCount).Append(NamedArgument(parameter, array))));
+						// A normal-form params argument preserves the selected extension overload.
+						var elements = arguments.Arguments.Skip(explicitCount).Select(static argument => argument.Expression);
+						ExpressionSyntax value = paramsType is IArrayTypeSymbol
+							? SyntaxFactory.ArrayCreationExpression((ArrayTypeSyntax)TypeName(paramsType),
+								SyntaxFactory.InitializerExpression(SyntaxKind.ArrayInitializerExpression, SyntaxFactory.SeparatedList(elements)))
+							: SyntaxFactory.CastExpression(TypeName(paramsType),
+								SyntaxFactory.CollectionExpression(SyntaxFactory.SeparatedList<CollectionElementSyntax>(elements.Select(SyntaxFactory.ExpressionElement))));
+						arguments = arguments.WithArguments(SyntaxFactory.SeparatedList(arguments.Arguments.Take(explicitCount).Append(NamedArgument(parameter, value))));
 					}
-					if (operation is not null)
-					{
-						foreach (var optional in operation.Arguments)
-						{
-							if (optional is not { ArgumentKind: ArgumentKind.DefaultValue, Parameter: { } optionalParameter }
-								|| ContainsAnonymousType(optionalParameter.Type))
-								continue;
-							var type = TypeName(optionalParameter.Type);
-							var value = optional.Value.ConstantValue;
-							var text = !value.HasValue || value.Value is null ? $"default({type})"
-								: value.Value is DateTime date ? $"new global::System.DateTime({date.Ticks}L)"
-								: $"({type})({FormatConstant(value.Value)})";
-							arguments = arguments.AddArguments(NamedArgument(optionalParameter, SyntaxFactory.ParseExpression(text)));
-						}
-					}
+					arguments = AddImplicitArguments(arguments, operation, callerInformationOnly: false);
 					return SyntaxFactory.InvocationExpression(
 						SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
 							Qualify(extension.ContainingType, name), methodName),

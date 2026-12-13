@@ -967,6 +967,9 @@ public class AsyncBindingTests
 	[InlineData("Load(this VM value, params int[] rest)", "Load(VM value)", "")]
 	[InlineData("Load(this VM value, int count = 1)", "Load(VM value)", "")]
 	[InlineData("Load(this VM value, int count = 1, params int[] rest)", "Load(VM value)", "")]
+	[InlineData("Load(this VM value, params global::System.Collections.Generic.IEnumerable<int> rest)", "Load(VM value, int rest)", "1")]
+	[InlineData("Load(this VM value, params global::System.Collections.Generic.IEnumerable<int> rest)", "Load(VM value, int[] rest)", "1")]
+	[InlineData("Load(this VM value, params global::System.ReadOnlySpan<int> rest)", "Load(VM value)", "")]
 	public void ExplicitAsyncGetterKeepsReducedExtensionOverOrdinaryStaticOverload(string signature, string ordinary, string arguments)
 	{
 		var source = $$"""
