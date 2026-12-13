@@ -664,6 +664,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 						if (!itemsView.Loop)
 						{
+							var selectedItem = itemsView.CurrentItem;
+							var position = CollectionViewSource is not null && selectedItem is not null
+								? GetItemPositionInCarousel(selectedItem) : -1;
+							var useReplacementIndex = false;
+							if (position < 0 && _initialVerticalLoopReplacementSelection is { } selection
+								&& ReferenceEquals(selectedItem, selection.OriginalItem)
+								&& itemsView.Position == selection.OriginalPosition)
+							{
+								position = selection.Index;
+								useReplacementIndex = true;
+							}
+
 							CancelInitialVerticalLoopScroll();
 							// Windows doesn't map Loop changes, so replace the looping source before scrolling.
 							if (_loopableCollectionView?.IsLoopingEnabled == true)
@@ -673,12 +685,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 								return;
 
 							InitialPositionSet = true;
-							if (CollectionViewSource is not null && itemsView.CurrentItem is { } selectedItem)
+							if (CollectionViewSource is not null && IsValidPosition(position))
 							{
-								var position = GetItemPositionInCarousel(selectedItem);
-								if (IsValidPosition(position))
-									ScrollTo(new ScrollToRequestEventArgs(position, -1, ScrollToPosition.Center, itemsView.AnimateCurrentItemChanges))
-										.FireAndForget(this);
+								// A scroll to an unchanged Position won't run its mapper.
+								if (useReplacementIndex && position == itemsView.Position)
+								{
+									var source = CollectionViewSource;
+									var requestVersion = _centerRequestVersion;
+									var previousPositionUpdateFromScroll = _positionUpdateFromScroll;
+									_positionUpdateFromScroll = position;
+									try
+									{
+										SetCarouselViewCurrentItem(position);
+									}
+									finally
+									{
+										_positionUpdateFromScroll = previousPositionUpdateFromScroll;
+									}
+
+									if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
+										|| !ReferenceEquals(CollectionViewSource, source)
+										|| _centerRequestVersion != requestVersion || itemsView.Position != position)
+										return;
+								}
+
+								ScrollTo(new ScrollToRequestEventArgs(position, -1, ScrollToPosition.Center, itemsView.AnimateCurrentItemChanges))
+									.FireAndForget(this);
 							}
 							return;
 						}

@@ -782,9 +782,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, 1)]
-		[InlineData(true, 3)]
-		public async Task VerticalLoopStartupPreservesSelectionWhenRequestReplacesSource(bool overrideSelection, int expectedPosition)
+		[InlineData(false, 1, false)]
+		[InlineData(true, 3, false)]
+		[InlineData(false, 1, true)]
+		public async Task VerticalLoopStartupPreservesSelectionWhenRequestReplacesSource(bool overrideSelection, int expectedPosition, bool disableLoop)
 		{
 			SetupBuilder();
 			var items = CreateItems();
@@ -803,6 +804,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(0, carouselView.Position);
 				sourceReplaced = true;
 				carouselView.ItemsSource = replacement;
+				if (disableLoop)
+					carouselView.Loop = false;
 				if (overrideSelection)
 					carouselView.CurrentItem = replacement[3];
 			};
@@ -813,7 +816,7 @@ namespace Microsoft.Maui.DeviceTests
 				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, expectedPosition);
 				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
 				Assert.True(sourceReplaced);
-				Assert.True(position >= replacement.Length);
+				Assert.True(disableLoop ? position == expectedPosition : position >= replacement.Length);
 				Assert.Equal(expectedPosition, carouselView.Position);
 				Assert.Same(replacement[expectedPosition], carouselView.CurrentItem);
 			});
