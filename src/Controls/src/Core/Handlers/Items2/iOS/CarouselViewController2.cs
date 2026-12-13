@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		int _scrollToOrigin = -1;
 		int _scrollToTarget = -1;
 		bool _scrollToIsSourceReset;
-		bool _scrollToIsSourceResetFromPosition;
+		bool _scrollToSupersedesSourceResetCurrentItem;
 		UICollectionViewScrollPosition _scrollToAlignment;
 		// Native cell callbacks still require loop-index mapping after detachment.
 		CarouselViewLoopManager _carouselViewLoopManager;
@@ -667,7 +667,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						// A later public ScrollTo can replace a CurrentItem request recorded during the reset.
 						bool supersedesCurrentItem = canSupersedeCurrentItem &&
 							carousel.CurrentItem is { } previousItem && !ReferenceEquals(item, previousItem);
-						SetPosition(target, resetSource, sourceResetFromPosition: supersedesCurrentItem);
+						SetPosition(target, resetSource, supersedesSourceResetCurrentItem: supersedesCurrentItem);
 					}
 					finally
 					{
@@ -1526,7 +1526,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		internal void SetPosition(int position, Items.IItemsViewSource sourceReset = null, bool sourceResetFromPosition = false)
+		internal void SetPosition(int position, Items.IItemsViewSource sourceReset = null, bool supersedesSourceResetCurrentItem = false)
 		{
 			// Suppress spurious UIKit scroll callbacks while the native source offset is changing.
 			if (_isInternalCollectionUpdate || _isResettingSourceOffset ||
@@ -1609,7 +1609,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					}
 
 					sourceReset ??= source;
-					sourceResetFromPosition |= _scrollToIsSourceResetFromPosition;
+					supersedesSourceResetCurrentItem |= _scrollToSupersedesSourceResetCurrentItem;
 				}
 
 				bool isIntermediate = IsStrictlyBetween(position, _scrollToOrigin, _scrollToTarget) && !IsUserScrolling();
@@ -1648,8 +1648,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
-			// A Position-owned request can still have the CurrentItem from the superseded request.
-			if (sourceReset is not null && carousel.CurrentItem is not null && !sourceResetFromPosition)
+			// A Position-owned or explicit scroll request can supersede the existing CurrentItem.
+			if (sourceReset is not null && carousel.CurrentItem is not null && !supersedesSourceResetCurrentItem)
 			{
 				if (IsCurrentSourceResetTarget(carousel, source, position))
 				{
@@ -1725,8 +1725,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				!IsHorizontal &&
 				(supersedesSourceResetDebounce || target == _positionDebounceCurrentItem) && target != carousel.Position &&
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment);
-			TrackAnimatedScrollTo(target, carousel.Position,
-				alignment);
+			TrackAnimatedScrollTo(args, target, carousel.Position, alignment);
 			return alreadyAtDestination || alreadyAtHorizontalResetDestination ? target : -1;
 		}
 
@@ -1774,7 +1773,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				if (args.IsAnimated)
 				{
 					ClearSourceResetScrollTarget();
-					TrackAnimatedScrollTo(target, carousel.Position, alignment);
+					TrackAnimatedScrollTo(args, target, carousel.Position, alignment);
 				}
 				else
 				{
@@ -1808,7 +1807,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 		}
 
-		void TrackAnimatedScrollTo(int target, int origin, UICollectionViewScrollPosition alignment)
+		void TrackAnimatedScrollTo(ScrollToRequestEventArgs args, int target, int origin, UICollectionViewScrollPosition alignment)
 		{
 			if (target == origin)
 			{
@@ -1828,8 +1827,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_scrollToOrigin = origin;
 			_scrollToTarget = target;
 			_scrollToIsSourceReset = IsCapturingSourceResetScroll;
-			_scrollToIsSourceResetFromPosition = _scrollToIsSourceReset &&
-				_sourceResetPositionSync is { } reset && ReferenceEquals(reset.Source, ItemsSource);
+			_scrollToSupersedesSourceResetCurrentItem = _scrollToIsSourceReset &&
+				((_sourceResetScope is { IsOffsetRepair: true } && !IsBoundsRestorationRequest(args)) ||
+					(_sourceResetPositionSync is { } reset && ReferenceEquals(reset.Source, ItemsSource)));
 			_scrollToAlignment = alignment;
 		}
 
@@ -1838,7 +1838,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_scrollToOrigin = -1;
 			_scrollToTarget = -1;
 			_scrollToIsSourceReset = false;
-			_scrollToIsSourceResetFromPosition = false;
+			_scrollToSupersedesSourceResetCurrentItem = false;
 		}
 
 		static bool IsStrictlyBetween(int value, int bound1, int bound2) =>

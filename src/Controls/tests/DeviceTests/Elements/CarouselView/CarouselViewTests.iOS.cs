@@ -501,11 +501,16 @@ namespace Microsoft.Maui.DeviceTests
 			AssertSourceOffsetRepairRedirectCentersReplacementItem(scrollToMode, loop: loop, target: target);
 
 		[Theory]
-		[InlineData(ScrollToMode.Position, false)]
-		[InlineData(ScrollToMode.Element, false)]
-		[InlineData(ScrollToMode.Position, true)]
-		public Task SourceOffsetRepairScrollToSupersedesCurrentItem(ScrollToMode mode, bool equalItems) =>
-			AssertSourceOffsetRepairRedirectCentersReplacementItem(mode, firstCurrentItem: 1, equalItems: equalItems);
+		[InlineData(ScrollToMode.Position, false, false, true)]
+		[InlineData(ScrollToMode.Element, false, false, true)]
+		[InlineData(ScrollToMode.Position, true, false, true)]
+		[InlineData(ScrollToMode.Position, false, true, false)]
+		[InlineData(ScrollToMode.Element, false, true, false)]
+		[InlineData(ScrollToMode.Position, true, true, false)]
+		[InlineData(ScrollToMode.Position, false, true, true)]
+		public Task SourceOffsetRepairScrollToSupersedesCurrentItem(ScrollToMode mode, bool equalItems, bool animate, bool loop) =>
+			AssertSourceOffsetRepairRedirectCentersReplacementItem(mode, loop: loop, firstCurrentItem: 1,
+				equalItems: equalItems, animate: animate);
 
 #if MACCATALYST
 		[Fact]
@@ -516,7 +521,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		async Task AssertSourceOffsetRepairRedirectCentersReplacementItem(
 			ScrollToMode? scrollToMode, bool useCurrentItem = false, bool loop = true, int target = 3,
-			bool useNegativePeek = false, int? firstCurrentItem = null, bool equalItems = false)
+			bool useNegativePeek = false, int? firstCurrentItem = null, bool equalItems = false, bool animate = false)
 		{
 			if (!useNegativePeek && !loop && !OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -567,11 +572,11 @@ namespace Microsoft.Maui.DeviceTests
 
 						if (scrollToMode == ScrollToMode.Position)
 						{
-							carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: false);
+							carousel.ScrollTo(target, position: ScrollToPosition.Center, animate: animate);
 						}
 						else if (scrollToMode == ScrollToMode.Element)
 						{
-							carousel.ScrollTo(replacement[target], position: ScrollToPosition.Center, animate: false);
+							carousel.ScrollTo(replacement[target], position: ScrollToPosition.Center, animate: animate);
 						}
 						else if (useCurrentItem)
 						{
@@ -586,12 +591,15 @@ namespace Microsoft.Maui.DeviceTests
 
 				carousel.ItemsSource = replacement;
 				Assert.True(redirected, "Native offset repair did not raise Scrolled with the replacement selection still unset.");
-				Assert.Equal(target, carousel.Position);
+				if (!animate)
+				{
+					Assert.Equal(target, carousel.Position);
+				}
 				if (debouncesPositionRedirect)
 				{
 					Assert.Null(carousel.CurrentItem);
 				}
-				else if (!clampedFirstPage)
+				else if (!clampedFirstPage && !animate)
 				{
 					Assert.Same(replacement[target], carousel.CurrentItem);
 				}
