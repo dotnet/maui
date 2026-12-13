@@ -214,9 +214,15 @@ namespace Microsoft.Maui.DeviceTests
 				var shadowBitmap = Assert.IsType<ABitmap>(bitmapField.Get(wrapper));
 				Assert.InRange(shadowBitmap.Width, 1, clipSize + 52);
 				Assert.InRange(shadowBitmap.Height, 1, clipSize + 52);
-				using var originField = type.GetDeclaredField("shadowBitmapX");
-				originField.Accessible = true;
-				Assert.True(originField.GetFloat(wrapper) > wrapper.Width);
+				using var originXField = type.GetDeclaredField("shadowBitmapX");
+				using var originYField = type.GetDeclaredField("shadowBitmapY");
+				originXField.Accessible = originYField.Accessible = true;
+				float clipXInBitmap = clip.Left - wrapper.Left - originXField.GetFloat(wrapper);
+				float clipYInBitmap = clip.Top - wrapper.Top - originYField.GetFloat(wrapper);
+				Assert.InRange(clipXInBitmap, 0, shadowBitmap.Width - clipSize);
+				Assert.InRange(clipYInBitmap, 0, shadowBitmap.Height - clipSize);
+				Assert.Equal(AColor.Black, shadowBitmap.ColorAtPoint(
+					(int)(clipXInBitmap + clipSize / 2f), (int)(clipYInBitmap + clipSize / 2f), includeAlpha: true));
 			});
 
 			static void RecordWrapper(global::Android.Graphics.RenderNode node, WrapperView wrapper)
