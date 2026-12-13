@@ -25,6 +25,8 @@ namespace Microsoft.Maui.Platform
 		bool _invalidateClip;
 
 		AView _borderView;
+		(int Left, int Top, int Right, int Bottom)? _shapeShadowBounds;
+		bool _usingShapeShadowBounds;
 
 		public bool InputTransparent { get; set; }
 
@@ -38,7 +40,7 @@ namespace Microsoft.Maui.Platform
 			base.OnLayout(changed, left, top, right, bottom);
 
 			_borderView?.BringToFront();
-			ClearShadowCaptureBounds();
+			_shapeShadowBounds = null;
 
 			if (ChildCount == 0 || GetChildAt(0) is not AView child)
 				return;
@@ -58,8 +60,7 @@ namespace Microsoft.Maui.Platform
 				if (mirror)
 					childLeft = right - left - childLeft - childWidth;
 
-				if (_borderView is null && shapeView.Background is null && shapeView.BackgroundColor is null &&
-					shapeView.Drawable is ShapeDrawable { ShadowBounds: { } shadowBounds })
+				if (shapeView.Drawable is ShapeDrawable { ShadowBounds: { } shadowBounds })
 				{
 					// Match the rendering scale in PlatformGraphicsView; include a pixel for antialiasing.
 					var logicalWidth = MathF.Round(childWidth / density);
@@ -70,8 +71,11 @@ namespace Microsoft.Maui.Platform
 					var x2 = Math.Min(childWidth, (int)Math.Ceiling((shadowBounds.Right - renderingBounds.Left) * scaleX) + 1);
 					var y1 = Math.Max(0, (int)Math.Floor((shadowBounds.Top - renderingBounds.Top) * scaleY) - 1);
 					var y2 = Math.Min(childHeight, (int)Math.Ceiling((shadowBounds.Bottom - renderingBounds.Top) * scaleY) + 1);
-					SetShadowCaptureBounds(childLeft + (mirror ? childWidth - x2 : x1), childTop + y1,
+					_shapeShadowBounds = (childLeft + (mirror ? childWidth - x2 : x1), childTop + y1,
 						childLeft + (mirror ? childWidth - x1 : x2), childTop + y2);
+					if (_usingShapeShadowBounds)
+						SetShadowCaptureBounds(_shapeShadowBounds.Value.Left, _shapeShadowBounds.Value.Top,
+							_shapeShadowBounds.Value.Right, _shapeShadowBounds.Value.Bottom);
 				}
 			}
 
@@ -81,6 +85,24 @@ namespace Microsoft.Maui.Platform
 			child.Measure(widthMeasureSpec, heightMeasureSpec);
 			child.Layout(childLeft, childTop, childLeft + child.MeasuredWidth, childTop + child.MeasuredHeight);
 			_borderView?.Layout(0, 0, right - left, bottom - top);
+		}
+
+		protected override void DrawShadow(Canvas canvas, int viewWidth, int viewHeight)
+		{
+			// A drawing background can change without running layout.
+			if (_shapeShadowBounds is { } bounds && _borderView is null &&
+				GetChildAt(0) is MauiShapeView { BackgroundColor: null, Background: null })
+			{
+				if (!_usingShapeShadowBounds)
+					SetShadowCaptureBounds(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+				_usingShapeShadowBounds = true;
+			}
+			else if (_usingShapeShadowBounds)
+			{
+				ClearShadowCaptureBounds();
+				_usingShapeShadowBounds = false;
+			}
+			base.DrawShadow(canvas, viewWidth, viewHeight);
 		}
 
 		public override bool DispatchTouchEvent(MotionEvent e)

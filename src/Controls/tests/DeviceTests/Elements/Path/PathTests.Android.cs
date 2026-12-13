@@ -149,19 +149,17 @@ namespace Microsoft.Maui.DeviceTests
 					Offset = new Point(-50, -30),
 				},
 			};
-			path.HandlerChanged += static (sender, _) =>
-			{
-				if (sender is Path { Handler.PlatformView: MauiShapeView shapeView })
-					shapeView.BackgroundColor = Colors.Yellow;
-			};
-
 			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), async handler =>
 			{
 				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { Width: > 0 });
 				var pathHandler = Assert.IsType<PathHandler>(path.Handler);
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, 25, -15);
+				pathHandler.PlatformView.BackgroundColor = Colors.Yellow;
 				await AssertOverflowPixel(handler, pathHandler, Colors.Yellow, 25, 25);
 				// The shadow here comes from the expanded surface at (75, 15), above the translated geometry.
 				await AssertOverflowPixel(handler, pathHandler, Colors.Black, 25, -15);
+				pathHandler.PlatformView.BackgroundColor = null;
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, 25, -15);
 			});
 		});
 

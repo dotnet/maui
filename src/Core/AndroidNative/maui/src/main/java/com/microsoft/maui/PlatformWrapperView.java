@@ -177,9 +177,11 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
         }
         this.shadowCaptureBounds.set(left, top, right, bottom);
         this.hasShadowCaptureBounds = true;
+        this.shadowInvalidated = true;
     }
 
     protected final void clearShadowCaptureBounds() {
+        this.shadowInvalidated |= this.hasShadowCaptureBounds;
         this.hasShadowCaptureBounds = false;
     }
 
