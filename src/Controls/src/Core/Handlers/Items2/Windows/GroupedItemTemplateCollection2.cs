@@ -573,7 +573,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			return;
 
 		if (_updatingGroupItems ||
-			(!CanApplyGroupItemsChange(e) && !TryResolveTemplatedAppend(group, ref e)) ||
+			(!CanApplyGroupItemsChange(e) && !TryResolveTemplatedAppend(group, ref e) &&
+				!TryResolveTemplatedFirstRemoval(group, ref e)) ||
 			(group is not IList && (_itemTemplate is not null || group is ICollection)))
 		{
 			Reset(changedGroup: group);
@@ -626,13 +627,52 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		{
 			var item = added[i];
 			var tail = list[index + i];
-			if (!ReferenceEquals(item, tail) && (item is not ValueType || !Equals(item, tail)))
+			if (!HasSameItemIdentity(item, tail))
 				return false;
 		}
 
 		change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, added, index);
 		return true;
 	}
+
+	bool TryResolveTemplatedFirstRemoval(object group, ref NotifyCollectionChangedEventArgs change)
+	{
+		if (_itemTemplate is null || group is not IList list ||
+			change.Action != NotifyCollectionChangedAction.Remove || change.OldItems is not { Count: > 0 } removed)
+			return false;
+
+		// If the first identity is still first, the indexless event cannot prove which occurrence was removed.
+		if (list.Count > 0 && HasSameItemIdentity(removed[0], list[0]))
+			return false;
+
+		int firstRow = 0;
+		foreach (var entry in _groupEntries)
+		{
+			if (_groupHeaderTemplate is not null)
+				firstRow++;
+
+			if (ReferenceEquals(entry.Group, group))
+			{
+				if (entry.ItemCount - removed.Count != list.Count)
+					return false;
+
+				for (int i = 0; i < entry.ItemCount; i++)
+				{
+					var expected = i < removed.Count ? removed[i] : list[i - removed.Count];
+					if (Items[firstRow + i] is not ItemTemplateContext2 row || !HasSameItemIdentity(expected, row.Item))
+						return false;
+				}
+			}
+
+			firstRow += entry.ItemCount + (_groupFooterTemplate is null ? 0 : 1);
+		}
+
+		change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, removed, 0);
+		return true;
+	}
+
+	static bool HasSameItemIdentity(object? item, object? other) =>
+		ReferenceEquals(item, other) || (item is ValueType && Equals(item, other));
 
 	bool TryProjectGroupChange(IEnumerable group, ref NotifyCollectionChangedEventArgs change)
 	{
