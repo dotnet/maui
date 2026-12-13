@@ -2893,6 +2893,60 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LayoutReloadBeforeQueuedGroupInsertKeepsSelectedProjectedRow(bool useItems2)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var groups = new ObservableCollection<IEnumerable> { new ObservableGeneratingGroup() };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = groups,
+				SelectionMode = SelectionMode.Multiple,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+				using var initial = NSIndexPath.FromItemSection(0, 0);
+				var selected = source[initial];
+				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
+				Assert.True(selectionDelegate.ShouldSelectItem(platform, initial));
+				selectionDelegate.ItemSelected(platform, initial);
+				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
+
+				var worker = new System.Threading.Thread(() => groups.Insert(0, new[] { "Prefix" }));
+				worker.Start();
+				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+				Assert.Equal(1, source.GroupCount);
+
+				collectionView.ItemsLayout = new GridItemsLayout(2, ItemsLayoutOrientation.Vertical);
+				Assert.Same(selected, source[initial]);
+
+				await AssertEventually(() => source.GroupCount == 2);
+				using var moved = NSIndexPath.FromItemSection(0, 1);
+				Assert.Same(selected, source[moved]);
+				((UICollectionViewDelegate)platform.Delegate).ItemDeselected(platform, moved);
+				Assert.Empty(collectionView.SelectedItems);
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(false, true)]

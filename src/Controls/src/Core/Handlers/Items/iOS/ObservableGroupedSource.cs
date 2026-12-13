@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Threading;
 using Foundation;
 using UIKit;
 
@@ -14,7 +15,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		UICollectionView _collectionView => _collectionViewController.TryGetTarget(out var controller) ? controller.CollectionView : null;
 		readonly IList _liveGroupSource;
 		IList _dispatchedGroupSource;
-		IList _groupSource => _dispatchedGroupSource ?? _liveGroupSource;
+		// Native reloads use the displayed section order until queued outer edits are applied.
+		IList _appliedGroupSource;
+		int _queuedOuterChanges;
+		IList _groupSource => _dispatchedGroupSource ??
+			(_appliedGroupSource is not null && Volatile.Read(ref _queuedOuterChanges) != 0
+				? _appliedGroupSource : _liveGroupSource);
 		WeakReference<ObservableGroupedSource> _weakSelf;
 		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
@@ -122,6 +128,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (disposing)
 			{
+				_appliedGroupSource = null;
 				InvalidateDeferredGroups();
 				ClearGroupTracking();
 				WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, _collectionChangedProxy);
@@ -196,6 +203,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			_materializeDeferredGroups = enabled;
+			if (!enabled)
+				_appliedGroupSource = null;
 			InvalidateDeferredGroups();
 			foreach (var group in _groupSource)
 			{
@@ -285,11 +294,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (!ApplicationModel.MainThread.IsMainThread)
 			{
 				// The child adapters must be reconciled against the sections this edit produced.
-				var groups = _materializeDeferredGroups ? new ArrayList(_liveGroupSource) : null;
-				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => ApplyDispatchedChange(args, groups));
+				var captureGroups = _materializeDeferredGroups;
+				if (captureGroups)
+					Interlocked.Increment(ref _queuedOuterChanges);
+				var dispatched = false;
+				try
+				{
+					var groups = captureGroups ? new ArrayList(_liveGroupSource) : null;
+					ApplicationModel.MainThread.BeginInvokeOnMainThread(() => ApplyDispatchedChange(args, groups));
+					dispatched = true;
+				}
+				finally
+				{
+					if (captureGroups && !dispatched)
+						Interlocked.Decrement(ref _queuedOuterChanges);
+				}
 			}
 			else
 			{
+				if (_appliedGroupSource is not null)
+					_appliedGroupSource = new ArrayList(_liveGroupSource);
 				CollectionChanged(args);
 			}
 		}
@@ -297,14 +321,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void ApplyDispatchedChange(NotifyCollectionChangedEventArgs args, IList groups)
 		{
 			var previous = _dispatchedGroupSource;
-			_dispatchedGroupSource = groups;
 			try
 			{
+				if (_disposed)
+					return;
+
+				_dispatchedGroupSource = groups;
+				if (_appliedGroupSource is not null && groups is not null)
+					_appliedGroupSource = groups;
 				CollectionChanged(args);
 			}
 			finally
 			{
 				_dispatchedGroupSource = previous;
+				if (groups is not null)
+					Interlocked.Decrement(ref _queuedOuterChanges);
 			}
 		}
 
@@ -534,6 +565,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// A deferred group may produce different item instances on every enumeration.
 			// Index by occurrence so a group boxed by an IList indexer keeps its displayed rows.
+			if (_appliedGroupSource is null && _liveGroupSource is INotifyCollectionChanged)
+				_appliedGroupSource = _dispatchedGroupSource ?? new ArrayList(_liveGroupSource);
 			_deferredGroups ??= new();
 			if (!_deferredGroups.TryGetValue(groupIndex, out var snapshot) || !IsSameGroup(snapshot.Group, group))
 			{
