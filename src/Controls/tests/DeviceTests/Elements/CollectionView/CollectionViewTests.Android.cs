@@ -927,14 +927,18 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalFooterStack))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false)]
+		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false)]
+		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView))]
+		[InlineData(null, nameof(BindableObject.BindingContext), false)]
 		[InlineData(null, nameof(View.Margin), false)]
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
-		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false, bool bindZeroHeight = false, int additionalEmptyChildren = 0)
+		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false, bool bindZeroHeight = false, int additionalEmptyChildren = 0, bool addAutoRow = false)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -959,6 +963,8 @@ namespace Microsoft.Maui.DeviceTests
 						: footerType == typeof(HorizontalFooterStack) ? new HorizontalFooterStack()
 						: footerType == typeof(FooterGrid) ? new FooterGrid()
 						: new Grid();
+					if (addAutoRow)
+						Assert.IsType<Grid>(footer).RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 					if (footerHeight is double height)
 						footer.HeightRequest = height;
 					if (bindZeroHeight)
@@ -1029,6 +1035,8 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else if (footerBinding == nameof(SemanticProperties.DescriptionProperty))
 						footer.SetBinding(SemanticProperties.DescriptionProperty, new Binding(".", source: "footer"));
+					else if (footerBinding == nameof(BindableObject.BindingContext))
+						footer.SetBinding(BindableObject.BindingContextProperty, new Binding(".", source: new object()));
 					else if (footerBinding == nameof(View.Margin))
 					{
 						footer.Margin = new Thickness(1);
