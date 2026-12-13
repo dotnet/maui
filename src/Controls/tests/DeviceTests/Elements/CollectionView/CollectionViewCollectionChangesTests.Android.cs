@@ -3221,6 +3221,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(3, true)]
+		[InlineData(1, false)]
+		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundMove(int backgroundFrom, bool inline)
+		{
+			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => items.Move(backgroundFrom, 4)).GetAwaiter().GetResult();
+					items.Move(0, 1);
+					Assert.Equal(inline ? 1 : 0, adapter.GetPositionForItem("a"));
+					Assert.Equal(inline ? new[] { "move:0:1:1|b,a,c,d,e" } : Array.Empty<string>(), observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(inline
+						? new[] { "move:0:1:1|b,a,c,d,e", "move:3:4:1|b,a,c,e,d" }
+						: new[] { "move:1:4:1|a,c,d,e,b", "move:0:1:1|c,a,d,e,b" }, observer.Events);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(2, "b,a,d")]
 		[InlineData(3, "b,a,c")]
 		[InlineData(1, null)]

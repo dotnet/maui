@@ -1085,6 +1085,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 			var unanchoredListOffset = snapshot.OriginalCollection is IList &&
 				_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
+			var canOvertakeMoves = unanchoredListOffset && !_deliveringBackgroundChange &&
+				!_deliveringMainThreadChange && !IsReorderingAhead && _pendingMainThreadChangeCount == 0 &&
+				_pending.Count == _pendingChangeCount && _collectionView is { IsGrouped: false } && _indexScroll is null &&
+				_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot);
 			var canOvertakeOtherGroup = unanchoredListOffset && !_deliveringBackgroundChange &&
 				_collectionView!.IsGrouped && _indexScroll is null && _indexedSuffixSnapshot is { IsGroupedRoot: false } other &&
 				HasOnlyBackgroundReplacements(other);
@@ -1098,8 +1102,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else if (!_deliveringBackgroundChange &&
 				(_deliveringMainThreadChange || IsReorderingAhead ||
 				 !UsesSynchronousCollectionMoveCompatibility(snapshot) ||
-				 _pendingMainThreadChangeCount != 0 || _indexedSuffixCount != _pending.Count ||
-				 (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) && !canOvertakeOtherGroup) ||
+				 _pendingMainThreadChangeCount != 0 ||
+				 (!canOvertakeMoves && (_indexedSuffixCount != _pending.Count ||
+				  (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) && !canOvertakeOtherGroup))) ||
 				 (_orderedRemovalCount != 0 && (!unanchoredListOffset || (_collectionView.IsGrouped && _indexScroll is not null))) ||
 				 (_collectionView.IsGrouped && GroupedSource?.IsUniqueGroupSnapshot(snapshot) != true)))
 				return false;
@@ -1108,7 +1113,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var count = change.NewItems!.Count;
 			var end = Math.Max(change.NewStartingIndex, change.OldStartingIndex) + count;
 			return count > 0 && end <= snapshot.Count &&
-				CanOvertake(snapshot, start, end, allowOtherGroups: canOvertakeOtherGroup, allowOtherGroupShifts: false);
+				CanOvertake(snapshot, start, end, allowOtherGroups: canOvertakeOtherGroup, allowOtherGroupShifts: false,
+					replaceAcrossMoves: canOvertakeMoves);
 		}
 
 		bool UsesSynchronousCollectionMoveCompatibility(MarshalingObservableCollection snapshot) =>
