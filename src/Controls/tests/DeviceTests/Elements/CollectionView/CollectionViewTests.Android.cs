@@ -4925,6 +4925,24 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public void ReverseNativeRemovalsKeepThePublishedLookupPrefix()
+		{
+			const int groupCount = 10_000;
+			var groups = Enumerable.Range(0, groupCount)
+				.Select(static _ => new List<string> { "Kept", "Removed" })
+				.ToList();
+			using var source = new ObservableGroupedSource(
+				new CollectionView { IsGrouped = true, ItemsSource = groups },
+				new MockCollectionChangedNotifier());
+			for (int group = groupCount - 1; group >= 0; group--)
+			{
+				groups[group].RemoveAt(1);
+				source.ReconcileNativeGroupCount(group * 2 + 1, -1);
+				Assert.Equal((group, group * 2), source.NativeRangeLookup);
+			}
+		}
+
+		[Fact]
 		public void BackwardNativeChangeLookupKeepsFirstGroupEndingAtBoundary()
 		{
 			int[] counts = [2, 0, 0, 3, 1];

@@ -49,6 +49,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		internal int GroupCount => _groups.Count;
+		internal (int Group, int Offset) NativeRangeLookup => _nativeRangeLookup;
 
 		public bool HasHeader { get; set; }
 		public bool HasFooter { get; set; }
@@ -468,9 +469,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (DiscardOverflowNativeRanges())
 				_nativeGroupCountsUncertain = true;
 
-			_nativeRangeLookup = default;
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
 			{
+				_nativeRangeLookup = default;
 				if (_pendingNativeRangeChanges is { } ranges)
 				{
 					// Map the published rows to their new positions. A managed insertion
@@ -491,6 +492,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 				return;
 			}
+
+			if (change > 0)
+				_nativeRangeLookup = default;
 
 			if (_pendingNativeRangeChanges is { Count: > 0 } rangesToInvalidate)
 			{
@@ -519,6 +523,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var mixed = previous.Mixed || (previous.Change < 0) != (change < 0);
 				if (mixed && TryReconcileMixedNativeGroupCount(start, end, total))
 				{
+					_nativeRangeLookup = default;
 					_unreconciledNativeCountChange = null;
 					_nativeGroupCountsUncertain = false;
 					return;
@@ -1107,11 +1112,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		bool TryReconcileNativeGroupRemoval(int position, int count)
 		{
-			var offset = HasHeader ? 1 : 0;
+			var header = HasHeader ? 1 : 0;
+			if (position < header)
+				return false;
+
+			// A removal only changes counts at or after this cursor, so its prefix
+			// remains valid for the next notification in either direction.
+			var (startGroup, relativeOffset) = _nativeRangeLookup =
+				FindNativeRangeGroup(_groupCounts, position - header, _nativeRangeLookup);
+			var offset = relativeOffset + header;
 			var firstGroup = -1;
 			var firstRemoved = 0;
 			var remaining = count;
-			for (int n = 0; n < _groups.Count; n++)
+			for (int n = startGroup; n < _groups.Count; n++)
 			{
 				var oldCount = _groupCounts[n];
 				var end = offset + oldCount;
