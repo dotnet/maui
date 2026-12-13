@@ -689,6 +689,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(IsPresentationOrTransformProperty(property) || property == VisualElement.IsEnabledProperty ||
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
 						HasExplicitSource(binding)),
+				StackBase { Count: > 0, IsEnabled: true } container when !hasStatesOrTriggers && !inheritsDisabled &&
+					(container.GetType() == typeof(VerticalStackLayout) || container.GetType() == typeof(HorizontalStackLayout)) &&
+					HasOnlyEmptyGridChildren(container) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty ||
+							property == VisualElement.ZIndexProperty) && HasExplicitSource(binding)),
 				// For stacks, exclude child grids with rows that could size themselves through bindings.
 				Layout { Count: 1 } container when !hasStatesOrTriggers &&
 					container[0] is Grid { Count: 0 } child && child.GetType() == typeof(Grid) && !HasStatesOrTriggers(child) &&
