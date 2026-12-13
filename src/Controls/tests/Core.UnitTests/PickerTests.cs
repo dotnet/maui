@@ -5879,10 +5879,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, true)]
 		[InlineData(false, false, false, false, true, BindingMode.OneWay, false, true)]
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, true)]
+		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, false, true)]
 		public void MixedTypedAncestorSelectionPreservesObserverOrderWithFixedItems(bool indexFirst, bool assignItemsSource,
 			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindImplicitItems = false,
 			BindingMode indexMode = BindingMode.OneWay, bool bindTemplatedItems = false, bool bindItemsLast = false,
-			bool compositeIndex = false)
+			bool compositeIndex = false, bool bindAncestorItems = false)
 		{
 			string[] sharedItems = ["A", "B"];
 			var previous = new PickerSelectionContext(sharedItems, "A", selectedIndex: 0);
@@ -5901,19 +5902,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else if (bindTemplatedItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(ItemsTemplateHost.Options),
 					BindingMode.OneWay, source: RelativeBindingSource.TemplatedParent));
+			else if (bindAncestorItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items),
+					BindingMode.OneWay, source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
 			else if (!bindImplicitItems)
 			{
 				picker.Items.Add("A");
 				picker.Items.Add("B");
 			}
-			var parent = bindTemplatedItems
+			ContentView parent = bindTemplatedItems
 				? new ItemsTemplateHost
 				{
 					Options = new ObservableCollection<string>(sharedItems),
 					BindingContext = previous,
 					ControlTemplate = new ControlTemplate(() => picker)
 				}
-				: new ContentView { Content = picker, BindingContext = previous };
+				: new PickerOptionsHost { Content = picker, BindingContext = previous };
 			var observed = new List<(int, object)>();
 			void BindItems() => picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			if (bindImplicitItems && !bindItemsLast)

@@ -970,7 +970,7 @@ namespace Microsoft.Maui.Controls
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 				var ancestorIndex = indexBinding is MultiBinding { Bindings.Count: 1 } multi ? multi.Bindings[0] : indexBinding;
-				return (itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
+				return (itemsBinding is null || IsContextIndependentItemsSource(itemsBinding) ||
 					 HasTemplatedParentSource(itemsBinding) ||
 					 IsImplicitBinding(itemsBinding)) &&
 					indexBinding?.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime &&
