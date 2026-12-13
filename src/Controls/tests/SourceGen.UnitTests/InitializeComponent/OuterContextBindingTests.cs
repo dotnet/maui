@@ -86,6 +86,18 @@ public class Model : INotifyPropertyChanged
 		Name = value;
 		return System.Threading.Tasks.Task.CompletedTask;
 	}
+	public async System.Threading.Tasks.Task<string?> SaveResult(string? value, System.Threading.CancellationToken token)
+	{
+		SetterTokenCanBeCanceled = token.CanBeCanceled;
+		SetterToken = token;
+		if (PendingWrite is not null)
+		{
+			await PendingWrite;
+			return value;
+		}
+		Name = value;
+		return value;
+	}
 	public void RecordValue(object? value) => RecordedValue = value;
 	public System.Threading.Tasks.Task RecordModel(Model value, System.Threading.CancellationToken token)
 	{
@@ -356,15 +368,16 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 	}
 
 	[Theory]
-	[InlineData("Name")]
-	[InlineData("await NameTask")]
-	public void ParentContextProjectsAsyncGetterAndCancellationAwareBindBack(string path)
+	[InlineData("Name", "Save")]
+	[InlineData("await NameTask", "Save")]
+	[InlineData("await NameTask", "SaveResult")]
+	public void ParentContextProjectsAsyncGetterAndCancellationAwareBindBack(string path, string bindBack)
 	{
 		var page = CreatePage(Page($$"""
 <CollectionView>
   <CollectionView.ItemTemplate>
     <DataTemplate x:DataType="local:Item">
-      <Entry Text="{Binding Path={{path}}, Source={ParentContext}, BindBack=Save, Mode=TwoWay, FallbackValue=missing}" />
+      <Entry Text="{Binding Path={{path}}, Source={ParentContext}, BindBack={{bindBack}}, Mode=TwoWay, FallbackValue=missing}" />
     </DataTemplate>
   </CollectionView.ItemTemplate>
 </CollectionView>
@@ -382,6 +395,7 @@ public static class Paths { public static string Command => "DeleteCommand"; }
 		var completion = new System.Threading.Tasks.TaskCompletionSource();
 		modelType.GetProperty("PendingWrite")!.SetValue(first, completion.Task);
 		entry.Text = "pending";
+		Assert.Equal("pending", entry.Text);
 		var pendingToken = Assert.IsType<System.Threading.CancellationToken>(modelType.GetProperty("SetterToken")!.GetValue(first));
 		Assert.True(pendingToken.CanBeCanceled);
 		name.SetValue(first, "refresh");

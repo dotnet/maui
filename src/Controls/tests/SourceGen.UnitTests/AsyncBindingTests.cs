@@ -457,6 +457,41 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal(expected, Assert.IsType<Entry>(page.Content).Text);
 	}
 
+	[Theory]
+	[InlineData("{Binding Path=await Value, BindBack=SavePending, Mode=TwoWay}")]
+	[InlineData("{= await Value, BindBack=SavePending}")]
+	[InlineData("{Binding Path=await Value, BindBack=SavePendingWithToken, Mode=TwoWay}")]
+	public async Task GenericTaskBindBackWaitsBeforeRefreshing(string expression)
+	{
+		var code = ModelCode.Replace("""public Task<string> Value { get; } = Task.FromResult("ready");""", """
+			public Task<string> Value { get; private set; } = Task.FromResult("ready");
+			readonly TaskCompletionSource<bool> save = new();
+			public async Task<bool> SavePending(string value)
+			{
+				await save.Task;
+				Value = Task.FromResult(value.ToUpperInvariant());
+				return true;
+			}
+			public Task<bool> SavePendingWithToken(string value, CancellationToken token)
+				=> token.CanBeCanceled ? SavePending(value) : throw new InvalidOperationException("Missing setter token");
+			public void CompleteSave() => save.SetResult(true);
+			""", StringComparison.Ordinal);
+		var (page, _, model) = Compile(expression, modelCode: code);
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Equal("ready", entry.Text);
+		var refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		entry.TextChanged += (_, change) =>
+		{
+			if (change.NewTextValue == "EDITED")
+				refreshed.TrySetResult();
+		};
+		entry.Text = "edited";
+		Assert.Equal("edited", entry.Text);
+		model.GetType().GetMethod("CompleteSave")!.Invoke(model, null);
+		await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+		Assert.Equal("EDITED", entry.Text);
+	}
+
 	[MetadataUpdateTheory]
 	[InlineData("{= await this.LoadAsync(ct) + await ReadWithFormatter(__root => __root)}", "loaded ready")]
 	[InlineData("{= await ReadWithFormatter(__root => this.LoadAsync(__root).Result)}", "readyready")]

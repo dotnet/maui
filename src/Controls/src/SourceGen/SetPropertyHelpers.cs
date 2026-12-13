@@ -1959,7 +1959,7 @@ static class SetPropertyHelpers
 		if (setter is not null)
 		{
 			var call = $"__source.{bindBack}(__value{(setter.Parameters.Length == 2 ? ", ct" : "")})";
-			var returnsTask = setter.ReturnType.ToFQDisplayString() == "global::System.Threading.Tasks.Task";
+			var returnsTask = IsTaskReturnType(setter.ReturnType, compilation);
 			binding += parentContextOwnerType is not null
 				? $", asyncSetter: (__owner, __value, ct) => {{ if (__owner.BindingContext is {dataType.ToFQDisplayString()} __source) " +
 					(returnsTask ? $"return {call};" : $"{call};") + " return global::System.Threading.Tasks.Task.CompletedTask; }"
@@ -2441,7 +2441,7 @@ static class SetPropertyHelpers
 				&& method.Parameters[0].RefKind == RefKind.None
 				&& (method.Parameters.Length == 1 || (method.Parameters[1].RefKind == RefKind.None
 					&& method.Parameters[1].Type.ToFQDisplayString() == "global::System.Threading.CancellationToken"))
-				&& (method.Parameters.Length == 1 || method.ReturnsVoid || method.ReturnType.ToFQDisplayString() == "global::System.Threading.Tasks.Task")
+				&& (method.Parameters.Length == 1 || method.ReturnsVoid || IsTaskReturnType(method.ReturnType, compilation))
 				&& (accessFrom is null ? method.DeclaredAccessibility == Accessibility.Public : compilation.IsSymbolAccessibleWithin(method, accessFrom)))
 			{
 				bindBackMethod = method;
@@ -2452,6 +2452,10 @@ static class SetPropertyHelpers
 		bindBackMethod = null;
 		return false;
 	}
+
+	static bool IsTaskReturnType(ITypeSymbol returnType, Compilation compilation)
+		=> compilation.GetTypeByMetadataName("System.Threading.Tasks.Task") is { } taskType
+			&& returnType.InheritsFrom(taskType, context: null);
 
 	static bool IsNullableValueType(ITypeSymbol type)
 		=> type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
