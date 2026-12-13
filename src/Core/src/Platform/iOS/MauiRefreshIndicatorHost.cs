@@ -29,6 +29,7 @@ namespace Microsoft.Maui.Platform
 		WeakReference<UIScrollView>? _observedScrollView;
 		CGSize _indicatorSize;
 		nfloat _measuredWidth = -1;
+		Rect? _arrangedBounds;
 		double _lastProgress = double.NaN;
 		bool _lastRefreshing;
 		bool _lastActive;
@@ -106,6 +107,7 @@ namespace Microsoft.Maui.Platform
 			RestoreNativeContent();
 			RemoveFromSuperview();
 			_refreshControl.SetTarget(refreshControl);
+			_arrangedBounds = null;
 			_lastProgress = double.NaN;
 			ResetSettling();
 
@@ -182,6 +184,7 @@ namespace Microsoft.Maui.Platform
 		public override void MovedToWindow()
 		{
 			base.MovedToWindow();
+			_arrangedBounds = null;
 			ScrollViewChanged();
 			Sync();
 		}
@@ -266,17 +269,27 @@ namespace Microsoft.Maui.Platform
 			if (Frame != bounds)
 				Frame = bounds;
 
-			if (_measuredWidth != bounds.Width)
+			var needsMeasure = _measuredWidth != bounds.Width;
+			if (needsMeasure)
 			{
 				_measuredWidth = bounds.Width;
 				var size = indicator.Measure(bounds.Width, double.PositiveInfinity);
+				if (!ReferenceEquals(Indicator, indicator) || !ReferenceEquals(RefreshControl, control) ||
+					!ReferenceEquals(Superview, control))
+					return;
 				_indicatorSize = new CGSize(size.Width, size.Height);
 			}
 
 			// UIRefreshControl grows from the top of the content as it is pulled; its own spinner is centered in it.
 			var x = (bounds.Width - _indicatorSize.Width) / 2;
 			var y = (bounds.Height - _indicatorSize.Height) / 2;
-			indicator.Arrange(new Rect(x, y, _indicatorSize.Width, _indicatorSize.Height));
+			var indicatorBounds = new Rect(x, y, _indicatorSize.Width, _indicatorSize.Height);
+			// A measure invalidation can require layout even if the indicator's desired size didn't change.
+			if (needsMeasure || _arrangedBounds != indicatorBounds)
+			{
+				_arrangedBounds = indicatorBounds;
+				indicator.Arrange(indicatorBounds);
+			}
 
 			var refreshing = control.Refreshing;
 			var scrollView = control.Superview as UIScrollView;

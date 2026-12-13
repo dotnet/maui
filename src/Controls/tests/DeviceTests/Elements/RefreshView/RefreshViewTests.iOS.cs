@@ -107,6 +107,62 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task IndicatorSyncArrangesOnlyWhenBoundsChangeOrMeasureIsInvalidated()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var indicator = new ArrangeTrackingGrid { HeightRequest = 40 };
+				var refreshView = CreateRefreshView(withIndicator: false);
+				refreshView.IndicatorTemplate = new DataTemplate(() => indicator);
+
+				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+				{
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+					var platformView = (MauiRefreshView)refreshView.Handler.PlatformView;
+					var host = platformView.IndicatorHost;
+					Assert.NotNull(host);
+					host.Sync();
+					var count = indicator.ArrangeCount;
+					Assert.True(count > 0);
+
+					host.Sync();
+					Assert.Equal(count, indicator.ArrangeCount);
+
+					var control = platformView.RefreshControl;
+					var controlBounds = control.Bounds;
+					control.Bounds = new CoreGraphics.CGRect(controlBounds.X, controlBounds.Y, controlBounds.Width, controlBounds.Height + 10);
+					host.Sync();
+					Assert.True(indicator.ArrangeCount > count);
+
+					count = indicator.ArrangeCount;
+					var indicatorBounds = indicator.Bounds;
+					host.InvalidateIndicatorMeasure();
+					Assert.True(indicator.ArrangeCount > count);
+					Assert.Equal(indicatorBounds, indicator.Bounds);
+
+					count = indicator.ArrangeCount;
+					refreshView.Content = new ScrollView { Content = new Label { Text = "Replacement" } };
+					await AssertEventually(() => !ReferenceEquals(control, platformView.RefreshControl) &&
+						ReferenceEquals(host.Superview, platformView.RefreshControl) && indicator.ArrangeCount > count,
+						message: "The indicator was not arranged on the replacement refresh control");
+				});
+			});
+		}
+
+		sealed class ArrangeTrackingGrid : Grid
+		{
+			public int ArrangeCount { get; private set; }
+
+			protected override Size ArrangeOverride(Rect bounds)
+			{
+				ArrangeCount++;
+				return base.ArrangeOverride(bounds);
+			}
+		}
+
+		[Fact]
 		public async Task IndicatorHidesNativeSubviewsAddedAfterAttachment()
 		{
 			SetupIndicatorBuilder();
