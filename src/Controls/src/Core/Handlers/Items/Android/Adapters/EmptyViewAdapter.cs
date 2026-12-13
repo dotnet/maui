@@ -656,7 +656,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						? IsDefinitionlessLeafGridNonSizingBinding
 						: HasOnlyUnboundAutoRows(grid)
 							? static (property, binding) => IsPlainLeafGridNonSizingBinding(property, binding) ||
-								((property == VisualElement.WidthRequestProperty || property == SemanticProperties.DescriptionProperty ||
+								((property == VisualElement.WidthRequestProperty || property == Element.ClassIdProperty ||
+									property == SemanticProperties.DescriptionProperty ||
 									property == SemanticProperties.HintProperty) && HasExplicitSource(binding))
 							: IsPlainLeafGridNonSizingBinding),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
@@ -728,7 +729,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					HasOnlyEmptyGridChildren(container) =>
 					element.HasBindingsOtherThan(container is Grid && !inheritsDisabled
 						? static (property, binding) => (IsPresentationOrTransformProperty(property) ||
-							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
+							property == Element.AutomationIdProperty || property == Element.ClassIdProperty ||
+							property == VisualElement.ZIndexProperty) &&
 							HasExplicitSource(binding)
 						: static (property, binding) => (IsPresentationProperty(property) || IsTransformProperty(property) ||
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
