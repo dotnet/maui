@@ -488,6 +488,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 #elif WINDOWS
 		[Fact]
+		public async Task ClearingIndicatorRestoresVisualizerContentBinding()
+		{
+			SetupIndicatorBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var refreshView = CreateRefreshView(withIndicator: false);
+				await AttachAndRun<LayoutHandler>(new Grid { refreshView }, async _ =>
+				{
+					var container = (Microsoft.UI.Xaml.Controls.RefreshContainer)refreshView.Handler.PlatformView;
+					await AssertEventually(() => container.Visualizer is not null);
+					var visualizer = container.Visualizer;
+					var original = new Microsoft.UI.Xaml.Controls.SymbolIcon(Microsoft.UI.Xaml.Controls.Symbol.Refresh);
+					var source = new Microsoft.UI.Xaml.Controls.Border { Tag = original };
+					visualizer.SetBinding(Microsoft.UI.Xaml.Controls.RefreshVisualizer.ContentProperty, new Microsoft.UI.Xaml.Data.Binding
+					{
+						Source = source,
+						Path = new Microsoft.UI.Xaml.PropertyPath(nameof(source.Tag)),
+						Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay
+					});
+					await AssertEventually(() => ReferenceEquals(original, visualizer.Content));
+
+					refreshView.IndicatorTemplate = new DataTemplate(() => new Label { Text = "Indicator" });
+					await AssertIndicatorShownAsync(refreshView, expected: true);
+
+					var updated = new Microsoft.UI.Xaml.Controls.SymbolIcon(Microsoft.UI.Xaml.Controls.Symbol.Refresh);
+					source.Tag = updated;
+					refreshView.IndicatorTemplate = null;
+					await AssertEventually(() => ReferenceEquals(updated, visualizer.Content),
+						message: "The restored visualizer binding did not read the current source value");
+
+					source.Tag = original;
+					await AssertEventually(() => ReferenceEquals(original, visualizer.Content),
+						message: "The restored visualizer binding stopped receiving source updates");
+				});
+			});
+		}
+
+		[Fact]
 		public async Task ReplacingVisualizerMovesIndicatorAndRestoresOriginalContent()
 		{
 			SetupIndicatorBuilder();

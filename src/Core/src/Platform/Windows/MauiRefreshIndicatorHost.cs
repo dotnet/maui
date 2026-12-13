@@ -7,6 +7,7 @@ using Microsoft.Maui.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -36,6 +37,7 @@ namespace Microsoft.Maui.Platform
 		Action<double, bool, bool>? _onChanged;
 		WeakReference<RefreshVisualizer>? _visualizer;
 		UIElement? _originalContent;
+		Binding? _originalContentBinding;
 		long _visualizerCallbackToken;
 		long _pullDirectionCallbackToken;
 		long _orientationCallbackToken;
@@ -180,8 +182,12 @@ namespace Microsoft.Maui.Platform
 			{
 				DisconnectVisualizer();
 				_visualizer = new WeakReference<RefreshVisualizer>(visualizer);
-				_originalContent = visualizer.Content;
-				_restoreDefaultContent = _originalContent is null && VisualTreeHelper.GetChildrenCount(visualizer) == 0;
+				_originalContentBinding = visualizer.GetBindingExpression(RefreshVisualizer.ContentProperty)?.ParentBinding;
+				if (_originalContentBinding is null)
+				{
+					_originalContent = visualizer.Content;
+					_restoreDefaultContent = _originalContent is null && VisualTreeHelper.GetChildrenCount(visualizer) == 0;
+				}
 				visualizer.Content = this;
 				visualizer.RefreshStateChanged += OnRefreshStateChanged;
 				// The visualizer resets the content's opacity when its orientation changes, without raising RefreshStateChanged.
@@ -201,12 +207,18 @@ namespace Microsoft.Maui.Platform
 				visualizer.RefreshStateChanged -= OnRefreshStateChanged;
 				visualizer.UnregisterPropertyChangedCallback(RefreshVisualizer.OrientationProperty, _orientationCallbackToken);
 				if (ReferenceEquals(visualizer.Content, this))
-					visualizer.Content = _restoreDefaultContent ? CreateDefaultContent(visualizer) : _originalContent;
+				{
+					if (_originalContentBinding is Binding binding)
+						visualizer.SetBinding(RefreshVisualizer.ContentProperty, binding);
+					else
+						visualizer.Content = _restoreDefaultContent ? CreateDefaultContent(visualizer) : _originalContent;
+				}
 			}
 
 			StopCounterAnimations();
 			_visualizer = null;
 			_originalContent = null;
+			_originalContentBinding = null;
 			_restoreDefaultContent = false;
 		}
 
