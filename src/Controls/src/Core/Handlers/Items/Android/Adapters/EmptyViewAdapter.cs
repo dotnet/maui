@@ -240,6 +240,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			else if (!side.ResumeDirectSide())
 				return;
 
+			var children = ItemsView.LogicalChildrenInternal;
+			for (int i = 0; i < children.Count; i++)
+			{
+				if (ReferenceEquals(children[i], holder.View))
+					return;
+			}
+
 			ItemsView.AddLogicalChild(holder.View);
 		}
 

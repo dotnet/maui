@@ -2258,9 +2258,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task RecycledDirectEmptyViewSideSurvivesCustomBinding(bool useFooter)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task RecycledDirectEmptyViewSideSurvivesCustomBinding(bool useFooter, bool restoreLogicalChild)
 		{
 			SetupBuilder();
 			var side = new Grid { WidthRequest = 45, HeightRequest = 35 };
@@ -2276,7 +2278,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var recycler = handler.PlatformView;
 				var originalAdapter = recycler.GetAdapter();
-				using var adapter = new DirectSideBindingAdapter(collection, side, useFooter);
+				using var adapter = new DirectSideBindingAdapter(collection, side, useFooter, restoreLogicalChild);
 				recycler.SetAdapter(adapter);
 				try
 				{
@@ -2296,7 +2298,11 @@ namespace Microsoft.Maui.DeviceTests
 					nativeChild.Alpha = 1;
 					adapter.OnBindViewHolder(holder, position);
 					Assert.Equal(0.5f, nativeChild.Alpha);
+					Assert.Equal(restoreLogicalChild, logicalChildren.Contains(side));
 					container.RequestLayout();
+					container.Measure(
+						AView.MeasureSpec.MakeMeasureSpec(container.Width, global::Android.Views.MeasureSpecMode.Exactly),
+						AView.MeasureSpec.MakeMeasureSpec(container.Height, global::Android.Views.MeasureSpecMode.Exactly));
 
 					await AssertEventually(() => ReferenceEquals(side.Parent, collection));
 					Assert.Equal(1, container.ChildCount);
@@ -2309,6 +2315,9 @@ namespace Microsoft.Maui.DeviceTests
 					await AssertEventually(() => container.Width == (int)recycler.Context.ToPixels(70));
 					Assert.Same(holder, recycler.FindViewHolderForAdapterPosition(position));
 					await AssertHorizontalEmptyViewLayout(recycler, !useFooter, useFooter, 0);
+
+					adapter.OnViewRecycled(holder);
+					Assert.DoesNotContain(side, logicalChildren);
 				}
 				finally
 				{
@@ -2321,12 +2330,14 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			readonly View _side;
 			readonly int _position;
+			readonly bool _restoreLogicalChild;
 			internal object SideContext { get; } = new();
 
-			internal DirectSideBindingAdapter(CollectionView collection, View side, bool useFooter) : base(collection)
+			internal DirectSideBindingAdapter(CollectionView collection, View side, bool useFooter, bool restoreLogicalChild) : base(collection)
 			{
 				_side = side;
 				_position = useFooter ? 1 : 0;
+				_restoreLogicalChild = restoreLogicalChild;
 				Header = useFooter ? null : side;
 				Footer = useFooter ? side : null;
 				EmptyView = collection.EmptyView;
@@ -2336,6 +2347,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				if (position == _position)
 				{
+					if (_restoreLogicalChild && _side.Parent != ItemsView)
+						ItemsView.AddLogicalChild(_side);
 					var container = (global::Android.Views.ViewGroup)holder.ItemView;
 					container.GetChildAt(0).Alpha = 0.5f;
 					_side.BindingContext = SideContext;
