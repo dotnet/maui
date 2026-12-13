@@ -687,6 +687,182 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CollectionView2ResynchronizesInitiallySelectedItemVisualState()
+		{
+			SetupBuilderCollectionView2();
+			var items = new[] { "First", "Second" };
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var template = new Controls.DataTemplate(() =>
+				{
+					var row = new Label();
+					var commonStates = new Controls.VisualStateGroup { Name = "CommonStates" };
+					commonStates.States.Add(new Controls.VisualState { Name = "Normal" });
+					commonStates.States.Add(new Controls.VisualState { Name = "Selected" });
+					Controls.VisualStateManager.SetVisualStateGroups(row, new VisualStateGroupList { commonStates });
+					return row;
+				});
+				var collectionView = new CollectionView
+				{
+					SelectionMode = SelectionMode.Single,
+					ItemsSource = items,
+					SelectedItem = items[0],
+					ItemTemplate = template
+				};
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+
+				// Bind before WinUI layout can run the handler's separate selection update.
+				var factory = Assert.IsType<ItemFactory>(handler.PlatformView.ItemTemplate);
+				var args = new ElementFactoryGetArgs
+				{
+					Data = new ItemTemplateContext2(template, items[0], collectionView)
+				};
+				var container = factory.GetElement(args);
+				try
+				{
+					var row = Assert.Single(collectionView.LogicalChildrenInternal.OfType<Label>());
+					var commonStates = Assert.Single(Controls.VisualStateManager.GetVisualStateGroups(row));
+					Assert.Equal("Selected", commonStates.CurrentState?.Name);
+					Assert.True(row.IsItemSelected);
+
+					var original = container;
+					factory.RecycleElement(new ElementFactoryRecycleArgs { Element = original });
+					container = null;
+					Assert.True(Controls.VisualStateManager.GoToState(row, "Normal"));
+					Assert.Equal("Normal", commonStates.CurrentState?.Name);
+					Assert.True(row.IsItemSelected);
+					container = factory.GetElement(args);
+
+					Assert.Same(original, container);
+					Assert.True(row.IsItemSelected);
+					Assert.Equal("Selected", commonStates.CurrentState?.Name);
+
+					collectionView.SelectedItem = items[1];
+					factory.RecycleElement(new ElementFactoryRecycleArgs { Element = container });
+					container = null;
+					container = factory.GetElement(args);
+
+					Assert.Same(original, container);
+					Assert.Same(row, Assert.Single(collectionView.LogicalChildrenInternal.OfType<Label>()));
+					Assert.False(row.IsItemSelected);
+					Assert.Equal("Normal", commonStates.CurrentState?.Name);
+				}
+				finally
+				{
+					if (container is not null)
+						factory.RecycleElement(new ElementFactoryRecycleArgs { Element = container });
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(null, "Normal")]
+		[InlineData("CommonStates", "Disabled")]
+		[InlineData("AvailabilityStates", "Normal")]
+		public async Task CollectionView2ClearsSelectionWhenReboundToDisabledItem(
+			string disabledGroupName, string expectedState)
+		{
+			SetupBuilderCollectionView2();
+			var selectedItem = new { IsEnabled = true };
+			var disabledItem = new { IsEnabled = false };
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var template = new Controls.DataTemplate(() =>
+				{
+					var row = new Label { TextColor = Colors.Black };
+					row.SetBinding(Label.IsEnabledProperty, new Controls.Binding(nameof(selectedItem.IsEnabled)));
+					var commonStates = new Controls.VisualStateGroup { Name = "CommonStates" };
+					commonStates.States.Add(new Controls.VisualState { Name = "Normal" });
+					commonStates.States.Add(new Controls.VisualState
+					{
+						Name = "Selected",
+						Setters =
+						{
+							new Controls.Setter { Property = Label.TextColorProperty, Value = Colors.Red },
+							new Controls.Setter { Property = Label.OpacityProperty, Value = 0.75 }
+						}
+					});
+					var groups = new VisualStateGroupList { commonStates };
+					if (disabledGroupName is not null)
+					{
+						var disabledGroup = commonStates;
+						if (disabledGroupName != commonStates.Name)
+						{
+							disabledGroup = new Controls.VisualStateGroup { Name = disabledGroupName };
+							groups.Add(disabledGroup);
+						}
+
+						disabledGroup.States.Add(new Controls.VisualState
+						{
+							Name = "Disabled",
+							Setters = { new Controls.Setter { Property = Label.OpacityProperty, Value = 0.5 } }
+						});
+					}
+
+					Controls.VisualStateManager.SetVisualStateGroups(row, groups);
+					return row;
+				});
+				var collectionView = new CollectionView
+				{
+					SelectionMode = SelectionMode.Single,
+					ItemsSource = new[] { selectedItem, disabledItem },
+					SelectedItem = selectedItem,
+					ItemTemplate = template
+				};
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				var factory = Assert.IsType<ItemFactory>(handler.PlatformView.ItemTemplate);
+				var container = factory.GetElement(new ElementFactoryGetArgs
+				{
+					Data = new ItemTemplateContext2(template, selectedItem, collectionView)
+				});
+
+				try
+				{
+					var row = Assert.Single(collectionView.LogicalChildrenInternal.OfType<Label>());
+					var groups = Controls.VisualStateManager.GetVisualStateGroups(row);
+					var commonStates = Assert.Single(groups, group => group.Name == "CommonStates");
+					Assert.True(row.IsEnabled);
+					Assert.True(row.IsItemSelected);
+					Assert.Equal("Selected", commonStates.CurrentState?.Name);
+					Assert.Equal(Colors.Red, row.TextColor);
+					Assert.Equal(0.75, row.Opacity);
+
+					var original = container;
+					factory.RecycleElement(new ElementFactoryRecycleArgs { Element = original });
+					container = null;
+					container = factory.GetElement(new ElementFactoryGetArgs
+					{
+						Data = new ItemTemplateContext2(template, disabledItem, collectionView)
+					});
+
+					Assert.Same(original, container);
+					Assert.Same(row, Assert.Single(collectionView.LogicalChildrenInternal.OfType<Label>()));
+					Assert.False(row.IsEnabled);
+					Assert.False(row.IsItemSelected);
+					Assert.Equal(expectedState, commonStates.CurrentState?.Name);
+					Assert.Equal(Colors.Black, row.TextColor);
+					if (disabledGroupName is not null)
+					{
+						var disabledGroup = Assert.Single(groups, group => group.Name == disabledGroupName);
+						Assert.Equal("Disabled", disabledGroup.CurrentState?.Name);
+						Assert.Equal(0.5, row.Opacity);
+					}
+					else
+					{
+						Assert.Equal(1d, row.Opacity);
+					}
+				}
+				finally
+				{
+					if (container is not null)
+						factory.RecycleElement(new ElementFactoryRecycleArgs { Element = container });
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
 		public async Task LegacyCollectionResetRefreshesWholeItemBinding()
 		{
 			SetupBuilder();
