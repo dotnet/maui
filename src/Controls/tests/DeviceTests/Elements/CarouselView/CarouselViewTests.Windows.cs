@@ -688,8 +688,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LoopedVerticalCarouselHonorsPositionChangedOverrideDuringStartup()
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task LoopedVerticalCarouselHonorsPositionChangedOverrideDuringStartup(bool redirectByItem)
 		{
 			SetupBuilder();
 			var items = CreateItems();
@@ -703,7 +705,10 @@ namespace Microsoft.Maui.DeviceTests
 					return;
 
 				redirected = true;
-				carouselView.Position = 2;
+				if (redirectByItem)
+					carouselView.CurrentItem = items[2];
+				else
+					carouselView.Position = 2;
 			};
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>

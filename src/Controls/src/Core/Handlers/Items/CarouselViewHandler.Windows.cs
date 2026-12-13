@@ -709,6 +709,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var position = _initialVerticalLoopIndex % _loopableCollectionView.RealCount;
+			var previousItem = itemsView.CurrentItem;
 			var centerWithoutSnapPoints = _centerInitialVerticalLoopItem
 				&& CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
 			_initialVerticalLoopIndex = -1;
@@ -732,6 +733,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			_initialVerticalLoopScrollPending = false;
+			if (!ReferenceEquals(itemsView.CurrentItem, previousItem)
+				&& GetItemPositionInCarousel(itemsView.CurrentItem) >= 0)
+			{
+				UpdateCurrentItem();
+				return;
+			}
+
 			if (IsValidPosition(itemsView.Position) && itemsView.Position != position)
 			{
 				UpdatePosition();
