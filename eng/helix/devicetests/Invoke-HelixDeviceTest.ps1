@@ -19,6 +19,7 @@ param(
     [string] $TargetFramework = 'net12.0',
     [string] $XcodeVersion = '',
     [int] $TestTimeoutMinutes = 75,
+    [int] $DeviceTimeoutMinutes = 15,
     [string] $RepoRoot = '',
     [string] $ResultsDirectory = $env:HELIX_WORKITEM_UPLOAD_ROOT
 )
@@ -112,27 +113,28 @@ function Restore-App {
     if ($apps.Count -ne 1) { throw "Expected one app in $OutputPath after extraction, found $($apps.Count)." }
 }
 
-function Invoke-TestWithTimeout([string] $Dotnet, [string[]] $Arguments) {
-    # Bounded below the Helix work item timeout, so a hung run still uploads diagnostics.
-    $start = [Diagnostics.ProcessStartInfo]::new($Dotnet)
+function Invoke-WithTimeout([string] $File, [string[]] $Arguments, [int] $Minutes, [string] $Name) {
+    # Bounded below the Helix work item timeout, so a hang still uploads diagnostics.
+    $start = [Diagnostics.ProcessStartInfo]::new($File)
     $Arguments | ForEach-Object { $start.ArgumentList.Add($_) }
     $start.UseShellExecute = $false
     # Push-Location does not change the process working directory, and global.json (MTP runner) is found from it.
     $start.WorkingDirectory = (Get-Location).ProviderPath
     $process = [Diagnostics.Process]::Start($start)
-    if ($process.WaitForExit([int]([TimeSpan]::FromMinutes($TestTimeoutMinutes).TotalMilliseconds))) {
+    if ($process.WaitForExit([int]([TimeSpan]::FromMinutes($Minutes).TotalMilliseconds))) {
         $process.WaitForExit()
         return $process.ExitCode
     }
-    Write-Host "ERROR: dotnet test did not finish within $TestTimeoutMinutes minutes; collecting diagnostics."
-    $diagnostics = Join-Path $ResultsDirectory 'hang'
+    Write-Host "ERROR: $Name did not finish within $Minutes minutes; collecting diagnostics."
+    $diagnostics = Join-Path $ResultsDirectory "hang-$Name"
     New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
     & ps -axo pid,ppid,etime,stat,command *> (Join-Path $diagnostics 'processes.txt')
     if ($IsMacOS) {
-        & log show --last 15m --style compact --predicate 'process CONTAINS "Tests" OR process CONTAINS "DeviceTests" OR subsystem CONTAINS "com.microsoft.maui"' *> (Join-Path $diagnostics 'unified.log')
+        & log show --last 15m --style compact --predicate 'process CONTAINS "Tests" OR process CONTAINS "DeviceTests" OR process CONTAINS "simctl" OR process CONTAINS "CoreSimulator" OR subsystem CONTAINS "com.microsoft.maui"' *> (Join-Path $diagnostics 'unified.log')
+        & xcrun simctl list devices *> (Join-Path $diagnostics 'simulators.txt')
         & screencapture -x (Join-Path $diagnostics 'screen.png') 2>$null
     }
-    Get-Content -LiteralPath (Join-Path $diagnostics 'processes.txt') | Where-Object { $_ -match 'Tests|dotnet|mlaunch|simctl' } | Write-Host
+    Get-Content -LiteralPath (Join-Path $diagnostics 'processes.txt') | Where-Object { $_ -match 'Tests|dotnet|mlaunch|simctl|CoreSimulator' } | Write-Host
     $process.Kill($true)
     return 124
 }
@@ -170,8 +172,14 @@ function Start-Device {
         ResultsDirectory = $ResultsDirectory
         DeviceDirectory = Join-Path ([IO.Path]::GetTempPath()) "maui-helix-devices-$([guid]::NewGuid().ToString('N'))"
     }
-    $output = @(& (Join-Path $scripts 'Start-TestDevice.ps1') @arguments *>&1 | ForEach-Object { "$_" })
-    $output | Write-Host
+    # Simulator provisioning can hang (simctl boot); run it in a bounded child process and keep its output.
+    $log = Join-Path $ResultsDirectory 'start-device.log'
+    $childArguments = @('-c', '"$@" 2>&1 | tee "$0"; exit ${PIPESTATUS[0]}', $log,
+        [Environment]::ProcessPath, '-NoProfile', '-NonInteractive', '-File', (Join-Path $scripts 'Start-TestDevice.ps1'))
+    foreach ($entry in $arguments.GetEnumerator()) { $childArguments += @("-$($entry.Key)", "$($entry.Value)") }
+    $code = Invoke-WithTimeout -File '/bin/bash' -Arguments $childArguments -Minutes $DeviceTimeoutMinutes -Name 'start-device'
+    if ($code -ne 0) { throw "Start-TestDevice.ps1 failed with exit code $code." }
+    $output = @(Get-Content -LiteralPath $log)
     $variables = @{}
     foreach ($line in $output) {
         if ($line -match '##vso\[task\.setvariable variable=([^;\]]+)[^\]]*\](.*)$') {
@@ -225,7 +233,7 @@ try {
     Write-Section 'dotnet test'
     Write-Host "> dotnet $($arguments -join ' ')"
     $timings.testStart = [DateTime]::UtcNow.ToString('O')
-    $exitCode = Invoke-TestWithTimeout -Dotnet $dotnet -Arguments $arguments
+    $exitCode = Invoke-WithTimeout -File $dotnet -Arguments $arguments -Minutes $TestTimeoutMinutes -Name 'dotnet-test'
     $timings.testEnd = [DateTime]::UtcNow.ToString('O')
     Write-Host "dotnet test exit code: $exitCode"
 
