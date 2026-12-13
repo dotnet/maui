@@ -49,6 +49,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		int _scrollToOrigin = -1;
 		int _scrollToTarget = -1;
 		bool _scrollToIsSourceReset;
+		bool _scrollToIsSourceResetFromPosition;
 		UICollectionViewScrollPosition _scrollToAlignment;
 		// Native cell callbacks still require loop-index mapping after detachment.
 		CarouselViewLoopManager _carouselViewLoopManager;
@@ -512,6 +513,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			try
 			{
 				base.UpdateItemsSource();
+				if (InitialPositionSet && UsesOrthogonalSectionScrolling)
+				{
+					// Establish the replacement layout before selection notifications can start an animation.
+					var reloadedSource = ItemsSource;
+					CollectionView.LayoutIfNeeded();
+					if (!ReferenceEquals(ItemsView, current) || !ReferenceEquals(ItemsSource, reloadedSource))
+					{
+						return;
+					}
+				}
 			}
 			finally
 			{
@@ -1578,8 +1589,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 
+			if (_scrollToIsSourceReset && position != _scrollToTarget && !IsScrollInteractionActive())
+			{
+				// The replacement layout can still report the origin or a page outside the new scroll's range.
+				return;
+			}
+
 			if (_scrollToTarget != -1 && position != _scrollToOrigin)
 			{
+				if (_scrollToIsSourceReset && position == _scrollToTarget)
+				{
+					if (IsNotifyingSourceReset && _sourceResetPositionSync is { } reset &&
+						ReferenceEquals(reset.Source, source))
+					{
+						// Finish after the enclosing Position write so a newer redirect can still take over.
+						ClearScrollToRange();
+						RecordSourceResetScrollTarget(position);
+						return;
+					}
+
+					sourceReset ??= source;
+					sourceResetFromPosition |= _scrollToIsSourceResetFromPosition;
+				}
+
 				bool isIntermediate = IsStrictlyBetween(position, _scrollToOrigin, _scrollToTarget) && !IsUserScrolling();
 				if (!isIntermediate)
 				{
@@ -1683,6 +1715,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			ClearSourceResetScrollTarget();
 			var alignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection());
+			bool alreadyAtHorizontalResetDestination = IsNotifyingSourceReset && IsHorizontal &&
+				alignment == UICollectionViewScrollPosition.CenteredHorizontally &&
+				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target);
 			// A pending Position write can disagree with the settled page. UIKit may skip callbacks
 			// when the explicit request scrolls back to that same native destination.
 			bool alreadyAtDestination = supersedesPositionDebounce &&
@@ -1692,17 +1727,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment);
 			TrackAnimatedScrollTo(target, carousel.Position,
 				alignment);
-			return alreadyAtDestination ? target : -1;
+			return alreadyAtDestination || alreadyAtHorizontalResetDestination ? target : -1;
 		}
 
 		internal void CompleteScrollToAtCurrentDestination(int target, ScrollToPosition scrollToPosition)
 		{
-			var alignment = Items.ScrollToPositionExtensions.ToVerticalCollectionViewScrollPosition(scrollToPosition);
+			var alignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(scrollToPosition, GetScrollDirection());
 			if (_scrollToTarget == target && _scrollToAlignment == alignment &&
 				(!_scrollToIsSourceReset || IsNotifyingSourceReset) &&
 				_scrollDebounce is null && _gotoPosition < 0 && !_isRotating && !_isResizing &&
 				ItemsView is { Loop: false } carousel && carousel.Position == _scrollToOrigin &&
-				!IsHorizontal && !IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment))
+				(!IsHorizontal || (_scrollToIsSourceReset && alignment == UICollectionViewScrollPosition.CenteredHorizontally)) &&
+				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment))
 			{
 				if (_scrollToIsSourceReset)
 				{
@@ -1792,6 +1828,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_scrollToOrigin = origin;
 			_scrollToTarget = target;
 			_scrollToIsSourceReset = IsCapturingSourceResetScroll;
+			_scrollToIsSourceResetFromPosition = _scrollToIsSourceReset &&
+				_sourceResetPositionSync is { } reset && ReferenceEquals(reset.Source, ItemsSource);
 			_scrollToAlignment = alignment;
 		}
 
@@ -1800,6 +1838,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			_scrollToOrigin = -1;
 			_scrollToTarget = -1;
 			_scrollToIsSourceReset = false;
+			_scrollToIsSourceResetFromPosition = false;
 		}
 
 		static bool IsStrictlyBetween(int value, int bound1, int bound2) =>

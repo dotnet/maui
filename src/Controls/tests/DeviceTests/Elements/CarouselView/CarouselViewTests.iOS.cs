@@ -3058,6 +3058,7 @@ namespace Microsoft.Maui.DeviceTests
 				carousel.ItemsSource = replacement;
 				Assert.True(requestedScroll);
 				Assert.True(controller.HasPendingAnimatedScrollTo);
+				controller.SetPosition(0);
 				Assert.Null(carousel.CurrentItem);
 				Assert.Equal(0, carousel.Position);
 
