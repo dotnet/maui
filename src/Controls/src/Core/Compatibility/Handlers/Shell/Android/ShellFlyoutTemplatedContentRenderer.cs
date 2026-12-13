@@ -165,6 +165,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			_shellContext.Shell.PropertyChanged += OnShellPropertyChanged;
 
+			Application.Current?.RequestedThemeChanged += OnRequestedThemeChanged;
+
 			UpdateFlyoutBackground();
 
 			UpdateVerticalScrollMode();
@@ -590,6 +592,17 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
+		void OnRequestedThemeChanged(object sender, AppThemeChangedEventArgs e)
+		{
+			if (RuntimeFeature.IsMaterial3Enabled && _defaultBackgroundColor is ColorDrawable defaultBackground)
+			{
+				defaultBackground.Color = GetMaterial3BackgroundColor();
+			}
+		}
+
+		AColor GetMaterial3BackgroundColor() =>
+			new AColor(ContextExtensions.GetThemeAttrColor(_shellContext.AndroidContext, Resource.Attribute.colorSurface));
+
 		public virtual void UpdateFlyoutBackground()
 		{
 			var brush = _shellContext.Shell.FlyoutBackground;
@@ -600,8 +613,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					if (RuntimeFeature.IsMaterial3Enabled)
 					{
-						var colorSurface = ContextExtensions.GetThemeAttrColor(_shellContext.AndroidContext, Resource.Attribute.colorSurface);
-						_defaultBackgroundColor = new ColorDrawable(new AColor(colorSurface));
+						_defaultBackgroundColor = new ColorDrawable(GetMaterial3BackgroundColor());
 					}
 					else
 					{
@@ -735,6 +747,8 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 
 			if (_shellContext?.Shell != null)
 				_shellContext.Shell.PropertyChanged -= OnShellPropertyChanged;
+
+			Application.Current?.RequestedThemeChanged -= OnRequestedThemeChanged;
 
 			_flyoutHeader?.MeasureInvalidated -= OnFlyoutHeaderMeasureInvalidated;
 

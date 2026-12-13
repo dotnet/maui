@@ -885,6 +885,48 @@ namespace Microsoft.Maui.DeviceTests
 			return new global::Android.Graphics.Rect(left, top, right + 1, bottom + 1);
 		}
 
+		[Theory(DisplayName = "Shell flyout default background follows app theme changes on Material 3")]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task FlyoutDefaultBackgroundFollowsAppThemeChangesOnMaterial3(bool setFlyoutBackgroundColor)
+		{
+			if (!RuntimeFeature.IsMaterial3Enabled)
+				return;
+
+			SetupBuilder();
+
+			// Shells left subscribed by other tests must not receive this theme change
+			var previousApplication = Application.Current;
+			var app = new Application();
+
+			try
+			{
+				var shell = await CreateShellAsync(shell =>
+				{
+					shell.Items.Add(new FlyoutItem { Items = { new ShellContent { Content = new ContentPage() } } });
+					if (setFlyoutBackgroundColor)
+						shell.FlyoutBackgroundColor = Colors.Orange;
+				});
+
+				await CreateHandlerAndAddToWindow(shell, async () =>
+				{
+					var flyout = GetFlyoutPlatformView((IShellContext)shell.Handler);
+					var background = Assert.IsType<global::Android.Graphics.Drawables.ColorDrawable>(flyout.Background);
+					var expected = setFlyoutBackgroundColor ? global::Android.Graphics.Color.Magenta : background.Color;
+					background.Color = global::Android.Graphics.Color.Magenta;
+
+					app.UserAppTheme = app.RequestedTheme == ApplicationModel.AppTheme.Dark ? ApplicationModel.AppTheme.Light : ApplicationModel.AppTheme.Dark;
+
+					Assert.Equal(expected, Assert.IsType<global::Android.Graphics.Drawables.ColorDrawable>(flyout.Background).Color);
+					await Task.CompletedTask;
+				});
+			}
+			finally
+			{
+				Application.Current = previousApplication;
+			}
+		}
+
 		[Fact(DisplayName = "Shell BackgroundColor preserves Material 3 AppBar lift-on-scroll styling")]
 		public async Task BackgroundColorPreservesMaterial3AppBarLiftOnScrollStyling()
 		{
