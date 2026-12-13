@@ -1265,9 +1265,12 @@ namespace Microsoft.Maui.Controls.Platform
 			ResetAccessibilityPromotionFlags();
 			_addedFlags = UIAccessibilityTrait.None;
 			_defaultAccessibilityRespondsToUserInteraction = null;
-			Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler);
+			using var refresh = Microsoft.Maui.Platform.SemanticExtensions.BeginContentRoleRefresh();
+			bool remappedSemantics = Microsoft.Maui.Platform.SemanticExtensions.RefreshContentSemantics(_handler);
 			LoadRecognizers();
 			UpdateReadOnlyEntryInteraction();
+			if (remappedSemantics && _handler.PlatformView is UIView nativeView)
+				Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(nativeView);
 		}
 
 		void UpdateReadOnlyEntryInteraction()

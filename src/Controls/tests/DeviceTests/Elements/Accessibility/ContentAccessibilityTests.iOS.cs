@@ -5631,6 +5631,28 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task GestureChangeUsesFinalSemanticsUpdateOverride() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var child = new ContentView { Content = new BoxView() };
+			SemanticProperties.SetDescription(child, "Child");
+			var childHandler = CreateHandler<HideAfterSemanticsContentViewHandler>(child);
+			childHandler.Exclude = true;
+			childHandler.UpdateValue(nameof(IView.Semantics));
+			var host = new ContentView { Content = child };
+			SemanticProperties.SetDescription(host, "Parent");
+			var native = CreateHandler<ContentViewHandler>(host).PlatformView;
+			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(native.IsAccessibilityElement);
+
+			child.GestureRecognizers.Add(new PanGestureRecognizer());
+
+			Assert.False(childHandler.PlatformView.IsAccessibilityElement);
+			Assert.True(native.IsAccessibilityElement);
+			Assert.False(native.ShouldGroupAccessibilityChildren);
+		});
+
+	[Fact]
 	public Task AncestorRoleUsesFinalLabelSemanticsUpdateOverride() =>
 		InvokeOnMainThreadAsync(() =>
 		{
