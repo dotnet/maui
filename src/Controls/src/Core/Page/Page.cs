@@ -864,7 +864,7 @@ namespace Microsoft.Maui.Controls
 			set => ToolbarElement.SetValue(ref _toolbar, value, Handler);
 		}
 
-		internal void SendNavigatedTo(NavigatedToEventArgs args, bool resetOnFailure = false)
+		internal void SendNavigatedTo(NavigatedToEventArgs args, Func<bool, bool> shouldResetNavigationState = null)
 		{
 			// Prevent duplicate OnNavigatedTo during a single navigation burst (fixes #23902).
 			if (HasNavigatedTo)
@@ -878,6 +878,12 @@ namespace Microsoft.Maui.Controls
 				NavigatedTo?.Invoke(this, args);
 				OnNavigatedTo(args);
 
+				if (shouldResetNavigationState?.Invoke(false) == true)
+				{
+					HasNavigatedTo = false;
+					return;
+				}
+
 				// Cascade to child page (e.g. TabbedPage → CurrentPage).
 				// On Pop, reset the child flag first — a prior tab change while a modal was open
 				// can leave it true, which would incorrectly block the pop-return (fixes #35756).
@@ -890,10 +896,13 @@ namespace Microsoft.Maui.Controls
 						containerChild.HasNavigatedTo = false;
 					}
 
-					containerChild.SendNavigatedTo(args, resetOnFailure);
+					containerChild.SendNavigatedTo(args, shouldResetNavigationState);
 				}
+
+				if (shouldResetNavigationState?.Invoke(false) == true)
+					HasNavigatedTo = false;
 			}
-			catch when (resetOnFailure)
+			catch when (shouldResetNavigationState?.Invoke(true) == true)
 			{
 				HasNavigatedTo = false;
 				throw;

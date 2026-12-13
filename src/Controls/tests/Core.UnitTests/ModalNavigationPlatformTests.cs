@@ -989,6 +989,95 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SamePageRepushRestartsLifecycleAfterNavigatedToReplacesRoot(bool useContainer)
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var page = new ContentPage();
+			Page modal = useContainer ? new NavigationPage(page) : page;
+			var replacement = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+			int appearing = 0, disappearing = 0, navigatedTo = 0, published = 0;
+			page.Appearing += (_, _) => appearing++;
+			page.Disappearing += (_, _) => disappearing++;
+			page.NavigatedTo += (_, _) =>
+			{
+				if (++navigatedTo == 1)
+					window.Page = replacement;
+			};
+			window.ModalPushed += (_, _) => published++;
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+			Assert.Same(replacement, window.Page);
+			Assert.Null(modal.Parent);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+			Assert.Equal(0, published);
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Equal((2, 1, 2, 1), (appearing, disappearing, navigatedTo, published));
+			Assert.Equal(ModalNavigationPushOutcome.Published, platform.Completed[1].Outcome);
+			Assert.Same(modal, Assert.Single(window.Navigation.ModalStack));
+			Assert.Same(modal, Assert.Single(Host(window).PlatformModalStack));
+		}
+
+		[Fact]
+		public async Task ContainerNavigatedToAbandonmentDoesNotNotifyChild()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var child = new ContentPage();
+			var modal = new NavigationPage(child);
+			var replacement = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+			int containerNavigatedTo = 0, childNavigatedTo = 0;
+			modal.NavigatedTo += (_, _) =>
+			{
+				if (++containerNavigatedTo == 1)
+					window.Page = replacement;
+			};
+			child.NavigatedTo += (_, _) => childNavigatedTo++;
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Equal((1, 0), (containerNavigatedTo, childNavigatedTo));
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+
+			await window.Navigation.PushModalAsync(modal);
+
+			Assert.Equal((2, 1), (containerNavigatedTo, childNavigatedTo));
+			Assert.Equal(ModalNavigationPushOutcome.Published, platform.Completed[1].Outcome);
+		}
+
+		[Fact]
+		public async Task NavigatedToPromotingModalToRootBeforeThrowPreservesNavigationState()
+		{
+			var (window, _, factory) = CreateWindowWithPlatform(host => new LifecycleRecordingModalNavigationPlatform(host));
+			AttachRootPage(window);
+			var platform = (LifecycleRecordingModalNavigationPlatform)factory.Created[0];
+			var modal = new ContentPage { Handler = Substitute.For<IViewHandler>() };
+			modal.NavigatedTo += (_, _) =>
+			{
+				window.Page = modal;
+				throw new InvalidOperationException("promoted root");
+			};
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => window.Navigation.PushModalAsync(modal));
+
+			Assert.Equal(ModalNavigationPushOutcome.Aborted, Assert.Single(platform.Completed).Outcome);
+			Assert.Same(modal, window.Page);
+			Assert.Same(window, modal.Parent);
+			Assert.True(modal.HasNavigatedTo);
+			Assert.Empty(window.Navigation.ModalStack);
+			Assert.Empty(Host(window).PlatformModalStack);
+		}
+
 		[Fact]
 		public async Task PopDuringFailedPlatformPushCancelsItsRetainedRequest()
 		{

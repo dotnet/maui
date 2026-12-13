@@ -671,12 +671,14 @@ namespace Microsoft.Maui.Controls.Platform
 				_modalPages.RemoveAt(index);
 			var revealedPage = wasTop ? CurrentPage : null;
 			Exception? failure = null;
-			if (wasTop && FireLifeCycleEvents && !_modalPages.TryGetValue(attempt.Request.Page, out _) &&
-				!IsModalRoot(attempt.Request.Page))
+			var modal = attempt.Request.Page;
+			// A root replacement clears the request stack before the abandoned modal disappears.
+			if (IsAbandonedModalPage(modal) &&
+				((wasTop && FireLifeCycleEvents) || (index < 0 && ReferenceEquals(modal.Parent, _window))))
 			{
 				try
 				{
-					InvokeQueuedCallback(() => attempt.Request.Page.SendDisappearing());
+					InvokeQueuedCallback(() => modal.SendDisappearing());
 				}
 				catch (Exception exception)
 				{
@@ -685,21 +687,20 @@ namespace Microsoft.Maui.Controls.Platform
 
 				try
 				{
-					if (IsCurrentPlatformScope(attempt.Platform, attempt.Generation) && ReferenceEquals(revealedPage, CurrentPage))
-						InvokeQueuedCallback(() => revealedPage?.SendAppearing());
+					if (revealedPage is not null && IsCurrentPlatformScope(attempt.Platform, attempt.Generation) &&
+						ReferenceEquals(revealedPage, CurrentPage))
+						InvokeQueuedCallback(() => revealedPage.SendAppearing());
 				}
 				catch (Exception exception)
 				{
 					failure = failure is null ? exception : new AggregateException(failure, exception);
 				}
 			}
-			if (!_modalPages.TryGetValue(attempt.Request.Page, out _) &&
-				!IsModalRoot(attempt.Request.Page) &&
-				ReferenceEquals(attempt.Request.Page.Parent, _window))
+			if (IsAbandonedModalPage(modal) && ReferenceEquals(modal.Parent, _window))
 			{
 				try
 				{
-					InvokeQueuedCallback(() => _window.RemoveLogicalChild(attempt.Request.Page));
+					InvokeQueuedCallback(() => _window.RemoveLogicalChild(modal));
 				}
 				catch (Exception exception)
 				{
@@ -779,10 +780,23 @@ namespace Microsoft.Maui.Controls.Platform
 		void SendModalNavigatedTo(Page? previousPage, PushAttemptState? attempt)
 		{
 			var page = CurrentPage;
-			// Only the unpublished modal can be retried if its notification fails.
-			page?.SendNavigatedTo(new NavigatedToEventArgs(previousPage, NavigationType.Push),
-				resetOnFailure: ReferenceEquals(page, attempt?.Request.Page));
+			if (page is null)
+				return;
+
+			var args = new NavigatedToEventArgs(previousPage, NavigationType.Push);
+			// Only the unpublished modal can be retried if its notification fails or replaces the root.
+			if (ReferenceEquals(page, attempt?.Request.Page))
+				SendUnpublishedModalNavigatedTo(page, args);
+			else
+				page.SendNavigatedTo(args);
 		}
+
+		void SendUnpublishedModalNavigatedTo(Page modal, NavigatedToEventArgs args) =>
+			modal.SendNavigatedTo(args,
+				shouldResetNavigationState: failed => failed ? !IsModalRoot(modal) : IsAbandonedModalPage(modal));
+
+		bool IsAbandonedModalPage(Page modal) =>
+			!IsModalRoot(modal) && !_modalPages.TryGetValue(modal, out _);
 
 		void SyncPlatformModalStack([CallerMemberName] string? callerName = null)
 		{
