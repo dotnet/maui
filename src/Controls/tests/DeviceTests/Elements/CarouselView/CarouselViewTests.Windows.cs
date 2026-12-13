@@ -633,8 +633,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup(bool useDefaultAnimation)
 		{
 			SetupBuilder();
 			var items = CreateItems();
@@ -645,9 +647,18 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
 				ItemTemplate = new DataTemplate(() => new Grid { new Label() }),
 				ItemsSource = items,
-				IsScrollAnimated = false,
 				Loop = true,
 				CurrentItem = items[1],
+			};
+			if (!useDefaultAnimation)
+				carouselView.IsScrollAnimated = false;
+
+			Assert.Equal(useDefaultAnimation, carouselView.IsScrollAnimated);
+			int? positionAtScrolled = null;
+			carouselView.Scrolled += (_, args) =>
+			{
+				if (carouselView.IsInitialTargetScroll(args))
+					positionAtScrolled ??= carouselView.Position;
 			};
 			Assert.Equal(0, carouselView.Position);
 
@@ -663,6 +674,8 @@ namespace Microsoft.Maui.DeviceTests
 					return carouselView.PositionAtInitialScroll.HasValue;
 				}));
 				Assert.Equal(1, carouselView.PositionAtInitialScroll);
+				if (useDefaultAnimation)
+					Assert.Equal(1, positionAtScrolled);
 			});
 		}
 
@@ -673,12 +686,15 @@ namespace Microsoft.Maui.DeviceTests
 			protected override void OnScrolled(ItemsViewScrolledEventArgs args)
 			{
 				base.OnScrolled(args);
-				if (args.VerticalOffset > 0 && args.CenterItemIndex == 1
-					&& Handler is CarouselViewHandler handler
-					&& handler.PlatformView.ItemsPanelRoot is Microsoft.UI.Xaml.Controls.ItemsStackPanel panel
-					&& panel.FirstVisibleIndex >= itemCount)
+				if (IsInitialTargetScroll(args))
 					PositionAtInitialScroll ??= Position;
 			}
+
+			public bool IsInitialTargetScroll(ItemsViewScrolledEventArgs args) =>
+				args.VerticalOffset > 0 && args.CenterItemIndex == 1
+					&& Handler is CarouselViewHandler handler
+					&& handler.PlatformView.ItemsPanelRoot is Microsoft.UI.Xaml.Controls.ItemsStackPanel panel
+					&& panel.FirstVisibleIndex >= itemCount;
 		}
 
 		[Theory]

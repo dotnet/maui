@@ -36,6 +36,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool _initialVerticalLoopScrollPending;
 		int _initialVerticalLoopIndex = -1;
 		bool _initialVerticalLoopScrollSettled;
+		ItemsViewScrolledEventArgs _initialVerticalLoopScrollEvent;
 		bool _isInternalPositionUpdate;
 		bool _isPositionUpdateFromCollection;
 		int _positionUpdateFromScroll = -1;
@@ -964,10 +965,34 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		private protected override void SendScrolled(CarouselView itemsView, ItemsViewScrolledEventArgs args)
+		{
+			if (!InitialPositionSet || !_initialVerticalLoopScrollPending || !itemsView.IsScrollAnimated
+				|| itemsView.Position == args.CenterItemIndex || CarouselItemsLayout.SnapPointsType != SnapPointsType.None)
+			{
+				base.SendScrolled(itemsView, args);
+				return;
+			}
+
+			// Publish the selection before app subscribers, including those attached before the handler.
+			var previousScrollEvent = _initialVerticalLoopScrollEvent;
+			_initialVerticalLoopScrollEvent = args;
+			try
+			{
+				CompleteInitialVerticalLoopScroll(args.CenterItemIndex);
+				if (ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+					base.SendScrolled(itemsView, args);
+			}
+			finally
+			{
+				_initialVerticalLoopScrollEvent = previousScrollEvent;
+			}
+		}
+
 		void CarouselScrolled(object sender, ItemsViewScrolledEventArgs e)
 		{
 			// Ignore ViewChanged events fired before the initial position is established.
-			if (!InitialPositionSet)
+			if (!InitialPositionSet || ReferenceEquals(e, _initialVerticalLoopScrollEvent))
 			{
 				return;
 			}

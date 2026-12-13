@@ -583,7 +583,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			itemsViewScrolledEventArgs = ComputeVisibleIndexes(itemsViewScrolledEventArgs, layoutOrientaton, advancing);
 
 			var itemsView = Element;
-			itemsView.SendScrolled(itemsViewScrolledEventArgs);
+			SendScrolled(itemsView, itemsViewScrolledEventArgs);
 			if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 				return;
 
@@ -594,6 +594,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				itemsView.SendRemainingItemsThresholdReached();
 			}
 		}
+
+		private protected virtual void SendScrolled(TItemsView itemsView, ItemsViewScrolledEventArgs args) =>
+			itemsView.SendScrolled(args);
 
 		protected virtual ItemsViewScrolledEventArgs ComputeVisibleIndexes(ItemsViewScrolledEventArgs args, ItemsLayoutOrientation orientation, bool advancing)
 		{
