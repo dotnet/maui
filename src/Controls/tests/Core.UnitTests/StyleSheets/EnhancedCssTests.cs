@@ -1789,6 +1789,22 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Blue, parsed.TextColor);
 		}
 
+		[Theory]
+		[InlineData("label\0#missing", false)]
+		[InlineData("label\0#missing", true)]
+		[InlineData("label/*\0", true)]
+		public void SelectorContainingNullDoesNotApplyItsPrefix(string selector, bool compiled)
+		{
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+
+			page.Resources.Add(compiled
+				? StyleSheet.CreateCompiledEnhancedCss([new CompiledCssRule(selector, [new("opacity", "0")])], "")
+				: StyleSheet.FromString($"{selector} {{ opacity: 0; }}"));
+
+			Assert.Equal(1, label.Opacity);
+		}
+
 		[Fact]
 		public void CssValuesKeepTheirPriorityRelativeToImplicitVisualStates()
 		{

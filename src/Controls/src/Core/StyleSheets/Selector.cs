@@ -22,14 +22,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		/// </summary>
 		internal static Selector ParseEnhanced(string selector)
 		{
-			if (string.IsNullOrWhiteSpace(selector))
+			if (string.IsNullOrWhiteSpace(selector) || selector.IndexOf("\0", StringComparison.Ordinal) >= 0)
 				return Invalid;
 			try
 			{
 				using var reader = new CssReader(new System.IO.StringReader(selector));
 				var remaining = MaxEnhancedSelectorSteps;
 				var result = Parse(reader, '\0', enhanced: true, nesting: 0, ref remaining);
-				return reader.Peek() > 0 ? Invalid : result;
+				return reader.Peek() == -1 ? result : Invalid;
 			}
 			catch (Exception)
 			{
