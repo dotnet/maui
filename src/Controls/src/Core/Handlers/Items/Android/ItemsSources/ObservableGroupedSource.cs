@@ -21,7 +21,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly bool _hasGroupFooters;
 		(int Position, int Count, int FirstGroup, int LastGroup)? _pendingNativeInsertion;
 		(int Source, int FirstDestination, int SecondDestination)? _pendingNativeMove;
-		(int Start, long End)? _pendingNativeRangeChange;
+		List<(int Start, long End)> _pendingNativeRangeChanges;
 		bool _nativeGroupCountsUncertain;
 		(int Start, long End, long Change, bool Mixed)? _unreconciledNativeCountChange;
 		bool _pendingSnapshotRefresh;
@@ -252,14 +252,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemMove(fromPosition, toPosition))
 			{
-				if (_pendingNativeRangeChange is { } range
-					&& Math.Min(fromPosition, toPosition) < range.End
-					&& Math.Max(fromPosition, toPosition) >= range.Start)
-					_pendingNativeRangeChange = null;
+				if (_pendingNativeRangeChanges is { } ranges)
+				{
+					var start = Math.Min(fromPosition, toPosition);
+					var end = Math.Max(fromPosition, toPosition);
+					for (int n = ranges.Count - 1; n >= 0; n--)
+						if (start < ranges[n].End && end >= ranges[n].Start)
+							ranges.RemoveAt(n);
+				}
 				return;
 			}
 
-			_pendingNativeRangeChange = null;
+			_pendingNativeRangeChanges?.Clear();
 			_unreconciledNativeCountChange = null;
 			if (_nativeGroupCountsUncertain)
 				return;
@@ -424,7 +428,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			_pendingNativeInsertion = null;
 			_pendingNativeMove = null;
-			_pendingNativeRangeChange = null;
+			_pendingNativeRangeChanges?.Clear();
 			_unreconciledNativeCountChange = null;
 			_nativeGroupCountsUncertain = false;
 			// A full adapter refresh publishes live data, including unobserved group changes.
@@ -446,19 +450,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
 			{
-				if (_pendingNativeRangeChange is not { } range || position >= range.End)
-					return;
+				if (_pendingNativeRangeChanges is { } ranges)
+				{
+					// Preserve already published rows when a disjoint managed update shifts them.
+					for (int n = ranges.Count - 1; n >= 0; n--)
+					{
+						var range = ranges[n];
+						if (position >= range.End)
+							break;
 
-				// Preserve already published rows when a disjoint managed update shifts them.
-				var shiftedStart = (long)range.Start + change;
-				if ((long)position - Math.Min(change, 0) <= range.Start && shiftedStart is >= 0 and <= int.MaxValue)
-					_pendingNativeRangeChange = ((int)shiftedStart, range.End + change);
-				else
-					_pendingNativeRangeChange = null;
+						var shiftedStart = (long)range.Start + change;
+						if ((long)position - Math.Min(change, 0) <= range.Start && shiftedStart is >= 0 and <= int.MaxValue)
+							ranges[n] = ((int)shiftedStart, range.End + change);
+						else
+							ranges.RemoveAt(n);
+					}
+				}
 				return;
 			}
 
-			_pendingNativeRangeChange = null;
+			_pendingNativeRangeChanges?.Clear();
 
 			if (_unreconciledNativeCountChange is { } previous)
 			{
@@ -597,12 +608,26 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			position = Math.Max(position, offset);
-			if (_pendingNativeRangeChange is { } range && position <= range.End && end >= range.Start)
+			var rangeIndex = 0;
+			if (_pendingNativeRangeChanges is { } ranges)
 			{
 				// Adjacent callbacks can publish a boundary that neither covers alone.
-				position = Math.Min(position, range.Start);
-				end = Math.Max(end, range.End);
-				_pendingNativeRangeChange = null;
+				while (rangeIndex < ranges.Count && ranges[rangeIndex].End < position)
+					rangeIndex++;
+
+				var next = rangeIndex;
+				while (next < ranges.Count && ranges[next].Start <= end)
+				{
+					position = Math.Min(position, ranges[next].Start);
+					end = Math.Max(end, ranges[next].End);
+					next++;
+				}
+
+				// A managed removal can make previously disjoint fragments adjacent.
+				while (rangeIndex > 0 && ranges[rangeIndex - 1].End >= position)
+					position = ranges[--rangeIndex].Start;
+
+				ranges.RemoveRange(rangeIndex, next - rangeIndex);
 			}
 
 			var first = 0;
@@ -625,7 +650,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (Math.Min(liveEnd, publishedEnd) - (group.HasFooter ? 1 : 0) < position
 						|| Math.Max(liveEnd, publishedEnd) + (_hasGroupHeaders ? 1L : 0) > end)
 					{
-						_pendingNativeRangeChange = (position, end);
+						(_pendingNativeRangeChanges ??= new()).Insert(rangeIndex, (position, end));
 						return;
 					}
 					shifted = true;
@@ -969,7 +994,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_pendingNativeMove = null;
 			_unreconciledNativeCountChange = null;
 			_nativeGroupCountsUncertain = false;
-			_pendingNativeRangeChange = null;
+			_pendingNativeRangeChanges?.Clear();
 			for (int n = _groups.Count - 1; n >= 0; n--)
 			{
 				_groups[n].Dispose();
@@ -1099,7 +1124,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else
 			{
-				if (_pendingNativeRangeChange is { } range)
+				if (_pendingNativeRangeChanges is { Count: > 0 } ranges)
 				{
 					var livePosition = HasHeader ? 1 : 0;
 					for (int n = 0; n < groupIndex; n++)
@@ -1107,10 +1132,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 					// A disjoint insertion can shift the saved range, but one inside
 					// that range or at a disputed group boundary needs a full refresh.
-					if (livePosition != absolutePosition || absolutePosition > range.Start && absolutePosition < range.End)
+					if (livePosition != absolutePosition)
 					{
 						Reload();
 						return;
+					}
+
+					foreach (var range in ranges)
+					{
+						if (absolutePosition <= range.Start)
+							break;
+						if (absolutePosition < range.End)
+						{
+							Reload();
+							return;
+						}
 					}
 				}
 

@@ -4471,6 +4471,64 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task OutOfOrderNativeRangeChangesReconcileGroupCountsWhenGapIsCovered(bool interleaveBoundaries)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A", "B", "C", "D" };
+				var second = new List<string> { "E" };
+				var third = new List<string> { "F", "G", "H", "I" };
+				var fourth = new List<string> { "J" };
+				var groups = new ObservableCollection<IList<string>> { first, second };
+				if (interleaveBoundaries)
+				{
+					groups.Add(third);
+					groups.Add(fourth);
+				}
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					second.AddRange(first.GetRange(1, 3));
+					first.RemoveRange(1, 3);
+					adapter.NotifyItemRangeChanged(1, 1);
+					if (interleaveBoundaries)
+					{
+						fourth.AddRange(third.GetRange(1, 3));
+						third.RemoveRange(1, 3);
+						adapter.NotifyItemRangeChanged(6, 1);
+					}
+					adapter.NotifyItemRangeChanged(3, 2);
+					adapter.NotifyItemRangeChanged(2, 1);
+
+					if (interleaveBoundaries)
+					{
+						adapter.NotifyItemRangeChanged(7, 3);
+						groups.RemoveAt(2);
+						Assert.Equal((5, 1), Assert.Single(observer.Removals));
+						observer.Removals.Clear();
+					}
+					groups.RemoveAt(0);
+					Assert.Equal((0, 1), Assert.Single(observer.Removals));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(interleaveBoundaries ? 8 : 4, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, "forward")]
 		[InlineData(true, "forward")]
 		[InlineData(false, "backward")]
