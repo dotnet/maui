@@ -660,10 +660,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (!IsInitialVerticalLoopSelectionActive(itemsView))
 							return;
 
-						InitialPositionSet = true;
 						if (!itemsView.Loop)
 						{
 							CancelInitialVerticalLoopScroll();
+							// Windows doesn't map Loop changes, so replace the looping source before scrolling.
+							if (_loopableCollectionView?.IsLoopingEnabled == true)
+								UpdateLoop();
+
+							if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+								return;
+
+							InitialPositionSet = true;
 							if (CollectionViewSource is not null && itemsView.CurrentItem is { } selectedItem)
 							{
 								var position = GetItemPositionInCarousel(selectedItem);
@@ -674,6 +681,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							return;
 						}
 
+						InitialPositionSet = true;
 						ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
 						ListViewBase.LayoutUpdated += OnInitialVerticalLoopLayoutUpdated;
 						ListViewBase.DispatcherQueue.TryEnqueue(

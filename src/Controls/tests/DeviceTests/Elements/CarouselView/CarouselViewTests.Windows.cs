@@ -767,6 +767,7 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1));
 				Assert.Equal(1, requests);
 				Assert.False(carouselView.Loop);
+				Assert.Equal(items.Length, handler.PlatformView.Items.Count);
 				Assert.Equal(1, carouselView.Position);
 				Assert.Same(items[1], carouselView.CurrentItem);
 			});
