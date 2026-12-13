@@ -423,11 +423,18 @@ namespace Microsoft.Maui.Handlers
 			if (depth == MaxDecorativeProbeDepth)
 				return false;
 
-			if (type == typeof(WrapperView) && view is WrapperView { Clip: not null, HasMovedToWindowListeners: false })
+			if (type == typeof(WrapperView) && view is WrapperView { HasMovedToWindowListeners: false } wrapper)
 			{
-				var wrappedSubviews = view.Subviews;
-				return wrappedSubviews.Length == 1
-					&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrappedSubviews[0], depth + 1);
+				var wrappedSubviews = wrapper.Subviews;
+				if (wrappedSubviews.Length != 1)
+					return false;
+
+				if (wrapper.Clip is not null)
+					return IsDecorativeNativeTreeWithoutWindowCallbacks(wrappedSubviews[0], depth + 1);
+
+				// ButtonHandler needs a wrapper even when it has no clip.
+				return !Platform.SemanticExtensions.IsAccessibleBranch(wrapper)
+					&& wrappedSubviews[0] is UIButton button && IsStockButtonNativeTree(button);
 			}
 
 			if ((type != typeof(Platform.ContentView) && type != typeof(LayoutView))
@@ -441,6 +448,25 @@ namespace Microsoft.Maui.Handlers
 			for (int i = 0; i < children.Length; i++)
 			{
 				if (!IsDecorativeNativeTreeWithoutWindowCallbacks(children[i], depth + 1))
+					return false;
+			}
+
+			return true;
+		}
+
+		static bool IsStockButtonNativeTree(UIButton button)
+		{
+			if (button.GetType() != typeof(UIButton) || ButtonHandler.PlatformViewFactory is not null
+				|| ButtonHandler.Mapper is not PropertyMapper { HasOnlyFrameworkMappings: true })
+				return false;
+
+			// A custom child could change another branch when it moves off-window.
+			foreach (var child in button.Subviews)
+			{
+				var type = child.GetType();
+				if (!(type == typeof(UILabel) && ReferenceEquals(child, button.TitleLabel)
+					|| type == typeof(UIImageView) && ReferenceEquals(child, button.ImageView))
+					|| child.Subviews.Length != 0)
 					return false;
 			}
 

@@ -4392,6 +4392,46 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task LayoutReplacementOfHiddenButtonsDoesNotRescanAncestor() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var sentinel = new BoxView();
+			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
+			var layout = new VerticalStackLayout { sentinel };
+			for (int i = 0; i < 16; i++)
+				layout.Add(new Button { Text = "Hidden", IsVisible = false });
+
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Actions");
+			var handler = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			nativeSentinel.HiddenReads = 0;
+			int updates = handler.SemanticsUpdates;
+			for (int i = 1; i < layout.Count; i++)
+			{
+				var wrapper = Assert.IsType<WrapperView>(Assert.IsType<ButtonHandler>(layout[i].Handler).ContainerView);
+				Assert.True(wrapper.Hidden);
+				Assert.Null(wrapper.Clip);
+				layout[i] = new Button { Text = "Replacement", IsVisible = false };
+			}
+
+			Assert.Equal(updates, handler.SemanticsUpdates);
+			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			using var customChild = new UIView();
+			Assert.IsType<ButtonHandler>(layout[1].Handler).PlatformView.AddSubview(customChild);
+			layout[1] = new Button { Text = "Hidden", IsVisible = false };
+			Assert.True(handler.SemanticsUpdates > updates);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			layout[1] = new Button { Text = "Visible action" };
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	[Theory]
 	[InlineData(false, false, false)]
 	[InlineData(true, false, false)]
