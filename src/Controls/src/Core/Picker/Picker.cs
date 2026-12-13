@@ -822,6 +822,7 @@ namespace Microsoft.Maui.Controls
 				(itemsSourceBinding is null || HasExplicitSource(itemsSourceBinding) ||
 				 (!_itemsSourceChangedSinceBindingsCompleted && (HasSelfSource(itemsSourceBinding) ||
 				  HasAncestorElementSource(itemsSourceBinding) || HasTemplatedParentSource(itemsSourceBinding) ||
+				  HasIndependentAncestorContextSource(itemsSourceBinding) ||
 				  IsIndependentItemsSourceMultiBinding(itemsSourceBinding))) ||
 				 (IsImplicitBinding(itemsSourceBinding) && (itemsSourceBinding == _reattachedItemsSourceBinding ||
 				  GetContext(property)?.Bindings.GetValue() is TypedBindingBase))) &&

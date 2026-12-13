@@ -6220,7 +6220,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithIndependentItems(bool useComposite)
+		[InlineData(false, true)]
+		public void DualTypedAncestorSelectionsRetainContextNotificationOrderWithIndependentItems(bool useComposite,
+			bool useAncestorContext = false)
 		{
 			var picker = new Picker();
 			var parent = new PickerOptionsHost
@@ -6228,6 +6230,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				BindingContext = new PickerSelectionContext(null, "A", 0),
 				ControlTemplate = new ControlTemplate(() => picker)
 			};
+			var owner = useAncestorContext ? new ContentView { Content = parent, BindingContext = parent } : null;
 			picker.SetBinding(Picker.ItemsSourceProperty, useComposite
 				? new MultiBinding
 				{
@@ -6235,7 +6238,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					Converter = new PickerItemConverter(),
 					Mode = BindingMode.OneWay
 				}
-				: new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay, source: RelativeBindingSource.TemplatedParent));
+				: new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay, source: useAncestorContext
+					? new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerOptionsHost))
+					: RelativeBindingSource.TemplatedParent));
 			var observed = new List<(int Index, object Item)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
@@ -6259,6 +6264,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new[] { (0, (object)"A"), (1, (object)"B") }, observed);
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
+			GC.KeepAlive(owner);
 		}
 
 		[Theory]
