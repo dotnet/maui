@@ -1800,6 +1800,16 @@ static class SetPropertyHelpers
 		}
 
 		var code = CSharpExpressionHelpers.TransformQuotesWithSemantics(expression, compilation, dataType, rootType);
+		var getterDataType = dataType;
+		var getterContextOwnerType = parentContextOwnerType;
+		if (!isAsync && referencedBindingContextType is not null
+			&& code.AsSpan().TrimStart().StartsWith("BindingContext.".AsSpan(), StringComparison.Ordinal)
+			&& TryResolveChainMember(dataType, "BindingContext", null, compilation, out var referencedContextType, out _, out _)
+			&& referencedContextType.SpecialType == SpecialType.System_Object)
+		{
+			getterContextOwnerType = dataType;
+			getterDataType = referencedBindingContextType;
+		}
 		var callerTokens = ParseBindingExpression(code).DescendantTokens();
 		var sourceParameter = "__source";
 		while (callerTokens.Any(token => token.ValueText == sourceParameter))
@@ -1809,7 +1819,7 @@ static class SetPropertyHelpers
 			rootParameter += "_";
 		analysis = isSelfPath
 			? new ExpressionAnalysisResult([], [], sourceParameter, sourceParameterName: sourceParameter, rootParameterName: rootParameter)
-			: ExpressionAnalyzer.Analyze(code, sourceParameter, dataType, rootType, compilation,
+			: ExpressionAnalyzer.Analyze(code, sourceParameter, getterDataType, rootType, compilation,
 				hasCancellationToken: isAsync, preserveCallbackScope: true, rootParameterName: rootParameter);
 		if (isAsync && referencedBindingContextType is not null
 			&& TryGetOwnerExpression($"{sourceParameter}.BindingContext", dataType, context: null, compilation, out _, out var contextType, sourceParameter)
@@ -1830,7 +1840,7 @@ static class SetPropertyHelpers
 			while (tokens.Any(token => token.ValueText == contextParameter))
 				contextParameter += "_";
 		}
-		var resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, dataType, rootType, compilation, isAsync, out var rewritten, contextParameter: isAsync ? contextParameter : null);
+		var resultType = CSharpExpressionHelpers.ResolveBindingExpression(analysis, getterDataType, rootType, compilation, isAsync, out var rewritten, contextParameter: isAsync ? contextParameter : null);
 		var contextualSetterType = (legacySetter ?? tokenSetter)?.Parameters[0].Type;
 		var interpolation = bindBack is not null && HasInterpolationResult(ParseBindingExpression(analysis.TransformedExpression));
 		if (isAsync && bindBack is not null && (resultType is null || interpolation))
@@ -1891,11 +1901,11 @@ static class SetPropertyHelpers
 		var getter = isAsync
 			? $"asyncGetter: async ({sourceParameter}, {contextParameter}, ct) => {rewritten}"
 			: $"getter: {sourceParameter} => ({rewritten}, true)";
-		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, dataType, null, compilation, sourceParameter);
+		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, getterDataType, null, compilation, sourceParameter);
 		var listenerCount = isAsync ? 0 : analysis.Handlers.Sum(static handler => handler.IndexerAccess is null ? 1 : 3);
-		if (parentContextOwnerType is not null)
+		if (getterContextOwnerType is not null)
 		{
-			var dataTypeName = dataType.ToFQDisplayString();
+			var dataTypeName = getterDataType.ToFQDisplayString();
 			var resultTypeName = resultType.ToFQDisplayString();
 			var tokens = ParseBindingExpression(rewritten).DescendantTokens();
 			var ownerParameter = "__owner";
@@ -1917,7 +1927,7 @@ static class SetPropertyHelpers
 			listenerCount++;
 		}
 		var subscriber = listeners.Count == 0 ? "null"
-			: $"static ({sourceTypeName} {(parentContextOwnerType is null ? sourceParameter : "__owner")}, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) => {{ {string.Join(" ", listeners)} }}";
+			: $"static ({sourceTypeName} {(getterContextOwnerType is null ? sourceParameter : "__owner")}, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) => {{ {string.Join(" ", listeners)} }}";
 		binding = $"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {resultType.ToFQDisplayString()}>({getter}, listenerCount: {listenerCount}, subscriber: {subscriber}";
 		if (setter is not null)
 		{
@@ -1937,7 +1947,7 @@ static class SetPropertyHelpers
 		binding += ")";
 		if (bindBack is null)
 			binding += " { Mode = global::Microsoft.Maui.Controls.BindingMode.OneWay }";
-		else if (parentContextOwnerType is not null
+		else if (getterContextOwnerType is not null
 			&& compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.TypedBinding`2")
 				?.GetMembers("UsesSourceBindingContext").Length > 0)
 			binding += " { UsesSourceBindingContext = true }";

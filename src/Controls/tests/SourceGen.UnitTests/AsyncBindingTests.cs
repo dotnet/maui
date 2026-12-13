@@ -332,6 +332,31 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal("ready", Assert.IsType<Entry>(page.Content).Text);
 	}
 
+	[Fact]
+	public void CancellationAwareBindBackKeepsReferencedContextPath()
+	{
+		var code = ModelCode
+			.Replace("public string Name => User.Name;", "public string Title => Prefix + \"model\";", StringComparison.Ordinal)
+			.Replace("new(nameof(Prefix))", "new(nameof(Title))", StringComparison.Ordinal)
+			.Replace("string PagePrefix => \"page \";", """
+				public string? SavedTitle { get; private set; }
+				public Task SaveTitle(string value, CancellationToken ct)
+				{
+					SavedTitle = ct.CanBeCanceled ? value : null;
+					return Task.CompletedTask;
+				}
+				""", StringComparison.Ordinal);
+		var (page, output, model) = Compile("{Binding BindingContext.Title, Source={x:Reference Root}, BindBack=SaveTitle, Mode=TwoWay}", modelCode: code, nameRoot: true);
+		page.Title = "page";
+		var entry = Assert.IsType<Entry>(page.Content);
+		Assert.Contains("asyncSetter:", output, StringComparison.Ordinal);
+		Assert.Equal("model", entry.Text);
+		model.GetType().GetProperty("Prefix")!.SetValue(model, "new ");
+		Assert.Equal("new model", entry.Text);
+		entry.Text = "edited";
+		Assert.Equal("edited", page.GetType().GetProperty("SavedTitle")!.GetValue(page));
+	}
+
 	[Theory]
 	[InlineData("{Binding Value}", "Value")]
 	[InlineData("{= Value}", "Value")]
