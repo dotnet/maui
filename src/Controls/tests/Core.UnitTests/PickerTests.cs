@@ -5566,8 +5566,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, "B", true)]
 		[InlineData(false, true, "B", true)]
 		[InlineData(false, false, "B", true, true)]
+		[InlineData(false, false, "B", false, false, true)]
 		public void TypedAncestorTwoWayItemRetainsNotificationOrderWithStableImplicitItems(bool replaceItems,
-			bool bindItemsLast = false, string nextChoice = "B", bool replaceWithEquivalentItems = false, bool editItems = false)
+			bool bindItemsLast = false, string nextChoice = "B", bool replaceWithEquivalentItems = false, bool editItems = false,
+			bool composite = false)
 		{
 			string[] items = ["A", "B"];
 			var previous = new PickerSelectionContext(items, "A");
@@ -5589,12 +5591,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
-			picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<PickerSelectionContext, string>(
+			TypedBinding<PickerSelectionContext, string> BindItem() => new(
 				model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
 			{
 				Mode = BindingMode.TwoWay,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
-			});
+			};
+			picker.SetBinding(Picker.SelectedItemProperty, composite
+				? new MultiBinding { Bindings = [BindItem(), BindItem()], Converter = new PickerItemConverter(), Mode = BindingMode.TwoWay }
+				: BindItem());
 			if (bindItemsLast)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
