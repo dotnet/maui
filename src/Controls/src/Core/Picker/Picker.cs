@@ -912,7 +912,7 @@ namespace Microsoft.Maui.Controls
 						allowStableItemsMappingCustomization: HasExplicitSource(itemsSourceBinding) || HasSelfSource(itemsSourceBinding) ||
 							HasIndependentAncestorContextSource(itemsSourceBinding),
 						allowStableItemsSourceMappingCustomization: (HasExplicitSource(itemsSourceBinding) ||
-							HasSelfSource(itemsSourceBinding)) && !_handlerItemsPending)))
+							HasSelfSource(itemsSourceBinding) || HasAncestorElementSource(itemsSourceBinding)) && !_handlerItemsPending)))
 					return false;
 
 				return true;
