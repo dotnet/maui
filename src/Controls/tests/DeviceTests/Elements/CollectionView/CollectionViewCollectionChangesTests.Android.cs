@@ -3385,16 +3385,20 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public Task MainThreadGroupRemovalOvertakesOnlyIndependentReplacement(bool otherGroup)
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public Task MainThreadGroupRemovalOvertakesOnlyIndependentReplacement(bool sameGroup, bool otherGroup,
+			ItemsUpdatingScrollMode scrollMode)
 		{
 			var first = new ObservableCollection<string> { "a", "b", "c" };
 			var second = new ObservableCollection<string> { "d", "e" };
 			var view = CreateCollectionView(new[] { first, second });
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
@@ -3405,20 +3409,23 @@ namespace Microsoft.Maui.DeviceTests
 					Layout(recycler);
 					Task.Run(() =>
 					{
+						if (sameGroup)
+							first[otherGroup ? 1 : 2] = "y";
 						if (otherGroup)
 							second[0] = "x";
-						else
-							first[2] = "x";
 					}).GetAwaiter().GetResult();
 					first.RemoveAt(1);
 
-					Assert.Equal(otherGroup ? 4 : 5, adapter.ItemCount);
-					Assert.Equal(otherGroup ? -1 : 1, adapter.GetPositionForItem("b"));
-					Assert.Equal(otherGroup ? new[] { "remove:1:1|a,c,d,e" } : Array.Empty<string>(), observer.Events);
+					Assert.Equal(sameGroup ? 5 : 4, adapter.ItemCount);
+					Assert.Equal(sameGroup ? 1 : -1, adapter.GetPositionForItem("b"));
+					Assert.Equal(sameGroup ? Array.Empty<string>() : new[] { "remove:1:1|a,c,d,e" }, observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(otherGroup
-						? new[] { "remove:1:1|a,c,d,e", "change:2:1|a,c,x,e" }
-						: new[] { "change:2:1|a,b,x,d,e", "remove:1:1|a,x,d,e" }, observer.Events);
+					Assert.Equal(!sameGroup ? new[] { "remove:1:1|a,c,d,e", "change:2:1|a,c,x,e" } :
+						otherGroup ? new[] { "change:1:1|a,y,c,d,e", "change:3:1|a,y,c,x,e", "remove:1:1|a,c,x,e" } :
+						new[] { "change:2:1|a,b,y,d,e", "remove:1:1|a,y,d,e" }, observer.Events);
+					Assert.Equal(first.Concat(second), Items(adapter.ItemsSource));
+					Layout(recycler);
+					Assert.NotNull(recycler.FindViewHolderForAdapterPosition(1));
 				}
 				finally
 				{

@@ -72,7 +72,8 @@ namespace Microsoft.Maui.Controls
 	/// In either scroll mode, an indexed removal in an ungrouped collection or uniquely occurring group outside native layout
 	/// can precede pending indexed background replacements entirely before the removed range. Other removals may
 	/// wait behind pending changes, delaying adapter lookup updates and removal notifications until delivery.
-	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, a removal from a uniquely occurring <c>IList</c>
+	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
+	/// a removal from a uniquely occurring <c>IList</c>
 	/// group can also precede indexed background replacements in other uniquely occurring groups because their
 	/// adapter positions are calculated at delivery.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and <see cref="ScrollAnchorMode.None"/>,

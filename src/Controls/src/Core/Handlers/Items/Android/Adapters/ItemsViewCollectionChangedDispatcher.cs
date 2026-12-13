@@ -1293,7 +1293,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					IsGrouped: true,
 					AnchorMode: ScrollAnchorMode.None,
-					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView
 				} ||
 				snapshot.OriginalCollection is not IList || _pendingMainThreadChangeCount != 0 ||
 				_pending.Count == 0 || _pending.Count != _pendingChangeCount || GroupedSource is not { } grouped)
