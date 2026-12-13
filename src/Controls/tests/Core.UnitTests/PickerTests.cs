@@ -5925,10 +5925,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, true, BindingMode.OneWay, false, true)]
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, true)]
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, false, true)]
+		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, false, false, true)]
+		[InlineData(true, false, false, false, false, BindingMode.OneWay, false, false, false, false, true)]
 		public void MixedTypedAncestorSelectionPreservesObserverOrderWithFixedItems(bool indexFirst, bool assignItemsSource,
 			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindImplicitItems = false,
 			BindingMode indexMode = BindingMode.OneWay, bool bindTemplatedItems = false, bool bindItemsLast = false,
-			bool compositeIndex = false, bool bindAncestorItems = false)
+			bool compositeIndex = false, bool bindAncestorItems = false, bool bindCompositeItems = false)
 		{
 			string[] sharedItems = ["A", "B"];
 			var previous = new PickerSelectionContext(sharedItems, "A", selectedIndex: 0);
@@ -5942,6 +5944,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else if (bindExplicitItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items),
 					BindingMode.OneWay, source: new PickerSelectionContext(["A", "B"])));
+			else if (bindCompositeItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
+				{
+					Bindings = [new Binding(nameof(PickerSelectionContext.Items), source: previous)],
+					Mode = BindingMode.OneWay,
+					Converter = new PickerItemConverter()
+				});
 			else if (assignItemsSource)
 				picker.ItemsSource = new[] { "A", "B" };
 			else if (bindTemplatedItems)
@@ -6546,6 +6555,51 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void CompositeAncestorItemPreservesObserverOrderWithSelfInputOrCompositeOptions(bool twoWritableItems)
+		{
+			var picker = new Picker { Title = "Stable" };
+			var previous = new PickerSelectionContext(["A", "B"], "A");
+			var next = new PickerSelectionContext(null, "B");
+			var parent = new ContentView { Content = picker, BindingContext = previous };
+			if (twoWritableItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
+				{
+					Bindings = [new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay, source: previous)],
+					Mode = BindingMode.OneWay,
+					Converter = new PickerItemConverter()
+				});
+			else
+			{
+				picker.Items.Add("A");
+				picker.Items.Add("B");
+			}
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			TypedBinding<PickerSelectionContext, string> Item() => new(
+				model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
+			{
+				Mode = BindingMode.TwoWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			};
+			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+			{
+				Bindings = [Item(), twoWritableItems ? Item() : new Binding(nameof(Picker.Title), BindingMode.OneWay,
+					source: RelativeBindingSource.Self)],
+				Mode = BindingMode.TwoWay,
+				Converter = new PickerItemConverter(skipOtherSources: !twoWritableItems)
+			});
+			var outgoingWrites = previous.ItemWrites;
+
+			parent.BindingContext = next;
+
+			Assert.Equal((0, (object)"A"), Assert.Single(observed));
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(outgoingWrites, previous.ItemWrites);
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
@@ -6640,50 +6694,6 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, picker.SelectedIndex);
 			Assert.Equal("B", picker.SelectedItem);
 			GC.KeepAlive(owner);
-		}
-
-		[Theory]
-		[InlineData(false)]
-		public void CompositeAncestorItemPreservesObserverOrderWithSelfInputOrCompositeOptions(bool twoWritableItems)
-		{
-			var picker = new Picker { Title = "Stable" };
-			var previous = new PickerSelectionContext(["A", "B"], "A");
-			var next = new PickerSelectionContext(null, "B");
-			var parent = new ContentView { Content = picker, BindingContext = previous };
-			if (twoWritableItems)
-				picker.SetBinding(Picker.ItemsSourceProperty, new MultiBinding
-				{
-					Bindings = [new Binding(nameof(PickerSelectionContext.Items), BindingMode.OneWay, source: previous)],
-					Mode = BindingMode.OneWay,
-					Converter = new PickerItemConverter()
-				});
-			else
-			{
-				picker.Items.Add("A");
-				picker.Items.Add("B");
-			}
-			var observed = new List<(int, object)>();
-			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
-			TypedBinding<PickerSelectionContext, string> Item() => new(
-				model => (model.SelectedItem, true), (model, item) => model.SelectedItem = item, null)
-			{
-				Mode = BindingMode.TwoWay,
-				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
-			};
-			picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
-			{
-				Bindings = [Item(), twoWritableItems ? Item() : new Binding(nameof(Picker.Title), BindingMode.OneWay,
-					source: RelativeBindingSource.Self)],
-				Mode = BindingMode.TwoWay,
-				Converter = new PickerItemConverter(skipOtherSources: !twoWritableItems)
-			});
-			var outgoingWrites = previous.ItemWrites;
-
-			parent.BindingContext = next;
-
-			Assert.Equal((0, (object)"A"), Assert.Single(observed));
-			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
-			Assert.Equal(outgoingWrites, previous.ItemWrites);
 		}
 
 		[Theory]

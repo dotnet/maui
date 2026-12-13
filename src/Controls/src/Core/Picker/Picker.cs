@@ -901,11 +901,7 @@ namespace Microsoft.Maui.Controls
 					!_itemsSourceChangedSinceBindingsCompleted &&
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
-					GetTwoWayTypedAncestorItemBinding(out _, allowMultipleWritableChildren: itemsSourceBinding is null ||
-						IsImplicitBinding(itemsSourceBinding) ||
-						IsContextIndependentItemsSource(itemsSourceBinding) ||
-						HasTemplatedParentSource(itemsSourceBinding) ||
-						HasAncestorContextSource(itemsSourceBinding)) is not null &&
+					GetTwoWayTypedAncestorItemBinding(out _) is not null &&
 					(((itemsSourceBinding is null || IsContextIndependentItemsSource(itemsSourceBinding) ||
 					   (itemsSourceBinding is MultiBinding && independentItems && Handler is ElementHandler handler &&
 						handler._mapper.GetProperty(nameof(IPicker.Items)) is null &&
@@ -991,6 +987,7 @@ namespace Microsoft.Maui.Controls
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
 				var ancestorIndex = indexBinding is MultiBinding { Bindings.Count: 1 } multi ? multi.Bindings[0] : indexBinding;
 				return (itemsBinding is null || IsContextIndependentItemsSource(itemsBinding) ||
+					 IsIndependentItemsSourceMultiBinding(itemsBinding) ||
 					 HasTemplatedParentSource(itemsBinding) ||
 					 IsImplicitBinding(itemsBinding)) &&
 					indexBinding?.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime &&
@@ -1032,7 +1029,7 @@ namespace Microsoft.Maui.Controls
 				 !IsImplicitBinding(itemsBinding)))
 				return null;
 
-			return GetTwoWayTypedAncestorSelectionBinding(binding, SelectedIndexProperty, allowMultipleWritableChildren: true);
+			return GetTwoWayTypedAncestorSelectionBinding(binding, SelectedIndexProperty);
 		}
 
 		bool HasOutgoingTwoWayTypedAncestorIndexBinding() =>
@@ -1048,14 +1045,13 @@ namespace Microsoft.Maui.Controls
 				? GetSelectionBindingWrites(binding, SelectedItemProperty.DefaultBindingMode).ImplicitWrite
 				: ancestor.HasOutgoingBindingContextSource(this));
 
-		TypedBindingBase GetTwoWayTypedAncestorItemBinding(out BindingBase binding, bool allowMultipleWritableChildren = true)
+		TypedBindingBase GetTwoWayTypedAncestorItemBinding(out BindingBase binding)
 		{
 			binding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
-			return GetTwoWayTypedAncestorSelectionBinding(binding, SelectedItemProperty, allowMultipleWritableChildren);
+			return GetTwoWayTypedAncestorSelectionBinding(binding, SelectedItemProperty);
 		}
 
-		static TypedBindingBase GetTwoWayTypedAncestorSelectionBinding(BindingBase binding, BindableProperty property,
-			bool allowMultipleWritableChildren = false)
+		static TypedBindingBase GetTwoWayTypedAncestorSelectionBinding(BindingBase binding, BindableProperty property)
 		{
 			if (binding?.GetRealizedMode(property) != BindingMode.TwoWay)
 				return null;
@@ -1068,12 +1064,7 @@ namespace Microsoft.Maui.Controls
 			{
 				var child = multi.Bindings[i];
 				if (AsTwoWayTypedAncestorBinding(child, property) is { } candidate)
-				{
-					if (ancestor is not null && !allowMultipleWritableChildren)
-						return null;
-
 					ancestor ??= candidate;
-				}
 				else if (child.Mode is not (BindingMode.OneWay or BindingMode.OneTime) ||
 					(!HasExplicitSource(child) && !HasAncestorContextSource(child) && !HasSelfSource(child)))
 					return null;
