@@ -1118,9 +1118,11 @@ namespace Microsoft.Maui.DeviceTests
 		public Task VerticalEmptyViewWaitsForTranslatedHorizontalStackFooterHeightOnDisabledParent() =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(HorizontalFooterStackWithDisabledHeight));
 
-		[Fact]
-		public Task VerticalEmptyViewWaitsForScaledVerticalStackFooterHeightOnDisabledParent() =>
-			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(VerticalFooterStackWithDisabledHeight));
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task VerticalEmptyViewWaitsForScaledVerticalStackFooterHeightOnDisabledParent(bool addEmptyChild) =>
+			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(VerticalFooterStackWithDisabledHeight), addEmptyChild: addEmptyChild);
 
 		[Fact]
 		public Task VerticalEmptyViewWaitsForRotatedGridFooterHeightOnDisabledParent() =>
@@ -1138,7 +1140,7 @@ namespace Microsoft.Maui.DeviceTests
 		public Task VerticalEmptyViewWaitsForFooterHeightFromChildTrigger() =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(ContentView), triggerOnChild: true);
 
-		async Task AssertVerticalEmptyViewWaitsForInheritedFooterHeight(Type footerType, bool triggerOnChild = false, bool bindBackground = false)
+		async Task AssertVerticalEmptyViewWaitsForInheritedFooterHeight(Type footerType, bool triggerOnChild = false, bool bindBackground = false, bool addEmptyChild = false)
 		{
 			SetupBuilder();
 			bool useBoundZeroHeight = footerType == typeof(FooterContentView) || footerType == typeof(HorizontalFooterStack);
@@ -1170,6 +1172,8 @@ namespace Microsoft.Maui.DeviceTests
 						: footerType == typeof(VerticalStackLayout) ? new VerticalStackLayout()
 						: footerType == typeof(Grid) ? new Grid()
 						: new ContentView();
+					if (addEmptyChild)
+						Assert.IsType<VerticalFooterStackWithDisabledHeight>(footer).Add(new Grid());
 					View triggerTarget = footer;
 					if (triggerOnChild)
 					{
