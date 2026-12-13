@@ -256,9 +256,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				{
 					var start = Math.Min(fromPosition, toPosition);
 					var end = Math.Max(fromPosition, toPosition);
-					for (int n = ranges.Count - 1; n >= 0; n--)
-						if (start < ranges[n].End && end >= ranges[n].Start)
-							ranges.RemoveAt(n);
+					var index = FindFirstTouchingNativeRange(ranges, start);
+					if (index < ranges.Count && ranges[index].End == start)
+						index++;
+					if (index < ranges.Count && ranges[index].Start <= end)
+					{
+						// A move shifts published rows inside this interval. Until a reset,
+						// the saved counts cannot reliably locate the next managed change.
+						ranges.Clear();
+						_nativeGroupCountsUncertain = true;
+					}
 				}
 				return;
 			}

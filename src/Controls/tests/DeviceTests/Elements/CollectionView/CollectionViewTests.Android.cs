@@ -4566,6 +4566,45 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RemovingGroupAfterOverlappingReorderDoesNotUseDisputedCounts()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A", "B", "C" };
+				var second = new List<string> { "D", "E" };
+				var groups = new ObservableCollection<List<string>> { first, second };
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups, CanReorderItems = true };
+				var handler = CreateHandler<CollectionViewHandler>(collectionView);
+				var adapter = handler.PlatformView.GetAdapter();
+				using var observer = new RemovalObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+
+				try
+				{
+					second.AddRange(first.GetRange(1, 2));
+					first.RemoveRange(1, 2);
+					adapter.NotifyItemChanged(1);
+					Assert.True(Assert.IsAssignableFrom<IItemTouchHelperAdapter>(adapter).OnItemMove(1, 2));
+					adapter.NotifyItemChanged(1);
+					adapter.NotifyItemRangeChanged(3, 2);
+
+					var count = adapter.ItemCount;
+					groups.RemoveAt(0);
+					Assert.Empty(observer.Removals);
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(count - 1, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					collectionView.Handler = null;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ChildChangeDoesNotUseGroupStartDisputedByPendingRange()
 		{
 			SetupBuilder();
