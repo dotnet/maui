@@ -1165,7 +1165,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var deferredRows = outerChange is not null || changedGroup is not null || pendingChanges is not null
 			? CaptureDeferredRows(outerChange, changedGroup, pendingChanges)
 			: null;
-		var restoreTemplatedSelection = _itemTemplate is not null && deferredRows is not null && !ShouldPreserveDeferredRows();
+		var restoreTemplatedSelection = _itemTemplate is not null && deferredRows is not null;
 		UpdateGroupedRows(() =>
 		{
 			_suppressNotifications = true;

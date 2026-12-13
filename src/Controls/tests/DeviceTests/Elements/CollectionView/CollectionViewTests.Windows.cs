@@ -784,24 +784,22 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var platform = handler.PlatformView;
 				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
-				var selected = rows[0];
-				if (!templated)
-				{
-					collectionView.SelectedItems.Add(selected);
-					await AssertEventually(() => platform.SelectedItems.Any(item => ReferenceEquals(selected, item)));
-				}
+				var selectedRow = rows[0];
+				var selected = templated ? Assert.IsType<ItemTemplateContext2>(selectedRow).Item : selectedRow;
+				collectionView.SelectedItems.Add(selected);
+				await AssertEventually(() => platform.SelectedItems.Any(item => ReferenceEquals(selectedRow, item)));
 
 				groups.Add(new[] { "Sibling" });
 
+				var drained = new TaskCompletionSource();
+				Assert.True(platform.DispatcherQueue.TryEnqueue(
+					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
+				await drained.Task;
 				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
 				Assert.Equal(3, rows.Count);
-				Assert.Same(selected, rows[0]);
-				if (!templated)
-				{
-					await AssertEventually(() => platform.SelectedItems.Count() == 1);
-					Assert.Same(selected, Assert.Single(platform.SelectedItems));
-					Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
-				}
+				Assert.Same(selectedRow, rows[0]);
+				Assert.Same(selectedRow, Assert.Single(platform.SelectedItems));
+				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
 			});
 		}
 
