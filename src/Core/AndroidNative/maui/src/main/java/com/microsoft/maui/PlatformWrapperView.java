@@ -61,7 +61,7 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
     private float shadowBitmapX;
     private float shadowBitmapY;
     private Canvas shadowCanvas;
-    private Shader shadowShader;
+    private Matrix shadowStyleTransform;
     private boolean shadowInvalidated = true;
     private boolean hasClip = false;
     private boolean hasShadow = false;
@@ -424,9 +424,23 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
             // Reason: setMaskFilter (used by shadowPaint) is *not* supported in hardware accelerated mode
             // https://developer.android.com/develop/ui/views/graphics/hardware-accel
             // If we use `SOFTWARE` layer, than we fall into a view-clipped `Canvas` where we can't draw the outer shadow.
+            Shader styleShader = this.shadowPaint.getShader();
             this.shadowCanvas.save();
-            this.shadowCanvas.translate(drawOriginX - styleOriginX - captureLeft, drawOriginY - styleOriginY - captureTop);
-            this.shadowCanvas.drawBitmap(extractAlpha, styleOriginX + captureLeft, styleOriginY + captureTop, this.shadowPaint);
+            if (styleShader != null && (overflowing || this.hasShadowCaptureBounds)) {
+                if (this.shadowStyleTransform == null) {
+                    this.shadowStyleTransform = new Matrix();
+                }
+                // Draw at the mask origin so Android cannot shift the wrapper-relative shader
+                // by the bitmap destination. Reset the cached shader for other shadow paths.
+                this.shadowStyleTransform.setTranslate(-styleOriginX - captureLeft, -styleOriginY - captureTop);
+                this.shadowCanvas.translate(drawOriginX, drawOriginY);
+                styleShader.setLocalMatrix(this.shadowStyleTransform);
+                this.shadowCanvas.drawBitmap(extractAlpha, 0, 0, this.shadowPaint);
+                styleShader.setLocalMatrix(null);
+            } else {
+                this.shadowCanvas.translate(drawOriginX - styleOriginX - captureLeft, drawOriginY - styleOriginY - captureTop);
+                this.shadowCanvas.drawBitmap(extractAlpha, styleOriginX + captureLeft, styleOriginY + captureTop, this.shadowPaint);
+            }
             this.shadowCanvas.restore();
 
             this.bitmapPool.put(extractAlpha);
