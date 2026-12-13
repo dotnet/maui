@@ -555,10 +555,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(0, false)]
-		[InlineData(20, false)]
-		[InlineData(100, true)]
-		public async Task LoopedCarouselCanScrollBackwardsFromInitialItem(double peek, bool smallViewport)
+		[InlineData(0, false, false)]
+		[InlineData(20, false, false)]
+		[InlineData(100, true, false)]
+		[InlineData(0, false, true)]
+		public async Task LoopedCarouselCanScrollBackwardsFromInitialItem(double peek, bool smallViewport, bool scrollToMissingItem)
 		{
 			SetupBuilder();
 			const ItemsLayoutOrientation orientation = ItemsLayoutOrientation.Vertical;
@@ -573,6 +574,32 @@ namespace Microsoft.Maui.DeviceTests
 					Text = "Item", FontSize = 24,
 					HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center
 				});
+			}
+
+			bool requestedMissingItem = false;
+			if (scrollToMissingItem)
+			{
+				carouselView.HandlerChanged += (_, _) =>
+				{
+					if (carouselView.Handler is not CarouselViewHandler handler)
+						return;
+
+					Assert.False(handler.InitialPositionSet);
+					var list = handler.PlatformView;
+					list.LayoutUpdated += ScrollToMissingItem;
+
+					void ScrollToMissingItem(object sender, object args)
+					{
+						if (!handler.InitialPositionSet
+							|| !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")
+							|| GetPrivateField<int>(handler, "_initialVerticalLoopIndex") != -1)
+							return;
+
+						list.LayoutUpdated -= ScrollToMissingItem;
+						requestedMissingItem = true;
+						carouselView.ScrollTo(new object(), position: ScrollToPosition.Start, animate: false);
+					}
+				};
 			}
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
@@ -592,6 +619,8 @@ namespace Microsoft.Maui.DeviceTests
 					$"SourceCount={GetPrivateProperty<int>(loopSource, "Count")}, " +
 					$"Offset={GetOffset(scrollViewer, orientation)}, PhysicalPosition={initialPhysicalPosition}, " +
 					$"Initialized={GetPrivateProperty<bool>(handler, "InitialPositionSet")}.");
+				if (scrollToMissingItem)
+					Assert.True(requestedMissingItem, "The request must run before startup chooses its native target.");
 
 				var itemLength = GetItemLength(GetItemContainer(handler, initialPhysicalPosition), orientation);
 				var initialOffset = GetOffset(scrollViewer, orientation);
