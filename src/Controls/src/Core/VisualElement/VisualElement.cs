@@ -1896,7 +1896,10 @@ namespace Microsoft.Maui.Controls
 		}
 
 		private protected override void OnPropertySetSettled(BindableProperty property)
-			=> StyleSheets.CssCascade.OnStateChanged(this);
+		{
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+				StyleSheets.CssCascade.OnStateChanged(this);
+		}
 
 		/// <summary>
 		/// Changes the current visual state based on this elements current property values.

@@ -2625,6 +2625,56 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			}
 		}
 
+		[Theory]
+		[InlineData("Microsoft.Maui.RuntimeFeature.IsCssEnabled")]
+		[InlineData("Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled")]
+		public void SettledStateChangeDoesNotRestyleWhenCssIsDisabled(string disabledSwitch)
+		{
+			const string enhancedSwitch = "Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled";
+			AppContext.SetSwitch(enhancedSwitch, true);
+			try
+			{
+				var child = new Label();
+				var layout = new CssRestyleTrackingLayout { StyleClass = ["tracked"], Children = { child } };
+				var page = new ContentPage { Content = layout };
+				page.Resources.Add(StyleSheet.FromString(".tracked:enabled { opacity: 0.5; }"));
+				Assert.Equal(0.5, layout.Opacity);
+
+				var readsDuringPropagation = -1;
+				child.PropertyChanged += (_, e) =>
+				{
+					if (e.PropertyName == nameof(VisualElement.IsEnabled))
+					{
+						// The parent queued a CSS notification but has not finished propagating IsEnabled.
+						readsDuringPropagation = layout.VisualChildrenReads;
+						AppContext.SetSwitch(disabledSwitch, false);
+					}
+				};
+
+				layout.IsEnabled = false;
+
+				Assert.False(child.IsEnabled);
+				Assert.NotEqual(-1, readsDuringPropagation);
+				Assert.Equal(readsDuringPropagation, layout.VisualChildrenReads);
+			}
+			finally
+			{
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsCssEnabled", true);
+				AppContext.SetSwitch(enhancedSwitch, false);
+			}
+		}
+
+		sealed class CssRestyleTrackingLayout : StackLayout, IVisualTreeElement
+		{
+			public int VisualChildrenReads { get; private set; }
+
+			IReadOnlyList<IVisualTreeElement> IVisualTreeElement.GetVisualChildren()
+			{
+				VisualChildrenReads++;
+				return LogicalChildrenInternal;
+			}
+		}
+
 		sealed class CssRestyleTrackingWindow(Page page) : Window(page), IVisualTreeElement
 		{
 			public int VisualChildrenReads { get; private set; }
