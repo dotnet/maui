@@ -739,7 +739,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ListViewBase.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
 		}
 
-		void CompleteInitialVerticalLoopScroll(int? scrolledPosition = null)
+		void CompleteInitialVerticalLoopScroll(int? scrolledPosition = null, bool publishSelectionBeforeScrolled = false)
 		{
 			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
 			var source = CollectionViewSource;
@@ -755,9 +755,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var position = targetIndex % _loopableCollectionView.RealCount;
 			var centerWithoutSnapPoints = CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
-			// A full-viewport item doesn't need another native event to establish the selection.
+			var deferCompletion = scrolledPosition.HasValue
+				&& Math.Abs(container.ActualHeight - _scrollViewer.ViewportHeight) > CenteringTolerance;
 			if (scrolledPosition is int reportedPosition && (reportedPosition != position
-				|| Math.Abs(container.ActualHeight - _scrollViewer.ViewportHeight) > CenteringTolerance))
+				|| (deferCompletion && !publishSelectionBeforeScrolled)))
 				return;
 
 			var expectedItem = itemsView.CurrentItem;
@@ -797,15 +798,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			var itemOverridden = !ReferenceEquals(itemsView.CurrentItem, expectedItem)
+				&& GetItemPositionInCarousel(itemsView.CurrentItem) >= 0;
+			var positionOverridden = itemsView.Position != position && IsValidPosition(itemsView.Position);
+			// Publish before Scrolled, but let the native scroll settle before centering a shorter item.
+			if (deferCompletion && !itemOverridden && !positionOverridden)
+				return;
+
 			CancelInitialVerticalLoopScroll();
-			if (!ReferenceEquals(itemsView.CurrentItem, expectedItem)
-				&& GetItemPositionInCarousel(itemsView.CurrentItem) >= 0)
+			if (itemOverridden)
 			{
 				UpdateCurrentItem();
 				return;
 			}
 
-			if (IsValidPosition(itemsView.Position) && itemsView.Position != position)
+			if (positionOverridden)
 			{
 				UpdatePosition();
 				return;
@@ -990,7 +997,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_initialVerticalLoopScrollEvent = args;
 			try
 			{
-				CompleteInitialVerticalLoopScroll(args.CenterItemIndex);
+				CompleteInitialVerticalLoopScroll(args.CenterItemIndex, publishSelectionBeforeScrolled: true);
 				if (ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
 					base.SendScrolled(itemsView, args);
 			}

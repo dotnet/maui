@@ -640,9 +640,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup(bool useDefaultAnimation)
+		[InlineData(false, 0)]
+		[InlineData(true, 0)]
+		[InlineData(true, 20)]
+		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup(bool useDefaultAnimation, double peek)
 		{
 			SetupBuilder();
 			var items = CreateItems();
@@ -650,6 +651,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				HeightRequest = 200,
 				WidthRequest = 400,
+				PeekAreaInsets = new Thickness(0, peek),
 				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
 				ItemTemplate = new DataTemplate(() => new Grid { new Label() }),
 				ItemsSource = items,
@@ -673,7 +675,11 @@ namespace Microsoft.Maui.DeviceTests
 				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
 				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1);
 				Assert.True(position >= items.Length);
-				Assert.InRange(GetItemContainer(handler, position).ActualHeight, scrollViewer.ViewportHeight - 1, scrollViewer.ViewportHeight + 1);
+				var itemHeight = GetItemContainer(handler, position).ActualHeight;
+				if (peek > 0)
+					Assert.True(scrollViewer.ViewportHeight - itemHeight > 2);
+				else
+					Assert.InRange(itemHeight, scrollViewer.ViewportHeight - 1, scrollViewer.ViewportHeight + 1);
 				Assert.True(await Wait(() =>
 				{
 					handler.PlatformView.UpdateLayout();
