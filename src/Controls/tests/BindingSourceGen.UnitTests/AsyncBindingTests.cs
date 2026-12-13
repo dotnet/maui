@@ -1040,6 +1040,35 @@ public class AsyncBindingTests
 	}
 
 	[Fact]
+	public void ExplicitAsyncGetterPreservesAnnotatedReflectionReceiver()
+	{
+		const string source = """
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+				public Type ModelType => typeof(Model);
+			}
+			public sealed class Model { public string Name => "ready"; }
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static async (VM vm) =>
+						await Task.FromResult(vm.ModelType.GetProperties().Length.ToString())));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("1", RunScenario(source, checkGenerated: text =>
+			Assert.Contains("""ListenRequired(vm, "ModelType").ModelType.GetProperties()""", text, StringComparison.Ordinal)));
+	}
+
+	[Fact]
 	public void ExplicitAsyncGetterReportsUnboundTypeParameterAtTheCaller()
 	{
 		const string source = """

@@ -29,6 +29,7 @@ public static class AsyncBindingExpression
 	sealed class DependencyRewriter(SemanticModel model, string contextName) : CSharpSyntaxRewriter
 	{
 		readonly Stack<string?> _conditionalReceivers = new();
+		readonly INamedTypeSymbol? _reflectionType = model.Compilation.GetTypeByMetadataName("System.Type");
 		readonly bool _canReadIndex = model.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.AsyncBindingContext")
 			?.GetMembers("ReadIndex").Length > 0;
 		bool _trackDependencies = true;
@@ -94,7 +95,8 @@ public static class AsyncBindingExpression
 				_conditionalReceivers.Push(null);
 				var statement = (ExpressionSyntax)Visit(node.WhenNotNull)!;
 				_conditionalReceivers.Pop();
-				if (node.WhenNotNull is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax member })
+				if (node.WhenNotNull is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax member }
+					&& !IsReflectionType(model.GetTypeInfo(node.Expression).Type))
 					receiver = Track(receiver, member.Name.Identifier.ValueText);
 				return node.WithExpression(receiver).WithWhenNotNull(statement);
 			}
@@ -112,7 +114,9 @@ public static class AsyncBindingExpression
 		public override SyntaxNode? VisitMemberBindingExpression(MemberBindingExpressionSyntax node)
 			=> _conditionalReceivers.Peek() is { } receiver
 				? SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
-					Track(SyntaxFactory.IdentifierName(receiver), node.Name.Identifier.ValueText), (SimpleNameSyntax)Visit(node.Name)!)
+					IsReflectionType(model.GetSymbolInfo(node).Symbol?.ContainingType)
+						? SyntaxFactory.IdentifierName(receiver)
+						: Track(SyntaxFactory.IdentifierName(receiver), node.Name.Identifier.ValueText), (SimpleNameSyntax)Visit(node.Name)!)
 				: base.VisitMemberBindingExpression(node);
 
 		public override SyntaxNode? VisitElementBindingExpression(ElementBindingExpressionSyntax node)
@@ -139,13 +143,14 @@ public static class AsyncBindingExpression
 					(SimpleNameSyntax)Visit(node.Name)!).WithTriviaFrom(node);
 
 			var receiver = (ExpressionSyntax)Visit(node.Expression)!;
+			var receiverType = model.GetTypeInfo(node.Expression).Type;
 			if (symbol is IPropertySymbol or IFieldSymbol or IMethodSymbol
-				&& !IsTypeOfReceiver(node.Expression)
-				&& model.GetTypeInfo(node.Expression).Type is not { IsValueType: true }
+				&& !IsReflectionType(receiverType)
+				&& receiverType is not { IsValueType: true }
 				&& !UsesPreservedConditionalReceiver(node.Expression))
 				receiver = Track(receiver, symbol.Name, required: symbol is not IMethodSymbol { MethodKind: MethodKind.ReducedExtension }
-					&& model.GetTypeInfo(node.Expression).Type is { IsReferenceType: true });
-			else if (_trackDependencies && symbol is null && model.GetTypeInfo(node.Expression).Type?.TypeKind == TypeKind.Dynamic
+					&& receiverType is { IsReferenceType: true });
+			else if (_trackDependencies && symbol is null && receiverType?.TypeKind == TypeKind.Dynamic
 				&& !UsesPreservedConditionalReceiver(node.Expression))
 			{
 				// Bind the tracking call statically, but keep the caller's member access dynamic.
@@ -455,8 +460,8 @@ public static class AsyncBindingExpression
 						receiverArgument = receiverArgument.WithRefKindKeyword(SyntaxFactory.Token(SyntaxKind.RefKeyword));
 					else
 					{
-						var tracked = Track(receiver, extension.Name);
 						var formalType = receiverParameter.Type;
+						var tracked = IsReflectionType(receiverType ?? formalType) ? receiver : Track(receiver, extension.Name);
 						if (receiverParameter.RefKind == RefKind.None && formalType.CanBeReferencedByName && !ContainsAnonymousType(formalType)
 							&& !SymbolEqualityComparer.Default.Equals(receiverType, formalType))
 						{
@@ -539,22 +544,13 @@ public static class AsyncBindingExpression
 			return $"{name}[{index}]";
 		}
 
-		static bool IsTypeOfReceiver(ExpressionSyntax receiver)
+		bool IsReflectionType(ITypeSymbol? type)
 		{
-			while (true)
-			{
-				switch (receiver)
-				{
-					case ParenthesizedExpressionSyntax parenthesized:
-						receiver = parenthesized.Expression;
-						break;
-					case PostfixUnaryExpressionSyntax suppress when suppress.IsKind(SyntaxKind.SuppressNullableWarningExpression):
-						receiver = suppress.Operand;
-						break;
-					default:
-						return receiver is TypeOfExpressionSyntax;
-				}
-			}
+			// Listen has no DynamicallyAccessedMembers return contract.
+			for (; type is not null; type = type.BaseType)
+				if (SymbolEqualityComparer.Default.Equals(type, _reflectionType))
+					return true;
+			return false;
 		}
 
 		bool UsesPreservedConditionalReceiver(ExpressionSyntax receiver)
