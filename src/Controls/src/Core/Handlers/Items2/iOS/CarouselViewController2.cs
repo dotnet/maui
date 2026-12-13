@@ -1749,7 +1749,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ClearSourceResetScrollTarget();
 			var alignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection());
 			bool alreadyAtHorizontalResetDestination = IsNotifyingSourceReset && IsHorizontal &&
-				alignment == UICollectionViewScrollPosition.CenteredHorizontally &&
+				IsHorizontalCenterAlignment(alignment) &&
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target);
 			// A pending Position write can disagree with the settled page. UIKit may skip callbacks
 			// when the explicit request scrolls back to that same native destination.
@@ -1769,7 +1769,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				(!_scrollToIsSourceReset || IsNotifyingSourceReset) &&
 				_scrollDebounce is null && _gotoPosition < 0 && !_isRotating && !_isResizing &&
 				ItemsView is { Loop: false } carousel && carousel.Position == _scrollToOrigin &&
-				(!IsHorizontal || (_scrollToIsSourceReset && alignment == UICollectionViewScrollPosition.CenteredHorizontally)) &&
+				(!IsHorizontal || (_scrollToIsSourceReset && IsHorizontalCenterAlignment(alignment))) &&
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment))
 			{
 				if (_scrollToIsSourceReset)
@@ -1784,6 +1784,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				}
 			}
 		}
+
+		// ScrollTo uses the outer collection's vertical direction for an orthogonal section.
+		bool IsHorizontalCenterAlignment(UICollectionViewScrollPosition alignment) =>
+			alignment == UICollectionViewScrollPosition.CenteredHorizontally ||
+			(UsesOrthogonalSectionScrolling && alignment == UICollectionViewScrollPosition.CenteredVertically);
 
 		internal void PrepareLoopScrollTo(ScrollToRequestEventArgs args, int target, UICollectionViewScrollPosition alignment)
 		{

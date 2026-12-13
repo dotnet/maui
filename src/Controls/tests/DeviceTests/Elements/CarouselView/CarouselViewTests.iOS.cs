@@ -3545,14 +3545,15 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(ScrollToPosition.MakeVisible, false, false)]
-		[InlineData(ScrollToPosition.Center, false, false)]
-		[InlineData(ScrollToPosition.Start, false, false)]
-		[InlineData(ScrollToPosition.End, false, false)]
-		[InlineData(ScrollToPosition.Center, true, false)]
-		[InlineData(ScrollToPosition.Center, true, true)]
+		[InlineData(ScrollToPosition.MakeVisible, false, false, ItemsLayoutOrientation.Vertical)]
+		[InlineData(ScrollToPosition.Center, false, false, ItemsLayoutOrientation.Vertical)]
+		[InlineData(ScrollToPosition.Start, false, false, ItemsLayoutOrientation.Vertical)]
+		[InlineData(ScrollToPosition.End, false, false, ItemsLayoutOrientation.Vertical)]
+		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Vertical)]
+		[InlineData(ScrollToPosition.Center, true, true, ItemsLayoutOrientation.Vertical)]
+		[InlineData(ScrollToPosition.Center, true, true, ItemsLayoutOrientation.Horizontal)]
 		public async Task AnimatedScrollToSettledPageSupersedesPendingPosition(
-			ScrollToPosition alignment, bool replaceSource, bool scrollDuringReset)
+			ScrollToPosition alignment, bool replaceSource, bool scrollDuringReset, ItemsLayoutOrientation orientation)
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
 			{
@@ -3572,7 +3573,7 @@ namespace Microsoft.Maui.DeviceTests
 				VerticalOptions = LayoutOptions.Center,
 				ItemsSource = items,
 				IndicatorView = indicator,
-				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				ItemsLayout = new LinearItemsLayout(orientation) { SnapPointsType = SnapPointsType.None },
 				PeekAreaInsets = Thickness.Zero,
 				ItemTemplate = new DataTemplate(() => new Label())
 			};
@@ -3583,6 +3584,11 @@ namespace Microsoft.Maui.DeviceTests
 				await WaitForInitialPosition(controller);
 				var collectionView = controller.CollectionView;
 				Assert.NotNull(collectionView.CellForItem(controller.GetScrollToIndexPath(0)));
+				if (orientation == ItemsLayoutOrientation.Horizontal)
+				{
+					Assert.True(controller.UsesOrthogonalSectionScrolling);
+					AssertFirstPageCentered();
+				}
 				var settledOffset = collectionView.ContentOffset;
 				Assert.Same(items[0], carousel.CurrentItem);
 
@@ -3648,6 +3654,10 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(0, indicator.Position);
 				Assert.Same(expectedItems[0], carousel.CurrentItem);
 				Assert.Equal(settledOffset, collectionView.ContentOffset);
+				if (orientation == ItemsLayoutOrientation.Horizontal)
+				{
+					AssertFirstPageCentered();
+				}
 
 				carousel.ScrollTo(2, position: alignment, animate: true);
 
@@ -3655,6 +3665,13 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(expectedItems[0], carousel.CurrentItem);
 				await AssertEventually(() => !controller.HasPendingAnimatedScrollTo &&
 					carousel.Position == 2 && indicator.Position == 2 && ReferenceEquals(carousel.CurrentItem, expectedItems[2]));
+
+				void AssertFirstPageCentered()
+				{
+					var cell = Assert.IsAssignableFrom<UICollectionViewCell>(collectionView.CellForItem(controller.GetScrollToIndexPath(0)));
+					Assert.InRange(Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).GetMidX() -
+						collectionView.Bounds.GetMidX())), 0, 1);
+				}
 			});
 		}
 
