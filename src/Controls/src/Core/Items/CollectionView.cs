@@ -54,6 +54,8 @@ namespace Microsoft.Maui.Controls
 	/// precede disjoint indexed background replacements and trailing insertions in the same collection.
 	/// A replacement in a uniquely occurring group can also precede disjoint indexed background replacements in
 	/// other uniquely occurring groups when no other changes are pending.
+	/// In an ungrouped <c>IList</c>, a replacement in this mode can also precede disjoint indexed background moves
+	/// when no indexed insertions or removals are pending.
 	/// A move in an ungrouped collection or uniquely occurring group can also precede indexed background
 	/// replacements outside the moved range and insertions after it in the same collection.
 	/// With <see cref="ScrollAnchorMode.Start"/>, <see cref="ScrollAnchorMode.End"/>, or both, the same switch

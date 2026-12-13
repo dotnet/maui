@@ -69,6 +69,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			internal bool HasMoves => _moveCount != 0;
 			internal int UnverifiedChildCount => _unverified.Count;
+			internal bool HasOnlyMovesAndReplacements(MarshalingObservableCollection snapshot) =>
+				HasMoves && _unsupported == 0 && _shiftCount == 0 && _children.Count == 1 &&
+				_children.ContainsKey(snapshot);
 
 			internal int ShiftRecordCount
 			{
@@ -982,8 +985,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(_carouselView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
 			 HasOnlyBackgroundReplacements(snapshot)) ||
 			(_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } &&
-			 _pendingMainThreadChangeCount == 0 && _indexedSuffixCount == _pending.Count &&
-			 ReferenceEquals(snapshot, _indexedSuffixSnapshot) && _orderedRemovalCount == 0) ||
+			 _pendingMainThreadChangeCount == 0 &&
+			 ((_indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) && _orderedRemovalCount == 0) ||
+			  (_pending.Count != 0 && !IsReorderingAhead && snapshot.OriginalCollection is IList &&
+			   GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot)))) ||
 			(!IsReorderingAhead &&
 			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
