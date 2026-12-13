@@ -238,8 +238,9 @@ namespace Microsoft.Maui.TestCases.Tests
 		/// </summary>
 		public static void TapElement(this IApp app, string automationId)
 		{
-			var element = app.WaitForElement(automationId);
-			var rect = element.GetRect();
+			// The element can be re-rendered between the query and the geometry read (for example
+			// filtered SearchHandler results), so re-query on a stale reference before tapping.
+			var rect = app.WaitForElementAndGetRect(automationId);
 			app.TapCoordinates(rect.CenterX(), rect.CenterY());
 		}
 
