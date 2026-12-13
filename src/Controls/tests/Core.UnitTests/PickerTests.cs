@@ -5920,9 +5920,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, false, false, false, true)]
 		public void TypedOutputAncestorIndexWritesAfterContextObserversWithFixedItems(bool editInObserver, bool assignItemsSource,
 			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindAncestorItems = false, bool bindImplicitItems = false,
-			bool bindCompositeItems = false, bool bindTemplatedItems = false)
+			bool bindCompositeItems = false, bool bindTemplatedItems = false, bool bindOuterContextItems = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var previous = new PickerSelectionContext(items, selectedIndex: -1);
@@ -5961,6 +5962,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (bindAncestorItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
+			ContentView outer = null;
+			if (bindOuterContextItems)
+			{
+				outer = new ContentView { Content = parent, BindingContext = new PickerOptionsContext(items) };
+				picker.SetBinding(Picker.ItemsSourceProperty, new TypedBinding<PickerOptionsContext, ObservableCollection<string>>(
+					model => (model.Items, true), null, null)
+				{
+					Mode = BindingMode.OneWay,
+					Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerOptionsContext))
+				});
+			}
 			picker.SelectedIndex = 1;
 			var observed = new List<int>();
 			picker.BindingContextChanged += (_, _) =>
@@ -5986,6 +5998,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SelectedIndex = -1;
 			Assert.Equal(-1, next.SelectedIndex);
 			Assert.Equal(outgoingWrites, previous.IndexWrites);
+			GC.KeepAlive(outer);
+		}
+
+		sealed class PickerOptionsContext(ObservableCollection<string> items)
+		{
+			public ObservableCollection<string> Items { get; } = items;
 		}
 
 		[Fact]
