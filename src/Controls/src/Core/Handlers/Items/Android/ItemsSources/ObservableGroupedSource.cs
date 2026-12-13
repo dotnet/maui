@@ -11,6 +11,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		const int TooManyNativeMoveDestinations = -2;
 		const int MaxPendingNativeRangeChanges = 64;
+
+		// In undecorated ambiguous moves, trust live group ownership before it can
+		// be verified from the callbacks. Apps must publish the whole native move
+		// batch before any other collection mutation or adapter notification.
+		const string LegacyAmbiguousGroupMoveCountsSwitch = "Microsoft.Maui.Controls.Android.UseLegacyAmbiguousGroupMoveCounts";
+
 		readonly GroupableItemsView _groupableItemsView;
 		readonly ICollectionChangedNotifier _notifier;
 		readonly IList _groupSource;
@@ -322,7 +328,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var (fromGroup, toGroup, otherDestination) = FindNativeTransfer(fromPosition, toPosition);
 			if (otherDestination == TooManyNativeMoveDestinations)
 			{
-				_nativeGroupCountsUncertain = true;
+				_nativeGroupCountsUncertain = !TryUseLegacyNativeMoveCounts(fromPosition, toPosition);
 			}
 			else if (otherDestination >= 0)
 			{
@@ -350,6 +356,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					}
 				}
 			}
+		}
+
+		bool TryUseLegacyNativeMoveCounts(int fromPosition, int toPosition)
+		{
+			if (_hasGroupHeaders || _hasGroupFooters
+				|| !AppContext.TryGetSwitch(LegacyAmbiguousGroupMoveCountsSwitch, out var enabled)
+				|| !enabled)
+				return false;
+
+			var start = Math.Min(fromPosition, toPosition);
+			var limit = Math.Max(fromPosition, toPosition) + 1L;
+			long publishedEnd = HasHeader ? 1 : 0;
+			var liveEnd = publishedEnd;
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				var group = _groups[n];
+				publishedEnd += _groupCounts[n];
+				liveEnd += CanReconcileNativeCount(group) ? group.Count : _groupCounts[n];
+				if (liveEnd != publishedEnd
+					&& (Math.Min(liveEnd, publishedEnd) < start || Math.Max(liveEnd, publishedEnd) > limit))
+					return false;
+			}
+
+			if (publishedEnd != liveEnd || limit > liveEnd)
+				return false;
+
+			for (int n = 0; n < _groups.Count; n++)
+			{
+				if (CanReconcileNativeCount(_groups[n]))
+					_groupCounts[n] = _groups[n].Count;
+			}
+			return true;
 		}
 
 		(int From, int To, bool Complete) FindNextNativeTransfer(int from, int to, int fromPosition, int toPosition)

@@ -4510,6 +4510,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task RemovingGroupAfterNativeMovesToThreeEmptyDestinations(bool legacy, bool unpublishedInsertion)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyAmbiguousGroupMoveCounts";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previous);
+				var source = new List<string> { "A0", "A1", "A2", "A3" };
+				var groups = new ObservableCollection<List<string>> { source, new(), new(), new() };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, legacy);
+					groups[1].Add(source[3]);
+					groups[2].Add(source[1]);
+					groups[3].Add(source[2]);
+					if (unpublishedInsertion)
+						groups[3].Add("Unpublished");
+					source.RemoveRange(1, 3);
+					adapter.NotifyItemMoved(1, 3);
+					adapter.NotifyItemMoved(1, 3);
+
+					groups.RemoveAt(0);
+
+					if (legacy && !unpublishedInsertion)
+					{
+						Assert.Equal((0, 1), Assert.Single(observer.Removals));
+						Assert.Equal(0, observer.ResetCount);
+					}
+					else
+					{
+						Assert.Empty(observer.Removals);
+						Assert.Equal(1, observer.ResetCount);
+					}
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previous);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemovingGroupsAfterThreeNativeMovesThroughTransitGroupsUsesPublishedCounts()
 		{
