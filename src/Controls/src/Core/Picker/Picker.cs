@@ -559,6 +559,13 @@ namespace Microsoft.Maui.Controls
 				 (explicitItemsSource || (index >= -1 && index < itemCount))));
 			if (compositeUpdate && !applyImmediately)
 				privateAttributes |= SetValuePrivateFlags.SkipSourceUpdate;
+			// The final composite apply must not demote its deferred converted value.
+			if (!compositeUpdate && binding is MultiBinding &&
+				_indexRequest is { AppliedImmediately: false } convertedRequest &&
+				ReferenceEquals(convertedRequest.Binding, binding) &&
+				convertedRequest.Specificity == SetterSpecificity.ManualValueSetter)
+				specificity = convertedRequest.Specificity;
+
 			_indexRequestVersion = unchecked(_indexRequestVersion + 1);
 			_indexWriteDeferredUntilItemsSourceReattaches = false;
 			_indexRequest = (binding, index, attributes, privateAttributes, specificity,

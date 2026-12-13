@@ -2184,6 +2184,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			}
 		}
 
+		sealed class NotifyingPickerSelectionContext(IList<string> items, string selectedItem, int selectedIndex)
+			: PickerSelectionContext(items, selectedItem, selectedIndex), INotifyPropertyChanged
+		{
+			public event PropertyChangedEventHandler PropertyChanged;
+
+			public void NotifyIndexChange(int index)
+			{
+				SelectedIndex = index;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedIndex)));
+			}
+		}
+
 		static Picker CreatePickerWithSelectionBindings(BindableProperty selectionProperty, bool bindSelectionFirst, BindingMode mode = BindingMode.TwoWay)
 		{
 			var picker = new Picker();
@@ -5881,6 +5893,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SelectedIndex = -1;
 			Assert.Equal(-1, next.SelectedIndex);
 			Assert.Equal(outgoingWrites, previous.IndexWrites);
+		}
+
+		[Fact]
+		public void DeferredOneWayCompositeIndexRetainsSpecificityAfterNotifyingSourceUpdate()
+		{
+			var previous = new NotifyingPickerSelectionContext(["A", "B"], "A", selectedIndex: 0);
+			var next = new PickerSelectionContext(["C", "D"], "C", selectedIndex: 0);
+			var picker = new Picker { BindingContext = previous };
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, new MultiBinding
+			{
+				Mode = BindingMode.OneWay,
+				Bindings = [new Binding(nameof(PickerSelectionContext.SelectedIndex))],
+				Converter = new PickerItemConverter()
+			});
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
+			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			previous.NotifyIndexChange(1);
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var outgoingWrites = previous.ItemWrites;
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, (object)"C"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("C", next.SelectedItem);
+			Assert.Equal(0, next.ChangedItemWrites);
+			Assert.Equal(outgoingWrites, previous.ItemWrites);
 		}
 
 		[Theory]
