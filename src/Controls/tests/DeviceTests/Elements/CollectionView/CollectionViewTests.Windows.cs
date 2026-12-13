@@ -408,8 +408,56 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
-		sealed class RangeNotifyingGroup : ObservableCollection<string>
+		[Theory]
+		[InlineData(false, NotifyCollectionChangedAction.Replace)]
+		[InlineData(true, NotifyCollectionChangedAction.Reset)]
+		public Task IndexlessTemplatedGroupReplacementChecksRepeatedRangeInLinearTime(
+			bool repeated, NotifyCollectionChangedAction expected) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				const int rangeSize = 512;
+				var group = new RangeNotifyingGroup();
+				for (var i = 0; i < rangeSize * 2; i++)
+					group.Add(i == rangeSize - 1 || (repeated && i == rangeSize * 2 - 1) ? "B" : "A");
+				var owner = new CollectionView();
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(
+					new[] { group }, new DataTemplate(() => new Label()), null, null, owner);
+				try
+				{
+					var changes = new List<NotifyCollectionChangedEventArgs>();
+					projection.CollectionChanged += (_, args) => changes.Add(args);
+					group.RefreshPrefixWithoutIndex(rangeSize);
+					Assert.Equal(expected, Assert.Single(changes).Action);
+					Assert.InRange(group.IndexerReads, 1, group.Count * 6);
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
+		sealed class RangeNotifyingGroup : ObservableCollection<string>, IList
 		{
+			internal int IndexerReads { get; private set; }
+
+			object IList.this[int index]
+			{
+				get
+				{
+					IndexerReads++;
+					return this[index];
+				}
+				set => this[index] = (string)value;
+			}
+
+			internal void RefreshPrefixWithoutIndex(int count)
+			{
+				var prefix = Items.Take(count).ToArray();
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, prefix, prefix));
+			}
+
 			internal void ReplaceWithoutIndex(int index, string item)
 			{
 				var oldItem = Items[index];

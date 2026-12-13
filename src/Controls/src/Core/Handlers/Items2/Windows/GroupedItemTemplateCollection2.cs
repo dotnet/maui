@@ -947,22 +947,48 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var prefixChanged = false;
 		for (var i = 0; i < added.Count; i++)
 			prefixChanged |= !HasSameItemIdentity(removed[i], added[i]);
-		if (!prefixChanged && ShouldPreserveDeferredRows())
-		{
-			// Keep the legacy prefix refresh when taps are not observed. Tap tracking cannot
-			// identify the refreshed occurrence if the same sequence appears elsewhere.
-			for (var start = 1; start <= list.Count - added.Count; start++)
-			{
-				var offset = 0;
-				while (offset < added.Count && HasSameItemIdentity(added[offset], list[start + offset]))
-					offset++;
-				if (offset == added.Count)
-					return false;
-			}
-		}
+		// Tap tracking cannot identify the refreshed occurrence if the same sequence appears elsewhere.
+		if (!prefixChanged && ShouldPreserveDeferredRows() && HasRepeatedPrefix(list, added))
+			return false;
 
 		change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, added, removed, 0);
 		return true;
+	}
+
+	static bool HasRepeatedPrefix(IList list, IList prefix)
+	{
+		if (list.Count <= prefix.Count)
+			return false;
+
+		// Keep the longest matching prefix on a mismatch instead of restarting at each row.
+		Span<int> borders = prefix.Count <= 64 ? stackalloc int[prefix.Count] : new int[prefix.Count];
+		borders[0] = 0;
+		for (int i = 1, matched = 0; i < prefix.Count; i++)
+		{
+			matched = MatchNext(prefix, borders, matched, prefix[i]);
+			borders[i] = matched;
+		}
+
+		for (int i = 1, matched = 0; i < list.Count; i++)
+		{
+			matched = MatchNext(prefix, borders, matched, list[i]);
+			if (matched == prefix.Count)
+				return true;
+		}
+
+		return false;
+
+		static int MatchNext(IList prefix, ReadOnlySpan<int> borders, int matched, object? item)
+		{
+			while (!HasSameItemIdentity(prefix[matched], item))
+			{
+				if (matched == 0)
+					return 0;
+				matched = borders[matched - 1];
+			}
+
+			return matched + 1;
+		}
 	}
 
 	bool CanUpdateProjectedRows(object group) =>
