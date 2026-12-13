@@ -999,7 +999,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				change is not { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 } ||
 				change.NewStartingIndex != snapshot.Count || _deliveringBackgroundChange || _deliveringMainThreadChange ||
 				_deliveringSelection || IsReorderingAhead || _indexScroll is not null ||
-				_collectionView is not { IsGrouped: true, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
+				_collectionView is not { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } ||
 				!IsSynchronousAppendEnabled() || !HasOnlyBackgroundReplacements(pendingChild) ||
 				GroupedSource is not { HasOnlyGroupedItems: true } grouped || !grouped.IsUniqueGroupSnapshot(pendingChild))
 				return false;

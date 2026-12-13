@@ -26,8 +26,8 @@ namespace Microsoft.Maui.Controls
 	/// end or after every queued replacement range.
 	/// An append to a uniquely occurring group can also precede indexed background replacements in other
 	/// uniquely occurring groups when no other changes are pending.
-	/// In <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, this switch also lets an append of new list groups
-	/// to the root precede indexed background replacements in one uniquely occurring child group.
+	/// In either scroll mode, this switch also lets an append of new list groups to the root precede indexed
+	/// background replacements in one uniquely occurring child group.
 	/// With the same anchor mode, the switch also restores synchronous insertions after every queued replacement
 	/// range in <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> in an ungrouped collection or a
 	/// uniquely occurring group.

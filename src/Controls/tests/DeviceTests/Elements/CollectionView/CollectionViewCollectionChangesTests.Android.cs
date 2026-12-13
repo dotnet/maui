@@ -2801,7 +2801,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
-		public Task RootAppendCompatibilityPreservesPendingChildReplacement(bool synchronous, bool repeated)
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		public Task RootAppendCompatibilityPreservesPendingChildReplacement(bool synchronous, bool repeated,
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset)
 		{
 			var first = new ObservableCollection<object> { "a", "b", "c" };
 			var added = repeated ? first : new ObservableCollection<object> { "d" };
@@ -2809,7 +2813,7 @@ namespace Microsoft.Maui.DeviceTests
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = ScrollAnchorMode.None;
-			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
