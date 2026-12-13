@@ -949,6 +949,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(HorizontalStackLayout), true, false, false, 1)]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.Background), false, typeof(FooterContentView))]
+		[InlineData(null, nameof(VisualElement.Background), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.Scale), false, typeof(ContentView), true, false, false, 0, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.BackgroundColor), false, typeof(ContentView))]

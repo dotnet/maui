@@ -796,7 +796,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(child.GetType() == typeof(VerticalStackLayout) || child.GetType() == typeof(HorizontalStackLayout)) &&
 						!HasStatesOrTriggers(contentView) && !HasStatesOrTriggers(child) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
-						(property == VisualElement.OpacityProperty || property == Element.ClassIdProperty ||
+						(property == VisualElement.OpacityProperty || property == VisualElement.BackgroundProperty ||
+							IsTransformProperty(property) || property == Element.ClassIdProperty ||
 							property == Element.AutomationIdProperty || IsSemanticTextProperty(property)) &&
 						HasExplicitSource(binding)),
 				// A subclass can react to inheriting a disabled state when attached.
