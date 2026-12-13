@@ -540,8 +540,9 @@ namespace Microsoft.Maui.Controls
 			// context and coercion cannot write an incorrect index back.
 			var indexMode = binding.GetRealizedMode(SelectedIndexProperty);
 			var index = (int)value;
-			if (index >= Items.Count && indexMode is BindingMode.OneWay or BindingMode.OneTime &&
-				(GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || HasTwoInputOnlySelectionBindings))
+			if ((index >= Items.Count && indexMode is BindingMode.OneWay or BindingMode.OneTime &&
+				 (GetContext(SelectedItemProperty)?.Bindings.GetValue() is null || HasTwoInputOnlySelectionBindings)) ||
+				(index != SelectedIndex && CanDeferAncestorItemsForLocalIndex(binding)))
 			{
 				var bindingContext = BindingContext;
 				RefreshTypedAncestorItemsBeforeClamping();
@@ -834,7 +835,7 @@ namespace Microsoft.Maui.Controls
 				!binding.HasOutgoingBindingContextSource(this))
 				return;
 
-			// Leave input-only ancestor bindings in notification order unless the outgoing items would clamp the request.
+			// Keep ancestor items in notification order until a selection request needs the incoming options.
 			var specificity = itemsContext.Bindings.GetSpecificity();
 			binding.Unapply();
 			binding.Apply(BindingContext, this, ItemsSourceProperty, fromBindingContextChanged: false, specificity);
@@ -868,7 +869,7 @@ namespace Microsoft.Maui.Controls
 				if (index is not null)
 				{
 					if (!IsInputOnlySelectionBinding(SelectedIndexProperty))
-						return true;
+						return !CanDeferAncestorItemsForLocalIndex(index);
 
 					if (item is not null)
 						return !IsInputOnlySelectionBinding(SelectedItemProperty) ||
@@ -962,6 +963,12 @@ namespace Microsoft.Maui.Controls
 			Handler is null && GetContext(SelectedIndexProperty)?.Bindings.GetValue() is null &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is { } item &&
 			IsImplicitBinding(item) && item.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay;
+
+		bool CanDeferAncestorItemsForLocalIndex(BindingBase index) =>
+			Handler is null && GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
+			IsImplicitBinding(index) && index.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
+			!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
+			HasUnchangedSelectionForItemsReload();
 
 		bool HasMixedTypedAncestorSelectionWithFixedItems
 		{

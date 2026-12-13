@@ -6948,11 +6948,15 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true)]
 		[InlineData(true, true, false)]
 		[InlineData(true, false, true, BindingMode.TwoWay)]
+		[InlineData(false, true, true, BindingMode.OneWay, BindingMode.TwoWay)]
+		[InlineData(false, true, true, BindingMode.OneWay, BindingMode.TwoWay, true)]
 		public void TypedAncestorItemsSourceRetainsContextNotificationOrderForStableSelection(
-			bool bindItem, bool bindIndex = false, bool selected = true, BindingMode itemMode = BindingMode.OneWay)
+			bool bindItem, bool bindIndex = false, bool selected = true, BindingMode itemMode = BindingMode.OneWay,
+			BindingMode indexMode = BindingMode.OneWay, bool changeIndex = false)
 		{
 			var previous = new PickerSelectionContext(new[] { "A", "B" }, selected ? "A" : null, selected ? 0 : -1);
-			var next = new PickerSelectionContext(new[] { "A", "C" }, selected ? "A" : null, selected ? 0 : -1);
+			var next = new PickerSelectionContext(new[] { "A", "C" }, changeIndex ? "C" : selected ? "A" : null,
+				changeIndex ? 1 : selected ? 0 : -1);
 			var picker = new Picker();
 			var parent = new ContentView { BindingContext = previous, Content = picker };
 			System.Collections.IList itemsAtContextChange = null;
@@ -6966,11 +6970,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (bindItem)
 				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
 			if (bindIndex)
-				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+				picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 
 			parent.BindingContext = next;
 
-			Assert.Same(previous.Items, itemsAtContextChange);
+			Assert.Same(changeIndex ? next.Items : previous.Items, itemsAtContextChange);
 			Assert.Same(next.Items, picker.ItemsSource);
 			if (bindItem || bindIndex)
 			{
