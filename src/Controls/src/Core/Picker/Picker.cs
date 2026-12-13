@@ -854,7 +854,7 @@ namespace Microsoft.Maui.Controls
 				// With stable items and no index binding, the index mapping only follows the item update.
 				// If a later binding changes the items, completion refreshes the ancestor selection first.
 				bool independentItems = itemsSourceBinding is null || HasOnlyIndependentSources(itemsSourceBinding, this);
-				bool ancestorItemsMappingCustomization = HasAncestorElementSource(itemsSourceBinding) && Handler is PickerHandler;
+				bool ancestorItemsMappingCustomization = HasAncestorElementSource(itemsSourceBinding);
 				bool equivalentImplicitReplacement = _equivalentItemsSourceChangedWhileApplyingBindingContext &&
 					IsImplicitBinding(itemsSourceBinding) && !_itemsChangedBeforeAbortedBindingContext &&
 					!_itemsSourceReplacedSelection &&

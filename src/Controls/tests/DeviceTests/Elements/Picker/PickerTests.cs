@@ -237,6 +237,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("Composite", true)]
 		[InlineData("Equivalent", true)]
 		[InlineData("EquivalentWrapped")]
+		[InlineData("Subclass", true)]
 #endif
 		public async Task WritableAncestorItemPreservesContextObserverOrderWithStableItems(string scenario, bool material = false)
 		{
@@ -342,7 +343,7 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					observed.Add((picker.SelectedIndex, picker.SelectedItem, next.Index));
 					if (clearSelectionFromMapper)
-						picker.Items.RemoveAt(0);
+						((IPicker)picker).SelectedIndex = 0;
 				};
 				var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext));
 				if (!outputIndex)
