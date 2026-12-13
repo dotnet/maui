@@ -1062,8 +1062,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			((_collectionView is { } view &&
 			  ((view.AnchorMode == ScrollAnchorMode.None &&
 				view.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView) ||
-			   (view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset &&
-				(view.AnchorMode & (ScrollAnchorMode.Start | ScrollAnchorMode.End)) != ScrollAnchorMode.None)) &&
+			   (HasScrollAnchor(view) &&
+				view.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView)) &&
 			  (!view.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true))) ||
 			 (_carouselView?.Position < snapshot.Count - change.OldItems.Count && UsesSynchronousCarouselStructuralCompatibility(snapshot)) ||
 			 CanRemoveAfterFirstCarouselItem(change.OldStartingIndex)) &&

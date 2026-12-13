@@ -57,9 +57,9 @@ namespace Microsoft.Maui.Controls
 	/// it also restores synchronous ungrouped tail appends under those conditions.
 	/// In those anchor modes with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, a move in an ungrouped
 	/// collection or uniquely occurring group can precede disjoint indexed background replacements in that collection.
-	/// A removal in an ungrouped collection or a uniquely
-	/// occurring group can precede indexed background replacements in the same collection entirely before the
-	/// removed range without the switch.
+	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
+	/// a removal in an ungrouped collection or uniquely occurring group can precede indexed background replacements
+	/// in the same collection entirely before the removed range without the switch.
 	/// A removal in an ungrouped collection or uniquely occurring group with
 	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and <see cref="ScrollAnchorMode.None"/> can also
 	/// precede indexed background replacements entirely before the removed range. Other edits can still wait
