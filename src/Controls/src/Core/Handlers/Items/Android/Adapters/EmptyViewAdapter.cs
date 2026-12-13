@@ -683,7 +683,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				VerticalStackLayout { Count: 0, HeightRequest: -1 } when !hasStatesOrTriggers && !inheritsDisabled =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsNonSizingLeafStackBinding(property, binding) ||
-						((property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
+						((property == Element.ClassIdProperty || property == VisualElement.BackgroundProperty || IsTransformProperty(property)) &&
 							HasExplicitSource(binding))),
 				StackBase { Count: 0 } when !hasStatesOrTriggers &&
 					(element is VerticalStackLayout || element.GetType() == typeof(HorizontalStackLayout)) =>
@@ -707,10 +707,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
 				Grid { Count: 1, HeightRequest: -1 } grid when element.GetType() == typeof(Grid) &&
 					!hasStatesOrTriggers && !inheritsDisabled && HasOnlyEmptyGridChildren(grid) =>
-					element.HasBindingsOtherThan(static (property, binding) =>
-						(IsPresentationOrTransformProperty(property) || property == VisualElement.IsEnabledProperty ||
-							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
-						HasExplicitSource(binding)),
+					element.HasBindingsOtherThan(IsPlainContainerNonSizingBinding),
 				StackBase { Count: > 0, IsEnabled: true } container when !hasStatesOrTriggers && !inheritsDisabled &&
 					(container.GetType() == typeof(VerticalStackLayout) || container.GetType() == typeof(HorizontalStackLayout)) &&
 					HasOnlyEmptyGridChildren(container) =>
@@ -915,7 +912,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool IsPlainContainerNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsExplicitSourceContainerPresentationBinding(property, binding) ||
-			(property == VisualElement.IsEnabledProperty && HasExplicitSource(binding));
+			((property == VisualElement.IsEnabledProperty || property == Element.ClassIdProperty) && HasExplicitSource(binding));
 
 		static bool IsExplicitSourceContainerPresentationBinding(BindableProperty property, BindingBase binding) =>
 			(IsPresentationOrTransformProperty(property) || property == Element.AutomationIdProperty ||
