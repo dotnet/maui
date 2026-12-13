@@ -203,7 +203,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			_materializeDeferredGroups = enabled;
-			if (!enabled)
+			if (!enabled && Volatile.Read(ref _queuedOuterChanges) == 0)
 				_appliedGroupSource = null;
 			InvalidateDeferredGroups();
 			foreach (var group in _groupSource)
@@ -337,8 +337,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			finally
 			{
 				_dispatchedGroupSource = previous;
-				if (groups is not null)
-					Interlocked.Decrement(ref _queuedOuterChanges);
+				if (groups is not null && Interlocked.Decrement(ref _queuedOuterChanges) == 0 && !_materializeDeferredGroups)
+					_appliedGroupSource = null;
 			}
 		}
 

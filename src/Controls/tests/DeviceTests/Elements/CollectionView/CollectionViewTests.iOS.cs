@@ -2895,6 +2895,54 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task TapOptOutBeforeQueuedGroupRemovalKeepsDisplayedSectionsReadable(bool useItems2)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var groups = new ObservableCollection<IEnumerable>
+			{
+				new ObservableGeneratingGroup(),
+				new[] { "Second section" }.Where(_ => true)
+			};
+			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
+			EventHandler<ItemTappedEventArgs> observer = (_, _) => { };
+			collectionView.ItemTapped += observer;
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var controller = useItems2
+					? (UICollectionViewController)((CollectionViewHandler2)handler).Controller
+					: ((CollectionViewHandler)handler).Controller;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+				using var last = NSIndexPath.FromItemSection(0, 1);
+				Assert.Equal("Second section", source[last]);
+
+				var worker = new System.Threading.Thread(() => groups.RemoveAt(1));
+				worker.Start();
+				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+				collectionView.ItemTapped -= observer;
+				Assert.Equal(2, source.GroupCount);
+				Assert.Equal(1, source.ItemCountInGroup(1));
+				Assert.Equal("Second section", source[last]);
+				controller.CollectionView.LayoutIfNeeded();
+
+				await AssertEventually(() => source.GroupCount == 1);
+				Assert.Equal(2, source.ItemCount);
+			});
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task LayoutReloadBeforeQueuedGroupInsertKeepsSelectedProjectedRow(bool useItems2)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
