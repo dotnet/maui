@@ -4293,6 +4293,62 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task QueuedGroupHeaderScrollRejectsAmbiguousRemovedOccurrence()
+		{
+			var repeated = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var groups = new RangeObservableCollection<IEnumerable<string>>(repeated, repeated);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 20 });
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var insertions = 0;
+				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
+					onInsert: _ =>
+					{
+						if (++insertions == 2)
+							groups.RemoveWithoutIndex(0);
+					});
+				using var host = new global::Android.Widget.LinearLayout(recycler.Context);
+				var manager = new ReentrantLayoutManager(recycler.Context, null);
+				recycler.SetAdapter(null);
+				recycler.SetLayoutManager(manager);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					host.AddView(recycler, 400, 600);
+					await host.AttachAndRun(async () =>
+					{
+						Layout(recycler);
+						Assert.True(recycler.IsAttachedToWindow && recycler.IsLaidOut);
+						var jumps = manager.JumpCount;
+						Task.Run(() => groups.Add(new[] { "background" })).GetAwaiter().GetResult();
+						groups.Add(new[] { "appended" });
+						view.ScrollToGroup(0, animate: false);
+
+						await DispatchBarrier(view);
+						Assert.Equal(2, insertions);
+						Assert.Equal(repeated.Count + 5, adapter.ItemCount);
+						Assert.Equal(0, source.GetGroupHeaderPosition(0, repeated));
+						Layout(recycler);
+						Assert.Equal(jumps, manager.JumpCount);
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, false, false, false, 61)]
 		[InlineData(true, false, false, false, 0)]
