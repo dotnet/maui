@@ -991,17 +991,20 @@ public class AsyncBindingTests
 		Assert.Equal("extension", RunScenario(source));
 	}
 
-	[Fact]
-	public void ExplicitAsyncGetterKeepsExtensionCallerInformation()
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void ExplicitAsyncGetterKeepsCallerInformation(bool extension)
 	{
-		const string source = """
+		var source = $$"""
 			using System.Runtime.CompilerServices;
 			using System.Threading.Tasks;
 			using Microsoft.Maui.Controls;
-			public sealed class VM { public string Name => "ready"; }
-			public static class Extensions
+			public sealed class VM
 			{
-				public static Task<string> Load(this VM vm, string value, int count = 1,
+				public string Name => "ready";
+			{{(extension ? "} public static class Extensions {" : "")}}
+				public {{(extension ? "static " : "")}}Task<string> Load({{(extension ? "this VM vm, " : "")}}string value, int count = 1,
 					[CallerArgumentExpression(nameof(value))] string expression = "", [CallerMemberName] string member = "")
 					=> Task.FromResult($"{count}:{member}:{expression}");
 			}

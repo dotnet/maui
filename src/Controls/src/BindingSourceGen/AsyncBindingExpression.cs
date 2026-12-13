@@ -560,10 +560,38 @@ public static class AsyncBindingExpression
 						arguments.WithArguments(arguments.Arguments.Insert(0, receiverArgument))).WithTriviaFrom(node);
 				}
 			}
-			return node.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" }
-				&& model.GetConstantValue(node) is { HasValue: true, Value: string constantName }
-				? SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(constantName)).WithTriviaFrom(node)
-				: base.VisitInvocationExpression(node);
+			if (node.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" }
+				&& model.GetConstantValue(node) is { HasValue: true, Value: string constantName })
+				return SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(constantName)).WithTriviaFrom(node);
+			var rewritten = (InvocationExpressionSyntax)base.VisitInvocationExpression(node)!;
+			return rewritten.WithArgumentList(AddImplicitArguments(rewritten.ArgumentList, model.GetOperation(node) as IInvocationOperation,
+				callerInformationOnly: true));
+		}
+
+		static ArgumentSyntax NamedArgument(IParameterSymbol parameter, ExpressionSyntax expression)
+			=> SyntaxFactory.Argument(SyntaxFactory.NameColon(SyntaxFactory.IdentifierName("@" + parameter.Name)), default, expression);
+
+		static ArgumentListSyntax AddImplicitArguments(ArgumentListSyntax arguments, IInvocationOperation? operation, bool callerInformationOnly)
+		{
+			if (operation is null)
+				return arguments;
+			var format = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+			foreach (var optional in operation.Arguments)
+			{
+				if (optional is not { ArgumentKind: ArgumentKind.DefaultValue, Parameter: { } parameter }
+					|| ContainsAnonymousType(parameter.Type) || (callerInformationOnly && !parameter.GetAttributes().Any(static attribute =>
+						attribute.AttributeClass?.ToDisplayString() is "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute"
+							or "System.Runtime.CompilerServices.CallerMemberNameAttribute" or "System.Runtime.CompilerServices.CallerFilePathAttribute"
+							or "System.Runtime.CompilerServices.CallerLineNumberAttribute")))
+					continue;
+				var type = parameter.Type.ToDisplayString(format);
+				var value = optional.Value.ConstantValue;
+				var text = !value.HasValue || value.Value is null ? $"default({type})"
+					: value.Value is DateTime date ? $"new global::System.DateTime({date.Ticks}L)"
+					: $"({type})({FormatConstant(value.Value)})";
+				arguments = arguments.AddArguments(NamedArgument(parameter, SyntaxFactory.ParseExpression(text)));
+			}
+			return arguments;
 		}
 
 		string GetIndexerDependency(ExpressionSyntax node, BracketedArgumentListSyntax arguments)
