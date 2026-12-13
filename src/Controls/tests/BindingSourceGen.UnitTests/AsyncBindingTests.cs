@@ -492,6 +492,55 @@ public class AsyncBindingTests
 		}
 	}
 
+	[Fact]
+	public void ExplicitAsyncGetterReportsUnexpectedIndexerException()
+	{
+		const string source = """
+			using System;
+			using System.Collections.Generic;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class IndexerFaultSource
+			{
+				public IndexerFaultSource Values => this;
+				public Task<string> this[int index] => index == 0
+					? throw new KeyNotFoundException()
+					: throw new InvalidOperationException("indexer fault");
+			}
+			public static class Scenario
+			{
+				public static (string, string) Run()
+				{
+					var entry = new Entry { BindingContext = new IndexerFaultSource() };
+					entry.SetBinding(Entry.TextProperty, static async (IndexerFaultSource vm) => await vm.Values[0], fallbackValue: "missing");
+					var missing = entry.Text;
+					entry.SetBinding(Entry.TextProperty, static async (IndexerFaultSource vm) => await vm.Values[1], fallbackValue: "faulted");
+					return (missing, entry.Text);
+				}
+			}
+			""";
+		var failures = new List<string>();
+		void OnFailure(object? _, Microsoft.Maui.Controls.Xaml.Diagnostics.BindingBaseErrorEventArgs args)
+		{
+			if (args.Binding.GetType().GenericTypeArguments.FirstOrDefault()?.FullName == "IndexerFaultSource")
+				failures.Add(args.Message);
+		}
+		const string key = "Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics";
+		AppContext.TryGetSwitch(key, out var previous);
+		AppContext.SetSwitch(key, true);
+		Microsoft.Maui.Controls.Xaml.Diagnostics.BindingDiagnostics.BindingFailed += OnFailure;
+		try
+		{
+			Assert.Equal(("missing", "faulted"), Assert.IsType<(string, string)>(RunScenario(source)));
+			Assert.Contains("indexer fault", Assert.Single(failures), StringComparison.Ordinal);
+		}
+		finally
+		{
+			Microsoft.Maui.Controls.Xaml.Diagnostics.BindingDiagnostics.BindingFailed -= OnFailure;
+			AppContext.SetSwitch(key, previous);
+		}
+	}
+
 	[Theory]
 	[InlineData("new[] { Task.FromResult(new { vm.Name }) }[0]")]
 	[InlineData("vm.CreateStore(new { vm.Name })[0]")]
