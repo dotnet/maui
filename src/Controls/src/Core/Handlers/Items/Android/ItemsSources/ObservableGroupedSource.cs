@@ -507,7 +507,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var dispatcher = _groupableItemsView.Dispatcher;
-			if (dispatcher.IsDispatchRequired)
+			if (dispatcher.IsDispatchRequired || Volatile.Read(ref _queuedOuterChanges) != 0)
 			{
 				// The indices in this notification describe this version of the outer list.
 				Interlocked.Increment(ref _queuedOuterChanges);

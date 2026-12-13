@@ -1323,8 +1323,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task QueuedOuterInsertsKeepTheSelectedProjectedRow()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueuedOuterInsertsKeepTheSelectedProjectedRow(bool secondEditOnUIThread)
 		{
 			SetupBuilder();
 			await InvokeOnMainThreadAsync(async () =>
@@ -1339,10 +1341,13 @@ namespace Microsoft.Maui.DeviceTests
 				var worker = new System.Threading.Thread(() =>
 				{
 					groups.Insert(0, new[] { "First" });
-					groups.Insert(0, new[] { "Second" });
+					if (!secondEditOnUIThread)
+						groups.Insert(0, new[] { "Second" });
 				});
 				worker.Start();
 				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+				if (secondEditOnUIThread)
+					groups.Insert(0, new[] { "Second" });
 
 				Assert.Equal(0, notifier.InsertCount);
 				await AssertEventually(() => notifier.InsertCount == 2);
