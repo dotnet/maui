@@ -188,8 +188,7 @@ namespace Microsoft.Maui.Handlers
 				var opacityMapping = _mapper?.GetProperty(property);
 				bool isDefaultOpacityMapping = PropertyMapper.IsSameMapping(ViewHandler.DefaultOpacityMapping, opacityMapping);
 #if IOS
-				isDefaultOpacityMapping |= PropertyMapper.IsSameMapping(LabelHandler.DefaultLabelOpacityMapping, opacityMapping)
-					&& IsStockLabel(opacityView);
+				isDefaultOpacityMapping |= IsDefaultControlOpacityMapping(opacityView, opacityMapping);
 #endif
 				if (!isDefaultOpacityMapping
 					|| !Platform.SemanticExtensions.UsesDefaultAlphaSetter(opacityView)
@@ -324,6 +323,10 @@ namespace Microsoft.Maui.Handlers
 
 #if __IOS__ || MACCATALYST
 		internal bool UsesOnlyFrameworkMappings => _mapper is PropertyMapper { HasOnlyFrameworkMappings: true };
+
+#if IOS
+		private protected virtual bool IsDefaultControlOpacityMapping(UIKit.UIView view, Action<IElementHandler, IElement>? mapping) => false;
+#endif
 
 		static IView? GetPresentedContent(IElement view) =>
 			(view as IContentView)?.PresentedContent ?? (view as IRefreshView)?.Content;

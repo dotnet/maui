@@ -49,6 +49,10 @@ namespace Microsoft.Maui.Handlers
 #if IOS
 		internal static readonly System.WeakReference<System.Action<IElementHandler, IElement>>? DefaultLabelOpacityMapping =
 			PropertyMapper.GetWeakMappingReference(Mapper, nameof(ILabel.Opacity));
+
+		private protected override bool IsDefaultControlOpacityMapping(UIKit.UIView view, System.Action<IElementHandler, IElement>? mapping) =>
+			!UsedPlatformViewFactory && GetType() == typeof(LabelHandler) && view.GetType() == typeof(Platform.MauiLabel)
+			&& PropertyMapper.IsSameMapping(DefaultLabelOpacityMapping, mapping);
 #endif
 
 		public static CommandMapper<ILabel, ILabelHandler> CommandMapper = new(ViewCommandMapper)
