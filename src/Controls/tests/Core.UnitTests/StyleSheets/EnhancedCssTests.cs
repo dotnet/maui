@@ -767,6 +767,25 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Theory]
+		[InlineData(2, 1, true)]
+		[InlineData(32, 1, true)]
+		[InlineData(33, 1, false)]
+		// The type and both :not() steps count toward the same 256-step budget as the inner classes.
+		[InlineData(2, 253, true)]
+		[InlineData(2, 254, false)]
+		public void NestedNegationLimitsPreserveLaterRules(int depth, int classCount, bool accepted)
+		{
+			var innerClass = depth % 2 == 0 ? ".example" : ".excluded";
+			var selector = "label" + string.Concat(System.Linq.Enumerable.Repeat(":not(", depth))
+				+ string.Concat(System.Linq.Enumerable.Repeat(innerClass, classCount)) + new string(')', depth);
+			var label = new Label { StyleClass = ["example"] };
+			CreatePage($"{selector} {{ opacity: 0.5; }} label {{ color: red; }}", label);
+
+			Assert.Equal(accepted ? 0.5 : 1, label.Opacity);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Theory]
 		[InlineData(1024, "green")]
 		[InlineData(500, "green")]
 		public void RulesAfterAMediaRuleWinBySourceOrder(int width, string expected)

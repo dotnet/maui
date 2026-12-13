@@ -706,6 +706,52 @@ namespace Test
 	public class EnhancedCssRuntimeTests
 	{
 		[Theory]
+		[InlineData(2, true)]
+		[InlineData(32, true)]
+		[InlineData(33, false)]
+		public void GeneratedEnhancedCssBoundsNestedNegationWithoutDroppingLaterRules(int depth, bool accepted)
+		{
+			var selector = "label" + string.Concat(Enumerable.Repeat(":not(", depth))
+				+ (depth % 2 == 0 ? ".example" : ".excluded") + new string(')', depth);
+			var css = $"{selector} {{ opacity: 0.5; }} label {{ color: red; }}";
+			var compilation = CreateMauiCompilation($"NestedCss{Guid.NewGuid():N}");
+			var result = RunGenerator<XamlGenerator>(compilation,
+				new AdditionalCssFile("Nested.css", css, TargetPath: "Nested.css", Enhanced: true));
+
+			if (accepted)
+				Assert.Empty(result.Diagnostics);
+			else
+			{
+				var diagnostic = Assert.Single(result.Diagnostics);
+				Assert.Equal("MAUIG1051", diagnostic.Id);
+				Assert.Contains(selector, diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+			}
+
+			using var stream = new MemoryStream();
+			var emit = compilation.AddSyntaxTrees(result.GeneratedTrees).Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+			Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+			var factory = Assembly.Load(stream.ToArray()).GetTypes().Single(t => t.Name.StartsWith("__CompiledCss_", StringComparison.Ordinal));
+			var rules = (Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[])factory.GetMethod("GetRules", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null)!;
+			var label = new Label { StyleClass = ["example"] };
+			var page = new ContentPage { Content = label };
+
+			const string enhancedSwitch = "Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled";
+			AppContext.TryGetSwitch(enhancedSwitch, out var previousEnhanced);
+			try
+			{
+				AppContext.SetSwitch(enhancedSwitch, true);
+				page.Resources.Add(Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiledEnhancedCss(rules, ""));
+			}
+			finally
+			{
+				AppContext.SetSwitch(enhancedSwitch, previousEnhanced);
+			}
+
+			Assert.Equal(accepted ? 0.5 : 1, label.Opacity);
+			Assert.Equal(Colors.Red, label.TextColor);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public void CompiledCssResourcesAreIsolatedAcrossLoadContexts(bool enhanced)
