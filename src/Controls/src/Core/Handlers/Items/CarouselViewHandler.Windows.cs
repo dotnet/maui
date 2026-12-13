@@ -653,6 +653,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (!IsInitialVerticalLoopSelectionActive(itemsView))
 							return;
 
+						if (!itemsView.Loop)
+						{
+							InitialPositionSet = true;
+							CancelInitialVerticalLoopScroll();
+							if (CollectionViewSource is not null && itemsView.CurrentItem is { } selectedItem)
+							{
+								var position = GetItemPositionInCarousel(selectedItem);
+								if (IsValidPosition(position))
+									ScrollTo(new ScrollToRequestEventArgs(position, -1, ScrollToPosition.Center, itemsView.AnimateCurrentItemChanges))
+										.FireAndForget(this);
+							}
+							return;
+						}
+
 						if (hadCurrentItem && itemsView.AnimateCurrentItemChanges && !wasInternalPositionUpdate)
 						{
 							PublishAnimatedInitialVerticalLoopPosition(itemsView);

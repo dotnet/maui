@@ -708,6 +708,32 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task VerticalLoopStartupScrollsToSelectedItemWhenRequestDisablesLoop()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.CurrentItem = items[1];
+			var requests = 0;
+			carouselView.ScrollToRequested += (_, _) =>
+			{
+				requests++;
+				carouselView.Loop = false;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				Assert.Equal(1, await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 1));
+				Assert.Equal(1, requests);
+				Assert.False(carouselView.Loop);
+				Assert.Equal(1, carouselView.Position);
+				Assert.Same(items[1], carouselView.CurrentItem);
+			});
+		}
+
 		sealed class StartupScrollObserverCarousel(int itemCount) : CarouselView
 		{
 			public int? PositionAtInitialScroll { get; private set; }
