@@ -5729,12 +5729,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
-		public void TypedOutputAncestorIndexWritesAfterContextObserversWithFixedItems(bool editInObserver, bool assignItemsSource)
+		[InlineData(false, true, true)]
+		[InlineData(true, true, true)]
+		public void TypedOutputAncestorIndexWritesAfterContextObserversWithFixedItems(bool editInObserver, bool assignItemsSource,
+			bool bindExplicitItems = false)
 		{
 			var previous = new PickerSelectionContext(null, selectedIndex: -1);
 			var next = new PickerSelectionContext(null, selectedIndex: -1);
 			var items = new ObservableCollection<string> { "A", "B" };
-			var picker = assignItemsSource ? new Picker { ItemsSource = items } : new Picker { Items = { "A", "B" } };
+			var picker = assignItemsSource
+				? new Picker()
+				: new Picker { Items = { "A", "B" } };
+			if (bindExplicitItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items),
+					BindingMode.OneWay, source: new PickerSelectionContext(items)));
+			else if (assignItemsSource)
+				picker.ItemsSource = items;
 			picker.SelectedIndex = 1;
 			var parent = new ContentView { Content = picker, BindingContext = previous };
 			var observed = new List<int>();

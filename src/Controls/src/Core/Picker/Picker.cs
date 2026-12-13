@@ -935,7 +935,7 @@ namespace Microsoft.Maui.Controls
 		TypedBindingBase GetStandaloneOutputAncestorIndexBinding() =>
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 				{ Mode: BindingMode.OneWayToSource, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } binding &&
-			Handler is null && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
+			HasHandlerlessFixedItems &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null
 				? binding : null;
 
