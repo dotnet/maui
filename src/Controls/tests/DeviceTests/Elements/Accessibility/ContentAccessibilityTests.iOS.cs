@@ -3783,6 +3783,42 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Fact]
+	public async Task DirectAutomationRoleMappingRefreshesAncestorRole()
+	{
+		var button = new Button { Text = "Action" };
+		var view = new ContentView { Content = button };
+		SemanticProperties.SetDescription(view, "Actions");
+		var child = await CreateHandlerAsync<DirectAutomationRoleButtonHandler>(button);
+		var parent = await CreateHandlerAsync<ContentViewHandler>(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Same(child, button.Handler);
+			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+			AutomationProperties.SetIsInAccessibleTree(button, false);
+			Assert.False(child.PlatformView.IsAccessibilityElement);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+			Assert.False(parent.PlatformView.ShouldGroupAccessibilityChildren);
+
+			AutomationProperties.SetIsInAccessibleTree(button, true);
+			Assert.True(child.PlatformView.IsAccessibilityElement);
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class DirectAutomationRoleButtonHandler : ButtonHandler
+	{
+		public override void UpdateValue(string property)
+		{
+			if (property == AutomationProperties.IsInAccessibleTreeProperty.PropertyName && VirtualView is Element element)
+				Element.MapAutomationPropertiesIsInAccessibleTree(this, element);
+			else
+				base.UpdateValue(property);
+		}
+	}
+
 	[Theory]
 	[InlineData(DecorationWrapper.None)]
 	[InlineData(DecorationWrapper.Border)]

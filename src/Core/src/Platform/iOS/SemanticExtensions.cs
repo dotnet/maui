@@ -135,6 +135,11 @@ namespace Microsoft.Maui.Platform
 		internal static bool IsMappingContentRole(IElementHandler handler, string property) =>
 			ReferenceEquals(s_roleMappingHandler, handler) && s_roleMappingProperty == property;
 
+		internal static bool IsCoordinatingAutomationRole(IElementHandler handler) =>
+			handler is ElementHandler or IRefreshesContentRolesAfterMapping
+			&& (IsMappingContentRole(handler, nameof(IContentViewAccessibility.IsInAccessibleTree))
+				|| ReferenceEquals(PropertyMapperPassScope.Current?.Handler, handler));
+
 		internal static bool RefreshesAfterContentMapping(IElementHandler handler) =>
 			RuntimeFeature.IsAccessibilityContentHierarchyEnabled && handler is Handlers.ElementHandler and IViewHandler
 				&& handler.VirtualView is IContentView or IRefreshView;
@@ -801,7 +806,7 @@ namespace Microsoft.Maui.Platform
 			if (ReferenceEquals(s_automationMappingView, platformView))
 				s_roleBeforeAutomationCustomization = platformView.IsAccessibilityElement;
 
-			if (handler is not (Handlers.ElementHandler or IRefreshesContentRolesAfterMapping))
+			if (!IsCoordinatingAutomationRole(handler))
 				RefreshAncestorContentRoles(platformView);
 			return true;
 		}

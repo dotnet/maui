@@ -33,7 +33,7 @@ namespace Microsoft.Maui.Controls
 			var _defaultIsAccessibilityElement = Control.IsAccessibilityElement || Control is UIControl;
 
 			Control.IsAccessibilityElement = (bool)((bool?)element.GetValue(AutomationProperties.IsInAccessibleTreeProperty) ?? _defaultIsAccessibilityElement);
-			if (handler is not (ElementHandler or Microsoft.Maui.Platform.IRefreshesContentRolesAfterMapping))
+			if (!Microsoft.Maui.Platform.SemanticExtensions.IsCoordinatingAutomationRole(handler))
 				Microsoft.Maui.Platform.SemanticExtensions.RefreshAncestorContentRoles(Control);
 		}
 
