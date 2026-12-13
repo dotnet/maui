@@ -880,27 +880,28 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return false;
 
 			var requestId = ++_nextScrollRequest;
-			if (adapter.CollectionChangedDispatcher.HasPendingChanges)
+			return (adapter.CollectionChangedDispatcher.HasPendingChanges &&
+				TryQueueGroupHeaderScroll(adapter, source, groupIndex, group, animate, requestId)) ||
+				ScrollToGroupHeader(source, groupIndex, group, animate, requestId);
+		}
+
+		bool TryQueueGroupHeaderScroll(TAdapter adapter, ObservableGroupedSource source, int? groupIndex, object group, bool animate, long requestId)
+		{
+			var layoutGeneration = _itemsLayoutGeneration;
+			var dispatcher = adapter.CollectionChangedDispatcher;
+			return dispatcher.TryDispatchAfterPendingChanges(ReplayGroupHeader, ordersSelection: true);
+
+			void ReplayGroupHeader()
 			{
-				var layoutGeneration = _itemsLayoutGeneration;
-				var dispatcher = adapter.CollectionChangedDispatcher;
-				if (dispatcher.TryDispatchAfterPendingChanges(ReplayGroupHeader, ordersSelection: true))
-					return true;
+				if (requestId <= _lastAcceptedScrollRequest || !IsAttachedToWindow ||
+					!CanReplayScroll(adapter, layoutGeneration))
+					return;
 
-				void ReplayGroupHeader()
-				{
-					if (requestId <= _lastAcceptedScrollRequest || !IsAttachedToWindow ||
-						!CanReplayScroll(adapter, layoutGeneration))
-						return;
-
-					// Observers of older mutations can enqueue changes behind this request.
-					if (!dispatcher.TryDispatchAfterPendingChanges(ReplayGroupHeader, ordersSelection: true) &&
-						!ScrollToGroupHeader(source, groupIndex, group, animate, requestId))
-						System.Diagnostics.Debug.WriteLine("Unable to scroll to the requested group header.");
-				}
+				// Observers of older mutations can enqueue changes behind this request.
+				if (!dispatcher.TryDispatchAfterPendingChanges(ReplayGroupHeader, ordersSelection: true) &&
+					!ScrollToGroupHeader(source, groupIndex, group, animate, requestId))
+					System.Diagnostics.Debug.WriteLine("Unable to scroll to the requested group header.");
 			}
-
-			return ScrollToGroupHeader(source, groupIndex, group, animate, requestId);
 		}
 
 		bool ScrollToGroupHeader(ObservableGroupedSource source, int? groupIndex, object group, bool animate, long requestId)
