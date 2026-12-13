@@ -1215,6 +1215,31 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task TapOptInDoesNotReplayQueuedRemovalIntoNewSnapshot()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var items = new ProjectingNotifyingGroup();
+				var owner = new CollectionView();
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableItemsSource(items, owner, notifier);
+				var removedItem = source.GetItem(0);
+				var worker = new System.Threading.Thread(items.RemoveFirst);
+				worker.Start();
+				Assert.True(worker.Join(System.TimeSpan.FromSeconds(10)));
+
+				Assert.Equal(0, notifier.RemoveCount);
+				owner.ItemTapped += (_, _) => { };
+				source.KeepDisplayedItem(0, removedItem);
+				await AssertEventually(() => notifier.RemoveCount == 1);
+
+				Assert.Equal(1, source.Count);
+				Assert.Equal("Item 1", source.GetItem(0)?.ToString());
+			});
+		}
+
+		[Fact]
 		public async Task QueuedOuterInsertsKeepTheSelectedProjectedRow()
 		{
 			SetupBuilder();
@@ -1968,6 +1993,8 @@ namespace Microsoft.Maui.DeviceTests
 			public void ReplaceFirstItem(int item) => _items[0] = item;
 
 			public void InsertFirst(int item) => _items.Insert(0, item);
+
+			public void RemoveFirst() => _items.RemoveAt(0);
 
 			public System.Collections.IEnumerator GetEnumerator() => _items.Select(item => new ProjectedGroupRow(item)).GetEnumerator();
 

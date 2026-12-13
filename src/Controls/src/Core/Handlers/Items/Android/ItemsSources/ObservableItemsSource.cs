@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Threading;
 
 namespace Microsoft.Maui.Controls.Handlers.Items
 {
@@ -16,6 +17,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
 		bool _disposed;
 		volatile List<object> _deferredItems;
+		int _queuedDeferredChanges;
 
 		~ObservableItemsSource() => _proxy.Unsubscribe();
 
@@ -49,6 +51,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void KeepDisplayedItem(int position, object item)
 		{
 			var snapshot = GetOrCreateDeferredItems();
+			if (snapshot is null)
+				return;
+
 			var index = AdjustIndexForHeader(position);
 			if ((uint)index < (uint)snapshot.Count)
 				snapshot[index] = item;
@@ -155,10 +160,33 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var dispatcher = _container.Dispatcher;
 			if (dispatcher.IsDispatchRequired)
 			{
-				var captured = _deferredItems is not null
-					? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
-					: default;
-				dispatcher.Dispatch(() => CollectionChanged(args, captured));
+				var deferred = HasDeferredItems;
+				if (deferred)
+					Interlocked.Increment(ref _queuedDeferredChanges);
+				var dispatched = false;
+				try
+				{
+					var captured = _deferredItems is not null
+						? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
+						: default;
+					dispatched = dispatcher.Dispatch(() =>
+					{
+						try
+						{
+							CollectionChanged(args, captured);
+						}
+						finally
+						{
+							if (deferred)
+								Interlocked.Decrement(ref _queuedDeferredChanges);
+						}
+					});
+				}
+				finally
+				{
+					if (deferred && !dispatched)
+						Interlocked.Decrement(ref _queuedDeferredChanges);
+				}
 			}
 			else
 			{
@@ -334,6 +362,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_deferredItems is { } existing)
 				return existing;
+
+			// A live snapshot already includes queued changes; do not replay them into it or seed it with old holder positions.
+			if (Volatile.Read(ref _queuedDeferredChanges) != 0)
+				return null;
 
 			var snapshot = new List<object>();
 			foreach (var item in _itemsSource)
