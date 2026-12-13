@@ -1969,6 +1969,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			ClearSourceResetScrollTarget();
+			bool confirmsPendingResetPosition = _sourceResetDebounceOrigin >= 0 && currentItemIndex.Row == carousel.Position;
 			if (_sourceResetDebounceOrigin >= 0)
 			{
 				CancelPositionDebounce();
@@ -1983,7 +1984,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Keep a Position request mapped during CurrentItemChanged, or followed by a native selection update.
 			bool supersedesPositionDebounce = _scrollDebounce is not null &&
 				currentItemIndex.Row != _positionDebounceCurrentItem && currentItemIndex.Row != _lastSyncedPosition;
-			bool sourceReset = IsCapturingSourceResetScroll;
+			bool sourceReset = IsCapturingSourceResetScroll || confirmsPendingResetPosition;
 			ScrollToPosition(currentItemIndex.Row, carousel.Position, carousel.AnimateCurrentItemChanges,
 				forceScroll: sourceReset, supersedePositionDebounce: supersedesPositionDebounce, sourceReset: sourceReset);
 

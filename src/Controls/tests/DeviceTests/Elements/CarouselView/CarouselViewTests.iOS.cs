@@ -3773,6 +3773,61 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task CurrentItemConfirmsPendingSourceReplacementPosition()
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(26))
+			{
+				return;
+			}
+
+			SetupCarouselViewHandler2();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			var replacement = new[] { "New First", "New Second", "New Third", "New Fourth", "New Fifth" };
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				WidthRequest = 200,
+				HeightRequest = 300,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Horizontal) { SnapPointsType = SnapPointsType.None },
+				IsScrollAnimated = false,
+				ItemsSource = items,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				await WaitForInitialPosition(controller);
+				var collectionView = controller.CollectionView;
+				Assert.True(controller.UsesOrthogonalSectionScrolling);
+				Assert.True(IsCentered(0));
+				Assert.Same(items[0], carousel.CurrentItem);
+				carousel.CurrentItemChanged += (_, e) =>
+				{
+					if (e.CurrentItem is null)
+						carousel.Position = 3;
+				};
+
+				carousel.ItemsSource = replacement;
+				Assert.Null(carousel.CurrentItem);
+				Assert.Equal(3, carousel.Position);
+				Assert.True(IsCentered(0));
+				carousel.CurrentItem = replacement[3];
+
+				await AssertEventually(() => carousel.Position == 3 &&
+					ReferenceEquals(carousel.CurrentItem, replacement[3]) && IsCentered(3));
+
+				bool IsCentered(int position) =>
+					collectionView.CellForItem(controller.GetScrollToIndexPath(position)) is { Hidden: false } cell &&
+					cell.Bounds.Width > 0 &&
+					Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).GetMidX() -
+						collectionView.Bounds.GetMidX())) <= 1;
+			});
+		}
+
+		[Fact]
 		public async Task AnimatedScrollToStartMovesCenteredPageWithVerticalPeek()
 		{
 			if (!OperatingSystem.IsIOSVersionAtLeast(26))
