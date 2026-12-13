@@ -802,9 +802,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var prefixChanged = false;
 		for (var i = 0; i < added.Count; i++)
 			prefixChanged |= !HasSameItemIdentity(removed[i], added[i]);
-		if (!prefixChanged)
+		if (!prefixChanged && ShouldPreserveDeferredRows())
 		{
-			// A refresh can identify the prefix only if the same sequence does not occur elsewhere.
+			// Keep the legacy prefix refresh when taps are not observed. Tap tracking cannot
+			// identify the refreshed occurrence if the same sequence appears elsewhere.
 			for (var start = 1; start <= list.Count - added.Count; start++)
 			{
 				var offset = 0;

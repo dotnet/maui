@@ -352,23 +352,29 @@ namespace Microsoft.Maui.DeviceTests
 			});
 
 		[Theory]
-		[InlineData(0, false, false, NotifyCollectionChangedAction.Replace)]
-		[InlineData(0, false, true, NotifyCollectionChangedAction.Replace)]
-		[InlineData(1, false, false, NotifyCollectionChangedAction.Reset)]
-		[InlineData(1, true, true, NotifyCollectionChangedAction.Reset)]
-		public Task IndexlessTemplatedGroupReplacementPreservesVerifiedPrefix(int index, bool repeatedIdentity, bool sameIdentity, NotifyCollectionChangedAction expected) =>
+		[InlineData(0, false, false, false, NotifyCollectionChangedAction.Replace)]
+		[InlineData(0, false, true, true, NotifyCollectionChangedAction.Replace)]
+		[InlineData(0, true, true, false, NotifyCollectionChangedAction.Replace)]
+		[InlineData(1, false, false, false, NotifyCollectionChangedAction.Reset)]
+		[InlineData(1, true, true, true, NotifyCollectionChangedAction.Reset)]
+		public Task IndexlessTemplatedGroupReplacementPreservesVerifiedPrefix(
+			int index, bool repeatedIdentity, bool sameIdentity, bool observeTaps, NotifyCollectionChangedAction expected) =>
 			InvokeOnMainThreadAsync(() =>
 			{
 				var group = new RangeNotifyingGroup { "A", repeatedIdentity ? "A" : "B" };
 				if (repeatedIdentity)
 					group.Add("B");
 				var owner = new CollectionView();
+				if (observeTaps)
+					owner.ItemTapped += (_, _) => { };
 				var template = new DataTemplate(() => new Label());
 				var projection = new GroupedItemTemplateCollection2(
 					new[] { group, new RangeNotifyingGroup { "Sibling" } }, template, template, template, owner);
 				try
 				{
-					var sibling = projection[group.Count + 3];
+					var siblingIndex = group.Count + 3;
+					var sibling = projection[siblingIndex];
+					var first = projection[1];
 					var survivor = projection[2];
 					var changes = new List<NotifyCollectionChangedEventArgs>();
 					projection.CollectionChanged += (_, args) => changes.Add(args);
@@ -382,8 +388,9 @@ namespace Microsoft.Maui.DeviceTests
 					if (index == 0)
 					{
 						Assert.Equal(1, change.NewStartingIndex);
+						Assert.NotSame(first, projection[1]);
 						Assert.Same(survivor, projection[2]);
-						Assert.Same(sibling, projection[5]);
+						Assert.Same(sibling, projection[siblingIndex]);
 					}
 				}
 				finally
