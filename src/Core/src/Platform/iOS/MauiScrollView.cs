@@ -17,6 +17,15 @@ namespace Microsoft.Maui.Platform
 	{
 		internal const nint ContentTag = 0x845fed;
 
+		public override bool IsAccessibilityElement
+		{
+			set
+			{
+				base.IsAccessibilityElement = value;
+				SemanticExtensions.RecordContentRoleWrite(this, value);
+			}
+		}
+
 		/// <summary>
 		/// Flag indicating whether the parent view hierarchy should be invalidated when this view is moved to a window.
 		/// Used to ensure proper layout recalculation when the view becomes visible.

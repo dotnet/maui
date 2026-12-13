@@ -64,13 +64,13 @@ namespace Microsoft.Maui.Platform
 		[ThreadStatic]
 		static HashSet<IViewHandler>? s_refreshingContentSemantics;
 		[ThreadStatic]
-		static MauiView? s_contentRoleWriteTarget;
+		static UIView? s_contentRoleWriteTarget;
 		[ThreadStatic]
 		static bool? s_contentRoleWrite;
 		[ThreadStatic]
 		static IElementHandler? s_bulkContentRoleWriteHandler;
 
-		internal static void RecordContentRoleWrite(MauiView target, bool value)
+		internal static void RecordContentRoleWrite(UIView target, bool value)
 		{
 			// Bulk passes also map Semantics and automation; only Content writes belong to this replay.
 			if (ReferenceEquals(s_contentRoleWriteTarget, target)
@@ -89,12 +89,12 @@ namespace Microsoft.Maui.Platform
 
 		internal readonly struct ContentRoleWriteScope : IDisposable
 		{
-			readonly MauiView? _previousTarget;
+			readonly UIView? _previousTarget;
 			readonly bool? _previousRole;
 			readonly IElementHandler? _previousBulkHandler;
-			readonly MauiView? _target;
+			readonly UIView? _target;
 
-			internal ContentRoleWriteScope(MauiView? target, IElementHandler? bulkHandler = null)
+			internal ContentRoleWriteScope(UIView? target, IElementHandler? bulkHandler = null)
 			{
 				_target = target;
 				_previousTarget = s_contentRoleWriteTarget;

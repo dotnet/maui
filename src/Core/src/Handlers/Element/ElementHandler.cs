@@ -122,7 +122,7 @@ namespace Microsoft.Maui.Handlers
 
 #if __IOS__ || MACCATALYST
 			var contentHost = Platform.SemanticExtensions.RefreshesAfterContentMapping(this) && !UsesOnlyFrameworkMappings
-				? PlatformView as Platform.MauiView : null;
+				? GetContentRoleWriteTarget() : null;
 			using var contentRoleWrite = new Platform.SemanticExtensions.ContentRoleWriteScope(contentHost, this);
 #endif
 #if HANDLER_INSTRUMENTATION
@@ -239,7 +239,7 @@ namespace Microsoft.Maui.Handlers
 			{
 				using var refresh = Platform.SemanticExtensions.BeginContentRoleRefresh();
 				var view = VirtualView;
-				var native = PlatformView as Platform.MauiView;
+				var native = GetContentRoleWriteTarget();
 				using var roleWrite = new Platform.SemanticExtensions.ContentRoleWriteScope(UsesOnlyFrameworkMappings ? null : native);
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, view, property);
 				bool? mappedRole = roleWrite.Role;
@@ -299,7 +299,11 @@ namespace Microsoft.Maui.Handlers
 		static IView? GetPresentedContent(IElement view) =>
 			(view as IContentView)?.PresentedContent ?? (view as IRefreshView)?.Content;
 
-		void RestoreMappedContentRole(Platform.MauiView? native, IElement view, IView? presentedContent, bool? mappedRole)
+		UIKit.UIView? GetContentRoleWriteTarget() =>
+			PlatformView is UIKit.UIView native
+				&& native is Platform.ContentView or Platform.MauiRefreshView or Platform.MauiScrollView ? native : null;
+
+		void RestoreMappedContentRole(UIKit.UIView? native, IElement view, IView? presentedContent, bool? mappedRole)
 		{
 			if (mappedRole is { } role && native is { Handle: var handle } && handle != IntPtr.Zero
 				&& ReferenceEquals(native, PlatformView) && ReferenceEquals(view, VirtualView)

@@ -616,9 +616,34 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 
 				if (handler.PlatformView.GetContentView() is { } content)
 					content.AccessibilityElementsHidden = scrollView.PresentedContent?.AutomationId == "HiddenAction";
+				if (scrollView.PresentedContent is BoxView)
+					handler.PlatformView.IsAccessibilityElement = false;
 			});
 			return mapper;
 		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ScrollViewContentMapperCanExcludeFallbackFocusStop(bool initiallyDecorative)
+	{
+		var scrollView = new ScrollView { Content = initiallyDecorative ? new BoxView() : new Button { Text = "Action" } };
+		SemanticProperties.SetDescription(scrollView, "Actions");
+		var handler = await CreateHandlerAsync<CustomizedScrollViewHandler>(scrollView);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			if (!initiallyDecorative)
+			{
+				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+				scrollView.Content = new BoxView();
+			}
+
+			Assert.Equal("Actions", handler.PlatformView.AccessibilityLabel);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
 	}
 
 	[Fact]
