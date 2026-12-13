@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.graphics.Canvas;
+import android.graphics.MaskFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -32,6 +33,10 @@ import com.bumptech.glide.load.engine.bitmap_recycle.BitmapPool;
 import com.bumptech.glide.load.engine.cache.MemorySizeCalculator;
 
 public abstract class PlatformWrapperView extends PlatformContentViewGroup {
+
+    // Keep an overflow shadow's ARGB bitmap and alpha mask below 20 MiB combined.
+    // This limit is aligned to the bitmap pool's 48-pixel grid.
+    private static final int MAX_OVERFLOW_SHADOW_BITMAP_DIMENSION = 2016;
 
     public PlatformWrapperView(Context context) {
         super(context);
@@ -60,6 +65,10 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
     private Bitmap shadowBitmap;
     private float shadowBitmapX;
     private float shadowBitmapY;
+    private float shadowBitmapScale = 1;
+    private Paint shadowBitmapPaint;
+    private BlurMaskFilter scaledShadowBlur;
+    private float scaledShadowBlurRadius;
     private Canvas shadowCanvas;
     private Matrix shadowStyleTransform;
     private boolean shadowInvalidated = true;
@@ -367,9 +376,7 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
                 this.lastCaptureBounds.set(captureLeft, captureTop, captureRight, captureBottom);
             }
             if (!this.shadowInvalidated) {
-                if (this.shadowBitmap != null) {
-                    canvas.drawBitmap(this.shadowBitmap, this.shadowBitmapX, this.shadowBitmapY, null);
-                }
+                drawCachedShadow(canvas);
                 return;
             }
             this.shadowInvalidated = false;
@@ -382,10 +389,19 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
                 return;
             }
 
-            int captureWidth = captureRight - captureLeft;
-            int captureHeight = captureBottom - captureTop;
-            int bitmapWidth = normalizeForPool(captureWidth + radiusSafeSpace);
-            int bitmapHeight = normalizeForPool(captureHeight + radiusSafeSpace);
+            double localWidth = (double)captureRight - captureLeft;
+            double localHeight = (double)captureBottom - captureTop;
+            double paddedSize = Math.max(localWidth, localHeight) + radiusSafeSpace;
+            // Inverse viewport mapping can leave thousands of local pixels per output pixel.
+            // Reduce the raster resolution, not the captured area.
+            float scale = overflowing && paddedSize > MAX_OVERFLOW_SHADOW_BITMAP_DIMENSION
+                    ? (float)((MAX_OVERFLOW_SHADOW_BITMAP_DIMENSION - 2) / paddedSize) : 1;
+            this.shadowBitmapScale = scale;
+            int captureWidth = (int)Math.ceil(localWidth * scale);
+            int captureHeight = (int)Math.ceil(localHeight * scale);
+            int padding = (int)Math.ceil((double)radiusSafeSpace * scale);
+            int bitmapWidth = normalizeForPool(captureWidth + padding);
+            int bitmapHeight = normalizeForPool(captureHeight + padding);
             int drawOriginX = (bitmapWidth - captureWidth) / 2;
             int drawOriginY = (bitmapHeight - captureHeight) / 2;
 
@@ -405,7 +421,8 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
             // Create the local copy of all content to draw bitmap as a bottom layer of natural canvas.
             Bitmap extractAlpha = this.bitmapPool.get(normalizeForPool(captureWidth), normalizeForPool(captureHeight), Bitmap.Config.ALPHA_8);
             Canvas alphaCanvas = new Canvas(extractAlpha);
-            alphaCanvas.translate(-captureLeft, -captureTop);
+            alphaCanvas.scale(scale, scale);
+            alphaCanvas.translate(-(float)captureLeft, -(float)captureTop);
             if (this.hasShadowCaptureBounds || overflowing) {
                 alphaCanvas.clipRect(captureLeft, captureTop, captureRight, captureBottom);
             }
@@ -426,6 +443,17 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
             // https://developer.android.com/develop/ui/views/graphics/hardware-accel
             // If we use `SOFTWARE` layer, than we fall into a view-clipped `Canvas` where we can't draw the outer shadow.
             Shader styleShader = this.shadowPaint.getShader();
+            MaskFilter originalBlur = null;
+            boolean rescaleBlur = scale != 1 && this.radius > 0;
+            if (rescaleBlur) {
+                float scaledRadius = this.radius * scale;
+                if (this.scaledShadowBlurRadius != scaledRadius) {
+                    this.scaledShadowBlur = scaledRadius > 0 ? new BlurMaskFilter(scaledRadius, BlurMaskFilter.Blur.NORMAL) : null;
+                    this.scaledShadowBlurRadius = scaledRadius;
+                }
+                originalBlur = this.shadowPaint.getMaskFilter();
+                this.shadowPaint.setMaskFilter(this.scaledShadowBlur);
+            }
             this.shadowCanvas.save();
             if (styleShader != null && (overflowing || this.hasShadowCaptureBounds)) {
                 if (this.shadowStyleTransform == null) {
@@ -433,7 +461,8 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
                 }
                 // Draw at the mask origin so Android cannot shift the wrapper-relative shader
                 // by the bitmap destination. Reset the cached shader for other shadow paths.
-                this.shadowStyleTransform.setTranslate(-styleOriginX - captureLeft, -styleOriginY - captureTop);
+                this.shadowStyleTransform.setScale(scale, scale);
+                this.shadowStyleTransform.preTranslate(-styleOriginX - (float)captureLeft, -styleOriginY - (float)captureTop);
                 this.shadowCanvas.translate(drawOriginX, drawOriginY);
                 styleShader.setLocalMatrix(this.shadowStyleTransform);
                 this.shadowCanvas.drawBitmap(extractAlpha, 0, 0, this.shadowPaint);
@@ -443,15 +472,34 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
                 this.shadowCanvas.drawBitmap(extractAlpha, styleOriginX + captureLeft, styleOriginY + captureTop, this.shadowPaint);
             }
             this.shadowCanvas.restore();
+            if (rescaleBlur) {
+                this.shadowPaint.setMaskFilter(originalBlur);
+            }
 
             this.bitmapPool.put(extractAlpha);
 
-            this.shadowBitmapX = this.offsetX + captureLeft - drawOriginX;
-            this.shadowBitmapY = this.offsetY + captureTop - drawOriginY;
+            this.shadowBitmapX = this.offsetX + captureLeft - drawOriginX / scale;
+            this.shadowBitmapY = this.offsetY + captureTop - drawOriginY / scale;
         }
 
+        drawCachedShadow(canvas);
+    }
+
+    private void drawCachedShadow(@NonNull Canvas canvas) {
         if (this.shadowBitmap != null) {
-            canvas.drawBitmap(this.shadowBitmap, this.shadowBitmapX, this.shadowBitmapY, null);
+            if (this.shadowBitmapScale == 1) {
+                canvas.drawBitmap(this.shadowBitmap, this.shadowBitmapX, this.shadowBitmapY, null);
+            } else {
+                if (this.shadowBitmapPaint == null) {
+                    this.shadowBitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+                }
+                int save = canvas.save();
+                canvas.translate(this.shadowBitmapX, this.shadowBitmapY);
+                float bitmapToLocal = 1 / this.shadowBitmapScale;
+                canvas.scale(bitmapToLocal, bitmapToLocal);
+                canvas.drawBitmap(this.shadowBitmap, 0, 0, this.shadowBitmapPaint);
+                canvas.restoreToCount(save);
+            }
         }
     }
 

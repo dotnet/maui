@@ -351,6 +351,91 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RenderTransformShadowCaptureIsBoundedWithNativeDownscaling(bool useBlurredGradient) => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				Fill = Brush.Red,
+				Stroke = null,
+				AnchorX = 0,
+				AnchorY = 0,
+				RenderTransform = new ScaleTransform { ScaleX = 2, ScaleY = 2 },
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), async handler =>
+			{
+				var pathHandler = Assert.IsType<PathHandler>(path.Handler);
+				var density = handler.PlatformView.Context.GetDisplayDensity();
+				path.Scale = density / 30d;
+				path.ScaleY = 0.25 / path.Scale;
+				path.RenderTransform = new ScaleTransform { ScaleX = 30d / density, ScaleY = 2 };
+				path.Shadow = new Shadow
+				{
+					Brush = useBlurredGradient ? new LinearGradientBrush
+					{
+						StartPoint = new Point(0, 0),
+						EndPoint = new Point(0, 1),
+						GradientStops =
+						{
+							new GradientStop(Colors.Blue, 0.44f),
+							new GradientStop(Colors.Lime, 0.62f),
+						},
+					} : Brush.Black,
+					Opacity = 1,
+					Radius = useBlurredGradient ? 8 : 0,
+					Offset = new Point(-30 / path.Scale, 0),
+				};
+				var wrapper = Assert.IsType<WrapperView>(pathHandler.ContainerView);
+				Assert.Equal((float)path.Scale, wrapper.ScaleX);
+
+				if (useBlurredGradient)
+				{
+					await AssertOverflowPixel(handler, pathHandler, Colors.Blue, -15, 8);
+					await AssertOverflowPixel(handler, pathHandler, Colors.Lime, -15, 36);
+				}
+				else
+				{
+					await AssertOverflowPixel(handler, pathHandler, Colors.Black, -15, 10);
+				}
+				await AssertOverflowPixel(handler, pathHandler, Colors.Red, 15, 10);
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, -40, 10);
+
+				using var type = JavaClass.FromType(typeof(PlatformWrapperView));
+				using var field = type.GetDeclaredField("shadowBitmap");
+				field.Accessible = true;
+				AssertCaptureSize();
+
+				if (OperatingSystem.IsAndroidVersionAtLeast(29))
+				{
+					wrapper.Invalidate();
+					using var node = new global::Android.Graphics.RenderNode(nameof(PathTests));
+					var canvas = node.BeginRecording(wrapper.Width, wrapper.Height);
+					try
+					{
+						wrapper.Draw(canvas);
+					}
+					finally
+					{
+						node.EndRecording();
+					}
+
+					AssertCaptureSize();
+				}
+
+				void AssertCaptureSize()
+				{
+					var shadowBitmap = Assert.IsType<ABitmap>(field.Get(wrapper));
+					Assert.InRange(shadowBitmap.Width, 1, 2016);
+					Assert.InRange(shadowBitmap.Height, 1, 2016);
+				}
+			});
+		});
+
+		[Theory]
 		[InlineData(false, false, false, false)]
 		[InlineData(true, false, false, false)]
 		[InlineData(false, true, false, false)]
