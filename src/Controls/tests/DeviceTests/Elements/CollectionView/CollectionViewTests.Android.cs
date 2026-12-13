@@ -865,6 +865,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.IsEnabled), false)]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(Grid), true)]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(VerticalStackLayout), true)]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.IsEnabled), false, typeof(FooterContentView))]
@@ -924,6 +925,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false, typeof(HorizontalFooterStack))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false)]
+		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(VerticalStackLayout))]
+		[InlineData(null, nameof(View.Margin), false)]
 		[InlineData(0, null, false)]
 		[InlineData(0, null, true)]
 		[InlineData(48, null, false)]
@@ -1019,6 +1022,12 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						footer.SetBinding(VisualElement.WidthRequestProperty, new Binding(".", source: 100d));
 						Assert.Equal(100d, footer.WidthRequest);
+					}
+					else if (footerBinding == nameof(View.Margin))
+					{
+						footer.Margin = new Thickness(1);
+						footer.SetBinding(View.MarginProperty, new Binding(".", source: new Thickness(0)));
+						Assert.True(footer.Margin.IsEmpty);
 					}
 					return footer;
 				}),
