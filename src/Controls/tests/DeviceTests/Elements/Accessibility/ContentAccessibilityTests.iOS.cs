@@ -1624,6 +1624,39 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public Task ExcludedStockButtonDescriptionDoesNotRescanAncestor(bool transparent) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var grid = new Grid();
+			var buttons = new Button[8];
+			for (int i = 0; i < buttons.Length; i++)
+			{
+				var button = buttons[i] = new Button { Text = "Action", IsVisible = transparent, Opacity = transparent ? 0 : 1 };
+				SemanticProperties.SetDescription(button, "Initial action");
+				grid.Add(button);
+			}
+
+			var host = new ContentView { Content = grid };
+			SemanticProperties.SetDescription(host, "Items");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+			int updates = parent.SemanticsUpdates;
+			foreach (var button in buttons)
+			{
+				SemanticProperties.SetDescription(button, "Updated action");
+				Assert.Equal("Updated action", Assert.IsType<ButtonHandler>(button.Handler).PlatformView.AccessibilityLabel);
+			}
+			Assert.Equal(updates, parent.SemanticsUpdates);
+
+			buttons[0].IsVisible = true;
+			buttons[0].Opacity = 1;
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public Task ExcludedLabelWithCustomMappingStillRefreshesAncestorAccessibilityRole(bool clipped) =>
 		InvokeOnMainThreadAsync(() =>
 		{

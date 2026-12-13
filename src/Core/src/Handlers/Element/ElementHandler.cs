@@ -161,12 +161,12 @@ namespace Microsoft.Maui.Handlers
 			{
 				bool canSkipRefresh = UsesOnlyFrameworkMappings;
 				bool wasAccessibleLeaf = canSkipRefresh && Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView);
-				bool wasExcludedLabel = canSkipRefresh && !wasAccessibleLeaf && IsStockLabelOutsideAccessibleBranch(handler, platformView);
+				bool wasExcludedStockControl = canSkipRefresh && !wasAccessibleLeaf && IsStockControlOutsideAccessibleBranch(handler, platformView);
 				Platform.SemanticExtensions.UpdateContentRoleMapping(_mapper, this, VirtualView, property);
 				// App mappings and custom providers can change other branches without changing this leaf's role.
 				if (!ReferenceEquals(platformView, PlatformView)
 					|| !((wasAccessibleLeaf && Platform.SemanticExtensions.IsAccessibleLeaf(handler, platformView))
-						|| (wasExcludedLabel && IsStockLabelOutsideAccessibleBranch(handler, platformView)))
+						|| (wasExcludedStockControl && IsStockControlOutsideAccessibleBranch(handler, platformView)))
 					|| Platform.SemanticExtensions.HasCustomContentRoleProvider(platformView.Superview))
 					RefreshAncestorContentRoles();
 				return;
@@ -310,9 +310,12 @@ namespace Microsoft.Maui.Handlers
 		bool IsExcludedStockLabel(UIKit.UIView view) =>
 			IsStockLabel(view) && view.AccessibilityElementsHidden;
 
-		bool IsStockLabelOutsideAccessibleBranch(IViewHandler handler, UIKit.UIView view) =>
-			IsStockLabel(view) && (!Platform.SemanticExtensions.IsAccessibleBranch(view)
+		bool IsStockControlOutsideAccessibleBranch(IViewHandler handler, UIKit.UIView view) =>
+			(IsStockLabel(view) || (this is ButtonHandler { UsedPlatformViewFactory: false }
+				&& GetType() == typeof(ButtonHandler) && view.GetType() == typeof(UIKit.UIButton)))
+			&& (!Platform.SemanticExtensions.IsAccessibleBranch(view)
 				|| (handler.ContainerView is Platform.WrapperView container && container.GetType() == typeof(Platform.WrapperView)
+					&& ReferenceEquals(view.Superview, container)
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(container)));
 
 		bool IsStockLabel(UIKit.UIView view) =>
