@@ -3561,6 +3561,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(true)]
+		public void SharedItemsRemovalReconcilesWithReattachedOutputSelection(bool compositeItem)
+		{
+			var items = new ObservableCollection<string> { "A", "B" };
+			if (compositeItem)
+				items.Add("C");
+			var output = new PickerSelectionContext(null);
+			var previous = new PickerSelectionContext(items, "B", 1) { Caption = "First" };
+			var next = new PickerSelectionContext(items, "B", 1) { Caption = "Second" };
+			var picker = new Picker();
+			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
+			if (compositeItem)
+			{
+				picker.SetBinding(Picker.SelectedItemProperty, new MultiBinding
+				{
+					Mode = BindingMode.OneWayToSource,
+					Bindings = [new Binding(nameof(PickerSelectionContext.SelectedItem), source: output)],
+					Converter = new PickerItemConverter()
+				});
+			}
+			else
+				picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex),
+				compositeItem ? BindingMode.TwoWay : BindingMode.OneWayToSource);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
+			picker.BindingContext = previous;
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			var previousWrites = (previous.IndexWrites, previous.ItemWrites);
+			var observed = ObserveRemovalDuringContextChange(picker, items);
+
+			picker.BindingContext = next;
+
+			Assert.Equal((0, "B"), Assert.Single(observed));
+			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal("B", compositeItem ? output.SelectedItem : next.SelectedItem);
+			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(previousWrites, (previous.IndexWrites, previous.ItemWrites));
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		[InlineData(false, BindingMode.TwoWay)]
