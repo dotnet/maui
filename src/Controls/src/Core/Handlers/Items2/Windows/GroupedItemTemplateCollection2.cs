@@ -279,11 +279,11 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				var dispatcher = container.Dispatcher;
 				if (!dispatcher.IsDispatchRequired)
 				{
-					OnGroupItemsChanged(group, e, updateProjectedRows: CanUpdateProjectedRows(group, e));
+					OnGroupItemsChanged(group, e, updateProjectedRows: CanUpdateProjectedRows(group));
 					return;
 				}
 
-				if (CanUpdateProjectedRows(group, e))
+				if (CanUpdateProjectedRows(group))
 				{
 					UpdateQueuedDeferredChanges(group, 1);
 					var captured = DeferredItemsSnapshot.CaptureChange((IEnumerable)group,
@@ -359,7 +359,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				rowIndex++;
 
 			if (entry.Group is not IList && !ReferenceEquals(entry.Group, changedGroup) &&
-				(entry.Group is not ICollection collection || collection.Count == entry.ItemCount))
+				(entry.Group is not ICollection collection || collection.Count == entry.ItemCount ||
+					HasDeferredGroupChanged(entry.Group)))
 			{
 				var newPosition = MapSourceIndex(entry.SourceIndex, change);
 				if (pendingChanges is not null)
@@ -827,9 +828,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		return true;
 	}
 
-	bool CanUpdateProjectedRows(object group, NotifyCollectionChangedEventArgs change) =>
-		group is not (IList or ICollection) &&
-		(_itemTemplate is null || (change.Action == NotifyCollectionChangedAction.Replace && ShouldPreserveDeferredRows()));
+	bool CanUpdateProjectedRows(object group) =>
+		group is not IList &&
+		((group is not ICollection && _itemTemplate is null) || ShouldPreserveDeferredRows());
 
 	bool CanApplyDeferredGroupChange(object group, NotifyCollectionChangedEventArgs change)
 	{

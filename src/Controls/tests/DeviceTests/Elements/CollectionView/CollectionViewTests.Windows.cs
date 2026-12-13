@@ -1199,9 +1199,10 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
-		sealed class ProjectingNotifyingGroup(int seed, int count = 1) : IEnumerable, INotifyCollectionChanged
+		class ProjectingNotifyingGroup(int seed, int count = 1) : IEnumerable, INotifyCollectionChanged
 		{
 			readonly List<int> _values = Enumerable.Range(seed, count).ToList();
+			protected int Count => _values.Count;
 			public event NotifyCollectionChangedEventHandler CollectionChanged;
 
 			public IEnumerator GetEnumerator() => _values.Select(value => new GeneratedRow(value)).GetEnumerator();
@@ -1245,6 +1246,19 @@ namespace Microsoft.Maui.DeviceTests
 				CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 		}
 
+		sealed class CountableProjectingNotifyingGroup(int seed, int count) : ProjectingNotifyingGroup(seed, count), ICollection
+		{
+			int ICollection.Count => Count;
+			bool ICollection.IsSynchronized => false;
+			object ICollection.SyncRoot => this;
+
+			void ICollection.CopyTo(Array array, int index)
+			{
+				foreach (var item in this)
+					array.SetValue(item, index++);
+			}
+		}
+
 		[Fact]
 		public async Task UntemplatedQueuedGroupEditsUseRowsFromEachNotification()
 		{
@@ -1281,32 +1295,43 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task UntemplatedQueuedGroupResetDoesNotReplayInsertTwice()
+		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, true, true)]
+		public async Task QueuedProjectedGroupResetDoesNotReplayInsertTwice(bool templated, bool countable, bool resetSibling)
 		{
 			SetupBuilderCollectionView2();
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var group = new ProjectingNotifyingGroup(3);
+				var group = countable ? new CountableProjectingNotifyingGroup(3, 1) : new ProjectingNotifyingGroup(3);
+				var sibling = new ProjectingNotifyingGroup(4);
+				var groups = resetSibling ? new[] { sibling, group } : new[] { group };
 				var owner = new CollectionView { IsGrouped = true };
 				owner.ItemTapped += (_, _) => { };
-				var projection = new GroupedItemTemplateCollection2(new[] { group }, null, null, null, owner);
+				var projection = new GroupedItemTemplateCollection2(groups,
+					templated ? new DataTemplate(() => new Label()) : null, null, null, owner);
 				try
 				{
-					var original = projection[0];
+					var original = projection[^1];
 					var applied = 0;
 					projection.CollectionChanged += (_, _) => applied++;
 					var worker = new System.Threading.Thread(() =>
 					{
-						group.Refresh();
+						(resetSibling ? sibling : group).Refresh();
 						group.AddRange(0, [2]);
 					});
 					worker.Start();
 					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
 
 					await AssertEventually(() => applied == 2);
-					Assert.Equal(new[] { "Item 2", "Item 3" }, projection.Select(row => row.ToString()));
-					Assert.NotSame(original, projection[1]);
+					Assert.Equal(resetSibling ? new[] { "Item 4", "Item 2", "Item 3" } : new[] { "Item 2", "Item 3" },
+						projection.Select(row => (row is ItemTemplateContext2 context ? context.Item : row)?.ToString()));
+					if (resetSibling)
+						Assert.Same(original, projection[^1]);
+					else
+						Assert.NotSame(original, projection[^1]);
 				}
 				finally
 				{
@@ -1393,11 +1418,13 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
-		[Fact]
-		public async Task UntemplatedIndexedGroupEditsKeepUnchangedSelection()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedIndexedGroupEditsKeepUnchangedSelection(bool countable)
 		{
 			SetupBuilderCollectionView2();
-			var group = new ProjectingNotifyingGroup(1, count: 2);
+			var group = countable ? new CountableProjectingNotifyingGroup(1, 2) : new ProjectingNotifyingGroup(1, 2);
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
@@ -1440,7 +1467,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public async Task TemplatedIndexedGroupReplaceKeepsUnchangedSelection(bool dispatch)
+		public async Task TemplatedIndexedGroupEditsKeepUnchangedSelection(bool dispatch)
 		{
 			SetupBuilderCollectionView2();
 			var group = new ProjectingNotifyingGroup(1, count: 2);
@@ -1476,6 +1503,21 @@ namespace Microsoft.Maui.DeviceTests
 					!ReferenceEquals(replaced, Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource)[1]));
 				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
 				Assert.Equal("Item 3", Assert.IsType<GeneratedRow>(Assert.IsType<ItemTemplateContext2>(rows[1]).Item).ToString());
+				Assert.Same(selected, rows[0]);
+				Assert.Same(selected, Assert.Single(platform.SelectedItems));
+				Assert.Same(selected.Item, Assert.Single(collectionView.SelectedItems));
+
+				var replacement = rows[1];
+				group.AddRange(2, [7, 8]);
+				Assert.Same(selected, rows[0]);
+				Assert.Same(replacement, rows[1]);
+				var moved = rows[3];
+
+				group.RemoveRange(2, 1);
+				Assert.Same(moved, rows[2]);
+				group.Move(2, 1);
+				Assert.Same(moved, rows[1]);
+				Assert.Same(replacement, rows[2]);
 				Assert.Same(selected, rows[0]);
 				Assert.Same(selected, Assert.Single(platform.SelectedItems));
 				Assert.Same(selected.Item, Assert.Single(collectionView.SelectedItems));
