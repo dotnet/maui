@@ -279,6 +279,7 @@ public class AsyncBindingTests
 	[InlineData("vm.Child.Format", "first")]
 	[InlineData("vm.Child.FormatWith", "first!")]
 	[InlineData("vm.Child.FormatByRef", "first!")]
+	[InlineData("new { Name = \"anonymous\" }.FormatAnonymous", "anonymous")]
 	public void AsyncGetterBindsImportedExtensionMethodGroupToOriginalReceiver(string methodGroup, string expected)
 	{
 		var source = $$"""
@@ -314,6 +315,7 @@ public class AsyncBindingTests
 				public static class Helpers
 				{
 					public static string Format(this Child child) => child.Value;
+					public static string FormatAnonymous<T>(this T value) => (string)typeof(T).GetProperty("Name")!.GetValue(value)!;
 					public static string FormatWith<T>(this Child child, T suffix) => child.Value + suffix;
 					public static ref string FormatByRef(this Child child, ref string value)
 					{
@@ -986,8 +988,6 @@ public class AsyncBindingTests
 	}
 
 	[Fact]
-	public void ExplicitAsyncGetterReportsUnboundTypeParameterAtTheCaller()
-	[Fact]
 	public void ExplicitAsyncGetterPreservesKnownReflectionReceiver()
 	{
 		const string source = """
@@ -1008,6 +1008,8 @@ public class AsyncBindingTests
 		Assert.Equal("1", RunScenario(source, checkGenerated: text => Assert.Contains("(typeof(global::VM)!).GetProperties()", text, StringComparison.Ordinal)));
 	}
 
+	[Fact]
+	public void ExplicitAsyncGetterReportsUnboundTypeParameterAtTheCaller()
 	{
 		const string source = """
 			using System.Threading.Tasks;
@@ -1472,10 +1474,10 @@ public class AsyncBindingTests
 		var driver = SourceGenHelpers.CreateDriver([new BindingSourceGenerator().AsSourceGenerator()]);
 		driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics, TestContext.Current.CancellationToken);
 		Assert.Empty(diagnostics);
-		if (sibling is not null)
-			output = output.AddSyntaxTrees(CSharpSyntaxTree.ParseText(sibling, (CSharpParseOptions)compilation.SyntaxTrees.First().Options));
 		if (checkGenerated is not null)
 			checkGenerated(string.Join("\n", output.SyntaxTrees.Skip(compilation.SyntaxTrees.Count())));
+		if (sibling is not null)
+			output = output.AddSyntaxTrees(CSharpSyntaxTree.ParseText(sibling, (CSharpParseOptions)compilation.SyntaxTrees.First().Options));
 		using var stream = new MemoryStream();
 		var emitted = output.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
 		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));

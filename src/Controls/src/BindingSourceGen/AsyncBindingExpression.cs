@@ -155,7 +155,7 @@ public static class AsyncBindingExpression
 			if (symbol is IMethodSymbol { ReducedFrom: { } extension } method
 				&& extension.Parameters[0].RefKind == RefKind.None
 				&& model.GetTypeInfo(node).ConvertedType is INamedTypeSymbol { DelegateInvokeMethod: { } invoke } delegateType
-				&& !ContainsAnonymousType(delegateType) && !method.TypeArguments.Any(ContainsAnonymousType))
+				&& !ContainsAnonymousType(delegateType))
 				return RewriteExtensionMethodGroup(node, receiver, method, extension, delegateType, invoke);
 			return node.WithExpression(receiver).WithName((SimpleNameSyntax)Visit(node.Name)!);
 		}
@@ -173,30 +173,29 @@ public static class AsyncBindingExpression
 				RefKind.In or RefKind.RefReadOnlyParameter => "in ",
 				_ => "",
 			};
-			var typeArguments = method.IsGenericMethod ? $"<{string.Join(", ", method.TypeArguments.Select(Type))}>" : "";
+			var inferTypeArguments = method.TypeArguments.Any(ContainsAnonymousType);
+			var typeArguments = method.IsGenericMethod && !inferTypeArguments ? $"<{string.Join(", ", method.TypeArguments.Select(Type))}>" : "";
 			var receiverName = $"{contextName}ExtensionReceiver{node.SpanStart}";
 			var parameterNames = invoke.Parameters.Select((_, index) => $"{receiverName}_{index}").ToArray();
 			var parameters = invoke.Parameters.Select((parameter, index) =>
 				$"{(parameter.RefKind == RefKind.RefReadOnlyParameter ? "ref readonly " : Modifier(parameter.RefKind))}{Type(parameter.Type)} {parameterNames[index]}");
-			var arguments = method.Parameters.Select((parameter, index) => parameter.RefKind == RefKind.None
-				? $"({Type(parameter.Type)}){parameterNames[index]}"
-				: $"{Modifier(parameter.RefKind)}{parameterNames[index]}");
-			var receiverType = Type((method.IsGenericMethod ? extension.Construct(method.TypeArguments.ToArray()) : extension).Parameters[0].Type);
+			var arguments = method.Parameters.Select((parameter, index) => parameter.RefKind != RefKind.None
+				? $"{Modifier(parameter.RefKind)}{parameterNames[index]}"
+				: ContainsAnonymousType(parameter.Type) ? parameterNames[index] : $"({Type(parameter.Type)}){parameterNames[index]}");
+			var receiverType = (method.IsGenericMethod ? extension.Construct(method.TypeArguments.ToArray()) : extension).Parameters[0].Type;
 			var delegateName = Type(delegateType);
 			var callArguments = string.Join(", ", new[] { receiverName }.Concat(arguments));
 			var returnsRef = invoke.ReturnsByRef || invoke.ReturnsByRefReadonly ? "ref " : "";
+			var forwarder = $"({string.Join(", ", parameters)}) => {returnsRef}{Type(extension.ContainingType)}.@{method.Name}{typeArguments}({callArguments})";
 			// Bind the receiver now, not when the forwarded delegate is invoked.
+			if (ContainsAnonymousType(receiverType))
+				return SyntaxFactory.ParseExpression(
+					$"(({receiver}) switch {{ var {receiverName} => ({delegateName})({forwarder}) }})").WithTriviaFrom(node);
 			return SyntaxFactory.ParseExpression($"""
-				((global::System.Func<{receiverType}, {delegateName}>)(static ({receiverName}) =>
-					({string.Join(", ", parameters)}) => {returnsRef}{Type(extension.ContainingType)}.@{method.Name}{typeArguments}({callArguments})))({receiver})
+				((global::System.Func<{Type(receiverType)}, {delegateName}>)(static ({receiverName}) => {forwarder}))({receiver})
 				""").WithTriviaFrom(node);
 		}
 
-		public override SyntaxNode? VisitAnonymousObjectMemberDeclarator(AnonymousObjectMemberDeclaratorSyntax node)
-		{
-			var rewritten = (AnonymousObjectMemberDeclaratorSyntax)base.VisitAnonymousObjectMemberDeclarator(node)!;
-			if (node is { NameEquals: null, Expression: IdentifierNameSyntax identifier }
-				&& rewritten.Expression is not IdentifierNameSyntax)
 		public override SyntaxNode? VisitArgument(ArgumentSyntax node)
 		{
 			var rewritten = (ArgumentSyntax)base.VisitArgument(node)!;
@@ -212,6 +211,11 @@ public static class AsyncBindingExpression
 			return rewritten;
 		}
 
+		public override SyntaxNode? VisitAnonymousObjectMemberDeclarator(AnonymousObjectMemberDeclaratorSyntax node)
+		{
+			var rewritten = (AnonymousObjectMemberDeclaratorSyntax)base.VisitAnonymousObjectMemberDeclarator(node)!;
+			if (node is { NameEquals: null, Expression: IdentifierNameSyntax identifier }
+				&& rewritten.Expression is not IdentifierNameSyntax)
 			{
 				return rewritten.WithNameEquals(SyntaxFactory.NameEquals(identifier.WithoutTrivia()));
 			}
@@ -469,26 +473,6 @@ public static class AsyncBindingExpression
 								SyntaxFactory.SeparatedList(reduced.TypeArguments.Select(TypeName))))
 							: (SimpleNameSyntax)Visit(name)!;
 					var arguments = (ArgumentListSyntax)Visit(node.ArgumentList)!;
-					return SyntaxFactory.InvocationExpression(
-						SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
-							Qualify(extension.ContainingType, name), methodName),
-						arguments.WithArguments(arguments.Arguments.Insert(0, receiverArgument))).WithTriviaFrom(node);
-				}
-			}
-			return node.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" }
-				&& model.GetConstantValue(node) is { HasValue: true, Value: string constantName }
-				? SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(constantName)).WithTriviaFrom(node)
-				: base.VisitInvocationExpression(node);
-		}
-
-		string GetIndexerDependency(ExpressionSyntax node, BracketedArgumentListSyntax arguments)
-		{
-			var name = model.GetSymbolInfo(node).Symbol.GetIndexerName();
-			var argument = arguments.Arguments.Count == 1 ? model.GetConstantValue(arguments.Arguments[0].Expression) : default;
-			var index = argument.HasValue ? Convert.ToString(argument.Value, System.Globalization.CultureInfo.InvariantCulture) : null;
-			return $"{name}[{index}]";
-		}
-
 					var expandedArray = (model.GetOperation(node) as IInvocationOperation)?.Arguments
 						.FirstOrDefault(static argument => argument.ArgumentKind == ArgumentKind.ParamArray);
 					var explicitCount = expandedArray?.Value is IArrayCreationOperation { Initializer.ElementValues.Length: var count }
@@ -503,6 +487,22 @@ public static class AsyncBindingExpression
 						{
 							var expression = argument.Expression.WithoutTrivia();
 							var conversion = model.GetConversion(original.Expression);
+							var convertedExpression = conversion.IsUserDefined
+								? SyntaxFactory.ParseExpression($"global::System.ValueTuple.Create<{TypeName(converted)}>({expression}).Item1")
+								: (ExpressionSyntax)SyntaxFactory.CastExpression(TypeName(converted), SyntaxFactory.ParenthesizedExpression(expression));
+							arguments = arguments.WithArguments(arguments.Arguments.Replace(argument,
+								argument.WithExpression(convertedExpression.WithTriviaFrom(argument.Expression))));
+						}
+						if (expandedArray?.Parameter is { Type: IArrayTypeSymbol arrayType } parameter && !ContainsAnonymousType(arrayType))
+						{
+							// A normal-form call with an explicit params array can't be stolen by a fixed-arity overload.
+							var elements = SyntaxFactory.SeparatedList(arguments.Arguments.Skip(explicitCount).Select(static argument => argument.Expression));
+							var array = SyntaxFactory.ArrayCreationExpression((ArrayTypeSyntax)TypeName(arrayType),
+								SyntaxFactory.InitializerExpression(SyntaxKind.ArrayInitializerExpression, elements));
+							var arrayArgument = SyntaxFactory.Argument(SyntaxFactory.NameColon(SyntaxFactory.IdentifierName("@" + parameter.Name)), default, array);
+							arguments = arguments.WithArguments(SyntaxFactory.SeparatedList(arguments.Arguments.Take(explicitCount).Append(arrayArgument)));
+						}
+					}
 					return SyntaxFactory.InvocationExpression(
 						SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
 							Qualify(extension.ContainingType, name), methodName),
@@ -541,22 +541,6 @@ public static class AsyncBindingExpression
 			}
 		}
 
-							var convertedExpression = conversion.IsUserDefined
-								? SyntaxFactory.ParseExpression($"global::System.ValueTuple.Create<{TypeName(converted)}>({expression}).Item1")
-								: (ExpressionSyntax)SyntaxFactory.CastExpression(TypeName(converted), SyntaxFactory.ParenthesizedExpression(expression));
-							arguments = arguments.WithArguments(arguments.Arguments.Replace(argument,
-								argument.WithExpression(convertedExpression.WithTriviaFrom(argument.Expression))));
-						}
-						if (expandedArray?.Parameter is { Type: IArrayTypeSymbol arrayType } parameter && !ContainsAnonymousType(arrayType))
-						{
-							// A normal-form call with an explicit params array can't be stolen by a fixed-arity overload.
-							var elements = SyntaxFactory.SeparatedList(arguments.Arguments.Skip(explicitCount).Select(static argument => argument.Expression));
-							var array = SyntaxFactory.ArrayCreationExpression((ArrayTypeSyntax)TypeName(arrayType),
-								SyntaxFactory.InitializerExpression(SyntaxKind.ArrayInitializerExpression, elements));
-							var arrayArgument = SyntaxFactory.Argument(SyntaxFactory.NameColon(SyntaxFactory.IdentifierName("@" + parameter.Name)), default, array);
-							arguments = arguments.WithArguments(SyntaxFactory.SeparatedList(arguments.Arguments.Take(explicitCount).Append(arrayArgument)));
-						}
-					}
 		bool UsesPreservedConditionalReceiver(ExpressionSyntax receiver)
 		{
 			if (_conditionalReceivers.Count == 0 || _conditionalReceivers.Peek() is not null)
