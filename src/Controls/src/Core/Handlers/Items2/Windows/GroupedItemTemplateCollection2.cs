@@ -134,7 +134,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		UpdateGroupSubscriptions(groups);
 		// Track invalidation of a deferred outer snapshot even when the displayed rows stay static.
 		if (_itemsSource is INotifyCollectionChanged incc &&
-			(observeChanges || _itemsSource is not ICollection ||
+			(observeChanges || _itemsSource is not IList ||
 				(_itemTemplate is null && _groupEntries.Exists(static entry => entry.Group is not IList))))
 		{
 			_groupsProxy.Subscribe(incc, _groupsChanged);
@@ -335,8 +335,9 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	}
 
 	internal bool CanReuseOuterSnapshot(IEnumerable source) =>
-		ReferenceEquals(source, _itemsSource) && source is not ICollection &&
-		!_outerSnapshotChanged && Volatile.Read(ref _queuedOuterChanges) == 0;
+		ReferenceEquals(source, _itemsSource) && source is not IList &&
+		!_outerSnapshotChanged && Volatile.Read(ref _queuedOuterChanges) == 0 &&
+		(source is not ICollection collection || collection.Count == _outerSourceCount);
 
 	static IEnumerable GetDisplayedGroups(List<GroupEntry> entries)
 	{
@@ -454,6 +455,14 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		var displayedGroups = reuseOuterSnapshot ? _groupEntries :
 			previousUntemplatedRows?.CanReuseOuterSnapshot(_itemsSource) == true
 				? previousUntemplatedRows._groupEntries : null;
+		if (!reuseOuterSnapshot && displayedGroups is not null &&
+			_itemsSource is ICollection countable and not INotifyCollectionChanged)
+		{
+			// A countable source without notifications can silently replace a group at the same index.
+			outerGroups = previousUntemplatedRows!.CaptureStableOuterEdit(countable.Count);
+			if (outerGroups is not null)
+				displayedGroups = null;
+		}
 		if (displayedGroups is null)
 			_outerSnapshotChanged = false;
 		Items.Clear();
@@ -588,7 +597,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 
 		if (!reuseOuterSnapshot)
-			_outerSourceCount = sourceIndex + 1;
+			_outerSourceCount = displayedGroups is null ? sourceIndex + 1 : previousUntemplatedRows!._outerSourceCount;
 
 		return referenceOccurrences;
 	}

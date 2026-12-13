@@ -1860,9 +1860,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task UntemplatedGroupingKeepsSelectionWhenDeferredOuterSourceChangesTapObservation(bool notifying)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task UntemplatedGroupingKeepsSelectionWhenDeferredOuterSourceChangesTapObservation(bool notifying, bool countable)
 		{
 			SetupBuilderCollectionView2();
 			var sourceReads = 0;
@@ -1877,7 +1878,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				IsGrouped = true,
 				SelectionMode = SelectionMode.Multiple,
-				ItemsSource = notifying ? source : Enumerable.Range(0, 1).Select(_ => CreateGroup())
+				ItemsSource = countable ? new CountableProjectingOuterSource(CreateGroup)
+					: notifying ? source : Enumerable.Range(0, 1).Select(_ => CreateGroup())
 			};
 			void OnTap(object sender, ItemTappedEventArgs args) { }
 
@@ -1903,7 +1905,8 @@ namespace Microsoft.Maui.DeviceTests
 
 				void AssertSelection()
 				{
-					Assert.Equal(initialReads, sourceReads);
+					if (!countable)
+						Assert.Equal(initialReads, sourceReads);
 					Assert.Same(displayedRow, ((UI.Xaml.Data.ICollectionView)handler.PlatformView.ItemsSource)[0]);
 					Assert.Same(displayedRow, Assert.Single(handler.PlatformView.SelectedItems));
 					Assert.Same(displayedRow, Assert.Single(collectionView.SelectedItems));
