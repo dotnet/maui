@@ -924,20 +924,20 @@ namespace Microsoft.Maui.Controls
 			return itemBinding is not null && itemBinding.GetRealizedMode(SelectedItemProperty) != BindingMode.OneWayToSource;
 		}
 
-		bool HasHandlerlessFixedItems =>
-			Handler is null && (GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
-				HasExplicitSource(itemsBinding));
+		bool HasFixedItemsForTypedAncestorSelection =>
+			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding || HasExplicitSource(itemsBinding)) &&
+			CanKeepWritableAncestorSelectionInOrder();
 
 		bool HasMixedTypedAncestorSelectionWithFixedItems =>
-			HasHandlerlessFixedItems &&
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 				{ Mode: BindingMode.OneWay, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } &&
-			AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null;
+			AsTwoWayTypedAncestorBinding(GetContext(SelectedItemProperty)?.Bindings.GetValue(), SelectedItemProperty) is not null &&
+			HasFixedItemsForTypedAncestorSelection;
 
 		TypedBindingBase GetStandaloneOutputAncestorIndexBinding() =>
 			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 				{ Mode: BindingMode.OneWayToSource, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } binding &&
-			HasHandlerlessFixedItems &&
+			HasFixedItemsForTypedAncestorSelection &&
 			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null
 				? binding : null;
 
@@ -1356,6 +1356,16 @@ namespace Microsoft.Maui.Controls
 #else
 			return false;
 #endif
+		}
+
+		bool CanKeepWritableAncestorSelectionInOrder()
+		{
+#if ANDROID || IOS || MACCATALYST
+			if (Handler is PickerHandler handler &&
+				!ReferenceEquals(handler._mapper.GetProperty(nameof(IPicker.SelectedIndex)), PickerHandler.DefaultSelectedIndexMapping))
+				return false;
+#endif
+			return CanReconcileEquivalentItemsInOrder();
 		}
 
 		bool CanReconcileEquivalentItemsInOrder(bool inputOnlySelection = false, bool skipIndexMappingCheck = false,

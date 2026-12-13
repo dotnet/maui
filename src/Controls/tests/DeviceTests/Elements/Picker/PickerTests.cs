@@ -301,6 +301,58 @@ namespace Microsoft.Maui.DeviceTests
 			}
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task AttachedPickerPreservesFixedItemsAncestorSelectionObserverOrder(bool outputIndex, bool wrapIndexMapper = false)
+		{
+			var previous = new AncestorItemContext { Choice = "A", Index = outputIndex ? -1 : 0 };
+			var next = new AncestorItemContext { Choice = "B", Index = outputIndex ? -1 : 1 };
+			var picker = new Picker { Items = { "A", "B" } };
+			if (outputIndex)
+				picker.SelectedIndex = 1;
+			var parent = new ContentView { Content = picker, BindingContext = previous };
+			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				var observed = new List<(int, object, int)>();
+				picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem, next.Index));
+				var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext));
+				if (!outputIndex)
+					picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<AncestorItemContext, string>(
+						model => (model.Choice, true), (model, item) => model.Choice = item, null)
+					{ Mode = BindingMode.TwoWay, Source = source });
+				picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<AncestorItemContext, int>(
+					model => (model.Index, true), (model, index) => model.Index = index, null)
+				{ Mode = outputIndex ? BindingMode.OneWayToSource : BindingMode.OneWay, Source = source });
+				if (wrapIndexMapper)
+				{
+					var original = handler._mapper;
+					var mapper = new PropertyMapper<IPicker, IPickerHandler>(original);
+					mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, _) => { });
+					handler._mapper = mapper;
+					try
+					{
+						parent.BindingContext = next;
+					}
+					finally
+					{
+						handler._mapper = original;
+					}
+				}
+				else
+					parent.BindingContext = next;
+
+				var expected = wrapIndexMapper ? (1, (object)"B", 1) :
+					outputIndex ? (1, (object)"B", -1) : (0, (object)"A", 1);
+				Assert.Equal(expected, Assert.Single(observed));
+				Assert.Equal((1, (object)"B", 1), (picker.SelectedIndex, picker.SelectedItem, next.Index));
+				Assert.Equal("A", previous.Choice);
+				Assert.Equal(outputIndex ? 1 : 0, previous.Index);
+			}));
+		}
+
 		public sealed class StockPickerHandlerSubclass : PickerHandler { }
 
 		sealed class WritableFirstValueConverter : IMultiValueConverter
