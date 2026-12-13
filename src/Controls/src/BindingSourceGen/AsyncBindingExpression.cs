@@ -12,7 +12,7 @@ public static class AsyncBindingExpression
 	public const string GeneratedPropertyRead = "MauiGeneratedPropertyRead";
 
 	public static ExpressionSyntax Rewrite(ExpressionSyntax expression, SemanticModel semanticModel, string contextName)
-		=> (ExpressionSyntax)new DependencyRewriter(semanticModel, contextName).Visit(expression)!;
+		=> (ExpressionSyntax)new DependencyRewriter(semanticModel, contextName, expression).Visit(expression)!;
 
 	/// <summary>Finds patterns with implicit member reads in code whose dependencies the binding observes.</summary>
 	public static SyntaxNode? FindUntrackedPattern(ExpressionSyntax expression)
@@ -26,9 +26,10 @@ public static class AsyncBindingExpression
 
 	static bool IsStaticCallback(SyntaxTokenList modifiers) => modifiers.Any(SyntaxKind.StaticKeyword);
 
-	sealed class DependencyRewriter(SemanticModel model, string contextName) : CSharpSyntaxRewriter
+	sealed class DependencyRewriter(SemanticModel model, string contextName, ExpressionSyntax expression) : CSharpSyntaxRewriter
 	{
 		readonly Stack<string?> _conditionalReceivers = new();
+		HashSet<string>? _identifiers;
 		readonly INamedTypeSymbol? _reflectionType = model.Compilation.GetTypeByMetadataName("System.Type");
 		readonly bool _canReadIndex = model.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Internals.AsyncBindingContext")
 			?.GetMembers("ReadIndex").Length > 0;
@@ -77,7 +78,7 @@ public static class AsyncBindingExpression
 				return null;
 
 			var receiver = (ExpressionSyntax)Visit(conditional.Expression)!;
-			var local = $"__mauiConditional{conditional.SpanStart}";
+			var local = ReserveConditionalReceiver(conditional);
 			_conditionalReceivers.Push(local);
 			StatementSyntax branch = RewriteVoidConditional(conditional.WhenNotNull)
 				?? (StatementSyntax)SyntaxFactory.ExpressionStatement((ExpressionSyntax)Visit(conditional.WhenNotNull)!);
@@ -106,7 +107,7 @@ public static class AsyncBindingExpression
 				return node.WithExpression(receiver).WithWhenNotNull(statement);
 			}
 
-			var local = $"__mauiConditional{node.SpanStart}";
+			var local = ReserveConditionalReceiver(node);
 			_conditionalReceivers.Push(local);
 			var branch = (ExpressionSyntax)Visit(node.WhenNotNull)!;
 			_conditionalReceivers.Pop();
@@ -114,6 +115,21 @@ public static class AsyncBindingExpression
 				SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 			var typeName = resultType.ToDisplayString(format);
 			return SyntaxFactory.ParseExpression($"(({receiver}) is {{ }} {local} ? ({typeName})({branch}) : default({typeName}))");
+		}
+
+		string ReserveConditionalReceiver(ConditionalAccessExpressionSyntax node)
+		{
+			if (_identifiers is null)
+			{
+				var scope = expression.Ancestors().FirstOrDefault(static node => node is LambdaExpressionSyntax or MethodDeclarationSyntax)
+					?? expression;
+				_identifiers = new HashSet<string>(scope.DescendantTokens().Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
+					.Select(static token => token.ValueText), StringComparer.Ordinal);
+			}
+			var name = $"__mauiConditional{node.SpanStart}";
+			while (!_identifiers.Add(name))
+				name += "_";
+			return name;
 		}
 
 		public override SyntaxNode? VisitMemberBindingExpression(MemberBindingExpressionSyntax node)

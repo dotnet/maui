@@ -1018,6 +1018,43 @@ public class AsyncBindingTests
 		Assert.Equal("1:Run:vm.Name", RunScenario(source));
 	}
 
+	[Theory]
+	[InlineData("Task.FromResult(__mauiConditional000.Child?.Name)")]
+	[InlineData("RunCallback(() => __mauiConditional000.Child?.Refresh())")]
+	public void ExplicitAsyncGetterReservesConditionalReceiverNames(string expression)
+	{
+		var source = $$"""
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				public VM Child => null;
+				public string Name => "ready";
+				public void Refresh() { }
+			}
+			public static class Scenario
+			{
+				public static Task<string> RunCallback(System.Action callback)
+				{
+					callback();
+					return Task.FromResult("ready");
+				}
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty,
+						Binding.Create(static async (VM __mauiConditional000) => await {{expression}}));
+					return label.Text ?? "ready";
+				}
+			}
+			""";
+		var receiverOffset = source.IndexOf("__mauiConditional000.Child?", StringComparison.Ordinal);
+		var name = $"__mauiConditional{receiverOffset}";
+		Assert.Equal("__mauiConditional000".Length, name.Length);
+		Assert.Equal("ready", RunScenario(source.Replace("__mauiConditional000", name, StringComparison.Ordinal),
+			checkGenerated: text => Assert.Contains($"is {{ }} {name}_", text, StringComparison.Ordinal)));
+	}
+
 	[Fact]
 	public void ExplicitAsyncGetterPreservesKnownReflectionReceiver()
 	{
