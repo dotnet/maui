@@ -250,6 +250,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Dictionary<int, int>? _replacements;
 				Dictionary<(int Start, int End), int>? _moves;
 				List<(int Start, int End)>? _moveCoverage;
+				(int Start, int End) _moveBounds;
 				long _enqueuedShifts;
 				long _deliveredShifts;
 				internal MarshalingObservableCollection Snapshot { get; } = snapshot;
@@ -271,6 +272,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						var start = Math.Min(change.OldStartingIndex, change.NewStartingIndex);
 						var end = Math.Max(change.OldStartingIndex, change.NewStartingIndex) + change.NewItems!.Count;
+						if (add)
+							_moveBounds = _moves is { Count: > 0 }
+								? (Math.Min(start, _moveBounds.Start), Math.Max(end, _moveBounds.End))
+								: (start, end);
 						UpdateIndexCount(_moves ??= new(), (start, end), delta);
 						_moveCoverage?.Clear();
 						return;
@@ -314,6 +319,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				internal bool OverlapsMove(int start, int end)
 				{
 					if (_moves is not { Count: > 0 })
+						return false;
+					// Delivered moves can leave the bounds wider than necessary, but never too narrow.
+					if (end <= _moveBounds.Start || start >= _moveBounds.End)
 						return false;
 
 					var coverage = _moveCoverage ??= new();

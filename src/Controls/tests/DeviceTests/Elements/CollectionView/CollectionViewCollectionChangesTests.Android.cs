@@ -2332,6 +2332,57 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public void DisjointReplacementBetweenDrainBatchesDoesNotMaterializeMoveCoverage()
+		{
+			const int moveCount = 512;
+			var items = new ObservableCollection<int>(Enumerable.Range(0, moveCount + 2));
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var uiWork = new Queue<Action>();
+			var scheduler = new CollectionChangeTestDispatcher(action =>
+			{
+				uiWork.Enqueue(action);
+				return true;
+			});
+			using var dispatcher = new ItemsViewCollectionChangedDispatcher(scheduler, view);
+			var snapshot = new MarshalingObservableCollection.OwnedSnapshot(items, dispatcher);
+			var changes = (MarshalingObservableCollection.ICollectionChangeDispatcher)dispatcher;
+			var replacement = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, -1, 0, 0);
+			int moves = 0;
+			int replacements = 0;
+			long allocated = 0;
+			void Replace() => changes.DispatchChange(() => replacements++, true, replacement, snapshot);
+
+			changes.DispatchChange(() =>
+			{
+				moves++;
+				scheduler.Dispatch(() =>
+				{
+					Assert.InRange(moves, 1, moveCount - 1);
+					var before = GC.GetAllocatedBytesForCurrentThread();
+					Replace();
+					allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+					Assert.Equal(2, replacements);
+				});
+			}, false, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, 1, 2, 1), snapshot);
+			scheduler.IsDispatchRequired = false;
+			Replace(); // Warm the authorization path and initialize the indexed backlog.
+			Assert.Equal(1, replacements);
+			scheduler.IsDispatchRequired = true;
+			for (int index = 2; index <= moveCount; index++)
+				changes.DispatchChange(() => moves++, false,
+					new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, index, index + 1, index), snapshot);
+			scheduler.IsDispatchRequired = false;
+			while (uiWork.TryDequeue(out var run))
+				run();
+
+			snapshot.Dispose();
+			Assert.Equal(moveCount, moves);
+			Assert.InRange(allocated, 0, 1024);
+		}
+
+		[Fact]
 		public void CompletedChildBacklogsAreReleasedWhileGroupChangesKeepArriving()
 		{
 			const int deliveryCount = 128;
