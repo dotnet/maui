@@ -1313,6 +1313,7 @@ namespace Microsoft.Maui.Controls
 				_itemsSourceChangedSinceBindingsCompleted = true;
 				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 				var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+				// The reload detects index changes, so a custom index mapper needn't force early refresh.
 				_equivalentItemsSourceChangedWhileApplyingBindingContext = !itemsChangedEarlier &&
 					!_itemsChangedWhileApplyingBindingContext && !_itemsChangedBeforeAbortedBindingContext &&
 					!_handlerItemsPending && indexBinding is null &&
@@ -1320,7 +1321,7 @@ namespace Microsoft.Maui.Controls
 					IsImplicitBinding(GetContext(ItemsSourceProperty)?.Bindings.GetValue()) &&
 					!_hasPendingSelectedIndex && SelectedItem is { } item && SelectedIndex >= 0 &&
 					newValue is not null && newValue.IndexOf(item) == SelectedIndex &&
-					CanReconcileEquivalentItemsInOrder(allowStableItemsMappingCustomization: true) &&
+					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true, allowStableItemsMappingCustomization: true) &&
 					HaveEquivalentItems(oldValue, newValue);
 				if (_equivalentItemsSourceChangedWhileApplyingBindingContext && Handler is not null)
 					reconcileEquivalentItemsInOrder = true;

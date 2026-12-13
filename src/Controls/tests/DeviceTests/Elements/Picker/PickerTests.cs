@@ -240,15 +240,20 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("Equivalent")]
 		[InlineData("EquivalentWrapped")]
 		[InlineData("EquivalentWrapped", false, true)]
+#if WINDOWS
+		[InlineData("EquivalentIndexWrapped")]
+		[InlineData("EquivalentIndexWrapped", false, false, true)]
+#endif
 #if ANDROID
 		[InlineData("Composite", true)]
 		[InlineData("Equivalent", true)]
 		[InlineData("EquivalentWrapped", true)]
 		[InlineData("EquivalentWrapped", true, true)]
+		[InlineData("EquivalentIndexWrapped", true)]
 		[InlineData("Subclass", true)]
 #endif
 		public async Task WritableAncestorItemPreservesContextObserverOrderWithStableItems(string scenario, bool material = false,
-			bool clearSelectionFromItemsMapper = false)
+			bool clearSelectionFromItemsMapper = false, bool clearSelectionFromIndexMapper = false)
 		{
 			string[] items = ["A", "B"];
 			var previous = new AncestorItemContext { Choice = "A", Items = items };
@@ -257,7 +262,8 @@ namespace Microsoft.Maui.DeviceTests
 			var parent = new PickerOptionsHost { BindingContext = previous, Options = items, Content = picker };
 			picker.SetBinding(Picker.ItemsSourceProperty, scenario switch
 			{
-				"Equivalent" or "EquivalentWrapped" => new Binding(nameof(AncestorItemContext.Items), BindingMode.OneWay),
+				"Equivalent" or "EquivalentWrapped" or "EquivalentIndexWrapped" =>
+					new Binding(nameof(AncestorItemContext.Items), BindingMode.OneWay),
 				"CompositeSelf" => new Binding(nameof(SelfItemsPicker.Options), BindingMode.OneWay, source: RelativeBindingSource.Self),
 				"Subclass" => new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))),
@@ -308,7 +314,22 @@ namespace Microsoft.Maui.DeviceTests
 					steps.Clear();
 					var original = handler._mapper;
 					var calls = 0;
-					if (scenario is "Subclass" or "EquivalentWrapped")
+					var clearedSelection = false;
+					if (scenario == "EquivalentIndexWrapped")
+					{
+						mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, view) =>
+						{
+							calls++;
+							if (clearSelectionFromIndexMapper && view.SelectedIndex == 0)
+							{
+								clearedSelection = true;
+								view.SelectedIndex = -1;
+								Assert.Equal("A", previous.Choice);
+							}
+						});
+						handler._mapper = mapper;
+					}
+					else if (scenario is "Subclass" or "EquivalentWrapped")
 					{
 						mapper.AppendToMapping(scenario == "Subclass" ? nameof(Picker.ItemsSource) : nameof(IPicker.Items),
 							(_, view) =>
@@ -335,11 +356,18 @@ namespace Microsoft.Maui.DeviceTests
 						handler._mapper = original;
 					}
 
-					Assert.Equal(scenario == "EquivalentWrapped" ? 1 : 0, calls);
+					if (scenario == "EquivalentIndexWrapped")
+					{
+						Assert.True(calls > 0);
+						Assert.Equal(clearSelectionFromIndexMapper, clearedSelection);
+					}
+					else
+						Assert.Equal(scenario == "EquivalentWrapped" ? 1 : 0, calls);
 					Assert.Equal(scenario == "EquivalentWrapped" ? new[] { "mapper", "context" } : new[] { "context" }, steps);
-					if (scenario is "Equivalent" or "EquivalentWrapped")
+					if (scenario is "Equivalent" or "EquivalentWrapped" or "EquivalentIndexWrapped")
 						Assert.Same(next.Items, picker.ItemsSource);
-					Assert.Equal(clearSelectionFromItemsMapper ? (1, (object)"B") : (0, (object)"A"), Assert.Single(observed));
+					Assert.Equal(clearSelectionFromItemsMapper || clearSelectionFromIndexMapper
+						? (1, (object)"B") : (0, (object)"A"), Assert.Single(observed));
 					Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 					Assert.Equal("A", previous.Choice);
 					Assert.Equal("B", next.Choice);
