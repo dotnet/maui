@@ -382,6 +382,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
 		public async Task DisjointMainThreadReplacementKeepsImmediateCarouselLookup(ItemsUpdatingScrollMode mode, bool loop = false,
 			bool replaceCurrent = false)
 		{
