@@ -5831,9 +5831,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, true)]
 		[InlineData(true, false, false, false, true)]
 		[InlineData(false, false, false, false, false, BindingMode.OneTime)]
+		[InlineData(false, false, false, false, false, BindingMode.OneWay, true)]
 		public void MixedTypedAncestorSelectionPreservesObserverOrderWithFixedItems(bool indexFirst, bool assignItemsSource,
 			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindImplicitItems = false,
-			BindingMode indexMode = BindingMode.OneWay)
+			BindingMode indexMode = BindingMode.OneWay, bool bindTemplatedItems = false)
 		{
 			string[] sharedItems = ["A", "B"];
 			var previous = new PickerSelectionContext(sharedItems, "A", selectedIndex: 0);
@@ -5849,6 +5850,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					BindingMode.OneWay, source: new PickerSelectionContext(["A", "B"])));
 			else if (assignItemsSource)
 				picker.ItemsSource = new[] { "A", "B" };
+			else if (bindTemplatedItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(ItemsTemplateHost.Options),
+					BindingMode.OneWay, source: RelativeBindingSource.TemplatedParent));
 			else if (bindImplicitItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			else
@@ -5856,7 +5860,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.Items.Add("A");
 				picker.Items.Add("B");
 			}
-			var parent = new ContentView { Content = picker, BindingContext = previous };
+			var parent = bindTemplatedItems
+				? new ItemsTemplateHost
+				{
+					Options = new ObservableCollection<string>(sharedItems),
+					BindingContext = previous,
+					ControlTemplate = new ControlTemplate(() => picker)
+				}
+				: new ContentView { Content = picker, BindingContext = previous };
 			var observed = new List<(int, object)>();
 			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
 			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext));

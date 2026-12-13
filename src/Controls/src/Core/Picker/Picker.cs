@@ -954,6 +954,7 @@ namespace Microsoft.Maui.Controls
 			{
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
 				return (itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding) ||
+					 HasTemplatedParentSource(itemsBinding) ||
 					 (IsImplicitBinding(itemsBinding) && (!IsApplyingBindingContext || itemsBinding == _reattachedItemsSourceBinding))) &&
 					GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
 						{ Mode: BindingMode.OneWay or BindingMode.OneTime,
