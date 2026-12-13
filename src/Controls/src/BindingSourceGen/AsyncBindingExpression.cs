@@ -196,6 +196,21 @@ public static class AsyncBindingExpression
 			var rewritten = (AnonymousObjectMemberDeclaratorSyntax)base.VisitAnonymousObjectMemberDeclarator(node)!;
 			if (node is { NameEquals: null, Expression: IdentifierNameSyntax identifier }
 				&& rewritten.Expression is not IdentifierNameSyntax)
+		public override SyntaxNode? VisitArgument(ArgumentSyntax node)
+		{
+			var rewritten = (ArgumentSyntax)base.VisitArgument(node)!;
+			if (node is { Parent: TupleExpressionSyntax tuple, NameColon: null }
+				&& node.Expression is IdentifierNameSyntax identifier
+				&& rewritten.Expression is not IdentifierNameSyntax
+				&& model.GetTypeInfo(tuple).Type is INamedTypeSymbol { IsTupleType: true } tupleType
+				&& tupleType.TupleElements[tuple.Arguments.IndexOf(node)] is { } element
+				&& !SymbolEqualityComparer.Default.Equals(element, element.CorrespondingTupleField))
+			{
+				return rewritten.WithNameColon(SyntaxFactory.NameColon(identifier.WithoutTrivia()));
+			}
+			return rewritten;
+		}
+
 			{
 				return rewritten.WithNameEquals(SyntaxFactory.NameEquals(identifier.WithoutTrivia()));
 			}

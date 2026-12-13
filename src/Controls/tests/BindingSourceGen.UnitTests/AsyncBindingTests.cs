@@ -103,6 +103,7 @@ public class AsyncBindingTests
 	[Theory]
 	[InlineData("prefix")]
 	[InlineData("new { prefix }.prefix")]
+	[InlineData("(prefix, await Task.FromResult(0)).prefix")]
 	public void ExplicitAsyncGetterPreservesStructMutationAndLocalConstants(string argument)
 	{
 		var source = $$"""
