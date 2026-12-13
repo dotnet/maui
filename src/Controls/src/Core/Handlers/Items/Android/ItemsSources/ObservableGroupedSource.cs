@@ -752,8 +752,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
 			var removed = logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? logicalChange.OldItems : null;
-			var removedCount = removed?.Count ?? 0;
-			var removedIndex = FindUniqueIndexlessRemoval(_groupSource, removed);
+			var (removedIndex, removedCount) = logicalChange is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 }
+				? FindIndexedRemoval(logicalChange.OldStartingIndex, removed)
+				: (-1, 0);
+			if (removedIndex < 0)
+			{
+				removedIndex = FindUniqueIndexlessRemoval(_groupSource, removed);
+				removedCount = removed?.Count ?? 0;
+			}
 			if (removedIndex >= 0)
 			{
 				for (int n = removedIndex; n < removedIndex + removedCount; n++)
@@ -878,16 +884,50 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var references = new object[_groups.Count];
 			for (int n = 0; n < references.Length; n++)
 			{
-				references[n] = _groups[n] switch
-				{
-					ObservableItemsSource child => child.SourceCollection,
-					ListSource list => list.OriginalSource,
-					_ => null
-				};
+				references[n] = GetGroupReference(_groups[n]);
 				if (references[n] is null)
 					return null;
 			}
 			return references;
+		}
+
+		static object GetGroupReference(IItemsViewSource source) => source switch
+		{
+			ObservableItemsSource child => child.SourceCollection,
+			ListSource list => list.OriginalSource,
+			_ => null
+		};
+
+		(int Index, int Count) FindIndexedRemoval(int rootIndex, IList removed)
+		{
+			if (removed is not { Count: > 0 } || rootIndex > _groupSource.Count)
+				return (-1, 0);
+
+			// The root snapshot is already updated. Reconstruct the old filtered order
+			// to validate the index and distinguish otherwise identical group occurrences.
+			var groupIndex = 0;
+			var removedIndex = -1;
+			var removedGroups = 0;
+			for (int n = 0; n <= _groupSource.Count; n++)
+			{
+				if (n == rootIndex)
+				{
+					removedIndex = groupIndex;
+					for (int i = 0; i < removed.Count; i++)
+					{
+						var item = removed[i];
+						if (item is not IEnumerable or string)
+							continue;
+						if (groupIndex == _groups.Count || !ReferenceEquals(GetGroupReference(_groups[groupIndex++]), item))
+							return (-1, 0);
+						removedGroups++;
+					}
+				}
+				if (n < _groupSource.Count && _groupSource[n] is IEnumerable group and not string &&
+					(groupIndex == _groups.Count || !ReferenceEquals(GetGroupReference(_groups[groupIndex++]), group)))
+					return (-1, 0);
+			}
+			return groupIndex == _groups.Count ? (removedIndex, removedGroups) : (-1, 0);
 		}
 
 		int FindUniqueIndexlessMove(int destination, IList moved)

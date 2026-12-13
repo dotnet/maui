@@ -5109,6 +5109,65 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		public Task QueuedGroupHeaderScrollRetainsSurvivingMixedRootOccurrence(int removedGroupIndex)
+		{
+			var repeated = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
+			var other = new ObservableCollection<string> { "other" };
+			var groups = new ObservableCollection<object> { "not a group", repeated, repeated, other };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 20 });
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var retainedGroupIndex = 1 - removedGroupIndex;
+				var removed = source.GetGroupItemsViewSource(removedGroupIndex);
+				var retained = source.GetGroupItemsViewSource(retainedGroupIndex);
+				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
+					onFirstInsert: _ => groups.RemoveAt(removedGroupIndex + 1));
+				using var host = new global::Android.Widget.LinearLayout(recycler.Context);
+				var manager = new ReentrantLayoutManager(recycler.Context, null);
+				recycler.SetAdapter(null);
+				recycler.SetLayoutManager(manager);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					host.AddView(recycler, 400, 600);
+					await host.AttachAndRun(async () =>
+					{
+						Layout(recycler);
+						manager.ScrollToPositionWithOffset(40, 0);
+						Layout(recycler);
+						Assert.Equal(40, manager.FindFirstVisibleItemPosition());
+						var jumps = manager.JumpCount;
+						Task.Run(() => other[0] = "replacement").GetAwaiter().GetResult();
+						other.Add("appended");
+						view.ScrollToGroup(retainedGroupIndex, animate: false);
+
+						await DispatchBarrier(view);
+						Assert.Equal(-1, source.IndexOfGroupSource(removed));
+						Assert.Same(retained, source.GetGroupItemsViewSource(0));
+						Layout(recycler);
+						Assert.Equal(jumps + 1, manager.JumpCount);
+						Assert.Equal(0, manager.FindFirstVisibleItemPosition());
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public Task QueuedIndexScrollsOnlyJumpToTheLatestTarget()
 		{
