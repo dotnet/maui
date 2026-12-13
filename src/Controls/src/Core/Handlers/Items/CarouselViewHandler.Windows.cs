@@ -34,6 +34,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		Size _currentSize;
 		bool _isCarouselViewReady;
 		bool _initialVerticalLoopScrollPending;
+		bool _centerInitialVerticalLoopItem;
 		bool _isInternalPositionUpdate;
 		bool _isPositionUpdateFromCollection;
 		int _positionUpdateFromScroll = -1;
@@ -116,6 +117,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_currentSize = default;
 			_isCarouselViewReady = false;
 			_initialVerticalLoopScrollPending = false;
+			_centerInitialVerticalLoopItem = false;
 			InitialPositionSet = false;
 			_positionUpdateFromScroll = -1;
 			_isPositionUpdateFromCollection = false;
@@ -601,10 +603,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					if (CarouselItemsLayout.Orientation == ItemsLayoutOrientation.Vertical)
 					{
 						var itemsView = ItemsView;
+						var initialItem = itemsView.CurrentItem;
+						var position = initialItem is null ? itemsView.Position : GetItemPositionInCarousel(initialItem);
 						_initialVerticalLoopScrollPending = true;
-						var position = itemsView.CurrentItem is null
-							? itemsView.Position
-							: GetItemPositionInCarousel(itemsView.CurrentItem);
+						_centerInitialVerticalLoopItem = initialItem is not null && position >= 0;
 						var wasInternalPositionUpdate = _isInternalPositionUpdate;
 						_isInternalPositionUpdate = true;
 						try
@@ -654,6 +656,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_initialVerticalLoopScrollPending && ItemsView?.Loop != true)
 			{
 				_initialVerticalLoopScrollPending = false;
+				_centerInitialVerticalLoopItem = false;
 				ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
 				return;
 			}
@@ -984,7 +987,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return;
 				_initialVerticalLoopScrollPending = false;
 				ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
-				QueueCenterCarouselItem(ItemsView.Position, preferCenterItemIndexFromScroll: true);
+				var centerWithoutSnapPoints = _centerInitialVerticalLoopItem
+					&& CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
+				_centerInitialVerticalLoopItem = false;
+				QueueCenterCarouselItem(
+					ItemsView.Position,
+					preferCenterItemIndexFromScroll: true,
+					centerWithoutSnapPoints: centerWithoutSnapPoints);
 				return;
 			}
 
@@ -1037,15 +1046,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void QueueCenterCarouselItem(
 			int centerItemIndexFromScroll,
-			bool preferCenterItemIndexFromScroll = false)
+			bool preferCenterItemIndexFromScroll = false,
+			bool centerWithoutSnapPoints = false)
 		{
-			if (!ShouldCenterCarouselItem())
+			if (!centerWithoutSnapPoints && !ShouldCenterCarouselItem())
 				return;
 
 			var dispatcherQueue = ListViewBase?.DispatcherQueue;
 			if (dispatcherQueue is null)
 			{
-				CenterCarouselItem(centerItemIndexFromScroll, preferCenterItemIndexFromScroll);
+				CenterCarouselItem(centerItemIndexFromScroll, preferCenterItemIndexFromScroll, centerWithoutSnapPoints);
 				return;
 			}
 
@@ -1055,10 +1065,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				() =>
 				{
 					if (centerRequestVersion == _centerRequestVersion)
-						CenterCarouselItem(centerItemIndexFromScroll, preferCenterItemIndexFromScroll);
+						CenterCarouselItem(centerItemIndexFromScroll, preferCenterItemIndexFromScroll, centerWithoutSnapPoints);
 				}))
 			{
-				CenterCarouselItem(centerItemIndexFromScroll, preferCenterItemIndexFromScroll);
+				CenterCarouselItem(centerItemIndexFromScroll, preferCenterItemIndexFromScroll, centerWithoutSnapPoints);
 			}
 		}
 
@@ -1067,11 +1077,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void CenterCarouselItem(
 			int centerItemIndexFromScroll,
-			bool preferCenterItemIndexFromScroll)
+			bool preferCenterItemIndexFromScroll,
+			bool centerWithoutSnapPoints = false)
 		{
 			if (!InitialPositionSet
 				|| _gotoPosition != -1
-				|| !ShouldCenterCarouselItem())
+				|| (!(centerWithoutSnapPoints && CarouselItemsLayout?.SnapPointsType == SnapPointsType.None)
+					&& !ShouldCenterCarouselItem()))
 			{
 				return;
 			}
