@@ -134,6 +134,42 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task ChangingAttachedRenderTransformResizesAndRedrawsRenderingSurface() => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var transform = new TranslateTransform { X = 50 };
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				Aspect = Stretch.None,
+				Fill = Brush.Red,
+				Stroke = null,
+				RenderTransform = transform,
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), async handler =>
+			{
+				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { RenderingBounds: { Right: 150 } });
+				var pathHandler = (PathHandler)path.Handler;
+				var frame = ((IView)path).Frame;
+				await AssertOverflowPixel(handler, pathHandler, Colors.Red, 75, 50);
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, 175, 50);
+
+				transform.X = 100;
+				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 200 });
+				await AssertOverflowPixel(handler, pathHandler, Colors.Red, 175, 50);
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, 75, 50);
+				Assert.Equal(frame, ((IView)path).Frame);
+
+				path.RenderTransform = new TranslateTransform { X = 25 };
+				await AssertEventually(() => pathHandler.PlatformView.RenderingBounds is { Right: 125 });
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, 175, 50);
+				await AssertOverflowPixel(handler, pathHandler, Colors.Red, 75, 50);
+				Assert.Equal(frame, ((IView)path).Frame);
+			});
+		});
+
+		[Fact]
 		public Task ChangingDataResizesAndRedrawsTransformedRenderingSurface() => WithOverflowSwitch(true, async () =>
 		{
 			SetupBuilder();
