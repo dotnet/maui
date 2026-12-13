@@ -1431,6 +1431,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task TemplatedIndexedGroupReplaceKeepsUnchangedSelection(bool dispatch)
+		{
+			SetupBuilderCollectionView2();
+			var group = new ProjectingNotifyingGroup(1, count: 2);
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new[] { group },
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				var selected = Assert.IsType<ItemTemplateContext2>(rows[0]);
+				var replaced = Assert.IsType<ItemTemplateContext2>(rows[1]);
+				collectionView.SelectedItems.Add(selected.Item);
+				await AssertEventually(() => platform.SelectedItems.Any(item => ReferenceEquals(selected, item)));
+
+				if (dispatch)
+				{
+					var worker = new System.Threading.Thread(group.ReplaceLastItem);
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+				}
+				else
+					group.ReplaceLastItem();
+
+				await AssertEventually(() =>
+					!ReferenceEquals(replaced, Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource)[1]));
+				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				Assert.Equal("Item 3", Assert.IsType<GeneratedRow>(Assert.IsType<ItemTemplateContext2>(rows[1]).Item).ToString());
+				Assert.Same(selected, rows[0]);
+				Assert.Same(selected, Assert.Single(platform.SelectedItems));
+				Assert.Same(selected.Item, Assert.Single(collectionView.SelectedItems));
+
+				handler.ReportItemTapped(0);
+				await AssertEventually(() => taps.Count > 0);
+				Assert.Same(selected.Item, Assert.Single(taps).Item);
+			});
+		}
+
 		[Fact]
 		public async Task UntemplatedGroupingRefreshesOnlyChangedNotifyingDeferredRowsOnTapOptIn()
 		{

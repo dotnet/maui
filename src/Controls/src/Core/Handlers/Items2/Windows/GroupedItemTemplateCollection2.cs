@@ -279,11 +279,11 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				var dispatcher = container.Dispatcher;
 				if (!dispatcher.IsDispatchRequired)
 				{
-					OnGroupItemsChanged(group, e);
+					OnGroupItemsChanged(group, e, updateProjectedRows: CanUpdateProjectedRows(group, e));
 					return;
 				}
 
-				if (_itemTemplate is null && group is not (IList or ICollection))
+				if (CanUpdateProjectedRows(group, e))
 				{
 					UpdateQueuedDeferredChanges(group, 1);
 					var captured = DeferredItemsSnapshot.CaptureChange((IEnumerable)group,
@@ -294,7 +294,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 					{
 						try
 						{
-							OnGroupItemsChanged(group, e, rowsCaptured: true, captured.Replacement);
+							OnGroupItemsChanged(group, e, rowsCaptured: true,
+								replacement: captured.Replacement, updateProjectedRows: true);
 						}
 						finally
 						{
@@ -659,7 +660,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		return -1;
 	}
 
-	void OnGroupItemsChanged(object group, NotifyCollectionChangedEventArgs e, bool rowsCaptured = false, List<object>? replacement = null)
+	void OnGroupItemsChanged(object group, NotifyCollectionChangedEventArgs e, bool rowsCaptured = false,
+		List<object>? replacement = null, bool updateProjectedRows = false)
 	{
 		if (!_groupSubscriptions.TryGetValue(group, out var subscription))
 			return;
@@ -667,7 +669,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if (_updatingGroupItems || replacement is not null ||
 			(!CanApplyGroupItemsChange(e) && !TryResolveTemplatedAppend(group, ref e) &&
 				!TryResolveTemplatedFirstRemoval(group, ref e) && !TryResolveTemplatedFirstReplacement(group, ref e)) ||
-			(group is not IList && (_itemTemplate is not null || group is ICollection)))
+			(group is not IList && !updateProjectedRows))
 		{
 			Reset(changedGroup: group, replacement: replacement);
 			return;
@@ -824,6 +826,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		change = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, added, removed, 0);
 		return true;
 	}
+
+	bool CanUpdateProjectedRows(object group, NotifyCollectionChangedEventArgs change) =>
+		group is not (IList or ICollection) &&
+		(_itemTemplate is null || (change.Action == NotifyCollectionChangedAction.Replace && ShouldPreserveDeferredRows()));
 
 	bool CanApplyDeferredGroupChange(object group, NotifyCollectionChangedEventArgs change)
 	{
