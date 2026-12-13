@@ -550,6 +550,34 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(Colors.Orange, label.BackgroundColor);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void ExplicitInheritReplaysParentChangeDuringFirstApplication(bool addsLaterSheet)
+		{
+			var label = new Label();
+			var sibling = new Label();
+			var layout = new StackLayout { BackgroundColor = Colors.Red, Children = { label, sibling } };
+			var inherit = StyleSheet.FromString("label { background-color: inherit; }");
+			sibling.Resources.Add(inherit);
+			Assert.Equal(Colors.Red, sibling.BackgroundColor);
+			label.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.BackgroundColor) && label.BackgroundColor == Colors.Red)
+				{
+					if (addsLaterSheet)
+						label.Resources.Add(StyleSheet.FromString("label { background-color: green; }"));
+					layout.BackgroundColor = Colors.Blue;
+				}
+			};
+
+			label.Resources.Add(inherit);
+
+			Assert.Equal(Colors.Blue, layout.BackgroundColor);
+			Assert.Equal(Colors.Blue, sibling.BackgroundColor);
+			Assert.Equal(addsLaterSheet ? Colors.Green : Colors.Blue, label.BackgroundColor);
+		}
+
 		[Fact]
 		public void ExplicitInheritUsesParentsEffectiveValueOverCssDeclaration()
 		{

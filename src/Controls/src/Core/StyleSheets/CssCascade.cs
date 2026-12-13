@@ -139,9 +139,21 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Element? s_applyingValues;
 
+		[ThreadStatic]
+		static ElementState? s_applyingState;
+
 		public static void OnParentValueChanged(Element parent, BindableProperty property)
 		{
-			if (parent == s_applyingValues || !s_parentsWithInheritedValues.TryGetValue(parent, out _))
+			var applyingElement = s_applyingValues;
+			if (parent == applyingElement)
+				return;
+
+			// A callback can change the parent before the current child's dependencies are published.
+			var pendingChild = applyingElement?.Parent == parent
+				&& s_applyingState?.ParentProperties?.Contains(property) == true ? applyingElement : null;
+			pendingChild?.ApplyStyleSheets();
+
+			if (!s_parentsWithInheritedValues.TryGetValue(parent, out _))
 				return;
 
 			var children = ((IVisualTreeElement)parent).GetVisualChildren();
@@ -152,8 +164,14 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					|| !s_states.TryGetValue(child, out var state) || state.ParentProperties is not { } properties)
 					continue;
 				hasDependencies = true;
-				if (properties.Contains(property))
-					Apply(child, state.AppliedSheets);
+				if (child != pendingChild && properties.Contains(property))
+				{
+					// Deferred work must not reapply a scope already changed by the callback.
+					if (s_walking)
+						child.ApplyStyleSheets();
+					else
+						Apply(child, state.AppliedSheets);
+				}
 			}
 			if (!hasDependencies)
 				s_parentsWithInheritedValues.Remove(parent);
@@ -264,7 +282,9 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			s_states.TryGetValue(element, out var previous);
 			var state = Compute(element, sheets, parentState, context, out var candidates);
 			var applying = s_applyingValues;
+			var applyingState = s_applyingState;
 			s_applyingValues = element;
+			s_applyingState = state;
 			try
 			{
 				if (element is View view)
@@ -276,6 +296,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 			finally
 			{
 				s_applyingValues = applying;
+				s_applyingState = applyingState;
 			}
 			s_states.AddOrUpdate(element, state);
 			if (state.UsesThicknessFallback || state.ParentProperties != null)
