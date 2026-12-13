@@ -1077,6 +1077,61 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task CollectionView2PreservesNativeSelectionModeBinding()
+		{
+			CollectionView2MemoryTests.SetupHandlers(this);
+			var collectionView = new CollectionView
+			{
+				ItemsSource = new[] { "First" },
+				SelectionMode = SelectionMode.Single,
+				ItemTemplate = new Controls.DataTemplate(() => new Label { HeightRequest = 40 }),
+				HeightRequest = 120,
+				WidthRequest = 120
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var native = handler.PlatformView;
+				native.SelectionMode = UI.Xaml.Controls.ItemsViewSelectionMode.Multiple;
+				Assert.Equal(SelectionMode.Multiple, collectionView.SelectionMode);
+				collectionView.SelectionMode = SelectionMode.Single;
+				Assert.Equal(UI.Xaml.Controls.ItemsViewSelectionMode.Single, native.SelectionMode);
+
+				var source = new UI.Xaml.Controls.ItemsView
+				{
+					SelectionMode = UI.Xaml.Controls.ItemsViewSelectionMode.Single
+				};
+				var property = UI.Xaml.Controls.ItemsView.SelectionModeProperty;
+				native.SetBinding(property, new UI.Xaml.Data.Binding
+				{
+					Source = source,
+					Path = new UI.Xaml.PropertyPath(nameof(UI.Xaml.Controls.ItemsView.SelectionMode)),
+					Mode = UI.Xaml.Data.BindingMode.OneWay
+				});
+
+				collectionView.ClearValue(SelectableItemsView.SelectionModeProperty);
+				Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+				Assert.Equal(UI.Xaml.Controls.ItemsViewSelectionMode.Single, native.SelectionMode);
+				Assert.Equal(SelectionMode.None, collectionView.SelectionMode);
+
+				source.SelectionMode = UI.Xaml.Controls.ItemsViewSelectionMode.Multiple;
+				await AssertEventually(() => native.SelectionMode == UI.Xaml.Controls.ItemsViewSelectionMode.Multiple &&
+					native.GetChildren<ElementWrapper>().Any(wrapper =>
+						wrapper.Margin.Left == CollectionViewHandler2.MultiSelectContentMargin.Left));
+				Assert.Equal(SelectionMode.None, collectionView.SelectionMode);
+
+				source.SelectionMode = UI.Xaml.Controls.ItemsViewSelectionMode.Single;
+				await AssertEventually(() =>
+					native.SelectionMode == UI.Xaml.Controls.ItemsViewSelectionMode.Single &&
+					native.GetChildren<ElementWrapper>().Any(wrapper => wrapper.Margin.Left == 0));
+
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Same(source, native.GetBindingExpression(property)?.ParentBinding.Source);
+				Assert.Equal(UI.Xaml.Controls.ItemsViewSelectionMode.Single, native.SelectionMode);
+			});
+		}
+
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]

@@ -99,12 +99,18 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 
 	public static void MapSelectionMode(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 	{
-		handler.PlatformView.SelectionMode = itemsView.SelectionMode switch
+		if (handler.PlatformView is not { } platformView)
+			return;
+
+		if (platformView.GetBindingExpression(WItemsView.SelectionModeProperty) is null)
 		{
-			SelectionMode.Single => ItemsViewSelectionMode.Single,
-			SelectionMode.Multiple => ItemsViewSelectionMode.Multiple,
-			_ => ItemsViewSelectionMode.None
-		};
+			platformView.SelectionMode = itemsView.SelectionMode switch
+			{
+				SelectionMode.Single => ItemsViewSelectionMode.Single,
+				SelectionMode.Multiple => ItemsViewSelectionMode.Multiple,
+				_ => ItemsViewSelectionMode.None
+			};
+		}
 		handler.UpdatePlatformSelection();
 		handler.UpdateMultiSelectContentMargin();
 		// The margin change affects item sizes, so invalidate the MeasureFirstItem cache
@@ -122,7 +128,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (PlatformView is null || ItemsView is null)
 			return;
 
-		var margin = ItemsView.SelectionMode == SelectionMode.Multiple
+		var margin = PlatformView.SelectionMode == ItemsViewSelectionMode.Multiple
 			? MultiSelectContentMargin
 			: ZeroMargin;
 
@@ -194,6 +200,14 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (((IElementHandler)this).VirtualView is null || !ReferenceEquals(sender, PlatformView))
 			return;
 
+		if (PlatformView.GetBindingExpression(property) is not null)
+		{
+			// A replacement native binding owns the mode, but layout still follows it.
+			UpdateMultiSelectContentMargin();
+			InvalidateFirstItemSize();
+			return;
+		}
+
 		var selectionMode = PlatformView.SelectionMode switch
 		{
 			ItemsViewSelectionMode.Single => SelectionMode.Single,
@@ -252,7 +266,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		platformView.SelectionChanged -= PlatformSelectionChanged;
 		platformView.Loaded -= OnPlatformViewLoaded;
 		platformView.UnregisterPropertyChangedCallback(WItemsView.SelectionModeProperty, _selectionModeChangedToken);
-		platformView.ClearValue(WItemsView.SelectionModeProperty);
+		if (platformView.GetBindingExpression(WItemsView.SelectionModeProperty) is null)
+			platformView.ClearValue(WItemsView.SelectionModeProperty);
 		if (platformView is MauiItemsView mauiItemsView)
 		{
 			if (_containerPreparedHandler is not null)
