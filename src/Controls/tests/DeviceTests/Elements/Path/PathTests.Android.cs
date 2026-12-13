@@ -11,6 +11,7 @@ using static Microsoft.Maui.DeviceTests.AssertHelpers;
 using ABitmap = Android.Graphics.Bitmap;
 using ACanvas = Android.Graphics.Canvas;
 using AColor = Android.Graphics.Color;
+using JavaClass = Java.Lang.Class;
 
 namespace Microsoft.Maui.DeviceTests
 {
@@ -63,6 +64,36 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertOverflowPixel(handler, pathHandler, clip ? Colors.White : Colors.Black, overflowX, 110);
 				await AssertOverflowPixel(handler, pathHandler, Colors.White, overflowX, 130);
 				Assert.Equal(OverflowLayoutBounds, ((IView)path).Frame);
+			});
+		});
+
+		[Fact]
+		public Task RenderTransformShadowCaptureIsBoundedByClip() => WithOverflowSwitch(true, async () =>
+		{
+			SetupBuilder();
+			var path = new Path
+			{
+				Data = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				Fill = Brush.Red,
+				Stroke = null,
+				Clip = new RectangleGeometry { Rect = new Rect(0, 0, 100, 100) },
+				RenderTransform = new TranslateTransform { X = -400, Y = -400 },
+				Shadow = new Shadow { Brush = Brush.Black, Opacity = 1, Radius = 0, Offset = new Point(0, 20) },
+			};
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(CreateOverflowLayout(path), async handler =>
+			{
+				await AssertEventually(() => path.Handler?.PlatformView is MauiShapeView { Width: > 0 });
+				var pathHandler = Assert.IsType<PathHandler>(path.Handler);
+				await AssertOverflowPixel(handler, pathHandler, Colors.White, 25, 110);
+
+				using var type = JavaClass.FromType(typeof(PlatformWrapperView));
+				using var field = type.GetDeclaredField("shadowBitmap");
+				field.Accessible = true;
+				var shadowBitmap = Assert.IsType<ABitmap>(field.Get(pathHandler.ContainerView));
+				var wrapper = (WrapperView)pathHandler.ContainerView;
+				Assert.InRange(shadowBitmap.Width, 1, wrapper.Width + 47);
+				Assert.InRange(shadowBitmap.Height, 1, wrapper.Height + 47);
 			});
 		});
 

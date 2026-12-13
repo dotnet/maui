@@ -13,6 +13,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 
 
@@ -40,6 +41,7 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
 
     private final BitmapPool bitmapPool;
     private final Rect viewBounds;
+    private RectF shadowClipBounds;
 
     private Paint shadowPaint;
     private Bitmap shadowBitmap;
@@ -259,8 +261,30 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
             // Use the laid-out child bounds, including any mirrored overflow, without resizing the wrapper.
             int captureLeft = Math.min(0, child.getLeft());
             int captureTop = Math.min(0, child.getTop());
-            int captureWidth = Math.max(viewWidth, child.getRight()) - captureLeft;
-            int captureHeight = Math.max(viewHeight, child.getBottom()) - captureTop;
+            int captureRight = Math.max(viewWidth, child.getRight());
+            int captureBottom = Math.max(viewHeight, child.getBottom());
+            Path clipPath = this.hasClip ? getClipPath(normalizeForPool(viewWidth), normalizeForPool(viewHeight)) : null;
+            if (clipPath != null && !clipPath.isInverseFillType()) {
+                if (this.shadowClipBounds == null) {
+                    this.shadowClipBounds = new RectF();
+                }
+                clipPath.computeBounds(this.shadowClipBounds, true);
+                captureLeft = Math.max(captureLeft, (int)Math.floor(this.shadowClipBounds.left));
+                captureTop = Math.max(captureTop, (int)Math.floor(this.shadowClipBounds.top));
+                captureRight = Math.min(captureRight, (int)Math.ceil(this.shadowClipBounds.right));
+                captureBottom = Math.min(captureBottom, (int)Math.ceil(this.shadowClipBounds.bottom));
+            }
+            if (captureRight <= captureLeft || captureBottom <= captureTop) {
+                if (this.shadowBitmap != null) {
+                    this.shadowCanvas.setBitmap(null);
+                    this.bitmapPool.put(this.shadowBitmap);
+                    this.shadowBitmap = null;
+                }
+                return;
+            }
+
+            int captureWidth = captureRight - captureLeft;
+            int captureHeight = captureBottom - captureTop;
             int radiusSafeSpace = getRadiusSafeSpace();
             int bitmapWidth = normalizeForPool(captureWidth + radiusSafeSpace);
             int bitmapHeight = normalizeForPool(captureHeight + radiusSafeSpace);
@@ -284,11 +308,8 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
             Bitmap extractAlpha = this.bitmapPool.get(normalizeForPool(captureWidth), normalizeForPool(captureHeight), Bitmap.Config.ALPHA_8);
             Canvas alphaCanvas = new Canvas(extractAlpha);
             alphaCanvas.translate(-captureLeft, -captureTop);
-            if (this.hasClip) {
-                Path clipPath = getClipPath(normalizeForPool(viewWidth), normalizeForPool(viewHeight));
-                if (clipPath != null) {
-                    alphaCanvas.clipPath(clipPath);
-                }
+            if (clipPath != null) {
+                alphaCanvas.clipPath(clipPath);
             }
             viewGroupDispatchDraw(alphaCanvas);
 
@@ -315,7 +336,9 @@ public abstract class PlatformWrapperView extends PlatformContentViewGroup {
         }
     
         // Draw shadow rectangle
-        canvas.drawBitmap(this.shadowBitmap, this.shadowBitmapX, this.shadowBitmapY, null);
+        if (this.shadowBitmap != null) {
+            canvas.drawBitmap(this.shadowBitmap, this.shadowBitmapX, this.shadowBitmapY, null);
+        }
     }
 
     private int getRadiusSafeSpace() {
