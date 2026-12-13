@@ -777,6 +777,26 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void SelectorCommentRemovalDoesNotCreateAnotherComment(bool compiled)
+		{
+			const string css = "label//**/*#missing { opacity: 0.5; }";
+			var label = new Label();
+			var page = new ContentPage { Content = label };
+			if (compiled)
+			{
+				var rule = Assert.Single(CssSheetParser.Parse(css).Rules);
+				page.Resources.Add(StyleSheet.CreateCompiledEnhancedCss(
+					[new CompiledCssRule(rule.Selector, rule.Declarations.ToArray())], css));
+			}
+			else
+				page.Resources.Add(StyleSheet.FromString(css));
+
+			Assert.Equal(1, label.Opacity);
+		}
+
+		[Theory]
 		[InlineData("""[id="/* literal */target"]""", "/* literal */target", 0.5)]
 		[InlineData("""[id="/* literal */target"]""", "target", 1)]
 		public void QuotedAttributeSelectorsPreserveCommentText(string selector, string id, double opacity)

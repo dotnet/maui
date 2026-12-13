@@ -352,7 +352,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					if (c == '/' && Peek(1) == '*')
 					{
 						SkipComment();
-						if (separateComments)
+						// Don't create a comment opener for the selector reader when eliding this comment.
+						if (separateComments || (!AtEnd && Current == '*' && sb.Length > 0 && sb[sb.Length - 1] == '/'))
 							pendingSpace = sb.Length > 0;
 						continue;
 					}

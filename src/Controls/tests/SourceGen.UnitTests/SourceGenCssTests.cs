@@ -624,9 +624,10 @@ namespace Test
 	}
 
 	[Theory]
-	[InlineData("label::before")]
-	[InlineData("label:not(#)")]
-	public void EnhancedCssReportsIgnoredRulesAsInformation(string invalidSelector)
+	[InlineData("label::before", "label::before")]
+	[InlineData("label:not(#)", "label:not(#)")]
+	[InlineData("label//**/*#missing", "#missing")]
+	public void EnhancedCssReportsIgnoredRulesAsInformation(string invalidSelector, string diagnosticSelector)
 	{
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(),
 			new AdditionalCssFile("Partial.css", $"label {{ color: red; }}\n{invalidSelector} {{ color: blue; }}", TargetPath: "Partial.css", Enhanced: true));
@@ -634,7 +635,7 @@ namespace Test
 		var diagnostic = Assert.Single(result.Diagnostics);
 		Assert.Equal("MAUIG1051", diagnostic.Id);
 		Assert.Equal(DiagnosticSeverity.Info, diagnostic.Severity);
-		Assert.Contains(invalidSelector, diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+		Assert.Contains(diagnosticSelector, diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 		Assert.Equal(1, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
 	}
 
