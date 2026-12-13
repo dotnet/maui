@@ -49,7 +49,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		[ThreadStatic]
 		static Dictionary<Element, (int Count, bool Pending)>? s_selfStateReplays;
 
-		enum WalkKind { Subtree, State, SelfState }
+		enum WalkKind { Subtree, State, SelfState, ThicknessRefresh }
 
 		/// <summary>Applies <paramref name="sheets"/> in cascade order to <paramref name="element"/> and its descendants.</summary>
 		public static void Apply(Element element, List<StyleSheet>? sheets)
@@ -70,6 +70,11 @@ namespace Microsoft.Maui.Controls.StyleSheets
 					var next = pending.Dequeue();
 					if (next.Kind == WalkKind.Subtree)
 						ApplySubtree(next.Element, next.Sheets);
+					else if (next.Kind == WalkKind.ThicknessRefresh)
+					{
+						if (s_states.TryGetValue(next.Element, out var state) && state.UsesThicknessFallback)
+							ApplySubtree(next.Element, state.AppliedSheets);
+					}
 					else
 					{
 						if (next.Kind == WalkKind.SelfState && s_selfStateReplays is { } replays)
@@ -180,7 +185,13 @@ namespace Microsoft.Maui.Controls.StyleSheets
 		public static void OnImplicitStyleChanged(Element element)
 		{
 			if (element != s_applyingValues && s_states.TryGetValue(element, out var state) && state.UsesThicknessFallback)
-				Apply(element, state.AppliedSheets);
+			{
+				// Earlier queued walks may replace this element's stylesheet scope before the refresh runs.
+				if (s_walking)
+					(s_pendingWalks ??= new()).Enqueue((element, null, WalkKind.ThicknessRefresh));
+				else
+					Apply(element, state.AppliedSheets);
+			}
 		}
 
 		static bool RestyleStateDependentDescendants(Element element)

@@ -412,6 +412,32 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Fact]
+		public void ImplicitMarginRefreshDuringCssWalkKeepsNewStylesheet()
+		{
+			var trigger = new Label { StyleId = "trigger" };
+			var label = new Label();
+			var page = CreatePage("label { margin-left: 1; }", new StackLayout { Children = { trigger, label } });
+			Assert.Equal(new Thickness(1, 0, 0, 0), label.Margin);
+
+			trigger.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName != nameof(Label.Opacity))
+					return;
+
+				label.Resources.Add(StyleSheet.FromString("label { color: red; }"));
+				label.Resources.Add(new Controls.Style(typeof(Label))
+				{
+					Setters = { new Setter { Property = View.MarginProperty, Value = new Thickness(10) } },
+				});
+			};
+
+			page.Resources.Add(StyleSheet.FromString("#trigger { opacity: 0.5; }"));
+
+			Assert.Equal(Colors.Red, label.TextColor);
+			Assert.Equal(new Thickness(1, 10, 10, 10), label.Margin);
+		}
+
+		[Fact]
 		public void MarginLonghandRefreshesUnspecifiedSidesWhenImplicitDynamicResourceChanges()
 		{
 			var label = new Label();
