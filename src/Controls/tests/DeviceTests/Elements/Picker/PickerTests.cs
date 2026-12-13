@@ -321,10 +321,14 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
-		public async Task AttachedPickerPreservesFixedItemsAncestorSelectionObserverOrder(bool outputIndex, bool wrapIndexMapper = false)
+#if ANDROID
+		[InlineData(true, true, true)]
+#endif
+		public async Task AttachedPickerPreservesFixedItemsAncestorSelectionObserverOrder(bool outputIndex, bool wrapIndexMapper = false,
+			bool clearSelectionFromMapper = false)
 		{
 			var previous = new AncestorItemContext { Choice = "A", Index = outputIndex ? -1 : 0 };
-			var next = new AncestorItemContext { Choice = "B", Index = outputIndex ? -1 : 1 };
+			var next = new AncestorItemContext { Choice = "B", Index = clearSelectionFromMapper ? -2 : outputIndex ? -1 : 1 };
 			var picker = new Picker { Items = { "A", "B" } };
 			if (outputIndex)
 				picker.SelectedIndex = 1;
@@ -332,7 +336,12 @@ namespace Microsoft.Maui.DeviceTests
 			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
 			{
 				var observed = new List<(int, object, int)>();
-				picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem, next.Index));
+				picker.BindingContextChanged += (_, _) =>
+				{
+					observed.Add((picker.SelectedIndex, picker.SelectedItem, next.Index));
+					if (clearSelectionFromMapper)
+						picker.Items.RemoveAt(0);
+				};
 				var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext));
 				if (!outputIndex)
 					picker.SetBinding(Picker.SelectedItemProperty, new TypedBinding<AncestorItemContext, string>(
@@ -345,7 +354,11 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					var original = handler._mapper;
 					var mapper = new PropertyMapper<IPicker, IPickerHandler>(original);
-					mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, _) => { });
+					mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, view) =>
+					{
+						if (clearSelectionFromMapper && view.SelectedIndex == 0)
+							view.SelectedIndex = -1;
+					});
 					handler._mapper = mapper;
 					try
 					{
@@ -359,10 +372,14 @@ namespace Microsoft.Maui.DeviceTests
 				else
 					parent.BindingContext = next;
 
-				var expected = wrapIndexMapper ? (1, (object)"B", 1) :
-					outputIndex ? (1, (object)"B", -1) : (0, (object)"A", 1);
+				var expected = outputIndex ? (1, (object)"B", clearSelectionFromMapper ? -2 : -1) : (0, (object)"A", 1);
+#if !ANDROID
+				if (wrapIndexMapper)
+					expected = (1, (object)"B", 1);
+#endif
 				Assert.Equal(expected, Assert.Single(observed));
-				Assert.Equal((1, (object)"B", 1), (picker.SelectedIndex, picker.SelectedItem, next.Index));
+				Assert.Equal(clearSelectionFromMapper ? (-1, (object)null, -1) : (1, (object)"B", 1),
+					(picker.SelectedIndex, picker.SelectedItem, next.Index));
 				Assert.Equal("A", previous.Choice);
 				Assert.Equal(outputIndex ? 1 : 0, previous.Index);
 			}));
