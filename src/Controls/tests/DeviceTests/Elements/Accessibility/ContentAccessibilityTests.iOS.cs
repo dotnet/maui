@@ -3712,15 +3712,36 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 
+	[Fact]
+	public Task ContentRoleUsesNewerAutomationValueFromSemanticsAppend() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var view = new ContentView { Content = new Button { Text = "Action" } };
+			SemanticProperties.SetDescription(view, "Actions");
+			AutomationProperties.SetIsInAccessibleTree(view, true);
+			var handler = CreateHandler<ReapplyingContentRoleHandler>(view);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			handler.ExcludeOnNextSemantics = true;
+			handler.UpdateValue(AutomationProperties.IsInAccessibleTreeProperty.PropertyName);
+			Assert.False(AutomationProperties.GetIsInAccessibleTree(view));
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			SemanticProperties.SetHint(view, "Choose an action");
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+		});
+
 	sealed class ReapplyingContentRoleHandler() : ContentViewHandler(CreateMapper())
 	{
 		int _depth;
 		public int SemanticsUpdates { get; private set; }
+		public bool ExcludeOnNextSemantics { get; set; }
 
 		static PropertyMapper<IContentView, IContentViewHandler> CreateMapper()
 		{
 			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(Mapper);
-			mapper.AppendToMapping(nameof(IView.Semantics), static (handler, _) =>
+			mapper.AppendToMapping(nameof(IView.Semantics), static (handler, view) =>
 			{
 				var reapplying = (ReapplyingContentRoleHandler)handler;
 				reapplying.SemanticsUpdates++;
@@ -3728,7 +3749,13 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				Assert.InRange(++reapplying._depth, 1, 2);
 				try
 				{
-					handler.UpdateValue(AutomationProperties.IsInAccessibleTreeProperty.PropertyName);
+					if (reapplying.ExcludeOnNextSemantics)
+					{
+						reapplying.ExcludeOnNextSemantics = false;
+						AutomationProperties.SetIsInAccessibleTree((BindableObject)view, false);
+					}
+					else
+						handler.UpdateValue(AutomationProperties.IsInAccessibleTreeProperty.PropertyName);
 				}
 				finally
 				{

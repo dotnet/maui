@@ -829,7 +829,10 @@ namespace Microsoft.Maui.Platform
 			}
 
 			// A replacement Semantics mapping can map the label and hint without applying the role.
-			if (role.HasValue)
+			// A reentrant update can already have mapped a newer role.
+			if (!ReferenceEquals(handler.VirtualView, view) || !ReferenceEquals(handler.PlatformView, platformView))
+				return true;
+			if (role.HasValue && (view is not IContentViewAccessibility current || current.IsInAccessibleTree == role))
 				platformView.IsAccessibilityElement = role.Value;
 
 			// Compare appends with the role produced by the framework, not with the role on entry.
