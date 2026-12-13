@@ -873,6 +873,33 @@ public class AsyncBindingTests
 		Assert.Equal("ready", RunScenario(source));
 	}
 
+	[Theory]
+	[InlineData("Load(this object value)")]
+	[InlineData("Load<T>(this T value)")]
+	public void ExplicitAsyncGetterKeepsReducedExtensionOverOrdinaryStaticOverload(string signature)
+	{
+		var source = $$"""
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM { }
+			public static class Extensions
+			{
+				public static Task<string> {{signature}} => Task.FromResult("extension");
+				public static Task<string> Load(VM value) => Task.FromResult("ordinary");
+			}
+			public static class Scenario
+			{
+				public static string Run()
+				{
+					var label = new Label { BindingContext = new VM() };
+					label.SetBinding(Label.TextProperty, Binding.Create(static async (VM vm) => await vm.Load()));
+					return label.Text;
+				}
+			}
+			""";
+		Assert.Equal("extension", RunScenario(source));
+	}
+
 	[Fact]
 	public void ExplicitAsyncGetterReportsUnboundTypeParameterAtTheCaller()
 	{

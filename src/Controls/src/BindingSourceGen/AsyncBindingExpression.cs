@@ -388,14 +388,17 @@ public static class AsyncBindingExpression
 				return SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, Track(receiver, propertyName, required: true),
 					SyntaxFactory.IdentifierName("@" + propertyName));
 			}
-			if (model.GetSymbolInfo(node).Symbol is IMethodSymbol { ReducedFrom: { } extension })
+			if (model.GetSymbolInfo(node).Symbol is IMethodSymbol { ReducedFrom: not null } reduced
+				&& reduced.GetConstructedReducedFrom() is { } extension)
 			{
 				SimpleNameSyntax? name = null;
 				ExpressionSyntax? receiver = null;
+				ITypeSymbol? receiverType = null;
 				if (node.Expression is MemberAccessExpressionSyntax access)
 				{
 					name = access.Name;
 					receiver = (ExpressionSyntax)Visit(access.Expression)!;
+					receiverType = model.GetTypeInfo(access.Expression).Type;
 				}
 				else if (node.Expression is MemberBindingExpressionSyntax member && _conditionalReceivers.Peek() is { } local)
 				{
@@ -404,13 +407,36 @@ public static class AsyncBindingExpression
 				}
 				if (name is not null && receiver is not null)
 				{
-					var receiverArgument = extension.Parameters[0].RefKind == RefKind.Ref
-						? SyntaxFactory.Argument(receiver).WithRefKindKeyword(SyntaxFactory.Token(SyntaxKind.RefKeyword))
-						: SyntaxFactory.Argument(Track(receiver, extension.Name));
+					var format = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
+						SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+					TypeSyntax TypeName(ITypeSymbol type) => SyntaxFactory.ParseTypeName(type.ToDisplayString(format));
+					var receiverParameter = extension.Parameters[0];
+					var receiverArgument = SyntaxFactory.Argument(receiver);
+					if (receiverParameter.RefKind == RefKind.Ref)
+						receiverArgument = receiverArgument.WithRefKindKeyword(SyntaxFactory.Token(SyntaxKind.RefKeyword));
+					else
+					{
+						var tracked = Track(receiver, extension.Name);
+						var formalType = receiverParameter.Type;
+						if (receiverParameter.RefKind == RefKind.None && formalType.CanBeReferencedByName && !ContainsAnonymousType(formalType)
+							&& !SymbolEqualityComparer.Default.Equals(receiverType, formalType))
+						{
+							// The lowered static call also sees ordinary overloads that extension lookup skipped.
+							tracked = SyntaxFactory.CastExpression(
+								TypeName(formalType),
+								SyntaxFactory.ParenthesizedExpression(tracked.WithoutTrivia()));
+						}
+						receiverArgument = receiverArgument.WithExpression(tracked);
+					}
+					var methodName = reduced.IsGenericMethod && name is IdentifierNameSyntax
+						&& reduced.TypeArguments.All(static type => type.CanBeReferencedByName && !ContainsAnonymousType(type))
+							? SyntaxFactory.GenericName(name.Identifier, SyntaxFactory.TypeArgumentList(
+								SyntaxFactory.SeparatedList(reduced.TypeArguments.Select(TypeName))))
+							: (SimpleNameSyntax)Visit(name)!;
 					var arguments = (ArgumentListSyntax)Visit(node.ArgumentList)!;
 					return SyntaxFactory.InvocationExpression(
 						SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression,
-							Qualify(extension.ContainingType, name), (SimpleNameSyntax)Visit(name)!),
+							Qualify(extension.ContainingType, name), methodName),
 						arguments.WithArguments(arguments.Arguments.Insert(0, receiverArgument))).WithTriviaFrom(node);
 				}
 			}
