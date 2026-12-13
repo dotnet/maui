@@ -2514,6 +2514,44 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task RegisteredBoxViewFactoryRefreshesRoleAfterDecorativeMutation(bool replace) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			UIView? nativeSibling = null;
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler<BoxView>(_ =>
+				{
+					if (nativeSibling is not null)
+						nativeSibling.IsAccessibilityElement = true;
+					return new Controls.Handlers.BoxViewHandler();
+				})));
+
+			var sibling = new BoxView();
+			var layout = new VerticalStackLayout { sibling };
+			if (replace)
+				layout.Add(new BoxView());
+			var host = new ContentView { Content = layout };
+			SemanticProperties.SetDescription(host, "Items");
+			var nativeHost = CreateHandler<ContentViewHandler>(host).PlatformView;
+			nativeSibling = Assert.IsAssignableFrom<UIView>(sibling.Handler?.PlatformView);
+			Assert.True(nativeHost.IsAccessibilityElement);
+			Assert.False(nativeSibling.IsAccessibilityElement);
+
+			var decoration = new BoxView();
+			if (replace)
+				layout[1] = decoration;
+			else
+				layout.Add(decoration);
+
+			Assert.IsType<Controls.Handlers.BoxViewHandler>(decoration.Handler);
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(nativeHost.IsAccessibilityElement);
+			Assert.True(nativeHost.ShouldGroupAccessibilityChildren);
+		});
+
 	public enum DecorationWrapper
 	{
 		None,
