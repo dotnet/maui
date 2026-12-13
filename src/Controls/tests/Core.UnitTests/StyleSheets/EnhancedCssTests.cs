@@ -750,6 +750,37 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Theory]
+		[InlineData("inherit")]
+		[InlineData("unset")]
+		[InlineData("revert")]
+		public void ContainerWithoutFontSizePassesExplicitInheritanceToChildren(string keyword)
+		{
+			var child = new Label();
+			var container = new StackLayout { Children = { child } };
+			var parent = new Label { StyleId = "parent", FontSize = 20 };
+			parent.AddLogicalChild(container);
+			CreatePage($"#parent {{ font-size: 15; }} stacklayout {{ font-size: {keyword}; }}", parent);
+
+			Assert.Equal(20, child.FontSize);
+			parent.FontSize = 24;
+			Assert.Equal(24, child.FontSize);
+		}
+
+		[Fact]
+		public void ContainerWithoutFontStyleTracksParentWithoutInheritingLocalBoldAsStyle()
+		{
+			var child = new Label();
+			var container = new StackLayout { Children = { child } };
+			var parent = new Label { FontAttributes = FontAttributes.Bold | FontAttributes.Italic };
+			parent.AddLogicalChild(container);
+			CreatePage("stacklayout { font-style: inherit; }", parent);
+
+			Assert.Equal(FontAttributes.Italic, child.FontAttributes);
+			parent.FontAttributes = FontAttributes.Bold;
+			Assert.Equal(FontAttributes.None, child.FontAttributes);
+		}
+
+		[Theory]
 		[InlineData("", FontAttributes.Bold | FontAttributes.Italic)]
 		[InlineData("font-weight: normal;", FontAttributes.Italic)]
 		public void ExplicitFontStyleInheritancePreservesCssFontComponents(string weight, FontAttributes expected)

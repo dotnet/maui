@@ -633,7 +633,18 @@ namespace Microsoft.Maui.Controls.StyleSheets
 						forChild = candidate.AsInherited(property.ReturnType, value);
 				}
 				else if (usesParent)
-					continue;
+				{
+					if ((candidate.Name == "font-style" && inherited?.ContainsKey(candidate.Name) == true)
+						|| element.Parent is not IStylable parent
+						|| parent.GetProperty(candidate.Name, inheriting: false) is not { } parentProperty)
+						continue;
+
+					state.TrackParentProperty(parentProperty);
+					var value = ((BindableObject)parent).GetValue(parentProperty);
+					if (candidate.Name == "font-style" && value is FontAttributes flags)
+						value = flags & FontAttributes.Italic;
+					forChild = candidate.AsInherited(parentProperty.ReturnType, value);
+				}
 
 				declared ??= new Dictionary<string, List<Candidate>>(StringComparer.Ordinal);
 				if (!declared.TryGetValue(candidate.Name, out var values))
