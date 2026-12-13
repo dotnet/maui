@@ -973,6 +973,42 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task UntemplatedQueuedGroupEditsUseRowsFromEachNotification()
+		{
+			SetupBuilderCollectionView2();
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ProjectingNotifyingGroup(3, count: 2);
+				var owner = new CollectionView { IsGrouped = true };
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(new[] { group }, null, null, null, owner);
+				try
+				{
+					var survivor = projection[0];
+					var worker = new System.Threading.Thread(() =>
+					{
+						group.ReplaceLastItem();
+						group.AddRange(0, [1]);
+						group.AddRange(0, [2]);
+					});
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+					await AssertEventually(() => projection.Count == 4);
+					Assert.Equal("Item 2", projection[0].ToString());
+					Assert.Equal("Item 1", projection[1].ToString());
+					Assert.Same(survivor, projection[2]);
+					Assert.Equal("Item 5", projection[3].ToString());
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedIndexedGroupEditsKeepUnchangedSelection()
 		{
 			SetupBuilderCollectionView2();

@@ -264,7 +264,23 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		{
 			if (_container.TryGetTarget(out var container))
 			{
-				container.Dispatcher.DispatchIfRequired(() => OnGroupItemsChanged(group, e));
+				var dispatcher = container.Dispatcher;
+				if (!dispatcher.IsDispatchRequired)
+				{
+					OnGroupItemsChanged(group, e);
+					return;
+				}
+
+				if (_itemTemplate is null && group is not (IList or ICollection) && CanApplyGroupItemsChange(e) &&
+					e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace)
+				{
+					// Later notifications may change these positions before the dispatcher runs.
+					if (!TryCaptureProjectedRows((IEnumerable)group, ref e))
+						e = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
+					dispatcher.Dispatch(() => OnGroupItemsChanged(group, e, rowsCaptured: true));
+				}
+				else
+					dispatcher.Dispatch(() => OnGroupItemsChanged(group, e));
 			}
 		};
 
@@ -567,7 +583,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		return -1;
 	}
 
-	void OnGroupItemsChanged(object group, NotifyCollectionChangedEventArgs e)
+	void OnGroupItemsChanged(object group, NotifyCollectionChangedEventArgs e, bool rowsCaptured = false)
 	{
 		if (!_groupSubscriptions.TryGetValue(group, out var subscription))
 			return;
@@ -586,7 +602,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges;
 		try
 		{
-			if (group is not IList && !TryProjectGroupChange((IEnumerable)group, ref e))
+			if (group is not IList && (!CanApplyDeferredGroupChange(group, e) ||
+				(!rowsCaptured && !TryCaptureProjectedRows((IEnumerable)group, ref e))))
 				Reset(changedGroup: group);
 			else if (e.Action == NotifyCollectionChangedAction.Move)
 				UpdateUntemplatedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e));
@@ -674,7 +691,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	static bool HasSameItemIdentity(object? item, object? other) =>
 		ReferenceEquals(item, other) || (item is ValueType && Equals(item, other));
 
-	bool TryProjectGroupChange(IEnumerable group, ref NotifyCollectionChangedEventArgs change)
+	bool CanApplyDeferredGroupChange(object group, NotifyCollectionChangedEventArgs change)
 	{
 		var oldCount = change.OldItems?.Count ?? 0;
 		foreach (var entry in _groupEntries)
@@ -688,6 +705,11 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				return false;
 		}
 
+		return true;
+	}
+
+	static bool TryCaptureProjectedRows(IEnumerable group, ref NotifyCollectionChangedEventArgs change)
+	{
 		if (change.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace))
 			return true;
 
