@@ -230,10 +230,87 @@ namespace Microsoft.Maui.DeviceTests
 				});
 		}
 
+		[Theory]
+		[InlineData("Subclass")]
+		public async Task WritableAncestorItemPreservesContextObserverOrderWithStableItems(string scenario)
+		{
+			string[] items = ["A", "B"];
+			var previous = new AncestorItemContext { Choice = "A", Items = items };
+			var next = new AncestorItemContext { Choice = "B", Items = ["A", "B"] };
+			var picker = new Picker();
+			var parent = new PickerOptionsHost { BindingContext = previous, Options = items, Content = picker };
+			picker.SetBinding(Picker.ItemsSourceProperty, scenario switch
+			{
+				"Equivalent" => new Binding(nameof(AncestorItemContext.Items), BindingMode.OneWay),
+				"Subclass" => new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))),
+				_ => new Binding(nameof(PickerOptionsHost.Options), BindingMode.OneWay, source: parent)
+			});
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			var source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(AncestorItemContext));
+			TypedBinding<AncestorItemContext, string> BindItem() => new(
+				model => (model.Choice, true), (model, item) => model.Choice = item, null)
+			{ Mode = BindingMode.TwoWay, Source = source };
+			picker.SetBinding(Picker.SelectedItemProperty, scenario == "Composite"
+				? new MultiBinding { Mode = BindingMode.TwoWay, Bindings = [BindItem(), BindItem()], Converter = new WritableFirstValueConverter() }
+				: BindItem());
+
+			if (scenario == "Subclass")
+				await AttachAndRun<StockPickerHandlerSubclass>(picker, VerifyOrder);
+			else
+				await AttachAndRun<PickerHandler>(picker, VerifyOrder);
+
+			async Task VerifyOrder(PickerHandler handler)
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+					observed.Clear();
+					var original = handler._mapper;
+					var calls = 0;
+					if (scenario == "Subclass")
+					{
+						var mapper = new PropertyMapper<IPicker, IPickerHandler>(original);
+						mapper.AppendToMapping(nameof(Picker.ItemsSource), (_, _) => calls++);
+						handler._mapper = mapper;
+					}
+
+					try
+					{
+						parent.BindingContext = next;
+					}
+					finally
+					{
+						handler._mapper = original;
+					}
+
+					Assert.Equal(0, calls);
+					if (scenario == "Equivalent")
+						Assert.Same(next.Items, picker.ItemsSource);
+					Assert.Equal((0, (object)"A"), Assert.Single(observed));
+					Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+					Assert.Equal("A", previous.Choice);
+					Assert.Equal("B", next.Choice);
+				});
+				Assert.Equal("B", await GetPlatformControlText(handler.PlatformView));
+			}
+		}
+
+		public sealed class StockPickerHandlerSubclass : PickerHandler { }
+
+		sealed class WritableFirstValueConverter : IMultiValueConverter
+		{
+			public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) => values[0];
+
+			public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => [value, value];
+		}
+
 		sealed class AncestorItemContext
 		{
 			public string Choice { get; set; }
 			public int Index { get; set; }
+			public string[] Items { get; init; }
 		}
 
 		sealed class SelfItemsPicker : Picker

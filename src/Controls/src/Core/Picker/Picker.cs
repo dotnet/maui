@@ -957,9 +957,6 @@ namespace Microsoft.Maui.Controls
 		bool CanAllowStableAncestorItemsSourceMappingCustomization(BindingBase binding) =>
 #if ANDROID || IOS || MACCATALYST || WINDOWS
 			HasAncestorElementSource(binding) && Handler is PickerHandler handler &&
-#if !ANDROID
-			handler.GetType() == typeof(PickerHandler) &&
-#endif
 			ReferenceEquals(handler._mapper.GetProperty(nameof(IPicker.Items)), PickerHandler.DefaultItemsMapping);
 #else
 			false;
