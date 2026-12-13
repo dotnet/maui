@@ -2301,6 +2301,7 @@ namespace Microsoft.Maui.Controls
 #if IOS || MACCATALYST
 			if (valueChanged && (property == nameof(IView.Opacity)
 				|| property == nameof(Microsoft.Maui.Platform.IContentViewAccessibility.IsInAccessibleTree)
+				|| property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
 				|| (property == nameof(IContentView.Content) && this is IContentView or IRefreshView)))
 			{
 				UpdateHandlerValueWithContentRoleRefresh(property);

@@ -3646,6 +3646,34 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	}
 
 	[Fact]
+	public Task AncestorRoleUsesExclusionAfterUpdateValueOverride() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var button = new Button { Text = "Action" };
+			var buttonHandler = CreateHandler<ExclusionOverrideButtonHandler>(button);
+			var view = new ContentView { Content = button };
+			SemanticProperties.SetDescription(view, "Actions");
+			var handler = CreateHandler<ContentViewHandler>(view);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			AutomationProperties.SetExcludedWithChildren(button, true);
+
+			Assert.False(buttonHandler.PlatformView.AccessibilityElementsHidden);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	sealed class ExclusionOverrideButtonHandler : ButtonHandler
+	{
+		public override void UpdateValue(string property)
+		{
+			base.UpdateValue(property);
+			if (property == AutomationProperties.ExcludedWithChildrenProperty.PropertyName)
+				PlatformView.AccessibilityElementsHidden = false;
+		}
+	}
+
+	[Fact]
 	public async Task ExplicitVisibilityRemapRefreshesAncestorFromFinalState()
 	{
 		var button = new Button { Text = "Action" };
