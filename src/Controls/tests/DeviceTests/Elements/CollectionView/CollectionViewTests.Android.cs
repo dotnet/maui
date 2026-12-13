@@ -2323,6 +2323,51 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task GroupedAdapterSubclassDetachmentHonorsCompatibilitySwitch(bool synchronousCleanup)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				const string switchName = "Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterSubclassDetachment";
+				var previousValue = System.AppContext.TryGetSwitch(switchName, out var synchronous) && synchronous;
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new ObservableCollection<List<string>> { new() { "Initial" } }
+				};
+				using var recyclerView = new CustomDetachmentRecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+
+				System.AppContext.SetSwitch(switchName, synchronousCleanup);
+				try
+				{
+					recyclerView.SetAdapter(adapter);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+				}
+
+				recyclerView.SetAdapter(null);
+				if (!synchronousCleanup)
+				{
+					Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
+					await collectionView.Dispatcher.DispatchAsync(() => adapter.HasStableIds = false);
+				}
+				else
+				{
+					adapter.HasStableIds = false;
+				}
+				Assert.False(adapter.HasStableIds);
+			});
+		}
+
+		sealed class CustomDetachmentRecyclerView(global::Android.Content.Context context) : RecyclerView(context);
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task GroupedAdapterCanDetachFromObserverThatUnregistersItself(bool synchronousCleanup)
 		{
 			SetupBuilder();

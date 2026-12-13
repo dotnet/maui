@@ -27,6 +27,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		HashSet<RecyclerView.AdapterDataObserver> _otherAdapterObservers;
 		bool _otherObserverRemoved;
 		bool _synchronousGroupDetachment;
+		bool _synchronousSubclassDetachment;
 		bool _groupNotificationPending;
 		protected internal TItemsViewSource ItemsSource;
 
@@ -90,6 +91,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_synchronousGroupDetachment = !AppContext.TryGetSwitch(
 					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment", out var synchronous) || synchronous;
+				_synchronousSubclassDetachment = AppContext.TryGetSwitch(
+					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterSubclassDetachment", out var synchronousSubclass)
+					&& synchronousSubclass;
 				groupedSource.UpdateGroupCounts();
 				PrioritizeGroupCountObserver();
 			}
@@ -120,10 +124,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// AndroidX unregisters its own observer before detaching. Defer if an
 				// application observer could still be walking the list after removing itself.
 				// Preserve synchronous reuse when no notification could still be traversing
-				// the observers. Setting UseSynchronousGroupedAdapterDetachment to false
-				// opts into deferral whenever an application observer was removed.
+				// the observers. Custom RecyclerViews defer by default because they can
+				// detach in their own callbacks. UseSynchronousGroupedAdapterSubclassDetachment
+				// opts in when no callback is pending.
 				if (_otherAdapterObservers is not { Count: > 0 } && !_groupCountObserver.IsDispatching
-					&& recyclerView.GetType() == typeof(RecyclerView)
+					&& (recyclerView.GetType() == typeof(RecyclerView)
+						|| _synchronousGroupDetachment && _synchronousSubclassDetachment && !_groupNotificationPending)
 					&& (!_otherObserverRemoved
 						|| _synchronousGroupDetachment && !_groupNotificationPending))
 					StopObservingGroupCounts();
