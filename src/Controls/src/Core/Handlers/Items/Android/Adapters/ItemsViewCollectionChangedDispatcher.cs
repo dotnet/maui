@@ -1188,8 +1188,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_deliveringSelection || IsReorderingAhead || _indexScroll is not null ||
 				_collectionView is not { IsGrouped: true,
 					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } view ||
-				(view.AnchorMode != ScrollAnchorMode.None &&
-					(!HasScrollAnchor(view) || view.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView)) ||
+				(view.AnchorMode != ScrollAnchorMode.None && !HasScrollAnchor(view)) ||
 				!IsSynchronousAppendEnabled() || _pending.Count == 0 || _pending.Count != _pendingChangeCount ||
 				_pendingMainThreadChangeCount != 0 || GroupedSource is not { HasOnlyGroupedItems: true } grouped)
 				return false;

@@ -39,8 +39,7 @@ namespace Microsoft.Maui.Controls
 	/// In all three scroll modes with this anchor mode, the switch also lets an append of new list groups to the root precede indexed
 	/// background replacements in one or more uniquely occurring child groups, provided the append does not repeat
 	/// any of those groups.
-	/// With an anchor enabled, this root append compatibility also applies in
-	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> and <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>.
+	/// This root append compatibility also applies with a start or end anchor enabled.
 	/// With the same anchor mode, the switch also restores synchronous insertions after every queued replacement
 	/// range in <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> in an ungrouped collection or a
 	/// uniquely occurring group.

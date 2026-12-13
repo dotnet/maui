@@ -3366,12 +3366,22 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start)]
 		[InlineData(true, false, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.End)]
+		[InlineData(false, false, ItemsUpdatingScrollMode.KeepLastItemInView, ScrollAnchorMode.Start)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepLastItemInView, ScrollAnchorMode.Start)]
+		[InlineData(true, false, ItemsUpdatingScrollMode.KeepLastItemInView, ScrollAnchorMode.End)]
 		public Task RootAppendCompatibilityPreservesPendingChildReplacement(bool synchronous, bool repeated,
 			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
 		{
-			var first = new ObservableCollection<object> { "a", "b", "c" };
-			var added = repeated ? first : new ObservableCollection<object> { "d" };
-			var groups = new ObservableCollection<ObservableCollection<object>> { first };
+			var checkOffscreen = anchorMode != ScrollAnchorMode.None && scrollMode == ItemsUpdatingScrollMode.KeepLastItemInView;
+			var first = new ObservableCollection<object>(checkOffscreen
+				? Enumerable.Range(0, 100).Select(i => (object)i.ToString())
+				: new object[] { "a", "b", "c" });
+			ICollection<object> added = repeated ? first : checkOffscreen
+				? new List<object> { "d" }
+				: new ObservableCollection<object> { "d" };
+			var groups = new ObservableCollection<IEnumerable<object>> { first };
+			var count = first.Count;
+			var before = string.Join(",", first);
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
 			view.AnchorMode = anchorMode;
@@ -3384,7 +3394,11 @@ namespace Microsoft.Maui.DeviceTests
 				try
 				{
 					Layout(recycler);
-					Task.Run(() => first[0] = "x").GetAwaiter().GetResult();
+					var replacementIndex = checkOffscreen && recycler.FindViewHolderForAdapterPosition(count - 1) is null
+						? count - 1 : 0;
+					if (checkOffscreen)
+						Assert.Null(recycler.FindViewHolderForAdapterPosition(replacementIndex));
+					Task.Run(() => first[replacementIndex] = "x").GetAwaiter().GetResult();
 					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
 					AppContext.TryGetSwitch(switchName, out var originalValue);
 					try
@@ -3397,13 +3411,18 @@ namespace Microsoft.Maui.DeviceTests
 						AppContext.SetSwitch(switchName, originalValue);
 					}
 					var inline = synchronous && !repeated;
-					Assert.Equal(inline ? 4 : 3, adapter.ItemCount);
-					Assert.Equal(inline ? 3 : -1, adapter.GetPositionForItem("d"));
-					Assert.Equal(inline ? new[] { "insert:3:1|a,b,c,d" } : Array.Empty<string>(), observer.Events);
+					var inlineInsert = $"insert:{count}:1|{before},d";
+					Assert.Equal(inline ? count + 1 : count, adapter.ItemCount);
+					Assert.Equal(inline ? count : -1, adapter.GetPositionForItem("d"));
+					Assert.Equal(inline ? new[] { inlineInsert } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
 					Assert.Equal(groups.SelectMany(group => group), Items(adapter.ItemsSource));
-					Assert.Equal(inline ? new[] { "insert:3:1|a,b,c,d", "change:0:1|x,b,c,d" } :
-						new[] { "change:0:1|x,b,c", repeated ? "insert:3:3|x,b,c,x,b,c" : "insert:3:1|x,b,c,d" }, observer.Events);
+					var after = string.Join(",", first);
+					Assert.Equal(inline ? new[] { inlineInsert, $"change:{replacementIndex}:1|{after},d" } :
+						new[] { $"change:{replacementIndex}:1|{after}", $"insert:{count}:{added.Count}|{after},{string.Join(",", added)}" },
+						observer.Events);
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
 				}
 				finally
 				{
