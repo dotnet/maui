@@ -117,9 +117,12 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		if (((IElementHandler)handler).PlatformView is null)
 			return;
 
-		if (handler.HasUntemplatedGroupedRows && handler.GroupedRows is { } rows && rows.ObservesChanges != itemsView.IsItemTapEnabled)
+		if (handler.GroupedRows is { } rows)
 		{
-			handler.UpdateItemsSourcePreservingViewport();
+			if (handler.HasUntemplatedGroupedRows && rows.ObservesChanges != itemsView.IsItemTapEnabled)
+				handler.UpdateItemsSourcePreservingViewport();
+			else if (itemsView.IsItemTapEnabled)
+				rows.TrackTapObservation();
 		}
 
 		handler.UpdateItemInvokedEnabled();
@@ -807,9 +810,9 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		}
 	}
 
-	internal void UpdateUntemplatedGroupedRows(GroupedItemTemplateCollection2 rows, Action notifyChange)
+	internal void UpdateGroupedRows(GroupedItemTemplateCollection2 rows, Action notifyChange)
 	{
-		if (!HasUntemplatedGroupedRows || !ReferenceEquals(GroupedRows, rows) || _ignorePlatformSelectionChange ||
+		if (!ReferenceEquals(GroupedRows, rows) || _ignorePlatformSelectionChange ||
 			((IElementHandler)this).PlatformView is not WItemsView platformView ||
 			((IElementHandler)this).VirtualView is not SelectableItemsView
 			{ SelectionMode: SelectionMode.Single or SelectionMode.Multiple } itemsView)
@@ -844,7 +847,8 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 			else
 			{
 				_selectionDirty = true;
-				PruneUnloadedGroupedSelection(itemsView, rows);
+				if (HasUntemplatedGroupedRows)
+					PruneUnloadedGroupedSelection(itemsView, rows);
 			}
 		}
 	}

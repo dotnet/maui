@@ -1658,6 +1658,41 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task TemplatedProjectedRowKeepsSelectionAfterTapOptOutAndSiblingAppend()
+		{
+			SetupBuilderCollectionView2();
+			var groups = new ObservableCollection<IEnumerable> { Enumerable.Range(0, 1).Select(i => new GeneratedRow(i)) };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemTemplate = new DataTemplate(() => new Label()),
+				ItemsSource = groups
+			};
+			EventHandler<ItemTappedEventArgs> observer = (_, _) => { };
+			collectionView.ItemTapped += observer;
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				var selected = Assert.IsType<ItemTemplateContext2>(rows[0]);
+				collectionView.SelectedItems.Add(selected.Item);
+				await AssertEventually(() => platform.SelectedItems.Count() == 1);
+
+				collectionView.ItemTapped -= observer;
+				groups.Add(new[] { "Sibling" });
+				Assert.Same(selected, rows[0]);
+				Assert.Same(selected, Assert.Single(platform.SelectedItems));
+				Assert.Same(selected.Item, Assert.Single(collectionView.SelectedItems));
+
+				collectionView.SelectedItems.Clear();
+				groups.Add(new[] { "Another sibling" });
+				Assert.NotSame(selected, rows[0]);
+			});
+		}
+
+		[Fact]
 		public async Task UntemplatedGroupingRefreshesQueuedChildInsertAfterTapOptOut()
 		{
 			SetupBuilderCollectionView2();

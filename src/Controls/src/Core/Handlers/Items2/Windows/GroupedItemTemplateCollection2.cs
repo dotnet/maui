@@ -39,6 +39,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	bool _isCleanedUp;
 	bool _updatingGroupItems;
 	bool _resetAfterGroupUpdate;
+	bool _hasObservedTaps;
 	List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? _pendingGroupChanges;
 	List<object?>? _pendingOuterGroups;
 	Dictionary<object, List<object>>? _pendingGroupRows;
@@ -129,6 +130,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		_mauiContext = mauiContext;
 		_groupsChanged = OnGroupsChanged;
 		ObservesChanges = observeChanges;
+		_hasObservedTaps = container is SelectableItemsView { IsItemTapEnabled: true };
 
 		var groups = RebuildFlatList(previousUntemplatedRows);
 		UpdateGroupSubscriptions(groups);
@@ -339,6 +341,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		!_outerSnapshotChanged && Volatile.Read(ref _queuedOuterChanges) == 0 &&
 		(source is not ICollection collection || collection.Count == _outerSourceCount);
 
+	internal void TrackTapObservation() => _hasObservedTaps = true;
+
 	static IEnumerable GetDisplayedGroups(List<GroupEntry> entries)
 	{
 		foreach (var entry in entries)
@@ -349,7 +353,12 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		NotifyCollectionChangedEventArgs? change, object? changedGroup,
 		List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? pendingChanges)
 	{
-		if (!ShouldPreserveDeferredRows())
+		var preserveAll = ShouldPreserveDeferredRows();
+		SelectableItemsView? selection = null;
+		if (!preserveAll && (!_hasObservedTaps || _itemTemplate is null || !_container.TryGetTarget(out var container) ||
+			(selection = container as SelectableItemsView) is not
+				({ SelectionMode: SelectionMode.Single, SelectedItem: not null } or
+				 { SelectionMode: SelectionMode.Multiple, SelectedItems.Count: > 0 })))
 			return null;
 
 		Dictionary<int, (object Group, object?[] Items)>? snapshots = null;
@@ -361,7 +370,8 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 			if (entry.Group is not IList && !ReferenceEquals(entry.Group, changedGroup) &&
 				(entry.Group is not ICollection collection || collection.Count == entry.ItemCount ||
-					HasDeferredGroupChanged(entry.Group)))
+					HasDeferredGroupChanged(entry.Group)) &&
+				(preserveAll || HasSelectedRow(selection!, rowIndex, entry.ItemCount)))
 			{
 				var newPosition = MapSourceIndex(entry.SourceIndex, change);
 				if (pendingChanges is not null)
@@ -394,6 +404,20 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		}
 
 		return snapshots;
+	}
+
+	bool HasSelectedRow(SelectableItemsView selection, int firstRow, int count)
+	{
+		for (var i = 0; i < count; i++)
+		{
+			if (Items[firstRow + i] is ItemTemplateContext2 { Item: { } item } &&
+				(selection.SelectionMode == SelectionMode.Single
+					? Equals(selection.SelectedItem, item)
+					: selection.SelectedItems.Contains(item)))
+				return true;
+		}
+
+		return false;
 	}
 
 	static int MapSourceIndex(int index, NotifyCollectionChangedEventArgs? change)
@@ -737,7 +761,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				(!rowsCaptured && !TryCaptureProjectedRows((IEnumerable)group, ref e))))
 				Reset(changedGroup: group);
 			else if (e.Action == NotifyCollectionChangedAction.Move)
-				UpdateUntemplatedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e));
+				UpdateGroupedRows(() => ApplyGroupItemsChange(group, subscription.Occurrences, e));
 			else
 				ApplyGroupItemsChange(group, subscription.Occurrences, e);
 		}
@@ -1138,12 +1162,13 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		if (replacement is not null)
 			(replacementGroupRows ??= new(ReferenceEqualityComparer.Instance))[changedGroup!] = replacement;
 
-		UpdateUntemplatedRows(() =>
+		var deferredRows = outerChange is not null || changedGroup is not null || pendingChanges is not null
+			? CaptureDeferredRows(outerChange, changedGroup, pendingChanges)
+			: null;
+		var restoreTemplatedSelection = _itemTemplate is not null && deferredRows is not null && !ShouldPreserveDeferredRows();
+		UpdateGroupedRows(() =>
 		{
 			_suppressNotifications = true;
-			var deferredRows = outerChange is not null || changedGroup is not null || pendingChanges is not null
-				? CaptureDeferredRows(outerChange, changedGroup, pendingChanges)
-				: null;
 			var childOnly = outerChange is null &&
 				(changedGroup is not null || pendingChanges is { Count: > 0 }) &&
 				(pendingChanges is null || pendingChanges.TrueForAll(change => change.OuterChange is null && change.ChangedGroup is not null));
@@ -1163,15 +1188,15 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 			UpdateGroupSubscriptions(currentGroups);
 			OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
-		});
+		}, restoreTemplatedSelection);
 	}
 
-	void UpdateUntemplatedRows(Action notifyChange)
+	void UpdateGroupedRows(Action notifyChange, bool restoreTemplatedSelection = false)
 	{
-		if (_itemTemplate is null && _container.TryGetTarget(out var container) &&
+		if ((_itemTemplate is null || restoreTemplatedSelection) && _container.TryGetTarget(out var container) &&
 			container is CollectionView { Handler: CollectionViewHandler2 handler })
 		{
-			handler.UpdateUntemplatedGroupedRows(this, notifyChange);
+			handler.UpdateGroupedRows(this, notifyChange);
 		}
 		else
 		{
