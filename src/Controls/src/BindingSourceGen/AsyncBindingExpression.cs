@@ -143,6 +143,13 @@ public static class AsyncBindingExpression
 				&& !UsesPreservedConditionalReceiver(node.Expression))
 				receiver = Track(receiver, symbol.Name, required: symbol is not IMethodSymbol { MethodKind: MethodKind.ReducedExtension }
 					&& model.GetTypeInfo(node.Expression).Type is { IsReferenceType: true });
+			else if (_trackDependencies && symbol is null && model.GetTypeInfo(node.Expression).Type?.TypeKind == TypeKind.Dynamic
+				&& !UsesPreservedConditionalReceiver(node.Expression))
+			{
+				// Bind the tracking call statically, but keep the caller's member access dynamic.
+				var tracked = Track(SyntaxFactory.ParseExpression($"(object?)({receiver})"), node.Name.Identifier.ValueText);
+				receiver = SyntaxFactory.ParseExpression($"((dynamic){tracked})");
+			}
 			if (symbol is IMethodSymbol { ReducedFrom: { } extension } method
 				&& extension.Parameters[0].RefKind == RefKind.None
 				&& model.GetTypeInfo(node).ConvertedType is INamedTypeSymbol { DelegateInvokeMethod: { } invoke } delegateType

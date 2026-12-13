@@ -129,6 +129,36 @@ public class AsyncBindingTests
 		Assert.Equal(("count: 1", 1), Assert.IsType<(string, int)>(RunScenario(source)));
 	}
 
+	[Fact]
+	public void ExplicitAsyncGetterObservesDynamicMemberAfterAwait()
+	{
+		const string source = """
+			using System.Dynamic;
+			using System.Threading.Tasks;
+			using Microsoft.Maui.Controls;
+			public sealed class VM
+			{
+				readonly dynamic _user = new ExpandoObject();
+				public VM() => Rename("initial");
+				public Task<dynamic> ReadAsync() => Task.FromResult<dynamic>(_user);
+				public void Rename(string name) => _user.Name = name;
+			}
+			public static class Scenario
+			{
+				public static (string, string) Run()
+				{
+					var vm = new VM();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static async (VM vm) => (string)(await vm.ReadAsync()).Name);
+					var initial = label.Text;
+					vm.Rename("updated");
+					return (initial, label.Text);
+				}
+			}
+			""";
+		Assert.Equal(("initial", "updated"), Assert.IsType<(string, string)>(RunScenario(source)));
+	}
+
 	[Theory]
 	[InlineData("public void Refresh() => Calls++;", "", "Refresh()", 1, 0)]
 	[InlineData("", "namespace Extensions { public static class Helpers { public static void Refresh(this Child child) => child.Calls++; } }", "Refresh()", 1, 0)]
@@ -1410,6 +1440,8 @@ public class AsyncBindingTests
 		var compilation = ((CSharpCompilation)SourceGenHelpers.CreateCompilation(source))
 			.AddReferences(MetadataReference.CreateFromFile(typeof(System.ComponentModel.INotifyPropertyChanged).Assembly.Location))
 			.AddReferences(MetadataReference.CreateFromFile(typeof(Enumerable).Assembly.Location))
+			.AddReferences(MetadataReference.CreateFromFile(typeof(System.Dynamic.ExpandoObject).Assembly.Location),
+				MetadataReference.CreateFromFile(typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location))
 			.WithAssemblyName($"AsyncBinding_{Guid.NewGuid():N}")
 			.WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 		var driver = SourceGenHelpers.CreateDriver([new BindingSourceGenerator().AsSourceGenerator()]);
