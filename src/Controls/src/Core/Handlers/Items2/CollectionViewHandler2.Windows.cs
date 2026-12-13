@@ -291,7 +291,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				out var matchedGroup, out var groupAtSourceIndex, out var groupCount);
 			// Even a notifying deferred enumerable can materialize new group objects every time it is read.
 			// A stable replacement at the same slot is not the displayed group.
-			if (!matchedGroup && source is not null and not ICollection && groupAtSourceIndex is not null &&
+			if (!matchedGroup && source is not null and not IList && groupAtSourceIndex is not null &&
 				projection is not null && groupCount == projection.GroupCount &&
 				groupAtSourceIndex.GetType() == group.Group.GetType() &&
 				!projection.HasDisplayedGroup(groupAtSourceIndex) &&

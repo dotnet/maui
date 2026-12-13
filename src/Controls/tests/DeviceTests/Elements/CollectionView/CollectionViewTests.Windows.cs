@@ -732,6 +732,53 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task CountableOuterSourceReportsDisplayedIndexOnlyForRegeneratedGroups(bool templated, bool replace)
+		{
+			SetupBuilderCollectionView2();
+			var group = new[] { "A", "B" };
+			var source = new CountableProjectingOuterSource(replace ? () => group : () => new[] { "A", "B" });
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				ItemsSource = source,
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null
+			};
+			var taps = new List<ItemTappedEventArgs>();
+			collectionView.ItemTapped += (_, args) => taps.Add(args);
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				if (replace)
+					group = new[] { "A", "B" };
+
+				handler.ReportItemTapped(1);
+				await AssertEventually(() => taps.Count > 0);
+
+				var tap = Assert.Single(taps);
+				Assert.Equal("B", tap.Item);
+				Assert.Equal(replace ? -1 : 2, tap.ItemIndex);
+			});
+		}
+
+		sealed class CountableProjectingOuterSource(Func<string[]> createGroup) : ICollection
+		{
+			public int Count => 1;
+			public bool IsSynchronized => false;
+			public object SyncRoot => this;
+
+			public IEnumerator GetEnumerator()
+			{
+				yield return createGroup();
+			}
+
+			public void CopyTo(Array array, int index) => array.SetValue(createGroup(), index);
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task NotifyingDeferredOuterSourceReportsDisplayedGroupedItemIndex(bool templated)
