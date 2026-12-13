@@ -464,7 +464,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// iOS/MacCatalyst: UIKit does not reset ContentOffset during ReloadData.
 			// ResetScrollTracking must run before the assignment so the UIKit-triggered
 			// scrollViewDidScroll callback computes delta from zero, not the stale previous offset.
-			if (CollectionView.ContentOffset != CoreGraphics.CGPoint.Empty)
+			if (ShouldResetContentOffsetAfterReload && CollectionView.ContentOffset != CoreGraphics.CGPoint.Empty)
 			{
 				(Delegator as IScrollTrackingDelegator)?.ResetScrollTracking();
 				CollectionView.ContentOffset = CoreGraphics.CGPoint.Empty;
@@ -472,6 +472,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			(ItemsView as IView)?.InvalidateMeasure();
 		}
+
+		private protected virtual bool ShouldResetContentOffsetAfterReload => true;
 
 		public virtual void UpdateFlowDirection()
 		{

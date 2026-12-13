@@ -486,6 +486,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			ItemsView?.SetIsDragging(false);
 		}
 
+		// Vertical carousels repair the offset after resetting managed selection, while callbacks can redirect it.
+		private protected override bool ShouldResetContentOffsetAfterReload =>
+			!InitialPositionSet || IsHorizontal || ItemsSource is not { ItemCount: > 0 };
+
 		public override void UpdateItemsSource()
 		{
 			var current = ItemsView;
@@ -493,6 +497,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool resetNativeOffset = current is not null &&
 				(current.Position != 0 ||
 					_gotoPosition >= 0 || _scrollToTarget >= 0 || _positionBeforeBoundsChange >= 0 ||
+					(!IsHorizontal && CollectionView.ContentOffset.Y != 0) ||
 					(InitialPositionSet && IsScrollInteractionActive()) ||
 					(IsHorizontal ? current.PeekAreaInsets.HorizontalThickness : current.PeekAreaInsets.VerticalThickness) != 0);
 			UnsubscribeCollectionItemsSourceChanged(ItemsSource);
