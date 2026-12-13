@@ -1193,7 +1193,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			  (!view.IsGrouped || (!snapshot.IsGroupedRoot && GroupedSource?.IsUniqueGroupSnapshot(snapshot) == true))) ||
 			 (_carouselView is { Position: var position } && position < snapshot.Count - change.OldItems.Count &&
 			  UsesSynchronousCarouselStructuralCompatibility(snapshot,
-				  allowKeepItemsInView: position >= 0 && change.OldStartingIndex > position))) &&
+				  allowKeepItemsInView: position >= 0 && change.OldStartingIndex > position,
+				  allowKeepLastItemInView: position >= 0 && change.OldStartingIndex > position &&
+					  snapshot.OriginalCollection is IList))) &&
 			HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex;
 
 		static bool HasScrollAnchor(CollectionView view) =>
