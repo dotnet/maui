@@ -3263,6 +3263,57 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
+		public async Task QueuedProjectedResetThenInsertDoesNotDuplicateRow(bool useItems2, bool grouped)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var items = new ObservableGeneratingGroup();
+			var collectionView = new CollectionView { IsGrouped = grouped, ItemsSource = grouped ? new[] { items } : items };
+			collectionView.ItemTapped += (_, _) => { };
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+#pragma warning restore CS0618
+				using var first = NSIndexPath.FromItemSection(0, 0);
+				Assert.Equal(2, source.ItemCount);
+				Assert.Equal("Item 0", source[first].ToString());
+
+				var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				var resetCount = -1;
+				var worker = new System.Threading.Thread(() =>
+				{
+					items.Clear();
+					// Observe the reset before the queued insert can hide a premature rematerialization.
+					NSRunLoop.Main.BeginInvokeOnMainThread(() => resetCount = source.ItemCount);
+					items.InsertFirst(2);
+					NSRunLoop.Main.BeginInvokeOnMainThread(drained.SetResult);
+				});
+				worker.Start();
+				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+				await drained.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+				Assert.Equal(0, resetCount);
+				Assert.Equal(1, source.ItemCount);
+				Assert.Equal("Item 2", source[first].ToString());
+			});
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
 		public async Task EnablingItemTappedDoesNotReplayQueuedInsert(bool useItems2, bool grouped)
 		{
 #pragma warning disable CS0618 // This test intentionally covers the legacy handler.
@@ -3313,6 +3364,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void ReplaceLastItem() => _items[^1]++;
 			public void InsertFirst(int item) => _items.Insert(0, item);
+			public void Clear() => _items.Clear();
 
 			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged
 			{
