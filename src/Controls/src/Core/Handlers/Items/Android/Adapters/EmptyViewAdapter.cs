@@ -645,7 +645,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Grid { Count: 0 } grid when !hasStatesOrTriggers && !inheritsDisabled && HasNoGridDefinitions(grid) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(property == VisualElement.ZIndexProperty || property == Element.AutomationIdProperty ||
-							property == VisualElement.RotationProperty) && HasExplicitSource(binding) ||
+							IsTransformProperty(property)) && HasExplicitSource(binding) ||
 						IsExplicitSourceLeafGridBinding(property, binding)),
 				Grid { Count: 0 } => element.HasBindingsOtherThan(hasStatesOrTriggers
 					? IsExplicitSourceLeafGridBinding
@@ -689,7 +689,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(IsPresentationProperty(property) || IsTransformProperty(property) ||
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
 						HasExplicitSource(binding)),
-				Grid { Count: > 1 } grid when element.GetType() == typeof(Grid) && !hasStatesOrTriggers && HasOnlyEmptyGridChildren(grid) =>
+				Layout { Count: > 1 } container when !hasStatesOrTriggers &&
+					(element.GetType() == typeof(Grid) || element.GetType() == typeof(VerticalStackLayout)) &&
+					HasOnlyEmptyGridChildren(container) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(IsPresentationProperty(property) || IsTransformProperty(property) ||
 							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
@@ -753,15 +755,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		static bool HasOnlyEmptyGridChildren(Grid grid)
+		static bool HasOnlyEmptyGridChildren(Layout layout)
 		{
 			// Definitions have their own bindings and are not visited by the logical-child scan.
-			if (!HasNoGridDefinitions(grid))
+			if (layout is Grid grid && !HasNoGridDefinitions(grid))
 				return false;
 
-			for (int i = 0; i < grid.Count; i++)
+			for (int i = 0; i < layout.Count; i++)
 			{
-				if (grid[i] is not Grid { Count: 0 } child || child.GetType() != typeof(Grid) ||
+				if (layout[i] is not Grid { Count: 0 } child || child.GetType() != typeof(Grid) ||
 					!HasNoGridDefinitions(child) || HasStatesOrTriggers(child))
 					return false;
 			}
