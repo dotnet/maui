@@ -230,6 +230,12 @@ namespace Microsoft.Maui.Controls
 			OnScrollToRequested(new ScrollToRequestEventArgs(index, groupIndex, position, animate));
 		}
 
+		internal void SendScrollToRequested(ScrollToRequestEventArgs args)
+		{
+			if (!DismissScroll())
+				OnScrollToRequested(args);
+		}
+
 		/// <summary>
 		/// Scrolls the items view to the specified data item.
 		/// </summary>
