@@ -455,16 +455,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				if (_pendingNativeRangeChanges is { } ranges)
 				{
-					// Preserve already published rows when a disjoint managed update shifts them.
+					// Map the published rows to their new positions. A managed insertion
+					// inside a fragment also publishes the inserted rows.
 					for (int n = ranges.Count - 1; n >= 0; n--)
 					{
 						var range = ranges[n];
 						if (position >= range.End)
 							break;
 
-						var shiftedStart = (long)range.Start + change;
-						if ((long)position - Math.Min(change, 0) <= range.Start && shiftedStart is >= 0 and <= int.MaxValue)
-							ranges[n] = ((int)shiftedStart, range.End + change);
+						var start = range.Start <= position ? range.Start : Math.Max(position, (long)range.Start + change);
+						var end = Math.Max(position, range.End + change);
+						if (start < end && start <= int.MaxValue)
+							ranges[n] = ((int)start, end);
 						else
 							ranges.RemoveAt(n);
 					}

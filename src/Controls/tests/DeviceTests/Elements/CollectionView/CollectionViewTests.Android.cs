@@ -4635,6 +4635,50 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0, true)]
+		[InlineData(1, true)]
+		[InlineData(1, false)]
+		public async Task GroupRemovalAfterManagedInsertInsideNativeRange(int insertIndex, bool completeCoverage)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var prefix = new ObservableCollection<string> { "M" };
+				var first = new List<string> { "A", "B", "C" };
+				var second = new List<string> { "D" };
+				var groups = new ObservableCollection<IList<string>> { prefix, first, second };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					second.AddRange(first.GetRange(1, 2));
+					first.RemoveRange(1, 2);
+					adapter.NotifyItemRangeChanged(0, 3);
+					prefix.Insert(insertIndex, "N");
+					if (completeCoverage)
+						adapter.NotifyItemRangeChanged(4, 2);
+
+					groups.RemoveAt(1);
+					if (completeCoverage)
+						Assert.Equal((2, 1), Assert.Single(observer.Removals));
+					else
+						Assert.Empty(observer.Removals);
+					Assert.Equal(completeCoverage ? 0 : 1, observer.ResetCount);
+					Assert.Equal(5, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemovingGroupAtDisputedStartResetsRatherThanPublishingInvalidRange()
 		{
