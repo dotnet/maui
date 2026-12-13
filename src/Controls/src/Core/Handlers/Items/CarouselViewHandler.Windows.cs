@@ -657,8 +657,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		bool IsInitialVerticalLoopSelectionActive(CarouselView itemsView) =>
-			_initialVerticalLoopScrollPending && CollectionViewSource is not null
-				&& ReferenceEquals(((IElementHandler)this).VirtualView, itemsView);
+			_initialVerticalLoopScrollPending && ReferenceEquals(((IElementHandler)this).VirtualView, itemsView);
 
 		void CancelInitialVerticalLoopScroll()
 		{
@@ -689,7 +688,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if (!_initialVerticalLoopScrollPending || !InitialPositionSet || _collectionItemsSource is not null
+			if (!_initialVerticalLoopScrollPending || !InitialPositionSet || _isInternalPositionUpdate
+				|| CollectionViewSource is null || _collectionItemsSource is not null
 				|| _loopableCollectionView?.RealCount is not > 0
 				|| _scrollViewer?.ViewportHeight is not > 0
 				|| ListViewBase?.ItemsPanelRoot is not ItemsStackPanel panel
@@ -741,7 +741,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void CompleteInitialVerticalLoopScroll()
 		{
 			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
-			if (itemsView?.Loop != true || _loopableCollectionView?.RealCount is not > 0
+			var source = CollectionViewSource;
+			if (itemsView?.Loop != true || source is null || _loopableCollectionView?.RealCount is not > 0
 				|| _initialVerticalLoopIndex < 0
 				|| _scrollViewer?.VerticalOffset is not > 0
 				|| ListViewBase.ItemsPanelRoot is not ItemsStackPanel panel
@@ -754,7 +755,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var centerWithoutSnapPoints = CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
 			_initialVerticalLoopIndex = -1;
 			_initialVerticalLoopScrollSettled = false;
-			ListViewBase.LayoutUpdated -= OnInitialVerticalLoopLayoutUpdated;
 
 			// PositionChanged runs before the Position mapper. Preserve any selection
 			// made by that callback before allowing a mapper to scroll again.
@@ -768,10 +768,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				_isInternalPositionUpdate = wasInternalPositionUpdate;
 			}
-			if (!IsInitialVerticalLoopSelectionActive(itemsView))
+			// A replacement source needs a fresh target. Keep the layout callback
+			// registered so it can also resume when a temporarily null source returns.
+			if (!IsInitialVerticalLoopSelectionActive(itemsView) || !ReferenceEquals(CollectionViewSource, source))
 				return;
 
-			_initialVerticalLoopScrollPending = false;
+			CancelInitialVerticalLoopScroll();
 			if (!ReferenceEquals(itemsView.CurrentItem, previousItem)
 				&& GetItemPositionInCarousel(itemsView.CurrentItem) >= 0)
 			{
