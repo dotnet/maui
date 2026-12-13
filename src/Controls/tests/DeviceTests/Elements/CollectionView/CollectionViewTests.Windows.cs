@@ -46,15 +46,17 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
-		readonly struct BoxedObservableGroup(ObservableCollection<string> items) : IEnumerable, INotifyCollectionChanged
+		readonly struct BoxedObservableGroup(IEnumerable rows, ObservableCollection<string> items) : IEnumerable, INotifyCollectionChanged
 		{
+			public BoxedObservableGroup(ObservableCollection<string> items) : this(items, items) { }
+
 			public event NotifyCollectionChangedEventHandler CollectionChanged
 			{
 				add => items.CollectionChanged += value;
 				remove => items.CollectionChanged -= value;
 			}
 
-			public IEnumerator GetEnumerator() => items.GetEnumerator();
+			public IEnumerator GetEnumerator() => rows.GetEnumerator();
 		}
 
 		[Fact]
@@ -1609,6 +1611,40 @@ namespace Microsoft.Maui.DeviceTests
 				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
 				Assert.Same(selected, rows[0]);
 				Assert.Same(selected, Assert.Single(platform.SelectedItems));
+				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		[Fact]
+		public async Task UntemplatedReboxedProjectedGroupKeepsSelectionAndTracksEditsOnTapOptIn()
+		{
+			SetupBuilderCollectionView2();
+			var items = new ObservableCollection<string> { "A" };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new ObservableCollection<BoxedObservableGroup>
+				{
+					new(items.Select((_, index) => new GeneratedRow(index)), items)
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
+			{
+				var platform = handler.PlatformView;
+				var selected = ((UI.Xaml.Data.ICollectionView)platform.ItemsSource)[0];
+				collectionView.SelectedItems.Add(selected);
+				await AssertEventually(() => platform.SelectedItems.Count() == 1);
+
+				collectionView.ItemTapped += (_, _) => { };
+				var rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
+				Assert.Same(selected, rows[0]);
+				Assert.Same(selected, Assert.Single(platform.SelectedItems));
+
+				items.Add("B");
+				Assert.Equal(2, rows.Count);
+				Assert.Same(selected, rows[0]);
 				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
 			});
 		}

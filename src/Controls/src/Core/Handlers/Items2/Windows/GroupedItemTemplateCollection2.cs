@@ -488,6 +488,27 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 					group = snapshot.Group;
 			}
 
+			GroupEntry? previousGroup = null;
+			var firstPreviousRow = previousRow;
+			if (shiftedPositions is not null)
+			{
+				if (shiftedPositions.TryGetValue(sourceIndex, out var previous))
+					(previousGroup, firstPreviousRow) = previous;
+			}
+			else if (previousUntemplatedRows is not null && groupIndex < previousUntemplatedRows._groupEntries.Count)
+			{
+				previousGroup = previousUntemplatedRows._groupEntries[groupIndex];
+				previousRow += previousGroup.ItemCount;
+			}
+
+			// Reuse displayed rows unless a notification makes the snapshot stale on opt-in.
+			var reusePreviousRows = previousGroup is not null && itemsList is not IList &&
+				(!ObservesChanges || itemsList is not ICollection) &&
+				IsSameGroup(previousGroup.Group, group) &&
+				(!ObservesChanges || !previousUntemplatedRows!.HasDeferredGroupChanged(previousGroup.Group));
+			if (reusePreviousRows && group is ValueType and INotifyCollectionChanged)
+				group = previousGroup!.Group;
+
 			int occurrence;
 			if (group.GetType().IsValueType)
 			{
@@ -527,18 +548,6 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				Items.Add(header);
 			}
 
-			GroupEntry? previousGroup = null;
-			var firstPreviousRow = previousRow;
-			if (shiftedPositions is not null)
-			{
-				if (shiftedPositions.TryGetValue(sourceIndex, out var previous))
-					(previousGroup, firstPreviousRow) = previous;
-			}
-			else if (previousUntemplatedRows is not null && groupIndex < previousUntemplatedRows._groupEntries.Count)
-			{
-				previousGroup = previousUntemplatedRows._groupEntries[groupIndex];
-				previousRow += previousGroup.ItemCount;
-			}
 			// A deferred group may generate new instances each time. The observer switch must not
 			// replace displayed rows; refresh notifying groups on opt-in only if their snapshot is no longer current.
 			if (retainedRows is not null)
@@ -551,17 +560,13 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 					Items.Add(row);
 				}
 			}
-			else if (previousGroup is not null && itemsList is not IList &&
-				(!ObservesChanges || itemsList is not ICollection) &&
-				IsSameGroup(previousGroup.Group, group) &&
-				(!ObservesChanges || itemsList is not INotifyCollectionChanged ||
-					(ReferenceEquals(previousGroup.Group, group) && !previousUntemplatedRows!.HasDeferredGroupChanged(group))))
+			else if (reusePreviousRows)
 			{
-				if (!ObservesChanges && previousUntemplatedRows!.HasDeferredGroupChanged(previousGroup.Group))
+				if (!ObservesChanges && previousUntemplatedRows!.HasDeferredGroupChanged(previousGroup!.Group))
 					(_changedDeferredGroups ??= new(ReferenceEqualityComparer.Instance)).Add(group);
 
-				groupEntry.ItemCount = previousGroup.ItemCount;
-				for (int i = 0; i < previousGroup.ItemCount; i++)
+				groupEntry.ItemCount = previousGroup!.ItemCount;
+				for (int i = 0; i < groupEntry.ItemCount; i++)
 					Items.Add(previousUntemplatedRows![firstPreviousRow + i]);
 			}
 			else
