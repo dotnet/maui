@@ -112,7 +112,13 @@ internal static class ExpressionAnalyzer
 
 		public string Rewrite(string expression)
 		{
-			var rewritten = Visit(SyntaxFactory.ParseExpression(expression))!;
+			var syntax = hasCancellationToken
+				? SetPropertyHelpers.ParseBindingExpression(expression)
+				: SyntaxFactory.ParseExpression(expression);
+			foreach (var token in syntax.DescendantTokens())
+				if (token.IsKind(SyntaxKind.IdentifierToken))
+					_captureVariables.Add(token.ValueText);
+			var rewritten = Visit(syntax)!;
 			if (rootType is not null)
 			{
 				// Explicit page captures are evaluated before implicit ones.

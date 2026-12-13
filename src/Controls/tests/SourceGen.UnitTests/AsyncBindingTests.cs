@@ -257,6 +257,13 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 		Assert.Equal(true, page.GetType().GetProperty("Saved")!.GetValue(page));
 	}
 
+	[Fact]
+	public void AsyncPageCaptureDoesNotShadowPatternVariable()
+	{
+		var (page, _, _) = Compile("{= (await Value) is var __capture_PagePrefix ? __capture_PagePrefix + this.PagePrefix : 'empty'}");
+		Assert.Equal("readypage ", Assert.IsType<Entry>(page.Content).Text);
+	}
+
 	[Theory]
 	[InlineData("{Binding Path=(await GetUserDataAsync(ct)).Name}", "asyncGetter:")]
 	[InlineData("{= (await GetUserDataAsync(ct)).Name}", "asyncGetter:")]
