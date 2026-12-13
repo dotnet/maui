@@ -18,6 +18,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// batch before any other collection mutation or adapter notification.
 		const string LegacyAmbiguousGroupMoveCountsSwitch = "Microsoft.Maui.Controls.Android.UseLegacyAmbiguousGroupMoveCounts";
 		const string LegacyIndexlessGroupRefreshSwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+		// Opt in to longer synchronous replay rather than resetting on an oversized native batch.
+		const string ReplayLargeNativeGroupBatchesSwitch = "Microsoft.Maui.Controls.Android.ReplayLargeNativeGroupBatches";
 
 		readonly GroupableItemsView _groupableItemsView;
 		readonly ICollectionChangedNotifier _notifier;
@@ -724,7 +726,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// Contiguous edits have the same effect on every group boundary as one range edit.
 				operations[^1] = (last.Position, (int)combined);
 			}
-			else if (operations.Count == MaxPendingNativeRangeChanges)
+			else if (operations.Count >= MaxPendingNativeRangeChanges
+				&& !(AppContext.TryGetSwitch(ReplayLargeNativeGroupBatchesSwitch, out var replayLargeBatches) && replayLargeBatches))
 				operations.Clear();
 			else
 				operations.Add((position, change));
