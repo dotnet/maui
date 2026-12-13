@@ -2916,6 +2916,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(false, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(true, ItemsUpdatingScrollMode.KeepItemsInView)]
+		[InlineData(false, ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(true, ItemsUpdatingScrollMode.KeepLastItemInView)]
 		public Task RepeatedGroupReplacementOvertakesOnlyDisjointBackgroundReplacement(bool overlap, ItemsUpdatingScrollMode scrollMode)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c" };

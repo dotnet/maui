@@ -984,6 +984,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 IsSynchronousAppendEnabled() && HasOnlyBackgroundReplacements(snapshot)) ||
 			(_carouselView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView } &&
 			 HasOnlyBackgroundReplacements(snapshot)) ||
+			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepLastItemInView } &&
+			 _recyclerView is MauiCarouselRecyclerView { IsInitialized: true } && !IsReorderingAhead &&
+			 _pendingSelectionCount == 0 && _indexScroll is null && snapshot.OriginalCollection is IList &&
+			 (HasOnlyBackgroundReplacements(snapshot) ||
+			  (_carouselView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset &&
+			   _indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) && _orderedRemovalCount == 0))) ||
 			(_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepLastItemInView } &&
 			 _pendingMainThreadChangeCount == 0 &&
 			 ((_indexedSuffixCount == _pending.Count && ReferenceEquals(snapshot, _indexedSuffixSnapshot) && _orderedRemovalCount == 0) ||
@@ -993,7 +999,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			 _collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
 				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
 			 !snapshot.IsGroupedRoot && GroupedSource is { } grouped &&
-			 (_collectionView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView || grouped.IsUniqueGroupSnapshot(snapshot)));
+			 (_collectionView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepItemsInView ||
+			  snapshot.OriginalCollection is IList || grouped.IsUniqueGroupSnapshot(snapshot)));
 
 		bool UsesSynchronousInsertionCompatibilityMode(bool append) =>
 			_collectionView is { AnchorMode: ScrollAnchorMode.None,
@@ -1219,7 +1226,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Repeated group occurrences must all be safe before their notifications can overtake.
 			if (!_deliveringBackgroundChange &&
 				_collectionView is { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
-					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView } &&
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } &&
 				GroupedSource is { } grouped && !grouped.IsUniqueGroupSnapshot(snapshot))
 				return _pending.Count == _pendingChangeCount && GetIndexedBacklog().CanReplaceInRepeatedGroup(snapshot, start, end);
 

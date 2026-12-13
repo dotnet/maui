@@ -384,8 +384,11 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, true, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true)]
 		[InlineData(ItemsUpdatingScrollMode.KeepItemsInView, true, true)]
+		[InlineData(ItemsUpdatingScrollMode.KeepLastItemInView)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false, 3)]
+		[InlineData(ItemsUpdatingScrollMode.KeepScrollOffset, false, false, 0)]
 		public async Task DisjointMainThreadReplacementKeepsImmediateCarouselLookup(ItemsUpdatingScrollMode mode, bool loop = false,
-			bool replaceCurrent = false)
+			bool replaceCurrent = false, int pendingInsertIndex = -1)
 		{
 			SetupBuilder();
 			var items = new ObservableCollection<string> { "A", "B", "C" };
@@ -413,17 +416,29 @@ namespace Microsoft.Maui.DeviceTests
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
-					Task.Run(() => items[0] = "X").GetAwaiter().GetResult();
+					Task.Run(() =>
+					{
+						if (pendingInsertIndex >= 0)
+							items.Insert(pendingInsertIndex, "D");
+						else
+							items[0] = "X";
+					}).GetAwaiter().GetResult();
 					items[1] = "Y";
-					Assert.Equal(1, adapter.GetPositionForItem("Y"));
+					Assert.Equal(pendingInsertIndex == 0 ? -1 : 1, adapter.GetPositionForItem("Y"));
 					Assert.Equal(currentIndex, carousel.Position);
-					Assert.Equal("change:1:1", observer.Events.FirstOrDefault());
-					if (!loop)
+					Assert.Equal(pendingInsertIndex == 0 ? null : "change:1:1", observer.Events.FirstOrDefault());
+					if (!loop && pendingInsertIndex < 0)
 						carousel.CurrentItem = "Y";
-					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges &&
-						carousel.Position == (loop ? currentIndex : 1) &&
-						GetPlatformPosition(handler) == (loop ? before : 1) && Equals(carousel.CurrentItem, loop && !replaceCurrent ? "C" : "Y"));
-					Assert.Equal(new[] { "change:1:1", "change:0:1" },
+					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges);
+					if (pendingInsertIndex < 0)
+						await AssertEventually(() => carousel.Position == (loop ? currentIndex : 1) &&
+							GetPlatformPosition(handler) == (loop ? before : 1) && Equals(carousel.CurrentItem, loop && !replaceCurrent ? "C" : "Y"));
+					Assert.Equal(pendingInsertIndex switch
+					{
+						0 => new[] { "insert:0:1", "change:1:1" },
+						3 => new[] { "change:1:1", "insert:3:1" },
+						_ => new[] { "change:1:1", "change:0:1" }
+					},
 						loop ? observer.Events.Where(change => change is "change:1:1" or "change:0:1") : observer.Events);
 				}
 				finally
