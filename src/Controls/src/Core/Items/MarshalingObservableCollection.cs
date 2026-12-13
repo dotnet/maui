@@ -122,7 +122,7 @@ namespace Microsoft.Maui.Controls
 				var originalChange = args.Action switch
 				{
 					NotifyCollectionChangedAction.Add when _recoverIndexlessAdd => args,
-					NotifyCollectionChangedAction.Replace when _recoverIndexlessReplace => args,
+					NotifyCollectionChangedAction.Replace when _recoverIndexlessReplace || _isGroupedRoot => args,
 					NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Move when this is OwnedSnapshot => args,
 					_ => null,
 				};
@@ -278,7 +278,7 @@ namespace Microsoft.Maui.Controls
 			var indexedChange = change?.Action switch
 			{
 				NotifyCollectionChangedAction.Add => RecoverAdd(resetArgs.Items, change.NewItems, preserveSynchronousInsert),
-				NotifyCollectionChangedAction.Replace => RecoverReplace(resetArgs.Items, change),
+				NotifyCollectionChangedAction.Replace when _recoverIndexlessReplace => RecoverReplace(resetArgs.Items, change),
 				_ => null,
 			};
 

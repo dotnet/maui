@@ -667,11 +667,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					break;
 				case NotifyCollectionChangedAction.Reset:
 					var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
-					Reload(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 }, prepared,
-						logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? logicalChange.OldItems : null,
-						preserveNonObservableGroups: logicalChange is
-							{ Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or NotifyCollectionChangedAction.Remove },
-						move: logicalChange is { Action: NotifyCollectionChangedAction.Move } ? logicalChange : null);
+					Reload(prepared: prepared, logicalChange: logicalChange);
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
@@ -691,23 +687,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		void Reload(bool itemsInserted = false, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null,
-			IList removed = null, bool preserveNonObservableGroups = false, NotifyCollectionChangedEventArgs move = null)
+		void Reload(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null, NotifyCollectionChangedEventArgs logicalChange = null)
 		{
 			// A root Add may add groups without adding any adapter rows.
+			var itemsInserted = logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 };
 			var previousCount = itemsInserted ? Count : 0;
 			if (_groupSource is MarshalingObservableCollection)
-				ReconcileGroupTracking(prepared, removed, preserveNonObservableGroups, move);
+				ReconcileGroupTracking(prepared, logicalChange);
 			else
 				UpdateGroupTracking();
 			_notifier.NotifyDataSetChanged(itemsInserted && Count > previousCount);
 		}
 
-		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, IList removed,
-			bool preserveNonObservableGroups, NotifyCollectionChangedEventArgs move)
+		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, NotifyCollectionChangedEventArgs logicalChange)
 		{
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
+			var removed = logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? logicalChange.OldItems : null;
 			var removedCount = removed?.Count ?? 0;
 			var removedIndex = FindUniqueIndexlessRemoval(_groupSource, removed);
 			if (removedIndex >= 0)
@@ -717,13 +713,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_groups.RemoveRange(removedIndex, removedCount);
 			}
 
-			var moved = move?.NewItems;
-			var oldMoveIndex = moved is { Count: > 0 } ? FindUniqueIndexlessMove(move.NewStartingIndex, moved) : -1;
+			var moved = logicalChange is { Action: NotifyCollectionChangedAction.Move } ? logicalChange.NewItems : null;
+			var oldMoveIndex = moved is { Count: > 0 } ? FindUniqueIndexlessMove(logicalChange.NewStartingIndex, moved) : -1;
 			if (oldMoveIndex >= 0)
 			{
 				var sources = _groups.GetRange(oldMoveIndex, moved.Count);
 				_groups.RemoveRange(oldMoveIndex, moved.Count);
-				_groups.InsertRange(move.NewStartingIndex, sources);
+				_groups.InsertRange(logicalChange.NewStartingIndex, sources);
 			}
 
 			// Indexless removal identifies which references could have lost an occurrence. All other
@@ -741,8 +737,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (group is ObservableItemsSource child && excludedGroups.Contains(child.OriginalCollection))
 							child.GroupOccurrenceVersion++;
 			}
+			var preserveNonObservableGroups = logicalChange is
+				{ Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or
+					NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace };
 			if (preserveNonObservableGroups && removed is null)
 			{
+				if (logicalChange.Action == NotifyCollectionChangedAction.Replace)
+				{
+					excludedGroups = new HashSet<object>(ReferenceEqualityComparer.Instance);
+					foreach (var group in logicalChange.OldItems)
+						excludedGroups.Add(group);
+					foreach (var group in logicalChange.NewItems)
+						excludedGroups.Add(group);
+				}
 				// Without the old index, a repeated reference doesn't identify a specific occurrence.
 				var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
 				for (int n = 0; n < _groups.Count; n++)

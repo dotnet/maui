@@ -4493,6 +4493,72 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task IndexlessRootReplacePreservesUnchangedPlainGroupReplay(bool unequalReplace) =>
+			AssertGroupedScrollAfterIndexlessRootChange(false, false, unequalReplace);
+
+		Task AssertGroupedScrollAfterIndexlessRootChange(
+			bool observable, bool insertTarget, bool unequalReplace = false)
+		{
+			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
+			IEnumerable<string> target = observable ? new ObservableCollection<string>(rows) : rows;
+			var other = new[] { "other" };
+			var groups = new RangeObservableCollection<IEnumerable<string>> { target, other };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var originalTarget = source.GetGroupItemsViewSource(0);
+				var originalOther = source.GetGroupItemsViewSource(1);
+				var insertions = 0;
+				var extraRows = insertTarget ? rows.Count : observable || unequalReplace ? 1 : 0;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
+					onInsert: _ =>
+					{
+						if (++insertions != 2)
+							return;
+						if (observable)
+							groups.InsertWithoutIndex(insertTarget ? 0 : 1, insertTarget ? target : other);
+						else if (unequalReplace)
+							groups.ReplaceWithoutIndex(1, new[] { "replacement" }, new[] { "extra" });
+						else
+							groups.ReplaceWithoutIndex(1, other);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => groups.Add(new[] { "background" })).GetAwaiter().GetResult();
+					groups.Add(new[] { "appended" });
+					view.ScrollTo(60, 0, ScrollToPosition.Start, animate: false);
+
+					await DispatchBarrier(view);
+					Assert.Equal(2, insertions);
+					Assert.Equal($"reset|count={103 + extraRows}", observer.Events.Last());
+					if (!insertTarget)
+						Assert.Same(originalTarget, source.GetGroupItemsViewSource(0));
+					if (!observable)
+						Assert.Equal(-1, source.IndexOfGroupSource(originalOther));
+					Layout(recycler);
+					Assert.Equal(insertTarget ? 0 : 60, Assert.IsAssignableFrom<LinearLayoutManager>(
+						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public Task QueuedIndexScrollDoesNotJumpWhenItsTargetIsRemoved()
 		{
@@ -5724,6 +5790,16 @@ namespace Microsoft.Maui.DeviceTests
 				var item = Items[index];
 				Items.RemoveAt(index);
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, item));
+			}
+
+			public void ReplaceWithoutIndex(int index, params T[] replacements)
+			{
+				CheckReentrancy();
+				var old = new[] { Items[index] };
+				Items.RemoveAt(index);
+				for (int n = 0; n < replacements.Length; n++)
+					Items.Insert(index + n, replacements[n]);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, replacements, old));
 			}
 
 			public void RemoveRangeWithoutIndex(int index, int count)

@@ -666,6 +666,30 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(new (int, int, object)[] { (1, 2, 2), (2, 3, 3) }, replacements);
 		}
 
+		[Fact]
+		public void DeferredIndexlessGroupedRootReplaceKeepsPayloadWithoutRecoveringAnIndex()
+		{
+			var dispatcher = new DeferredCollectionDispatcher();
+			var source = new RangeCollection { 1, 2 };
+			var collection = new MarshalingObservableCollection.OwnedSnapshot(source, dispatcher, isGroupedRoot: true);
+			NotifyCollectionChangedEventArgs delivered = null;
+			collection.CollectionChanged += (_, args) => delivered = args;
+			IList oldPayload = new[] { 2 };
+			IList newPayload = new[] { 3 };
+
+			source.ReplaceRange(1, 1, 1, indexless: true, replacement: new[] { 3 }, oldPayload: oldPayload, newPayload: newPayload);
+			oldPayload[0] = 4;
+			newPayload[0] = 5;
+			dispatcher.Drain();
+
+			var reset = Assert.IsType<MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs>(delivered);
+			Assert.Equal(NotifyCollectionChangedAction.Replace, reset.OriginalChange?.Action);
+			Assert.Equal(2, reset.OriginalChange.OldItems[0]);
+			Assert.Equal(3, reset.OriginalChange.NewItems[0]);
+			Assert.Equal(new object[] { 1, 3 }, collection);
+			collection.Dispose();
+		}
+
 		sealed class DeferredCollectionDispatcher : IDispatcher, MarshalingObservableCollection.ICollectionChangeDispatcher
 		{
 			readonly Queue<Action> _pending = new();
