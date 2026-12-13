@@ -5833,13 +5833,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, true, true)]
 		[InlineData(true, true, true)]
 		[InlineData(false, true, false, true)]
+		[InlineData(false, false, false, false, true)]
 		public void TypedOutputAncestorIndexWritesAfterContextObserversWithFixedItems(bool editInObserver, bool assignItemsSource,
-			bool bindExplicitItems = false, bool bindSelfItems = false)
+			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindAncestorItems = false)
 		{
 			var previous = new PickerSelectionContext(null, selectedIndex: -1);
 			var next = new PickerSelectionContext(null, selectedIndex: -1);
 			var items = new ObservableCollection<string> { "A", "B" };
-			var picker = bindSelfItems ? new SelfSelectionPicker { Options = items } : assignItemsSource
+			var picker = bindSelfItems ? new SelfSelectionPicker { Options = items } : assignItemsSource || bindAncestorItems
 				? new Picker()
 				: new Picker { Items = { "A", "B" } };
 			if (bindSelfItems)
@@ -5850,8 +5851,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					BindingMode.OneWay, source: new PickerSelectionContext(items)));
 			else if (assignItemsSource)
 				picker.ItemsSource = items;
+			var parent = new PickerOptionsHost { Content = picker, BindingContext = previous };
+			if (bindAncestorItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
+					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
 			picker.SelectedIndex = 1;
-			var parent = new ContentView { Content = picker, BindingContext = previous };
 			var observed = new List<int>();
 			picker.BindingContextChanged += (_, _) =>
 			{
