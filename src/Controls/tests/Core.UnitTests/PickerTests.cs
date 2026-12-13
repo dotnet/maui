@@ -5970,9 +5970,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, false, false, true)]
 		[InlineData(false, false, false, false, false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, false, false, false, false, true)]
+		[InlineData(true, false, false, false, false, false, false, false, false, true)]
 		public void TypedOutputAncestorIndexWritesAfterContextObserversWithFixedItems(bool editInObserver, bool assignItemsSource,
 			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindAncestorItems = false, bool bindImplicitItems = false,
-			bool bindCompositeItems = false, bool bindTemplatedItems = false, bool bindOuterContextItems = false)
+			bool bindCompositeItems = false, bool bindTemplatedItems = false, bool bindOuterContextItems = false, bool compositeIndex = false)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var previous = new PickerSelectionContext(items, selectedIndex: -1);
@@ -6030,12 +6032,18 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				if (editInObserver)
 					(assignItemsSource ? items : picker.Items).RemoveAt(0);
 			};
-			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
+			var outputIndex = new TypedBinding<PickerSelectionContext, int>(
 				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
 			{
 				Mode = BindingMode.OneWayToSource,
 				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
-			});
+			};
+			picker.SetBinding(Picker.SelectedIndexProperty, compositeIndex
+				? new MultiBinding { Bindings = [outputIndex], Mode = BindingMode.OneWayToSource, Converter = new PickerItemConverter() }
+				: outputIndex);
+			if (compositeIndex)
+				picker.SelectedIndex = 0;
+			picker.SelectedIndex = 1;
 			var outgoingWrites = previous.IndexWrites;
 
 			parent.BindingContext = next;

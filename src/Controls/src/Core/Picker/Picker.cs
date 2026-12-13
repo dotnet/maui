@@ -986,16 +986,28 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		TypedBindingBase GetStandaloneOutputAncestorIndexBinding() =>
-			GetContext(SelectedIndexProperty)?.Bindings.GetValue() is TypedBindingBase
-				{ Mode: BindingMode.OneWayToSource, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } binding &&
-			(GetContext(ItemsSourceProperty)?.Bindings.GetValue() is not { } itemsBinding ||
-			 IsContextIndependentItemsSource(itemsBinding) || HasTemplatedParentSource(itemsBinding) ||
-			 HasIndependentAncestorContextSource(itemsBinding) ||
-			 IsIndependentItemsSourceMultiBinding(itemsBinding) ||
-			 IsImplicitBinding(itemsBinding)) &&
-			GetContext(SelectedItemProperty)?.Bindings.GetValue() is null
-				? binding : null;
+		TypedBindingBase GetStandaloneOutputAncestorIndexBinding() => GetStandaloneOutputAncestorIndexBinding(out _);
+
+		internal bool IsOutputAncestorIndexAwaitingReattachment(MultiBinding binding) =>
+			GetStandaloneOutputAncestorIndexBinding(out var indexBinding) is { } child &&
+			ReferenceEquals(indexBinding, binding) && child.HasOutgoingBindingContextSource(this);
+
+		TypedBindingBase GetStandaloneOutputAncestorIndexBinding(out BindingBase binding)
+		{
+			binding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
+			if (binding?.GetRealizedMode(SelectedIndexProperty) != BindingMode.OneWayToSource ||
+				GetContext(SelectedItemProperty)?.Bindings.GetValue() is not null)
+				return null;
+
+			var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
+			if (itemsBinding is not null && !HasOnlyIndependentSources(itemsBinding, this) && !IsImplicitBinding(itemsBinding))
+				return null;
+
+			var child = binding is MultiBinding { Bindings.Count: 1 } multi ? multi.Bindings[0] : binding;
+			return child is TypedBindingBase
+				{ Mode: BindingMode.OneWayToSource or BindingMode.Default, Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } typed
+				? typed : null;
+		}
 
 		TypedBindingBase GetStandaloneTwoWayTypedAncestorIndexBinding(out BindingBase binding)
 		{
@@ -1911,11 +1923,14 @@ namespace Microsoft.Maui.Controls
 			var itemsChanged = _itemsChangedWhileApplyingBindingContext || _itemsChangedBeforeAbortedBindingContext;
 			var suppressedAncestorMultiBindingItemWrite = _suppressedAncestorMultiBindingItemWrite;
 			_suppressedAncestorMultiBindingItemWrite = false;
-			if (itemsChanged && GetStandaloneOutputAncestorIndexBinding() is { } outputIndex &&
+			if (itemsChanged && GetStandaloneOutputAncestorIndexBinding(out var outputSelection) is { } outputIndex &&
 				outputIndex.HasOutgoingBindingContextSource(this))
 			{
 				var context = BindingContext;
-				RefreshReattachedAncestorSelection(SelectedIndexProperty, outputIndex);
+				if (outputSelection is MultiBinding multiBinding)
+					multiBinding.ReapplyOutgoingChildrenForBindingContextChange();
+				else
+					RefreshReattachedAncestorSelection(SelectedIndexProperty, outputIndex);
 				if (!ReferenceEquals(context, BindingContext))
 					return;
 			}
@@ -2389,7 +2404,9 @@ namespace Microsoft.Maui.Controls
 		void SetSelectedIndexFromHandler(int selectedIndex, SetValuePrivateFlags flags = SetValuePrivateFlags.Default)
 		{
 			// A context observer can edit the items before the output binding's ancestry callback.
-			if (!IsApplyingBindingContext && GetStandaloneOutputAncestorIndexBinding()?.HasOutgoingBindingContextSource(this) == true)
+			if (!IsApplyingBindingContext &&
+				GetStandaloneOutputAncestorIndexBinding(out var indexBinding) is { } child &&
+				indexBinding is not MultiBinding && child.HasOutgoingBindingContextSource(this))
 				flags |= SetValuePrivateFlags.SkipSourceUpdate;
 
 			var oldSettingSelectedIndexInternally = _settingSelectedIndexInternally;

@@ -156,11 +156,20 @@ namespace Microsoft.Maui.Controls
 					//https://docs.microsoft.com/en-us/dotnet/api/system.windows.data.imultivalueconverter.convertback?view=netframework-4.8#remarks
 					if (!(GetTargetValue(targetObject.GetValue(_targetProperty), null) is object[] values)) //converter failed
 						return;
+					bool cacheOutput = targetObject is Picker picker && _targetProperty == Picker.SelectedIndexProperty &&
+						picker.IsOutputAncestorIndexAwaitingReattachment(this);
 					for (var i = 0; i < Math.Min(_bpProxies.Length, values.Length); i++)
 					{
 						if (ReferenceEquals(values[i], DoNothing) || ReferenceEquals(values[i], BindableProperty.UnsetValue))
 							continue;
-						if (!skipImplicitSources)
+						if (cacheOutput)
+						{
+							// The ancestor callback writes the cached selection after resolving the incoming owner.
+							_proxyObject.SetValueCore(_bpProxies[i], values[i],
+								SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource,
+								BindableObject.SetValuePrivateFlags.SkipSourceUpdate, SetterSpecificity.ManualValueSetter);
+						}
+						else if (!skipImplicitSources)
 							_proxyObject.SetValue(_bpProxies[i], values[i]);
 						else if (!Bindings[i].HasOutgoingBindingContextSource(_proxyObject))
 							_proxyObject.SetValueCore(_bpProxies[i], values[i],
