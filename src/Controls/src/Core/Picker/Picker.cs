@@ -898,7 +898,8 @@ namespace Microsoft.Maui.Controls
 					 CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true,
 						 allowStableItemsMappingCustomization: independentItems,
 						 allowStableItemsSourceMappingCustomization: (HasExplicitSource(itemsSourceBinding) ||
-							 HasSelfSource(itemsSourceBinding) || ancestorItemsMappingCustomization) && !_handlerItemsPending))))
+							 HasSelfSource(itemsSourceBinding) || HasTemplatedParentSource(itemsSourceBinding) ||
+							 ancestorItemsMappingCustomization) && !_handlerItemsPending))))
 					return false;
 
 				bool selectionNeedsRefresh = HasTypedAncestorSource(GetContext(property)?.Bindings.GetValue())
