@@ -1240,6 +1240,46 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task TapOptInDuringFirstBindingPreservesRecycledSelection()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var view = new CollectionView
+				{
+					ItemsSource = new ProjectingNotifyingItemsSource(),
+					SelectionMode = SelectionMode.Multiple
+				};
+				void OnTap(object sender, ItemTappedEventArgs args) { }
+				view.ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.BindingContextChanged += (_, _) =>
+					{
+						if (label.BindingContext is not null && !view.IsItemTapEnabled)
+							view.ItemTapped += OnTap;
+					};
+					return label;
+				});
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var adapter = platform.GetAdapter();
+				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
+				var displayed = holder.View.BindingContext;
+				Assert.True(view.IsItemTapEnabled);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Same(displayed, Assert.Single(view.SelectedItems));
+
+				adapter.OnViewRecycled(holder);
+				adapter.OnBindViewHolder(holder, 0);
+
+				Assert.Same(displayed, holder.View.BindingContext);
+				Assert.True(holder.IsSelected);
+				Assert.True(holder.ItemView.PerformClick());
+				Assert.Empty(view.SelectedItems);
+			});
+		}
+
+		[Fact]
 		public async Task TapOptInDuringQueuedRemovalPreservesSurvivingHolderOnRebind()
 		{
 			SetupBuilder();
