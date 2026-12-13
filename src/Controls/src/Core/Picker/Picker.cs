@@ -793,7 +793,7 @@ namespace Microsoft.Maui.Controls
 			(IsInputOnlySelectionBinding(SelectedIndexProperty) ||
 			 (GetContext(ItemsSourceProperty)?.Bindings.GetValue() is null &&
 			  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } indexBinding &&
-			  indexBinding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay &&
+			  indexBinding.GetRealizedMode(SelectedIndexProperty) is BindingMode.TwoWay or BindingMode.OneWayToSource &&
 			  HasAppliedExplicitSource(indexBinding)));
 
 		bool CanApplyItemBeforeIndependentIndex =>

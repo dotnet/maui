@@ -2315,9 +2315,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 			picker.BindingContext = next;
 
-			Assert.Equal(indexMode == BindingMode.OneWayToSource
-				? new[] { ("Title", 0, 0), ("Index", 1, 1) }
-				: new[] { ("Index", 1, 1), ("Title", 1, 1) }, observed);
+			Assert.Equal(new[] { ("Index", 1, 1), ("Title", 1, 1) }, observed);
 			Assert.Equal((1, (object)"B", 1), (picker.SelectedIndex, picker.SelectedItem, GetSourceIndex()));
 			Assert.Equal(outgoingWrites, previous.ItemWrites);
 			Assert.Equal("B", next.SelectedItem);
