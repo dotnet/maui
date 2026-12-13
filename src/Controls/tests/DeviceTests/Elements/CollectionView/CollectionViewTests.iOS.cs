@@ -2893,9 +2893,12 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task TapOptOutBeforeQueuedGroupRemovalKeepsDisplayedSectionsReadable(bool useItems2)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task ChangingTapObservationBeforeQueuedGroupRemovalKeepsDisplayedSectionsReadable(
+			bool useItems2, bool enableTaps)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -2912,7 +2915,8 @@ namespace Microsoft.Maui.DeviceTests
 			};
 			var collectionView = new CollectionView { IsGrouped = true, ItemsSource = groups };
 			EventHandler<ItemTappedEventArgs> observer = (_, _) => { };
-			collectionView.ItemTapped += observer;
+			if (!enableTaps)
+				collectionView.ItemTapped += observer;
 
 			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
 			{
@@ -2929,7 +2933,10 @@ namespace Microsoft.Maui.DeviceTests
 				worker.Start();
 				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
 
-				collectionView.ItemTapped -= observer;
+				if (enableTaps)
+					collectionView.ItemTapped += observer;
+				else
+					collectionView.ItemTapped -= observer;
 				Assert.Equal(2, source.GroupCount);
 				Assert.Equal(1, source.ItemCountInGroup(1));
 				Assert.Equal("Second section", source[last]);
