@@ -179,7 +179,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				if (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName
 					&& s_rendererMappingAutomationRole?.TryGetTarget(out var rendererMappingAutomationRole) == true
 					&& ReferenceEquals(rendererMappingAutomationRole, this)
-					&& ((IElementHandler)this).PlatformView is PlatformView nativeView)
+					&& Handle != IntPtr.Zero
+					&& ((IElementHandler)this).PlatformView is PlatformView nativeView && nativeView.Handle != IntPtr.Zero)
 					s_mappedAutomationRole = nativeView.IsAccessibilityElement;
 
 				if (e.PropertyName == AutomationProperties.ExcludedWithChildrenProperty.PropertyName
@@ -446,7 +447,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 				bool affectsRole = enabled && (contentChanged || exclusionChanged || isSemantics || isOpacity || isVisibility || isAutomationRole);
 				// Avoid a refresh batch on the opacity hot path.
 				using var refresh = affectsRole && !isOpacity ? ContentSemantics.BeginContentRoleRefresh() : default;
-				if (enabled && isAutomationRole && ((IElementHandler)this).PlatformView is PlatformView automationView)
+				if (enabled && isAutomationRole && Handle != IntPtr.Zero
+					&& ((IElementHandler)this).PlatformView is PlatformView automationView && automationView.Handle != IntPtr.Zero)
 					UpdateRendererAutomationRole(element, property, automationView);
 				else
 				{
@@ -468,7 +470,7 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 						return;
 				}
 
-				if (((IElementHandler)this).PlatformView is not PlatformView platformView)
+				if (((IElementHandler)this).PlatformView is not PlatformView platformView || platformView.Handle == IntPtr.Zero)
 					return;
 
 				if (ReferenceEquals(excludedOpacityLabel, platformView) && platformView.AccessibilityElementsHidden
@@ -497,7 +499,8 @@ namespace Microsoft.Maui.Controls.Handlers.Compatibility
 			try
 			{
 				OnElementPropertyChanged(element, new PropertyChangedEventArgs(property));
-				if (ReferenceEquals(Element, element) && ReferenceEquals(((IElementHandler)this).PlatformView, platformView))
+				if (Handle != IntPtr.Zero && platformView.Handle != IntPtr.Zero
+					&& ReferenceEquals(Element, element) && ReferenceEquals(((IElementHandler)this).PlatformView, platformView))
 					ContentSemantics.SaveRendererAutomationRole(this, platformView, s_mappedAutomationRole);
 			}
 			finally

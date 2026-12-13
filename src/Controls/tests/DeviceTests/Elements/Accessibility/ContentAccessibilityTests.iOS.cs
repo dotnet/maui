@@ -5564,6 +5564,24 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Fact]
+	public Task CompatibilityAutomationCallbackCanDisposeRenderer() =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var frame = new Frame { Content = new BoxView() };
+			SemanticProperties.SetDescription(frame, "Actions");
+			var renderer = CreateHandler<Microsoft.Maui.Controls.Handlers.Compatibility.FrameRenderer>(frame);
+			renderer.ElementPropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == AutomationProperties.IsInAccessibleTreeProperty.PropertyName)
+					renderer.Dispose();
+			};
+
+			AutomationProperties.SetIsInAccessibleTree(frame, false);
+
+			Assert.Null(renderer.NativeFrameView);
+		});
+
+	[Fact]
 	public Task CompatibilityContentPreservesCustomAutomationExclusion() =>
 		InvokeOnMainThreadAsync(() =>
 		{
