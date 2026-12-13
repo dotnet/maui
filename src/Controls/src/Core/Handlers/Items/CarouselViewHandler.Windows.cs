@@ -738,7 +738,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			ListViewBase.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
 		}
 
-		void CompleteInitialVerticalLoopScroll()
+		void CompleteInitialVerticalLoopScroll(int? scrolledPosition = null)
 		{
 			var itemsView = ((IElementHandler)this).VirtualView as CarouselView;
 			var source = CollectionViewSource;
@@ -749,12 +749,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				|| _scrollViewer?.VerticalOffset is not > 0
 				|| ListViewBase.ItemsPanelRoot is not ItemsStackPanel panel
 				|| targetIndex < panel.FirstVisibleIndex || targetIndex > panel.LastVisibleIndex
-				|| ListViewBase.ContainerFromIndex(targetIndex) is not FrameworkElement { ActualHeight: > 0 })
+				|| ListViewBase.ContainerFromIndex(targetIndex) is not FrameworkElement { ActualHeight: > 0 } container)
 				return;
 
 			var position = targetIndex % _loopableCollectionView.RealCount;
-			var previousItem = itemsView.CurrentItem;
 			var centerWithoutSnapPoints = CarouselItemsLayout.SnapPointsType == SnapPointsType.None;
+			// A full-viewport item doesn't need another native event to establish the selection.
+			if (scrolledPosition is int reportedPosition && (reportedPosition != position
+				|| Math.Abs(container.ActualHeight - _scrollViewer.ViewportHeight) > CenteringTolerance))
+				return;
+
+			var previousItem = itemsView.CurrentItem;
 			var collectionChangeVersion = _collectionChangeVersion;
 
 			// PositionChanged runs before the Position mapper. Preserve any selection
@@ -962,8 +967,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void CarouselScrolled(object sender, ItemsViewScrolledEventArgs e)
 		{
 			// Ignore ViewChanged events fired before the initial position is established.
-			if (!InitialPositionSet || _initialVerticalLoopScrollPending)
+			if (!InitialPositionSet)
 			{
+				return;
+			}
+
+			if (_initialVerticalLoopScrollPending)
+			{
+				// SendScrolled invokes the virtual OnScrolled after this event handler.
+				if (!ItemsView.IsScrollAnimated && CarouselItemsLayout.SnapPointsType == SnapPointsType.None)
+					CompleteInitialVerticalLoopScroll(e.CenterItemIndex);
 				return;
 			}
 
@@ -1107,6 +1120,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
 		{
+			// A Scrolled or PositionChanged callback can disconnect before this listener runs.
+			if (!ReferenceEquals(sender, _scrollViewer))
+				return;
+
 			if (!_isRecentering)
 			{
 				ItemsView.SetIsDragging(e.IsIntermediate);

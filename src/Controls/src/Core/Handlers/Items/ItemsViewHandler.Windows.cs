@@ -587,13 +587,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			itemsViewScrolledEventArgs = ComputeVisibleIndexes(itemsViewScrolledEventArgs, layoutOrientaton, advancing);
 
-			Element.SendScrolled(itemsViewScrolledEventArgs);
+			var itemsView = Element;
+			itemsView.SendScrolled(itemsViewScrolledEventArgs);
+			if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+				return;
 
-			var remainingItemsThreshold = Element.RemainingItemsThreshold;
-			if (remainingItemsThreshold > -1 &&
+			var remainingItemsThreshold = itemsView.RemainingItemsThreshold;
+			if (remainingItemsThreshold > -1 && CollectionViewSource is not null &&
 				ItemCount - 1 - itemsViewScrolledEventArgs.LastVisibleItemIndex <= remainingItemsThreshold)
 			{
-				Element.SendRemainingItemsThresholdReached();
+				itemsView.SendRemainingItemsThresholdReached();
 			}
 		}
 
