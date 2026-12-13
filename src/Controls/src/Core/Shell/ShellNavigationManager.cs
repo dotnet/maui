@@ -223,9 +223,10 @@ namespace Microsoft.Maui.Controls
 					? nextActiveSection.Stack
 					: BuildFlattenedNavigationStack(nextActiveSection.Stack, modalStack);
 				var routes = navigationRequest.Request.GlobalRoutes;
-				// Once the first modal is retained, subsequent routes stay on the modal stack.
 				int nonModalCount = nextActiveSection.Stack.Count;
-				if ((StackStartsWithGlobalRoutes(stack, routes, routes.Count) && (modalStack.Count == 0 || stack.Count == routes.Count + 1)) ||
+				// An exact nonmodal match only needs to dismiss the modal suffix; no native push is needed.
+				// Once the first modal is retained, subsequent routes stay on the modal stack.
+				if (((modalStack.Count == 0 || nonModalCount == routes.Count + 1) && StackStartsWithGlobalRoutes(stack, routes, routes.Count)) ||
 					(modalStack.Count > 0 && routes.Count >= nonModalCount && StackStartsWithGlobalRoutes(stack, routes, nonModalCount)))
 				{
 					deferGlobalRouteUntilMoreTabIsSelected = false;

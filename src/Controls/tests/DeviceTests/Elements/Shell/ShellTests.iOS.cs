@@ -1429,6 +1429,83 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task MoreTabAbsoluteRouteDismissesModalBeforeSelectingRetainedPage(bool useShellHandler)
+		{
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			const string detailRoute = "more-tab-return-to-retained-detail";
+			const string detailPath = "//MoreTabs/Tab6/" + detailRoute;
+			Routing.RegisterRoute(detailRoute, typeof(MoreTabQueryPage));
+			try
+			{
+				var shell = await CreateShellAsync(AddMoreTabs);
+				if (useShellHandler)
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, _ => VerifyAsync());
+				else
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, _ => VerifyAsync());
+
+				async Task VerifyAsync()
+				{
+					await OnLoadedAsync(shell.CurrentPage);
+					var tabs = shell.CurrentItem;
+					var moreTab = tabs.Items[5];
+					await shell.GoToAsync($"{detailPath}?id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
+					var detail = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
+					Assert.Equal("old", detail.QueryId);
+					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Same(tabs.Items[0], tabs.CurrentItem);
+
+					var modal = new MoreTabModalPage();
+					await shell.Navigation.PushModalAsync(modal, false).WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Same(modal, shell.CurrentPage);
+					Assert.Same(modal, Assert.Single(moreTab.Navigation.ModalStack));
+					Assert.Same(detail, moreTab.Stack[1]);
+					int queryCount = detail.QueryCount;
+					Page? modalAtQuery = null;
+					detail.Queried = () => modalAtQuery = shell.Navigation.ModalStack.LastOrDefault();
+
+					var selections = new List<(Page Page, string Id, int ModalCount)>();
+					void OnSelectionChanged(object sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
+							selections.Add((shell.CurrentPage, detail.QueryId, moreTab.Navigation.ModalStack.Count));
+					}
+
+					tabs.PropertyChanged += OnSelectionChanged;
+					try
+					{
+						await shell.GoToAsync($"{detailPath}?id=new", false).WaitAsync(TimeSpan.FromSeconds(5));
+
+						var selection = Assert.Single(selections);
+						Assert.Same(detail, selection.Page);
+						Assert.Equal("new", selection.Id);
+						Assert.Equal(0, selection.ModalCount);
+						Assert.Same(detail, shell.CurrentPage);
+						Assert.Empty(shell.Navigation.ModalStack);
+						Assert.Equal(queryCount + 1, detail.QueryCount);
+						Assert.Same(modal, modalAtQuery);
+					}
+					finally
+					{
+						detail.Queried = null;
+						tabs.PropertyChanged -= OnSelectionChanged;
+						while (shell.Navigation.ModalStack.Count > 0)
+							await shell.Navigation.PopModalAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
+					}
+				}
+			}
+			finally
+			{
+				Routing.UnRegisterRoute(detailRoute);
+			}
+		}
+
+		[Theory]
 		[InlineData(false, false, 0, 0)]
 		[InlineData(false, false, 0, 1)]
 		[InlineData(true, false, 0, 0)]
