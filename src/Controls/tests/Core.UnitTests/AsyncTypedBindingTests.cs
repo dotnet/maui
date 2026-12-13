@@ -595,6 +595,39 @@ public class AsyncTypedBindingTests : IDisposable
 	}
 
 	[Fact]
+	public void ProjectedSetterIgnoresUnchangedContextOnAllPropertiesNotification()
+	{
+		var completion = new TaskCompletionSource();
+		var owner = new ProjectedOwner { BindingContext = new Model { Name = "initial" } };
+		var target = new MockBindable();
+		CancellationToken setterToken = default;
+		target.SetBinding(ValueProperty, new TypedBinding<ProjectedOwner, string>(
+			source => (((Model)source.BindingContext).Name, true), 0, null,
+			(_, _, token) => { setterToken = token; return completion.Task; })
+		{
+			Mode = BindingMode.TwoWay,
+			Source = owner,
+			UsesSourceBindingContext = true,
+		});
+		target.SetValue(ValueProperty, "edit");
+		Assert.True(setterToken.CanBeCanceled);
+
+		owner.RaiseAllPropertiesChanged();
+		_dispatcher.Drain();
+		Assert.False(setterToken.IsCancellationRequested);
+
+		owner.BindingContext = new Model();
+		_dispatcher.Drain();
+		Assert.True(setterToken.IsCancellationRequested);
+		completion.SetResult();
+	}
+
+	sealed class ProjectedOwner : BindableObject
+	{
+		public void RaiseAllPropertiesChanged() => OnPropertyChanged(null);
+	}
+
+	[Fact]
 	public void RejectedDecimalEditCancelsPendingSetterWithoutRefreshingTarget()
 	{
 		var completion = new TaskCompletionSource();
