@@ -1714,6 +1714,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var refreshStart = start;
 			var refreshEnd = end;
+			if (!indexed && groupCount == 1 && !refreshesSameGroup)
+			{
+				// The replaced occurrence may not be the first reference to this group.
+				for (int n = 0; n < start; n++)
+				{
+					if (SameGroup(_groupItems[n], args.OldItems[0]))
+					{
+						refreshStart = n;
+						break;
+					}
+				}
+			}
 			if (RefreshGroupSnapshots(start, groupCount, ref refreshStart, ref refreshEnd))
 			{
 				return;

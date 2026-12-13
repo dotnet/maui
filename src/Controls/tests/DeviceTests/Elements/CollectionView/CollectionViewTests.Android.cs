@@ -3293,14 +3293,17 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false, false)]
-		[InlineData(false, true, false, false)]
-		[InlineData(true, false, false, false)]
-		[InlineData(true, true, false, false)]
-		[InlineData(true, false, true, false)]
-		[InlineData(true, false, false, true)]
+		[InlineData(false, false, false, false, 0)]
+		[InlineData(false, true, false, false, 0)]
+		[InlineData(true, false, false, false, 0)]
+		[InlineData(true, true, false, false, 0)]
+		[InlineData(true, false, true, false, 0)]
+		[InlineData(true, false, false, true, 0)]
+		[InlineData(false, false, false, false, 1)]
+		[InlineData(true, false, false, false, 1)]
+		[InlineData(true, false, true, false, 1)]
 		public async Task IndexlessReplacementRetainsHistoricalRangeForEqualSizeAliases(
-			bool legacy, bool replacementAlreadyPresent, bool strict, bool aliasGrew)
+			bool legacy, bool replacementAlreadyPresent, bool strict, bool aliasGrew, int replacedIndex)
 		{
 			SetupBuilder();
 
@@ -3329,7 +3332,7 @@ namespace Microsoft.Maui.DeviceTests
 					if (aliasGrew)
 						oldGroup.Add("Unreported");
 
-					groups.ReplaceWithoutIndex(0, replacement);
+					groups.ReplaceWithoutIndex(replacedIndex, replacement);
 
 					if (strict || aliasGrew)
 					{
