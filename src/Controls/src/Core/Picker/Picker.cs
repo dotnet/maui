@@ -1554,7 +1554,7 @@ namespace Microsoft.Maui.Controls
 					RemoveItems(e);
 					break;
 				default: //Move, Replace, Reset
-					ResyncItemsAndReconcileSelection();
+					ResyncItemsAndReconcileSelection(e.Action == NotifyCollectionChangedAction.Move);
 					break;
 			}
 
@@ -1647,7 +1647,7 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-		void ResyncItemsAndReconcileSelection()
+		void ResyncItemsAndReconcileSelection(bool isMove)
 		{
 			if (ItemsSource == null)
 				return;
@@ -1660,11 +1660,8 @@ namespace Microsoft.Maui.Controls
 			if (DeferItemsUpdateForBindingContext())
 				return;
 
-			if (!IsApplyingBindingContext || !CanReconcileIndependentCollectionInOrder
-#if ANDROID
-				|| CanMapAndroidCollectionBeforeReattachedIndex()
-#endif
-				)
+			if (!IsApplyingBindingContext || !CanReconcileIndependentCollectionInOrder ||
+				CanMapCollectionBeforeReattachedIndex(isMove))
 				UpdateHandlerItems();
 
 			if (SelectedItem is not null)
@@ -1677,18 +1674,22 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
-#if ANDROID
-		bool CanMapAndroidCollectionBeforeReattachedIndex()
+		bool CanMapCollectionBeforeReattachedIndex(bool isMove)
 		{
-			// The legacy mapper only refreshes text. Keep its callback before the index event
-			// when there is no outgoing selection binding left to protect.
+#if ANDROID
+			if (Handler is not PickerHandler && !(isMove && Handler is IMaterialPickerHandler))
+#else
+			if (!isMove || Handler is not PickerHandler)
+#endif
+				return false;
+
+			// Keep the mapper callback before the index event when the local index is already reattached.
 			var indexBinding = GetContext(SelectedIndexProperty)?.Bindings.GetValue();
-			return Handler is PickerHandler && HasExplicitItemsSourceBinding &&
+			return HasExplicitItemsSourceBinding &&
 				GetContext(SelectedItemProperty)?.Bindings.GetValue() is null &&
 				IsImplicitBinding(indexBinding) && CanReconcileWithAppliedIndex(indexBinding) &&
 				indexBinding.HasAppliedSource(BindingContext);
 		}
-#endif
 
 		int GetSelectedIndex()
 		{

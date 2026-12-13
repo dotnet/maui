@@ -1290,9 +1290,12 @@ namespace Microsoft.Maui.DeviceTests
 			public string Choice { get; set; } = "B";
 		}
 
+		[Theory]
+		[InlineData(false)]
 #if ANDROID
-		[Fact]
-		public async Task ReattachedLocalIndexPreservesItemsMapperOrderOnMove()
+		[InlineData(true)]
+#endif
+		public async Task ReattachedLocalIndexPreservesItemsMapperOrderOnMove(bool material)
 		{
 			var items = new ObservableCollection<string> { "A", "B" };
 			var previous = new AncestorItemContext { Index = 1, Choice = "First" };
@@ -1302,12 +1305,12 @@ namespace Microsoft.Maui.DeviceTests
 			picker.SetBinding(Picker.SelectedIndexProperty, nameof(AncestorItemContext.Index), BindingMode.TwoWay);
 			picker.SetBinding(Picker.TitleProperty, nameof(AncestorItemContext.Choice));
 
-			await AttachAndRun<PickerHandler>(picker, handler => InvokeOnMainThreadAsync(() =>
+			Task VerifyOrder(ElementHandler handler) => InvokeOnMainThreadAsync(() =>
 			{
 				Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 				var observed = new List<(string, int)>();
 				var originalMapper = handler._mapper;
-				var mapper = new PropertyMapper<IPicker, IPickerHandler>(originalMapper);
+				var mapper = new PropertyMapper<IPicker, IViewHandler>(originalMapper);
 				mapper.AppendToMapping(nameof(IPicker.Items), (_, view) => observed.Add(("Items", view.SelectedIndex)));
 				picker.SelectedIndexChanged += (_, _) => observed.Add(("Index", picker.SelectedIndex));
 				picker.PropertyChanged += (_, args) =>
@@ -1329,9 +1332,17 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					handler._mapper = originalMapper;
 				}
-			}));
-		}
+			});
+
+#if ANDROID
+			if (material)
+			{
+				await AttachAndRun<PickerHandler2>(picker, handler => VerifyOrder(handler));
+				return;
+			}
 #endif
+			await AttachAndRun<PickerHandler>(picker, handler => VerifyOrder(handler));
+		}
 
 		sealed class PickerOption(string text)
 		{
