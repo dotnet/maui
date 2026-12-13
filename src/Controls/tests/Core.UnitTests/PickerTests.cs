@@ -6925,13 +6925,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("D", picker.SelectedItem);
 		}
 
-		[Fact]
-		public void PendingItemsRefreshBeforePrependedItemsSourceCallbackWithImplicitIndex()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void PendingItemsRefreshBeforePrependedItemsSourceCallback(bool explicitIndex)
 		{
 			var picker = new Picker();
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), BindingMode.TwoWay);
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, new Binding(nameof(PickerSelectionContext.SelectedIndex),
+				BindingMode.OneWay, source: explicitIndex ? new PickerSelectionContext(null, selectedIndex: 0) : null));
 			picker.BindingContext = new PickerSelectionContext(["A"], "A", 0);
 
 			int snapshot = 0;
