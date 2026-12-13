@@ -24,6 +24,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		const int InvalidPosition = -1;
 
 		protected TAdapter ItemsViewAdapter;
+		internal TAdapter BackingItemsAdapter => ItemsViewAdapter;
 
 		protected TItemsView ItemsView;
 		public IItemsLayout ItemsLayout { get; private set; }

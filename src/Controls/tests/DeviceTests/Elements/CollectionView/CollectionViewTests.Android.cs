@@ -2250,28 +2250,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task RemovingTapObserverKeepsSelectedGroupSnapshotAfterSiblingAppend(bool selectWithTap)
+		[InlineData(true, false)]
+		[InlineData(false, false)]
+		[InlineData(true, true)]
+		public async Task RemovingTapObserverKeepsSelectedGroupSnapshotAfterSiblingAppend(bool selectWithTap, bool initiallyEmpty)
 		{
 			SetupBuilder();
-			var groups = new ObservableCollection<System.Collections.IEnumerable>
-			{
-				Enumerable.Range(0, 1).Select(_ => new object())
-			};
+			var deferred = Enumerable.Range(0, 1).Select(_ => new object());
+			var groups = new ObservableCollection<System.Collections.IEnumerable>();
+			if (!initiallyEmpty)
+				groups.Add(deferred);
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
 				ItemsSource = groups,
+				EmptyView = "Empty",
 				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" }),
 				SelectionMode = SelectionMode.Multiple
 			};
 			void OnTap(object sender, ItemTappedEventArgs args) { }
-			collectionView.ItemTapped += OnTap;
+			if (!initiallyEmpty)
+				collectionView.ItemTapped += OnTap;
 
-			await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
 				var platform = CreateHandler<CollectionViewHandler>(collectionView).PlatformView;
+				if (initiallyEmpty)
+				{
+					Assert.IsType<EmptyViewAdapter>(platform.GetAdapter());
+					collectionView.ItemTapped += OnTap;
+					groups.Add(deferred);
+					await AssertEventually(() => platform.GetAdapter() is not EmptyViewAdapter);
+				}
+
 				var holder = Assert.IsType<TemplatedItemViewHolder>(LayoutAndGetViewHolder(platform));
 				var displayed = holder.View.BindingContext;
 				if (selectWithTap)

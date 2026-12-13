@@ -27,11 +27,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		partial void UpdateIsItemTapEnabled(SelectableItemsView itemsView)
 		{
-			if (((IElementHandler)this).PlatformView is RecyclerView recyclerView &&
-				recyclerView.GetAdapter() is ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource> adapter)
-			{
-				adapter.UpdateItemTapEnabled();
-			}
+			if (((IElementHandler)this).PlatformView is not RecyclerView recyclerView)
+				return;
+
+			var adapter = recyclerView.GetAdapter();
+			if (adapter is EmptyViewAdapter && recyclerView is
+				MauiRecyclerView<ReorderableItemsView, GroupableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>,
+					IGroupableItemsViewSource> mauiRecyclerView)
+				adapter = mauiRecyclerView.BackingItemsAdapter;
+
+			(adapter as ReorderableItemsViewAdapter<ReorderableItemsView, IGroupableItemsViewSource>)?.UpdateItemTapEnabled();
 		}
 	}
 }
