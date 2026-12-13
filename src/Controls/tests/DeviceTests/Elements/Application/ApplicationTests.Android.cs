@@ -25,11 +25,15 @@ namespace Microsoft.Maui.DeviceTests
 			[Fact]
 			public async Task SoftInputModeDefaultsToAdjustPan()
 			{
+				const ASoftInput nativeMode = ASoftInput.AdjustResize | ASoftInput.StateAlwaysVisible;
 				await RunTests((_, windowHandler) =>
 				{
-					// Validate that the Soft Input initializes to AdjustPan
 					Assert.Equal(ASoftInput.AdjustPan, windowHandler.LastASoftInputSet);
 					return Task.CompletedTask;
+				}, (_, activity) =>
+				{
+					activity.Window.SetSoftInputMode(nativeMode);
+					Assert.Equal(nativeMode, activity.Window.Attributes.SoftInputMode);
 				});
 			}
 
