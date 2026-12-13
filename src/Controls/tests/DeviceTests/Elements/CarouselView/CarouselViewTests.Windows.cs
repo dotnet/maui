@@ -554,6 +554,85 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0, false)]
+		[InlineData(20, false)]
+		[InlineData(100, true)]
+		public async Task LoopedCarouselCanScrollBackwardsFromInitialItem(double peek, bool smallViewport)
+		{
+			SetupBuilder();
+			const ItemsLayoutOrientation orientation = ItemsLayoutOrientation.Vertical;
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, orientation);
+			carouselView.PeekAreaInsets = new Thickness(0, peek);
+			if (smallViewport)
+			{
+				carouselView.HeightRequest = carouselView.WidthRequest = 100;
+				carouselView.ItemTemplate = new DataTemplate(() => new Label
+				{
+					Text = "Item", FontSize = 24,
+					HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center
+				});
+			}
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var initialPhysicalPosition = -1;
+				var loopReady = await Wait(() =>
+				{
+					handler.PlatformView.UpdateLayout();
+					initialPhysicalPosition = GetCenteredPhysicalPosition(handler, scrollViewer, logicalPosition: 0);
+					return initialPhysicalPosition > 0;
+				}, timeout: 10000);
+				var loopSource = GetPrivateField<object>(handler, "_loopableCollectionView");
+				Assert.True(loopReady, $"The initial item must have preceding loop items. " +
+					$"NativeCount={handler.PlatformView.Items.Count}, " +
+					$"Loop={GetPrivateProperty<bool>(loopSource, "IsLoopingEnabled")}, " +
+					$"SourceCount={GetPrivateProperty<int>(loopSource, "Count")}, " +
+					$"Offset={GetOffset(scrollViewer, orientation)}, PhysicalPosition={initialPhysicalPosition}, " +
+					$"Initialized={GetPrivateProperty<bool>(handler, "InitialPositionSet")}.");
+
+				var itemLength = GetItemLength(GetItemContainer(handler, initialPhysicalPosition), orientation);
+				var initialOffset = GetOffset(scrollViewer, orientation);
+				Assert.True(initialOffset >= itemLength, "The initial offset must allow a backwards swipe.");
+				await ChangeViewAndWaitForSettleAsync(scrollViewer, initialOffset - itemLength, orientation);
+
+				Assert.Equal(items.Length - 1, carouselView.Position);
+				Assert.Same(items[^1], carouselView.CurrentItem);
+				Assert.InRange(GetCenterError(handler, scrollViewer, initialPhysicalPosition - 1, orientation), 0, 1);
+			});
+		}
+
+		[Theory]
+		[InlineData(0)]
+		[InlineData(1)]
+		[InlineData(5)]
+		public async Task LoopedIndexLookupHandlesEmptyAndUnknownItems(int count)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var items = Enumerable.Range(0, count).Select(_ => new object()).ToArray();
+				var source = new Microsoft.UI.Xaml.Data.CollectionViewSource { Source = items };
+				var loop = new LoopableCollectionView(source.View) { IsLoopingEnabled = true, CenterMode = true };
+				try
+				{
+					Assert.Equal(-1, loop.IndexOf(new object()));
+					for (int index = 0; index < items.Length; index++)
+					{
+						var physicalIndex = loop.IndexOf(items[index]);
+						Assert.True(physicalIndex > count);
+						Assert.Equal(index, physicalIndex % count);
+						Assert.Same(items[index], loop[physicalIndex]);
+					}
+				}
+				finally
+				{
+					loop.CleanUp();
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RepeatedScrollViewerDiscoveryDoesNotDuplicateViewChanging()
 		{
