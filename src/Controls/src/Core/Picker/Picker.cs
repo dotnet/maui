@@ -571,8 +571,11 @@ namespace Microsoft.Maui.Controls
 			_indexWriteDeferredUntilItemsSourceReattaches = false;
 			_indexRequest = (binding, index, attributes, privateAttributes, specificity,
 				itemCount == 0 && index >= 0, applyImmediately,
-				!applyImmediately && _itemsResetWhileApplyingBindingContext && !_hasPendingSelectedIndex &&
-				indexMode is BindingMode.OneWay or BindingMode.OneTime && index == SelectedIndex &&
+				!applyImmediately && !_hasPendingSelectedIndex &&
+				((_itemsResetWhileApplyingBindingContext && indexMode is (BindingMode.OneWay or BindingMode.OneTime) && index == SelectedIndex) ||
+				 (_selectedItemChangedWhileApplyingBindingContext && indexMode == BindingMode.TwoWay &&
+				  _reattachedItemBinding is not null &&
+				  _reattachedItemBinding == GetContext(SelectedItemProperty)?.Bindings.GetValue())) &&
 				index >= 0 && SelectedItem is { } item && GetIndexOfItem(item) == index);
 			_itemSelectedAfterIndexRequest = false;
 			_manualIndexAfterBindingRequest = false;
@@ -1804,7 +1807,9 @@ namespace Microsoft.Maui.Controls
 			_itemsResetAfterIndexRequest |= reset;
 			// A repeated input-only index need not select a different item when the rebuilt list is edited.
 			_reconcileCollectionAfterIndex = !_itemsResetAfterIndexRequest &&
-				_indexRequest is { } request && (request.AppliedImmediately || request.MatchesSelection);
+				_indexRequest is { } request && (request.AppliedImmediately ||
+				 (request.MatchesSelection && (request.Binding.GetRealizedMode(SelectedIndexProperty) != BindingMode.TwoWay ||
+				  request.Binding == _reattachedIndexBinding)));
 
 			// Keep the normal ItemsSource mapping, but don't rely on the handler to echo the unchanged index.
 			if (updateItemBeforeMapping)
@@ -2041,13 +2046,20 @@ namespace Microsoft.Maui.Controls
 					else if (reconcileCollectionAfterIndex)
 					{
 						// A mutation of the current list follows the selection; it is not a new list for the request.
+						var reconciledIndex = SelectedItem is { } item ? GetIndexOfItem(item) : SelectedIndex;
+						bool alignWritableRequest = !indexRequest.AppliedImmediately && indexRequest.MatchesSelection &&
+							indexRequest.Binding.GetRealizedMode(SelectedIndexProperty) == BindingMode.TwoWay;
 						if (!indexRequest.AppliedImmediately && indexRequest.Specificity != SetterSpecificity.FromHandler &&
 							GetContext(SelectedIndexProperty) is { } indexContext)
-							indexContext.Values.SetValue(indexRequest.Specificity, indexRequest.Index.Clamp(-1, Items.Count - 1));
-						if (ItemsSource is { } mutatedItems)
-							ClampSelectedIndex(SelectedItem is null ? SelectedIndex : mutatedItems.IndexOf(SelectedItem));
+							indexContext.Values.SetValue(indexRequest.Specificity,
+								alignWritableRequest ? reconciledIndex : indexRequest.Index.Clamp(-1, Items.Count - 1));
+						if (ItemsSource is not null)
+							ClampSelectedIndex(reconciledIndex);
 						else
 							ReconcileSelectionWithInlineItems();
+						if (alignWritableRequest && previousIndex == reconciledIndex && indexRequest.Index != reconciledIndex &&
+							SelectedIndex == reconciledIndex && indexRequest.Binding == GetContext(SelectedIndexProperty)?.Bindings.GetValue())
+							ApplyBindingFromTarget(indexRequest.Binding);
 					}
 					else if (!indexRequest.AppliedImmediately || itemsChanged)
 					{
