@@ -1113,8 +1113,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_initialVerticalLoopScrollPending)
 			{
-				// SendScrolled invokes the virtual OnScrolled after this event handler.
-				if (!ItemsView.IsScrollAnimated && CarouselItemsLayout.SnapPointsType == SnapPointsType.None)
+				// Noncentered layouts publish selection before the virtual OnScrolled.
+				if (!ItemsView.IsScrollAnimated && !ShouldCenterCarouselItem())
 					CompleteInitialVerticalLoopScroll(e.CenterItemIndex);
 				return;
 			}

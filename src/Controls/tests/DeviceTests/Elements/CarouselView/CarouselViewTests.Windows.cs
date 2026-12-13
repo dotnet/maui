@@ -646,6 +646,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(SnapPointsType.None, true, 20)]
 		[InlineData(SnapPointsType.Mandatory, true, 0)]
 		[InlineData(SnapPointsType.MandatorySingle, true, 0)]
+		[InlineData(SnapPointsType.Mandatory, false, 0)]
+		[InlineData(SnapPointsType.MandatorySingle, false, 0)]
 		public async Task LoopedVerticalCarouselUpdatesPositionBeforeOnScrolledAtStartup(SnapPointsType snapPointsType, bool useDefaultAnimation, double peek)
 		{
 			SetupBuilder();
@@ -655,7 +657,11 @@ namespace Microsoft.Maui.DeviceTests
 				HeightRequest = 200,
 				WidthRequest = 400,
 				PeekAreaInsets = new Thickness(0, peek),
-				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = snapPointsType },
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical)
+				{
+					SnapPointsType = snapPointsType,
+					SnapPointsAlignment = SnapPointsAlignment.Start,
+				},
 				ItemTemplate = new DataTemplate(() => new Grid { new Label() }),
 				ItemsSource = items,
 				Loop = true,
@@ -705,6 +711,8 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(1, carouselView.PositionAtInitialScroll);
 				if (useDefaultAnimation)
 					Assert.Equal(1, positionAtScrolled);
+				else if (snapPointsType != SnapPointsType.None)
+					Assert.Equal(0, positionAtScrolled);
 			});
 		}
 
