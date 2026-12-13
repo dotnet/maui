@@ -56,6 +56,10 @@ static class CssCodeGenerator
 	static bool HasGuard(INamedTypeSymbol sheet, string name) => sheet.GetMembers(name).OfType<IPropertySymbol>().Any(p => p.IsStatic
 		&& p.GetMethod?.DeclaredAccessibility == Accessibility.Public && p.Type.SpecialType == SpecialType.System_Boolean);
 
+	internal static bool CanGuardCompiledCss(Compilation compilation)
+		=> compilation.GetTypeByMetadataName(StyleSheetsNamespace + "StyleSheet") is { } sheet
+			&& HasGuard(sheet, "IsCompiledCssEnabled");
+
 	internal static bool CanGuardCompiledEnhancedCss(Compilation compilation)
 		=> compilation.GetTypeByMetadataName(StyleSheetsNamespace + "StyleSheet") is { } sheet
 			&& HasGuard(sheet, "IsCompiledCssEnabled") && HasGuard(sheet, "IsCompiledEnhancedCssEnabled");
@@ -172,12 +176,23 @@ static class CssCodeGenerator
 	static List<CssRule> ToRules(Microsoft.Maui.Controls.StyleSheets.CssParsedSheet sheet)
 		=> sheet.Rules.Select(r => new CssRule(r.Selector, r.Declarations) { Media = r.Media }).ToList();
 
-	/// <summary>Emits a <c>StyleSheet.CreateCompiled(...)</c> expression, used for CSS inlined in XAML.</summary>
+	/// <summary>Emits a guarded expression for legacy CSS inlined in XAML.</summary>
 	internal static string EmitCreateCompiled(IReadOnlyList<CssRule> rules)
 	{
-		var sb = new StringBuilder("global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiled(");
+		var sb = new StringBuilder();
+		if (rules.Count != 0)
+			sb.Append('(').Append(CssGuard(enhanced: false)).Append(" ? ");
+
+		sb.Append(StyleSheetExpression).Append(".CreateCompiled(");
 		EmitRuleArray(sb, rules, "");
 		sb.Append(')');
+
+		if (rules.Count != 0)
+			sb.Append(" : throw new global::System.NotSupportedException(")
+				.Append(Literal("CSS stylesheets are disabled because no MauiCss items were found in the project. " +
+					"To enable CSS support, add <MauiCssEnabled>true</MauiCssEnabled> to your project file, " +
+					"or add CSS files as MauiCss build items.")).Append("))");
+
 		return sb.ToString();
 	}
 

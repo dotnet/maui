@@ -335,24 +335,41 @@ label { color: white; }
 		Assert.DoesNotContain("font-size", CompiledSource(result), StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void InlineXamlCssIsCompiled()
+	[Theory]
+	[InlineData("label { color: red; }", true)]
+	[InlineData("label {", false)]
+	public void InlineXamlCssIsCompiled(string css, bool hasRules)
 	{
-		var xaml =
-"""
+		var xaml = $$"""
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" x:Class="Test.InlinePage">
 	<ContentPage.Resources>
-		<StyleSheet>label { color: red; }</StyleSheet>
+		<StyleSheet>{{css}}</StyleSheet>
 	</ContentPage.Resources>
 </ContentPage>
 """;
 		var result = RunGenerator<XamlGenerator>(CreateMauiCompilation(), new AdditionalXamlFile("InlinePage.xaml", xaml));
 
-		Assert.Empty(result.Diagnostics);
-		var generated = result.Results.Single().GeneratedSources.Single(gs => gs.HintName.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)).SourceText.ToString();
-		Assert.Contains("global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiled(", generated, StringComparison.Ordinal);
-		Assert.DoesNotContain("StyleSheet.FromString(", generated, StringComparison.Ordinal);
+		if (hasRules)
+			Assert.Empty(result.Diagnostics);
+		else
+			Assert.Equal("MAUIG1051", Assert.Single(result.Diagnostics).Id);
+
+		var generated = result.GeneratedTrees.Single(t => t.FilePath.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase));
+		var guards = generated.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<ConditionalExpressionSyntax>().Where(
+			node => node.Condition.ToString() == "global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledCssEnabled");
+		if (!hasRules)
+		{
+			Assert.Empty(guards);
+			Assert.Contains("StyleSheet.CreateCompiled(global::System.Array.Empty<", generated.ToString(), StringComparison.Ordinal);
+			return;
+		}
+
+		var guard = Assert.Single(guards);
+		Assert.Contains("StyleSheet.CreateCompiled(", guard.WhenTrue.ToString(), StringComparison.Ordinal);
+		Assert.Contains("\"color\", \"red\"", guard.WhenTrue.ToString(), StringComparison.Ordinal);
+		Assert.IsType<ThrowExpressionSyntax>(guard.WhenFalse);
+		Assert.DoesNotContain("CompiledCssRule", guard.WhenFalse.ToString(), StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -469,8 +486,10 @@ label { color: white; }
 			Assert.Contains($"\"{import}\"", CompiledSource(result), StringComparison.Ordinal);
 	}
 
-	[Fact]
-	public void EnhancedCssUsesLegacyCompiledApisWhenEnhancedApisAreMissing()
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void EnhancedCssFallsBackWhenEnhancedApisAreMissing(bool hasLegacyGuard)
 	{
 		const string xaml = """
 <local:LegacyCssPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml" xmlns:local="clr-namespace:Test" x:Class="Test.InlinePage">
@@ -479,7 +498,8 @@ label { color: white; }
 	</local:LegacyCssPage.Sheet>
 </local:LegacyCssPage>
 """;
-		var legacyCssApi = CSharpSyntaxTree.ParseText("""
+		var guard = hasLegacyGuard ? "public static bool IsCompiledCssEnabled => true;" : "";
+		var legacyCssApi = CSharpSyntaxTree.ParseText($$"""
 namespace Microsoft.Maui.Controls.StyleSheets
 {
 	public sealed class CompiledCssRule(string selector, System.Collections.Generic.KeyValuePair<string, string>[] declarations);
@@ -487,7 +507,8 @@ namespace Microsoft.Maui.Controls.StyleSheets
 	public sealed class StyleSheet
 	{
 		public static StyleSheet CreateCompiled(CompiledCssRule[] rules) => throw new System.NotImplementedException();
-		public static bool IsCompiledCssEnabled => true;
+		public static StyleSheet FromString(string css) => throw new System.NotImplementedException();
+		{{guard}}
 		public static void RegisterCompiled(System.Reflection.Assembly assembly, string path, System.Func<CompiledCssRule[]> factory) => throw new System.NotImplementedException();
 	}
 }
@@ -506,11 +527,20 @@ namespace Test
 			 new AdditionalXamlFile("InlinePage.xaml", xaml, Enhanced: true)]);
 
 		Assert.Empty(result.Diagnostics);
-		var compiled = CompiledSource(result);
 		var inline = result.GeneratedTrees.Single(t => t.FilePath.EndsWith(".xsg.cs", StringComparison.OrdinalIgnoreCase)).ToString();
-		Assert.Contains("StyleSheet.RegisterCompiled(", compiled, StringComparison.Ordinal);
-		Assert.Contains("StyleSheet.CreateCompiled(", inline, StringComparison.Ordinal);
-		Assert.DoesNotContain("RegisterCompiledEnhancedCss(", compiled, StringComparison.Ordinal);
+		if (hasLegacyGuard)
+		{
+			var compiled = CompiledSource(result);
+			Assert.Contains("StyleSheet.RegisterCompiled(", compiled, StringComparison.Ordinal);
+			Assert.DoesNotContain("RegisterCompiledEnhancedCss(", compiled, StringComparison.Ordinal);
+			Assert.Contains("StyleSheet.CreateCompiled(", inline, StringComparison.Ordinal);
+		}
+		else
+		{
+			Assert.DoesNotContain(result.GeneratedTrees, t => t.FilePath.EndsWith(".css.compiled.sg.cs", StringComparison.Ordinal));
+			Assert.Contains("StyleSheet.FromString(@\"label { color: red; }\")", inline, StringComparison.Ordinal);
+			Assert.DoesNotContain("StyleSheet.CreateCompiled(", inline, StringComparison.Ordinal);
+		}
 		Assert.DoesNotContain("CreateCompiledEnhancedCss(", inline, StringComparison.Ordinal);
 	}
 
