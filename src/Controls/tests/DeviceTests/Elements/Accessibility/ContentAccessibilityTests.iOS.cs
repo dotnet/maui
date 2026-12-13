@@ -3743,12 +3743,20 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 #endif
 
-	[Fact]
-	public Task ExcludedLabelSemanticsChangesDoNotRefreshAncestor() =>
+	[Theory]
+	[InlineData("Excluded")]
+	[InlineData("Hidden")]
+	[InlineData("Transparent")]
+	public Task InaccessibleLabelSemanticsChangesDoNotRefreshAncestor(string exclusion) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var label = new Label { Text = "Decoration" };
-			AutomationProperties.SetExcludedWithChildren(label, true);
+			if (exclusion == "Excluded")
+				AutomationProperties.SetExcludedWithChildren(label, true);
+			else if (exclusion == "Hidden")
+				label.IsVisible = false;
+			else
+				label.Opacity = 0;
 			var layout = new Grid { label };
 			for (int i = 0; i < 32; i++)
 				layout.Add(new BoxView());
@@ -3757,16 +3765,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			SemanticProperties.SetDescription(view, "Fallback");
 			var handler = CreateHandler<CountingContentViewHandler>(view);
 			var nativeLabel = Assert.IsType<Microsoft.Maui.Platform.MauiLabel>(label.Handler?.PlatformView);
-			Assert.True(nativeLabel.AccessibilityElementsHidden);
+			Assert.False(Microsoft.Maui.Platform.SemanticExtensions.IsAccessibleBranch(nativeLabel));
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			var count = handler.SemanticsUpdates;
 
 			SemanticProperties.SetDescription(label, "Updated decoration");
 
 			Assert.Equal("Updated decoration", nativeLabel.AccessibilityLabel);
-			Assert.True(nativeLabel.AccessibilityElementsHidden);
+			Assert.False(Microsoft.Maui.Platform.SemanticExtensions.IsAccessibleBranch(nativeLabel));
 			Assert.Equal(count, handler.SemanticsUpdates);
-			AutomationProperties.SetExcludedWithChildren(label, false);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+			if (exclusion == "Excluded")
+				AutomationProperties.SetExcludedWithChildren(label, false);
+			else if (exclusion == "Hidden")
+				label.IsVisible = true;
+			else
+				label.Opacity = 1;
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
 		});
 
