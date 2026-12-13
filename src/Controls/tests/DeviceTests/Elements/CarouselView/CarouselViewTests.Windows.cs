@@ -655,6 +655,33 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task LoopedVerticalCarouselHonorsCurrentItemChangedOverrideDuringStartup()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			bool redirected = false;
+			carouselView.CurrentItemChanged += (_, args) =>
+			{
+				if (!redirected && ReferenceEquals(args.CurrentItem, items[0]))
+				{
+					redirected = true;
+					carouselView.CurrentItem = items[2];
+				}
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 2);
+				Assert.True(position >= items.Length);
+				Assert.True(redirected);
+				Assert.Equal(2, carouselView.Position);
+				Assert.Same(items[2], carouselView.CurrentItem);
+			});
+		}
+
 		[Theory]
 		[InlineData(0)]
 		[InlineData(1)]

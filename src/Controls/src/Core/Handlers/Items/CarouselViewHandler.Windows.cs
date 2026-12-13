@@ -618,6 +618,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							SetCarouselViewCurrentItem(position);
 							if (!IsInitialVerticalLoopSelectionActive(itemsView))
 								return;
+
+							var selectedPosition = GetItemPositionInCarousel(itemsView.CurrentItem);
+							if (selectedPosition >= 0 && selectedPosition != position)
+							{
+								_centerInitialVerticalLoopItem = true;
+								SetCarouselViewPosition(selectedPosition);
+								if (!IsInitialVerticalLoopSelectionActive(itemsView))
+									return;
+							}
 						}
 						finally
 						{
