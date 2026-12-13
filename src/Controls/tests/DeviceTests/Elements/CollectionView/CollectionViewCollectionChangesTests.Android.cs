@@ -2996,6 +2996,46 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal(new[] { "insert", "replace" }, delivered);
 		}
 
+		[Fact]
+		public void RepeatedGroupReplacementScansOnceAndRechecksCoverageWhenQueueChanges()
+		{
+			const int occurrenceCount = 64;
+			var items = new ObservableCollection<object> { "a", "b", "c" };
+			var view = CreateCollectionView(Enumerable.Repeat(items, occurrenceCount).ToArray());
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView;
+			var dispatcher = new QueuedDispatcher { IsDispatchRequired = true };
+			using var collectionDispatcher = new ItemsViewCollectionChangedDispatcher(dispatcher, view);
+			using var groupedSource = new ObservableGroupedSource(view, null, collectionDispatcher);
+			var changeDispatcher = (MarshalingObservableCollection.ICollectionChangeDispatcher)collectionDispatcher;
+			var earlier = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, "x", "a", 0);
+			var overlapping = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, "z", "b", 1);
+			var synchronous = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, "y", "b", 1);
+			var snapshots = Enumerable.Range(0, occurrenceCount)
+				.Select(i => ((ObservableItemsSource)groupedSource.GetGroupItemsViewSource(i)).Snapshot).ToArray();
+			var inlineCount = 0;
+			var delivered = new List<string>(occurrenceCount + 2);
+
+			foreach (var snapshot in snapshots)
+				changeDispatcher.DispatchChange(() => delivered.Add("earlier"), true, earlier, snapshot);
+			dispatcher.IsDispatchRequired = false;
+			foreach (var snapshot in snapshots)
+				changeDispatcher.DispatchChange(() => inlineCount++, true, synchronous, snapshot);
+			Assert.Equal(occurrenceCount, inlineCount);
+			Assert.Equal(1, collectionDispatcher.PendingRepeatedReplacementScanCount);
+
+			dispatcher.IsDispatchRequired = true;
+			changeDispatcher.DispatchChange(() => delivered.Add("overlapping"), true, overlapping, snapshots[^1]);
+			dispatcher.IsDispatchRequired = false;
+			changeDispatcher.DispatchChange(() => delivered.Add("deferred"), true, synchronous, snapshots[^1]);
+			Assert.Empty(delivered);
+			Assert.Equal(2, collectionDispatcher.PendingRepeatedReplacementScanCount);
+
+			dispatcher.RunPending();
+			Assert.Equal(Enumerable.Repeat("earlier", occurrenceCount).Concat(new[] { "overlapping", "deferred" }), delivered);
+		}
+
 		[Theory]
 		[InlineData(false, false)]
 		[InlineData(true, false)]

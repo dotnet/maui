@@ -66,8 +66,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			int _shiftCount;
 			int _moveCount;
 			bool _groupMembershipChanged;
+			(IEnumerable? Source, int Start, int End, bool CanReplace) _repeatedReplacement;
 
 			internal bool HasMoves => _moveCount != 0;
+			internal int RepeatedReplacementScanCount { get; private set; }
 			internal int UnverifiedChildCount => _unverified.Count;
 			internal bool HasOnlyMovesAndReplacements(MarshalingObservableCollection snapshot) =>
 				HasMoves && _unsupported == 0 && _shiftCount == 0 && _children.Count == 1 &&
@@ -115,6 +117,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			internal void Enqueue(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change)
 			{
+				_repeatedReplacement = default;
 				if (!IsSupported(snapshot, change))
 				{
 					_unsupported++;
@@ -134,6 +137,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			internal void Dequeue(MarshalingObservableCollection? snapshot, NotifyCollectionChangedEventArgs? change)
 			{
+				_repeatedReplacement = default;
 				if (!IsSupported(snapshot, change))
 				{
 					_unsupported--;
@@ -195,11 +199,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (_unsupported != 0 || HasMoves || _shiftCount != 0)
 					return false;
 
-				foreach (var child in _children.Values)
-					if (!ReferenceEquals(snapshot.OriginalCollection, child.Snapshot.OriginalCollection) ||
-						!child.CanOvertake(start, end))
-						return false;
+				var source = snapshot.OriginalCollection;
+				if (ReferenceEquals(_repeatedReplacement.Source, source) &&
+					_repeatedReplacement.Start == start && _repeatedReplacement.End == end)
+					return _repeatedReplacement.CanReplace;
 
+				// Each occurrence of the same producer receives the same edit against the same backlog.
+				RepeatedReplacementScanCount++;
+				foreach (var child in _children.Values)
+					if (!ReferenceEquals(source, child.Snapshot.OriginalCollection) ||
+						!child.CanOvertake(start, end))
+					{
+						_repeatedReplacement = (source, start, end, false);
+						return false;
+					}
+
+				_repeatedReplacement = (source, start, end, true);
 				return true;
 			}
 
@@ -367,6 +382,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				lock (_pending)
 					return _indexedBacklog?.UnverifiedChildCount ?? 0;
+			}
+		}
+
+		internal int PendingRepeatedReplacementScanCount
+		{
+			get
+			{
+				lock (_pending)
+					return _indexedBacklog?.RepeatedReplacementScanCount ?? 0;
 			}
 		}
 
