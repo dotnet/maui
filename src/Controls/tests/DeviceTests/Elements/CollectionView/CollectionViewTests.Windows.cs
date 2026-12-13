@@ -1546,12 +1546,14 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task UntemplatedGroupingRefreshesOnlyChangedNotifyingDeferredRowsOnTapOptIn()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedGroupingRefreshesOnlyChangedNotifyingDeferredRowsOnTapOptIn(bool countable)
 		{
 			SetupBuilderCollectionView2();
-			var unchanged = new ProjectingNotifyingGroup(1);
-			var changed = new ProjectingNotifyingGroup(2);
+			var unchanged = countable ? new CountableProjectingNotifyingGroup(1, 1) : new ProjectingNotifyingGroup(1);
+			var changed = countable ? new CountableProjectingNotifyingGroup(2, 1) : new ProjectingNotifyingGroup(2);
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
@@ -1584,8 +1586,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task UntemplatedCountableProjectedRowsKeepSelectionOnTapOptOut()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedCountableProjectedRowsKeepSelectionOnObserverChange(bool optIn)
 		{
 			SetupBuilderCollectionView2();
 			var collectionView = new CollectionView
@@ -1595,7 +1599,8 @@ namespace Microsoft.Maui.DeviceTests
 				ItemsSource = new[] { new CountableProjectingGroup() }
 			};
 			EventHandler<ItemTappedEventArgs> observer = (_, _) => { };
-			collectionView.ItemTapped += observer;
+			if (!optIn)
+				collectionView.ItemTapped += observer;
 
 			await CreateHandlerAndAddToWindow<CollectionViewHandler2>(collectionView, async handler =>
 			{
@@ -1606,7 +1611,10 @@ namespace Microsoft.Maui.DeviceTests
 				await AssertEventually(() => platform.SelectedItems.Count() == 1);
 				Assert.Same(selected, Assert.Single(platform.SelectedItems));
 
-				collectionView.ItemTapped -= observer;
+				if (optIn)
+					collectionView.ItemTapped += observer;
+				else
+					collectionView.ItemTapped -= observer;
 
 				rows = Assert.IsAssignableFrom<UI.Xaml.Data.ICollectionView>(platform.ItemsSource);
 				Assert.Same(selected, rows[0]);

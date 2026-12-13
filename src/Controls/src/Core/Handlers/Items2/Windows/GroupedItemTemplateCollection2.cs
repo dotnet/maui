@@ -135,7 +135,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		// Track invalidation of a deferred outer snapshot even when the displayed rows stay static.
 		if (_itemsSource is INotifyCollectionChanged incc &&
 			(observeChanges || _itemsSource is not ICollection ||
-				(_itemTemplate is null && (_materializedReferenceGroups is not null || _materializedValueGroups is not null))))
+				(_itemTemplate is null && _groupEntries.Exists(static entry => entry.Group is not IList))))
 		{
 			_groupsProxy.Subscribe(incc, _groupsChanged);
 		}
@@ -229,7 +229,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	void SubscribeToGroup(object group, int occurrences)
 	{
-		if (group is not INotifyCollectionChanged incc || (!ObservesChanges && group is ICollection))
+		if (group is not INotifyCollectionChanged incc || (!ObservesChanges && group is IList))
 			return;
 
 		if (_groupSubscriptions.TryGetValue(group, out var subscription))
@@ -433,7 +433,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			for (var i = 0; i < positions.Length; i++)
 			{
 				var entry = _groupEntries[i];
-				if (positions[i] >= 0 && entry.Group is not ICollection)
+				if (positions[i] >= 0 && entry.Group is not IList)
 					shifted.Add(positions[i], (entry, row));
 				row += entry.ItemCount;
 			}
@@ -501,11 +501,11 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				previousRow += previousGroup.ItemCount;
 			}
 
-			// Reuse displayed rows unless a notification makes the snapshot stale on opt-in.
+			// Reuse displayed rows unless a notification or count change makes the snapshot stale on opt-in.
 			var reusePreviousRows = previousGroup is not null && itemsList is not IList &&
-				(!ObservesChanges || itemsList is not ICollection) &&
 				IsSameGroup(previousGroup.Group, group) &&
-				(!ObservesChanges || !previousUntemplatedRows!.HasDeferredGroupChanged(previousGroup.Group));
+				(!ObservesChanges || ((itemsList is not ICollection collection || collection.Count == previousGroup.ItemCount) &&
+					!previousUntemplatedRows!.HasDeferredGroupChanged(previousGroup.Group)));
 			if (reusePreviousRows && group is ValueType and INotifyCollectionChanged)
 				group = previousGroup!.Group;
 
