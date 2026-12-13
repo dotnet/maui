@@ -2321,16 +2321,21 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task GroupedAdapterSubclassDetachmentHonorsCompatibilitySwitch(bool synchronousCleanup)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public async Task GroupedAdapterSubclassDetachmentHonorsCompatibilitySwitch(bool synchronousCleanup, bool notify, bool assumeNoReentrancy)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
 				const string switchName = "Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterSubclassDetachment";
+				const string assumptionSwitch = "Microsoft.Maui.Controls.Android.AssumeNoReentrantGroupedAdapterDetachment";
 				var previousValue = System.AppContext.TryGetSwitch(switchName, out var synchronous) && synchronous;
+				var previousAssumption = System.AppContext.TryGetSwitch(assumptionSwitch, out var enabled) && enabled;
 				var collectionView = new CollectionView
 				{
 					IsGrouped = true,
@@ -2340,6 +2345,7 @@ namespace Microsoft.Maui.DeviceTests
 				using var adapter = new StableIdGroupedAdapter(collectionView);
 
 				System.AppContext.SetSwitch(switchName, synchronousCleanup);
+				System.AppContext.SetSwitch(assumptionSwitch, assumeNoReentrancy);
 				try
 				{
 					recyclerView.SetAdapter(adapter);
@@ -2347,10 +2353,13 @@ namespace Microsoft.Maui.DeviceTests
 				finally
 				{
 					System.AppContext.SetSwitch(switchName, previousValue);
+					System.AppContext.SetSwitch(assumptionSwitch, previousAssumption);
 				}
 
+				if (notify)
+					adapter.NotifyItemChanged(0);
 				recyclerView.SetAdapter(null);
-				if (!synchronousCleanup)
+				if (!synchronousCleanup || notify && !assumeNoReentrancy)
 				{
 					Assert.Throws<Java.Lang.IllegalStateException>(() => adapter.HasStableIds = false);
 					await collectionView.Dispatcher.DispatchAsync(() => adapter.HasStableIds = false);

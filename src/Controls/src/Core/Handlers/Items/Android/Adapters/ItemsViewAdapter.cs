@@ -127,14 +127,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// AndroidX unregisters its own observer before detaching, but an app
 				// observer might still be handling the notification after unregistering.
-				// For plain RecyclerView, AssumeNoReentrantGroupedAdapterDetachment opts
-				// into immediate reuse for hosts that never detach inside notifications.
-				// Custom RecyclerViews defer by default. Their separate opt-in applies
-				// only when no callback is pending.
+				// Custom RecyclerViews defer by default. Hosts that also guarantee they
+				// never detach inside a notification can opt into immediate reuse after
+				// one returns, without waiting for the dispatcher to clear the guard.
 				var plainRecyclerView = recyclerView.GetType() == typeof(RecyclerView);
 				if (_otherAdapterObservers is not { Count: > 0 } && !_groupCountObserver.IsDispatching
 					&& (plainRecyclerView
-						|| _synchronousGroupDetachment && _synchronousSubclassDetachment && !_groupNotificationPending)
+						|| _synchronousGroupDetachment && _synchronousSubclassDetachment
+							&& (!_groupNotificationPending || _assumeNoReentrantGroupDetachment))
 					&& (!_otherObserverRemoved
 						|| _synchronousGroupDetachment && !_groupNotificationPending
 						|| plainRecyclerView && _assumeNoReentrantGroupDetachment))
