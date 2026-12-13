@@ -4408,6 +4408,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData("managed replacement", true)]
 		[InlineData("managed move", false)]
 		[InlineData("native replacement", true)]
+		[InlineData("native insertion", false)]
+		[InlineData("native insertion", true)]
+		[InlineData("native insertion at shifted boundary", false)]
 		[InlineData("outer addition", false)]
 		[InlineData("outer addition", true)]
 		[InlineData("outer addition at shifted boundary", false)]
@@ -4421,7 +4424,9 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var first = new List<string> { "A", "B", "C" };
 				var second = new List<string> { "D" };
-				IList<string> unrelated = change == "native replacement"
+				var nativeInsertionAtBoundary = change == "native insertion at shifted boundary";
+				var nativeInsertion = change == "native insertion" || nativeInsertionAtBoundary;
+				IList<string> unrelated = change == "native replacement" || nativeInsertion
 					? new List<string> { "Unrelated" }
 					: new ObservableCollection<string> { "Unrelated", "Other" };
 				var shiftedBoundary = change == "outer addition at shifted boundary";
@@ -4430,7 +4435,7 @@ namespace Microsoft.Maui.DeviceTests
 				var offset = before && !outerAddition ? unrelated.Count : 0;
 				var groups = new ObservableCollection<IList<string>> { first, second };
 				if (!outerAddition)
-					groups.Insert(before ? 0 : groups.Count, unrelated);
+					groups.Insert(nativeInsertionAtBoundary ? 1 : before ? 0 : groups.Count, unrelated);
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
 				using var removals = new RemovalObserver();
@@ -4471,6 +4476,15 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						((ObservableCollection<string>)unrelated).Move(0, 1);
 					}
+					else if (nativeInsertion)
+					{
+						unrelated.Add("Inserted");
+						var position = nativeInsertionAtBoundary ? 2 : before ? 1 : 5;
+						adapter.NotifyItemInserted(position);
+						Assert.Equal((position, 1), Assert.Single(insertions.Insertions));
+						if (before)
+							offset++;
+					}
 					else
 					{
 						unrelated[0] = "Replacement";
@@ -4478,14 +4492,19 @@ namespace Microsoft.Maui.DeviceTests
 							adapter.NotifyItemChanged(before ? 0 : 4);
 						Assert.Equal((before ? 0 : 4, 1), Assert.Single(changes.Changes));
 					}
-					if (!shiftedBoundary)
+					if (nativeInsertionAtBoundary)
+						adapter.NotifyItemRangeChanged(3, 3);
+					else if (!shiftedBoundary)
 						adapter.NotifyItemRangeChanged(offset + 2, 2);
 
 					var previousCount = adapter.ItemCount;
 					groups.RemoveAt(before && !outerRemoval ? 1 : 0);
-					Assert.Equal((offset, 1), Assert.Single(removals.Removals));
+					if (nativeInsertionAtBoundary)
+						Assert.Empty(removals.Removals);
+					else
+						Assert.Equal((offset, 1), Assert.Single(removals.Removals));
 					Assert.Equal(previousCount - 1, adapter.ItemCount);
-					Assert.Equal(shiftedBoundary ? 1 : 0, removals.ResetCount);
+					Assert.Equal(shiftedBoundary || nativeInsertionAtBoundary ? 1 : 0, removals.ResetCount);
 				}
 				finally
 				{

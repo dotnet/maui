@@ -469,7 +469,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			_pendingNativeRangeChanges?.Clear();
+			if (_pendingNativeRangeChanges is { Count: > 0 } rangesToInvalidate)
+			{
+				if (change > 0 && TryReconcileInsertionBesidePendingRanges(rangesToInvalidate, position, change))
+					return;
+
+				// A native structural change can alter both the disputed group ownership
+				// and the saved positions. Don't use those counts for a managed event.
+				rangesToInvalidate.Clear();
+				_nativeGroupCountsUncertain = true;
+				return;
+			}
 
 			if (_unreconciledNativeCountChange is { } previous)
 			{
@@ -558,6 +568,35 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				MarkUnreconciledNativeRange(position, change);
 				_unreconciledNativeCountChange = (position, position, change, false);
 			}
+		}
+
+		bool TryReconcileInsertionBesidePendingRanges(List<(int Start, long End)> ranges, int position, int count)
+		{
+			var (first, last) = FindNativeInsertionGroups(position, count);
+			if (first < 0 || first != last || HasDisputedGroupStart(first))
+				return false;
+
+			var group = _groups[first];
+			var size = _groupCounts[first];
+			if (group.Count - size != count)
+				return false;
+
+			var start = GetAbsolutePosition(group, 0);
+			if (start < ranges[^1].End)
+			{
+				// The insertion must be in a group entirely before the saved ranges.
+				if ((long)start + size > ranges[0].Start || (long)ranges[^1].Start + count > int.MaxValue)
+					return false;
+
+				for (int n = 0; n < ranges.Count; n++)
+				{
+					var (rangeStart, rangeEnd) = ranges[n];
+					ranges[n] = (rangeStart + count, rangeEnd + count);
+				}
+			}
+
+			_groupCounts[first] += count;
+			return true;
 		}
 
 		bool TryReconcileMixedNativeGroupCount(int firstPosition, long requiredEnd, long netChange)
