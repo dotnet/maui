@@ -1923,12 +1923,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var legacy) && legacy
 				&& _groupSource.IndexOf(args.NewItems[0]) == start
 				&& _groupSource.IndexOf(args.OldItems[0]) == aliasStart
-				&& _groups[aliasStart].GetItem(0) is string aliasText
-				&& _groups[start].GetItem(0) is string replacementText
-				&& string.Equals(aliasText, replacementText, StringComparison.Ordinal))
+				&& RowsMatchForLegacyAlias(_groups[aliasStart].GetItem(0), _groups[start].GetItem(0)))
 			{
 				// The opt-in reports only the first alias, even across intervening groups,
-				// when the live text matches and no other snapshot needs a refresh.
+				// when row identity or string text matches and no snapshot needs a refresh.
 				// Edits to other live rows still require their own notification.
 				_notifier.NotifyItemChanged(this, GetAbsolutePosition(_groups[aliasStart], 0));
 				return;
@@ -1959,6 +1957,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			NotifyRefreshedRows(refreshStart, refreshEnd);
 		}
+
+		static bool RowsMatchForLegacyAlias(object alias, object replacement) =>
+			ReferenceEquals(alias, replacement)
+			|| alias is string aliasText && replacement is string replacementText
+				&& string.Equals(aliasText, replacementText, StringComparison.Ordinal);
 
 		static bool ContainsSameGroup(IList groups, object group)
 		{

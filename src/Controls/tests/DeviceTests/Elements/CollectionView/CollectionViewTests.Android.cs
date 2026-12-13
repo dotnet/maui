@@ -3589,6 +3589,62 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(true, false, 1, 0)]
+		[InlineData(false, false, 2, 0)]
+		[InlineData(true, true, 0, 1)]
+		public async Task IndexlessReplacementOfSingleRowAliasPreservesSharedNonStringIdentity(
+			bool shareRow, bool strict, int changedRows, int resetCount)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
+				var row = new AliasRow("Shared");
+				var shared = new List<AliasRow> { row };
+				var groups = new IndexlessGroupCollection { shared, shared };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+				});
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, true);
+					System.AppContext.SetSwitch(strictSwitch, strict);
+					groups.ReplaceWithoutIndex(1,
+						new List<AliasRow> { shareRow ? row : new AliasRow("Shared") });
+
+					if (changedRows == 0)
+						Assert.Empty(observer.Changes);
+					else
+						Assert.Equal((0, changedRows), Assert.Single(observer.Changes));
+					Assert.Equal(resetCount, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		sealed class AliasRow(string text)
+		{
+			public override string ToString() => text;
+		}
+
 		[Fact]
 		public async Task LegacyIndexlessReplacementFindsDifferentReferencesInRepeatedRange()
 		{
