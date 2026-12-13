@@ -842,6 +842,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (deferCompletion && !itemOverridden && !positionOverridden)
 				return;
 
+			// Startup already reconciled the latest collection against its middle copy.
+			_isCollectionChanged = false;
 			CancelInitialVerticalLoopScroll();
 			if (itemOverridden)
 			{
