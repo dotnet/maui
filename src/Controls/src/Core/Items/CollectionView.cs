@@ -63,7 +63,8 @@ namespace Microsoft.Maui.Controls
 	/// ungrouped collection or uniquely occurring group. In these anchor modes with
 	/// <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
 	/// it also restores synchronous tail appends when the pending replacements are in the same ungrouped
-	/// collection or uniquely occurring group.
+	/// collection or uniquely occurring group. With <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>,
+	/// it restores these tail appends in ungrouped collections. Without the switch, they wait behind the pending replacements.
 	/// In those anchor modes and scroll modes, a move in an ungrouped collection or uniquely occurring group
 	/// can precede disjoint indexed background replacements in that collection without the switch.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,

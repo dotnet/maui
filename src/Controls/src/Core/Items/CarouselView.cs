@@ -34,6 +34,10 @@ namespace Microsoft.Maui.Controls
 	/// restores immediate insertion outside native layout when only indexed background replacements in the same
 	/// collection are queued and the insertion is at the end or after every queued replacement range.
 	/// The insertion notification then precedes those replacement notifications.
+	/// With <see cref="Loop"/> disabled and <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, the switch
+	/// also restores immediate tail appends after initialization when only indexed background replacements are
+	/// pending and there is no queued selection or scroll. Without the switch, the count and lookup still reflect
+	/// the previous snapshot until the queued append is delivered.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> or
 	/// <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, an indexed UI-thread replacement outside native layout
 	/// can precede disjoint indexed background replacements without enabling the switch, including at the selected

@@ -909,8 +909,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						else
 						{
 							// Replace preserves the current position — no scroll needed.
-							SetCurrentItem(carouselPosition);
-							UpdatePosition(carouselPosition);
+							// A preceding append can have moved KeepLastItemInView to the new end by now.
+							var position = Carousel.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepLastItemInView
+								? Carousel.Position : carouselPosition;
+							SetCurrentItem(position);
+							UpdatePosition(position);
 						}
 
 						UpdateVisualStates();
