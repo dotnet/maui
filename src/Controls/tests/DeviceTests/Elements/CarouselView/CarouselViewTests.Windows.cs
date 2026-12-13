@@ -807,6 +807,12 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Equal(0, carouselView.Position);
 				Assert.Same(initialItem, carouselView.CurrentItem);
 				Assert.False(positionChanged);
+
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+				carouselView.ScrollTo(3, position: ScrollToPosition.Start, animate: false);
+				position = await WaitForCenteredPositionAsync(handler, scrollViewer, logicalPosition: 3);
+				Assert.True(position >= items.Count);
+				Assert.True(await Wait(() => carouselView.Position == 3 && ReferenceEquals(carouselView.CurrentItem, items[3])));
 			});
 		}
 
