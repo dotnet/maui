@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected readonly TItemsView ItemsView;
 		readonly Func<View, Context, ItemContentView> _createItemContentView;
 		GroupCountObserver _groupCountObserver;
+		List<GroupCountObserver> _retiredGroupCountObservers;
 		int _attachedRecyclerViews;
 		HashSet<RecyclerView.AdapterDataObserver> _otherAdapterObservers;
 		bool _otherObserverRemoved;
@@ -87,8 +88,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ItemsSource is ObservableGroupedSource groupedSource && _attachedRecyclerViews++ == 0)
 			{
-				_synchronousGroupDetachment = AppContext.TryGetSwitch(
-					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment", out var synchronous) && synchronous;
+				_synchronousGroupDetachment = !AppContext.TryGetSwitch(
+					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment", out var synchronous) || synchronous;
 				groupedSource.UpdateGroupCounts();
 				PrioritizeGroupCountObserver();
 			}
@@ -98,11 +99,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// AndroidX visits the newest observer first. Do not remove the previous
 			// observer from an active traversal when a callback registers another observer.
-			if (_groupCountObserver is { } previousObserver
-				&& !ItemsView.Dispatcher.Dispatch(() => UnregisterGroupCountObserver(previousObserver)))
+			if (_groupCountObserver is { } previousObserver)
 			{
-				_synchronousGroupDetachment = false;
-				return;
+				if (!ItemsView.Dispatcher.Dispatch(ReleaseRetiredGroupCountObservers))
+				{
+					_synchronousGroupDetachment = false;
+					return;
+				}
+				(_retiredGroupCountObservers ??= new()).Add(previousObserver);
 			}
 
 			_groupCountObserver = new GroupCountObserver(this);
@@ -115,7 +119,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// AndroidX unregisters its own observer before detaching. Defer if an
 				// application observer could still be walking the list after removing itself.
-				// Synchronous reuse is opt-in and still defers following a native notification.
+				// Preserve synchronous reuse when no notification could still be traversing
+				// the observers. Setting UseSynchronousGroupedAdapterDetachment to false
+				// opts into deferral whenever an application observer was removed.
 				if (_otherAdapterObservers is not { Count: > 0 } && !_groupCountObserver.IsDispatching
 					&& recyclerView.GetType() == typeof(RecyclerView)
 					&& (!_otherObserverRemoved
@@ -150,6 +156,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				UnregisterGroupCountObserver(observer);
 				_groupCountObserver = null;
 			}
+			ReleaseRetiredGroupCountObservers();
+		}
+
+		void ReleaseRetiredGroupCountObservers()
+		{
+			if (_retiredGroupCountObservers is not { } observers)
+				return;
+
+			foreach (var observer in observers)
+				UnregisterGroupCountObserver(observer);
+			observers.Clear();
 		}
 
 		void UnregisterGroupCountObserver(GroupCountObserver observer)
