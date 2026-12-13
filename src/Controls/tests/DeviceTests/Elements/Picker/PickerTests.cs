@@ -346,15 +346,19 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true)]
 		[InlineData(false, true)]
 		[InlineData(true, true)]
+		[InlineData(false, false, false, true)]
 #if ANDROID
 		[InlineData(true, true, true)]
 #endif
 		public async Task AttachedPickerPreservesFixedItemsAncestorSelectionObserverOrder(bool outputIndex, bool wrapIndexMapper = false,
-			bool clearSelectionFromMapper = false)
+			bool clearSelectionFromMapper = false, bool bindSelfItems = false)
 		{
 			var previous = new AncestorItemContext { Choice = "A", Index = outputIndex ? -1 : 0 };
 			var next = new AncestorItemContext { Choice = "B", Index = clearSelectionFromMapper ? -2 : outputIndex ? -1 : 1 };
-			var picker = new Picker { Items = { "A", "B" } };
+			var picker = bindSelfItems ? new SelfItemsPicker { Options = ["A", "B"] } : new Picker { Items = { "A", "B" } };
+			if (bindSelfItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfItemsPicker.Options),
+					BindingMode.OneWay, source: RelativeBindingSource.Self));
 			if (outputIndex)
 				picker.SelectedIndex = 1;
 			var parent = new ContentView { Content = picker, BindingContext = previous };
@@ -398,10 +402,6 @@ namespace Microsoft.Maui.DeviceTests
 					parent.BindingContext = next;
 
 				var expected = outputIndex ? (1, (object)"B", clearSelectionFromMapper ? -2 : -1) : (0, (object)"A", 1);
-#if !ANDROID
-				if (wrapIndexMapper && !outputIndex)
-					expected = (1, (object)"B", 1);
-#endif
 				Assert.Equal(expected, Assert.Single(observed));
 				Assert.Equal(clearSelectionFromMapper ? (-1, (object)null, -1) : (1, (object)"B", 1),
 					(picker.SelectedIndex, picker.SelectedItem, next.Index));

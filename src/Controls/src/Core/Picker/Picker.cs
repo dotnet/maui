@@ -934,7 +934,7 @@ namespace Microsoft.Maui.Controls
 			get
 			{
 				var itemsBinding = GetContext(ItemsSourceProperty)?.Bindings.GetValue();
-				return (itemsBinding is null || HasExplicitSource(itemsBinding)) &&
+				return (itemsBinding is null || HasExplicitSource(itemsBinding) || HasSelfSource(itemsBinding)) &&
 					CanKeepWritableAncestorSelectionInOrder(fixedInlineItems: itemsBinding is null && ItemsSource is null);
 			}
 		}
@@ -1353,12 +1353,15 @@ namespace Microsoft.Maui.Controls
 			return CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: true);
 		}
 
-		bool CanKeepWritableAncestorSelectionInOrder(bool fixedInlineItems = false)
+		static bool IsContextIndependentItemsSource(BindingBase binding) =>
+			HasExplicitSource(binding) || HasSelfSource(binding) || HasAncestorElementSource(binding);
+
+		bool CanKeepWritableAncestorSelectionInOrder(bool fixedInlineItems)
 		{
-#if ANDROID
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 			// With no list reload, the index mapping only runs after a selection change.
 			if (fixedInlineItems && Handler is PickerHandler)
-				return CanReconcileEquivalentItemsInOrder();
+				return true;
 #endif
 #if ANDROID || IOS || MACCATALYST
 			if (Handler is PickerHandler handler &&

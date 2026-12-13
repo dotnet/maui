@@ -5768,13 +5768,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true)]
 		[InlineData(false, true, true)]
 		[InlineData(true, true, true)]
+		[InlineData(false, false, false, true)]
 		public void MixedTypedAncestorSelectionPreservesObserverOrderWithFixedItems(bool indexFirst, bool assignItemsSource,
-			bool bindExplicitItems = false)
+			bool bindExplicitItems = false, bool bindSelfItems = false)
 		{
 			var previous = new PickerSelectionContext(null, "A", selectedIndex: 0);
 			var next = new PickerSelectionContext(null, "B", selectedIndex: 1);
-			var picker = new Picker();
-			if (bindExplicitItems)
+			var picker = bindSelfItems
+				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
+				: new Picker();
+			if (bindSelfItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(SelfSelectionPicker.Options),
+					BindingMode.OneWay, source: RelativeBindingSource.Self));
+			else if (bindExplicitItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerSelectionContext.Items),
 					BindingMode.OneWay, source: new PickerSelectionContext(["A", "B"])));
 			else if (assignItemsSource)
