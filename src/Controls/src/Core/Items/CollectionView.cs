@@ -91,9 +91,9 @@ namespace Microsoft.Maui.Controls
 	/// a removal in an ungrouped collection or uniquely occurring group can precede indexed background replacements
 	/// in the same collection entirely before the removed range without the switch.
 	/// A removal in an ungrouped collection or uniquely occurring group with
-	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> and <see cref="ScrollAnchorMode.None"/> can also
-	/// precede indexed background replacements entirely before the removed range. Other edits can still wait
-	/// behind queued changes.
+	/// <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> can also precede indexed background replacements
+	/// entirely before the removed range, with <see cref="ScrollAnchorMode.None"/> or, for <c>IList</c> sources,
+	/// with either anchor enabled. Other edits can still wait behind queued changes.
 	/// Until delivery, adapter lookups reflect the previous snapshot, and adapter notifications can arrive in a
 	/// different order than before.
 	/// A scroll called directly on the Android platform view may be deferred. Custom platform views should move
