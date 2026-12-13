@@ -375,10 +375,12 @@ namespace Microsoft.Maui.Handlers
 			&& handler.UsesOnlyFrameworkMappings
 			&& handler.PlatformView is { HasMovedToWindowListeners: false } platformView
 			&& platformView.GetType() == typeof(Platform.MauiShapeView)
+			&& platformView.Subviews.Length == 0
 			&& (ReferenceEquals(platformView, nativeView)
 				|| (nativeView.GetType() == typeof(WrapperView)
 					&& ReferenceEquals(handler.ContainerView, nativeView)
-					&& ReferenceEquals(platformView.Superview, nativeView)));
+					&& ReferenceEquals(platformView.Superview, nativeView)
+					&& nativeView.Subviews.Length == 1));
 
 		public void Update(int index, IView child)
 		{

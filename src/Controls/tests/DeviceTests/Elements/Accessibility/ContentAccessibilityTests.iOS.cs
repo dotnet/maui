@@ -4672,6 +4672,54 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task RemovingDecorationWithNativeWindowCallbackRefreshesSiblingRole(bool attachToWrapper)
+	{
+		var sibling = new BoxView();
+		var decoration = new BoxView();
+		if (attachToWrapper)
+			decoration.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
+		var layout = new Grid { sibling, decoration };
+		var host = new ContentView { Content = layout, WidthRequest = 120, HeightRequest = 120 };
+		SemanticProperties.SetDescription(host, "Actions");
+
+		await CreateHandlerAndAddToWindow<ContentViewHandler>(host, handler =>
+		{
+			var nativeSibling = Assert.IsType<MauiShapeView>(sibling.Handler!.PlatformView);
+			var decorationHandler = Assert.IsType<BoxViewHandler>(decoration.Handler);
+			UIView nativeDecoration = attachToWrapper ? Assert.IsType<WrapperView>(decorationHandler.ContainerView)
+				: Assert.IsType<MauiShapeView>(decorationHandler.PlatformView);
+			using var child = new AccessibilityWindowCallbackView
+			{
+				Hidden = true,
+				OnDetach = () => nativeSibling.IsAccessibilityElement = true,
+			};
+			nativeDecoration.AddSubview(child);
+			Assert.NotNull(child.Window);
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			layout.Remove(decoration);
+
+			Assert.True(nativeSibling.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+	}
+
+	sealed class AccessibilityWindowCallbackView : UIView
+	{
+		public Action? OnDetach { get; init; }
+
+		public override void MovedToWindow()
+		{
+			base.MovedToWindow();
+			if (Window is null)
+				OnDetach?.Invoke();
+		}
+	}
+
 	[Fact]
 	public Task DirectSemanticsMappingRefreshesAncestorRole() =>
 		InvokeOnMainThreadAsync(() =>
