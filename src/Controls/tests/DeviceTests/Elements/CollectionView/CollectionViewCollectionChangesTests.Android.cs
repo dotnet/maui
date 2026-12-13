@@ -4239,6 +4239,61 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, 60)]
+		[InlineData(true, 0)]
+		public Task QueuedGroupedIndexScrollRetainsOnlyIdentifiableMovedOccurrence(bool ambiguous, int expectedPosition)
+		{
+			var repeated = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var groups = new RangeObservableCollection<IEnumerable<string>> { repeated };
+			if (!ambiguous)
+				groups.Add(new[] { "middle" });
+			groups.Add(repeated);
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var targetIndex = groups.Count - 1;
+				var target = source.GetGroupItemsViewSource(targetIndex);
+				var count = source.Count;
+				var insertions = 0;
+				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
+					onInsert: _ =>
+					{
+						if (++insertions == 2)
+							groups.MoveWithoutOldIndex(targetIndex, 0);
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() => groups.Add(new[] { "background" })).GetAwaiter().GetResult();
+					groups.Add(new[] { "appended" });
+					view.ScrollTo(60, targetIndex, ScrollToPosition.Start, animate: false);
+
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { $"insert:{count}:1|count={count + 1}",
+						$"insert:{count + 1}:1|count={count + 2}", $"reset|count={count + 2}" }, observer.Events);
+					if (!ambiguous)
+						Assert.Same(target, source.GetGroupItemsViewSource(0));
+					Layout(recycler);
+					Assert.Equal(expectedPosition, Assert.IsAssignableFrom<LinearLayoutManager>(
+						recycler.GetLayoutManager()).FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false, false, false, false, 61)]
 		[InlineData(true, false, false, false, 0)]
 		[InlineData(false, true, false, false, 60)]

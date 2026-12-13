@@ -670,7 +670,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Reload(logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 }, prepared,
 						logicalChange is { Action: NotifyCollectionChangedAction.Remove } ? logicalChange.OldItems : null,
 						preserveNonObservableGroups: logicalChange is
-							{ Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or NotifyCollectionChangedAction.Remove });
+							{ Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or NotifyCollectionChangedAction.Remove },
+						move: logicalChange is { Action: NotifyCollectionChangedAction.Move } ? logicalChange : null);
 					break;
 				default:
 					throw new ArgumentOutOfRangeException();
@@ -691,29 +692,38 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		void Reload(bool itemsInserted = false, Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null,
-			IList removed = null, bool preserveNonObservableGroups = false)
+			IList removed = null, bool preserveNonObservableGroups = false, NotifyCollectionChangedEventArgs move = null)
 		{
 			// A root Add may add groups without adding any adapter rows.
 			var previousCount = itemsInserted ? Count : 0;
 			if (_groupSource is MarshalingObservableCollection)
-				ReconcileGroupTracking(prepared, removed, preserveNonObservableGroups);
+				ReconcileGroupTracking(prepared, removed, preserveNonObservableGroups, move);
 			else
 				UpdateGroupTracking();
 			_notifier.NotifyDataSetChanged(itemsInserted && Count > previousCount);
 		}
 
 		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, IList removed,
-			bool preserveNonObservableGroups)
+			bool preserveNonObservableGroups, NotifyCollectionChangedEventArgs move)
 		{
 			// The root snapshot has already changed. Match child snapshots by reference,
 			// keeping one per occurrence so repeated groups still notify each position.
 			var removedCount = removed?.Count ?? 0;
-			var removedIndex = FindUniqueIndexlessRemoval(removed);
+			var removedIndex = FindUniqueIndexlessRemoval(_groupSource, removed);
 			if (removedIndex >= 0)
 			{
 				for (int n = removedIndex; n < removedIndex + removedCount; n++)
 					_groups[n].Dispose();
 				_groups.RemoveRange(removedIndex, removedCount);
+			}
+
+			var moved = move?.NewItems;
+			var oldMoveIndex = moved is { Count: > 0 } ? FindUniqueIndexlessMove(move.NewStartingIndex, moved) : -1;
+			if (oldMoveIndex >= 0)
+			{
+				var sources = _groups.GetRange(oldMoveIndex, moved.Count);
+				_groups.RemoveRange(oldMoveIndex, moved.Count);
+				_groups.InsertRange(move.NewStartingIndex, sources);
 			}
 
 			// Indexless removal identifies which references could have lost an occurrence. All other
@@ -745,6 +755,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups,
 				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups);
+			if (oldMoveIndex < 0 && moved is { Count: > 0 })
+			{
+				// FIFO reuse preserves subscriptions, not the identity of an ambiguous moved occurrence.
+				var invalidated = new HashSet<IEnumerable>(ReferenceEqualityComparer.Instance);
+				foreach (var item in moved)
+					if (item is IEnumerable group and INotifyCollectionChanged &&
+						snapshots.TryGetValue(group, out var occurrences) && occurrences.Count > 1 && invalidated.Add(group))
+						foreach (var occurrence in occurrences)
+							if (occurrence is ObservableItemsSource child)
+								child.GroupOccurrenceVersion++;
+			}
 			_groups.Clear();
 			_groupOffsets.Invalidate();
 			_liveCountGroups = 0;
@@ -758,9 +779,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			DisposeUnusedGroupSnapshots(snapshots);
 		}
 
-		int FindUniqueIndexlessRemoval(IList removed)
+		int FindUniqueIndexlessMove(int destination, IList moved)
 		{
-			if (removed is not { Count: > 0 } || _hasNonGroupItems || _groups.Count - _groupSource.Count != removed.Count)
+			if (_groups.Count != _groupSource.Count || destination < 0 || destination > _groupSource.Count - moved.Count)
+				return -1;
+			for (int n = 0; n < moved.Count; n++)
+				if (!ReferenceEquals(_groupSource[destination + n], moved[n]))
+					return -1;
+
+			// Removing the destination range leaves the stationary groups in their original order.
+			var remaining = new object[_groupSource.Count - moved.Count];
+			for (int n = 0; n < remaining.Length; n++)
+				remaining[n] = _groupSource[n < destination ? n : n + moved.Count];
+			return FindUniqueIndexlessRemoval(remaining, moved);
+		}
+
+		int FindUniqueIndexlessRemoval(IList after, IList removed)
+		{
+			if (removed is not { Count: > 0 } || _hasNonGroupItems || _groups.Count - after.Count != removed.Count)
 				return -1;
 
 			var before = new object[_groups.Count];
@@ -778,13 +814,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Reversing the change turns removal into insertion. Verify reference identity
 			// as well, since the item matcher also accepts equal boxed values.
-			var index = MarshalingObservableCollection.FindInsertionIndex(_groupSource, before, removed);
+			var index = MarshalingObservableCollection.FindInsertionIndex(after, before, removed);
 			if (index < 0)
 				return -1;
 			for (int n = 0; n < before.Length; n++)
 			{
-				var expected = n < index ? _groupSource[n] :
-					n < index + removed.Count ? removed[n - index] : _groupSource[n - removed.Count];
+				var expected = n < index ? after[n] :
+					n < index + removed.Count ? removed[n - index] : after[n - removed.Count];
 				if (!ReferenceEquals(before[n], expected))
 					return -1;
 			}
