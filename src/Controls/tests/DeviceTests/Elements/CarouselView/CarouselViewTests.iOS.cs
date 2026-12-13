@@ -2083,6 +2083,69 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task NonanimatedCurrentItemScrollsImmediatelyDuringWidthOnlyResize(bool startAligned)
+		{
+			SetupBuilder();
+			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
+			int startPosition = startAligned ? 2 : 0;
+			var carousel = new CarouselView
+			{
+				Loop = false,
+				Position = startPosition,
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Center,
+				VerticalOptions = LayoutOptions.Center,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical) { SnapPointsType = SnapPointsType.None },
+				PeekAreaInsets = new Thickness(0, startAligned ? 20 : 0),
+				ItemsSource = items,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler2>(carousel, async handler =>
+			{
+				var controller = Assert.IsType<CarouselViewController2>(handler.Controller);
+				var collectionView = controller.CollectionView;
+				await AssertEventually(() => controller.InitialPositionSet && ReferenceEquals(carousel.CurrentItem, items[startPosition]));
+				if (startAligned)
+				{
+					carousel.ScrollTo(startPosition, position: ScrollToPosition.Start, animate: false);
+					await AssertEventually(() =>
+					{
+						using var indexPath = controller.GetScrollToIndexPath(startPosition);
+						return collectionView.CellForItem(indexPath) is TemplatedCell2 cell && !cell.Hidden &&
+							Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).Y - collectionView.Bounds.Y)) <= 1;
+					});
+				}
+
+				controller.UpdateResizeState();
+				var bounds = collectionView.Bounds;
+				carousel.WidthRequest = (double)bounds.Width - 40;
+				collectionView.Bounds = new CGRect(bounds.X, bounds.Y, bounds.Width - 40, bounds.Height);
+				controller.ViewWillLayoutSubviews();
+				Assert.True(controller.IsRotatingOrResizing());
+				var origin = collectionView.ContentOffset.Y;
+				bool notifiedBeforeLayout = false;
+				carousel.Scrolled += (_, _) =>
+				{
+					notifiedBeforeLayout |= ReferenceEquals(carousel.CurrentItem, items[3]) &&
+						collectionView.ContentOffset.Y > origin;
+				};
+
+				carousel.CurrentItem = items[3];
+
+				Assert.True(collectionView.ContentOffset.Y > origin);
+				Assert.True(notifiedBeforeLayout);
+				collectionView.LayoutIfNeeded();
+				controller.ViewDidLayoutSubviews();
+				await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, items[3]));
+			});
+		}
+
+		[Theory]
 		[InlineData(false, 0)]
 		[InlineData(true, 0)]
 		[InlineData(false, 3)]

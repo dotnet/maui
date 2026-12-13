@@ -1988,7 +1988,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool supersedesPositionDebounce = _scrollDebounce is not null &&
 				currentItemIndex.Row != _positionDebounceCurrentItem && currentItemIndex.Row != _lastSyncedPosition;
 			bool sourceReset = IsCapturingSourceResetScroll || confirmsPendingResetPosition;
-			ScrollToPosition(currentItemIndex.Row, carousel.Position, carousel.AnimateCurrentItemChanges,
+			bool animate = carousel.AnimateCurrentItemChanges;
+			if (!animate && !sourceReset && !IsHorizontal && !carousel.Loop &&
+				_isResizing && !_isRotating && !_pagingAxisChanged &&
+				!_orientationChangePending && !_rotationRequestPendingAfterInteraction && !_applyingBoundsRestoration &&
+				_boundsSelectionAnimation == BoundsSelectionAnimation.None && !_deferredForcedBoundsScroll &&
+				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null &&
+				_positionBeforeBoundsChange == carousel.Position && carousel.Position == _lastSyncedPosition &&
+				currentItemIndex.Row != carousel.Position && !IsScrollInteractionActive())
+			{
+				// Width-only resizing leaves the settled vertical page in place. Let the explicit
+				// selection scroll immediately rather than suppressing its native callbacks.
+				CancelBoundsChangeRestoration();
+			}
+
+			ScrollToPosition(currentItemIndex.Row, carousel.Position, animate,
 				forceScroll: sourceReset, supersedePositionDebounce: supersedesPositionDebounce, sourceReset: sourceReset);
 
 			UpdateVisualStates();
