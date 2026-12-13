@@ -1355,6 +1355,48 @@ namespace Microsoft.Maui.DeviceTests
 		public Task VerticalEmptyViewWaitsForOpacityBoundGridFooterHeightFromInheritedIsEnabledTrigger() =>
 			AssertVerticalEmptyViewWaitsForInheritedFooterHeight(typeof(Grid), bindOpacity: true);
 
+		[Fact]
+		public async Task VerticalEmptyViewDoesNotWaitForUnrelatedTriggerOnDisabledParent()
+		{
+			SetupBuilder();
+			var empty = new Grid();
+			double? firstHeight = null;
+			empty.SizeChanged += (_, _) => firstHeight ??= empty.Height;
+			var collectionView = new CollectionView
+			{
+				WidthRequest = 300,
+				HeightRequest = 200,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				IsEnabled = false,
+				ItemsLayout = new LinearItemsLayout(ItemsLayoutOrientation.Vertical),
+				ItemsSource = Array.Empty<string>(),
+				FooterTemplate = new DataTemplate(() =>
+				{
+					var footer = new Grid();
+					footer.SetBinding(VisualElement.OpacityProperty, new Binding(".", source: 0.5d));
+					footer.Triggers.Add(new Trigger(typeof(Grid))
+					{
+						Property = VisualElement.TranslationXProperty,
+						Value = 1d,
+						Setters = { new Setter { Property = VisualElement.HeightRequestProperty, Value = 48d } }
+					});
+					Assert.Equal(0d, footer.TranslationX);
+					Assert.Equal(-1d, footer.HeightRequest);
+					return footer;
+				}),
+				EmptyView = empty
+			};
+
+			await CreateHandlerAndAddToWindow<CollectionViewHandler>(collectionView, async handler =>
+			{
+				var recyclerView = handler.PlatformView;
+				await AssertEventually(() => firstHeight.HasValue && recyclerView.Height > 0);
+				var expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height);
+				Assert.InRange(firstHeight.Value, expectedHeight - 1, expectedHeight + 1);
+			});
+		}
+
 		[Theory]
 		[InlineData(typeof(FooterContentViewWithDisabledHeight))]
 		[InlineData(typeof(FooterGridWithDisabledHeight))]
