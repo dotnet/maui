@@ -1794,10 +1794,12 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false)]
-		[InlineData(false, false)]
-		[InlineData(true, true)]
-		public async Task RemovingGroupAfterMixedNativeChangesRequiresPublishedBoundaries(bool publishBoundaries, bool pendingObservableChange)
+		[InlineData(true, false, false)]
+		[InlineData(false, false, false)]
+		[InlineData(true, true, false)]
+		[InlineData(true, false, true)]
+		public async Task RemovingGroupAfterMixedNativeChangesRequiresPublishedBoundaries(
+			bool publishBoundaries, bool pendingObservableChange, bool observableSibling)
 		{
 			SetupBuilder();
 
@@ -1805,7 +1807,8 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var first = new List<string> { "a", "b" };
 				var second = new List<string> { "c", "d" };
-				var groups = new ObservableCollection<IEnumerable<string>> { first, second, new List<string> { "e" } };
+				IEnumerable<string> sibling = observableSibling ? new ObservableCollection<string> { "e" } : new List<string> { "e" };
+				var groups = new ObservableCollection<IEnumerable<string>> { first, second, sibling };
 				var prefix = new ObservableEnumerableGroup { "Prefix" };
 				int offset = pendingObservableChange ? 1 : 0;
 				if (pendingObservableChange)

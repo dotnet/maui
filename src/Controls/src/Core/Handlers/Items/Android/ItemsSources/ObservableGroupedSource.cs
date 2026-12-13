@@ -766,12 +766,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			for (int n = 0; n < _groups.Count; n++)
 			{
 				var group = _groups[n];
-				// An observable group may still have a managed callback queued.
-				if (!CanReconcileNativeCount(group))
+				var liveCount = group.Count;
+				// Leave observable group counts alone: a changed count can have a managed callback queued.
+				if (!CanReconcileNativeCount(group) && liveCount != _groupCounts[n])
 					return false;
 
 				publishedEnd += _groupCounts[n];
-				liveEnd += group.Count;
+				liveEnd += liveCount;
 			}
 
 			if (liveEnd - publishedEnd != netChange)
@@ -792,7 +793,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return false;
 
 				publishedEnd += _groupCounts[n];
-				liveEnd += group.Count;
+				liveEnd += CanReconcileNativeCount(group) ? group.Count : _groupCounts[n];
 				if (group.HasFooter && !NativeRowReachesPosition(operations, publishedEnd - 1, liveEnd - 1))
 					return false;
 				if (n == _groups.Count - 1)
@@ -822,7 +823,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			for (int n = 0; n < _groups.Count; n++)
-				_groupCounts[n] = _groups[n].Count;
+			{
+				if (CanReconcileNativeCount(_groups[n]))
+					_groupCounts[n] = _groups[n].Count;
+			}
 			return true;
 		}
 
