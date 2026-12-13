@@ -4529,6 +4529,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false, true, false, true)]
 		[InlineData(true, false, false, false, false, true)]
 		[InlineData(true, true, false, false, false, true)]
+		[InlineData(true, false, true, false, false, true)]
 		public Task QueuedGroupedIndexScrollRequiresTheOriginalGroupOccurrence(
 			bool retainsGroup, bool bulk, bool indexlessRemove, bool repeated, bool materialized, bool live = false)
 		{

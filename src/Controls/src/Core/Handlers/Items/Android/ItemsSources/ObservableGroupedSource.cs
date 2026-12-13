@@ -782,7 +782,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// their wrappers as proof that a scroll's original occurrence survived.
 				if (excludedGroups is not null)
 					foreach (var group in _groups)
-						if (group is ObservableItemsSource child && excludedGroups.Contains(child.OriginalCollection))
+						if (group is ObservableItemsSource child && excludedGroups.Contains(child.SourceCollection))
 							child.GroupOccurrenceVersion++;
 			}
 			var preserveNonObservableGroups = unstagedRoot || logicalChange is
@@ -809,7 +809,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(_groupSource[n]);
 			}
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups,
-				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups, includeLiveObservables: unstagedRoot);
+				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups, includeLiveObservables: preserveNonObservableGroups);
 			if (logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 })
 			{
 				// Reuse existing subscriptions, but don't reinterpret a captured scroll as another occurrence.
@@ -880,7 +880,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				references[n] = _groups[n] switch
 				{
-					ObservableItemsSource child => child.OriginalCollection,
+					ObservableItemsSource child => child.SourceCollection,
 					ListSource list => list.OriginalSource,
 					_ => null
 				};
