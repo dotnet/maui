@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Threading;
 using Foundation;
 using ObjCRuntime;
 using UIKit;
@@ -21,6 +22,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
 		volatile List<object> _deferredItems;
+		int _snapshotVersion;
 
 		public ObservableItemsSource(IEnumerable itemSource, UICollectionViewController collectionViewController, int group = -1,
 			WeakReference<ObservableGroupedSource> groupedSource = null, bool materializeDeferredItems = false)
@@ -130,11 +132,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (!ApplicationModel.MainThread.IsMainThread)
 			{
+				var snapshotVersion = Volatile.Read(ref _snapshotVersion);
 				var captured = _itemsSource is not IList && (_deferredItems is not null ||
 					(_groupedSource?.TryGetTarget(out var grouped) == true && grouped.MaterializesDeferredGroups))
 					? DeferredItemsSnapshot.CaptureChange(_itemsSource, args)
 					: default;
-				ApplicationModel.MainThread.BeginInvokeOnMainThread(() => CollectionChanged(args, captured));
+				ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
+				{
+					if (snapshotVersion == _snapshotVersion)
+						CollectionChanged(args, captured);
+				});
 			}
 			else
 			{
@@ -358,10 +365,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_itemsSource is IList || _grouped || (_deferredItems is not null) == enabled)
 				return false;
 
+			// The reload already includes changes whose notifications have not reached the UI thread yet.
+			InvalidateQueuedChanges();
 			_deferredItems = enabled ? MaterializeItems() : null;
 			Count = ItemsCount();
 			return true;
 		}
+
+		internal void ReconcileCountForReload()
+		{
+			InvalidateQueuedChanges();
+			Count = ItemsCount();
+		}
+
+		void InvalidateQueuedChanges() => Interlocked.Increment(ref _snapshotVersion);
 
 		List<object> MaterializeItems()
 		{

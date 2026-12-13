@@ -202,7 +202,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			foreach (var group in _groupSource)
 			{
 				if (IsDeferredGroup(group))
+				{
+					foreach (var child in _groups)
+						child.ReconcileCountForReload();
+
 					return true;
+				}
 			}
 
 			return false;

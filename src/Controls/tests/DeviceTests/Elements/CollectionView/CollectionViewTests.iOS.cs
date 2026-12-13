@@ -3100,6 +3100,55 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task EnablingItemTappedDoesNotReplayQueuedInsert(bool useItems2, bool grouped)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var items = new ObservableGeneratingGroup();
+			var collectionView = new CollectionView { IsGrouped = grouped, ItemsSource = grouped ? new[] { items } : items };
+			await CreateHandlerAndAddToWindow<IElementHandler>(collectionView, async handler =>
+			{
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+#pragma warning restore CS0618
+				var drained = new TaskCompletionSource();
+				var worker = new System.Threading.Thread(() =>
+				{
+					items.InsertFirst(2);
+					ApplicationModel.MainThread.BeginInvokeOnMainThread(drained.SetResult);
+				});
+				worker.Start();
+				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+				if (!grouped)
+					Assert.Equal(2, source.ItemCount);
+
+				collectionView.ItemTapped += (_, _) => { };
+				Assert.Equal(3, source.ItemCount);
+				await drained.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+				Assert.Equal(3, source.ItemCount);
+				using var first = NSIndexPath.FromItemSection(0, 0);
+				using var second = NSIndexPath.FromItemSection(1, 0);
+				if (grouped)
+					Assert.Equal(3, source.GroupItemsViewSource(first).ItemCount);
+				Assert.Equal("Item 2", source[first].ToString());
+				Assert.Equal("Item 0", source[second].ToString());
+			});
+		}
+
 		sealed class ObservableGeneratingGroup : IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly ObservableCollection<int> _items = new() { 0, 1 };
