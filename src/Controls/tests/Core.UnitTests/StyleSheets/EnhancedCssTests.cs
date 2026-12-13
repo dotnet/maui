@@ -2082,6 +2082,24 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, 32, 24)]
+		[InlineData(true, 32, 24)]
+		[InlineData(false, 33, 12)]
+		[InlineData(true, 33, 12)]
+		public void CalcHonorsTheParenthesizedOperandDepthLimit(bool compiled, int depth, double size)
+		{
+			var styleClass = $"calc-depth-{depth}";
+			var expression = $"calc({new string('(', depth)}24px{new string(')', depth)})";
+			var label = new Label { StyleClass = [styleClass] };
+			var sheet = compiled ? GetGeneratedCascadeSheet() : StyleSheet.FromString(
+				$".{styleClass} {{ font-size: 12; font-size: {expression}; }}");
+			var page = new ContentPage { Content = label };
+			page.Resources.Add(sheet);
+
+			Assert.Equal(size, label.FontSize);
+		}
+
+		[Theory]
 		[InlineData("1rem", 16)]
 		[InlineData("calc(2px * 3)", 6)]
 		public void BorderRadiusSupportsLengthUnitsAndCalculations(string radius, double expected)
