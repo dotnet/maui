@@ -606,6 +606,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(true)]
+		[InlineData(false)]
 		public async Task LoopedVerticalCarouselCentersInitialSelectionWithoutSnapPoints(bool selectByItem)
 		{
 			SetupBuilder();

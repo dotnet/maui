@@ -693,6 +693,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var target = ListViewBase.Items[position];
 			_initialVerticalLoopIndex = _loopableCollectionView.IndexOf(target);
 			_initialVerticalLoopScrollSettled = false;
+			_centerInitialVerticalLoopItem |= position > 0;
 			ListViewBase.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
 		}
 
