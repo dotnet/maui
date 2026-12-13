@@ -224,9 +224,9 @@ namespace Microsoft.Maui.Controls
 					: BuildFlattenedNavigationStack(nextActiveSection.Stack, modalStack);
 				var routes = navigationRequest.Request.GlobalRoutes;
 				int nonModalCount = nextActiveSection.Stack.Count;
-				// An exact nonmodal match only needs to dismiss the modal suffix; no native push is needed.
+				// A retained nonmodal prefix only needs to remove suffix pages and dismiss any modals.
 				// Once the first modal is retained, subsequent routes stay on the modal stack.
-				if (((modalStack.Count == 0 || nonModalCount == routes.Count + 1) && StackStartsWithGlobalRoutes(stack, routes, routes.Count)) ||
+				if ((routes.Count < nonModalCount && StackStartsWithGlobalRoutes(stack, routes, routes.Count)) ||
 					(modalStack.Count > 0 && routes.Count >= nonModalCount && StackStartsWithGlobalRoutes(stack, routes, nonModalCount)))
 				{
 					deferGlobalRouteUntilMoreTabIsSelected = false;

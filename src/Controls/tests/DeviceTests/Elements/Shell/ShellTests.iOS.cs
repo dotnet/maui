@@ -1429,9 +1429,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task MoreTabAbsoluteRouteDismissesModalBeforeSelectingRetainedPage(bool useShellHandler)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task MoreTabAbsoluteRouteDismissesModalBeforeSelectingRetainedPage(bool useShellHandler, bool trimNonModalSuffix)
 		{
 			if (useShellHandler)
 				SetupShellHandlerHierarchy();
@@ -1439,41 +1441,66 @@ namespace Microsoft.Maui.DeviceTests
 				SetupBuilder();
 
 			const string detailRoute = "more-tab-return-to-retained-detail";
+			const string suffixRoute = "more-tab-return-to-trimmed-suffix";
 			const string detailPath = "//MoreTabs/Tab6/" + detailRoute;
 			Routing.RegisterRoute(detailRoute, typeof(MoreTabQueryPage));
+			Routing.RegisterRoute(suffixRoute, typeof(ContentPage));
 			try
 			{
 				var shell = await CreateShellAsync(AddMoreTabs);
 				if (useShellHandler)
-					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, _ => VerifyAsync());
+					await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
 				else
-					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, _ => VerifyAsync());
+					await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
 
-				async Task VerifyAsync()
+				async Task VerifyAsync(IShellContext context)
 				{
 					await OnLoadedAsync(shell.CurrentPage);
 					var tabs = shell.CurrentItem;
 					var moreTab = tabs.Items[5];
+					var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+					var more = tabBar.MoreNavigationController;
 					await shell.GoToAsync($"{detailPath}?id=old", false).WaitAsync(TimeSpan.FromSeconds(5));
 					var detail = Assert.IsType<MoreTabQueryPage>(shell.CurrentPage);
 					Assert.Equal("old", detail.QueryId);
+					var detailController = ((IPlatformViewHandler)detail.Handler).ViewController;
+					await AssertEventually(() => more.TopViewController == detailController && more.GetTransitionCoordinator() is null);
+
+					Page? suffix = null;
+					if (trimNonModalSuffix)
+					{
+						await shell.GoToAsync(suffixRoute, false).WaitAsync(TimeSpan.FromSeconds(5));
+						suffix = shell.CurrentPage;
+						Assert.Equal(suffixRoute, Routing.GetRoute(suffix));
+						var suffixController = ((IPlatformViewHandler)suffix.Handler).ViewController;
+						await AssertEventually(() => more.TopViewController == suffixController && more.GetTransitionCoordinator() is null);
+					}
 					await shell.GoToAsync("//MoreTabs/Tab1", false).WaitAsync(TimeSpan.FromSeconds(5));
 					Assert.Same(tabs.Items[0], tabs.CurrentItem);
+					await AssertEventually(() => tabBar.SelectedIndex == 0 && tabBar.GetTransitionCoordinator() is null);
 
 					var modal = new MoreTabModalPage();
 					await shell.Navigation.PushModalAsync(modal, false).WaitAsync(TimeSpan.FromSeconds(5));
 					Assert.Same(modal, shell.CurrentPage);
 					Assert.Same(modal, Assert.Single(moreTab.Navigation.ModalStack));
+					Assert.Equal(trimNonModalSuffix ? 3 : 2, moreTab.Stack.Count);
 					Assert.Same(detail, moreTab.Stack[1]);
+					if (trimNonModalSuffix)
+						Assert.Same(suffix, moreTab.Stack[2]);
 					int queryCount = detail.QueryCount;
 					Page? modalAtQuery = null;
-					detail.Queried = () => modalAtQuery = shell.Navigation.ModalStack.LastOrDefault();
+					Page[]? stackAtQuery = null;
+					detail.Queried = () =>
+					{
+						modalAtQuery = shell.Navigation.ModalStack.LastOrDefault();
+						stackAtQuery = moreTab.Stack.ToArray();
+					};
 
-					var selections = new List<(Page Page, string Id, int ModalCount)>();
+					var selections = new List<(Page Page, string Id, int ModalCount, int StackCount)>();
 					void OnSelectionChanged(object sender, PropertyChangedEventArgs args)
 					{
 						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem == moreTab)
-							selections.Add((shell.CurrentPage, detail.QueryId, moreTab.Navigation.ModalStack.Count));
+							selections.Add((shell.CurrentPage, detail.QueryId, moreTab.Navigation.ModalStack.Count, moreTab.Stack.Count));
 					}
 
 					tabs.PropertyChanged += OnSelectionChanged;
@@ -1485,10 +1512,12 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Same(detail, selection.Page);
 						Assert.Equal("new", selection.Id);
 						Assert.Equal(0, selection.ModalCount);
+						Assert.Equal(2, selection.StackCount);
 						Assert.Same(detail, shell.CurrentPage);
 						Assert.Empty(shell.Navigation.ModalStack);
 						Assert.Equal(queryCount + 1, detail.QueryCount);
 						Assert.Same(modal, modalAtQuery);
+						Assert.Equal(new Page[] { null!, detail }, stackAtQuery);
 					}
 					finally
 					{
@@ -1501,6 +1530,7 @@ namespace Microsoft.Maui.DeviceTests
 			}
 			finally
 			{
+				Routing.UnRegisterRoute(suffixRoute);
 				Routing.UnRegisterRoute(detailRoute);
 			}
 		}
