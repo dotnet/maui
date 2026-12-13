@@ -1218,10 +1218,20 @@ namespace Microsoft.Maui.DeviceTests
 					items.InsertFirst(3);
 
 				Assert.Equal(0, notifier.InsertCount);
+				if (!grouped)
+				{
+					Assert.Equal(2, source.Count);
+					Assert.Same(survivor, source.GetItem(0));
+					Assert.Null(source.GetItem(2));
+				}
 				await AssertEventually(() => notifier.InsertCount == 2);
+				if (!grouped)
+					Assert.Equal(4, source.Count);
 				Assert.Equal("Item 3", source.GetItem(0).ToString());
 				Assert.Equal("Item 2", source.GetItem(1).ToString());
 				Assert.Same(survivor, source.GetItem(2));
+				if (!grouped)
+					Assert.Equal("Item 1", source.GetItem(3).ToString());
 			});
 		}
 

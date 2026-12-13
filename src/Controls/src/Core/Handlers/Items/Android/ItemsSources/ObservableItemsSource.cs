@@ -327,6 +327,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal int ItemsCount()
 		{
+			// While edits are queued, advertise the same applied rows as ElementAt.
+			if (_deferredItems is { } snapshot)
+				return snapshot.Count;
+
 			if (_itemsSource is ICollection collection)
 				return collection.Count;
 
