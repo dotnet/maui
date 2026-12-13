@@ -23,6 +23,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(int Position, int Count, int FirstGroup, int LastGroup)? _pendingNativeInsertion;
 		(int Source, int FirstDestination, int SecondDestination)? _pendingNativeMove;
 		List<(int Start, long End)> _pendingNativeRangeChanges;
+		(int Group, int Offset) _nativeRangeLookup;
 		bool _nativeGroupCountsUncertain;
 		(int Start, long End, long Change, bool Mixed)? _unreconciledNativeCountChange;
 		bool _pendingSnapshotRefresh;
@@ -266,6 +267,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
+			_nativeRangeLookup = default;
 			_pendingNativeRangeChanges?.Clear();
 			_unreconciledNativeCountChange = null;
 			if (_nativeGroupCountsUncertain)
@@ -429,6 +431,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		internal void UpdateGroupCounts()
 		{
+			_nativeRangeLookup = default;
 			_pendingNativeInsertion = null;
 			_pendingNativeMove = null;
 			_pendingNativeRangeChanges?.Clear();
@@ -451,6 +454,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (change == 0)
 				return;
 
+			_nativeRangeLookup = default;
 			if (_notifier is AdapterNotifier notifier && notifier.TryConsumeItemCountChange(position, change))
 			{
 				if (_pendingNativeRangeChanges is { } ranges)
@@ -647,11 +651,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var end = (long)position + count;
-			var offset = HasHeader ? 1 : 0;
-			if (position < 0 || end <= offset)
+			var header = HasHeader ? 1 : 0;
+			if (position < 0 || end <= header)
 				return;
 
-			position = Math.Max(position, offset);
+			position = Math.Max(position, header);
 			var rangeIndex = 0;
 			if (_pendingNativeRangeChanges is { } ranges)
 			{
@@ -673,9 +677,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				ranges.RemoveRange(rangeIndex, next - rangeIndex);
 			}
 
-			var first = 0;
-			while (first < _groups.Count && offset + _groupCounts[first] < position)
-				offset += _groupCounts[first++];
+			var (first, relativeOffset) = _nativeRangeLookup =
+				FindNativeRangeGroup(_groupCounts, position - header, _nativeRangeLookup);
+			var offset = relativeOffset + header;
 
 			// A content-only notification can publish boundary changes, but only
 			// inside its range and without changing the total number of rows.
@@ -719,6 +723,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (CanReconcileNativeCount(_groups[n]))
 					_groupCounts[n] = _groups[n].Count;
 			}
+		}
+
+		internal static (int Group, int Offset) FindNativeRangeGroup(IReadOnlyList<int> groupCounts,
+			int position, (int Group, int Offset) previous)
+		{
+			var (group, offset) = previous;
+			// Keep the group ending exactly at position in the scan so a shifted
+			// boundary can still be reconciled.
+			if (offset >= position)
+				(group, offset) = (0, 0);
+			while (group < groupCounts.Count)
+			{
+				var end = offset + groupCounts[group];
+				if (end >= position)
+					break;
+				offset = end;
+				group++;
+			}
+			return (group, offset);
 		}
 
 		void RebaseNativeRangesForMove(List<(int Start, long End)> ranges, int from, int to)
@@ -1027,6 +1050,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void AdjustGroupCount(IItemsViewSource group, int change)
 		{
+			_nativeRangeLookup = default;
 			_unreconciledNativeCountChange = null;
 			var groupIndex = _groups.IndexOf(group);
 			if (groupIndex >= 0)
@@ -1113,6 +1137,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void ClearGroupTracking()
 		{
+			_nativeRangeLookup = default;
 			_pendingNativeInsertion = null;
 			_pendingNativeMove = null;
 			_unreconciledNativeCountChange = null;
@@ -1143,6 +1168,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_disposed)
 				return;
 
+			_nativeRangeLookup = default;
 			_unreconciledNativeCountChange = null;
 			if (args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove))
 				_pendingNativeRangeChanges?.Clear();

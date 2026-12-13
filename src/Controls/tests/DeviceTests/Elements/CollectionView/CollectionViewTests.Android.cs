@@ -4832,6 +4832,37 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public void SequentialNativeChangesDoNotRescanPublishedGroupPrefix()
+		{
+			const int groupCount = 10_000;
+			var counts = new IndexReadCountingGroupCounts(Enumerable.Repeat(1, groupCount).ToArray());
+			(int Group, int Offset) cursor = default;
+			for (int position = 0; position < groupCount; position++)
+			{
+				cursor = ObservableGroupedSource.FindNativeRangeGroup(counts, position, cursor);
+				var expected = System.Math.Max(0, position - 1);
+				Assert.Equal((expected, expected), cursor);
+			}
+
+			Assert.InRange(counts.IndexReads, groupCount, 2 * groupCount);
+			Assert.Equal((2, 2), ObservableGroupedSource.FindNativeRangeGroup(counts, 3, cursor));
+		}
+
+		sealed class IndexReadCountingGroupCounts(IList<int> groupCounts) : Collection<int>(groupCounts), IReadOnlyList<int>
+		{
+			public int IndexReads { get; private set; }
+
+			int IReadOnlyList<int>.this[int index]
+			{
+				get
+				{
+					IndexReads++;
+					return this[index];
+				}
+			}
+		}
+
+		[Fact]
 		public async Task FragmentedNativeChangesUseResetRatherThanDisputedCounts()
 		{
 			SetupBuilder();
