@@ -1752,19 +1752,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			ClearSourceResetScrollTarget();
 			var alignment = Items.ScrollToPositionExtensions.ToCollectionViewScrollPosition(args.ScrollToPosition, GetScrollDirection());
-			bool alreadyAtHorizontalResetDestination = (IsNotifyingSourceReset || supersedesSourceResetDebounce) &&
-				IsHorizontal && target != carousel.Position &&
-				IsHorizontalCenterAlignment(alignment) &&
-				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target);
 			// A pending Position write can disagree with the settled page. UIKit may skip callbacks
 			// when the explicit request scrolls back to that same native destination.
-			bool alreadyAtDestination = supersedesPositionDebounce &&
+			bool canCompleteAtDestination = supersedesPositionDebounce &&
 				(!IsCapturingSourceResetScroll || (IsNotifyingSourceReset && supersedesSourceResetDebounce)) &&
-				!IsHorizontal &&
-				(supersedesSourceResetDebounce || target == _positionDebounceCurrentItem) && target != carousel.Position &&
+				(supersedesSourceResetDebounce || target == _positionDebounceCurrentItem);
+			if (IsHorizontal)
+			{
+				canCompleteAtDestination = IsHorizontalCenterAlignment(alignment) &&
+					(canCompleteAtDestination || IsNotifyingSourceReset || supersedesSourceResetDebounce);
+			}
+
+			bool alreadyAtDestination = canCompleteAtDestination && target != carousel.Position &&
 				!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment);
 			TrackAnimatedScrollTo(args, target, carousel.Position, alignment);
-			return alreadyAtDestination || alreadyAtHorizontalResetDestination ? target : -1;
+			return alreadyAtDestination ? target : -1;
 		}
 
 		internal void CompleteScrollToAtCurrentDestination(int target, ScrollToPosition scrollToPosition)

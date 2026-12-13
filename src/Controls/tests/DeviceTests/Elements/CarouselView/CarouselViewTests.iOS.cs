@@ -3570,6 +3570,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(ScrollToPosition.Center, true, true, ItemsLayoutOrientation.Vertical)]
 		[InlineData(ScrollToPosition.Center, true, true, ItemsLayoutOrientation.Horizontal)]
 		[InlineData(ScrollToPosition.Center, true, false, ItemsLayoutOrientation.Horizontal)]
+		[InlineData(ScrollToPosition.Center, false, false, ItemsLayoutOrientation.Horizontal)]
 		public async Task AnimatedScrollToSettledPageSupersedesPendingPosition(
 			ScrollToPosition alignment, bool replaceSource, bool scrollDuringReset, ItemsLayoutOrientation orientation)
 		{
