@@ -1335,6 +1335,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				Reload();
 				return;
 			}
+			if (_pendingNativeRangeChanges is { Count: > 0 }
+				&& (HasDisputedGroupStart(groupIndex) || HasDisputedGroupStart(groupIndex + groupCount)))
+			{
+				Reload();
+				return;
+			}
 
 			// If we have a start index, we can be more clever about removing the group(s) (and get the nifty animations)
 			var absolutePosition = GetAbsolutePosition(_groups[groupIndex], 0);

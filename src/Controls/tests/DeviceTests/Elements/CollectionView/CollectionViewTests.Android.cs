@@ -4630,6 +4630,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RemovingGroupAtDisputedStartResetsRatherThanPublishingInvalidRange()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "A", "B", "C" };
+				var second = new List<string> { "D" };
+				var groups = new ObservableCollection<List<string>> { first, second, new() { "E" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					second.AddRange(first.GetRange(1, 2));
+					first.RemoveRange(1, 2);
+					adapter.NotifyItemChanged(1);
+
+					groups.RemoveAt(1);
+					Assert.Empty(observer.Removals);
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Equal(2, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Fact]
 		public async Task ChildChangeDoesNotUseGroupStartDisputedByPendingRange()
 		{
 			SetupBuilder();
@@ -4672,10 +4706,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, true, 1)]
-		[InlineData(true, true, 1)]
-		[InlineData(false, false, 4)]
-		public async Task OutOfOrderNativeRangeChangesReconcileGroupCountsOnlyWhenGapIsCovered(bool interleaveBoundaries, bool fillGap, int removedRows)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		[InlineData(false, false)]
+		public async Task OutOfOrderNativeRangeChangesReconcileGroupCountsOnlyWhenGapIsCovered(bool interleaveBoundaries, bool fillGap)
 		{
 			SetupBuilder();
 
@@ -4719,8 +4753,11 @@ namespace Microsoft.Maui.DeviceTests
 						observer.Removals.Clear();
 					}
 					groups.RemoveAt(0);
-					Assert.Equal((0, removedRows), Assert.Single(observer.Removals));
-					Assert.Equal(0, observer.ResetCount);
+					if (fillGap)
+						Assert.Equal((0, 1), Assert.Single(observer.Removals));
+					else
+						Assert.Empty(observer.Removals);
+					Assert.Equal(fillGap ? 0 : 1, observer.ResetCount);
 					Assert.Equal(interleaveBoundaries ? 8 : 4, adapter.ItemCount);
 				}
 				finally
