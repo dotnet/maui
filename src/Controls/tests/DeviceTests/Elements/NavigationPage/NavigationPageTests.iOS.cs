@@ -212,6 +212,60 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		// https://github.com/dotnet/maui/issues/41716
+		[Fact]
+		public async Task Handler_PushDuringNativeBackNavigationKeepsStacksInSync()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler(typeof(Toolbar), typeof(ToolbarHandler));
+					handlers.AddHandler(typeof(NavigationPage), typeof(NavigationViewHandler));
+					RegisterCommonHandlers(handlers);
+				});
+			});
+
+			var root = new ContentPage { Title = "Root Page" };
+			var popped = new ContentPage { Title = "Popped Page" };
+			var pushed = new ContentPage { Title = "Pushed Page" };
+			var navPage = new NavigationPage(root);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async handler =>
+			{
+				await navPage.PushAsync(popped);
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+
+				navController.PopViewController(animated: true);
+				await navPage.PushAsync(pushed).WaitAsync(TimeSpan.FromSeconds(5));
+				await OnLoadedAsync(pushed);
+
+				Assert.Equal(new[] { root.Title, pushed.Title }, navPage.Navigation.NavigationStack.Select(page => page.Title));
+				Assert.Same(pushed, navPage.CurrentPage);
+				Assert.Equal(2, navController.ViewControllers.Length);
+				Assert.Null(popped.Parent);
+
+				navController.PopViewController(animated: true);
+				await AssertEventually(() => navPage.Navigation.NavigationStack.Count == 1);
+
+				Assert.Same(root, navPage.CurrentPage);
+				Assert.Single(navController.ViewControllers);
+			});
+		}
+
+		// UIKit follows these properties until a controller returns null, so returning itself never ends.
+		[Fact]
+		public async Task Handler_PageControllerWithoutPageAnswersForItself()
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				using var controller = new NavigationHandlerParentingViewController();
+
+				Assert.Null(controller.ChildViewControllerForStatusBarHidden());
+				Assert.Null(controller.ChildViewControllerForHomeIndicatorAutoHidden);
+			});
+		}
+
 #if IOS
 		// https://github.com/dotnet/maui/issues/39210
 		// iOS 26 lays out the opaque bar at y=24 in iPhone landscape but starts the page at y=54.

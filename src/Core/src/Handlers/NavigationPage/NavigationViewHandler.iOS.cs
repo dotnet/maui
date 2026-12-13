@@ -31,6 +31,13 @@ namespace Microsoft.Maui.Handlers
 		// When null, DidShowViewController was triggered by a native pop (back button/swipe).
 		List<IView>? _pendingNavigationStack;
 
+		// UIKit queues a push while another transition is running. Until the requested view controller
+		// has been in the UIKit stack, its absence doesn't mean that the user popped it.
+		bool _requestedViewControllerEnteredStack;
+
+		// Views that UIKit popped natively while a MAUI navigation was requested before the pop
+		// was synced. OnNavigationComplete cleans them up once UIKit has finished animating them.
+		readonly List<IView> _unsyncedNativePops = new();
 
 		/// <summary>
 		/// The managed UINavigationController, exposed for Controls-layer appearance helpers.
@@ -65,6 +72,7 @@ namespace Microsoft.Maui.Handlers
 			_viewControllerMap.Clear();
 			NavigationStack = new List<IView>();
 			_pendingNavigationStack = null;
+			_unsyncedNativePops.Clear();
 
 			base.OnDisconnectHandler(platformView);
 		}
@@ -84,6 +92,16 @@ namespace Microsoft.Maui.Handlers
 			if (newStack.Count == 0)
 			{
 				return;
+			}
+
+			// A native pop removes the view controller when its animation starts, but the MAUI stack
+			// is only synced when it ends. Leave the popped pages out of a request made in between,
+			// otherwise SyncMiddleOfStack would put them back under the running animation.
+			SetAsideNativePops(oldStack);
+			if (_unsyncedNativePops.Count > 0)
+			{
+				newStack = newStack.Except(_unsyncedNativePops).ToList();
+				oldStack = NavigationStack;
 			}
 
 			// Determine what navigation operation(s) to perform
@@ -143,7 +161,9 @@ namespace Microsoft.Maui.Handlers
 				var topView = newStack[newStack.Count - 1];
 				var vc = GetOrCreateViewController(topView);
 				_pendingNavigationStack = new List<IView>(newStack);
+				_requestedViewControllerEnteredStack = false;
 				navManager.PushViewController(vc, animated);
+				_requestedViewControllerEnteredStack |= navManager.ActiveViewControllers().Contains(vc);
 
 				return;
 			}
@@ -167,6 +187,7 @@ namespace Microsoft.Maui.Handlers
 						// Pop to root
 						var rootVC = GetOrCreateViewController(newStack[0]);
 						_pendingNavigationStack = new List<IView>(newStack);
+						_requestedViewControllerEnteredStack = true;
 						navManager.PopToRootViewController(rootVC, animated);
 
 						return;
@@ -174,6 +195,7 @@ namespace Microsoft.Maui.Handlers
 					else
 					{
 						_pendingNavigationStack = new List<IView>(newStack);
+						_requestedViewControllerEnteredStack = true;
 						navManager.PopViewController(animated);
 
 						return;
@@ -228,6 +250,20 @@ namespace Microsoft.Maui.Handlers
 		}
 
 
+
+		void SetAsideNativePops(IEnumerable<IView> views)
+		{
+			var activeVCs = _navManager?.ActiveViewControllers() ?? Array.Empty<UIViewController>();
+			var poppedViews = views
+				.Where(view => _viewControllerMap.TryGetValue(view, out var vc) && !activeVCs.Contains(vc))
+				.ToList();
+
+			if (poppedViews.Count > 0)
+			{
+				_unsyncedNativePops.AddRange(poppedViews);
+				NavigationStack = NavigationStack.Except(poppedViews).ToList();
+			}
+		}
 
 		bool SyncMiddleOfStack(IReadOnlyList<IView> newStack)
 		{
@@ -405,13 +441,17 @@ namespace Microsoft.Maui.Handlers
 					return;
 				}
 
-				var uikitVCs = navigationController.ViewControllers;
-				var uikitCount = uikitVCs?.Length ?? 0;
-				var mauiCount = handler.NavigationStack.Count;
-
-
 				if (handler._pendingNavigationStack is not null)
 				{
+					// The callback can belong to a native pop that was still animating when MAUI
+					// requested this navigation. Wait for the requested page.
+					if (handler._viewControllerMap.TryGetValue(handler._pendingNavigationStack[handler._pendingNavigationStack.Count - 1], out var requestedVC) &&
+						requestedVC != viewController &&
+						(!handler._requestedViewControllerEnteredStack || navigationController.ViewControllers?.Contains(requestedVC) == true))
+					{
+						return;
+					}
+
 					// A MAUI-initiated push or pop has completed (DidShowViewController fired).
 					// Consume the pending stack and call NavigationFinished synchronously here
 					// on the main thread. This avoids the ContinueWith double-fire issue where
@@ -419,6 +459,13 @@ namespace Microsoft.Maui.Handlers
 					// completing the push TCS with the wrong (pop) stack.
 					var pendingStack = handler._pendingNavigationStack;
 					handler._pendingNavigationStack = null;
+
+					// UIKit can also run a pop that was queued before this request, after RequestNavigation checked.
+					if (requestedVC == viewController)
+					{
+						handler.SetAsideNativePops(pendingStack.Intersect(handler.NavigationStack));
+						pendingStack = pendingStack.Except(handler._unsyncedNativePops).ToList();
+					}
 
 					// If this is a pop, remove the popped pages from the VC map so that
 					// re-pushing the same page instance creates a fresh VC via CreateForPage.
@@ -444,11 +491,42 @@ namespace Microsoft.Maui.Handlers
 					handler.NavigationStack = pendingStack;
 					handler.NavigationView.NavigationFinished(pendingStack);
 				}
-				else if (uikitCount < mauiCount)
+
+				// A cancelled back swipe puts its page back in the UIKit stack.
+				var uikitVCs = navigationController.ViewControllers ?? Array.Empty<UIViewController>();
+				var hasRestoredViews = handler._unsyncedNativePops.RemoveAll(view =>
+					handler._viewControllerMap.TryGetValue(view, out var vc) && uikitVCs.Contains(vc)) > 0;
+
+				if (handler._pendingNavigationStack is null &&
+					(hasRestoredViews || uikitVCs.Length < handler.NavigationStack.Count))
 				{
 					// No pending MAUI navigation — UIKit stack shrank due to a native pop
-					// (back button, swipe gesture, long-press history menu).
+					// (back button, swipe gesture, long-press history menu). The pop can also have
+					// interrupted the MAUI navigation that was completed above.
 					SyncNativeStackToMaui(handler);
+				}
+
+				CompleteUnsyncedNativePops(handler);
+			}
+
+			static void CompleteUnsyncedNativePops(NavigationViewHandler handler)
+			{
+				if (handler._unsyncedNativePops.Count == 0)
+				{
+					return;
+				}
+
+				var poppedViews = handler._unsyncedNativePops.ToArray();
+				handler._unsyncedNativePops.Clear();
+
+				for (int index = poppedViews.Length - 1; index >= 0; index--)
+				{
+					if (handler._viewControllerMap.Remove(poppedViews[index], out var vc))
+					{
+						(vc as IDisposable)?.Dispose();
+					}
+
+					ControlsConfiguration?.OnNativePopCompleted?.Invoke(handler.NavigationView, poppedViews[index]);
 				}
 			}
 
@@ -456,6 +534,13 @@ namespace Microsoft.Maui.Handlers
 			{
 				// No early toolbar setup needed for NavigationPage
 				// (NavigationRenderer uses ParentingViewController for this, but we handle it through mappers)
+				if (_handlerRef.TryGetTarget(out var handler) &&
+					handler._pendingNavigationStack is { } pendingStack &&
+					handler._viewControllerMap.TryGetValue(pendingStack[pendingStack.Count - 1], out var requestedVC) &&
+					requestedVC == viewController)
+				{
+					handler._requestedViewControllerEnteredStack = true;
+				}
 			}
 
 			public void OnInteractivePopCompleted()
