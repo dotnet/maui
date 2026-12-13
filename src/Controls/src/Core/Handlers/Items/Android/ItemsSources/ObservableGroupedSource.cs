@@ -289,9 +289,41 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			// Refresh the enumerables without discarding queued changes to observable siblings.
-			RefreshMaterializedGroups();
+			// A non-observable root may have changed without notifying the adapter.
+			if (!_disposeGroupSource && _groupSource is ListSource root)
+				root.RefreshMaterializedItems();
+			if (_disposeGroupSource || HasTrackedRootMembership())
+				RefreshMaterializedGroups();
+			else
+			{
+				_groupSnapshots = null;
+				if (_dispatcher is ItemsViewCollectionChangedDispatcher dispatcher)
+					dispatcher.InvalidateGroupedBacklog();
+				ReconcileGroupTracking(null, null, unstagedRoot: true);
+			}
 			_notifier.NotifyDataSetChanged(itemsInserted);
+		}
+
+		bool HasTrackedRootMembership()
+		{
+			var tracked = 0;
+			for (int i = 0; i < _groupSource.Count; i++)
+			{
+				if (_groupSource[i] is not IEnumerable group || group is string)
+					continue;
+				if (tracked == _groups.Count)
+					return false;
+
+				var trackedGroup = _groups[tracked++] switch
+				{
+					ObservableItemsSource observable => observable.SourceCollection,
+					ListSource list => list.OriginalSource,
+					_ => null,
+				};
+				if (!ReferenceEquals(group, trackedGroup))
+					return false;
+			}
+			return tracked == _groups.Count && _hasNonGroupItems == (tracked != _groupSource.Count);
 		}
 
 		public void NotifyItemChanged(IItemsViewSource group, int localIndex)
@@ -706,7 +738,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyDataSetChanged(itemsInserted && Count > previousCount);
 		}
 
-		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, NotifyCollectionChangedEventArgs logicalChange)
+		void ReconcileGroupTracking(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared, NotifyCollectionChangedEventArgs logicalChange,
+			bool unstagedRoot = false)
 		{
 			if (logicalChange is { Action: NotifyCollectionChangedAction.Replace } &&
 				FindUniqueIndexlessReplacement(logicalChange) is var replacedIndex && replacedIndex >= 0)
@@ -752,12 +785,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (group is ObservableItemsSource child && excludedGroups.Contains(child.OriginalCollection))
 							child.GroupOccurrenceVersion++;
 			}
-			var preserveNonObservableGroups = logicalChange is
+			var preserveNonObservableGroups = unstagedRoot || logicalChange is
 				{ Action: NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move or
 					NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace };
 			if (preserveNonObservableGroups && removed is null)
 			{
-				if (logicalChange.Action == NotifyCollectionChangedAction.Replace)
+				if (logicalChange is { Action: NotifyCollectionChangedAction.Replace })
 				{
 					excludedGroups = new HashSet<object>(ReferenceEqualityComparer.Instance);
 					foreach (var group in logicalChange.OldItems)
@@ -776,7 +809,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(_groupSource[n]);
 			}
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups,
-				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups);
+				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups, includeLiveObservables: unstagedRoot);
 			if (logicalChange is { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 })
 			{
 				// Reuse existing subscriptions, but don't reinterpret a captured scroll as another occurrence.
@@ -897,7 +930,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		Dictionary<IEnumerable, Queue<IItemsViewSource>> CaptureGroupSnapshots(int index, int count,
-			bool includePlainLists, HashSet<object> excludedGroups = null, bool includeMaterializedGroups = false)
+			bool includePlainLists, HashSet<object> excludedGroups = null, bool includeMaterializedGroups = false,
+			bool includeLiveObservables = false)
 		{
 			var snapshots = new Dictionary<IEnumerable, Queue<IItemsViewSource>>(ReferenceEqualityComparer.Instance);
 			for (int n = index; n < index + count; n++)
@@ -905,7 +939,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				var source = _groups[n];
 				var group = source switch
 				{
-					ObservableItemsSource observable => observable.OriginalCollection,
+					ObservableItemsSource observable => includeLiveObservables ? observable.SourceCollection : observable.OriginalCollection,
 					ListSource { HasLiveCount: true } list when includePlainLists && excludedGroups?.Contains(list.WrappedList) != true
 						=> list.WrappedList,
 					ListSource { HasLiveCount: false } list when includeMaterializedGroups && excludedGroups?.Contains(list.OriginalSource) != true

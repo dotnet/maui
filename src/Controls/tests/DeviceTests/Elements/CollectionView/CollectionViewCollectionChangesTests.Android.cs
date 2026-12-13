@@ -661,6 +661,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ChildResetReconcilesNonObservableRootWithoutSkippingQueuedSiblingChange(bool materializedRoot)
+		{
+			var removed = new ObservableCollection<string> { "a" };
+			var cleared = new ObservableCollection<string> { "b" };
+			var remaining = new ObservableCollection<string> { "c" };
+			var plain = new List<string> { "plain" };
+			var groups = new List<IEnumerable<string>> { removed, cleared, remaining, plain };
+			var view = CreateCollectionView(materializedRoot ? groups.Where(_ => true) : groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = Assert.IsType<ObservableGroupedSource>(adapter.ItemsSource);
+				var remainingSource = source.GetGroupItemsViewSource(2);
+				var plainSource = source.GetGroupItemsViewSource(3);
+				using var observer = new RecordingObserver(recycler, source, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					groups.RemoveAt(0);
+					Task.Run(() =>
+					{
+						cleared.Clear();
+						remaining.Add("d");
+					}).GetAwaiter().GetResult();
+
+					Assert.Empty(observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "reset|c,plain", "insert:1:1|c,d,plain" }, observer.Events);
+					Assert.Same(remainingSource, source.GetGroupItemsViewSource(1));
+					Assert.Same(plainSource, source.GetGroupItemsViewSource(2));
+					AssertItems(source, "c", "d", "plain");
+					Layout(recycler);
+					Assert.NotNull(recycler.FindViewHolderForAdapterPosition(1));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public Task GroupedRootResetPreservesQueuedChildInsertion()
 		{
