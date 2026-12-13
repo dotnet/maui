@@ -3221,10 +3221,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(2, "b,a,d")]
 		[InlineData(3, "b,a,c")]
 		[InlineData(1, null)]
-		public Task MainThreadMoveOvertakesOnlyTrailingBackgroundRemoval(int removedIndex, string itemsAfterInlineRemoval)
+		[InlineData(3, "b,a,c", true)]
+		[InlineData(1, null, true)]
+		public Task MainThreadMoveOvertakesOnlyTrailingBackgroundRemoval(int removedIndex, string itemsAfterInlineRemoval, bool grouped = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d" };
-			var view = CreateCollectionView(items);
+			var view = CreateCollectionView(grouped ? new[] { items } : items);
+			view.IsGrouped = grouped;
 			view.AnchorMode = ScrollAnchorMode.None;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
 			return WithRecyclerView(view, async (handler, adapter) =>
@@ -3246,6 +3249,38 @@ namespace Microsoft.Maui.DeviceTests
 						? new[] { inlineMove, $"remove:{removedIndex}:1|{itemsAfterInlineRemoval}" }
 						: new[] { "remove:1:1|a,c,d", "move:0:1:1|c,a,d" }, observer.Events);
 					Assert.Equal(items, Items(adapter.ItemsSource));
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Fact]
+		public Task MainThreadGroupedMoveOvertakesReplacementInAnotherGroup()
+		{
+			var items = new ObservableCollection<object> { "a", "b", "c" };
+			var other = new ObservableCollection<object> { "d" };
+			var view = CreateCollectionView(new[] { other, items });
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 2);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					Task.Run(() => other[0] = "x").GetAwaiter().GetResult();
+					items.Move(0, 1);
+					Assert.Equal(2, adapter.GetPositionForItem("a"));
+					Assert.Equal(new[] { "move:1:2:1|d,b,a,c" }, observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "move:1:2:1|d,b,a,c", "change:0:1|x,b,a,c" }, observer.Events);
 					Assert.False(observer.NotifiedDuringLayout);
 				}
 				finally

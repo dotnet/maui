@@ -1077,6 +1077,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (snapshot.IsGroupedRoot || !IsIndexedMove(change))
 				return false;
+			var unanchoredListOffset = snapshot.OriginalCollection is IList &&
+				_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
+			var canOvertakeOtherGroup = unanchoredListOffset && !_deliveringBackgroundChange &&
+				_collectionView!.IsGrouped && _indexScroll is null && _indexedSuffixSnapshot is { IsGroupedRoot: false } other &&
+				HasOnlyBackgroundReplacements(other);
 			if (_collectionView is null)
 			{
 				if (!UsesSynchronousCarouselStructuralCompatibility(snapshot,
@@ -1088,16 +1093,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				(_deliveringMainThreadChange || IsReorderingAhead ||
 				 !UsesSynchronousCollectionMoveCompatibility(snapshot) ||
 				 _pendingMainThreadChangeCount != 0 || _indexedSuffixCount != _pending.Count ||
-				 !ReferenceEquals(snapshot, _indexedSuffixSnapshot) ||
-				 (_orderedRemovalCount != 0 && !(IsUnanchoredListCollection(snapshot) &&
-					_collectionView.ItemsUpdatingScrollMode == ItemsUpdatingScrollMode.KeepScrollOffset)) ||
+				 (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) && !canOvertakeOtherGroup) ||
+				 (_orderedRemovalCount != 0 && (!unanchoredListOffset || (_collectionView.IsGrouped && _indexScroll is not null))) ||
 				 (_collectionView.IsGrouped && GroupedSource?.IsUniqueGroupSnapshot(snapshot) != true)))
 				return false;
 
 			var start = Math.Min(change.NewStartingIndex, change.OldStartingIndex);
 			var count = change.NewItems!.Count;
 			var end = Math.Max(change.NewStartingIndex, change.OldStartingIndex) + count;
-			return count > 0 && end <= snapshot.Count && CanOvertake(snapshot, start, end);
+			return count > 0 && end <= snapshot.Count &&
+				CanOvertake(snapshot, start, end, allowOtherGroups: canOvertakeOtherGroup, allowOtherGroupShifts: false);
 		}
 
 		bool UsesSynchronousCollectionMoveCompatibility(MarshalingObservableCollection snapshot) =>
