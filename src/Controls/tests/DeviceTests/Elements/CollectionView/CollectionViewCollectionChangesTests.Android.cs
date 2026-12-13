@@ -3266,7 +3266,12 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false)]
 		[InlineData(true, false)]
 		[InlineData(true, true)]
-		public Task RootAppendCompatibilityAcrossIndependentChildReplacements(bool synchronous, bool repeatsPendingGroup)
+		[InlineData(false, false, ScrollAnchorMode.Start)]
+		[InlineData(true, false, ScrollAnchorMode.Start)]
+		[InlineData(true, false, ScrollAnchorMode.End)]
+		[InlineData(true, true, ScrollAnchorMode.Start)]
+		public Task RootAppendCompatibilityAcrossIndependentChildReplacements(bool synchronous, bool repeatsPendingGroup,
+			ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
 		{
 			var first = new ObservableCollection<string> { "a", "b" };
 			var second = new ObservableCollection<string> { "c", "d" };
@@ -3274,7 +3279,7 @@ namespace Microsoft.Maui.DeviceTests
 			var appended = repeatsPendingGroup ? second : new ObservableCollection<string> { "e" };
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchorMode;
 			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
@@ -3313,6 +3318,9 @@ namespace Microsoft.Maui.DeviceTests
 						: new[] { "change:0:1|x,b,c,d", "change:2:1|x,b,y,d",
 							repeatsPendingGroup ? "insert:4:2|x,b,y,d,y,d" : "insert:4:1|x,b,y,d,e" },
 						observer.Events);
+					Layout(recycler);
+					if (anchorMode != ScrollAnchorMode.None)
+						Assert.True(view.IsAnchored);
 				}
 				finally
 				{

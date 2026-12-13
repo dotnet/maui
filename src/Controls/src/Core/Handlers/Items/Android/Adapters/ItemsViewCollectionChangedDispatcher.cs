@@ -1175,8 +1175,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				change is not { Action: NotifyCollectionChangedAction.Add, NewItems.Count: > 0 } ||
 				change.NewStartingIndex != snapshot.Count || _deliveringBackgroundChange || _deliveringMainThreadChange ||
 				_deliveringSelection || IsReorderingAhead || _indexScroll is not null ||
-				_collectionView is not { IsGrouped: true, AnchorMode: ScrollAnchorMode.None,
-					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } ||
+				_collectionView is not { IsGrouped: true,
+					ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } view ||
+				(view.AnchorMode != ScrollAnchorMode.None &&
+					(!HasScrollAnchor(view) || view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset)) ||
 				!IsSynchronousAppendEnabled() || _pending.Count == 0 || _pending.Count != _pendingChangeCount ||
 				_pendingMainThreadChangeCount != 0 || GroupedSource is not { HasOnlyGroupedItems: true } grouped)
 				return false;
