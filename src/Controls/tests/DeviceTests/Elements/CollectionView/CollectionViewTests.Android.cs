@@ -2270,9 +2270,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task GroupedAdapterCanChangeStableIdsImmediatelyAfterDetachment(bool removeObserver)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task GroupedAdapterCanChangeStableIdsImmediatelyAfterDetachment(bool removeObserver, bool synchronousCleanup)
 		{
 			SetupBuilder();
 
@@ -2285,13 +2286,30 @@ namespace Microsoft.Maui.DeviceTests
 				};
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(collectionView);
-				recyclerView.SetAdapter(adapter);
+				const string switchName = "Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				System.AppContext.SetSwitch(switchName, synchronousCleanup);
+				try
+				{
+					recyclerView.SetAdapter(adapter);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+				}
+
 				if (removeObserver)
 				{
 					using var observer = new InsertionObserver();
 					adapter.RegisterAdapterDataObserver(observer);
-					adapter.UnregisterAdapterDataObserver(observer);
-					await collectionView.Dispatcher.DispatchAsync(DetachAndChangeStableIds);
+					await collectionView.Dispatcher.DispatchAsync(() =>
+					{
+						adapter.UnregisterAdapterDataObserver(observer);
+						if (synchronousCleanup)
+							DetachAndChangeStableIds();
+					});
+					if (!synchronousCleanup)
+						await collectionView.Dispatcher.DispatchAsync(DetachAndChangeStableIds);
 				}
 				else
 				{
@@ -2307,8 +2325,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task GroupedAdapterCanDetachFromObserverThatUnregistersItself()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task GroupedAdapterCanDetachFromObserverThatUnregistersItself(bool synchronousCleanup)
 		{
 			SetupBuilder();
 
@@ -2322,8 +2342,22 @@ namespace Microsoft.Maui.DeviceTests
 				};
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var observer = new InsertionObserver();
-				using var adapter = new StableIdGroupedAdapter(collectionView) { ObserverBeforeGroupTracking = observer };
-				recyclerView.SetAdapter(adapter);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				const string switchName = "Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment";
+				System.AppContext.TryGetSwitch(switchName, out var previousValue);
+				System.AppContext.SetSwitch(switchName, synchronousCleanup);
+				try
+				{
+					if (!synchronousCleanup)
+						adapter.ObserverBeforeGroupTracking = observer;
+					recyclerView.SetAdapter(adapter);
+					if (synchronousCleanup)
+						adapter.RegisterAdapterDataObserver(observer);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(switchName, previousValue);
+				}
 				var registered = true;
 				try
 				{

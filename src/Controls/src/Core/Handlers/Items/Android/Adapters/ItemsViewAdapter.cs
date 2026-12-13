@@ -25,6 +25,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _attachedRecyclerViews;
 		HashSet<RecyclerView.AdapterDataObserver> _otherAdapterObservers;
 		bool _otherObserverRemoved;
+		bool _synchronousGroupDetachment;
+		bool _groupNotificationPending;
 		protected internal TItemsViewSource ItemsSource;
 
 		IItemsViewSource IItemsViewAdapter.ItemsSource => ItemsSource;
@@ -85,6 +87,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ItemsSource is ObservableGroupedSource groupedSource && _attachedRecyclerViews++ == 0)
 			{
+				_synchronousGroupDetachment = AppContext.TryGetSwitch(
+					"Microsoft.Maui.Controls.Android.UseSynchronousGroupedAdapterDetachment", out var synchronous) && synchronous;
 				groupedSource.UpdateGroupCounts();
 				PrioritizeGroupCountObserver();
 			}
@@ -97,6 +101,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_groupCountObserver is { } previousObserver
 				&& !ItemsView.Dispatcher.Dispatch(() => UnregisterGroupCountObserver(previousObserver)))
 			{
+				_synchronousGroupDetachment = false;
 				return;
 			}
 
@@ -110,8 +115,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				// AndroidX unregisters its own observer before detaching. Defer if an
 				// application observer could still be walking the list after removing itself.
-				if (_otherAdapterObservers is not { Count: > 0 } && !_otherObserverRemoved && !_groupCountObserver.IsDispatching
-					&& recyclerView.GetType() == typeof(RecyclerView))
+				// Synchronous reuse is opt-in and still defers following a native notification.
+				if (_otherAdapterObservers is not { Count: > 0 } && !_groupCountObserver.IsDispatching
+					&& recyclerView.GetType() == typeof(RecyclerView)
+					&& (!_otherObserverRemoved
+						|| _synchronousGroupDetachment && !_groupNotificationPending))
 					StopObservingGroupCounts();
 				else
 					ItemsView.Dispatcher.Dispatch(StopObservingDetachedGroupCounts);
@@ -124,6 +132,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_attachedRecyclerViews == 0)
 				StopObservingGroupCounts();
+		}
+
+		void MarkGroupNotificationPending()
+		{
+			if (_synchronousGroupDetachment && !_groupNotificationPending)
+			{
+				_groupNotificationPending = true;
+				ItemsView.Dispatcher.Dispatch(() => _groupNotificationPending = false);
+			}
 		}
 
 		void StopObservingGroupCounts()
@@ -298,6 +315,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_dispatchDepth++;
 				try
 				{
+					_adapter.MarkGroupNotificationPending();
 					switch (notification)
 					{
 						case Notification.Reset: source.UpdateGroupCounts(); break;
