@@ -683,6 +683,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							property == Element.AutomationIdProperty) && HasExplicitSource(binding)),
 				StackBase { Count: 0 } => element.HasBindingsOtherThan(static (property, binding) =>
 					(IsPresentationProperty(property) || property == VisualElement.IsEnabledProperty) && HasExplicitSource(binding)),
+				Grid { Count: 1, HeightRequest: -1 } grid when element.GetType() == typeof(Grid) &&
+					!hasStatesOrTriggers && !inheritsDisabled && HasOnlyEmptyGridChildren(grid) =>
+					element.HasBindingsOtherThan(static (property, binding) =>
+						(IsPresentationOrTransformProperty(property) || property == VisualElement.IsEnabledProperty ||
+							property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty) &&
+						HasExplicitSource(binding)),
 				// For stacks, exclude child grids with rows that could size themselves through bindings.
 				Layout { Count: 1 } container when !hasStatesOrTriggers &&
 					container[0] is Grid { Count: 0 } child && child.GetType() == typeof(Grid) && !HasStatesOrTriggers(child) &&
