@@ -4237,9 +4237,10 @@ static class CSharpExpressionHelpers
 		ExpressionAnalysisResult getter = default, bool getterIsAsync = false)
 	{
 		var value = valueType is null ? getter.TransformedExpression : $"default({valueType.ToFQDisplayString()})!";
+		var sourceParameter = valueType is null ? getter.SourceParameterName : "__source";
 		var analysis = new ExpressionAnalysisResult([], valueType is null ? getter.Captures : [],
-			$"__source.{name}({value}{(passToken ? ", ct" : "")})",
-			rootParameterName: valueType is null ? getter.RootParameterName : "__root");
+			$"{sourceParameter}.{name}({value}{(passToken ? ", ct" : "")})",
+			sourceParameterName: sourceParameter, rootParameterName: valueType is null ? getter.RootParameterName : "__root");
 		ResolveBindingExpression(analysis, sourceType, rootType, compilation, getterIsAsync, out _, out var method);
 		return method;
 	}
@@ -4267,7 +4268,7 @@ static class CSharpExpressionHelpers
 		while (expressionTokens.Any(token => token.ValueText == resultName))
 			resultName += "_";
 		var probe = $$"""
-			static {{(isAsync ? "async global::System.Threading.Tasks.Task" : "void")}} __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} __source, global::System.Threading.CancellationToken ct{{rootParameter}})
+			static {{(isAsync ? "async global::System.Threading.Tasks.Task" : "void")}} __MauiReadAsyncExpression({{dataType.ToFQDisplayString()}} {{analysis.SourceParameterName}}, global::System.Threading.CancellationToken ct{{rootParameter}})
 			{
 				{{captures}}
 				{{contextualType?.ToFQDisplayString() ?? "var"}} {{resultName}} = {{analysis.TransformedExpression}};

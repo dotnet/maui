@@ -1776,22 +1776,25 @@ static class SetPropertyHelpers
 
 		var code = CSharpExpressionHelpers.TransformQuotesWithSemantics(expression, compilation, dataType, rootType);
 		var callerTokens = ParseBindingExpression(code).DescendantTokens();
+		var sourceParameter = "__source";
+		while (callerTokens.Any(token => token.ValueText == sourceParameter))
+			sourceParameter += "_";
 		var rootParameter = "__root";
 		while (callerTokens.Any(token => token.ValueText == rootParameter))
 			rootParameter += "_";
-		analysis = ExpressionAnalyzer.Analyze(code, "__source", dataType, rootType, compilation,
+		analysis = ExpressionAnalyzer.Analyze(code, sourceParameter, dataType, rootType, compilation,
 			hasCancellationToken: isAsync, preserveCallbackScope: true, rootParameterName: rootParameter);
 		if (isAsync && referencedBindingContextType is not null
-			&& TryGetOwnerExpression("__source.BindingContext", dataType, context: null, compilation, out _, out var contextType)
+			&& TryGetOwnerExpression($"{sourceParameter}.BindingContext", dataType, context: null, compilation, out _, out var contextType, sourceParameter)
 			&& contextType?.SpecialType == SpecialType.System_Object)
 		{
 			var transformed = ParseBindingExpression(analysis.TransformedExpression);
-			var contextReads = transformed.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>().Where(static member =>
-				member is { Expression: IdentifierNameSyntax { Identifier.ValueText: "__source" }, Name.Identifier.ValueText: "BindingContext" });
+			var contextReads = transformed.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>().Where(member =>
+				member is { Expression: IdentifierNameSyntax source, Name.Identifier.ValueText: "BindingContext" } && source.Identifier.ValueText == sourceParameter);
 			var typeName = referencedBindingContextType.ToFQDisplayString();
 			transformed = transformed.ReplaceNodes(contextReads, (member, _) => SyntaxFactory.ParseExpression(
 				referencedBindingContextType.IsReferenceType ? $"({member} as {typeName})" : $"(({typeName}){member})").WithTriviaFrom(member));
-			analysis = new ExpressionAnalysisResult(analysis.Handlers, analysis.Captures, transformed.ToFullString(), analysis.IsSettable, rootParameter);
+			analysis = new ExpressionAnalysisResult(analysis.Handlers, analysis.Captures, transformed.ToFullString(), analysis.IsSettable, sourceParameter, rootParameter);
 		}
 		var contextParameter = "__context";
 		if (isAsync)
@@ -1859,9 +1862,9 @@ static class SetPropertyHelpers
 		}
 		var sourceTypeName = (parentContextOwnerType ?? dataType).ToFQDisplayString();
 		var getter = isAsync
-			? $"asyncGetter: async (__source, {contextParameter}, ct) => {rewritten}"
-			: $"getter: __source => ({rewritten}, true)";
-		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, dataType, null, compilation);
+			? $"asyncGetter: async ({sourceParameter}, {contextParameter}, ct) => {rewritten}"
+			: $"getter: {sourceParameter} => ({rewritten}, true)";
+		var listeners = isAsync ? new List<string>() : GetExpressionListeners(analysis.Handlers, dataType, null, compilation, sourceParameter);
 		var listenerCount = isAsync ? 0 : analysis.Handlers.Sum(static handler => handler.IndexerAccess is null ? 1 : 3);
 		if (parentContextOwnerType is not null)
 		{
@@ -1876,18 +1879,18 @@ static class SetPropertyHelpers
 				read += "_";
 			getter = isAsync
 				? $"asyncGetter: ({ownerParameter}, {contextParameter}, ct) => {{ " +
-					$"if ({contextParameter}.Listen({ownerParameter}, \"BindingContext\").BindingContext is not {dataTypeName} __source) return null!; " +
+					$"if ({contextParameter}.Listen({ownerParameter}, \"BindingContext\").BindingContext is not {dataTypeName} {sourceParameter}) return null!; " +
 					$"return {read}(); async global::System.Threading.Tasks.Task<{resultTypeName}> {read}() => {rewritten}; }}"
-				: $"getter: {ownerParameter} => {ownerParameter}.BindingContext is {dataTypeName} __source ? ({rewritten}, true) : (default!, false)";
+				: $"getter: {ownerParameter} => {ownerParameter}.BindingContext is {dataTypeName} {sourceParameter} ? ({rewritten}, true) : (default!, false)";
 			if (!isAsync)
 			{
 				listeners = [$"__listeners.Listen(__owner, \"BindingContext\");",
-					$"if (__owner.BindingContext is {dataTypeName} __source) {{ {string.Join(" ", listeners)} }}"];
+					$"if (__owner.BindingContext is {dataTypeName} {sourceParameter}) {{ {string.Join(" ", listeners)} }}"];
 			}
 			listenerCount++;
 		}
 		var subscriber = listeners.Count == 0 ? "null"
-			: $"static ({sourceTypeName} {(parentContextOwnerType is null ? "__source" : "__owner")}, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) => {{ {string.Join(" ", listeners)} }}";
+			: $"static ({sourceTypeName} {(parentContextOwnerType is null ? sourceParameter : "__owner")}, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners __listeners) => {{ {string.Join(" ", listeners)} }}";
 		binding = $"new global::Microsoft.Maui.Controls.Internals.TypedBinding<{sourceTypeName}, {resultType.ToFQDisplayString()}>({getter}, listenerCount: {listenerCount}, subscriber: {subscriber}";
 		if (setter is not null)
 		{
@@ -2245,16 +2248,15 @@ static class SetPropertyHelpers
 			: $"}}) {{ Source = {sourceExpression} }});");
 	}
 
-	static List<string> GetExpressionListeners(List<BindingHandler> handlers, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation)
+	static List<string> GetExpressionListeners(List<BindingHandler> handlers, ITypeSymbol dataType, SourceGenContext? context, Compilation? compilation, string source = "__source")
 	{
-		const string source = "__source";
 		var statements = new List<string>();
 		var parts = 0;
 		foreach (var handler in handlers)
 		{
 			var notificationName = handler.PropertyName;
 			if (handler.IndexerAccess != null
-				&& TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out _, out var indexerOwner))
+				&& TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out _, out var indexerOwner, source))
 			{
 				var indexer = GetExpressionIndexer(indexerOwner!, handler.IndexerAccess, context, compilation);
 				if (indexer != null)
@@ -2270,7 +2272,7 @@ static class SetPropertyHelpers
 
 			// An owner whose type can't be resolved, such as a member of a dynamic object, is read as the handler of the
 			// legacy constructor read it, and observed.
-			if (!TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out var expression, out var ownerType))
+			if (!TryGetOwnerExpression(handler.ParentExpression, dataType, context, compilation, out var expression, out var ownerType, source))
 			{
 				expression = handler.ParentExpression;
 				ownerType = null;

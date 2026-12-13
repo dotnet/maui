@@ -334,6 +334,7 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	[Theory]
 	[InlineData("{= await this.LoadAsync(ct) + await ReadWithFormatter(__root => __root)}", "loaded ready")]
 	[InlineData("{= await ReadWithFormatter(__root => this.LoadAsync(__root).Result)}", "readyready")]
+	[InlineData("{Binding Path=await ReadWithFormatter(__source => Prefix + __source)}", "ready")]
 	public void ExplicitAwaitKeepsCallerCallbackIdentifiers(string expression, string expected)
 	{
 		var (page, _, _) = Compile(expression);
