@@ -708,6 +708,40 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ChildResetReconcilesSameCountNonObservableRootReplacement(bool materializedRoot)
+		{
+			var cleared = new ObservableCollection<string> { "b" };
+			var groups = new List<IEnumerable<string>> { new List<string> { "a" }, cleared };
+			var view = CreateCollectionView(materializedRoot ? groups.Where(_ => true) : groups);
+			view.IsGrouped = true;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 1);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Layout(recycler);
+					groups[0] = new List<string> { "x" };
+					Task.Run(cleared.Clear).GetAwaiter().GetResult();
+					Assert.Empty(observer.Events);
+					await DispatchBarrier(view);
+					Assert.Equal("reset|x", Assert.Single(observer.Events));
+					AssertItems(adapter.ItemsSource, "x");
+					Layout(recycler);
+					Assert.NotNull(recycler.FindViewHolderForAdapterPosition(0));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Fact]
 		public Task GroupedRootResetPreservesQueuedChildInsertion()
 		{
