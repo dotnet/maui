@@ -1924,6 +1924,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("TimePicker")]
 	[InlineData("ProgressBar")]
 	[InlineData("ClippedProgressBar")]
+	[InlineData("ImageButton")]
+	[InlineData("Stepper")]
 	public Task HiddenStockControlDescriptionsDoNotRescanAncestor(string control) =>
 		InvokeOnMainThreadAsync(() =>
 		{
@@ -1938,6 +1940,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"DatePicker" => new DatePicker(),
 					"TimePicker" => new TimePicker(),
 					"ProgressBar" or "ClippedProgressBar" => new ProgressBar { Progress = 0.5 },
+					"ImageButton" => new ImageButton(),
+					"Stepper" => new Stepper(),
 					_ => new CheckBox(),
 				};
 				children[i] = child;
@@ -1964,6 +1968,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 					"DatePicker" => Assert.IsType<DatePickerHandler>(handler).PlatformView,
 					"TimePicker" => Assert.IsType<TimePickerHandler>(handler).PlatformView,
 					"ProgressBar" or "ClippedProgressBar" => Assert.IsType<UIProgressView>(Assert.IsType<ProgressBarHandler>(handler).PlatformView),
+					"ImageButton" => Assert.IsType<UIButton>(handler.PlatformView),
+					"Stepper" => Assert.IsType<UIStepper>(handler.PlatformView),
 					_ => Assert.IsType<MauiCheckBox>(handler.PlatformView),
 				};
 				if (control == "ClippedProgressBar")
@@ -1980,7 +1986,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			if (children[0] is DatePicker or TimePicker)
 				AutomationProperties.SetIsInAccessibleTree(children[0], true);
 #endif
-			if (children[0] is ProgressBar)
+			if (children[0] is ProgressBar or ImageButton or Stepper)
 				AutomationProperties.SetIsInAccessibleTree(children[0], true);
 			children[0].IsVisible = true;
 			Assert.False(parent.PlatformView.IsAccessibilityElement);
