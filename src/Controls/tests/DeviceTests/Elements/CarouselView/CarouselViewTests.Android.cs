@@ -496,6 +496,54 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(0, true)]
+		[InlineData(3, false)]
+		public async Task DisjointMoveAfterNonzeroCarouselPositionKeepsImmediateLookup(int replacementIndex, bool inline)
+		{
+			SetupBuilder();
+			var items = new ObservableCollection<object> { "A", "B", "C", "D" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				Position = 1,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => GetPlatformPosition(handler) == 1 && Equals(carousel.CurrentItem, "B"));
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
+				using var observer = new ReplacementObserver();
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					Task.Run(() => items[replacementIndex] = "X").GetAwaiter().GetResult();
+					items.Move(2, 3);
+
+					const string move = "move:2:3:1";
+					var replacement = $"change:{replacementIndex}:1";
+					Assert.Equal(inline ? 3 : 2, adapter.GetPositionForItem("C"));
+					Assert.Equal(inline ? new[] { move } : Array.Empty<string>(), observer.Events);
+					Assert.Equal(1, carousel.Position);
+					Assert.Equal("B", carousel.CurrentItem);
+					await AssertEventually(() => !adapter.CollectionChangedDispatcher.HasPendingChanges);
+					Assert.Equal(inline ? new[] { move, replacement } : new[] { replacement, move }, observer.Events);
+					for (var i = 0; i < items.Count; i++)
+						Assert.Equal(i, adapter.GetPositionForItem(items[i]));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		sealed class ReplacementObserver : RecyclerView.AdapterDataObserver
 		{
 			public List<string> Events { get; } = new();

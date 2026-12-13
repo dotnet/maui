@@ -1025,7 +1025,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_collectionView is null)
 			{
 				if (!UsesSynchronousCarouselStructuralCompatibility(snapshot,
-					allowKeepItemsInView: change.OldStartingIndex > 0 && change.NewStartingIndex > 0))
+					allowKeepItemsInView: _carouselView is { Position: >= 0 } carousel &&
+						Math.Min(change.OldStartingIndex, change.NewStartingIndex) > carousel.Position))
 					return false;
 			}
 			else if (!_deliveringBackgroundChange &&
@@ -1079,7 +1080,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		bool UsesSynchronousCarouselStructuralCompatibility(MarshalingObservableCollection snapshot, bool allowKeepItemsInView = false) =>
 			(_carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } ||
 			 (allowKeepItemsInView && _recyclerView is MauiCarouselRecyclerView { IsInitialized: true } &&
-			  _carouselView is { Loop: false, Position: 0, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView })) &&
+			  _carouselView is { Loop: false, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView })) &&
 			!_deliveringMainThreadChange && !_deliveringBackgroundChange && !IsReorderingAhead &&
 			_indexScroll is null && _pendingSelectionCount == 0 && HasOnlyBackgroundReplacements(snapshot);
 
