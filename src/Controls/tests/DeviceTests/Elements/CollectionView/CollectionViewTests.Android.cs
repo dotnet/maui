@@ -4563,9 +4563,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task OutOfOrderNativeRangeChangesReconcileGroupCountsWhenGapIsCovered(bool interleaveBoundaries)
+		[InlineData(false, true, 1)]
+		[InlineData(true, true, 1)]
+		[InlineData(false, false, 4)]
+		public async Task OutOfOrderNativeRangeChangesReconcileGroupCountsOnlyWhenGapIsCovered(bool interleaveBoundaries, bool fillGap, int removedRows)
 		{
 			SetupBuilder();
 
@@ -4598,7 +4599,8 @@ namespace Microsoft.Maui.DeviceTests
 						adapter.NotifyItemRangeChanged(6, 1);
 					}
 					adapter.NotifyItemRangeChanged(3, 2);
-					adapter.NotifyItemRangeChanged(2, 1);
+					if (fillGap)
+						adapter.NotifyItemRangeChanged(2, 1);
 
 					if (interleaveBoundaries)
 					{
@@ -4608,7 +4610,7 @@ namespace Microsoft.Maui.DeviceTests
 						observer.Removals.Clear();
 					}
 					groups.RemoveAt(0);
-					Assert.Equal((0, 1), Assert.Single(observer.Removals));
+					Assert.Equal((0, removedRows), Assert.Single(observer.Removals));
 					Assert.Equal(0, observer.ResetCount);
 					Assert.Equal(interleaveBoundaries ? 8 : 4, adapter.ItemCount);
 				}
