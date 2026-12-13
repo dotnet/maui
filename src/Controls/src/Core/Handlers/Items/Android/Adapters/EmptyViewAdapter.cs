@@ -624,13 +624,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
-			// Row definitions are not logical children of their Grid, so inspect them independently
-			// of bindings on the Grid root.
-			if (element is Grid gridWithDefinitions && HasBoundRowDefinition(gridWithDefinitions))
+			bool hasStatesOrTriggers = element is Layout layout && HasStatesOrTriggers(layout);
+			// Row definitions are not logical children of their Grid.
+			if (element is Grid gridWithDefinitions && HasPotentialSizingRowBindings(gridWithDefinitions, hasStatesOrTriggers))
 				return true;
 
 			// IsEnabled can affect sizing indirectly through visual-state or trigger setters.
-			bool hasStatesOrTriggers = element is Layout layout && HasStatesOrTriggers(layout);
 			if (hasStatesOrTriggers && element.GetIsBound(VisualElement.IsEnabledProperty))
 				return true;
 
@@ -647,7 +646,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						? IsDefinitionlessLeafGridNonSizingBinding
 						: HasOnlyUnboundAutoRows(grid)
 							? static (property, binding) => IsPlainLeafGridNonSizingBinding(property, binding) ||
-								(property == VisualElement.WidthRequestProperty && HasExplicitSource(binding))
+								((property == VisualElement.WidthRequestProperty || property == SemanticProperties.DescriptionProperty) &&
+									HasExplicitSource(binding))
 							: IsPlainLeafGridNonSizingBinding),
 				Grid { Count: 0 } grid when element.GetType() == typeof(Grid) =>
 					element.HasBindingsOtherThan(HasPotentialSizingTrigger(grid)
@@ -752,6 +752,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					element.HasBindingsOtherThan(static (property, binding) =>
 						(property == Element.AutomationIdProperty || property == VisualElement.ZIndexProperty ||
 							property == VisualElement.IsEnabledProperty || property == VisualElement.HeightRequestProperty ||
+							property == VisualElement.WidthRequestProperty ||
 							property == SemanticProperties.DescriptionProperty || IsPresentationOrTransformProperty(property)) &&
 						HasExplicitSource(binding)),
 				// InputTransparent and IsEnabled can cascade; keep their exemptions limited to plain children.
@@ -811,15 +812,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			(!grid.IsSet(Grid.RowDefinitionsProperty) || grid.RowDefinitions.Count == 0) &&
 			(!grid.IsSet(Grid.ColumnDefinitionsProperty) || grid.ColumnDefinitions.Count == 0);
 
-		static bool HasBoundRowDefinition(Grid grid)
+		static bool HasPotentialSizingRowBindings(Grid grid, bool hasStatesOrTriggers)
 		{
 			if (!grid.IsSet(Grid.RowDefinitionsProperty))
 				return false;
 
+			bool allowConstantZero = grid.Count == 0 && grid.GetType() == typeof(Grid) && !hasStatesOrTriggers;
 			var rows = grid.RowDefinitions;
 			for (int i = 0; i < rows.Count; i++)
 			{
-				if (rows[i].GetIsBound(RowDefinition.HeightProperty))
+				var row = rows[i];
+				// Unlike a context-bound row, a resolved literal zero cannot start consuming height on attachment.
+				if (row.GetIsBound(RowDefinition.HeightProperty) &&
+					(!allowConstantZero || row.Height is not { IsAbsolute: true, Value: 0 } ||
+						row.HasBindingsOtherThan(static (property, binding) =>
+							property == RowDefinition.HeightProperty &&
+							binding is Binding { Path: ".", Source: GridLength { IsAbsolute: true, Value: 0 }, Converter: null,
+								Mode: BindingMode.Default or BindingMode.OneWay or BindingMode.OneTime, StringFormat: null })))
 					return true;
 			}
 
@@ -857,7 +866,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool IsDefinitionlessLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			IsPlainLeafGridNonSizingBinding(property, binding) ||
 			((property == VisualElement.WidthRequestProperty || property == SemanticProperties.DescriptionProperty ||
-				property == BindableObject.BindingContextProperty) &&
+				property == SemanticProperties.HintProperty || property == BindableObject.BindingContextProperty) &&
 				HasExplicitSource(binding));
 
 		static bool IsExplicitSourceLeafGridBinding(BindableProperty property, BindingBase binding) =>

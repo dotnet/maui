@@ -930,9 +930,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(ContentView))]
 		[InlineData(null, nameof(VisualElement.WidthRequest), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView))]
+		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), false, false, false, 0, true)]
+		[InlineData(null, nameof(SemanticProperties.HintProperty), false)]
+		[InlineData(null, nameof(RowDefinition.HeightProperty), false)]
 		[InlineData(null, nameof(BindableObject.BindingContext), false)]
 		[InlineData(null, nameof(View.Margin), false)]
 		[InlineData(0, null, false)]
@@ -1035,6 +1039,15 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					else if (footerBinding == nameof(SemanticProperties.DescriptionProperty))
 						footer.SetBinding(SemanticProperties.DescriptionProperty, new Binding(".", source: "footer"));
+					else if (footerBinding == nameof(SemanticProperties.HintProperty))
+						footer.SetBinding(SemanticProperties.HintProperty, new Binding(".", source: "footer"));
+					else if (footerBinding == nameof(RowDefinition.HeightProperty))
+					{
+						var row = new RowDefinition();
+						row.SetBinding(RowDefinition.HeightProperty, new Binding(".", source: new GridLength(0)));
+						Assert.IsType<Grid>(footer).RowDefinitions.Add(row);
+						Assert.Equal(new GridLength(0), row.Height);
+					}
 					else if (footerBinding == nameof(BindableObject.BindingContext))
 						footer.SetBinding(BindableObject.BindingContextProperty, new Binding(".", source: new object()));
 					else if (footerBinding == nameof(View.Margin))
@@ -1073,7 +1086,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(typeof(Grid), false, true, nameof(VisualElement.WidthRequest))]
 		[InlineData(typeof(Grid), false, true, nameof(SemanticProperties.DescriptionProperty))]
 		[InlineData(typeof(Grid), false, true, null, true)]
-		public async Task VerticalEmptyViewWaitsForContextBoundFooterGridRow(Type footerType, bool addEmptySibling = false, bool rowOnRoot = false, string leafBinding = null, bool definitionOnly = false)
+		[InlineData(typeof(Grid), false, true, null, true, true)]
+		public async Task VerticalEmptyViewWaitsForContextBoundFooterGridRow(Type footerType, bool addEmptySibling = false, bool rowOnRoot = false, string leafBinding = null, bool definitionOnly = false, bool explicitMutableSource = false)
 		{
 			SetupBuilder();
 			var empty = new Grid();
@@ -1092,11 +1106,24 @@ namespace Microsoft.Maui.DeviceTests
 				FooterTemplate = new DataTemplate(() =>
 				{
 					var row = new RowDefinition();
-					row.SetBinding(RowDefinition.HeightProperty, new Binding(nameof(RowDefinition.Height)) { FallbackValue = new GridLength(0) });
-					Assert.Equal(new GridLength(0), row.Height);
 					Grid gridWithBoundRow = footerType == typeof(FooterGrid)
 						? new FooterGrid { RowDefinitions = { row } }
 						: new Grid { RowDefinitions = { row } };
+					if (explicitMutableSource)
+					{
+						var source = new RowDefinition(new GridLength(0));
+						row.SetBinding(RowDefinition.HeightProperty, new Binding(nameof(RowDefinition.Height), source: source));
+						gridWithBoundRow.BindingContextChanged += (_, _) =>
+						{
+							if (gridWithBoundRow.BindingContext is RowDefinition context)
+								source.Height = context.Height;
+						};
+					}
+					else
+					{
+						row.SetBinding(RowDefinition.HeightProperty, new Binding(nameof(RowDefinition.Height)) { FallbackValue = new GridLength(0) });
+					}
+					Assert.Equal(new GridLength(0), row.Height);
 					View footer;
 					if (rowOnRoot)
 					{
