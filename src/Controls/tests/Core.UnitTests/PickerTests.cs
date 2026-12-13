@@ -4758,8 +4758,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal("B", next.SelectedItem);
 		}
 
-		[Fact]
-		public void SharedBoundItemsRemovalPreservesSelectionWithExplicitOutputItem()
+		[Theory]
+		[InlineData(BindingMode.OneWay, 1)]
+		[InlineData(BindingMode.TwoWay, 0)]
+		public void SharedBoundItemsRemovalPreservesSelectionWithExplicitOutputItem(BindingMode indexMode, int expectedSourceIndex)
 		{
 			var items = new ObservableCollection<string> { "A", "B", "C" };
 			var output = new PickerSelectionContext(null);
@@ -4767,17 +4769,19 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items));
 			picker.SetBinding(Picker.SelectedItemProperty, new Binding(nameof(PickerSelectionContext.SelectedItem),
 				BindingMode.OneWayToSource, source: output));
-			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), BindingMode.OneWay);
+			picker.SetBinding(Picker.SelectedIndexProperty, nameof(PickerSelectionContext.SelectedIndex), indexMode);
 			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "First" };
 			Assert.Equal((1, "B"), (picker.SelectedIndex, output.SelectedItem));
 			var observed = ObserveRemovalDuringContextChange(picker, items);
 			var outputWrites = output.ItemWrites;
 
-			picker.BindingContext = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
+			var next = new PickerSelectionContext(items, selectedIndex: 1) { Caption = "Second" };
+			picker.BindingContext = next;
 
 			Assert.Equal((0, "B"), Assert.Single(observed));
 			Assert.Equal((0, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Equal(expectedSourceIndex, next.SelectedIndex);
 			Assert.Equal("B", output.SelectedItem);
 			Assert.Equal(outputWrites, output.ItemWrites);
 		}
