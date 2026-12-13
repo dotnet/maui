@@ -75,7 +75,10 @@ function Write-MachineInventory {
 }
 
 function Select-Xcode {
-    if (!$IsMacOS -or !$XcodeVersion) { return }
+    # Returns extra `dotnet test` arguments. The app is already built; launching it only needs
+    # simctl/mlaunch, so when the build's Xcode is missing (Helix images lag the Azure DevOps
+    # Apple pool) use the installed one and skip the SDK's exact-version check.
+    if (!$IsMacOS -or !$XcodeVersion) { return @() }
     $match = @(
         "/Applications/Xcode_$XcodeVersion.app",
         "/Applications/Xcode_$XcodeVersion.0.app",
@@ -86,9 +89,13 @@ function Select-Xcode {
         $match = Get-ChildItem -Path '/Applications' -Filter "Xcode*$XcodeVersion*.app" -Directory -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -notmatch 'beta' } | Select-Object -First 1 -ExpandProperty FullName
     }
-    if (!$match) { throw "Xcode $XcodeVersion is required by the payload's Apple workload but is not installed on this machine." }
-    $env:DEVELOPER_DIR = Join-Path $match 'Contents/Developer'
-    Write-Host "DEVELOPER_DIR=$env:DEVELOPER_DIR"
+    if ($match) {
+        $env:DEVELOPER_DIR = Join-Path $match 'Contents/Developer'
+        Write-Host "DEVELOPER_DIR=$env:DEVELOPER_DIR"
+        return @()
+    }
+    Write-Host "WARNING: the apps were built with Xcode $XcodeVersion, which this machine does not have; launching with $(& xcode-select -p) and -p:ValidateXcodeVersion=false."
+    return @('-p:ValidateXcodeVersion=false')
 }
 
 function Restore-App {
@@ -152,7 +159,7 @@ $exitCode = 0
 $pushed = $false
 try {
     Write-MachineInventory
-    Select-Xcode
+    $xcodeArguments = @(Select-Xcode)
     Restore-App
     $dotnet = Initialize-DotNet
     # global.json selects the Microsoft.Testing.Platform runner for `dotnet test`; it is only
@@ -169,7 +176,7 @@ try {
         'test', '--project', (Join-Path $RepoRoot $Project), '--no-build',
         '--configuration', $Configuration,
         "-p:RuntimeIdentifier=$RuntimeIdentifier"
-    )
+    ) + $xcodeArguments
     switch ($Platform) {
         'android' {
             $arguments += @('--framework', "$TargetFramework-android", '--device', $device,

@@ -43,7 +43,7 @@ Override `helixQueue` (default `osx.26.arm64.open`) to try another queue.
 
 | Platform | What the test machine needs | Result |
 |---|---|---|
-| iOS simulator | Pruned SDK (~200 MB compressed), tracked MSBuild files, the Arcade SDK and the `.app`. It does not need `obj`, project assets or other NuGet packages. Xcode must match the workload exactly (for example 27.1, not 27.2). | Works |
+| iOS simulator | Pruned SDK (~200 MB compressed), tracked MSBuild files, the Arcade SDK and the `.app`. It does not need `obj`, project assets or other NuGet packages. Project evaluation requires the exact Xcode the workload pins (27.1). Helix Mac images (`osx.26`/`osx.27.arm64.open`, December 2026) only have Xcode 26.0.1, so the driver then launches with the installed Xcode and `-p:ValidateXcodeVersion=false`. | Works |
 | Mac Catalyst | Same as iOS. The app writes its TRX to the `MauiTestResultsDirectory` compiled into it, so the build sets `/tmp/maui-helix-results`. | Works |
 | Android | `DeployToDevice` packages, signs and fast-deploys the app, so the full build context is needed: sources, `bin`/`obj` for the project graph, the NuGet cache, the JDK and Android build tools. xUnit v3 needs the test assembly on disk, so an APK with embedded assemblies cannot be used (`Microsoft.Maui.TestUtils.DeviceTests.Runners.props`). | Not in this lane |
 | Windows | Not attempted. | Not in this lane |
