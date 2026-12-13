@@ -18,6 +18,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _orientationChangePending;
 		bool _rotationRequestPendingAfterInteraction;
 		bool _isResizing = false;
+		bool _applyingBoundsRestoration;
 		bool _pagingAxisChanged;
 		BoundsSelectionAnimation _boundsSelectionAnimation;
 		bool _deferredForcedBoundsScroll;
@@ -184,6 +185,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public override async void ViewDidLayoutSubviews()
 		{
 			base.ViewDidLayoutSubviews();
+			if (_applyingBoundsRestoration)
+			{
+				return;
+			}
+
 			bool orientationChangePending = _orientationChangePending;
 			_orientationChangePending = false;
 			await UpdateInitialPosition();
@@ -196,7 +202,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 			else if (restoreBounds)
 			{
-				BoundsSizeChanged();
+				_applyingBoundsRestoration = true;
+				try
+				{
+					BoundsSizeChanged();
+				}
+				finally
+				{
+					_applyingBoundsRestoration = false;
+				}
 			}
 			else if (orientationChangePending)
 			{
@@ -402,6 +416,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				try
 				{
 					SetPosition(position, sourceReset);
+					if (IsHorizontal && _positionBeforeBoundsChange == position && carousel.Position == position &&
+						ReferenceEquals(source, ItemsSource) && ReferenceEquals(carousel, ItemsView) &&
+						!_isRotating && !_isResizing && IsAtNativeScrollDestination(position))
+					{
+						_positionBeforeBoundsChange = -1;
+					}
 				}
 				finally
 				{
@@ -2069,7 +2089,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				MainThread.BeginInvokeOnMainThread(() =>
 				{
-					if (!IsViewLoaded)
+					if (!IsViewLoaded || InitialPositionSet || _oldViews is null || !ReferenceEquals(ItemsView, carousel))
 					{
 						return;
 					}
@@ -2078,8 +2098,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					{
 						return;
 					}
-
-					InitialPositionSet = true;
 
 					int position = carousel.Position;
 					var currentItem = carousel.CurrentItem;
@@ -2112,6 +2130,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					{
 						return;
 					}
+
+					InitialPositionSet = true;
 
 					// This scroll bypasses ScrollToRequested, so it must clear/arm the MacCatalyst
 					// pending restore itself; otherwise it is not protected from the silent

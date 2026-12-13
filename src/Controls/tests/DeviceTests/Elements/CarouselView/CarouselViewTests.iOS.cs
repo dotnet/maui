@@ -2009,6 +2009,7 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(finalPosition, controller.PositionBeforeBoundsChange);
 					Assert.False(IsCentered(finalPosition));
 					controller.ViewDidLayoutSubviews();
+					collectionView.LayoutIfNeeded();
 				}
 
 				await AssertEventually(() => redirects == (redirectTwice ? 2 : 1) &&
