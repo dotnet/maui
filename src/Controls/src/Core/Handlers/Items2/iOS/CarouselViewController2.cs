@@ -1412,6 +1412,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return;
 			}
 
+			bool supersedesBoundsRestoration = false;
 			if (_positionBeforeBoundsChange >= 0)
 			{
 				if (_isRotating || _isResizing)
@@ -1438,6 +1439,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				{
 					// A clamped edge can leave the snapshot awaiting a callback after restoration has finished.
 					CancelBoundsChangeRestoration();
+					supersedesBoundsRestoration = true;
 				}
 			}
 
@@ -1459,6 +1461,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				// UIKit need not report an animation ending if the replacement target is already reached.
 				animate = animate && (!sourceReset || !IsAtNativeScrollDestination(goToIndexPath));
+				var requestedItem = supersedesBoundsRestoration ? carousel.CurrentItem : null;
+				var requestedPosition = carousel.Position;
 				SetScrollTarget(goToPosition, animate, sourceReset, sourceResetFromPosition);
 				if (sourceReset && !animate && _isResettingSourceOffset && IsCapturingSourceResetScroll)
 				{
@@ -1490,7 +1494,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					_gotoPosition == goToPosition && !_gotoPositionIsAnimated &&
 					ReferenceEquals(source, ItemsSource) && ReferenceEquals(carousel, ItemsView);
 
-				if (sourceReset && !animate && IsPendingSelection())
+				if (!animate && (sourceReset || supersedesBoundsRestoration) && IsPendingSelection())
 				{
 					// A nonanimated jump to a clamped vertical edge need not produce a page callback.
 					if (!IsHorizontal)
@@ -1498,11 +1502,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						CollectionView.LayoutIfNeeded();
 					}
 
-					if (IsPendingSelection() && _sourceResetTargetFromPosition == sourceResetFromPosition &&
-						IsCurrentSourceResetTarget(carousel, source, goToPosition, sourceResetFromPosition) &&
-						(IsHorizontal || IsAtNativeScrollDestination(goToIndexPath)))
+					if (IsPendingSelection() &&
+						(sourceReset
+							? _sourceResetTargetFromPosition == sourceResetFromPosition &&
+								IsCurrentSourceResetTarget(carousel, source, goToPosition, sourceResetFromPosition)
+							: carousel.Position == requestedPosition && ReferenceEquals(carousel.CurrentItem, requestedItem)) &&
+						((sourceReset && IsHorizontal) || IsAtNativeScrollDestination(goToIndexPath)))
 					{
-						SetPosition(goToPosition, source, sourceResetFromPosition);
+						SetPosition(goToPosition, sourceReset ? source : null, sourceResetFromPosition);
 					}
 				}
 			}
