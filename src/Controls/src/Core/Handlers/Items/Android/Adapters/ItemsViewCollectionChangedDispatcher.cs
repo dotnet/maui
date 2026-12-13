@@ -1125,7 +1125,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var unanchoredListOffset = snapshot.OriginalCollection is IList &&
 				_collectionView is { AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset };
 			var synchronousMoves = unanchoredListOffset ||
-				(IsUnanchoredListCollection(snapshot) &&
+				((IsUnanchoredListCollection(snapshot) ||
+				  (snapshot.OriginalCollection is IList && _collectionView is { IsGrouped: true,
+					  AnchorMode: ScrollAnchorMode.None, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView })) &&
 				 AppContext.TryGetSwitch(SynchronousMoveSwitch, out var enabled) && enabled);
 			var canOvertakeMoves = synchronousMoves && !_deliveringBackgroundChange &&
 				!_deliveringMainThreadChange && !IsReorderingAhead && _pendingMainThreadChangeCount == 0 &&

@@ -57,6 +57,8 @@ namespace Microsoft.Maui.Controls
 	/// Set <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousMoveEnabled", true)</c>
 	/// to restore immediate delivery outside native layout when the queue contains only indexed background moves
 	/// and replacements disjoint from the moved range in the same list.
+	/// With <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>, the same timing change and switch apply to a
+	/// move within a uniquely occurring <c>IList</c> group.
 	/// In <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, an automatic scroll may then run against the
 	/// intermediate order before the pending moves are applied.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
