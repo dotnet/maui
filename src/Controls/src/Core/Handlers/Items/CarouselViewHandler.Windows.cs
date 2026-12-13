@@ -633,8 +633,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 							if (!IsInitialVerticalLoopSelectionActive(itemsView))
 								return;
 						}
-						else if (CarouselItemsLayout.SnapPointsType == SnapPointsType.None
-							&& itemsView.AnimateCurrentItemChanges && !_isInternalPositionUpdate)
+						else if (itemsView.AnimateCurrentItemChanges && !_isInternalPositionUpdate)
 						{
 							PublishAnimatedInitialVerticalLoopPosition(itemsView);
 							if (!IsInitialVerticalLoopSelectionActive(itemsView))
