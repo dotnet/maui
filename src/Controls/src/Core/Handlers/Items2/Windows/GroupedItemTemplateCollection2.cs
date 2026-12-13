@@ -287,7 +287,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				{
 					UpdateQueuedDeferredChanges(group, 1);
 					var captured = DeferredItemsSnapshot.CaptureChange((IEnumerable)group,
-						CanApplyGroupItemsChange(e) ? e : new(NotifyCollectionChangedAction.Reset));
+						CanApplyGroupItemsChange(e, updateProjectedRows: true) ? e : new(NotifyCollectionChangedAction.Reset));
 					if (captured.Inserted is { } inserted)
 						e = WithProjectedRows(e, inserted);
 					if (!dispatcher.Dispatch(() =>
@@ -704,7 +704,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			return;
 
 		if (_updatingGroupItems || replacement is not null ||
-			(!CanApplyGroupItemsChange(e) && !TryResolveTemplatedAppend(group, ref e) &&
+			(!CanApplyGroupItemsChange(e, updateProjectedRows) && !TryResolveTemplatedAppend(group, ref e) &&
 				!TryResolveTemplatedFirstRemoval(group, ref e) && !TryResolveTemplatedFirstReplacement(group, ref e)) ||
 			(group is not IList && !updateProjectedRows))
 		{
@@ -903,14 +903,14 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 			? new NotifyCollectionChangedEventArgs(change.Action, projectedItems, change.NewStartingIndex)
 			: new NotifyCollectionChangedEventArgs(change.Action, projectedItems, change.OldItems!, change.NewStartingIndex);
 
-	bool CanApplyGroupItemsChange(NotifyCollectionChangedEventArgs e) => e.Action switch
+	bool CanApplyGroupItemsChange(NotifyCollectionChangedEventArgs e, bool updateProjectedRows) => e.Action switch
 	{
 		NotifyCollectionChangedAction.Add => e.NewStartingIndex >= 0,
 		NotifyCollectionChangedAction.Remove => e.OldStartingIndex >= 0,
 		NotifyCollectionChangedAction.Replace => e.NewStartingIndex >= 0 && e.NewStartingIndex == e.OldStartingIndex &&
 			e.NewItems?.Count == e.OldItems?.Count,
 		NotifyCollectionChangedAction.Move => e.NewStartingIndex >= 0 && e.OldStartingIndex >= 0 &&
-			e.OldItems is { Count: > 0 } moved && (moved.Count == 1 || _itemTemplate is null),
+			e.OldItems is { Count: > 0 } moved && (moved.Count == 1 || _itemTemplate is null || updateProjectedRows),
 		_ => false
 	};
 

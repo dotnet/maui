@@ -1522,7 +1522,23 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.Same(selected, Assert.Single(platform.SelectedItems));
 				Assert.Same(selected.Item, Assert.Single(collectionView.SelectedItems));
 
-				handler.ReportItemTapped(0);
+				if (dispatch)
+				{
+					var worker = new System.Threading.Thread(() => group.MoveRange(1, 0, 2));
+					worker.Start();
+					Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+					await AssertEventually(() => !ReferenceEquals(selected, rows[0]));
+				}
+				else
+					group.MoveRange(1, 0, 2);
+
+				Assert.Same(moved, rows[0]);
+				Assert.Same(replacement, rows[1]);
+				Assert.Same(selected, rows[2]);
+				Assert.Same(selected, Assert.Single(platform.SelectedItems));
+				Assert.Same(selected.Item, Assert.Single(collectionView.SelectedItems));
+
+				handler.ReportItemTapped(2);
 				await AssertEventually(() => taps.Count > 0);
 				Assert.Same(selected.Item, Assert.Single(taps).Item);
 			});
