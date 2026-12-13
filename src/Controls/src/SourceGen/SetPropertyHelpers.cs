@@ -1745,7 +1745,7 @@ static class SetPropertyHelpers
 
 	internal static bool TryGetExplicitBinding(string expression, string? bindBack, ITypeSymbol dataType, ITypeSymbol? rootType,
 		Compilation compilation, out string binding, out ExpressionAnalysisResult analysis, out string? error,
-		ITypeSymbol? referencedBindingContextType = null, ITypeSymbol? parentContextOwnerType = null)
+		ITypeSymbol? referencedBindingContextType = null, ITypeSymbol? parentContextOwnerType = null, bool isSelfPath = false)
 	{
 		binding = "";
 		error = null;
@@ -1782,8 +1782,10 @@ static class SetPropertyHelpers
 		var rootParameter = "__root";
 		while (callerTokens.Any(token => token.ValueText == rootParameter))
 			rootParameter += "_";
-		analysis = ExpressionAnalyzer.Analyze(code, sourceParameter, dataType, rootType, compilation,
-			hasCancellationToken: isAsync, preserveCallbackScope: true, rootParameterName: rootParameter);
+		analysis = isSelfPath
+			? new ExpressionAnalysisResult([], [], sourceParameter, sourceParameterName: sourceParameter, rootParameterName: rootParameter)
+			: ExpressionAnalyzer.Analyze(code, sourceParameter, dataType, rootType, compilation,
+				hasCancellationToken: isAsync, preserveCallbackScope: true, rootParameterName: rootParameter);
 		if (isAsync && referencedBindingContextType is not null
 			&& TryGetOwnerExpression($"{sourceParameter}.BindingContext", dataType, context: null, compilation, out _, out var contextType, sourceParameter)
 			&& contextType?.SpecialType == SpecialType.System_Object)

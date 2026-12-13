@@ -534,7 +534,7 @@ internal class KnownMarkups
 					ReferencedBindingContextType = outerType,
 					IsParentContextBinding = true,
 					IsSourceSelfPath = isSelfPath,
-					ParentContextPath = isSelfPath ? "__source" : path,
+					ParentContextPath = path,
 				};
 				if (parentBinding.TryCompileBinding(owner!.Type, false, out var compiled, out var diagnostic) && compiled is not null)
 				{

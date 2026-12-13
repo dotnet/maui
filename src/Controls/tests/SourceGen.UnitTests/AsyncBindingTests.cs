@@ -686,6 +686,31 @@ public class AsyncBindingTests : SourceGenXamlInitializeComponentTestBase, IDisp
 	}
 
 	[Theory]
+	[InlineData("{Binding ., BindBack=SaveSelf, Mode=TwoWay}")]
+	[InlineData("{Binding BindBack=SaveSelf, Mode=TwoWay}")]
+	public void CancellationAwareBindBackSupportsSelfBinding(string expression)
+	{
+		var code = ModelCode.Replace("public void Save(string value)", """
+			public VM? SelfWritten { get; private set; }
+			public Task SaveSelf(VM value, CancellationToken ct)
+			{
+				SelfWritten = value;
+				SetterToken = ct;
+				return Task.CompletedTask;
+			}
+			public void Save(string value)
+			""", StringComparison.Ordinal);
+		var (page, _, model) = Compile(expression, raw: true, modelCode: code);
+		var view = page.Content!;
+		var value = view.GetType().GetProperty("Value")!;
+		Assert.Same(model, value.GetValue(view));
+		var edited = Activator.CreateInstance(model.GetType())!;
+		value.SetValue(view, edited);
+		Assert.Same(edited, model.GetType().GetProperty("SelfWritten")!.GetValue(model));
+		Assert.True(Assert.IsType<System.Threading.CancellationToken>(model.GetType().GetProperty("SetterToken")!.GetValue(model)).CanBeCanceled);
+	}
+
+	[Theory]
 	[InlineData("{= $'Name: {Name}', BindBack=SaveFormatted}")]
 	[InlineData("{= $'Name: {await Value}', BindBack=SaveFormatted}")]
 	[InlineData("{Binding Path=$&quot;Name: {await Value}&quot;, BindBack=SaveFormatted}")]
