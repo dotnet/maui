@@ -624,6 +624,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return true;
 			}
 
+			// Row definitions are not logical children of their Grid, so inspect them independently
+			// of bindings on the Grid root.
+			if (element is Grid gridWithDefinitions && HasBoundRowDefinition(gridWithDefinitions))
+				return true;
+
 			// IsEnabled can affect sizing indirectly through visual-state or trigger setters.
 			bool hasStatesOrTriggers = element is Layout layout && HasStatesOrTriggers(layout);
 			if (hasStatesOrTriggers && element.GetIsBound(VisualElement.IsEnabledProperty))
@@ -801,6 +806,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		static bool HasNoGridDefinitions(Grid grid) =>
 			(!grid.IsSet(Grid.RowDefinitionsProperty) || grid.RowDefinitions.Count == 0) &&
 			(!grid.IsSet(Grid.ColumnDefinitionsProperty) || grid.ColumnDefinitions.Count == 0);
+
+		static bool HasBoundRowDefinition(Grid grid)
+		{
+			if (!grid.IsSet(Grid.RowDefinitionsProperty))
+				return false;
+
+			var rows = grid.RowDefinitions;
+			for (int i = 0; i < rows.Count; i++)
+			{
+				if (rows[i].GetIsBound(RowDefinition.HeightProperty))
+					return true;
+			}
+
+			return false;
+		}
 
 		static bool IsLeafGridNonSizingBinding(BindableProperty property, BindingBase binding) =>
 			property == VisualElement.IsEnabledProperty ||
