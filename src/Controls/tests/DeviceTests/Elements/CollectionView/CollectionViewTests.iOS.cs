@@ -2970,11 +2970,47 @@ namespace Microsoft.Maui.DeviceTests
 		}
 		#pragma warning restore CS0618
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task QueuedProjectedInsertsSurviveGroupTrackingChanges(bool prependSibling)
+		{
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableGeneratingGroup();
+				var groups = new ObservableCollection<IEnumerable> { group };
+				using var controller = new UICollectionViewController(new UICollectionViewFlowLayout());
+				controller.CollectionView.Hidden = true;
+				using var source = new ObservableGroupedSource(groups, controller, materializeDeferredGroups: true);
+				using var originalIndex = NSIndexPath.FromItemSection(0, 0);
+				var survivor = source[originalIndex];
+				var worker = new System.Threading.Thread(() =>
+				{
+					group.InsertFirst(2);
+					group.InsertFirst(3);
+				});
+				worker.Start();
+				Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+
+				var section = prependSibling ? 1 : 0;
+				groups.Insert(prependSibling ? 0 : 1, new[] { "Sibling" });
+
+				await AssertEventually(() => source.ItemCountInGroup(section) == 4);
+				using var first = NSIndexPath.FromItemSection(0, section);
+				using var second = NSIndexPath.FromItemSection(1, section);
+				using var third = NSIndexPath.FromItemSection(2, section);
+				Assert.Equal("Item 3", source[first].ToString());
+				Assert.Equal("Item 2", source[second].ToString());
+				Assert.Same(survivor, source[third]);
+			});
+		}
+
 		sealed class ObservableGeneratingGroup : IEnumerable, System.Collections.Specialized.INotifyCollectionChanged
 		{
 			readonly ObservableCollection<int> _items = new() { 0, 1 };
 
 			public void ReplaceLastItem() => _items[^1]++;
+			public void InsertFirst(int item) => _items.Insert(0, item);
 
 			public event System.Collections.Specialized.NotifyCollectionChangedEventHandler CollectionChanged
 			{
@@ -2982,7 +3018,12 @@ namespace Microsoft.Maui.DeviceTests
 				remove => _items.CollectionChanged -= value;
 			}
 
-			public IEnumerator GetEnumerator() => _items.Select(_ => new object()).GetEnumerator();
+			public IEnumerator GetEnumerator() => _items.Select(item => new ProjectedGroupRow(item)).GetEnumerator();
+
+			sealed class ProjectedGroupRow(int item)
+			{
+				public override string ToString() => $"Item {item}";
+			}
 		}
 
 		[Fact]

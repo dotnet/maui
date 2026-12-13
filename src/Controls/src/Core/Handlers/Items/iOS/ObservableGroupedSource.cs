@@ -156,10 +156,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_deferredGroups is not { Count: > 0 })
 				return;
 
-			var oldIndex = args.OldStartingIndex;
-			var newIndex = args.NewStartingIndex;
-			var oldCount = args.OldItems?.Count ?? 0;
-			var newCount = args.NewItems?.Count ?? 0;
 			if (args.Action == NotifyCollectionChangedAction.Reset)
 				return;
 
@@ -167,20 +163,31 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_deferredGroups = new(previous.Count);
 			foreach (var (index, snapshot) in previous)
 			{
-				var newPosition = index;
-				if (oldCount > 0 && index >= oldIndex && index - oldIndex < oldCount)
-				{
-					if (args.Action == NotifyCollectionChangedAction.Move)
-						_deferredGroups.Add(newIndex + (index - oldIndex), snapshot);
-					continue;
-				}
-
-				if (oldCount > 0 && index >= oldIndex)
-					newPosition -= oldCount;
-				if (newCount > 0 && newPosition >= newIndex)
-					newPosition += newCount;
-				_deferredGroups.Add(newPosition, snapshot);
+				var newPosition = MoveGroupIndex(index, args);
+				if (newPosition >= 0)
+					_deferredGroups.Add(newPosition, snapshot);
 			}
+		}
+
+		static int MoveGroupIndex(int index, NotifyCollectionChangedEventArgs args)
+		{
+			var oldIndex = args.OldStartingIndex;
+			var newIndex = args.NewStartingIndex;
+			var oldCount = args.OldItems?.Count ?? 0;
+			var newCount = args.NewItems?.Count ?? 0;
+			if (args.Action == NotifyCollectionChangedAction.Reset ||
+				(oldCount > 0 && oldIndex < 0) || (newCount > 0 && newIndex < 0))
+				return -1;
+
+			if (oldCount > 0 && index >= oldIndex)
+			{
+				if (index - oldIndex < oldCount)
+					return args.Action == NotifyCollectionChangedAction.Move ? newIndex + index - oldIndex : -1;
+
+				index -= oldCount;
+			}
+
+			return newCount > 0 && index >= newIndex ? index + newCount : index;
 		}
 
 		internal bool UpdateItemTapEnabled(bool enabled)
@@ -199,12 +206,22 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			return false;
 		}
 
-		void ResetGroupTracking()
+		void ResetGroupTracking(NotifyCollectionChangedEventArgs change = null)
 		{
 			if (!_collectionViewController.TryGetTarget(out var controller))
 				return;
 
-			ClearGroupTracking();
+			Dictionary<int, ObservableItemsSource> retained = null;
+			// Keep the child that owns pending notifications for a retained section snapshot.
+			foreach (var previous in _groups)
+			{
+				var section = change is not null ? MoveGroupIndex(previous.Section, change) : -1;
+				if (section >= 0 && _deferredGroups?.ContainsKey(section) == true)
+					(retained ??= new()).Add(section, previous);
+				else
+					previous.Dispose();
+			}
+			_groups.Clear();
 
 			for (int n = 0; n < _groupSource.Count; n++)
 			{
@@ -212,9 +229,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 				if (group is INotifyCollectionChanged && group is IEnumerable list && group is not string)
 				{
+					if (retained?.Remove(n, out var previous) == true)
+					{
+						if (previous.TryReuseDeferredGroup(list, n))
+						{
+							_groups.Add(previous);
+							continue;
+						}
+						previous.Dispose();
+					}
+
 					_weakSelf ??= new(this);
 					_groups.Add(new ObservableItemsSource(list, controller, n, _weakSelf));
 				}
+			}
+
+			if (retained is not null)
+			{
+				foreach (var previous in retained.Values)
+					previous.Dispose();
 			}
 		}
 
@@ -316,9 +349,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 		}
-		void Reload(bool collectionWasReset = false)
+		void Reload(bool collectionWasReset = false, NotifyCollectionChangedEventArgs change = null)
 		{
-			ResetGroupTracking();
+			ResetGroupTracking(change);
 
 			_groupCount = GroupsCount();
 
@@ -349,7 +382,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (NotLoadedYet())
 			{
-				Reload();
+				Reload(change: args);
 				return;
 			}
 
@@ -377,7 +410,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Adding a group will change the section index for all subsequent groups, so the easiest thing to do
 			// is to reset all the group tracking to get it up-to-date
-			ResetGroupTracking();
+			ResetGroupTracking(args);
 
 			// Queue up the updates to the UICollectionView
 			Update(() => _collectionView.InsertSections(CreateIndexSetFrom(startIndex, count)));
@@ -397,7 +430,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (ReloadRequired())
 			{
-				Reload();
+				Reload(change: args);
 				return;
 			}
 
@@ -421,7 +454,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Removing a group will change the section index for all subsequent groups, so the easiest thing to do
 			// is to reset all the group tracking to get it up-to-date
-			ResetGroupTracking();
+			ResetGroupTracking(args);
 
 			// Since we have a start index, we can be more clever about removing the item(s) (and get the nifty animations)
 			_groupCount -= count;
@@ -436,7 +469,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (newCount == args.OldItems.Count)
 			{
-				ResetGroupTracking();
+				ResetGroupTracking(args);
 
 				var startIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _groupSource.IndexOf(args.NewItems[0]);
 
@@ -447,14 +480,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// The original and replacement sets are of unequal size; this means that everything currently in view will 
 			// have to be updated. So we just have to use ReloadData and let the UICollectionView update everything
-			Reload();
+			Reload(change: args);
 		}
 
 		void Move(NotifyCollectionChangedEventArgs args)
 		{
 			var count = args.NewItems.Count;
 
-			ResetGroupTracking();
+			ResetGroupTracking(args);
 
 			if (count == 1)
 			{

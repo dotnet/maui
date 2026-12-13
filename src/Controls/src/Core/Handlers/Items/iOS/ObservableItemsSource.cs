@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		readonly WeakReference<UICollectionViewController> _collectionViewController;
 		readonly bool _grouped;
-		readonly int _section;
+		int _section;
 		readonly IEnumerable _itemsSource;
 		readonly WeakReference<ObservableGroupedSource> _groupedSource;
 		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
@@ -50,6 +50,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		public int Count { get; private set; }
 
 		public int Section => _section;
+
+		internal bool TryReuseDeferredGroup(IEnumerable group, int section)
+		{
+			if (!_grouped || _itemsSource is IList || !ReferenceEquals(group, _itemsSource))
+				return false;
+
+			_section = section;
+			return true;
+		}
 
 		public object this[int index] => ElementAt(index);
 
