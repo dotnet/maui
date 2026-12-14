@@ -844,6 +844,62 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task CurrentItemReplayAcrossYoungerDrainBatches(bool removeSelection, bool supersedeSelection)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<CarouselView, InsertionObservingCarouselHandler>();
+				handlers.AddHandler<Label, LabelHandler>();
+			}));
+			var items = new ObservableCollection<string> { "A", "B", "C" };
+			var carousel = new CarouselView
+			{
+				ItemsSource = items,
+				Loop = false,
+				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
+				IsScrollAnimated = false,
+				ItemTemplate = new DataTemplate(() => new Label())
+			};
+
+			await CreateHandlerAndAddToWindow<InsertionObservingCarouselHandler>(carousel, async handler =>
+			{
+				var recycler = handler.PlatformView;
+				await recycler.WaitForLayoutOrNonZeroSize();
+				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
+				var adapter = recycler.GetAdapter();
+				int positionAtSupersession = -1;
+				handler.OnNextInsertion = () =>
+				{
+					if (removeSelection)
+						items.RemoveAt(3);
+					for (int i = 0; i < 65; i++)
+						items.Add($"tail{i}");
+					if (supersedeSelection)
+						carousel.Dispatcher.Dispatch(() =>
+						{
+							positionAtSupersession = carousel.Position;
+							carousel.CurrentItem = "replacement";
+						});
+				};
+				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
+				items.Add("D");
+				Assert.Equal(3, adapter.ItemCount);
+				carousel.CurrentItem = "D";
+
+				var expectedPosition = removeSelection ? 0 : supersedeSelection ? 1 : 3;
+				var expectedItem = removeSelection ? "A" : supersedeSelection ? "replacement" : "D";
+				await AssertEventually(() => adapter.ItemCount == (removeSelection ? 68 : 69) &&
+					carousel.Position == expectedPosition && Equals(carousel.CurrentItem, expectedItem) &&
+					GetPlatformPosition(handler) == expectedPosition);
+				if (supersedeSelection)
+					Assert.Equal(3, positionAtSupersession);
+			});
+		}
+
 		[Fact]
 		public async Task PositionRedirectOverridesQueuedCurrentItemReplay()
 		{

@@ -422,6 +422,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var carouselPosition = Carousel.Position;
 			var currentItemPosition = observableItemsSource.GetPosition(Carousel.CurrentItem);
+			// A correction protects an item already replayed, not a selection removed by a younger edit.
+			if (currentItemPosition < 0 && _pendingItemRequest is { CorrectingCurrentItem: true })
+				_pendingItemRequest = null;
 			var count = observableItemsSource.Count;
 			var savedScrollToCounter = _scrollToCounter;
 			var savedCurrentItemUpdateCounter = _currentItemUpdateCounter;
@@ -1432,9 +1435,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (ItemsViewAdapter == adapter && Carousel is
 					({ Loop: false, ItemsUpdatingScrollMode: not ItemsUpdatingScrollMode.KeepLastItemInView } or
 					 { Loop: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView }) &&
-					adapter.CollectionChangedDispatcher.HasPendingChanges)
+					IsReplayTargetCurrent(adapter, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter) &&
+					Equals(Carousel.CurrentItem, pending.Item) && adapter.CollectionChangedDispatcher.HasPendingChanges)
 					KeepReplayTarget(adapter, position, pending.PositionRequest, pending.ScrollCounter, pending.ItemCounter, animate: animate,
-						centerLoop: Carousel.Loop);
+						centerLoop: Carousel.Loop, selection: pending);
 			}
 		}
 
@@ -1465,7 +1469,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void KeepReplayTarget(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, int originalIndex,
 			int positionRequest, int scrollCounter, int itemCounter, ScrollToRequestEventArgs scroll = null, bool animate = false,
-			bool centerLoop = false, ScrollEntry entry = ScrollEntry.ItemsView)
+			bool centerLoop = false, ScrollEntry entry = ScrollEntry.ItemsView, PendingItemRequest selection = null)
 		{
 			var source = adapter.ItemsSource;
 			if (source is not ObservableItemsSource { Snapshot: { } snapshot } ||
@@ -1474,7 +1478,29 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var item = source.GetItem(originalIndex);
 			var originalCount = source.Count;
-			adapter.CollectionChangedDispatcher.TryDispatchMappedIndexAfterPendingChanges(originalIndex, item, snapshot, index =>
+			if (adapter.CollectionChangedDispatcher.TryDispatchMappedIndexAfterPendingChanges(originalIndex, item, snapshot, Complete))
+			{
+				// Collection callbacks between drain batches must not supersede this selection.
+				if (selection is not null)
+				{
+					selection.CorrectingCurrentItem = true;
+					_pendingItemRequest = selection;
+				}
+			}
+
+			void Complete(int index)
+			{
+				if (selection is not null)
+				{
+					if (!ReferenceEquals(_pendingItemRequest, selection))
+						return;
+
+					_pendingItemRequest = null;
+				}
+				Correct(index);
+			}
+
+			void Correct(int index)
 			{
 				if (index < 0 || index >= source.Count ||
 					!ItemsViewCollectionChangedDispatcher.SameSnapshotItem(source.GetItem(index), item) ||
@@ -1537,8 +1563,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				// The correction itself can queue more collection changes via PositionChanged.
 				if (IsReplayTargetCurrent(adapter, positionRequest, scrollCounter, itemCounter) &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
-					KeepReplayTarget(adapter, index, positionRequest, scrollCounter, itemCounter, scroll, animate, centerLoop, entry);
-			});
+					KeepReplayTarget(adapter, index, positionRequest, scrollCounter, itemCounter, scroll, animate, centerLoop, entry, selection);
+			}
 		}
 
 		bool IsReplayTargetCurrent(ItemsViewAdapter<CarouselView, IItemsViewSource> adapter, int positionRequest, int scrollCounter, int itemCounter) =>
@@ -1569,6 +1595,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			public int ScrollCounter { get; } = scrollCounter;
 			public int ItemCounter { get; } = itemCounter;
 			public ScrollEntry Entry { get; } = entry;
+			public bool CorrectingCurrentItem { get; set; }
 			public bool TracksReplayedIndex { get; set; }
 			public object TrackedItem { get; set; }
 			public Action Replay { get; set; }
