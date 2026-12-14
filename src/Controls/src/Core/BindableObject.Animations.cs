@@ -62,7 +62,7 @@ namespace Microsoft.Maui.Controls
 			context.AnimationOwner = owner;
 
 			if (IsSameValue(property, value, top.Value))
-				context.Values.SetValue(SetterSpecificity.Animation, value);
+				StoreAnimationValue(context, value);
 			else
 				RaiseAnimationChange(context, top.Value, value, AnimationMutation.Store, owner);
 
@@ -180,7 +180,9 @@ namespace Microsoft.Maui.Controls
 			var held = context.Values.GetSpecificity() == SetterSpecificity.Animation;
 
 			// Never promote: the commit replaces the base value at its own rank (default stays default).
-			var baseSpecificity = held ? context.Values.GetClearedSpecificity() : context.Values.GetSpecificity();
+			var top = context.Values.GetSpecificity();
+			var baseSpecificity = held || (top.IsHandler && context.HasValueProjection)
+				? context.Values.GetClearedSpecificity() : top;
 
 			if ((context.Attributes & BindableContextAttributes.IsBeingSet) != 0 || !held)
 			{
@@ -297,7 +299,7 @@ namespace Microsoft.Maui.Controls
 
 		static bool IsExcludedFromAnimation(BindablePropertyContext context, SetterSpecificity top)
 		{
-			if (top == SetterSpecificity.FromHandler)
+			if (top.IsHandler && !context.HasValueProjection)
 				return true;
 
 			var binding = context.Bindings.GetValue();
@@ -375,6 +377,24 @@ namespace Microsoft.Maui.Controls
 			Remove,
 		}
 
+		static void StoreAnimationValue(BindablePropertyContext context, object value)
+		{
+			var values = context.Values;
+			if (context.HasValueProjection && values.GetSpecificity().IsHandler)
+			{
+				// Move the displayed base beneath the new hold without losing its unprojected request.
+				var projected = values.GetValue();
+				var baseSpecificity = values.GetClearedSpecificity();
+				var request = context.GetStyleRequest(SetterSpecificity.FromHandler) ??
+					context.GetStyleRequest(baseSpecificity) ?? values.GetClearedValue();
+				values.Remove(SetterSpecificity.FromHandler);
+				context.Attributes &= ~BindableContextAttributes.IsValueProjection;
+				values.SetValue(baseSpecificity, projected);
+				context.RecordStyleRequest(baseSpecificity, projected, request);
+			}
+			values.SetValue(SetterSpecificity.Animation, value);
+		}
+
 		// Raises a change made by the animation layer. The store is mutated between PropertyChanging and
 		// PropertyChanged, so observers of PropertyChanging still read the old value. The property is marked as being
 		// set while its handlers run, so writes they make are queued and applied afterwards, as for any write, and the
@@ -399,7 +419,7 @@ namespace Microsoft.Maui.Controls
 				}
 				else if (ReferenceEquals(context.AnimationOwner, owner))
 				{
-					context.Values.SetValue(SetterSpecificity.Animation, newValue);
+					StoreAnimationValue(context, newValue);
 				}
 				else
 				{

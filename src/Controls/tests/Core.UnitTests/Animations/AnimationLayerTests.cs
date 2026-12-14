@@ -399,6 +399,79 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Animations
 			Assert.Equal(4d, slider.Value);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void EnablingSteppingAfterSliderStyleRemainsEligibleForAnimation(bool clearStep)
+		{
+			var slider = new Slider { Style = SliderValueStyle(0.4) };
+			slider.StepSize = 0.3;
+			Assert.Equal(0.3, slider.Value);
+			if (clearStep)
+			{
+				slider.StepSize = null;
+				Assert.Equal(0.4, slider.Value);
+			}
+
+			var player = Storyboard.Create()
+				.WithDuration(Ms(100))
+				.WithFillMode(AnimationFillMode.None)
+				.AddTrack<double>(Slider.ValueProperty, track => track.At(0, 0.6).At(1, 0.6))
+				.Build()
+				.Begin(slider);
+
+			Advance(50);
+			Assert.Equal(0.6, slider.Value);
+			Assert.Equal(clearStep ? 0.4 : 0.3, (double)slider.GetAnimationBaseValue(Slider.ValueProperty));
+
+			Advance(60);
+			Assert.Equal(AnimationResult.Completed, player.Completion.Result);
+			Assert.Equal(clearStep ? 0.4 : 0.3, slider.Value);
+		}
+
+		[Fact]
+		public void GridChangeDoesNotMakeActualSliderInputAnimatable()
+		{
+			var slider = new Slider { Style = SliderValueStyle(0.4), StepSize = 0.3 };
+			slider.SetValueFromRenderer(Slider.ValueProperty, 0.9);
+			slider.StepSize = 0.25;
+
+			Assert.Equal(1d, slider.Value);
+			Assert.Equal(AnimationWriteResult.Excluded,
+				slider.SetAnimationValue(Slider.ValueProperty, 0.5, new TestOwner()));
+			Assert.Equal(1d, slider.Value);
+		}
+
+		[Fact]
+		public void SliderGridChangeDoesNotEndAnimationClaimBeforeFirstFrame()
+		{
+			var slider = new Slider { Style = SliderValueStyle(0.4) };
+			var owner = new TestOwner();
+			Assert.True(slider.ClaimAnimation(Slider.ValueProperty, owner));
+
+			slider.StepSize = 0.3;
+
+			Assert.Equal(0.3, slider.Value);
+			Assert.Same(owner, slider.GetAnimationOwner(Slider.ValueProperty));
+			Assert.Equal(AnimationWriteResult.Written, slider.SetAnimationValue(Slider.ValueProperty, 0.6, owner));
+			slider.ClearAnimationValue(Slider.ValueProperty, owner);
+		}
+
+		[Fact]
+		public void ProjectedSliderHandlerValueStillHonorsTwoWayBindingExclusion()
+		{
+			var vm = new ViewModel { Value = 0.4 };
+			var slider = new Slider { BindingContext = vm };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(ViewModel.Value), BindingMode.TwoWay));
+
+			slider.StepSize = 0.3;
+
+			Assert.Equal(0.3, slider.Value);
+			Assert.Equal(0.3, vm.Value);
+			Assert.Equal(AnimationWriteResult.Excluded,
+				slider.SetAnimationValue(Slider.ValueProperty, 0.6, new TestOwner()));
+		}
+
 		[Fact]
 		public void SliderStyleReplacementUnderAnimationHoldRetainsNewRequest()
 		{

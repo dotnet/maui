@@ -151,7 +151,8 @@ namespace Microsoft.Maui.Controls
 				else if (context?.AnimationOwner is { } owner && context.Values.GetSpecificity().IsAnimation)
 					ReprojectAnimationValue(ValueProperty, requested, owner);
 				else
-					SetValueTyped((BindableProperty<double>)ValueProperty, requested, SetValueFlags.None, SetterSpecificity.FromHandler);
+					SetValueTyped((BindableProperty<double>)ValueProperty, requested, SetValueFlags.None,
+						SetterSpecificity.FromHandler, isValueProjection: true);
 			}
 			finally
 			{
