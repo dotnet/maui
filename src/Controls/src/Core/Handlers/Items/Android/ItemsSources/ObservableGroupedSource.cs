@@ -358,9 +358,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_pendingNativeMove is { } pending)
 			{
 				_pendingNativeMove = null;
-				var first = FindNextNativeTransfer(pending.Source, pending.FirstDestination, fromPosition, toPosition, out var firstLookup);
+				var ambiguous = pending.SecondDestination >= 0;
+				var first = FindNextNativeTransfer(pending.Source, pending.FirstDestination, fromPosition, toPosition, ambiguous, out var firstLookup);
 				(int From, int To, bool Complete) second = pending.SecondDestination >= 0
-					? FindNextNativeTransfer(pending.Source, pending.SecondDestination, fromPosition, toPosition, out _)
+					? FindNextNativeTransfer(pending.Source, pending.SecondDestination, fromPosition, toPosition, true, out _)
 					: (-1, -1, false);
 				_nativeRangeLookup = default;
 				if (first.Complete != second.Complete)
@@ -368,6 +369,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					var (from, to, _) = first.Complete ? first : second;
 					AdjustNativeTransferCounts(pending.Source, first.Complete ? pending.FirstDestination : pending.SecondDestination);
 					AdjustNativeTransferCounts(from, to);
+					if (!ambiguous)
+						_checkNativeMoveCounts = true;
 				}
 				else if (pending.SecondDestination < 0 && first.From == pending.FirstDestination)
 				{
@@ -555,7 +558,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		}
 
 		(int From, int To, bool Complete) FindNextNativeTransfer(int from, int to, int fromPosition, int toPosition,
-			out (int Group, int Offset) lookup)
+			bool ambiguous, out (int Group, int Offset) lookup)
 		{
 			// A later move can disambiguate a shared boundary. Trial each pending destination
 			// against the offsets that would have been published by the preceding move.
@@ -571,19 +574,32 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				if (nextTo < 0 || other != -1)
 					return (-1, -1, false);
 
-				// An unchanged destination cannot balance this move. Defer the full
-				// count comparison until the chain reaches a group retaining the row.
+				// An unchanged destination cannot balance this move.
 				if (_groups[nextTo].Count == _groupCounts[nextTo])
 					return (nextFrom, nextTo, false);
 
-				for (int n = 0; n < _groups.Count; n++)
+				if (!ambiguous)
 				{
-					var published = _groupCounts[n] - (n == nextFrom ? 1 : 0) + (n == nextTo ? 1 : 0);
-					if (CanReconcileNativeCount(_groups[n]) && _groups[n].Count != published)
+					// Only the affected groups can distinguish completion from
+					// another transit move. Check unrelated counts at the next managed callback.
+					if (!MatchesTrialCount(from) || !MatchesTrialCount(to)
+						|| !MatchesTrialCount(nextFrom) || !MatchesTrialCount(nextTo))
 						return (-1, -1, false);
+				}
+				else
+				{
+					for (int n = 0; n < _groups.Count; n++)
+					{
+						if (!MatchesTrialCount(n))
+							return (-1, -1, false);
+					}
 				}
 
 				return (nextFrom, nextTo, true);
+
+				bool MatchesTrialCount(int n) =>
+					!CanReconcileNativeCount(_groups[n])
+					|| _groups[n].Count == _groupCounts[n] - (n == nextFrom ? 1 : 0) + (n == nextTo ? 1 : 0);
 			}
 			finally
 			{

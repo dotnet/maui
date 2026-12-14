@@ -7355,6 +7355,36 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task IndependentNativeTransitPairsOnlyReadAffectedGroupCounts()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int triples = 128;
+				var groups = new ObservableCollection<CountReadGroup>(Enumerable.Range(0, triples * 3)
+					.Select(static _ => new CountReadGroup { "first", "second" }));
+				var notifier = new MockCollectionChangedNotifier();
+				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				foreach (var group in groups)
+					group.CountReads = 0;
+
+				for (int n = 0; n < triples; n++)
+				{
+					var first = groups[3 * n];
+					groups[3 * n + 2].Insert(1, first[1]);
+					first.RemoveAt(1);
+					source.ReconcileNativeGroupMove(6 * n + 1, 6 * n + 2, 1);
+					source.ReconcileNativeGroupMove(6 * n + 2, 6 * n + 4, 1);
+				}
+
+				Assert.InRange(groups.Sum(static group => group.CountReads), 1, triples * 24);
+				groups.RemoveAt(0);
+				Assert.Equal(("Remove", 0, 1), Assert.Single(notifier.Changes));
+			});
+		}
+
+		[Fact]
 		public async Task NativeTransitMovesKeepThePublishedLookupPrefix()
 		{
 			SetupBuilder();
