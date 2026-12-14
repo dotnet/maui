@@ -121,10 +121,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var tapEnabledBeforeBinding = ItemsView.IsItemTapEnabled;
 			base.OnBindViewHolder(holder, position);
 
-			if (!tapEnabledBeforeBinding && ItemsView.IsItemTapEnabled)
+			var tapEnabledAfterBinding = ItemsView.IsItemTapEnabled;
+			if (tapEnabledBeforeBinding != tapEnabledAfterBinding)
 			{
 				// Binding can opt in before a new holder appears in the observer update's seed pass.
-				if (selectable.CanSeedDeferredSnapshot)
+				if (tapEnabledAfterBinding && selectable.CanSeedDeferredSnapshot)
 				{
 					if (ItemsSource is ObservableGroupedSource grouped)
 						grouped.KeepDisplayedItem(position, selectable.BoundItem);

@@ -1922,6 +1922,65 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public Task TapOptOutDuringBindingClearsRowClickability(bool recycle, bool useCommand)
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				const string optOutItem = "Opt out";
+				var view = new CollectionView
+				{
+					ItemsSource = new[] { "Keep taps enabled", optOutItem },
+					SelectionMode = SelectionMode.None
+				};
+				void OnTap(object sender, ItemTappedEventArgs args) { }
+				if (useCommand)
+					view.ItemTappedCommand = new Command(() => { });
+				else
+					view.ItemTapped += OnTap;
+
+				view.ItemTemplate = new DataTemplate(() =>
+				{
+					var label = new Label();
+					label.BindingContextChanged += (_, _) =>
+					{
+						if (!Equals(label.BindingContext, optOutItem))
+							return;
+
+						if (useCommand)
+							view.ItemTappedCommand = null;
+						else
+							view.ItemTapped -= OnTap;
+					};
+					return label;
+				});
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				var adapter = platform.GetAdapter();
+				var holder = adapter.OnCreateViewHolder(platform, adapter.GetItemViewType(1));
+				if (recycle)
+				{
+					adapter.OnBindViewHolder(holder, 0);
+					Assert.True(holder.ItemView.Clickable);
+					adapter.OnViewRecycled(holder);
+				}
+
+				adapter.OnBindViewHolder(holder, 1);
+
+				Assert.False(view.IsItemTapEnabled);
+				Assert.False(holder.ItemView.Clickable);
+				Assert.False(holder.ItemView.HasOnClickListeners);
+				using var nodeInfo = holder.ItemView.CreateAccessibilityNodeInfo();
+				Assert.DoesNotContain(nodeInfo.ActionList, action =>
+					action.Id == AndroidX.Core.View.Accessibility.AccessibilityNodeInfoCompat.ActionClick);
+				adapter.OnViewRecycled(holder);
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task TapOnlyRowsAreClickableOnlyWhileCollectionViewIsEnabled(bool initiallyEnabled)
