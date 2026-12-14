@@ -2127,8 +2127,10 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, false)]
 		[InlineData(false, true)]
 		[InlineData(false, true, 8)]
+		[InlineData(false, true, 0, 20, -20)]
+		[InlineData(false, true, 0, 20, 20)]
 		public async Task NonanimatedCurrentItemScrollsImmediatelyDuringWidthOnlyResize(
-			bool startAligned, bool loop, int itemSpacing = 0)
+			bool startAligned, bool loop, int itemSpacing = 0, int topPeek = 0, int bottomPeek = 0)
 		{
 			SetupBuilder();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -2146,7 +2148,7 @@ namespace Microsoft.Maui.DeviceTests
 					SnapPointsType = SnapPointsType.None,
 					ItemSpacing = itemSpacing
 				},
-				PeekAreaInsets = new Thickness(0, startAligned ? 20 : 0),
+				PeekAreaInsets = startAligned ? new Thickness(0, 20) : new Thickness(0, topPeek, 0, bottomPeek),
 				ItemsSource = items,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -2188,7 +2190,12 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(notifiedBeforeLayout);
 				collectionView.LayoutIfNeeded();
 				controller.ViewDidLayoutSubviews();
-				await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, items[3]));
+				using var target = controller.GetScrollToIndexPath(3);
+				await AssertEventually(() => carousel.Position == 3 &&
+					ReferenceEquals(carousel.CurrentItem, items[3]) &&
+					collectionView.CellForItem(target) is TemplatedCell2 { Hidden: false } cell &&
+					Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).GetMidY() -
+						collectionView.Bounds.GetMidY())) <= 1);
 			});
 		}
 

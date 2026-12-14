@@ -2014,8 +2014,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			bool sourceReset = IsCapturingSourceResetScroll || confirmsPendingResetPosition;
 			bool animate = carousel.AnimateCurrentItemChanges;
 			if (!animate && !sourceReset && !IsHorizontal &&
-				(!carousel.Loop || (carousel.ItemsLayout is LinearItemsLayout &&
-					carousel.PeekAreaInsets.Top == 0 && carousel.PeekAreaInsets.Bottom == 0)) &&
+				(!carousel.Loop || carousel.ItemsLayout is LinearItemsLayout) &&
 				_isResizing && !_isRotating && !_pagingAxisChanged &&
 				!_orientationChangePending && !_rotationRequestPendingAfterInteraction && !_applyingBoundsRestoration &&
 				_boundsSelectionAnimation == BoundsSelectionAnimation.None && !_deferredForcedBoundsScroll &&
@@ -2023,8 +2022,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_positionBeforeBoundsChange == carousel.Position && carousel.Position == _lastSyncedPosition &&
 				currentItemIndex.Row != carousel.Position && !IsScrollInteractionActive())
 			{
-				// Width-only resizing leaves the settled vertical page in place. Let the explicit
-				// selection scroll immediately rather than suppressing its native callbacks.
+				// Vertical peek changes page height, not its dependence on width. Let the
+				// explicit selection scroll immediately and raise its native callbacks.
 				CancelBoundsChangeRestoration();
 			}
 
