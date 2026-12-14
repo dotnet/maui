@@ -355,6 +355,49 @@ public class MethodCallTests
 	}
 
 	[Fact]
+	public void NullObjectInPathFallsBackAndGetterExceptionsAreThrown()
+	{
+		var values = RunScenario("""
+			using System;
+			using System.ComponentModel;
+			using Microsoft.Maui.Controls;
+			public class Node : INotifyPropertyChanged
+			{
+				public Node Child { get; set; } = null!;
+				public Node? Conditional { get; set; }
+				public bool Throw { get; set; }
+				public string Name => Throw ? ((string)null!).Trim() : "Name";
+				public event PropertyChangedEventHandler? PropertyChanged;
+			}
+			public static class Scenario
+			{
+				public static string?[] Run()
+				{
+					var vm = new Node();
+					var label = new Label { BindingContext = vm };
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Child.Name, BindingMode.OneWay, fallbackValue: "Fallback");
+					var nullChild = label.Text;
+					label.SetBinding(Label.TextProperty, static (Node p) => p.Conditional?.Child.Name, BindingMode.OneWay, fallbackValue: "Fallback", targetNullValue: "Null");
+					var nullConditional = label.Text;
+					string? thrown = null;
+					try
+					{
+						label.BindingContext = new Node { Child = new Node { Throw = true } };
+						label.SetBinding(Label.TextProperty, static (Node p) => p.Child.Name, BindingMode.OneWay, fallbackValue: "Fallback");
+					}
+					catch (NullReferenceException)
+					{
+						thrown = "NullReferenceException";
+					}
+
+					return new[] { nullChild, nullConditional, thrown };
+				}
+			}
+			""");
+		Assert.Equal(["Fallback", "Null", "NullReferenceException"], values);
+	}
+
+	[Fact]
 	public void UnavailableResultDoesNotPreventArgumentChangesFromRetrying()
 	{
 		var values = RunScenario("""

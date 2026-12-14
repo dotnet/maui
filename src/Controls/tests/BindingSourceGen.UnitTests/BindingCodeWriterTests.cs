@@ -274,7 +274,7 @@ public class BindingCodeWriterTests
                 }
 
                 var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass>(
-                    getter: source => (getter(source), true),
+                    getter: source => source.A is {} p0 && p0.B is {} p1 ? (getter(source), true) : (default!, false),
                     setter,
                     listenerCount: 3,
                     subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
@@ -346,7 +346,7 @@ public class BindingCodeWriterTests
                 }
 
                 var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass>(
-                    getter: source => (getter(source), true),
+                    getter: source => source.A is {} p0 && p0.B is {} p1 ? (getter(source), true) : (default!, false),
                     setter,
                     listenerCount: 3,
                     subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
@@ -426,7 +426,7 @@ public class BindingCodeWriterTests
                 }
 
                 var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass?>(
-                    getter: source => (getter(source), true),
+                    getter: source => (source[12] is not {} p0 || p0["Abc"] is {} p1) ? (getter(source), true) : (default!, false),
                     setter,
                     listenerCount: 6,
                     subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>
@@ -513,7 +513,7 @@ public class BindingCodeWriterTests
                 }
 
                 var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<global::MyNamespace.MySourceClass, global::MyNamespace.MyPropertyClass>(
-                    getter: source => (getter(source), true),
+                    getter: source => source.A is {} p0 && ((p0 as X) is not {} p1 || p1.B is {} p2 && ((p2 as Y) is not {} p3 || p3.C is {} p4)) ? (getter(source), true) : (default!, false),
                     setter,
                     listenerCount: 4,
                     subscriber: static (global::MyNamespace.MySourceClass source, ref global::Microsoft.Maui.Controls.Internals.TypedBindingListeners listeners) =>

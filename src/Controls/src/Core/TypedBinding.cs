@@ -451,7 +451,14 @@ namespace Microsoft.Maui.Controls.Internals
 		// source property. Returns false when the source isn't updated.
 		private protected bool TryGetValueForSource(object sourceObject, BindableObject target, BindableProperty property, Type sourcePropertyType, int version, out object value)
 		{
-			value = GetTargetValue(target.GetValue(property), sourcePropertyType);
+			try
+			{
+				value = GetTargetValue(target.GetValue(property), sourcePropertyType);
+			}
+			catch (Exception ex) when (ReportException(ex, BindingExpression.ConverterExceptionErrorMessage, sourceObject, target, property))
+			{
+				throw;
+			}
 
 			// The converter returned Binding.DoNothing: don't update the source
 			if (ReferenceEquals(value, MultiBinding.DoNothing))
@@ -591,22 +598,38 @@ namespace Microsoft.Maui.Controls.Internals
 			return notSettled.InnerException;
 		}
 
-		// A null or missing object of the path applies the fallback value without a diagnostic.
+		// A missing key or index of the path applies the fallback value without a diagnostic, as it does in a reflection
+		// binding. A null object of the path doesn't throw: the generated getters and setters check the objects of the path, so
+		// a NullReferenceException comes from user code and is reported and thrown like any other exception.
 		private protected static bool IsPathException(Exception ex) =>
-			ex is NullReferenceException || ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException;
+			ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException;
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private protected void ReportPathException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
 		{
-			if (RuntimeFeature.EnableMauiDiagnostics && !IsPathException(ex))
-				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from getter: {ex.Message}");
+			if (!IsPathException(ex))
+				ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property);
 		}
 
+		// The source generators emit a setter that throws this exception when the path can't be written.
+		const string ReadOnlySourceMessage = "Cannot set value on the source object.";
+
+		// An exception filter that reports an exception that the setter threw. Only the exception of a path that can't be
+		// written is handled: like a reflection binding to a read-only property, it is reported and not thrown.
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		private protected void ReportSetterException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
+		private protected bool ReportSetterException(Exception ex, object sourceObject, BindableObject target, BindableProperty property)
+		{
+			ReportException(ex, BindingExpression.SetterExceptionErrorMessage, sourceObject, target, property);
+			return ex.GetType() == typeof(InvalidOperationException) && ex.Message == ReadOnlySourceMessage;
+		}
+
+		// An exception filter that reports an exception thrown by user code and lets it propagate unchanged.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private protected bool ReportException(Exception ex, string message, object sourceObject, BindableObject target, BindableProperty property)
 		{
 			if (RuntimeFeature.EnableMauiDiagnostics)
-				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", $"Exception thrown from setter: {ex.Message}");
+				BindingDiagnostics.SendBindingFailure(this, sourceObject, target, property, "Binding", message, ex.Message);
+			return false;
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
@@ -845,19 +868,31 @@ namespace Microsoft.Maui.Controls.Internals
 				var value = FallbackValue ?? (_hasDefaultValue ? _cachedDefaultValue : CacheDefaultValue(target, property, typeof(TProperty)));
 
 				// The getter runs even when observing the path threw: it can return a value without reading the part that threw.
+				// The getter usually reads the same path, so only its exception is reported and thrown.
 				if (isTSource)
 				{
+					TProperty retval;
+					bool success;
 					try
 					{
-						(var retval, bool success) = _getter(source);
-						if (success) //if the getter failed, return the FallbackValue
-							value = GetSourceValue(retval, property.ReturnType);
+						(retval, success) = _getter(source);
 					}
-					catch (Exception ex)
+					catch (Exception ex) when (IsPathException(ex) || ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property))
 					{
-						// The getter usually reads the same path, so only its exception is reported.
-						if (!IsPathException(ex))
-							pathException = ex;
+						retval = default;
+						success = false;
+					}
+
+					if (success) //if the getter failed, return the FallbackValue
+					{
+						try
+						{
+							value = GetSourceValue(retval, property.ReturnType);
+						}
+						catch (Exception ex) when (ReportException(ex, BindingExpression.ConverterExceptionErrorMessage, sourceObject, target, property))
+						{
+							throw;
+						}
 					}
 				}
 
@@ -886,10 +921,8 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				(value, success) = _getter(source);
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (IsPathException(ex) || ReportException(ex, BindingExpression.GetterExceptionErrorMessage, sourceObject, target, property))
 			{
-				if (!IsPathException(ex))
-					pathException = ex;
 				value = default;
 				success = false;
 			}
@@ -944,13 +977,9 @@ namespace Microsoft.Maui.Controls.Internals
 			{
 				_setter(source, sourceValue);
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (IsPathException(ex) || ReportSetterException(ex, sourceObject, target, property))
 			{
-				// Ignore exceptions that are thrown when the source object is null or the property
-				// cannot be found. This can happen when the source object is a collection and the
-				// property is not found in the collection item.
-				if (!IsPathException(ex))
-					ReportSetterException(ex, sourceObject, target, property);
+				// A missing key or index of the path, or a path that can't be written, doesn't update the source.
 			}
 		}
 

@@ -83,6 +83,8 @@ public static class BindingCodeWriter
 
 	public static string GenerateBindingMethod(BindingInvocationDescription binding, string methodName, int indent = 2, BindingPropertyFlags propertyFlags = BindingPropertyFlags.All)
 	{
+		// The getter checks the objects that the lambda dereferences, so it reads the path before the transformation.
+		var getter = Getter.From(binding);
 		if (!binding.NullableContextEnabled)
 		{
 			var referenceTypesConditionalAccessTransformer = new ReferenceTypesConditionalAccessTransformer();
@@ -90,7 +92,7 @@ public static class BindingCodeWriter
 		}
 
 		using var builder = new BindingInterceptorCodeBuilder(indent);
-		builder.AppendBindingFactoryMethod(binding, methodName, propertyFlags);
+		builder.AppendBindingFactoryMethod(binding, methodName, propertyFlags, getter);
 		return builder.ToString();
 	}
 
@@ -99,13 +101,14 @@ public static class BindingCodeWriter
 	/// </summary>
 	public static bool RequiresUnsafeAccessors(BindingInvocationDescription binding)
 	{
+		var getter = Getter.From(binding);
 		if (!binding.NullableContextEnabled)
 		{
 			binding = new ReferenceTypesConditionalAccessTransformer().Transform(binding);
 		}
 
 		using var builder = new BindingInterceptorCodeBuilder();
-		builder.AppendBindingFactoryMethod(binding, "RequiresUnsafeAccessors");
+		builder.AppendBindingFactoryMethod(binding, "RequiresUnsafeAccessors", BindingPropertyFlags.All, getter);
 		return builder.HasUnsafeAccessors;
 	}
 
@@ -350,8 +353,9 @@ public static class BindingCodeWriter
 			_indentedTextWriter = new IndentedTextWriter(_stringWriter, "\t") { Indent = indent };
 		}
 
-		public void AppendBindingFactoryMethod(BindingInvocationDescription binding, string methodName, BindingPropertyFlags propertyFlags = BindingPropertyFlags.All)
+		public void AppendBindingFactoryMethod(BindingInvocationDescription binding, string methodName, BindingPropertyFlags propertyFlags = BindingPropertyFlags.All, Getter? getter = null)
 		{
+			getter ??= Getter.From(binding);
 			AppendLine(GeneratedCodeAttribute);
 			if (binding.InterceptableLocation is not null)
 			{
@@ -397,12 +401,12 @@ public static class BindingCodeWriter
 
 			if (binding.MethodType == InterceptedMethodType.SetBinding && binding.TargetTypedBinding is { } targetTypedBinding)
 			{
-				var targetTypedSubscriberPrefixLength = AppendTargetTypedBinding(binding, targetTypedBinding, propertyFlags);
+				var targetTypedSubscriberPrefixLength = AppendTargetTypedBinding(binding, targetTypedBinding, propertyFlags, getter);
 				if (targetTypedBinding.Guard is null)
 				{
 					// The call always creates the binding of the type of the target property.
 					var accessorBinding = binding with { SetterOptions = binding.SetterOptions with { IsWritable = false } };
-					AppendUnsafeAccessors(accessorBinding, targetTypedSubscriberPrefixLength);
+					AppendUnsafeAccessors(accessorBinding, Math.Max(targetTypedSubscriberPrefixLength, getter.ReadPrefixLength));
 					CloseBindingFactoryMethod(unsafeBody);
 					return;
 				}
@@ -447,7 +451,7 @@ public static class BindingCodeWriter
 			// Create instance of TypedBinding
 			AppendLines($$"""
 				var binding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{binding.PropertyType}}>(
-					getter: source => (getter(source), true),
+					getter: source => {{getter.ToTupleExpression("getter(source)")}},
 					{{setterVariable}},
 				""");
 			Indent();
@@ -474,7 +478,7 @@ public static class BindingCodeWriter
 				throw new ArgumentOutOfRangeException(nameof(binding.MethodType));
 			}
 
-			AppendUnsafeAccessors(binding, subscriberPrefixLength);
+			AppendUnsafeAccessors(binding, Math.Max(subscriberPrefixLength, getter.ReadPrefixLength));
 			CloseBindingFactoryMethod(unsafeBody);
 		}
 
@@ -492,7 +496,7 @@ public static class BindingCodeWriter
 
 		// A TypedBinding whose value has the type of the target property: the runtime doesn't box a value of another type and
 		// convert it on every update, and a BindableProperty<T> target takes the value unboxed. Returns the subscriber prefix length.
-		private int AppendTargetTypedBinding(BindingInvocationDescription binding, TargetTypedBindingDescription targetTyped, BindingPropertyFlags propertyFlags)
+		private int AppendTargetTypedBinding(BindingInvocationDescription binding, TargetTypedBindingDescription targetTyped, BindingPropertyFlags propertyFlags, Getter getter)
 		{
 			if (targetTyped.Guard is { } guard)
 			{
@@ -503,7 +507,7 @@ public static class BindingCodeWriter
 
 			AppendLines($$"""
 				var targetTypedBinding = new global::Microsoft.Maui.Controls.Internals.TypedBinding<{{binding.SourceType}}, {{targetTyped.TargetType}}>(
-					getter: source => ({{targetTyped.Value}}, true),
+					getter: source => {{getter.ToTupleExpression(targetTyped.Value)}},
 					setter: null,
 				""");
 			Indent();

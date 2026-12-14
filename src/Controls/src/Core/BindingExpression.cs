@@ -8,6 +8,7 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
 
@@ -20,6 +21,9 @@ namespace Microsoft.Maui.Controls
 		internal const string CannotConvertTypeErrorMessage = "'{0}' cannot be converted to type '{1}'";
 		internal const string ParseIndexErrorMessage = "'{0}' could not be parsed as an index for a '{1}'";
 		internal const string ApplyingRelativeSourceBindingErrorMessage = "Applying relative source binding ('{0}') failed due to {1}";
+		internal const string GetterExceptionErrorMessage = "Exception thrown from getter: {0}";
+		internal const string SetterExceptionErrorMessage = "Exception thrown from setter: {0}";
+		internal const string ConverterExceptionErrorMessage = "Exception thrown from converter: {0}";
 
 		readonly List<BindingExpressionPart> _parts = new List<BindingExpressionPart>();
 
@@ -140,7 +144,16 @@ namespace Microsoft.Maui.Controls
 						SetupPart(currentType, part, reflectable != null);
 
 					if (i < _parts.Count - 1)
-						part.TryGetValue(current, out current);
+					{
+						try
+						{
+							part.TryGetValue(current, out current);
+						}
+						catch (Exception ex) when (ReportException(ex, GetterExceptionErrorMessage, current, target, property))
+						{
+							throw;
+						}
+					}
 				}
 
 				if (!part.IsSelf
@@ -162,9 +175,27 @@ namespace Microsoft.Maui.Controls
 
 			if (needsGetter)
 			{
-				if (part.TryGetValue(current, out object value) || part.IsSelf)
+				bool found;
+				object value;
+				try
 				{
-					value = Binding.GetSourceValue(value, property.ReturnType);
+					found = part.TryGetValue(current, out value);
+				}
+				catch (Exception ex) when (ReportException(ex, GetterExceptionErrorMessage, current, target, property))
+				{
+					throw;
+				}
+
+				if (found || part.IsSelf)
+				{
+					try
+					{
+						value = Binding.GetSourceValue(value, property.ReturnType);
+					}
+					catch (Exception ex) when (ReportException(ex, ConverterExceptionErrorMessage, current, target, property))
+					{
+						throw;
+					}
 				}
 				else
 					value = Binding.FallbackValue ?? property.GetDefaultValue(target);
@@ -184,7 +215,15 @@ namespace Microsoft.Maui.Controls
 			}
 			else if (needsSetter && part.LastSetter != null && current != null)
 			{
-				object value = Binding.GetTargetValue(target.GetValue(property), part.SetterType);
+				object value;
+				try
+				{
+					value = Binding.GetTargetValue(target.GetValue(property), part.SetterType);
+				}
+				catch (Exception ex) when (ReportException(ex, ConverterExceptionErrorMessage, current, target, property))
+				{
+					throw;
+				}
 
 				// The converter returned Binding.DoNothing: don't update the source
 				if (ReferenceEquals(value, MultiBinding.DoNothing))
@@ -197,8 +236,24 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
-				part.InvokeSetter(current, value);
+				try
+				{
+					part.InvokeSetter(current, value);
+				}
+				catch (Exception ex) when (ReportException(ex, SetterExceptionErrorMessage, current, target, property))
+				{
+					throw;
+				}
 			}
+		}
+
+		// An exception filter that reports an exception thrown by user code and lets it propagate unchanged.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		bool ReportException(Exception ex, string message, object source, BindableObject target, BindableProperty property)
+		{
+			if (RuntimeFeature.EnableMauiDiagnostics)
+				BindingDiagnostics.SendBindingFailure(Binding, source, target, property, "Binding", message, ex.Message);
+			return false;
 		}
 
 		void ParsePath()
@@ -749,7 +804,7 @@ namespace Microsoft.Maui.Controls
 				// A custom MethodInfo can keep the arguments after Invoke returns.
 				if (UsesCustomReflection)
 				{
-					LastSetter.Invoke(source, args);
+					Invoke(LastSetter, source, args);
 					return;
 				}
 
@@ -757,7 +812,7 @@ namespace Microsoft.Maui.Controls
 				cached = null;
 				try
 				{
-					LastSetter.Invoke(source, args);
+					Invoke(LastSetter, source, args);
 				}
 				finally
 				{
@@ -778,25 +833,36 @@ namespace Microsoft.Maui.Controls
 					{
 						try
 						{
-							value = LastGetter.Invoke(value, Arguments);
+							value = Invoke(LastGetter, value, Arguments);
 						}
-						catch (TargetInvocationException ex)
+						catch (Exception ex) when (ex is KeyNotFoundException || ex is IndexOutOfRangeException || ex is ArgumentOutOfRangeException)
 						{
-							if (ex.InnerException is KeyNotFoundException || ex.InnerException is IndexOutOfRangeException || ex.InnerException is ArgumentOutOfRangeException)
-							{
-								value = null;
-								return false;
-							}
-							else
-								throw ex.InnerException;
+							// A missing key or index applies the fallback value, like a null object in the path.
+							value = null;
+							return false;
 						}
 						return true;
 					}
-					value = LastGetter.Invoke(value, Arguments);
+					value = Invoke(LastGetter, value, Arguments);
 					return true;
 				}
 
 				return false;
+			}
+
+			// User code throws its own exception rather than a TargetInvocationException, as it does from a compiled binding.
+			static object Invoke(MethodInfo method, object source, object[] arguments)
+			{
+				try
+				{
+					return method.Invoke(source, BindingFlags.DoNotWrapExceptions, null, arguments, null);
+				}
+				catch (TargetInvocationException ex) when (ex.InnerException is not null)
+				{
+					// A custom MethodInfo (IReflectableType) can ignore DoNotWrapExceptions.
+					ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+					throw;
+				}
 			}
 		}
 	}

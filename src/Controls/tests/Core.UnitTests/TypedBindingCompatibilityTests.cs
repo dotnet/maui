@@ -97,9 +97,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				vm =>
 				{
 					onGet?.Invoke();
-					return (vm.Child!.Name, true);
+					return (vm.Child is { } __p ? (__p.Name, true) : (default, false));
 				},
-				(vm, v) => vm.Child!.Name = v,
+				(vm, v) =>
+				{
+					if (vm.Child is { } child)
+						child.Name = v;
+				},
 				new(vm => vm, nameof(Node.Child)),
 				new(vm => vm.Child, nameof(Node.Name)));
 
@@ -158,8 +162,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var generatedSource = new AlternatingRoot();
 			var legacySource = new AlternatingRoot();
 			var generated = Bind(BindingBase.Create(static (AlternatingRoot vm) => vm.Child.Child.Name), generatedSource);
+			// The generated getter checks the objects of the path before it calls the lambda.
 			var legacy = Bind(new TypedBinding<AlternatingRoot, string?>(
-				vm => (vm.Child.Child.Name, true),
+				vm => vm.Child is { } p0 && p0.Child is { } p1 ? (vm.Child.Child.Name, true) : (default, false),
 				null,
 				new Tuple<Func<AlternatingRoot, object>, string>[]
 				{
@@ -185,8 +190,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var generatedSource = new AlternatingItemsRoot();
 			var legacySource = new AlternatingItemsRoot();
 			var generated = Bind(BindingBase.Create(static (AlternatingItemsRoot vm) => vm.Items[0].Name), generatedSource);
+			// The generated getter checks the objects of the path before it calls the lambda.
 			var legacy = Bind(new TypedBinding<AlternatingItemsRoot, string>(
-				vm => (vm.Items[0].Name, true),
+				vm => vm.Items is { } p0 && p0[0] is { } p1 ? (vm.Items[0].Name, true) : (default!, false),
 				null,
 				new Tuple<Func<AlternatingItemsRoot, object>, string>[]
 				{
@@ -254,7 +260,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				new(node => node, nameof(Node.Child)),
 				new(node => node.Child!, nameof(Node.Name)),
 			};
-			var binding = new TypedBinding<Node, string?>(node => (node.Child!.Name, true), null, handlers);
+			var binding = new TypedBinding<Node, string?>(node => (node.Child is { } __p ? (__p.Name, true) : (default, false)), null, handlers);
 			handlers[1] = new(node => node, nameof(Node.Name));
 			var first = new Node { Child = new Node { Name = "first" } };
 			var second = new Node { Child = new Node { Name = "second" } };
@@ -324,7 +330,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var vm = new Node { Child = first };
 			var replaceOnWalk = false;
 			var binding = Create<Node, string?>(shape,
-				source => (source.Child!.Name, true),
+				source => (source.Child is { } __p ? (__p.Name, true) : (default, false)),
 				null,
 				new(source => source, nameof(Node.Child)),
 				new(source =>
@@ -375,7 +381,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var page = new SelfPage { Vm = first };
 
 			var binding = Create<SelfPage, string?>(shape,
-				p => (p.Vm!.Name, true),
+				p => (p.Vm is { } __p ? (__p.Name, true) : (default, false)),
 				null,
 				new(p => p, nameof(SelfPage.Vm)),
 				new(p => p.Vm, nameof(Node.Name)));
@@ -710,7 +716,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				vm =>
 				{
 					onGet?.Invoke();
-					return (vm.Other!.Name, true);
+					return (vm.Other is { } __p ? (__p.Name, true) : (default, false));
 				},
 				null,
 				new(vm => vm, nameof(Node.Other)),
@@ -805,7 +811,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				source =>
 				{
 					gets++;
-					return (source.Child!.Other!.Name, true);
+					return (source.Child?.Other is { } __p ? (__p.Name, true) : (default, false));
 				},
 				null,
 				new(source => source, nameof(Node.Child)),
@@ -837,7 +843,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				source =>
 				{
 					gets++;
-					return (source.Child!.Other!.Name, true);
+					return (source.Child?.Other is { } __p ? (__p.Name, true) : (default, false));
 				},
 				null,
 				new(source => source, nameof(Node.Child)),
@@ -1640,7 +1646,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					calls++;
 					if (n is null)
 						throw new InvalidOperationException("getter called with null");
-					return (n.Child!.Name, true);
+					return (n.Child is { } __p ? (__p.Name, true) : (default, false));
 				},
 				null,
 				new(n => n ?? throw new InvalidOperationException("walk called with null"), nameof(Node.Child)),
@@ -1682,7 +1688,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				{
 					if (n is null)
 						nullCalls++;
-					return (n!.Name, true);
+					return (n is { } __p ? (__p.Name, true) : (default, false));
 				},
 				null,
 				new PathPart<Node>(n =>
@@ -1745,7 +1751,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var child = new Node { Name = "child" };
 			var vm = new Node { Frame = new Frame { Child = child } };
 			var binding = Create<Node, string?>(shape,
-				n => (n.Frame.Child!.Name, true),
+				n => (n.Frame.Child is { } __p ? (__p.Name, true) : (default, false)),
 				null,
 				new(n => n, nameof(Node.Frame)),
 				new(n => n.Frame, nameof(Frame.Child)),
@@ -1827,21 +1833,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, one.ListenerCount);
 		}
 
+		// A property of the path that throws is user code: its exception is reported and thrown, as from a reflection
+		// binding, and the parts before it stay observed.
 		[Theory, MemberData(nameof(Shapes))]
-		public void ThrowingPropertyInsidePathIsFilteredLikeTheGetter(Shape shape)
+		public void ThrowingPropertyInsidePathIsReportedAndThrown(Shape shape)
 		{
 			var child = new Node { Name = "child" };
 			var vm = new Node { Child = child };
 			var binding = Create<Node, string?>(shape,
-				n => (n.ThrowingChild!.Name, true),
+				n => (n.ThrowingChild?.Name, true),
 				null,
 				new(n => n, nameof(Node.ThrowingChild)),
 				new(n => n.ThrowingChild, nameof(Node.Name)));
-			binding.FallbackValue = "fallback";
+			binding.Mode = BindingMode.OneWay;
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, binding);
 
 			vm.ThrowFromChild = true;
-			var bindable = Bind(binding, vm);
-			Assert.Equal("fallback", bindable.GetValue(TextProperty));
+			var failures = CollectFailures(binding, () => Assert.Throws<NullReferenceException>(() => bindable.BindingContext = vm));
+			Assert.Equal("Exception thrown from getter: Object reference not set to an instance of an object.", Assert.Single(failures));
 			Assert.Equal(1, vm.ListenerCount);
 
 			vm.ThrowFromChild = false;
@@ -1850,8 +1860,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(1, child.ListenerCount);
 
 			vm.ThrowFromChild = true;
-			vm.Raise(nameof(Node.ThrowingChild));
-			Assert.Equal("fallback", bindable.GetValue(TextProperty));
+			failures = CollectFailures(binding, () => Assert.Throws<NullReferenceException>(() => vm.Raise(nameof(Node.ThrowingChild))));
+			Assert.Single(failures);
+			Assert.Equal("child", bindable.GetValue(TextProperty));
 			Assert.Equal(0, child.ListenerCount);
 		}
 
@@ -3243,7 +3254,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			{
 				if (ReferenceEquals(e.Binding, binding))
 				{
-					failures.Add(e.Message);
+					failures.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, e.Message, e.MessageArgs));
 					onFailure?.Invoke();
 				}
 			};
@@ -3422,7 +3433,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			EventHandler<BindingBaseErrorEventArgs> onFailure = (_, e) =>
 			{
 				if (ReferenceEquals(e.Binding, binding))
-					failures.Add(e.Message);
+					failures.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, e.Message, e.MessageArgs));
 			};
 			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
 			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
@@ -3504,7 +3515,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			select new object?[] { s[0], f[0], f[1] };
 
 		[Theory, MemberData(nameof(Shapes))]
-		public void UnexpectedExceptionInsidePathIsReportedOnce(Shape shape)
+		public void UnexpectedExceptionInsidePathIsReportedOnceAndThrown(Shape shape)
 		{
 			var vm = new Node { Child = new Node { Name = "child" } };
 			var throwing = false;
@@ -3518,7 +3529,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			EventHandler<BindingBaseErrorEventArgs> onFailure = (_, e) =>
 			{
 				if (ReferenceEquals(e.Binding, binding))
-					failures.Add(e.Message);
+					failures.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, e.Message, e.MessageArgs));
 			};
 			var diagnostics = RuntimeFeature.EnableMauiDiagnostics;
 			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
@@ -3530,9 +3541,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				Assert.Equal("child", bindable.GetValue(TextProperty));
 
 				throwing = true;
-				vm.Raise(nameof(Node.Child));
+				Assert.Throws<InvalidOperationException>(() => vm.Raise(nameof(Node.Child)));
 
-				Assert.Equal("fallback", bindable.GetValue(TextProperty));
+				Assert.Equal("child", bindable.GetValue(TextProperty));
 				Assert.Equal("Exception thrown from getter: path failed", Assert.Single(failures));
 				Assert.Equal(0, vm.Child!.ListenerCount);
 			}

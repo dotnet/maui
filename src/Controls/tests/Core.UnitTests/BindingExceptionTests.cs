@@ -1,0 +1,298 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using Microsoft.Maui.Controls.Internals;
+using Microsoft.Maui.Controls.Xaml.Diagnostics;
+using Xunit;
+
+namespace Microsoft.Maui.Controls.Core.UnitTests
+{
+	/// <summary>
+	/// Exceptions that user code (getters, setters and converters) throws surface the same way from reflection and
+	/// compiled bindings, and are reported through <see cref="BindingDiagnostics"/>. A null object in the path isn't an
+	/// error. See https://github.com/dotnet/maui/issues/22078.
+	/// </summary>
+	[Collection("Compiled binding compatibility switches")]
+	public class BindingExceptionTests : BaseTestFixture
+	{
+		public enum Kind
+		{
+			Reflection,
+			CompiledHandlers,
+			CompiledSubscriber,
+		}
+
+		public static IEnumerable<object[]> Kinds()
+		{
+			foreach (Kind kind in Enum.GetValues(typeof(Kind)))
+				yield return new object[] { kind };
+		}
+
+		public static IEnumerable<object[]> KindsAndExceptions()
+		{
+			foreach (Kind kind in Enum.GetValues(typeof(Kind)))
+			{
+				yield return new object[] { kind, typeof(NullReferenceException) };
+				yield return new object[] { kind, typeof(InvalidOperationException) };
+			}
+		}
+
+		static readonly BindableProperty TextProperty =
+			BindableProperty.Create("Text", typeof(string), typeof(MockBindable), "default");
+
+		readonly bool _diagnostics;
+		readonly List<string> _failures = new();
+		readonly EventHandler<BindingBaseErrorEventArgs> _onFailure;
+
+		public BindingExceptionTests()
+		{
+			_diagnostics = RuntimeFeature.EnableMauiDiagnostics;
+			AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", true);
+			_onFailure = (_, e) => _failures.Add(string.Format(CultureInfo.InvariantCulture, e.Message, e.MessageArgs));
+			BindingDiagnostics.BindingFailed += _onFailure;
+		}
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				BindingDiagnostics.BindingFailed -= _onFailure;
+				AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.EnableMauiDiagnostics", _diagnostics);
+			}
+
+			base.Dispose(disposing);
+		}
+
+		static BindingBase CreateValueBinding(Kind kind, BindingMode mode, IValueConverter? converter = null) => kind switch
+		{
+			Kind.Reflection => new Binding(nameof(ViewModel.Value), mode, converter),
+			Kind.CompiledHandlers => new TypedBinding<ViewModel, string?>(
+				vm => (vm.Value, true),
+				(vm, value) => vm.Value = value,
+				new[] { Tuple.Create<Func<ViewModel, object?>, string>(vm => vm, nameof(ViewModel.Value)) }!)
+			{ Mode = mode, Converter = converter },
+			Kind.CompiledSubscriber => new TypedBinding<ViewModel, string?>(
+				vm => (vm.Value, true),
+				(vm, value) => vm.Value = value,
+				1,
+				(ViewModel vm, ref TypedBindingListeners listeners) => listeners.Listen(vm, nameof(ViewModel.Value)))
+			{ Mode = mode, Converter = converter },
+			_ => throw new ArgumentOutOfRangeException(nameof(kind)),
+		};
+
+		// {Binding Child.Value}, with the null-conditional getter shape that the source generators emit.
+		static BindingBase CreateChildValueBinding(Kind kind) => kind switch
+		{
+			Kind.Reflection => new Binding("Child.Value"),
+			Kind.CompiledHandlers => new TypedBinding<ViewModel, string?>(
+				vm => (vm.Child?.Value, true),
+				(vm, value) =>
+				{
+					if (vm.Child is { } child)
+						child.Value = value;
+				},
+				new[]
+				{
+					Tuple.Create<Func<ViewModel, object?>, string>(vm => vm, nameof(ViewModel.Child)),
+					Tuple.Create<Func<ViewModel, object?>, string>(vm => vm.Child, nameof(ViewModel.Value)),
+				}!),
+			Kind.CompiledSubscriber => new TypedBinding<ViewModel, string?>(
+				vm => (vm.Child?.Value, true),
+				(vm, value) =>
+				{
+					if (vm.Child is { } child)
+						child.Value = value;
+				},
+				2,
+				(ViewModel vm, ref TypedBindingListeners listeners) =>
+				{
+					listeners.Listen(vm, nameof(ViewModel.Child));
+					if (vm.Child is { } child)
+						listeners.Listen(child, nameof(ViewModel.Value));
+				}),
+			_ => throw new ArgumentOutOfRangeException(nameof(kind)),
+		};
+
+		static Exception CreateException(Type type) => (Exception)Activator.CreateInstance(type, "boom")!;
+
+		[Theory, MemberData(nameof(KindsAndExceptions))]
+		public void GetterExceptionIsThrownAndReported(Kind kind, Type exceptionType)
+		{
+			var vm = new ViewModel { GetterException = CreateException(exceptionType) };
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, CreateValueBinding(kind, BindingMode.OneWay));
+
+			var ex = Assert.Throws(exceptionType, () => bindable.BindingContext = vm);
+
+			Assert.Same(vm.GetterException, ex);
+			Assert.Equal("Exception thrown from getter: boom", Assert.Single(_failures));
+		}
+
+		[Theory, MemberData(nameof(Kinds))]
+		public void GetterExceptionOnPropertyChangedIsThrownAndReported(Kind kind)
+		{
+			var vm = new ViewModel { Value = "value" };
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, CreateValueBinding(kind, BindingMode.OneWay));
+			bindable.BindingContext = vm;
+			Assert.Equal("value", bindable.GetValue(TextProperty));
+
+			vm.GetterException = new NullReferenceException("boom");
+			var ex = Assert.Throws<NullReferenceException>(() => vm.Raise(nameof(ViewModel.Value)));
+
+			Assert.Same(vm.GetterException, ex);
+			Assert.Equal("Exception thrown from getter: boom", Assert.Single(_failures));
+		}
+
+		[Theory, MemberData(nameof(KindsAndExceptions))]
+		public void SetterExceptionIsThrownAndReported(Kind kind, Type exceptionType)
+		{
+			var vm = new ViewModel { Value = "value" };
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, CreateValueBinding(kind, BindingMode.TwoWay));
+			bindable.BindingContext = vm;
+
+			vm.SetterException = CreateException(exceptionType);
+			var ex = Assert.Throws(exceptionType, () => bindable.SetValue(TextProperty, "changed"));
+
+			Assert.Same(vm.SetterException, ex);
+			Assert.Equal("Exception thrown from setter: boom", Assert.Single(_failures));
+		}
+
+		// The source generators emit this setter for a path that can't be written. Like a reflection binding to a read-only
+		// property, the binding reports it and doesn't throw.
+		[Fact]
+		public void GeneratedReadOnlySetterIsReportedAndNotThrown()
+		{
+			var vm = new ViewModel { Value = "value" };
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, new TypedBinding<ViewModel, string?>(
+				vm => (vm.Value, true),
+				static (source, value) => throw new InvalidOperationException("Cannot set value on the source object."),
+				1,
+				(ViewModel vm, ref TypedBindingListeners listeners) => listeners.Listen(vm, nameof(ViewModel.Value)))
+			{ Mode = BindingMode.TwoWay });
+			bindable.BindingContext = vm;
+			_failures.Clear();
+
+			bindable.SetValue(TextProperty, "changed");
+
+			Assert.Equal("value", vm.Value);
+			Assert.Equal("Exception thrown from setter: Cannot set value on the source object.", Assert.Single(_failures));
+		}
+
+		[Theory, MemberData(nameof(Kinds))]
+		public void ConverterExceptionIsThrownAndReported(Kind kind)
+		{
+			var converter = new ThrowingConverter { ConvertException = new NullReferenceException("boom") };
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, CreateValueBinding(kind, BindingMode.OneWay, converter));
+
+			var ex = Assert.Throws<NullReferenceException>(() => bindable.BindingContext = new ViewModel { Value = "value" });
+
+			Assert.Same(converter.ConvertException, ex);
+			Assert.Equal("Exception thrown from converter: boom", Assert.Single(_failures));
+		}
+
+		[Theory, MemberData(nameof(Kinds))]
+		public void ConvertBackExceptionIsThrownAndReported(Kind kind)
+		{
+			var converter = new ThrowingConverter();
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, CreateValueBinding(kind, BindingMode.TwoWay, converter));
+			bindable.BindingContext = new ViewModel { Value = "value" };
+
+			converter.ConvertBackException = new InvalidOperationException("boom");
+			var ex = Assert.Throws<InvalidOperationException>(() => bindable.SetValue(TextProperty, "changed"));
+
+			Assert.Same(converter.ConvertBackException, ex);
+			Assert.Equal("Exception thrown from converter: boom", Assert.Single(_failures));
+		}
+
+		[Theory, MemberData(nameof(Kinds))]
+		public void NullObjectInPathIsNotAnError(Kind kind)
+		{
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, CreateChildValueBinding(kind));
+
+			var vm = new ViewModel();
+			bindable.BindingContext = vm;
+			Assert.NotEqual("child", bindable.GetValue(TextProperty));
+
+			vm.Child = new ViewModel { Value = "child" };
+			Assert.Equal("child", bindable.GetValue(TextProperty));
+
+			vm.Child = null;
+			Assert.NotEqual("child", bindable.GetValue(TextProperty));
+			Assert.Empty(_failures);
+		}
+
+		[Theory, MemberData(nameof(Kinds))]
+		public void NullObjectInPathDoesNotWriteTheSource(Kind kind)
+		{
+			var binding = CreateChildValueBinding(kind);
+			binding.Mode = BindingMode.TwoWay;
+			var bindable = new MockBindable();
+			bindable.SetBinding(TextProperty, binding);
+			bindable.BindingContext = new ViewModel();
+
+			bindable.SetValue(TextProperty, "changed");
+
+			Assert.Equal("changed", bindable.GetValue(TextProperty));
+			Assert.Empty(_failures);
+		}
+
+		sealed class ThrowingConverter : IValueConverter
+		{
+			public Exception? ConvertException { get; set; }
+
+			public Exception? ConvertBackException { get; set; }
+
+			public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+				ConvertException is { } ex ? throw ex : value;
+
+			public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+				ConvertBackException is { } ex ? throw ex : value;
+		}
+
+		public sealed class ViewModel : INotifyPropertyChanged
+		{
+			string? _value;
+			ViewModel? _child;
+
+			public event PropertyChangedEventHandler? PropertyChanged;
+
+			public Exception? GetterException { get; set; }
+
+			public Exception? SetterException { get; set; }
+
+			public string? Value
+			{
+				get => GetterException is { } ex ? throw ex : _value;
+				set
+				{
+					if (SetterException is { } ex)
+						throw ex;
+					_value = value;
+					Raise();
+				}
+			}
+
+			public ViewModel? Child
+			{
+				get => _child;
+				set
+				{
+					_child = value;
+					Raise();
+				}
+			}
+
+			public void Raise([CallerMemberName] string? propertyName = null) =>
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+		}
+	}
+}
