@@ -325,14 +325,14 @@ namespace Microsoft.Maui.Controls
 				}
 			}
 
-			using var retainedStackAppearance = preparesRetainedMoreStack ? nextActiveSection.DeferMoreTabPageAppearance() : null;
-
 			// Prebuild replacement stacks before switching sections except when iOS must first select a tab from More.
 			if (navigationRequest.Request.GlobalRoutes.Count > 0 &&
 				nextActiveSection != null &&
 				navigationRequest.StackRequest == ShellNavigationRequest.WhatToDoWithTheStack.ReplaceIt &&
 				!deferGlobalRouteUntilMoreTabIsSelected)
 			{
+				// Let selection send the prepared page's appearance before publishing CurrentState.
+				using var retainedStackAppearance = preparesRetainedMoreStack ? nextActiveSection.DeferMoreTabPageAppearance() : null;
 				modalStackPreBuilt = true;
 
 				bool? isAnimated = (nextActiveSection != currentShellSection) ? false : animate;

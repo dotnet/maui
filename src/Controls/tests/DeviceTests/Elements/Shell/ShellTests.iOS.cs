@@ -2116,14 +2116,20 @@ namespace Microsoft.Maui.DeviceTests
 
 					var appeared = new List<Page>();
 					var selection = new List<(Page Prefix, string Id)>();
+					int? appearanceCountBeforeSelection = null;
+					int? appearanceCountAtCurrentState = null;
 					MoreTabAppearancePage.Appeared = appeared.Add;
+					tabs.PropertyChanging += OnSelectionChanging;
 					tabs.PropertyChanged += OnSelectionChanged;
+					shell.PropertyChanged += OnShellPropertyChanged;
 					try
 					{
 						await shell.GoToAsync($"{tab}/{replacement}/{sub}?{detail}.id=discarded&id=new", false).WaitAsync(TimeSpan.FromSeconds(5));
 						Assert.Same(original, shell.CurrentPage);
 						Assert.Equal(replacement, Routing.GetRoute(shell.CurrentItem.CurrentItem.Stack[1]));
 						Assert.Same(original, Assert.Single(appeared));
+						Assert.Equal(0, appearanceCountBeforeSelection);
+						Assert.Equal(1, appearanceCountAtCurrentState);
 						var selected = Assert.Single(selection);
 						Assert.Same(moreTab.Navigation.NavigationStack[1], selected.Prefix);
 						Assert.Same(selected.Prefix, prefixAtQuery);
@@ -2149,9 +2155,23 @@ namespace Microsoft.Maui.DeviceTests
 					}
 					finally
 					{
+						shell.PropertyChanged -= OnShellPropertyChanged;
 						tabs.PropertyChanged -= OnSelectionChanged;
+						tabs.PropertyChanging -= OnSelectionChanging;
 						MoreTabAppearancePage.Appeared = null;
 						original.Queried = null;
+					}
+
+					void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs args)
+					{
+						if (args.PropertyName == nameof(Shell.CurrentState) && tabs.CurrentItem == moreTab)
+							appearanceCountAtCurrentState ??= appeared.Count;
+					}
+
+					void OnSelectionChanging(object? sender, Controls.PropertyChangingEventArgs args)
+					{
+						if (args.PropertyName == nameof(ShellItem.CurrentItem) && tabs.CurrentItem != moreTab)
+							appearanceCountBeforeSelection ??= appeared.Count;
 					}
 
 					void OnSelectionChanged(object? sender, PropertyChangedEventArgs args)
