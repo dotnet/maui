@@ -892,6 +892,36 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task VerticalLoopStartupClampsPositionWhenRequestReplacesSourceWithFewerItems()
+		{
+			SetupBuilder();
+			var items = CreateItems();
+			var replacement = new[] { new object(), new object() };
+			var carouselView = CreateCarouselView(items, SnapPointsType.MandatorySingle, loop: true, ItemsLayoutOrientation.Vertical);
+			carouselView.IsScrollAnimated = false;
+			carouselView.Position = items.Length - 1;
+			Assert.Null(carouselView.CurrentItem);
+			bool sourceReplaced = false;
+			carouselView.ScrollToRequested += (_, args) =>
+			{
+				if (sourceReplaced || args.Mode != ScrollToMode.Position || args.Index != items.Length - 1)
+					return;
+
+				sourceReplaced = true;
+				carouselView.ItemsSource = replacement;
+			};
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				Assert.True(sourceReplaced);
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				var position = await WaitForCenteredPositionAsync(handler, scrollViewer, 1, replacement[1]);
+				Assert.True(position >= replacement.Length);
+				Assert.True(await Wait(() => !GetPrivateField<bool>(handler, "_initialVerticalLoopScrollPending")));
+			});
+		}
+
 		sealed class StartupScrollObserverCarousel(int itemCount, bool overrideAnimation) : CarouselView
 		{
 			public override bool AnimateCurrentItemChanges => !overrideAnimation && base.AnimateCurrentItemChanges;

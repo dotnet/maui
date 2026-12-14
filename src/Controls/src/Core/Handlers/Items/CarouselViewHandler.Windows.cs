@@ -920,7 +920,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					: currentPosition;
 			}
 			if (!IsValidPosition(position))
-				return;
+			{
+				// The selected index can disappear when the startup callback shrinks the source.
+				position = Math.Clamp(position, 0, _loopableCollectionView.RealCount - 1);
+			}
 
 			// Keep the middle-copy lookup active for vertical loops so subsequent
 			// WinUI layout anchoring cannot move the current item back to the first copy.
