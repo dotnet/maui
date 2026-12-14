@@ -2059,6 +2059,7 @@ namespace Microsoft.Maui.Controls
 				public Queue<SetValueArgs> DelayedSetters;
 				public SetValueArgs PendingValueProjection;
 				public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner;
+				public object AnimationRequest;
 				public int AnimationVersion;
 				public SetterSpecificityList<object> Overflow;
 				public Dictionary<SetterSpecificity, object> StyleRequests;
@@ -2138,11 +2139,21 @@ namespace Microsoft.Maui.Controls
 				set
 				{
 					if (value is not null)
-						Rare.AnimationOwner = value;
+					{
+						var rare = Rare;
+						if (!ReferenceEquals(rare.AnimationOwner, value))
+							rare.AnimationRequest = null;
+						rare.AnimationOwner = value;
+					}
 					else if (_rare is { } rare)
+					{
 						rare.AnimationOwner = null;
+						rare.AnimationRequest = null;
+					}
 				}
 			}
+
+			public object AnimationRequest => _rare?.AnimationRequest;
 
 			// Incremented by every write to the animation slot (the typed path hands those to the object pipeline), so a
 			// release can tell whether the value it read is still the one stored. A typed context returns a new box on every

@@ -48,6 +48,7 @@ namespace Microsoft.Maui.Controls
 				throw new ArgumentException($"Cannot convert {value} to type '{property.ReturnType}'", nameof(value));
 			if (property.ValidateValue != null && !property.ValidateValue(this, value))
 				throw new ArgumentException($"Value is an invalid value for {property.PropertyName}", nameof(value));
+			var request = value;
 			if (property.CoerceValue != null)
 				value = property.CoerceValue(this, value);
 
@@ -60,6 +61,8 @@ namespace Microsoft.Maui.Controls
 
 			var previousOwner = context.AnimationOwner;
 			context.AnimationOwner = owner;
+			if (property.KeepHandlerValueOnShadowedWrite is not null)
+				context.Rare.AnimationRequest = request;
 
 			if (IsSameValue(property, value, top.Value))
 				StoreAnimationValue(context, value);
@@ -109,8 +112,13 @@ namespace Microsoft.Maui.Controls
 			if (!ReferenceEquals(context.AnimationOwner, owner) || !shown.Key.IsAnimation)
 				return false;
 
-			if (!IsSameValue(setter.Property, shown.Value, setter.Value))
-				RaiseAnimationChange(context, shown.Value, setter.Value, AnimationMutation.Store, owner, setter);
+			// A grid change queued before the first frame was stored must use the frame's raw
+			// request if the animation landed, but can still project the base if it did not.
+			var value = setter.AnimationOwner is null && context.AnimationRequest is { } request
+				? setter.Property.CoerceValueForSet(this, request, SetterSpecificity.Animation)
+				: setter.Value;
+			if (!IsSameValue(setter.Property, shown.Value, value))
+				RaiseAnimationChange(context, shown.Value, value, AnimationMutation.Store, owner, setter);
 			return true;
 		}
 

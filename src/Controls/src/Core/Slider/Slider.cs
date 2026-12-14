@@ -133,7 +133,8 @@ namespace Microsoft.Maui.Controls
 			if (_skipNextValueRequest)
 				_skipNextValueRequest = false;
 			// Continuous range updates retain their request throughout reentrant notifications.
-			else if (!shadowed && !equalBindingEcho && (!_isRecoercingContinuous || StepSize.HasValue))
+			else if (!shadowed && !equalBindingEcho && specificity?.IsAnimation != true &&
+				(!_isRecoercingContinuous || StepSize.HasValue))
 			{
 				_requestedValue = value;
 				_userSetValue = true;
@@ -175,8 +176,9 @@ namespace Microsoft.Maui.Controls
 				double requested = _userSetValue ? _requestedValue : Value.Clamp(Minimum, Maximum);
 				if (continuousRangeUpdate)
 					Value = requested;
-				else if (context?.AnimationOwner is { } owner && context.Values.GetSpecificity().IsAnimation)
-					ReprojectAnimationValue(ValueProperty, requested, owner);
+				else if (context?.AnimationOwner is { } owner && context.Values.GetSpecificity().IsAnimation &&
+					context.AnimationRequest is double animatedRequest)
+					ReprojectAnimationValue(ValueProperty, animatedRequest, owner);
 				else
 					SetValueTyped((BindableProperty<double>)ValueProperty, requested, SetValueFlags.None,
 						SetterSpecificity.FromHandler, isValueProjection: true);
