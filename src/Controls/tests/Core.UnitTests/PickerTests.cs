@@ -2261,6 +2261,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, false, false, true, BindingMode.TwoWay)]
 		[InlineData(false, false, false, false, true, false, false, false, BindingMode.TwoWay)]
 		[InlineData(false, false, false, false, false, false, false, false, BindingMode.TwoWay, BindingMode.TwoWay, true)]
+		[InlineData(false, false, false, false, false, false, true, false, BindingMode.TwoWay)]
+		[InlineData(false, false, false, false, true, false, true, false, BindingMode.TwoWay)]
 		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false,
 			bool useSelf = false, bool bindSelfItems = false, bool useTemplatedParent = false, bool bindAncestorItems = false,
 			bool bindTemplatedItems = false, bool bindCompositeItems = false, BindingMode itemMode = BindingMode.OneWay,
@@ -2268,7 +2270,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		{
 			var picker = new SelfSelectionPicker();
 			var source = new PickerOptionsHost { Index = 0 };
-			if (useTemplatedParent)
+			if (useTemplatedParent && !bindTemplatedItems)
 				source.ControlTemplate = new ControlTemplate(() => picker);
 			else if (!bindTemplatedItems)
 				source.Content = picker;
