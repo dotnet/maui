@@ -5097,14 +5097,16 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public Task MixedRootReloadPreservesUnchangedPlainGroupReplay(bool remove)
+		[InlineData(NotifyCollectionChangedAction.Add)]
+		[InlineData(NotifyCollectionChangedAction.Remove)]
+		[InlineData(NotifyCollectionChangedAction.Replace)]
+		[InlineData(NotifyCollectionChangedAction.Reset)]
+		public Task MixedRootReloadPreservesUnchangedPlainGroupReplay(NotifyCollectionChangedAction action)
 		{
 			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
 			var other = new ObservableCollection<string> { "other" };
-			var groups = new ObservableCollection<object> { rows, other };
-			if (remove)
+			var groups = new RangeObservableCollection<object> { rows, other };
+			if (action != NotifyCollectionChangedAction.Add)
 				groups.Add("not a group");
 			var view = CreateCollectionView(groups);
 			view.IsGrouped = true;
@@ -5119,10 +5121,21 @@ namespace Microsoft.Maui.DeviceTests
 				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
 					onFirstInsert: _ =>
 					{
-						if (remove)
-							groups.RemoveAt(1);
-						else
-							groups.Add("not a group");
+						switch (action)
+						{
+							case NotifyCollectionChangedAction.Add:
+								groups.Add("not a group");
+								break;
+							case NotifyCollectionChangedAction.Remove:
+								groups.RemoveAt(1);
+								break;
+							case NotifyCollectionChangedAction.Replace:
+								groups[2] = "still not a group";
+								break;
+							case NotifyCollectionChangedAction.Reset:
+								groups.RemoveWithoutIndex(2);
+								break;
+						}
 					});
 				recycler.SetAdapter(null);
 				adapter.RegisterAdapterDataObserver(observer);
@@ -5134,7 +5147,8 @@ namespace Microsoft.Maui.DeviceTests
 					other.Add("appended");
 					view.ScrollTo(60, 0, ScrollToPosition.Start, animate: false);
 					await DispatchBarrier(view);
-					Assert.Equal(new[] { "change:100:1|count=101", "insert:101:1|count=102", remove ? "reset|count=100" : "reset|count=102" },
+					Assert.Equal(new[] { "change:100:1|count=101", "insert:101:1|count=102",
+						action == NotifyCollectionChangedAction.Remove ? "reset|count=100" : "reset|count=102" },
 						observer.Events);
 					Assert.Same(retained, source.GetGroupItemsViewSource(0));
 					Layout(recycler);
@@ -5143,6 +5157,67 @@ namespace Microsoft.Maui.DeviceTests
 				}
 				finally
 				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
+		[InlineData(false, 1)]
+		[InlineData(true, 2)]
+		public Task QueuedGroupHeaderScrollFollowsIndexedMixedRootEdit(bool move, int expectedGroup)
+		{
+			var rows = Enumerable.Range(0, 100).Select(i => i.ToString());
+			IList<string> repeated = move ? new ObservableCollection<string>(rows) : rows.ToList();
+			var other = new ObservableCollection<string> { "other" };
+			var groups = new ObservableCollection<object> { repeated };
+			if (move)
+				groups.Add(repeated);
+			groups.Add(other);
+			groups.Add("not a group");
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			view.GroupHeaderTemplate = new DataTemplate(() => new Label { HeightRequest = 20 });
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = (ObservableGroupedSource)adapter.ItemsSource;
+				var target = source.GetGroupItemsViewSource(0);
+				using var host = new global::Android.Widget.LinearLayout(recycler.Context);
+				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
+					onFirstInsert: _ =>
+					{
+						if (move)
+							groups.Move(0, 2);
+						else
+							groups.Insert(0, repeated);
+					});
+				var manager = new ReentrantLayoutManager(recycler.Context, null);
+				recycler.SetAdapter(null);
+				recycler.SetLayoutManager(manager);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					host.AddView(recycler, 400, 600);
+					await host.AttachAndRun(async () =>
+					{
+						Layout(recycler);
+						Task.Run(() => other[0] = "replacement").GetAwaiter().GetResult();
+						other.Add("appended");
+						view.ScrollToGroup(0, animate: false);
+						await DispatchBarrier(view);
+						Assert.Same(target, source.GetGroupItemsViewSource(expectedGroup));
+						Layout(recycler);
+						Assert.Equal(move ? 104 : 101, manager.FindFirstVisibleItemPosition());
+					});
+				}
+				finally
+				{
+					host.RemoveAllViews();
 					adapter.UnregisterAdapterDataObserver(observer);
 				}
 			});

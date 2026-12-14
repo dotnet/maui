@@ -678,12 +678,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				dispatcher.InvalidateGroupedBacklog();
 			var prepared = _deliveringGroupSnapshots;
 			_deliveringGroupSnapshots = null;
+			var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
 			if (_hasNonGroupItems || ContainsNonGroupItems(args.NewItems) || ContainsNonGroupItems(args.OldItems))
 			{
 				// Keep the full-refresh notification, but retain group identity across identifiable root edits.
-				Reload(prepared: prepared, logicalChange: args is
-					{ Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
-					{ Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0 } ? args : null, notifyInsertion: false);
+				logicalChange ??= args;
+				if (_groupSource is MarshalingObservableCollection && TryReconcileIndexedMixedRootChange(logicalChange, prepared))
+					_notifier.NotifyDataSetChanged();
+				else
+					Reload(prepared: prepared, logicalChange: logicalChange, notifyInsertion: false);
 				return;
 			}
 
@@ -702,7 +705,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Move(args);
 					break;
 				case NotifyCollectionChangedAction.Reset:
-					var logicalChange = (args as MarshalingObservableCollection.ResetNotifyCollectionChangedEventArgs)?.OriginalChange;
 					Reload(prepared: prepared, logicalChange: logicalChange);
 					break;
 				default:
@@ -721,6 +723,77 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					return true;
 			}
 			return false;
+		}
+
+		bool TryReconcileIndexedMixedRootChange(NotifyCollectionChangedEventArgs change,
+			Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared)
+		{
+			if (change is not ({ Action: NotifyCollectionChangedAction.Add, NewStartingIndex: >= 0 } or
+				{ Action: NotifyCollectionChangedAction.Replace, NewStartingIndex: >= 0, OldStartingIndex: >= 0 } or
+				{ Action: NotifyCollectionChangedAction.Move, NewStartingIndex: >= 0, OldStartingIndex: >= 0 }))
+				return false;
+
+			var newIndex = change.NewStartingIndex;
+			var oldIndex = change.Action == NotifyCollectionChangedAction.Add ? newIndex : change.OldStartingIndex;
+			var incoming = change.NewItems;
+			var removed = change.OldItems;
+			var moving = change.Action == NotifyCollectionChangedAction.Move;
+			if (incoming is not { Count: > 0 } || newIndex > _groupSource.Count - incoming.Count ||
+				oldIndex > _groupSource.Count - incoming.Count || (moving && removed?.Count != incoming.Count))
+				return false;
+
+			for (var n = 0; n < incoming.Count; n++)
+				if (!ReferenceEquals(_groupSource[newIndex + n], incoming[n]))
+					return false;
+
+			// Reverse the edit to verify the old filtered order, including repeated references.
+			var groupIndex = 0;
+			var oldGroupIndex = 0;
+			var removedGroupCount = 0;
+			var stationaryCount = _groupSource.Count - incoming.Count;
+			for (var n = 0; n <= stationaryCount; n++)
+			{
+				if (n == oldIndex)
+				{
+					oldGroupIndex = groupIndex;
+					if (removed is not null)
+						foreach (var item in removed)
+							if (!MatchesOldGroup(item))
+								return false;
+					removedGroupCount = groupIndex - oldGroupIndex;
+				}
+				if (n < stationaryCount && !MatchesOldGroup(_groupSource[n < newIndex ? n : n + incoming.Count]))
+					return false;
+			}
+			if (groupIndex != _groups.Count)
+				return false;
+
+			var newGroupIndex = 0;
+			for (var n = 0; n < newIndex; n++)
+				if (_groupSource[n] is IEnumerable and not string)
+					newGroupIndex++;
+
+			if (moving)
+			{
+				var moved = _groups.GetRange(oldGroupIndex, removedGroupCount);
+				_groups.RemoveRange(oldGroupIndex, removedGroupCount);
+				_groups.InsertRange(newGroupIndex, moved);
+			}
+			else
+			{
+				var added = new List<IEnumerable>();
+				foreach (var item in incoming)
+					if (item is IEnumerable group and not string)
+						added.Add(group);
+				ReplaceGroups(oldGroupIndex, removedGroupCount, newGroupIndex, added, prepared);
+			}
+			_groupOffsets.Invalidate();
+			_hasNonGroupItems = _groupSource.Count != _groups.Count;
+			RefreshMaterializedGroups();
+			return true;
+
+			bool MatchesOldGroup(object item) => item is not IEnumerable or string ||
+				(groupIndex < _groups.Count && ReferenceEquals(GetGroupReference(_groups[groupIndex++]), item));
 		}
 
 		void Reload(Dictionary<IEnumerable, Queue<ObservableItemsSource>> prepared = null,
