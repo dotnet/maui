@@ -1,3 +1,57 @@
-﻿<ContentPage x:Class="Maui.Controls.Sample.MainPage"
-             xmlns:local="clr-namespace:Maui.Controls.Sample">
+﻿<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Maui.Controls.Sample.MainPage">
+    <ContentPage.Resources>
+        <Style x:Key="LineControlTile" TargetType="Label">
+            <Setter Property="WidthRequest" Value="55" />
+            <Setter Property="HeightRequest" Value="32" />
+            <Setter Property="BackgroundColor" Value="#D5E6FF" />
+            <Setter Property="TextColor" Value="#102A43" />
+            <Setter Property="HorizontalTextAlignment" Value="Center" />
+            <Setter Property="VerticalTextAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="LineControlPreview" TargetType="FlexLayout">
+            <Setter Property="WidthRequest" Value="220" />
+            <Setter Property="HorizontalOptions" Value="Start" />
+            <Setter Property="Wrap" Value="Wrap" />
+            <Setter Property="AlignItems" Value="Start" />
+            <Setter Property="AlignContent" Value="Start" />
+            <Setter Property="RowGap" Value="8" />
+            <Setter Property="ColumnGap" Value="8" />
+        </Style>
+        <DataTemplate x:Key="FlexLineControls">
+            <ScrollView>
+                <VerticalStackLayout Padding="16" Spacing="8">
+                    <Label Text="WrapBefore" FontAttributes="Bold" />
+                    <Label Text="C starts a new row even though it fits on the first." />
+                    <FlexLayout Style="{StaticResource LineControlPreview}">
+                        <Label Style="{StaticResource LineControlTile}" Text="A" AutomationId="WrapBeforeA" />
+                        <Label Style="{StaticResource LineControlTile}" Text="B" AutomationId="WrapBeforeB" />
+                        <Label Style="{StaticResource LineControlTile}" Text="C" AutomationId="WrapBeforeC" FlexLayout.WrapBefore="True" />
+                        <Label Style="{StaticResource LineControlTile}" Text="D" AutomationId="WrapBeforeD" />
+                    </FlexLayout>
+
+                    <Label Text="MaxItemsPerLine" FontAttributes="Bold" />
+                    <Label Text="At most two tiles per row: 2, 2, then 1." />
+                    <FlexLayout Style="{StaticResource LineControlPreview}" MaxItemsPerLine="2">
+                        <Label Style="{StaticResource LineControlTile}" Text="A" AutomationId="MaxItemsA" />
+                        <Label Style="{StaticResource LineControlTile}" Text="B" AutomationId="MaxItemsB" />
+                        <Label Style="{StaticResource LineControlTile}" Text="C" AutomationId="MaxItemsC" />
+                        <Label Style="{StaticResource LineControlTile}" Text="D" AutomationId="MaxItemsD" />
+                        <Label Style="{StaticResource LineControlTile}" Text="E" AutomationId="MaxItemsE" />
+                    </FlexLayout>
+
+                    <Label Text="JustifyLastLine" FontAttributes="Bold" />
+                    <Label Text="The first row spreads out. The last row stays at the start." />
+                    <FlexLayout Style="{StaticResource LineControlPreview}" JustifyContent="SpaceBetween" JustifyLastLine="Start">
+                        <Label Style="{StaticResource LineControlTile}" Text="A" AutomationId="JustifyLastLineA" />
+                        <Label Style="{StaticResource LineControlTile}" Text="B" AutomationId="JustifyLastLineB" />
+                        <Label Style="{StaticResource LineControlTile}" Text="C" AutomationId="JustifyLastLineC" />
+                        <Label Style="{StaticResource LineControlTile}" Text="D" AutomationId="JustifyLastLineD" />
+                        <Label Style="{StaticResource LineControlTile}" Text="E" AutomationId="JustifyLastLineE" />
+                    </FlexLayout>
+                </VerticalStackLayout>
+            </ScrollView>
+        </DataTemplate>
+    </ContentPage.Resources>
 </ContentPage>

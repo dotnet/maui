@@ -303,6 +303,70 @@ namespace Microsoft.Maui.DeviceTests
 				&& Math.Abs(thirdLocation.Value.Y - firstLocation.Value.Y - 10 - rowGap) < 1.5;
 		}
 
+		[Theory, Category(TestCategory.FlexLayout)]
+		[InlineData(true, FlowDirection.LeftToRight)]
+		[InlineData(true, FlowDirection.RightToLeft)]
+		[InlineData(false, FlowDirection.LeftToRight)]
+		public async Task FlexLineControlsUpdateNativePlacementOnlyWhenOptedIn(bool useFlexLayout2, FlowDirection flowDirection)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler(typeof(Layout), typeof(LayoutHandler));
+				handlers.AddHandler(typeof(BoxView), typeof(BoxViewHandler));
+			}));
+
+			var layout = CreateFlexLayout(useFlexLayout2, () => new FlexLayout
+			{
+				WidthRequest = 145,
+				HeightRequest = 44,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				FlowDirection = flowDirection,
+				Wrap = FlexWrap.Wrap,
+				AlignContent = FlexAlignContent.Start,
+				AlignItems = FlexAlignItems.Start,
+				JustifyContent = FlexJustify.SpaceBetween,
+				ColumnGap = 5,
+				RowGap = 7
+			});
+			var children = new BoxView[6];
+			for (int i = 0; i < children.Length; i++)
+			{
+				children[i] = new BoxView { WidthRequest = 20, HeightRequest = 10 };
+				layout.Add(children[i]);
+			}
+
+			await CreateHandlerAndAddToWindow(layout, async () =>
+			{
+				await AssertionExtensions.AssertEventually(() => At(2, 50, 0) && At(5, 125, 0));
+				FlexLayout.SetWrapBefore(children[2], true);
+				if (useFlexLayout2)
+					await AssertionExtensions.AssertEventually(() => At(2, 0, 17) && At(5, 125, 17));
+
+				layout.MaxItemsPerLine = 2;
+				if (useFlexLayout2)
+					await AssertionExtensions.AssertEventually(() => At(4, 0, 34) && At(5, 125, 34));
+
+				layout.JustifyLastLine = FlexJustify.Start;
+				if (useFlexLayout2)
+					await AssertionExtensions.AssertEventually(() => At(3, 125, 17) && At(4, 0, 34) && At(5, 25, 34));
+				else
+					await AssertionExtensions.AssertEventually(() => At(2, 50, 0) && At(5, 125, 0));
+			});
+
+			bool At(int index, double x, double y)
+			{
+				var origin = children[0].GetLocationOnScreen();
+				var position = children[index].GetLocationOnScreen();
+				double expectedX = flowDirection == FlowDirection.RightToLeft ? -x : x;
+				return origin.HasValue && position.HasValue
+					&& Math.Abs(children[index].Width - 20) < 1
+					&& Math.Abs(children[index].Height - 10) < 1
+					&& Math.Abs(position.Value.X - origin.Value.X - expectedX) < 1.5
+					&& Math.Abs(position.Value.Y - origin.Value.Y - y) < 1.5;
+			}
+		}
+
 		[Fact, Category(TestCategory.FlexLayout)]
 		public async Task FlexLayout2IncludesCenteredPaddedChildrenInScrollContent()
 		{

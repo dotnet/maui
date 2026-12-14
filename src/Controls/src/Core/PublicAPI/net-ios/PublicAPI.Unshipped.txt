@@ -493,6 +493,8 @@ Microsoft.Maui.Controls.FlexLayout.RowGap.get -> double
 Microsoft.Maui.Controls.FlexLayout.RowGap.set -> void
 ~static readonly Microsoft.Maui.Controls.FlexLayout.ColumnGapProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static readonly Microsoft.Maui.Controls.FlexLayout.RowGapProperty -> Microsoft.Maui.Controls.BindableProperty
+~Microsoft.Maui.Controls.FlexLayout.GetWrapBefore(Microsoft.Maui.IView view) -> bool
+~Microsoft.Maui.Controls.FlexLayout.SetWrapBefore(Microsoft.Maui.IView view, bool wrapBefore) -> void
 ~static Microsoft.Maui.Controls.FlexLayout.GetWrapBefore(Microsoft.Maui.Controls.BindableObject bindable) -> bool
 ~static Microsoft.Maui.Controls.FlexLayout.SetWrapBefore(Microsoft.Maui.Controls.BindableObject bindable, bool value) -> void
 ~static readonly Microsoft.Maui.Controls.FlexLayout.JustifyLastLineProperty -> Microsoft.Maui.Controls.BindableProperty

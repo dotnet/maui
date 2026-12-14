@@ -856,7 +856,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Empty(flexLayout);
 		}
 
-		static IView CreateMeasuredCoreView(double width, double height)
+		protected static IView CreateMeasuredCoreView(double width, double height)
 		{
 			var view = Substitute.For<IView>();
 			view.Width.Returns(double.NaN);
@@ -928,6 +928,37 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public FlexLayout2Tests() => AppContext.SetSwitch(FlexLayout2Switch, true);
 
 		[Fact]
+		public void CoreViewWrapBeforeUpdatesLineMembership()
+		{
+			var first = CreateMeasuredCoreView(20, 10);
+			var second = CreateMeasuredCoreView(20, 10);
+			var layout = new FlexLayout
+			{
+				Wrap = FlexWrap.Wrap,
+				RowGap = 5,
+				AlignItems = FlexAlignItems.Start,
+				AlignContent = FlexAlignContent.Start,
+				Children = { first, second }
+			};
+			new Grid().Add(layout);
+			Assert.Equal(new Size(40, 10), layout.CrossPlatformMeasure(100, 100));
+			bool invalidated = false;
+			layout.MeasureInvalidated += (_, _) => invalidated = true;
+
+			layout.SetWrapBefore(second, true);
+
+			Assert.True(invalidated);
+			Assert.True(layout.GetWrapBefore(second));
+			Assert.Equal(new Size(20, 25), layout.CrossPlatformMeasure(100, 100));
+			Assert.Equal(new Point(0, 15), layout.GetFlexFrame(second).Location);
+
+			layout.SetWrapBefore(second, false);
+
+			Assert.Equal(new Size(40, 10), layout.CrossPlatformMeasure(100, 100));
+			Assert.Equal(new Point(20, 0), layout.GetFlexFrame(second).Location);
+		}
+
+		[Fact]
 		public void WrapBeforeUsesFlexOrderEvenWhenMainAxisIsUnbounded()
 		{
 			var first = new FixedSizeLabel(20, 10);
@@ -959,6 +990,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var first = new FixedSizeLabel(10, 20);
 			var second = new FixedSizeLabel(10, 20);
 			var third = new FixedSizeLabel(10, 20);
+			FlexLayout.SetWrapBefore(first, true);
 			FlexLayout.SetWrapBefore(third, true);
 			var layout = new FlexLayout
 			{
@@ -966,15 +998,63 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 				Wrap = FlexWrap.Wrap,
 				MaxItemsPerLine = 2,
 				ColumnGap = 5,
+				RowGap = 5,
 				AlignItems = FlexAlignItems.Start,
-				Children = { first, new FixedSizeLabel(10, 20) { IsVisible = false }, second, third }
+				Children =
+				{
+					new FixedSizeLabel(10, 20) { IsVisible = false },
+					new FlexLayout { Position = FlexPosition.Absolute, WidthRequest = 10, HeightRequest = 20 },
+					first, second, third
+				}
 			};
 
-			Assert.Equal(new Size(25, 40), layout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
-			Assert.Equal(new Point(0, 20), layout.GetFlexFrame(second).Location);
+			Assert.Equal(new Size(25, 45), layout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+			Assert.Equal(new Point(0, 0), layout.GetFlexFrame(first).Location);
+			Assert.Equal(new Point(0, 25), layout.GetFlexFrame(second).Location);
 			Assert.Equal(new Point(15, 0), layout.GetFlexFrame(third).Location);
 
-			Assert.Equal(new Size(40, 20), layout.CrossPlatformMeasure(double.PositiveInfinity, 25));
+			third.ClearValue(FlexLayout.WrapBeforeProperty);
+			Assert.Equal(new Size(25, 45), layout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+			Assert.Equal(new Point(15, 0), layout.GetFlexFrame(third).Location);
+
+			Assert.Equal(new Size(40, 20), layout.CrossPlatformMeasure(double.PositiveInfinity, 42));
+			Assert.Equal(new Point(15, 0), layout.GetFlexFrame(second).Location);
+			Assert.Equal(new Point(30, 0), layout.GetFlexFrame(third).Location);
+		}
+
+		[Fact]
+		public void NegativeItemLimitDoesNotReplacePositiveLimit()
+		{
+			var layout = new FlexLayout
+			{
+				Wrap = FlexWrap.Wrap,
+				MaxItemsPerLine = 1,
+				Children = { new FixedSizeLabel(20, 10), new FixedSizeLabel(20, 10) }
+			};
+
+			layout.MaxItemsPerLine = -1;
+
+			Assert.Equal(1, layout.MaxItemsPerLine);
+			Assert.Equal(new Size(20, 20), layout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+			layout.ClearValue(FlexLayout.MaxItemsPerLineProperty);
+			Assert.Equal(new Size(40, 10), layout.CrossPlatformMeasure(double.PositiveInfinity, double.PositiveInfinity));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void WrapBeforeInvalidatesOnlyOptedInParent(bool useFlexLayout2)
+		{
+			var layout = useFlexLayout2 ? new FlexLayout() : CreateLegacyLayout();
+			var child = new FixedSizeLabel(20, 10);
+			layout.Add(child);
+			new Grid().Add(layout);
+			bool invalidated = false;
+			layout.MeasureInvalidated += (_, _) => invalidated = true;
+
+			FlexLayout.SetWrapBefore(child, true);
+
+			Assert.Equal(useFlexLayout2, invalidated);
 		}
 
 		[Fact]
@@ -1007,6 +1087,56 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			layout.JustifyLastLine = FlexJustify.Start;
 			layout.CrossPlatformArrange(new Rect(0, 0, 100, 20));
 			Assert.Equal(new Point(80, 0), layout.GetFlexFrame(layout[2]).Location);
+		}
+
+		[Theory]
+		[InlineData(FlexDirection.RowReverse, FlexWrap.Wrap)]
+		[InlineData(FlexDirection.RowReverse, FlexWrap.Reverse)]
+		[InlineData(FlexDirection.ColumnReverse, FlexWrap.Reverse)]
+		public void LastLineJustificationProducesMatchingMeasuredAndArrangedReverseFrames(FlexDirection direction, FlexWrap wrap)
+		{
+			bool column = direction == FlexDirection.ColumnReverse;
+			var layout = new FlexLayout
+			{
+				Direction = direction,
+				Wrap = wrap,
+				AlignContent = FlexAlignContent.Start,
+				AlignItems = FlexAlignItems.Start,
+				JustifyContent = FlexJustify.SpaceBetween,
+				JustifyLastLine = FlexJustify.Start,
+				ColumnGap = column ? 7 : 5,
+				RowGap = column ? 5 : 7
+			};
+			for (int i = 0; i < 5; i++)
+			{
+				var child = new FixedSizeLabel(column ? 10 : 20, column ? 20 : 10);
+				if (i == 3)
+					FlexLayout.SetWrapBefore(child, true);
+				layout.Add(child);
+			}
+
+			double width = column ? 27 : 100;
+			double height = column ? 100 : 27;
+			var measured = layout.CrossPlatformMeasure(width, height);
+			Assert.Equal(column ? new Size(27, 70) : new Size(70, 27), measured);
+			AssertFrames();
+			layout.CrossPlatformArrange(new Rect(0, 0, width, height));
+			AssertFrames();
+
+			void AssertFrames()
+			{
+				int firstCross = wrap == FlexWrap.Reverse ? 17 : 0;
+				int lastCross = 17 - firstCross;
+				AssertFrame(0, 80, firstCross);
+				AssertFrame(1, 40, firstCross);
+				AssertFrame(2, 0, firstCross);
+				AssertFrame(3, 80, lastCross);
+				AssertFrame(4, 55, lastCross);
+			}
+
+			void AssertFrame(int index, int main, int cross) =>
+				Assert.Equal(column ? new Rect(cross, main, 10, 20) : new Rect(main, cross, 20, 10),
+					layout.GetFlexFrame(layout[index]));
 		}
 
 		[Theory]

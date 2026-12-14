@@ -27,7 +27,7 @@ namespace Microsoft.Maui.Controls
 		public FlexLayout()
 		{
 			if (RuntimeFeature.IsFlexLayout2Enabled)
-				_independentManager = new FlexLayoutManager2(this, static view => view is BindableObject bindable && GetWrapBefore(bindable));
+				_independentManager = new FlexLayoutManager2(this, GetWrapBefore);
 		}
 
 		internal FlexLayoutManager2 IndependentManager => _independentManager;
@@ -445,6 +445,7 @@ namespace Microsoft.Maui.Controls
 			public float Shrink { get; set; }
 			public FlexAlignSelf AlignSelf { get; set; }
 			public FlexBasis Basis { get; set; }
+			public bool WrapBefore { get; set; }
 			public Flex.Item FlexItem { get; set; }
 		}
 
@@ -570,6 +571,32 @@ namespace Microsoft.Maui.Controls
 					if (basisChanged && IndependentManager != null)
 						InvalidateMeasure();
 					break;
+			}
+		}
+
+		/// <summary>Gets whether a child starts a new flex line when wrapping.</summary>
+		/// <param name="view">A child of this layout.</param>
+		/// <returns><see langword="true"/> if the child starts a new line; otherwise, <see langword="false"/>.</returns>
+		public bool GetWrapBefore(IView view) =>
+			view is BindableObject bindable ? GetWrapBefore(bindable) : GetViewInfo(view).WrapBefore;
+
+		/// <summary>Sets whether a child starts a new flex line when wrapping with the FlexLayout2 engine.</summary>
+		/// <param name="view">A child of this layout.</param>
+		/// <param name="wrapBefore">Whether the child starts a new line.</param>
+		public void SetWrapBefore(IView view, bool wrapBefore)
+		{
+			if (view is BindableObject bindable)
+			{
+				SetWrapBefore(bindable, wrapBefore);
+				return;
+			}
+
+			var info = GetViewInfo(view);
+			if (info.WrapBefore != wrapBefore)
+			{
+				info.WrapBefore = wrapBefore;
+				if (IndependentManager is not null)
+					InvalidateMeasure();
 			}
 		}
 
