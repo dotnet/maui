@@ -171,6 +171,91 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData("Empty", false, false)]
+		[InlineData("Empty", false, true)]
+		[InlineData("Empty", true, false)]
+		[InlineData("Empty", true, true)]
+		[InlineData("Header", false, false)]
+		[InlineData("Header", false, true)]
+		[InlineData("Header", true, false)]
+		[InlineData("Header", true, true)]
+		[InlineData("Footer", false, false)]
+		[InlineData("Footer", false, true)]
+		[InlineData("Footer", true, false)]
+		[InlineData("Footer", true, true)]
+		public async Task CollectionView2RetiredSupplementaryViewCanMoveToLayout(string location, bool replace, bool hasContainer)
+		{
+			SetupBuilderCollectionView2();
+
+			var label = new Label { Text = "Movable", HeightRequest = 50 };
+			if (hasContainer)
+				label.BackgroundColor = Colors.Red;
+			var collectionView = new CollectionView
+			{
+				HeightRequest = 200,
+				WidthRequest = 300,
+				ItemsSource = location == "Empty" ? Array.Empty<string>() : new[] { "item" }
+			};
+			void SetSupplementary(View view)
+			{
+				switch (location)
+				{
+					case "Empty":
+						collectionView.EmptyView = view;
+						break;
+					case "Header":
+						collectionView.Header = view;
+						break;
+					case "Footer":
+						collectionView.Footer = view;
+						break;
+				}
+			}
+
+			SetSupplementary(label);
+			var destination = new Grid { HeightRequest = 60 };
+			var layout = new VerticalStackLayout { Children = { collectionView, destination } };
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async _ =>
+			{
+				await AssertEventually(() => label.Handler?.PlatformView is FrameworkElement { IsLoaded: true });
+				var viewHandler = Assert.IsAssignableFrom<IViewHandler>(label.Handler);
+				var nativeLabel = Assert.IsAssignableFrom<FrameworkElement>(viewHandler.PlatformView);
+				var nativeRoot = Assert.IsAssignableFrom<FrameworkElement>(viewHandler.ContainerView ?? viewHandler.PlatformView);
+				var panel = UI.Xaml.Media.VisualTreeHelper.GetParent(nativeRoot);
+				Assert.NotNull(panel);
+				Assert.Equal(hasContainer, viewHandler.ContainerView != null);
+
+				var templateProperty = location switch
+				{
+					"Empty" => nameof(ItemsView.EmptyViewTemplate),
+					"Header" => nameof(StructuredItemsView.HeaderTemplate),
+					_ => nameof(StructuredItemsView.FooterTemplate)
+				};
+				collectionView.Handler.UpdateValue(templateProperty);
+				Assert.Same(nativeRoot, viewHandler.ContainerView ?? viewHandler.PlatformView);
+				Assert.Same(panel, UI.Xaml.Media.VisualTreeHelper.GetParent(nativeRoot));
+
+				SetSupplementary(replace ? new Label { Text = "Replacement" } : null);
+				Assert.Null(UI.Xaml.Media.VisualTreeHelper.GetParent(nativeRoot));
+
+				destination.Children.Add(label);
+				await AssertEventually(() =>
+				{
+					if (label.Handler?.PlatformView is not FrameworkElement { IsLoaded: true } native)
+						return false;
+					for (DependencyObject parent = native; parent != null; parent = UI.Xaml.Media.VisualTreeHelper.GetParent(parent))
+					{
+						if (ReferenceEquals(parent, destination.Handler?.PlatformView))
+							return true;
+					}
+					return false;
+				});
+				Assert.Same(nativeLabel, label.Handler.PlatformView);
+			});
+		}
+
 		[Fact]
 		public async Task LegacyHorizontalListKeepsItemWidthWhenRealized()
 		{
