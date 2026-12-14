@@ -6884,8 +6884,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false)]
 		[InlineData(false, true)]
 		[InlineData(false, false, true)]
+		[InlineData(false, false, false, true)]
 		public void TypedAncestorItemRetainsNotificationOrderWithCompositeItemsAndIndependentHandler(bool replaceItems, bool editItems,
-			bool mapItems = false)
+			bool mapItems = false, bool mapItemsSource = false)
 		{
 			var picker = new Picker();
 			var previous = new PickerSelectionContext(null, "A") { Caption = "Previous" };
@@ -6902,6 +6903,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			var mapper = new PropertyMapper<IPicker, IViewHandler>();
 			if (mapItems)
 				mapper[nameof(IPicker.Items)] = (_, _) => mappingCalls++;
+			if (mapItemsSource)
+				mapper[nameof(Picker.ItemsSource)] = (_, _) => mappingCalls++;
 			new IndependentPickerHandler(mapper).SetVirtualView(picker);
 			int callsAtAttach = mappingCalls;
 			if (replaceItems || editItems)
@@ -6936,7 +6939,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Same(options.Items, picker.ItemsSource);
 			Assert.Equal(previousWrites, previous.ItemWrites);
 			Assert.Equal("B", next.SelectedItem);
-			if (mapItems)
+			if (mapItems || mapItemsSource)
 				Assert.Equal(callsAtAttach, mappingCalls);
 		}
 
