@@ -318,7 +318,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_pendingNativeRangeChanges?.Clear();
 			if (_pendingNativeGrowth is { } growth)
 			{
-				if (count == 1 && TryRebaseGrowthForInGroupMove(growth, fromPosition, toPosition))
+				if (count == 1 && (IsMoveInUnchangedGrowthSuffix(growth, fromPosition, toPosition)
+					|| TryRebaseGrowthForInGroupMove(growth, fromPosition, toPosition)))
 					return;
 
 				_nativeGroupCountsUncertain = true;
@@ -501,6 +502,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			_nativeRangeLookup = (index, relativeOffset);
 			return true;
+		}
+
+		bool IsMoveInUnchangedGrowthSuffix(List<(int Start, long End)> growth, int from, int to)
+		{
+			// Translate back to the tracked coordinates only when the entire
+			// candidate group is beyond every pending insertion.
+			var lastInsertionEnd = growth[^1].End;
+			if (Math.Min(from, to) < lastInsertionEnd)
+				return false;
+
+			var inserted = 0;
+			foreach (var range in growth)
+				inserted += (int)(range.End - range.Start);
+			return IsCountNeutralNativeMove(from - inserted, to - inserted, lastInsertionEnd - inserted);
 		}
 
 		void CheckDeferredNativeMoveCounts(IItemsViewSource fromGroup = null, IItemsViewSource toGroup = null)

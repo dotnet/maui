@@ -2166,6 +2166,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingGroupAfterSuffixMoveDuringNativeGrowthRequiresCompletePublication(bool publishLastInsertion)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<List<string>> { new() { "A" }, new() { "B" }, new() { "C" }, new() { "D", "E" } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					groups[0].Add("x");
+					groups[1].Add("y");
+					groups[2].Add("z");
+					adapter.NotifyItemInserted(1);
+					adapter.NotifyItemInserted(3);
+					groups[3].Reverse();
+					adapter.NotifyItemMoved(6, 5);
+					if (publishLastInsertion)
+						adapter.NotifyItemInserted(5);
+
+					groups.RemoveAt(0);
+					if (publishLastInsertion)
+						Assert.Equal((0, 2), Assert.Single(observer.Removals));
+					else
+						Assert.Empty(observer.Removals);
+					Assert.Equal(publishLastInsertion ? 0 : 1, observer.ResetCount);
+					Assert.Equal(6, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(true, false, false)]
 		[InlineData(false, false, false)]
 		[InlineData(true, true, false)]
