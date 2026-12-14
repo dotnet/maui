@@ -3485,6 +3485,61 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task FirstMoveAfterTapOptInKeepsProjectedSelection(bool useItems2, bool moveSelectedRow)
+		{
+#pragma warning disable CS0618 // This test intentionally covers the legacy handler.
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				if (useItems2)
+					handlers.AddHandler<CollectionView, CollectionViewHandler2>();
+				else
+					handlers.AddHandler<CollectionView, CollectionViewHandler>();
+			}));
+
+			var items = new ObservableGeneratingGroup();
+			items.InsertFirst(2);
+			var view = new CollectionView
+			{
+				ItemsSource = items,
+				SelectionMode = SelectionMode.Multiple,
+				ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
+			};
+
+			await CreateHandlerAndAddToWindow<IElementHandler>(view, handler =>
+			{
+				var platform = useItems2
+					? ((CollectionViewHandler2)handler).Controller.CollectionView
+					: ((CollectionViewHandler)handler).Controller.CollectionView;
+				var source = useItems2
+					? ((CollectionViewHandler2)handler).Controller.ItemsSource
+					: ((CollectionViewHandler)handler).Controller.ItemsSource;
+				view.ItemTapped += (_, _) => { };
+				using var first = NSIndexPath.FromItemSection(0, 0);
+				using var second = NSIndexPath.FromItemSection(1, 0);
+				using var third = NSIndexPath.FromItemSection(2, 0);
+				var selected = source[first];
+				var selectionDelegate = (UICollectionViewDelegate)platform.Delegate;
+				Assert.True(selectionDelegate.ShouldSelectItem(platform, first));
+				selectionDelegate.ItemSelected(platform, first);
+				Assert.Same(selected, Assert.Single(view.SelectedItems));
+
+				items.Move(moveSelectedRow ? 0 : 1, 2);
+
+				var selectedPosition = moveSelectedRow ? third : first;
+				Assert.Equal(moveSelectedRow ? "Item 0" : "Item 1", source[second].ToString());
+				Assert.Same(selected, source[selectedPosition]);
+				selectionDelegate.ItemDeselected(platform, selectedPosition);
+				Assert.Empty(view.SelectedItems);
+				return Task.CompletedTask;
+			});
+#pragma warning restore CS0618
+		}
+
+		[Theory]
 		[InlineData(false, true, false, false)]
 		[InlineData(true, true, false, false)]
 		[InlineData(false, false, true, false)]

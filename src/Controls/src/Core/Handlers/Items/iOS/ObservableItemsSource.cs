@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _section;
 		readonly IEnumerable _itemsSource;
 		readonly WeakReference<ObservableGroupedSource> _groupedSource;
-		readonly WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
+		WeakNotifyCollectionChangedProxy _collectionChangedProxy = new();
 		readonly NotifyCollectionChangedEventHandler _collectionChangedHandler;
 		WeakEventProxyFinalizer _weakEventProxyFinalizer;
 		bool _disposed;
@@ -426,11 +426,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_itemsSource is IList || _grouped || (_deferredItems is not null) == enabled)
 				return false;
 
-			// The reload already includes changes whose notifications have not reached the UI thread yet.
-			Volatile.Write(ref _reloadedForTapPolicy, 1);
+			// The reload includes pending changes, including a notification still in an earlier
+			// subscriber. Detach its proxy so that notification cannot reach the new snapshot.
 			InvalidateQueuedChanges();
+			WeakEventProxyFinalizer.Untrack(_weakEventProxyFinalizer, _collectionChangedProxy);
+			_collectionChangedProxy.Unsubscribe();
 			_deferredItems = enabled ? MaterializeItems() : null;
 			Count = ItemsCount();
+			_collectionChangedProxy = new((INotifyCollectionChanged)_itemsSource, _collectionChangedHandler);
+			WeakEventProxyFinalizer.Track(ref _weakEventProxyFinalizer, _collectionChangedProxy);
 			return true;
 		}
 
