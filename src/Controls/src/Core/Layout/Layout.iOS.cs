@@ -51,9 +51,7 @@ namespace Microsoft.Maui.Controls
 			{
 				count++;
 				host = view;
-				if (view is View control && (control.Margin.Top != 0 ||
-					control.VerticalOptions.Alignment != LayoutAlignment.Fill || control.HeightRequest >= 0 ||
-					!double.IsPositiveInfinity(view.MaximumHeight)))
+				if (!CanExtendUnderNavigationBar(view))
 					count += 2;
 			}
 			else if (view is Layout layout)
@@ -73,10 +71,14 @@ namespace Microsoft.Maui.Controls
 					count += 2;
 				if (!isRoot && count != before && layout is ISafeAreaView2 { HasExplicitSafeAreaEdges: true })
 					count += 2;
-				if (!isRoot && count != before && (layout.Margin.Top != 0 || layout.Padding.Top != 0))
+				if (!isRoot && count != before && (!CanExtendUnderNavigationBar(layout) || layout.Padding.Top != 0))
 					count += 2;
 			}
 		}
+
+		static bool CanExtendUnderNavigationBar(IView view) =>
+			view.Margin.Top == 0 && view.VerticalLayoutAlignment == Primitives.LayoutAlignment.Fill &&
+			!Primitives.Dimension.IsExplicitSet(view.Height) && double.IsPositiveInfinity(view.MaximumHeight);
 
 		/// <summary>
 		/// Maps the abstract InputTransparent property to the platform-specific implementations.
