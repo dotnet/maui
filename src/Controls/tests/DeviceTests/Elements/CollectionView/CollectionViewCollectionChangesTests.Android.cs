@@ -2709,6 +2709,40 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public void TailRemovalsFollowThePendingReplacementBoundaryAcrossDrainBatches()
+		{
+			const int batchSize = 64;
+			var items = new RangeObservableCollection<int>(Enumerable.Range(0, 4 * batchSize + 1).ToArray());
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			var scheduler = new QueuedDispatcher { IsDispatchRequired = true };
+			using var dispatcher = new ItemsViewCollectionChangedDispatcher(scheduler, view);
+			var snapshot = new MarshalingObservableCollection.OwnedSnapshot(items, dispatcher);
+
+			for (int i = items.Count - 1; i > 0; i--)
+				items[i] = -i;
+			items.Move(0, 1);
+			scheduler.IsDispatchRequired = false;
+
+			for (int batch = 0; batch < 3; batch++)
+			{
+				scheduler.RunPending();
+				items.RemoveRange(items.Count - batchSize, batchSize);
+				Assert.Equal(items.Count, snapshot.Count);
+			}
+
+			// Removing the highest still-pending replacement must remain ordered.
+			Assert.Equal(1, dispatcher.PendingReplacementIndexBuildCount);
+			items.RemoveAt(items.Count - 1);
+			Assert.Equal(items.Count + 1, snapshot.Count);
+			Assert.Equal(1, dispatcher.PendingReplacementIndexBuildCount);
+			scheduler.RunAllPending();
+			snapshot.Dispose();
+			Assert.Equal(items, snapshot.Cast<int>());
+		}
+
+		[Fact]
 		public void ReplacementInEachDeliveredMoveBatchDoesNotRebuildMoveCoverage()
 		{
 			const int moveCount = 512;

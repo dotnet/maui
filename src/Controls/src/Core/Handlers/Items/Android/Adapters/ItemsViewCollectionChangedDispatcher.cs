@@ -147,6 +147,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
+			internal int ReplacementIndexBuildCount
+			{
+				get
+				{
+					var count = 0;
+					foreach (var child in _children.Values)
+						count += child.ReplacementIndexBuildCount;
+					return count;
+				}
+			}
+
 			internal void InvalidateGroupMembership()
 			{
 				_groupMembershipChanged = true;
@@ -359,6 +370,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				PriorityQueue<long, int>? _shifts;
 				Dictionary<int, int>? _replacements;
 				int _replacementMaxEnd;
+				SortedSet<int>? _replacementIndices;
 				Dictionary<(int Start, int End), int>? _moves;
 				MoveCoverage? _moveCoverage;
 				(int Start, int End) _moveBounds;
@@ -371,6 +383,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				internal long ShiftCount => _enqueuedShifts - _deliveredShifts;
 				internal int ShiftRecordCount => _shifts?.Count ?? 0;
 				internal int MoveCoverageBuildCount { get; private set; }
+				internal int ReplacementIndexBuildCount { get; private set; }
 
 				internal void Update(NotifyCollectionChangedEventArgs change, bool add)
 				{
@@ -378,10 +391,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Count += delta;
 					if (change.Action == NotifyCollectionChangedAction.Replace)
 					{
-						UpdateReplacementIndices(_replacements ??= new(), change, delta);
+						var replacements = _replacements ??= new();
+						var end = change.NewStartingIndex + change.NewItems!.Count;
+						for (var replacementIndex = change.NewStartingIndex; replacementIndex < end; replacementIndex++)
+							if (UpdateIndexCount(replacements, replacementIndex, delta) && _replacementIndices is { } indices)
+							{
+								if (add)
+									indices.Add(replacementIndex);
+								else
+									indices.Remove(replacementIndex);
+							}
 						if (add)
-							_replacementMaxEnd = Math.Max(_replacementMaxEnd, change.NewStartingIndex + change.NewItems!.Count);
-						else if (_replacements.Count == 0)
+							_replacementMaxEnd = Math.Max(_replacementMaxEnd, end);
+						else if (replacements.Count == 0)
 							_replacementMaxEnd = 0;
 						return;
 					}
@@ -434,18 +456,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						}
 						_moveBounds.End = maxEnd;
 					}
-					if (_replacementMaxEnd > index && _replacements is not null)
+					if (_replacementMaxEnd <= index)
+						return true;
+
+					// Pay for an ordered index only when the cheap bound can't answer the query.
+					if (_replacementIndices is null)
 					{
-						var maxEnd = 0;
-						foreach (var replacementIndex in _replacements.Keys)
-						{
-							if (replacementIndex >= index)
-								return false;
-							maxEnd = Math.Max(maxEnd, replacementIndex + 1);
-						}
-						_replacementMaxEnd = maxEnd;
+						_replacementIndices = new(_replacements!.Keys);
+						ReplacementIndexBuildCount++;
 					}
-					return true;
+					_replacementMaxEnd = _replacementIndices.Max + 1;
+					return _replacementMaxEnd <= index;
 				}
 
 				internal bool OverlapsMove(int start, int end)
@@ -586,6 +607,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				lock (_pending)
 					return _indexedBacklog?.MoveCoverageBuildCount ?? 0;
+			}
+		}
+
+		internal int PendingReplacementIndexBuildCount
+		{
+			get
+			{
+				lock (_pending)
+					return _indexedBacklog?.ReplacementIndexBuildCount ?? 0;
 			}
 		}
 
