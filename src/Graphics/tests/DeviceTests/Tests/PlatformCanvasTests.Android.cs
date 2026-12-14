@@ -438,6 +438,38 @@ public class PlatformCanvasTests
 		Assert.Equal(Transparent, bitmap.GetPixel(35, 5));
 	}
 
+	[Theory]
+	[InlineData(false, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(true, false, false)]
+	[InlineData(true, true, false)]
+	[InlineData(false, true, true)]
+	[InlineData(true, false, true)]
+	public void ResetTransformKeepsStartingFontSize(bool materializePaint, bool zoom, bool scaleBeforeCapture)
+	{
+		using var bitmap = Bitmap.CreateBitmap(8, 8, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new StateExposingCanvas { Canvas = androidCanvas };
+
+		if (scaleBeforeCapture)
+		{
+			canvas.Scale(2, 2);
+			canvas.CaptureBaseTransform();
+		}
+
+		// Relative scaling already applies MAUI's implicit 10-unit size on a scaled base.
+		float startingTextSize = scaleBeforeCapture ? 20 : DefaultTextSize;
+		if (materializePaint)
+			Assert.Equal(startingTextSize, canvas.State.FontPaint.TextSize);
+		if (zoom)
+			canvas.Scale(2, 2);
+
+		canvas.ResetTransform();
+
+		Assert.Equal(materializePaint, canvas.State.HasPaints.Font);
+		Assert.Equal(startingTextSize, canvas.State.FontPaint.TextSize);
+	}
+
 	class StateExposingCanvas : PlatformCanvas
 	{
 		public PlatformCanvasState State => CurrentState;
