@@ -3819,24 +3819,34 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(3, true, true, false, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
 		[InlineData(1, false, true, false, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
 		[InlineData(3, false, true, true, false, ItemsUpdatingScrollMode.KeepLastItemInView, true)]
+		[InlineData(3, true, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start)]
+		[InlineData(3, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, false, ScrollAnchorMode.Start)]
+		[InlineData(1, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.End)]
+		[InlineData(3, false, false, false, false, ItemsUpdatingScrollMode.KeepScrollOffset, true, ScrollAnchorMode.Start, true)]
 		public Task MainThreadMoveOvertakesOnlyDisjointBackgroundMove(int backgroundFrom, bool inline, bool grouped,
 			bool repeated = false, bool duringLayout = false,
-			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool synchronousMove = false)
+			ItemsUpdatingScrollMode scrollMode = ItemsUpdatingScrollMode.KeepScrollOffset, bool synchronousMove = false,
+			ScrollAnchorMode anchor = ScrollAnchorMode.None, bool backgroundReplacement = false)
 		{
 			var items = new ObservableCollection<object> { "a", "b", "c", "d", "e" };
 			var view = CreateCollectionView(grouped ? (repeated ? new[] { items, items } : new[] { items }) : items);
 			view.IsGrouped = grouped;
-			view.AnchorMode = ScrollAnchorMode.None;
+			view.AnchorMode = anchor;
 			view.ItemsUpdatingScrollMode = scrollMode;
 			return WithRecyclerView(view, async (handler, adapter) =>
 			{
 				var recycler = handler.PlatformView;
-				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, repeated ? 4 : 2);
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, repeated ? 4 : backgroundReplacement ? 3 : 2);
 				adapter.RegisterAdapterDataObserver(observer);
 				try
 				{
 					Layout(recycler);
-					Task.Run(() => items.Move(backgroundFrom, 4)).GetAwaiter().GetResult();
+					Task.Run(() =>
+					{
+						items.Move(backgroundFrom, 4);
+						if (backgroundReplacement)
+							items[2] = "x";
+					}).GetAwaiter().GetResult();
 					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousMoveSwitch;
 					AppContext.TryGetSwitch(switchName, out var previous);
 					AppContext.SetSwitch(switchName, synchronousMove);
@@ -3869,6 +3879,7 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal((inline, duringLayout) switch
 						{
 							(true, _) => new[] { "move:0:1:1|b,a,c,d,e", "move:3:4:1|b,a,c,e,d" },
+							_ when backgroundReplacement => new[] { "move:3:4:1|a,b,c,e,d", "change:2:1|a,b,x,e,d", "move:0:1:1|b,a,x,e,d" },
 							_ when backgroundFrom == 3 => new[] { "move:3:4:1|a,b,c,e,d", "move:0:1:1|b,a,c,e,d" },
 							_ => new[] { "move:1:4:1|a,c,d,e,b", "move:0:1:1|c,a,d,e,b" }
 						}, observer.Events);
