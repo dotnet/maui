@@ -1264,7 +1264,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				 _collectionView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepItemsInView or
 					ItemsUpdatingScrollMode.KeepLastItemInView });
 			var optedIntoAnchoredMoves = snapshot.OriginalCollection is IList &&
-				_collectionView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } view &&
+				_collectionView is { ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or
+					ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView } view &&
 				HasScrollAnchor(view) && AppContext.TryGetSwitch(SynchronousMoveSwitch, out var anchoredEnabled) && anchoredEnabled;
 			var canOvertakeMoves = (unanchoredListOffset || optedIntoSynchronousMoves || optedIntoAnchoredMoves) && !_deliveringBackgroundChange &&
 				!_deliveringMainThreadChange && !IsReorderingAhead && _pendingMainThreadChangeCount == 0 &&

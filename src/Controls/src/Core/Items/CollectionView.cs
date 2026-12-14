@@ -63,9 +63,11 @@ namespace Microsoft.Maui.Controls
 	/// Set <c>AppContext.SetSwitch("Microsoft.Maui.RuntimeFeature.IsAndroidCollectionViewSynchronousMoveEnabled", true)</c>
 	/// to restore immediate delivery outside native layout when the queue contains only indexed background moves
 	/// and replacements disjoint from the moved range in the same list.
-	/// This switch also restores immediate delivery when only disjoint indexed moves and replacements are queued in the same
-	/// <c>IList</c> with <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/> and a start or end anchor enabled.
-	/// In these two scroll modes, the same timing change and switch apply to a move within a uniquely occurring
+	/// With a start or end anchor enabled in any of the three scroll modes, a move in an ungrouped <c>IList</c>
+	/// or a uniquely occurring <c>IList</c> group normally waits behind background moves in the same list.
+	/// The switch restores immediate lookup and notification when only disjoint indexed moves and replacements are queued.
+	/// Without an anchor, the timing change and switch in <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>
+	/// and <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/> also apply to a move within a uniquely occurring
 	/// <c>IList</c> group. In an ungrouped <c>IList</c> or a uniquely occurring <c>IList</c> group
 	/// with <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,
 	/// a move normally also waits behind queued trailing removals. The switch restores immediate delivery when
