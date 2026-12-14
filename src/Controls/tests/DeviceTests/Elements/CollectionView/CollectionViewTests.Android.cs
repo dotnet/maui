@@ -6897,6 +6897,52 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public void AlternatingNativeChangesDoNotRescanPublishedGroupPrefix()
+		{
+			const int groupCount = 10_000;
+			var counts = new IndexReadCountingGroupCounts(Enumerable.Repeat(1, groupCount).ToArray());
+			long[] groupEnds = null;
+			(int Group, int Offset) cursor = default;
+			for (int i = 0; i < groupCount / 2; i++)
+			{
+				cursor = ObservableGroupedSource.FindNativeChangeGroup(counts, i, cursor, ref groupEnds);
+				var expected = System.Math.Max(0, i - 1);
+				Assert.Equal((expected, expected), cursor);
+				var end = groupCount - 2 - i;
+				cursor = ObservableGroupedSource.FindNativeChangeGroup(counts, end + 1, cursor, ref groupEnds);
+				Assert.Equal((end, end), cursor);
+			}
+
+			Assert.InRange(counts.IndexReads, 1, groupCount + 33);
+		}
+
+		[Fact]
+		public async Task NativeChangeLookupUsesNewBoundariesAfterStructuralNotifications()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var groups = new ObservableCollection<List<string>>(
+					Enumerable.Range(0, 40).Select(static _ => new List<string> { "row" }));
+				using var source = new ObservableGroupedSource(
+					new CollectionView { IsGrouped = true, ItemsSource = groups }, new MockCollectionChangedNotifier());
+
+				source.ReconcileNativeGroupChange(39, 1);
+				Assert.Equal((38, 38), source.NativeRangeLookup);
+
+				groups[0].Insert(0, "new");
+				source.ReconcileNativeGroupCount(0, 1);
+				source.ReconcileNativeGroupChange(39, 1);
+				Assert.Equal((37, 38), source.NativeRangeLookup);
+
+				groups.RemoveAt(0);
+				source.ReconcileNativeGroupChange(38, 1);
+				Assert.Equal((37, 37), source.NativeRangeLookup);
+			});
+		}
+
+		[Fact]
 		public void ReverseNativeRemovalsKeepThePublishedLookupPrefix()
 		{
 			const int groupCount = 10_000;
