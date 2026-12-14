@@ -5659,22 +5659,21 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false)]
-		[InlineData(true, false)]
-		[InlineData(false, true)]
-		[InlineData(true, true)]
-		public async Task AdapterRefreshReplaysQueuedMovesOnlyWithLegacySwitch(bool legacy, bool moveRange)
+		[InlineData(false, 2)]
+		[InlineData(true, 2)]
+		[InlineData(false, 4)]
+		[InlineData(true, 4)]
+		[InlineData(true, 5)]
+		public async Task AdapterRefreshReplaysQueuedMovesOnlyWithLegacySwitch(bool legacy, int childCount)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var group = new ObservableEnumerableGroup { "A", "B" };
-				if (moveRange)
-				{
-					group.Add("C");
-					group.Add("D");
-				}
+				var group = new ObservableEnumerableGroup();
+				for (int n = 0; n < childCount; n++)
+					group.Add(n.ToString());
+				var moveRange = childCount > 2;
 				var groups = new IEnumerable<string>[] { new[] { "prefix" }, group };
 				var view = new CollectionView { IsGrouped = true, ItemsSource = groups };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
@@ -5714,7 +5713,7 @@ namespace Microsoft.Maui.DeviceTests
 						else
 							Assert.Empty(observer.Moves);
 						if (legacy && moveRange)
-							Assert.Equal(new[] { (1, 4), (1, 4) }, changes.Changes);
+							Assert.Equal(new[] { (1, childCount), (1, childCount) }, changes.Changes);
 						else
 							Assert.Empty(changes.Changes);
 					}).WaitAsync(System.TimeSpan.FromSeconds(5));

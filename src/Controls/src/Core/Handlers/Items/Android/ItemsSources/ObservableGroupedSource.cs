@@ -227,12 +227,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemRangeChanged(this, localStartIndex, localEndIndex);
 		}
 
-		internal void NotifyRefreshedItemRangeChanged(IItemsViewSource group, int localStartIndex, int count)
+		internal void NotifyRefreshedItemRangeChanged(IItemsViewSource group, int localStartIndex, int count, bool preserveLegacyMoveRange = false)
 		{
-			// The range was checked against the refreshed group. Offset only its start;
-			// adding the group offset to the count could extend it beyond the refreshed rows.
-			if (TryGetPublishedPosition(group, ref localStartIndex))
-				_notifier.NotifyItemRangeChanged(this, localStartIndex, count);
+			if (!TryGetPublishedPosition(group, ref localStartIndex))
+				return;
+
+			// The old grouped move used the absolute end as the count. Keep it
+			// only when it fits both the published and the live adapter.
+			if (preserveLegacyMoveRange)
+			{
+				var legacyCount = (long)localStartIndex + count;
+				var legacyEnd = localStartIndex + legacyCount;
+				var publishedCount = (long)CountItemsInGroups(0, _groups.Count) + (HasHeader ? 1 : 0) + (HasFooter ? 1 : 0);
+				if (legacyCount <= int.MaxValue && legacyEnd <= publishedCount && HasAtLeastLiveRows(legacyEnd))
+					count = (int)legacyCount;
+			}
+
+			_notifier.NotifyItemRangeChanged(this, localStartIndex, count);
 		}
 
 		internal bool ContainsPublishedItemRange(IItemsViewSource group, int start, int count)

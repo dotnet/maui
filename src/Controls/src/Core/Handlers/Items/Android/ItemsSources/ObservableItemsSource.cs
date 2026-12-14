@@ -12,6 +12,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		// Ambiguous queued indexless replacements are suppressed after a refresh
 		// by default. Opt in to the first match if it fits within published rows.
 		const string LegacyIndexlessItemReplaceSwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessItemReplace";
+		// Opt in to queued move callbacks, including the historical block range when it fits.
 		const string LegacyQueuedItemMoveSwitch = "Microsoft.Maui.Controls.Android.UseLegacyQueuedItemMove";
 
 		readonly IEnumerable _itemsSource;
@@ -314,7 +315,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			{
 				var rangeCount = end - Math.Min(args.OldStartingIndex, args.NewStartingIndex);
 				if (_notifier is ObservableGroupedSource grouped)
-					grouped.NotifyRefreshedItemRangeChanged(this, start, rangeCount);
+					grouped.NotifyRefreshedItemRangeChanged(this, start, rangeCount, preserveLegacyMoveRange: true);
 				else
 					_notifier.NotifyItemRangeChanged(this, start, rangeCount);
 			}
