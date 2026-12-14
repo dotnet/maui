@@ -81,6 +81,38 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task RemovingNonVisibleRootDisconnectsItsHandler()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var navPage = new NavigationPage(root);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var navHandler = Assert.IsType<NavigationViewHandler>(navPage.Handler);
+				var navController = (UINavigationController)((IPlatformViewHandler)navHandler).ViewController;
+				var detailController = navController.TopViewController;
+				var detailHandler = detail.Handler;
+				Assert.NotNull(root.Handler);
+				Assert.NotNull(detailHandler);
+
+				navPage.Navigation.RemovePage(root);
+				await AssertEventually(() => navPage.CurrentNavigationTask is null && root.Handler is null &&
+					navController.ViewControllers.Length == 1);
+
+				Assert.Same(detail, Assert.Single(navPage.Navigation.NavigationStack));
+				Assert.Same(detail, navPage.RootPage);
+				Assert.Same(detail, navPage.CurrentPage);
+				Assert.Same(detailController, Assert.Single(navController.ViewControllers));
+				Assert.Same(detailHandler, detail.Handler);
+				Assert.Null(root.Parent);
+			});
+		}
+
+		[Fact]
 		public async Task NativePopCompletesInterruptedPush()
 		{
 			SetupBuilder();
