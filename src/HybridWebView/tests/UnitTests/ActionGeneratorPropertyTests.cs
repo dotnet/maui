@@ -72,6 +72,27 @@ public sealed partial class ActionGeneratorTests
 	}
 
 	[Fact]
+	public void JsonIgnoredDerivedPropertyIsNotReintroducedFromTheBaseContract()
+	{
+		var generated = Generate("""
+			using System.Text.Json.Serialization;
+			public class Base {
+				public virtual string Value => "base";
+				public string Visible => "visible";
+			}
+			public class Derived : Base {
+				[JsonIgnore] public override string Value => "ignored";
+			}
+			public class Actions { [HybridAction("json.read")] public Derived Read() => new(); }
+			""");
+		Assert.Empty(generated.Result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+		Assert.Empty(generated.Output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+		var code = string.Join("\n", generated.Result.GeneratedTrees);
+		Assert.Contains(".@Visible", code, StringComparison.Ordinal);
+		Assert.DoesNotContain(".@Value", code, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void ReadonlyNativeResultContractsNeedOnlyGettersButCannotSilentlyBecomeInputs()
 	{
 		const string native = """

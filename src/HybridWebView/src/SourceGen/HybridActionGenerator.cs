@@ -568,10 +568,12 @@ public sealed class HybridActionGenerator : IIncrementalGenerator
 		static ObjectShape Shape(INamedTypeSymbol type, bool outputOnly)
 		{
 			var properties = new List<IPropertySymbol>();
+			var seenNames = new HashSet<string>(StringComparer.Ordinal);
 			for (var current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
 				foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
 				{
-					if (property.IsStatic || property.IsIndexer || property.GetMethod is null || !Accessible(property.GetMethod))
+					if (property.IsStatic || property.IsIndexer || property.GetMethod is null || !Accessible(property.GetMethod) ||
+						!seenNames.Add(property.Name))
 						continue;
 					var attributes = property.GetAttributes();
 					if (attributes.Any(a => a.AttributeClass?.ToDisplayString() == "System.Text.Json.Serialization.JsonIgnoreAttribute"))
@@ -582,8 +584,7 @@ public sealed class HybridActionGenerator : IIncrementalGenerator
 					}
 					if (attributes.Any(a => a.AttributeClass?.Name is "JsonConverterAttribute" or "JsonExtensionDataAttribute" or "JsonNumberHandlingAttribute"))
 						throw new JsonContractException(type, "custom converters, number handling and extension data are not supported by automatic action metadata");
-					if (!properties.Any(p => p.Name == property.Name))
-						properties.Add(property);
+					properties.Add(property);
 				}
 			if (!Accessible(type) || type.GetAttributes().Any(a => a.AttributeClass?.Name is "JsonConverterAttribute" or "JsonPolymorphicAttribute" or "JsonDerivedTypeAttribute"))
 				throw new JsonContractException(type, "inaccessible or polymorphic/custom-converter DTO");
