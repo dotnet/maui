@@ -1644,7 +1644,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					SetCurrentItem(position);
 					if (IsReplayTargetCurrent(adapter, request, pending.ScrollCounter, pending.ItemCounter) &&
 						adapter.CollectionChangedDispatcher.HasPendingChanges)
-						KeepReplayTarget(adapter, position, request, pending.ScrollCounter, pending.ItemCounter, centerLoop: true);
+						KeepReplayTarget(adapter, position, request, pending.ScrollCounter, pending.ItemCounter, centerLoop: true,
+							protectPosition: true);
 				});
 			}
 			else
@@ -1656,9 +1657,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						({ Loop: false, ItemsUpdatingScrollMode: not ItemsUpdatingScrollMode.KeepLastItemInView } or
 						 { Loop: true, ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView }) &&
 					adapter.CollectionChangedDispatcher.HasPendingChanges)
-					// Loop rebuilds recover pending item requests by value, not by their selected occurrence.
 					KeepReplayTarget(adapter, position, request, pending.ScrollCounter, pending.ItemCounter, animate: animate,
-						centerLoop: Carousel.Loop, protectPosition: !Carousel.Loop);
+						centerLoop: Carousel.Loop, protectPosition: true);
 			}
 		}
 

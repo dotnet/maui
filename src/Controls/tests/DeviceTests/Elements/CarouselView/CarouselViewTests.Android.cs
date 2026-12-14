@@ -852,8 +852,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, false, false)]
 		[InlineData(true, false, true, false)]
 		[InlineData(true, false, false, true)]
+		[InlineData(true, false, false, false, true)]
 		public async Task SelectionReplayAcrossYoungerDrainBatches(bool selectByPosition, bool removeSelection, bool supersedeSelection,
-			bool shiftDuplicateSelection)
+			bool shiftDuplicateSelection, bool loop = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -864,7 +865,7 @@ namespace Microsoft.Maui.DeviceTests
 			var carousel = new CarouselView
 			{
 				ItemsSource = items,
-				Loop = false,
+				Loop = loop,
 				ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepItemsInView,
 				IsScrollAnimated = false,
 				ItemTemplate = new DataTemplate(() => new Label())
@@ -875,7 +876,7 @@ namespace Microsoft.Maui.DeviceTests
 				var recycler = handler.PlatformView;
 				await recycler.WaitForLayoutOrNonZeroSize();
 				await AssertEventually(() => Equals(carousel.CurrentItem, "A"));
-				var adapter = recycler.GetAdapter();
+				var adapter = Assert.IsAssignableFrom<ItemsViewAdapter<CarouselView, IItemsViewSource>>(recycler.GetAdapter());
 				int positionAtSupersession = -1;
 				handler.OnNextInsertion = () =>
 				{
@@ -894,7 +895,7 @@ namespace Microsoft.Maui.DeviceTests
 				};
 				Task.Run(() => items[1] = "replacement").GetAwaiter().GetResult();
 				items.Add("D");
-				Assert.Equal(3, adapter.ItemCount);
+				Assert.Equal(3, adapter.ItemsSource.Count);
 				if (selectByPosition)
 					carousel.Position = 3;
 				else
@@ -903,9 +904,11 @@ namespace Microsoft.Maui.DeviceTests
 				var expectedPosition = removeSelection ? 0 : supersedeSelection ? 1 : shiftDuplicateSelection ? 4 : 3;
 				var expectedItem = removeSelection ? "A" : supersedeSelection ? "replacement" : "D";
 				var expectedCount = shiftDuplicateSelection ? 70 : removeSelection ? 68 : 69;
-				await AssertEventually(() => adapter.ItemCount == expectedCount &&
+				await AssertEventually(() => adapter.ItemsSource.Count == expectedCount &&
+					(!loop || !adapter.CollectionChangedDispatcher.HasPendingChanges) &&
 					carousel.Position == expectedPosition && Equals(carousel.CurrentItem, expectedItem) &&
-					GetPlatformPosition(handler) == expectedPosition);
+					GetPlatformPosition(handler) is var platformPosition && platformPosition >= 0 &&
+					(loop ? platformPosition % expectedCount : platformPosition) == expectedPosition);
 				if (supersedeSelection)
 					Assert.Equal(3, positionAtSupersession);
 			});
