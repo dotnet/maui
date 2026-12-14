@@ -4727,11 +4727,13 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false, false, false)]
-		[InlineData(true, false, false)]
-		[InlineData(true, false, true)]
-		[InlineData(true, true, false)]
-		public async Task LegacyIndexlessReplacementKeepsTheCallbackOnlyForUnchangedSeparatedAliases(bool legacy, bool strict, bool changedRow)
+		[InlineData(false, false, false, false, "Reset", 0)]
+		[InlineData(true, false, false, false, "Change", 4)]
+		[InlineData(true, false, true, false, "Change", 6)]
+		[InlineData(true, true, false, false, "Reset", 0)]
+		[InlineData(true, false, false, true, "Change", 12)]
+		public async Task LegacyIndexlessReplacementKeepsTheCallbackOnlyForUnchangedSeparatedAliases(
+			bool legacy, bool strict, bool changedRow, bool hasGroupHeader, string action, int changeCount)
 		{
 			SetupBuilder();
 
@@ -4746,19 +4748,36 @@ namespace Microsoft.Maui.DeviceTests
 				var replacement = changedRow ? new object() : second[0];
 				var groups = new IndexlessGroupCollection { first, second, new List<string> { "M" }, new List<string> { "N" }, first, second };
 				var notifier = new MockCollectionChangedNotifier();
-				using var source = new ObservableGroupedSource(new CollectionView { IsGrouped = true, ItemsSource = groups }, notifier);
+				using var source = new ObservableGroupedSource(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					GroupHeaderTemplate = hasGroupHeader ? new DataTemplate(() => new Label()) : null,
+				}, notifier);
 				try
 				{
 					System.AppContext.SetSwitch(legacySwitch, legacy);
 					System.AppContext.SetSwitch(strictSwitch, strict);
+					var newFirst = new List<object>(first);
+					var newSecond = new List<object> { replacement };
 					groups.ReplaceRangeWithoutIndex(4, new object[] { first, second },
-						new object[] { new List<object>(first), new List<object> { replacement } });
+						new object[] { newFirst, newSecond });
 
-					Assert.Equal(legacy && !strict ? ("Change", 0, changedRow ? 6 : 4) : ("Reset", -1, 0),
-						Assert.Single(notifier.Changes));
-					Assert.Equal(6, source.Count);
-					Assert.Same(first[0], source.GetItem(4));
-					Assert.Same(replacement, source.GetItem(5));
+					Assert.Equal((action, changeCount == 0 ? -1 : 0, changeCount), Assert.Single(notifier.Changes));
+					if (hasGroupHeader)
+					{
+						Assert.Equal(12, source.Count);
+						Assert.Same(newFirst, source.GetItem(8));
+						Assert.Same(first[0], source.GetItem(9));
+						Assert.Same(newSecond, source.GetItem(10));
+						Assert.Same(replacement, source.GetItem(11));
+					}
+					else
+					{
+						Assert.Equal(6, source.Count);
+						Assert.Same(first[0], source.GetItem(4));
+						Assert.Same(replacement, source.GetItem(5));
+					}
 				}
 				finally
 				{
