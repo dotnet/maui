@@ -908,8 +908,7 @@ namespace Microsoft.Maui.Controls
 				{
 					IsValueProjection = isValueProjection
 				};
-				// The first animation frame owns the value during PropertyChanging, before its slot is stored.
-				if (isValueProjection && (context.AnimationOwner is not null || context.Rare.PendingValueProjection is not null))
+				if (isValueProjection)
 					context.EnqueueValueProjection(pending);
 				else
 					delayQueue.Enqueue(pending);
@@ -1058,6 +1057,7 @@ namespace Microsoft.Maui.Controls
 			// bool clearTwoWayBindings = (attributes & SetValueFlags.ClearTwoWayBindings) != 0 && specificity != SetterSpecificity.FromHandler;
 
 			bool sameValue = IsSameValue(context.Property, value, original);
+			var pendingProjection = isValueProjection ? context.PendingValueProjection : null;
 			if (holdLostToHandler)
 			{
 				// Guarded: only for a handler write that ends an animation hold or claim. Ownership ends first, so nothing
@@ -1086,6 +1086,10 @@ namespace Microsoft.Maui.Controls
 
 				NotifyPropertyChanging(property);
 			}
+
+			// A grid change during PropertyChanging queued a replacement for this projection.
+			if (isValueProjection && !ReferenceEquals(pendingProjection, context.PendingValueProjection))
+				return;
 
 			// A projected selection is still the effective old value during PropertyChanging.
 			if (removeProjection)
@@ -2070,6 +2074,8 @@ namespace Microsoft.Maui.Controls
 				(rare.DelayedSetters ??= new Queue<SetValueArgs>()).Enqueue(pending);
 				rare.PendingValueProjection = pending;
 			}
+
+			public SetValueArgs PendingValueProjection => _rare?.PendingValueProjection;
 
 			// The run holding SetterSpecificity.Animation on this property, if any. One owner, enforced here.
 			public Microsoft.Maui.Controls.Animations.IAnimationHoldOwner AnimationOwner

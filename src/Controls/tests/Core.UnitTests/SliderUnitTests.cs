@@ -140,6 +140,46 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Theory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public void QueuedValueProjectionOnlyPublishesTheLatestGrid(bool changeDuringReplay, bool queueValueRequest)
+		{
+			var slider = new Slider(0, 10, queueValueRequest ? 0 : 3) { StepSize = 3 };
+			var reportedValues = new List<double>();
+			slider.ValueChanged += (_, e) =>
+			{
+				reportedValues.Add(e.NewValue);
+				if (reportedValues.Count == 1)
+				{
+					if (queueValueRequest)
+						slider.Value = 6;
+					slider.StepSize = 4;
+					if (!changeDuringReplay)
+						slider.Maximum = 7;
+				}
+			};
+			slider.PropertyChanging += (_, e) =>
+			{
+				if (changeDuringReplay && e.PropertyName == nameof(Slider.Value) && slider.StepSize == 4)
+					slider.Maximum = 7;
+			};
+
+			slider.Value = queueValueRequest ? 3 : 6;
+
+			Assert.Equal(7d, slider.Value);
+			if (queueValueRequest)
+			{
+				Assert.DoesNotContain(8d, reportedValues);
+				Assert.Equal(7d, reportedValues[^1]);
+			}
+			else
+			{
+				Assert.Equal(new[] { 6d, 7d }, reportedValues);
+			}
+		}
+
+		[Theory]
 		[InlineData(0, 10, 3, 9.49, 9)]
 		[InlineData(0, 10, 3, 9.5, 10)]
 		[InlineData(-2, 1, 0.5, -1.75, -1.5)]
