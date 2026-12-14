@@ -729,7 +729,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					!hasStatesOrTriggers && !inheritsDisabled && HasOnlyEmptyGridChildren(grid) =>
 					element.HasBindingsOtherThan(static (property, binding) =>
 						IsPlainContainerNonSizingBinding(property, binding) ||
-						(IsSemanticTextProperty(property) && HasExplicitSource(binding))),
+						((IsSemanticTextProperty(property) || property == SemanticProperties.HeadingLevelProperty) &&
+							HasExplicitSource(binding))),
 				StackBase { Count: > 0, IsEnabled: true } container when !hasStatesOrTriggers && !inheritsDisabled &&
 					(container.GetType() == typeof(VerticalStackLayout) || container.GetType() == typeof(HorizontalStackLayout)) &&
 					HasOnlyEmptyGridChildren(container) =>
@@ -915,7 +916,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			IsPlainLeafGridNonSizingBinding(property, binding) ||
 			((property == VisualElement.WidthRequestProperty || IsSemanticTextProperty(property) ||
 				property == SemanticProperties.HeadingLevelProperty || property == BindableObject.BindingContextProperty ||
-				property == Element.ClassIdProperty) &&
+				property == Element.ClassIdProperty || property == VisualElement.AnchorXProperty ||
+				property == VisualElement.AnchorYProperty) &&
 				HasExplicitSource(binding)) ||
 			(property == VisualElement.FlowDirectionProperty &&
 				binding is Binding

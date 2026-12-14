@@ -887,6 +887,8 @@ namespace Microsoft.Maui.DeviceTests
 
 		[Theory]
 		[InlineData(null, null, false)]
+		[InlineData(null, nameof(VisualElement.AnchorX), false)]
+		[InlineData(null, nameof(VisualElement.AnchorY), false)]
 		[InlineData(null, nameof(VisualElement.TranslationX), false)]
 		[InlineData(null, nameof(VisualElement.TranslationX), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(VisualElement.TranslationX), false, typeof(HorizontalFooterStack))]
@@ -1033,6 +1035,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HintProperty), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false)]
+		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(Grid), true)]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(ContentView))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(FooterContentView))]
@@ -1135,6 +1138,10 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.TranslationXProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(VisualElement.TranslationY))
 						footer.SetBinding(VisualElement.TranslationYProperty, new Binding(".", source: 0d));
+					else if (footerBinding == nameof(VisualElement.AnchorX))
+						footer.SetBinding(VisualElement.AnchorXProperty, new Binding(".", source: 0.5d));
+					else if (footerBinding == nameof(VisualElement.AnchorY))
+						footer.SetBinding(VisualElement.AnchorYProperty, new Binding(".", source: 0.5d));
 					else if (footerBinding == nameof(VisualElement.Rotation))
 						footer.SetBinding(VisualElement.RotationProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(VisualElement.RotationX))
