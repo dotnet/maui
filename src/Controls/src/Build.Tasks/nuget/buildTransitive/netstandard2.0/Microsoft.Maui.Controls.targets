@@ -299,7 +299,12 @@
 	<Target Name="_MauiRunMibcProfileGenerator"
 		Inputs="$(_MibcInputListPath);@(_MibcInputs)"
 		Outputs="$(_MauiMibcProfilePath);$(_MauiMibcMatchedListPath)">
-		<Exec Command="&quot;$(_MibcDotNetHostPath)&quot; exec &quot;$(_MibcProfileGeneratorPath)&quot; &quot;$(_MauiMibcProfilePath)&quot; @&quot;$(_MibcInputListPath)&quot;" />
+		<PropertyGroup>
+			<_MibcCommand Condition="'$(OS)' == 'Windows_NT'">"%_MAUI_MIBC_HOST%" exec "%_MAUI_MIBC_TOOL%" "%_MAUI_MIBC_OUTPUT%" "@%_MAUI_MIBC_INPUT%"</_MibcCommand>
+			<_MibcCommand Condition="'$(OS)' != 'Windows_NT'">"$_MAUI_MIBC_HOST" exec "$_MAUI_MIBC_TOOL" "$_MAUI_MIBC_OUTPUT" "@$_MAUI_MIBC_INPUT"</_MibcCommand>
+		</PropertyGroup>
+		<!-- Expand only these fixed variable names; the shell must not interpret the path text itself. -->
+		<Exec Command="$(_MibcCommand)" EnvironmentVariables="_MAUI_MIBC_HOST=$([MSBuild]::Escape('$(_MibcDotNetHostPath)'));_MAUI_MIBC_TOOL=$([MSBuild]::Escape('$(_MibcProfileGeneratorPath)'));_MAUI_MIBC_OUTPUT=$([MSBuild]::Escape('$(_MauiMibcProfilePath)'));_MAUI_MIBC_INPUT=$([MSBuild]::Escape('$(_MibcInputListPath)'))" />
 	</Target>
 
  <!--
