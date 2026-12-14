@@ -44,6 +44,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		(CollectionViewSource Source, int Position, object Item) _initialVerticalLoopRequestSelection;
 		(object Item, int Index) _lastInitialVerticalLoopRequest;
 		object _initialVerticalLoopItemRedirect;
+		bool _isSettingUnanimatedInitialCurrentItem;
 		(int Index, int ExpectedPosition, object OriginalItem)? _initialVerticalLoopReplacementSelection;
 		bool _isInternalPositionUpdate;
 		bool _isPositionUpdateFromCollection;
@@ -544,7 +545,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			// Startup owns the native scroll, but application code can change its target.
 			if ((handler.InitialPositionSet || handler._initialVerticalLoopScrollPending)
-				&& !(handler._initialVerticalLoopScrollPending && handler._isInternalPositionUpdate))
+				&& !(handler._initialVerticalLoopScrollPending
+					&& (handler._isInternalPositionUpdate || handler._isSettingUnanimatedInitialCurrentItem)))
 			{
 				handler.UpdatePosition();
 			}
@@ -748,6 +750,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		void UpdateInitialPosition()
 		{
 			if (ListViewBase == null || InitialPositionSet || _initialVerticalLoopScrollRequest is not null
+				|| _isSettingUnanimatedInitialCurrentItem
 				|| (_initialVerticalLoopScrollPending && _isInternalPositionUpdate))
 			{
 				return;
@@ -873,7 +876,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var wasInternalPositionUpdate = _isInternalPositionUpdate;
 			if (itemsView.CurrentItem is null)
 			{
-				_isInternalPositionUpdate = true;
+				// Let each unanimated CurrentItem change notify observers as its setter is applied.
+				var wasSettingUnanimatedInitialCurrentItem = _isSettingUnanimatedInitialCurrentItem;
+				_isSettingUnanimatedInitialCurrentItem = !wasInternalPositionUpdate && !itemsView.AnimateCurrentItemChanges;
+				_isInternalPositionUpdate = !_isSettingUnanimatedInitialCurrentItem;
 				try
 				{
 					SetCarouselViewCurrentItem(itemsView.Position);
@@ -881,6 +887,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				finally
 				{
 					_isInternalPositionUpdate = wasInternalPositionUpdate;
+					_isSettingUnanimatedInitialCurrentItem = wasSettingUnanimatedInitialCurrentItem;
 				}
 			}
 
@@ -889,7 +896,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				&& itemsView.CurrentItem is { } currentItem)
 			{
 				var position = GetItemPositionInCarousel(currentItem);
-				if (IsValidPosition(position))
+				if (IsValidPosition(position)
+					&& (!ReferenceEquals(currentItem, _lastInitialVerticalLoopRequest.Item) || position != _lastInitialVerticalLoopRequest.Index))
 					SendInitialVerticalLoopScrollRequest(itemsView, position);
 			}
 		}
@@ -1253,7 +1261,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (isBeforeInitialVerticalLoopLayout)
 			{
-				if (_isCarouselViewReady && _initialVerticalLoopScrollRequest is null)
+				if (_isCarouselViewReady && _initialVerticalLoopScrollRequest is null && !_isSettingUnanimatedInitialCurrentItem)
 				{
 					// The first layout had no items; the current source can now start in the middle copy.
 					UpdateInitialPosition();
