@@ -211,6 +211,30 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task DisabledSteppedWindowsSliderConsumesDirectionalInputWithoutMoving()
+		{
+			var source = new Slider(0, 10, 3);
+			var slider = new Slider(0, 10, 3) { StepSize = 3, IsEnabled = false };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), mode: BindingMode.TwoWay, source: source));
+			int changes = 0;
+			slider.ValueChanged += (_, _) => changes++;
+			var mapper = slider.GetRendererOverrides<ISlider>();
+			mapper.Chained = [SliderHandler.Mapper];
+			mapper.AppendToMapping(nameof(ISlider.IsEnabled), (handler, _) => ((SliderHandler)handler).PlatformView.IsEnabled = true);
+
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsEnabled);
+				Assert.True(handler.TryHandleStepKey(native, VirtualKey.Right));
+				Assert.Equal(3d, native.Value);
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(3d, source.Value);
+				Assert.Equal(0, changes);
+			});
+		}
+
+		[Fact]
 		public Task ClearingWindowsStepSizeRestoresCustomizedFrequency()
 		{
 			var slider = new Slider(0, 10, 4);

@@ -263,7 +263,10 @@ namespace Microsoft.Maui.Handlers
 				VirtualKey.Down or VirtualKey.GamepadDPadDown => -1,
 				_ => 0
 			};
-			return direction != 0 && SliderSteps.TryMove(((IElementHandler)this).VirtualView as ISlider, direction);
+			if (direction == 0 || ((IElementHandler)this).VirtualView is not ISlider view)
+				return false;
+
+			return view.IsEnabled ? SliderSteps.TryMove(view, direction) : SliderSteps.TryCreate(view, out _);
 		}
 
 		void OnPointerPressed(object? sender, PointerRoutedEventArgs e)
