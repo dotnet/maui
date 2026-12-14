@@ -82,7 +82,7 @@ namespace Microsoft.Maui.Handlers
 		{
 			if (handler is HybridWebViewHandler hybridHandler)
 			{
-				hybridHandler.ResetBinaryInvocation();
+				hybridHandler.ResetBinaryInvocation(onlyIfInvokerChanged: true);
 #if IOS || MACCATALYST
 				hybridHandler.ConfigureBinaryNavigationObserver();
 #endif

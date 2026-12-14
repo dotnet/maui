@@ -38,11 +38,13 @@ namespace Microsoft.Maui.Handlers
 			get { lock (_gate) return _session; }
 		}
 
-		internal void Reset(HybridWebViewBinaryInvoker? invoker)
+		internal void Reset(HybridWebViewBinaryInvoker? invoker, bool onlyIfInvokerChanged = false)
 		{
 			Transfer[] previous;
 			lock (_gate)
 			{
+				if (onlyIfInvokerChanged && ReferenceEquals(_invoker, invoker))
+					return;
 				previous = new Transfer[_slots.Count];
 				_slots.CopyTo(previous);
 				_transfers.Clear();

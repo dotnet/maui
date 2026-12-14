@@ -266,6 +266,24 @@ namespace Microsoft.Maui.UnitTests
 		}
 
 		[Fact]
+		public async Task ReapplyingTheSameInvokerKeepsTheBootstrappedSessionAndTransfer()
+		{
+			var invoker = new Invoker();
+			var handler = new TestHandler();
+			handler.SetVirtualView(new HybridWebView { BinaryInvoker = invoker });
+			using var script = handler.GetHybridScriptStream();
+			var session = handler.BinaryDocumentSession;
+			var headers = Headers(session, 1, "begin");
+			headers["X-Maui-Binary-Metadata"] = Uri.EscapeDataString("{\"MethodName\":\"echo\",\"Length\":0}");
+			Assert.Equal(new byte[] { 0 }, await handler.InvokeDotNetBinaryAsync(headers, "POST", true, false));
+			handler.UpdateValue(nameof(IHybridWebViewBinary.BinaryInvoker));
+			Assert.Equal(session, handler.BinaryDocumentSession);
+			headers["X-Maui-Binary-Operation"] = "invoke";
+			Assert.Equal(new byte[] { 0 }, await handler.InvokeDotNetBinaryAsync(headers, "POST", true, false));
+			Assert.Equal(1, invoker.Calls);
+		}
+
+		[Fact]
 		public void BinaryConfigurationDoesNotConfigureOrRequireTheJsonInvoker()
 		{
 			var view = new HybridWebView();

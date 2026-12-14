@@ -24,12 +24,12 @@ namespace Microsoft.Maui.Handlers
 			get { lock (_binaryGate) return _binaryInvocations?.Session ?? ""; }
 		}
 
-		internal void ResetBinaryInvocation(bool disconnected = false)
+		internal void ResetBinaryInvocation(bool disconnected = false, bool onlyIfInvokerChanged = false)
 		{
 			HybridWebViewBinaryInvocationManager? manager;
 			lock (_binaryGate)
 				manager = _binaryInvocations;
-			manager?.Reset(disconnected ? null : (VirtualView as IHybridWebViewBinary)?.BinaryInvoker);
+			manager?.Reset(disconnected ? null : (VirtualView as IHybridWebViewBinary)?.BinaryInvoker, onlyIfInvokerChanged);
 		}
 
 		internal Stream? GetHybridScriptStream()
