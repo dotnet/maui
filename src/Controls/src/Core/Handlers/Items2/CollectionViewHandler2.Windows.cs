@@ -1079,7 +1079,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	HashSet<object> CapturePendingPlatformSelection()
 	{
 		// A custom selection list can distinguish value-equal reference rows.
-		var preserveIdentity = _platformSelectionUpdateFromNative && HasUntemplatedGroupedRows &&
+		var preserveIdentity = _platformSelectionUpdateFromNative && GroupedRows is not null &&
 			PlatformView.SelectionMode == ItemsViewSelectionMode.Multiple &&
 			ItemsView.SelectedItems is not SelectionList { UsesDefaultContains: true };
 		return ExtractPlatformSelectedItems(preserveIdentity ? PendingRowComparer.Instance : null);

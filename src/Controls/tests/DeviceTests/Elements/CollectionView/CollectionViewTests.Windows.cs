@@ -2863,9 +2863,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task UntemplatedGroupedResetHonorsSelectedItemsContains(bool queueNativeSelection)
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task GroupedResetHonorsSelectedItemsContains(bool templated, bool queueNativeSelection)
 		{
 			SetupBuilderCollectionView2();
 			var first = new CountingSelectionRow(1, () => { });
@@ -2873,11 +2875,13 @@ namespace Microsoft.Maui.DeviceTests
 			var second = new object();
 			var firstSibling = new ObservableCollection<object> { new object() };
 			var secondSibling = new ObservableCollection<object> { new object() };
+			var items = new[] { first, equalButUnselected, second };
 			var collectionView = new CollectionView
 			{
 				IsGrouped = true,
 				SelectionMode = SelectionMode.Multiple,
-				ItemsSource = new IEnumerable[] { new object[] { first, equalButUnselected, second }, firstSibling, secondSibling },
+				ItemsSource = new IEnumerable[] { templated ? items.Where(static _ => true) : items, firstSibling, secondSibling },
+				ItemTemplate = templated ? new DataTemplate(() => new Label()) : null,
 				SelectedItems = new ReferenceSelectionList { first, second }
 			};
 			collectionView.ItemTapped += (_, _) => { };
@@ -2891,7 +2895,7 @@ namespace Microsoft.Maui.DeviceTests
 					Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult()));
 				await drained.Task;
 				Assert.False(collectionView.SelectedItems.Contains(equalButUnselected));
-				Assert.DoesNotContain(platform.SelectedItems, item => ReferenceEquals(equalButUnselected, item));
+				AssertSelection();
 
 				if (queueNativeSelection)
 				{
@@ -2933,9 +2937,11 @@ namespace Microsoft.Maui.DeviceTests
 				void AssertSelection()
 				{
 					Assert.Equal(2, platform.SelectedItems.Count());
-					Assert.Contains(platform.SelectedItems, item => ReferenceEquals(first, item));
-					Assert.Contains(platform.SelectedItems, item => ReferenceEquals(second, item));
+					Assert.Contains(platform.SelectedItems, item => ReferenceEquals(first, Unwrap(item)));
+					Assert.Contains(platform.SelectedItems, item => ReferenceEquals(second, Unwrap(item)));
 				}
+
+				static object? Unwrap(object? row) => row is ItemTemplateContext2 context ? context.Item : row;
 			});
 		}
 
