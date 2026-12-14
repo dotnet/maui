@@ -611,10 +611,12 @@ namespace Microsoft.Maui.Graphics.Platform
 				PlatformBlendModes.Apply(paint, mode);
 		}
 
-		public void SetScale(float sx, float sy)
+		public void SetScale(float sx, float sy) => SetAbsoluteScale(_scaleX * sx, _scaleY * sy);
+
+		internal void SetAbsoluteScale(float sx, float sy)
 		{
-			_scaleX = _scaleX * sx;
-			_scaleY = _scaleY * sy;
+			_scaleX = sx;
+			_scaleY = sy;
 
 			SetStrokeWidth(StrokeSize * _scaleX);
 			SetTextSize(_fontSize * _scaleX);

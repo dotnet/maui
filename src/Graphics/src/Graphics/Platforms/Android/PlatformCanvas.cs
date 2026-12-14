@@ -16,6 +16,9 @@ namespace Microsoft.Maui.Graphics.Platform
 		private Shader _shader;
 
 		private Matrix _shaderMatrix;
+		private Matrix _baseMatrix;
+		private float _baseScaleX = 1;
+		private float _baseScaleY = 1;
 
 		// Scratch objects reused by the drawing calls instead of creating a Java object for each call.
 		private global::Android.Graphics.RectF _scratchDestRect;
@@ -53,6 +56,8 @@ namespace Microsoft.Maui.Graphics.Platform
 		{
 			_blendRenderer?.Dispose();
 			_blendRenderer = null;
+			_baseMatrix?.Dispose();
+			_baseMatrix = null;
 			_platformPathIsValid = false;
 			_platformPath?.Dispose();
 			_platformPath = null;
@@ -109,9 +114,12 @@ namespace Microsoft.Maui.Graphics.Platform
 			ResetState();
 			_canvas = canvas;
 			if (canvas is not null)
+			{
 				_blendRenderer = deferred && PlatformBlendModes.IsEnabled
 					? new PlatformBlendRenderer(canvas, deferred: true, width: width, height: height)
 					: new PlatformBlendRenderer(canvas, bitmap);
+				CaptureBaseTransform();
+			}
 		}
 
 		public override bool Antialias
@@ -818,6 +826,33 @@ namespace Microsoft.Maui.Graphics.Platform
 				matrix.PostConcat(addition);
 				canvas.Matrix = matrix;
 			});
+		}
+
+		protected override void PlatformSetTransform(Matrix3x2 transform)
+		{
+			var renderer = _blendRenderer ?? throw new InvalidOperationException("No Android canvas is attached.");
+			var matrix = transform.AsMatrix();
+			if (_baseMatrix is not null)
+			{
+				matrix.PostConcat(_baseMatrix);
+			}
+
+			// The renderer applies the matrix relative to each surface's starting matrix and owns it from here.
+			renderer.SetMatrix(matrix);
+
+			// The native matrix applies the new scale; paint sizes should only keep the base scale.
+			CurrentState.SetAbsoluteScale(_baseScaleX, _baseScaleY);
+		}
+
+		internal override void PlatformCaptureBaseTransform()
+		{
+			if (_blendRenderer is not null)
+			{
+				_blendRenderer.GetMatrix(_baseMatrix ??= new Matrix());
+			}
+
+			_baseScaleX = CurrentState.ScaleX;
+			_baseScaleY = CurrentState.ScaleY;
 		}
 
 		public override void SaveState()

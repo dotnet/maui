@@ -1,5 +1,6 @@
 #if ANDROID
 using System;
+using System.Numerics;
 using Android.Graphics;
 using Microsoft.Maui.Graphics.Platform;
 using Xunit;
@@ -50,6 +51,48 @@ public class PlatformCanvasTests
 			}
 			return bytes;
 		}
+	}
+
+	[Fact]
+	public void ConcatenatingTranslationMovesTheDrawingRight()
+	{
+		using var bitmap = Bitmap.CreateBitmap(8, 8, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		using var canvas = new PlatformCanvas { Canvas = androidCanvas };
+
+		canvas.ConcatenateTransform(Matrix3x2.CreateTranslation(4, 0));
+		canvas.FillColor = Colors.Red;
+		canvas.FillRectangle(1, 1, 2, 2);
+
+		Assert.Equal(Red, bitmap.GetPixel(5, 1));
+		Assert.Equal(Transparent, bitmap.GetPixel(1, 5));
+	}
+
+	[Fact]
+	public void SettingAndResettingTransformKeepsTheBaseTranslationAndScale()
+	{
+		using var bitmap = Bitmap.CreateBitmap(20, 10, Bitmap.Config.Argb8888);
+		using var androidCanvas = new Canvas(bitmap);
+		androidCanvas.Translate(2, 1);
+		using var platformCanvas = new PlatformCanvas { Canvas = androidCanvas };
+		var canvas = new ScalingCanvas(platformCanvas);
+		canvas.Scale(2, 2);
+		platformCanvas.CaptureBaseTransform();
+		canvas.CaptureBaseTransform();
+
+		canvas.Translate(4, 0);
+		canvas.SetTransform(Matrix3x2.CreateTranslation(3, 1));
+		canvas.FillColor = Colors.Red;
+		canvas.FillRectangle(0, 0, 1, 1);
+
+		canvas.ResetTransform();
+		canvas.FillColor = Colors.Blue;
+		canvas.FillRectangle(0, 0, 1, 1);
+
+		Assert.Equal(Red, bitmap.GetPixel(9, 4));
+		Assert.Equal(Blue, bitmap.GetPixel(3, 2));
+		Assert.Equal(Transparent, bitmap.GetPixel(0, 0));
+		Assert.Equal(Transparent, bitmap.GetPixel(16, 3));
 	}
 
 	[Fact]
