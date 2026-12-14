@@ -1,0 +1,47 @@
+name: Release lane versioning
+
+# Opens a repair PR when the active candidate or inflight lane stabilizes package
+# versions (StabilizePackageVersion=true). Stabilized lanes publish stable nightlies
+# only to isolated darc-pub-* feeds, so no ci.inflight nightly reaches the dogfood feed.
+
+on:
+  schedule:
+    # Before the 05:00 UTC signed nightly, plus periodic checks during the day.
+    - cron: '0 3,11,19 * * *'
+  workflow_dispatch:
+  # Runs the trusted default-branch workflow when lane PRs merge; lane branches don't
+  # carry this workflow. Never check out or execute PR-controlled code here.
+  pull_request_target:
+    types: [closed]
+    branches:
+      - 'candidate/**'
+      - 'inflight/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-lane-versioning
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    if: >-
+      github.repository == 'dotnet/maui' &&
+      (github.event_name != 'pull_request_target' || github.event.pull_request.merged)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Restore prerelease package versions on active release lanes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./eng/scripts/Sync-ReleaseLaneVersioning.ps1
