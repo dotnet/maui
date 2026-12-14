@@ -1,5 +1,6 @@
 #nullable disable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using CoreGraphics;
@@ -38,6 +39,34 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 		internal static SecondarySubToolbarItem ToSecondarySubToolbarItem(this ToolbarItem item)
 		{
 			return new SecondarySubToolbarItem(item, CreateSecondaryPlatformAction(item));
+		}
+
+		internal static UIMenu CreateSecondaryMenu(List<(ToolbarItem Item, UIMenuElement Action)> items)
+		{
+			var actions = new UIMenuElement[items.Count];
+			var groups = new ToolbarItemGroupTracker();
+			List<UIMenuElement> sections = null;
+			int start = 0;
+
+			for (int i = 0; i < items.Count; i++)
+			{
+				var (item, action) = items[i];
+				actions[i] = action;
+				if (groups.StartsNewGroup(item.Group))
+				{
+					(sections ??= []).Add(CreateSection(actions[start..i]));
+					start = i;
+				}
+			}
+
+			if (sections is not null)
+				sections.Add(CreateSection(actions[start..]));
+
+			return UIMenu.Create(string.Empty, null, UIMenuIdentifier.Edit,
+				UIMenuOptions.DisplayInline, sections?.ToArray() ?? actions);
+
+			static UIMenu CreateSection(UIMenuElement[] children) =>
+				UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, children);
 		}
 
 		internal static UIAction CreateSecondaryPlatformAction(ToolbarItem item)

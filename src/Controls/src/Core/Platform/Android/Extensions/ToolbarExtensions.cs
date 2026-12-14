@@ -541,6 +541,7 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 
 			var menu = toolbar.Menu;
+			bool hadGroups = previousMenuItems.Any(item => item.IsAlive() && item.GroupId != 0);
 
 			// menu items can be deleted by Android after switching activities, removing outdated menu items first
 			if (menu != null)
@@ -565,9 +566,20 @@ namespace Microsoft.Maui.Controls.Platform
 			foreach (var toolbarItem in previousToolBarItems)
 				toolbarItem.PropertyChanged -= toolbarItemChanged;
 
+			var groups = new ToolbarItemGroupTracker();
+			int groupId = 0;
 			int i = 0;
 			foreach (var item in currentToolbarItems)
 			{
+				bool isSecondary = item.Order == ToolbarItemOrder.Secondary;
+				if (isSecondary && groups.StartsNewGroup(item.Group))
+					groupId++;
+
+				int itemGroupId = isSecondary ? groupId : 0;
+				// Group IDs cannot be changed in place. Recreate the suffix to keep native insertion order.
+				if (i < previousMenuItems.Count && previousMenuItems[i].GroupId != itemGroupId)
+					RemoveMenuItemsFrom(i);
+
 				UpdateMenuItem(
 					toolbar,
 					item,
@@ -578,34 +590,36 @@ namespace Microsoft.Maui.Controls.Platform
 					previousMenuItems,
 					previousToolBarItems,
 					updateMenuItemIcon,
-					nativeElementRegistrations);
+					nativeElementRegistrations,
+					itemGroupId);
 				i++;
 			}
 
-			int toolBarItemCount = i;
-			while (toolBarItemCount < previousMenuItems.Count)
-			{
-				var menuItemToRemove = previousMenuItems[toolBarItemCount];
-				nativeElementRegistrations?.Unregister(menuItemToRemove);
-				if (menu is not null)
-				{
-					CleanupBadgeDrawable(toolbar, menuItemToRemove.ItemId);
-					menu.RemoveItem(menuItemToRemove.ItemId);
-				}
-				else
-				{
-					CleanupBadgeDrawable(menuItemToRemove.ItemId);
-				}
+			RemoveMenuItemsFrom(i);
 
-				// Clean up the mapping for disposed MenuItems
-				_menuItemToolbarItemMap.TryRemove(menuItemToRemove.ItemId, out _);
-
-				menuItemToRemove.Dispose();
-				previousMenuItems.RemoveAt(toolBarItemCount);
-			}
+			if (menu is not null && (hadGroups || groupId != 0))
+				MenuCompat.SetGroupDividerEnabled(menu, groupId != 0);
 
 			previousToolBarItems.Clear();
 			previousToolBarItems.AddRange(currentToolbarItems);
+
+			void RemoveMenuItemsFrom(int index)
+			{
+				for (int j = previousMenuItems.Count - 1; j >= index; j--)
+				{
+					var menuItem = previousMenuItems[j];
+					var itemId = menuItem.ItemId;
+					nativeElementRegistrations?.Unregister(menuItem);
+					if (menu is not null)
+						CleanupBadgeDrawable(toolbar, itemId);
+					else
+						CleanupBadgeDrawable(itemId);
+					menu?.RemoveItem(itemId);
+					_menuItemToolbarItemMap.TryRemove(itemId, out _);
+					menuItem.Dispose();
+					previousMenuItems.RemoveAt(j);
+				}
+			}
 		}
 
 		static void UpdateMenuItem(AToolbar toolbar,
@@ -617,7 +631,8 @@ namespace Microsoft.Maui.Controls.Platform
 			List<IMenuItem> previousMenuItems,
 			List<ToolbarItem> previousToolBarItems,
 			Action<Context, IMenuItem, ToolbarItem>? updateMenuItemIcon,
-			NativeElementRegistrationSet? nativeElementRegistrations)
+			NativeElementRegistrationSet? nativeElementRegistrations,
+			int groupId = 0)
 		{
 			var context = mauiContext?.Context ??
 					throw new ArgumentNullException($"{nameof(mauiContext.Context)}");
@@ -654,7 +669,7 @@ namespace Microsoft.Maui.Controls.Platform
 
 			if (menuItemIndex == null || menuItemIndex >= previousMenuItems?.Count)
 			{
-				menuitem = menu?.Add(0, AView.GenerateViewId(), 0, newTitle) ??
+				menuitem = menu?.Add(groupId, AView.GenerateViewId(), 0, newTitle) ??
 					throw new InvalidOperationException($"Failed to create menuitem: {newTitle}");
 				previousMenuItems?.Add(menuitem);
 			}
