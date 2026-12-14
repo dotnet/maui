@@ -2967,9 +2967,11 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task RemovingGroupAfterNativeRefreshThroughForwardingSourceUsesPublishedCount(bool attach)
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public async Task RemovingGroupAfterNativeRefreshThroughForwardingSourceUsesPublishedCount(bool attach, bool temporaryFirst)
 		{
 			SetupBuilder();
 
@@ -2978,7 +2980,7 @@ namespace Microsoft.Maui.DeviceTests
 				var first = new List<string> { "First" };
 				var groups = new ObservableCollection<List<string>> { first, new() { "Survivor" } };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
-				using var adapter = new ForwardingGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var adapter = new ForwardingGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups }, temporaryFirst);
 				using var observer = new RemovalObserver();
 				if (attach)
 					recyclerView.SetAdapter(adapter);
@@ -3004,10 +3006,18 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		sealed class ForwardingGroupedAdapter(GroupableItemsView view) : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>(view)
+		sealed class ForwardingGroupedAdapter(GroupableItemsView view, bool temporaryFirst) : GroupableItemsViewAdapter<GroupableItemsView, IGroupableItemsViewSource>(view)
 		{
 			protected override IGroupableItemsViewSource CreateItemsSource()
 			{
+				if (temporaryFirst)
+				{
+					using var firstTemporary = base.CreateItemsSource();
+					var wrapped = base.CreateItemsSource();
+					using var lastTemporary = base.CreateItemsSource();
+					return new ForwardingGroupedSource(wrapped);
+				}
+
 				var source = base.CreateItemsSource();
 				// A temporary factory result must not replace the source used by the wrapper.
 				base.CreateItemsSource().Dispose();

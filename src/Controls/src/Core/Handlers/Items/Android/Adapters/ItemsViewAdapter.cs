@@ -22,6 +22,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected readonly TItemsView ItemsView;
 		readonly Func<View, Context, ItemContentView> _createItemContentView;
 		ObservableGroupedSource _createdGroupedSource;
+		List<ObservableGroupedSource> _additionalCreatedGroupedSources;
 		TItemsViewSource _groupedSourceWrapper;
 		bool _creatingItemsSource;
 		GroupCountObserver _groupCountObserver;
@@ -62,10 +63,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_creatingItemsSource = false;
 			}
 
-			if (_createdGroupedSource is { IsDisposed: false } && ItemsSource is not ObservableGroupedSource)
-				_groupedSourceWrapper = ItemsSource;
+			if (ItemsSource is not ObservableGroupedSource)
+				_createdGroupedSource = FindWrappedGroupedSource();
 			else
 				_createdGroupedSource = null;
+			_additionalCreatedGroupedSources = null;
+
+			if (_createdGroupedSource != null)
+				_groupedSourceWrapper = ItemsSource;
 
 			if (_createItemContentView == null)
 			{
@@ -81,8 +86,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		private protected void RecordCreatedGroupedSource(IGroupableItemsViewSource source)
 		{
 			// The initial override may wrap the built-in source or dispose it in favor of its own.
-			if (_creatingItemsSource && _createdGroupedSource is not { IsDisposed: false })
-				_createdGroupedSource = source as ObservableGroupedSource;
+			if (!_creatingItemsSource || source is not ObservableGroupedSource grouped)
+				return;
+
+			if (_createdGroupedSource is not { IsDisposed: false })
+				_createdGroupedSource = grouped;
+			else
+				(_additionalCreatedGroupedSources ??= new()).Add(grouped);
+		}
+
+		ObservableGroupedSource FindWrappedGroupedSource()
+		{
+			var survivor = _createdGroupedSource is { IsDisposed: false } ? _createdGroupedSource : null;
+			if (_additionalCreatedGroupedSources is { } candidates)
+			{
+				foreach (var candidate in candidates)
+				{
+					if (candidate.IsDisposed)
+						continue;
+					if (survivor != null)
+						return null;
+					survivor = candidate;
+				}
+			}
+			return survivor;
 		}
 
 		ObservableGroupedSource GroupedSource => ItemsSource is ObservableGroupedSource grouped ? grouped
