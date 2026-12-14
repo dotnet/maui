@@ -4895,6 +4895,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("ActivityIndicator", true)]
 	[InlineData("SearchBar", false)]
 	[InlineData("SearchBar", true)]
+	[InlineData("RadioButton", false)]
+	[InlineData("RadioButton", true)]
 	public Task LayoutReplacementOfHiddenControlsDoesNotRescanAncestor(string control, bool clipped)
 	{
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
@@ -4910,6 +4912,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				"TimePicker" => new TimePicker(),
 				"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
 				"SearchBar" => new SearchBar(),
+				"RadioButton" => new RadioButton { Content = "Hidden" },
 				_ => new Entry(),
 			};
 			view.IsVisible = false;
@@ -4932,7 +4935,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var firstControl = Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView);
 			Assert.NotNull(firstControl.Window);
 			using var plainChild = new UIView { Hidden = true };
-			firstControl.AddSubview(plainChild);
+			if (control == "RadioButton")
+				Assert.IsType<SemanticSwitchContentView>(firstControl);
+			else
+				firstControl.AddSubview(plainChild);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			int updates = handler.SemanticsUpdates;
 			nativeSentinel.HiddenReads = 0;
@@ -4948,7 +4954,9 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			if (control is not ("DatePicker" or "TimePicker")) // Catalyst uses UIDatePicker without the MAUI lifecycle event.
 #endif
 			{
-				var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(layout[1].Handler!.PlatformView);
+				var currentControl = Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView);
+				var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(
+					control == "RadioButton" ? Assert.Single(currentControl.Subviews) : currentControl);
 				lifecycle.MovedToWindow += listener;
 				try
 				{

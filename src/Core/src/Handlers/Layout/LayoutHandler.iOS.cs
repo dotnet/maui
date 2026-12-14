@@ -426,7 +426,7 @@ namespace Microsoft.Maui.Handlers
 				Platform.SemanticExtensions.RefreshAncestorContentRoles(PlatformView);
 		}
 
-		static bool IsDecorativeNativeTreeWithoutWindowCallbacks(PlatformView view, int depth)
+		static bool IsDecorativeNativeTreeWithoutWindowCallbacks(PlatformView view, int depth, bool excludedByParent = false)
 		{
 			var type = view.GetType();
 			if (type == typeof(Platform.MauiShapeView))
@@ -434,7 +434,8 @@ namespace Microsoft.Maui.Handlers
 
 			if (type == typeof(Platform.MauiLabel))
 				return !((Platform.MauiLabel)view).HasMovedToWindowListeners
-					&& !Platform.SemanticExtensions.IsAccessibleBranch(view) && view.Subviews.Length == 0;
+					&& (excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(view))
+					&& view.Subviews.Length == 0;
 
 			if (type == typeof(Platform.MauiTextField))
 				return !((Platform.MauiTextField)view).HasMovedToWindowListeners
@@ -476,7 +477,8 @@ namespace Microsoft.Maui.Handlers
 					return IsCheckBoxNativeTreeWithoutWindowCallbacks(wrappedCheckBox, depth + 1);
 
 				if (wrapper.Clip is not null)
-					return IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1);
+					return IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1,
+						excludedByParent || !Platform.SemanticExtensions.IsAccessibleBranch(wrapper));
 
 				// ButtonHandler needs a wrapper even when it has no clip.
 				return !Platform.SemanticExtensions.IsAccessibleBranch(wrapper)
@@ -485,17 +487,20 @@ namespace Microsoft.Maui.Handlers
 							&& IsDecorativeNativeTreeWithoutWindowCallbacks(wrapped, depth + 1));
 			}
 
-			if ((type != typeof(Platform.ContentView) && type != typeof(LayoutView))
+			bool isRadioButton = type == typeof(Platform.SemanticSwitchContentView);
+			bool excludesChildren = excludedByParent || (isRadioButton && !Platform.SemanticExtensions.IsAccessibleBranch(view));
+			if ((type != typeof(Platform.ContentView) && type != typeof(LayoutView)
+					&& !(isRadioButton && excludesChildren && !view.IsFirstResponder))
 				|| ((Platform.MauiView)view).HasMovedToWindowListeners)
 				return false;
 
 			var children = view.Subviews;
-			if (type == typeof(Platform.ContentView) && children.Length > 1)
+			if (type != typeof(LayoutView) && children.Length > 1)
 				return false;
 
 			for (int i = 0; i < children.Length; i++)
 			{
-				if (!IsDecorativeNativeTreeWithoutWindowCallbacks(children[i], depth + 1))
+				if (!IsDecorativeNativeTreeWithoutWindowCallbacks(children[i], depth + 1, excludesChildren))
 					return false;
 			}
 
