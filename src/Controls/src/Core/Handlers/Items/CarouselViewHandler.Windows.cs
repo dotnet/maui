@@ -811,8 +811,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					&& ReferenceEquals(itemsView.CurrentItem, originalItem)
 					&& (itemsView.Position == originalPosition || itemsView.Position == position))
 				{
-					// The initial index request still applies to the replacement source.
-					_initialVerticalLoopReplacementSelection = (position, itemsView.Position, originalItem);
+					// Keep the captured index even if the animated request already published its position.
+					var replacementIndex = _initialVerticalLoopReplacementSelection is { } selection
+						&& (selection.ExpectedPosition == originalPosition || selection.ExpectedPosition == position)
+						&& ReferenceEquals(selection.OriginalItem, originalItem)
+						? selection.Index
+						: position;
+					_initialVerticalLoopReplacementSelection = (replacementIndex, itemsView.Position, originalItem);
 				}
 			}
 			finally
