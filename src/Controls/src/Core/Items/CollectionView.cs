@@ -75,6 +75,8 @@ namespace Microsoft.Maui.Controls
 	/// with <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>.
 	/// In these two scroll modes, the switch also permits a move in a uniquely occurring <c>IList</c> group
 	/// to precede indexed background replacements in another uniquely occurring group when no other changes are pending.
+	/// With a start or end anchor enabled in any of the three scroll modes, the switch similarly restores immediate
+	/// lookup and notification when only indexed replacements in one other uniquely occurring group are pending.
 	/// In <see cref="ItemsUpdatingScrollMode.KeepLastItemInView"/>, an automatic scroll may then run against the
 	/// intermediate order before the pending moves are applied.
 	/// With <see cref="ItemsUpdatingScrollMode.KeepScrollOffset"/>, <see cref="ItemsUpdatingScrollMode.KeepItemsInView"/>,

@@ -1271,7 +1271,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				!_deliveringMainThreadChange && !IsReorderingAhead && _pendingMainThreadChangeCount == 0 &&
 				_pending.Count == _pendingChangeCount && _indexScroll is null &&
 				_indexedSuffixCount != _pending.Count && GetIndexedBacklog().HasOnlyMovesAndReplacements(snapshot);
-			var canOvertakeOtherGroup = (unanchoredListOffset || optedIntoSynchronousMoves) && !_deliveringBackgroundChange &&
+			var canOvertakeOtherGroup = (unanchoredListOffset || optedIntoSynchronousMoves || optedIntoAnchoredMoves) && !_deliveringBackgroundChange &&
 				_collectionView!.IsGrouped && _indexScroll is null && _indexedSuffixSnapshot is { IsGroupedRoot: false } other &&
 				HasOnlyBackgroundReplacements(other);
 			var start = Math.Min(change.NewStartingIndex, change.OldStartingIndex);
@@ -1291,7 +1291,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 			else if (!_deliveringBackgroundChange &&
 				(_deliveringMainThreadChange || IsReorderingAhead ||
-				 !(UsesSynchronousCollectionMoveCompatibility(snapshot) || (optedIntoAnchoredMoves && canOvertakeMoves)) ||
+				 !(UsesSynchronousCollectionMoveCompatibility(snapshot) ||
+				   (optedIntoAnchoredMoves && (canOvertakeMoves || canOvertakeOtherGroup))) ||
 				 _pendingMainThreadChangeCount != 0 ||
 				 (!canOvertakeMoves && (_indexedSuffixCount != _pending.Count ||
 				  (!ReferenceEquals(snapshot, _indexedSuffixSnapshot) && !canOvertakeOtherGroup))) ||
