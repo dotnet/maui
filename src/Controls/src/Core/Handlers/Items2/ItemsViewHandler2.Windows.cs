@@ -312,6 +312,13 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		_itemFactory = null;
 		_nativeItemTemplate = null;
 
+		if (platformView is MauiItemsView supplementaryHost)
+		{
+			supplementaryHost.SetEmptyView(null, null);
+			supplementaryHost.SetHeader(null);
+			supplementaryHost.SetFooter(null);
+		}
+
 		// Clean up logical children for empty view, header, and footer to prevent memory leaks
 		if (_mauiEmptyView is not null && _emptyViewDisplayed)
 		{
@@ -1210,6 +1217,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Resolve empty view
 		var oldMauiEmptyView = _mauiEmptyView;
+		var oldEmptyView = _emptyView;
 		_emptyView = emptyViewTemplate != null
 			? ItemsViewExtensions.RealizeEmptyViewTemplate(emptyView, emptyViewTemplate, MauiContext!, ref _mauiEmptyView, ItemsView)
 			: emptyView switch
@@ -1223,6 +1231,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				View view => ItemsViewExtensions.RealizeEmptyView(view, MauiContext!, ref _mauiEmptyView),
 				_ => ItemsViewExtensions.RealizeEmptyViewTemplate(emptyView, null, MauiContext!, ref _mauiEmptyView, ItemsView)
 			};
+
+		if (_mauiEmptyView is not null && _emptyView is not null)
+		{
+			_emptyView = ElementWrapper.CreateViewHost(_mauiEmptyView, _emptyView, isSupplementary: true, previousHost: oldEmptyView);
+		}
 
 		// Remove old logical child before adding the new one to prevent leak
 		if (oldMauiEmptyView is not null && _emptyViewDisplayed)
@@ -1308,12 +1321,15 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				if (PlatformView is MauiItemsView mauiItemsView)
 				{
 					mauiItemsView.HeaderVisibility = WVisibility.Collapsed;
+					mauiItemsView.SetHeader(null);
 				}
 
 				if (_mauiHeader is not null)
 				{
 					ItemsView.RemoveLogicalChild(_mauiHeader);
 				}
+				_mauiHeader = null;
+				_header = null;
 				_headerDisplayed = false;
 			}
 			return;
@@ -1321,6 +1337,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Save old logical child reference before realization overwrites _mauiHeader via ref
 		var oldMauiHeader = _mauiHeader;
+		var oldHeader = _header;
 
 		// If HeaderTemplate is set, use it regardless of header value
 		if (headerTemplate is not null)
@@ -1351,6 +1368,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		{
 			// This shouldn't happen due to null check above, but handle it safely
 			return;
+		}
+
+		if (_mauiHeader is not null && _header is not null)
+		{
+			_header = ElementWrapper.CreateViewHost(_mauiHeader, _header, isSupplementary: true, previousHost: oldHeader);
 		}
 
 		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiHeader, _header);
@@ -1393,12 +1415,15 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 				if (PlatformView is MauiItemsView mauiItemsView)
 				{
 					mauiItemsView.FooterVisibility = WVisibility.Collapsed;
+					mauiItemsView.SetFooter(null);
 				}
 
 				if (_mauiFooter is not null)
 				{
 					ItemsView.RemoveLogicalChild(_mauiFooter);
 				}
+				_mauiFooter = null;
+				_footer = null;
 				_footerDisplayed = false;
 			}
 			return;
@@ -1406,6 +1431,7 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 
 		// Save old logical child reference before realization overwrites _mauiFooter via ref
 		var oldMauiFooter = _mauiFooter;
+		var oldFooter = _footer;
 
 		// If FooterTemplate is set, use it regardless of footer value
 		if (footerTemplate is not null)
@@ -1436,6 +1462,11 @@ public abstract class ItemsViewHandler2<TItemsView> : ViewHandler<TItemsView, WI
 		{
 			// This shouldn't happen due to null check above, but handle it safely
 			return;
+		}
+
+		if (_mauiFooter is not null && _footer is not null)
+		{
+			_footer = ElementWrapper.CreateViewHost(_mauiFooter, _footer, isSupplementary: true, previousHost: oldFooter);
 		}
 
 		ItemsViewExtensions.ApplyMauiLayoutProperties(_mauiFooter, _footer);
