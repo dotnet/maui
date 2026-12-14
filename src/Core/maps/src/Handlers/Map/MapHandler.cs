@@ -8,6 +8,7 @@ using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
 using PlatformView = System.Object;
 #endif
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -42,6 +43,17 @@ namespace Microsoft.Maui.Maps.Handlers
 		/// </summary>
 		public static CommandMapper<IMap, IMapHandler> CommandMapper = new(ViewCommandMapper)
 		{
+			[nameof(IMap.Elements)] = (handler, map, args) =>
+			{
+#if __IOS__ || MACCATALYST || MONOANDROID
+				if (handler is MapHandler mapHandler && args is IList elements)
+				{
+					mapHandler.AppendMapElements(elements);
+					return;
+				}
+#endif
+				handler.UpdateValue(nameof(IMap.Elements));
+			},
 			[nameof(IMap.MoveToRegion)] = MapMoveToRegion,
 			[nameof(IMap.ShowInfoWindow)] = MapShowInfoWindow,
 			[nameof(IMap.HideInfoWindow)] = MapHideInfoWindow,

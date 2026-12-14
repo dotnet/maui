@@ -23,6 +23,7 @@ namespace Microsoft.Maui.Maps.Platform
 
 		UILongPressGestureRecognizer? _mapLongClickedGestureRecognizer;
 		HashSet<IMapElement>? _trackedMapElements;
+		readonly Dictionary<IntPtr, IMapElement> _mapElementsByOverlay = new();
 		readonly Dictionary<IMapPin, long> _pinImageSourceVersions = new(ReferenceEqualityComparer.Instance);
 		long _nextPinImageSourceVersion;
 		const int MaxIconCacheSize = 64;
@@ -581,6 +582,8 @@ namespace Microsoft.Maui.Maps.Platform
 
 		internal void ClearMapElements()
 		{
+			_mapElementsByOverlay.Clear();
+
 			// Clear MapElementId from tracked elements (not Handler.VirtualView.Elements,
 			// which returns an empty snapshot after ObservableCollection.Clear())
 			if (_trackedMapElements != null)
@@ -646,6 +649,7 @@ namespace Microsoft.Maui.Maps.Platform
 				if (overlay != null)
 				{
 					element.MapElementId = overlay;
+					_mapElementsByOverlay[overlay.Handle] = element;
 					AddOverlay(overlay);
 				}
 			}
@@ -656,7 +660,10 @@ namespace Microsoft.Maui.Maps.Platform
 			foreach (IMapElement element in elements)
 			{
 				if (element.MapElementId is IMKOverlay overlay)
+				{
+					_mapElementsByOverlay.Remove(overlay.Handle);
 					RemoveOverlay(overlay);
+				}
 
 				_trackedMapElements?.Remove(element);
 				element.MapElementId = null;
@@ -844,23 +851,15 @@ namespace Microsoft.Maui.Maps.Platform
 				DeselectAnnotation(annotation, true);
 		}
 
-		T? GetMapElement<T>(IMKOverlay mkPolyline) where T : MKOverlayRenderer
+		T? GetMapElement<T>(IMKOverlay overlay) where T : MKOverlayRenderer
 		{
-			_handlerRef.TryGetTarget(out IMapHandler? handler);
-			var map = handler?.VirtualView;
-			IMapElement mapElement = default!;
-			for (int i = 0; i < map?.Elements.Count; i++)
-			{
-				var element = map.Elements[i];
-				if (ReferenceEquals(element.MapElementId, mkPolyline))
-				{
-					mapElement = element;
-					break;
-				}
-			}
-			//Make sure we Disconnect old handler we don't want to reuse that one
-			mapElement?.Handler?.DisconnectHandler();
-			return mapElement?.ToHandler(handler?.MauiContext!).PlatformView as T;
+			if (!_mapElementsByOverlay.TryGetValue(overlay.Handle, out var mapElement) ||
+				Handler?.MauiContext is not { } context)
+				return null;
+
+			// The renderer must use a new handler, not the one for the previous overlay.
+			mapElement.Handler?.DisconnectHandler();
+			return mapElement.ToHandler(context).PlatformView as T;
 		}
 
 		static bool OnShouldReceiveMapTouch(UIGestureRecognizer recognizer, UITouch touch)
