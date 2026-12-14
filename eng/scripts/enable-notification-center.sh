@@ -14,9 +14,23 @@ fi
 
 uid=$(id -u "$currentUser")
 
-# Restore the on-demand Tips daemon stopped by disable-notification-center.sh.
+# Stop the Tips daemon watchdog and restore the on-demand daemon stopped by
+# disable-notification-center.sh.
+tipsTarget="gui/$uid/com.apple.tipsd"
+tipsWatchdogDir="/tmp/maui-tipsd-watchdog-$uid"
+if [ -d "$tipsWatchdogDir" ]; then
+  if [ -f "$tipsWatchdogDir/pid" ]; then
+    kill "$(cat "$tipsWatchdogDir/pid")" >/dev/null 2>&1 || true
+  fi
+  tipsLaunchesBefore=$(cat "$tipsWatchdogDir/launches" 2>/dev/null)
+  tipsLaunchesAfter=$(run_as_console_user "$currentUser" "$uid" launchctl print "$tipsTarget" 2>/dev/null |
+    awk '$1 == "runs" && $2 == "=" { print $3; exit }')
+  echo "Tips daemon watchdog stopped; launchd launches: ${tipsLaunchesBefore:-unknown} before tests, ${tipsLaunchesAfter:-unknown} after; relaunched instances terminated: $(cat "$tipsWatchdogDir/kills" 2>/dev/null || echo unknown)."
+  rm -rf "$tipsWatchdogDir"
+fi
+
 tipsPlist="/System/Library/LaunchAgents/com.apple.tipsd.plist"
-run_as_console_user "$currentUser" "$uid" launchctl enable "gui/$uid/com.apple.tipsd" >/dev/null 2>&1 || true
+run_as_console_user "$currentUser" "$uid" launchctl enable "$tipsTarget" >/dev/null 2>&1 || true
 if [ -r "$tipsPlist" ]; then
   run_as_console_user "$currentUser" "$uid" launchctl bootstrap "gui/$uid" "$tipsPlist" >/dev/null 2>&1 || true
 fi
