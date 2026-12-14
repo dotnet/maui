@@ -181,7 +181,10 @@ namespace Microsoft.Maui.Handlers
 		private class SchemeHandler : NSObject, IWKUrlSchemeHandler
 		{
 			private readonly WeakReference<HybridWebViewHandler?> _webViewHandler;
-			readonly Dictionary<nint, WebViewRequestLifetime> _requests = new();
+			// Pending managed responses own their lifetime. Native interceptors can complete
+			// directly without notifying us, so sweep their unowned entries as the table grows.
+			readonly Dictionary<nint, WeakReference<WebViewRequestLifetime>> _requests = new();
+			int _pruneRequestsAt = 32;
 
 			public SchemeHandler(HybridWebViewHandler webViewHandler)
 			{
@@ -224,7 +227,16 @@ namespace Microsoft.Maui.Handlers
 						}
 						cancellation?.Dispose();
 					});
-				_requests.Add(taskHandle, lifetime);
+				if (_requests.Count >= _pruneRequestsAt)
+				{
+					foreach (var pair in _requests)
+						if (!pair.Value.TryGetTarget(out _))
+							_requests.Remove(pair.Key);
+					_pruneRequestsAt = Math.Max(32, _requests.Count * 2);
+				}
+				if (_requests.TryGetValue(taskHandle, out var previous) && previous.TryGetTarget(out var oldLifetime))
+					oldLifetime.Stop();
+				_requests[taskHandle] = new(lifetime);
 
 				try
 				{
@@ -418,13 +430,17 @@ namespace Microsoft.Maui.Handlers
 			[Export("webView:stopURLSchemeTask:")]
 			public void StopUrlSchemeTask(WKWebView webView, IWKUrlSchemeTask urlSchemeTask)
 			{
-				if (_requests.TryGetValue(urlSchemeTask.Handle, out var lifetime))
+				if (_requests.Remove(urlSchemeTask.Handle, out var reference) && reference.TryGetTarget(out var lifetime))
 					lifetime.Stop();
 			}
 
 			internal void StopAll()
 			{
-				var requests = new List<WebViewRequestLifetime>(_requests.Values);
+				var requests = new List<WebViewRequestLifetime>();
+				foreach (var reference in _requests.Values)
+					if (reference.TryGetTarget(out var lifetime))
+						requests.Add(lifetime);
+				_requests.Clear();
 				foreach (var lifetime in requests)
 					lifetime.Stop();
 			}
