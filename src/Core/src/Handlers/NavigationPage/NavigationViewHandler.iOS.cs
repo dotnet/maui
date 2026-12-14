@@ -674,25 +674,25 @@ namespace Microsoft.Maui.Handlers
 							onPopCompleted(handler.NavigationView, poppedPages[index]);
 						}
 					}
+				}
+			}
 
-					static List<IView> GetStackFromControllers(NavigationViewHandler handler, UIViewController[] controllers)
+			static List<IView> GetStackFromControllers(NavigationViewHandler handler, UIViewController[] controllers)
+			{
+				var stack = new List<IView>(controllers.Length);
+				foreach (var controller in controllers)
+				{
+					foreach (var kvp in handler._viewControllerMap)
 					{
-						var stack = new List<IView>(controllers.Length);
-						foreach (var controller in controllers)
+						if (kvp.Value == controller)
 						{
-							foreach (var kvp in handler._viewControllerMap)
-							{
-								if (kvp.Value == controller)
-								{
-									stack.Add(kvp.Key);
-									break;
-								}
-							}
+							stack.Add(kvp.Key);
+							break;
 						}
-
-						return stack;
 					}
 				}
+
+				return stack;
 			}
 		}
 	}
