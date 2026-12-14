@@ -17,7 +17,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		readonly NotifyCollectionChangedEventHandler _collectionChanged;
 		bool _disposed;
 		volatile List<object> _deferredItems;
-		int _newUngroupedSnapshot;
+		int _newDeferredSnapshot;
 		int _queuedDeferredChanges;
 
 		~ObservableItemsSource() => _proxy.Unsubscribe();
@@ -66,7 +66,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		internal void ReleaseDeferredItems()
 		{
 			_deferredItems = null;
-			Volatile.Write(ref _newUngroupedSnapshot, 0);
+			Volatile.Write(ref _newDeferredSnapshot, 0);
 		}
 
 		public void Dispose()
@@ -214,8 +214,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		List<object> CaptureOverlappingSnapshot(NotifyCollectionChangedEventArgs args)
 		{
-			if (Volatile.Read(ref _newUngroupedSnapshot) == 0 ||
-				Interlocked.Exchange(ref _newUngroupedSnapshot, 0) == 0 ||
+			if (Volatile.Read(ref _newDeferredSnapshot) == 0 ||
+				Interlocked.Exchange(ref _newDeferredSnapshot, 0) == 0 ||
 				args.Action is not (NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Remove) ||
 				_deferredItems is not { } snapshot || snapshot.Count != LiveItemsCount())
 				return null;
@@ -430,8 +430,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return null;
 
 			_deferredItems = MaterializeItems();
-			if (_notifier is not ObservableGroupedSource)
-				Volatile.Write(ref _newUngroupedSnapshot, 1);
+			Volatile.Write(ref _newDeferredSnapshot, 1);
 			return _deferredItems;
 		}
 

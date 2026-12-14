@@ -1316,6 +1316,43 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task GroupedTapOptInBeforeSourceReceivesInsertDoesNotDuplicateRow()
+		{
+			SetupBuilder();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ProjectingNotifyingGroup();
+				var view = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new[] { group },
+					ItemTemplate = new DataTemplate(() => new Label { Text = "Row" })
+				};
+				group.CollectionChanged += (_, _) =>
+				{
+					if (!view.IsItemTapEnabled)
+						view.ItemTapped += (_, _) => { };
+				};
+
+				var platform = CreateHandler<CollectionViewHandler>(view).PlatformView;
+				LayoutAndGetViewHolder(platform);
+				Assert.IsType<TemplatedItemViewHolder>(platform.FindViewHolderForAdapterPosition(0));
+				var source = Assert.IsAssignableFrom<IItemsViewAdapter>(platform.GetAdapter()).ItemsSource;
+
+				group.InsertFirst(2);
+				Assert.Equal(3, source.Count);
+				Assert.Equal("Item 2", source.GetItem(0).ToString());
+				Assert.Equal("Item 0", source.GetItem(1).ToString());
+				Assert.Equal("Item 1", source.GetItem(2).ToString());
+
+				group.InsertFirst(3);
+				Assert.Equal(4, source.Count);
+				Assert.Equal("Item 3", source.GetItem(0).ToString());
+				Assert.Equal("Item 2", source.GetItem(1).ToString());
+			});
+		}
+
+		[Fact]
 		public async Task TapOptInDoesNotReplayQueuedRemovalIntoNewSnapshot()
 		{
 			SetupBuilder();
