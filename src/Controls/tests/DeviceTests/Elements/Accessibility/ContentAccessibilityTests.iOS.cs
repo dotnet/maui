@@ -1884,6 +1884,47 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public Task ExcludedBorderDescriptionRefreshesAncestorOnlyForCustomMapping(bool customMapping) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var grid = new Grid();
+			var borders = new Border[8];
+			for (int i = 0; i < borders.Length; i++)
+			{
+				var border = borders[i] = new Border { Content = new Button { Text = "Action" } };
+				AutomationProperties.SetExcludedWithChildren(border, true);
+				SemanticProperties.SetDescription(border, "Initial group");
+				if (i == 0 && customMapping)
+				{
+					var mapper = new PropertyMapper<IBorderView, IBorderHandler>(BorderHandler.Mapper);
+					mapper.AppendToMapping(nameof(IView.Semantics), static (_, _) => { });
+					InitializeViewHandler(border, new BorderHandler(mapper), MauiContext);
+				}
+				grid.Add(border);
+			}
+
+			var host = new ContentView { Content = grid };
+			SemanticProperties.SetDescription(host, "Items");
+			var parent = CreateHandler<CountingContentViewHandler>(host);
+			Assert.True(parent.PlatformView.IsAccessibilityElement);
+			int updates = parent.SemanticsUpdates;
+			foreach (var border in borders)
+			{
+				SemanticProperties.SetDescription(border, "Updated group");
+				var native = Assert.IsType<BorderHandler>(border.Handler).PlatformView;
+				Assert.True(native.AccessibilityElementsHidden);
+				Assert.Equal("Updated group", native.AccessibilityLabel);
+			}
+			Assert.Equal(updates + (customMapping ? 1 : 0), parent.SemanticsUpdates);
+
+			AutomationProperties.SetExcludedWithChildren(borders[0], false);
+			Assert.False(parent.PlatformView.IsAccessibilityElement);
+			Assert.True(parent.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public Task HiddenStockImageDescriptionDoesNotRescanAncestor(bool wrapped) =>
 		InvokeOnMainThreadAsync(() =>
 		{

@@ -383,6 +383,9 @@ namespace Microsoft.Maui.Handlers
 		bool IsStockControlOutsideAccessibleBranch(IViewHandler handler, UIKit.UIView view) =>
 			(IsStockLabel(view) || (this is ButtonHandler { UsedPlatformViewFactory: false }
 				&& GetType() == typeof(ButtonHandler) && view.GetType() == typeof(UIKit.UIButton))
+				|| (this is BorderHandler { UsedPlatformViewFactory: false }
+					&& GetType() == typeof(BorderHandler) && view.GetType() == typeof(Platform.ContentView)
+					&& view.AccessibilityElementsHidden)
 				|| (this is ImageButtonHandler { UsedPlatformViewFactory: false }
 					&& GetType() == typeof(ImageButtonHandler) && view.GetType() == typeof(UIKit.UIButton))
 				|| (this is StepperHandler { UsedPlatformViewFactory: false }
