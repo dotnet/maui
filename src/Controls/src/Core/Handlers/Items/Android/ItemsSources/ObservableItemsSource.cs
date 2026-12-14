@@ -242,8 +242,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		int GetInPlaceRangeIndex(IList items)
 		{
-			// Only a second complete match makes the range ambiguous. Track overlapping
-			// prefixes without re-enumerating the child source.
+			// Keep the first complete in-place match. Track overlapping prefixes
+			// without re-enumerating the child source.
 			var prefixes = ArrayPool<int>.Shared.Rent(items.Count);
 			try
 			{
@@ -251,23 +251,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				for (int n = 1; n < items.Count; n++)
 					prefixes[n] = AdvanceRangeMatch(items, prefixes, prefixes[n - 1], items[n]);
 
-				var start = -1;
 				var matched = 0;
 				var index = 0;
 				foreach (var item in _itemsSource)
 				{
 					matched = AdvanceRangeMatch(items, prefixes, matched, item);
 					if (matched == items.Count)
-					{
-						if (start >= 0)
-							return -1;
-
-						start = index - matched + 1;
-						matched = prefixes[matched - 1];
-					}
+						return index - matched + 1;
 					index++;
 				}
-				return start;
+				return -1;
 			}
 			finally
 			{

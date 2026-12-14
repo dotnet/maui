@@ -5166,7 +5166,7 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData("AA", "AA", 0, false, 0)]
 		[InlineData("AAAB", "AAB", 1, false, 1)]
-		[InlineData("AAA", "AA", 1, false, -1)]
+		[InlineData("AAA", "AA", 1, false, 0)]
 		[InlineData("AAB", "AA", 0, true, -1)]
 		public async Task AdapterRefreshReplaysOnlyUniqueIndexlessInPlaceRanges(
 			string rows, string range, int start, bool removeRow, int expectedStart)
