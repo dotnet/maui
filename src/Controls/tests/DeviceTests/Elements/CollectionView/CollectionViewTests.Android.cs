@@ -4994,24 +4994,28 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(1, false, false, true, false)]
-		[InlineData(1, true, false, true, false)]
-		[InlineData(2, false, false, true, false)]
-		[InlineData(2, false, true, true, false)]
-		[InlineData(2, true, true, true, false)]
-		[InlineData(1, false, true, false, false)]
-		[InlineData(1, true, true, false, false)]
-		[InlineData(1, false, true, false, true)]
-		[InlineData(2, false, true, false, false)]
-		[InlineData(2, true, true, false, false)]
+		[InlineData(1, false, false, true, false, false)]
+		[InlineData(1, true, false, true, false, false)]
+		[InlineData(2, false, false, true, false, false)]
+		[InlineData(2, false, true, true, false, false)]
+		[InlineData(2, true, true, true, false, false)]
+		[InlineData(1, false, true, false, false, false)]
+		[InlineData(1, true, true, false, false, false)]
+		[InlineData(1, false, true, false, true, false)]
+		[InlineData(2, false, true, false, false, false)]
+		[InlineData(2, true, true, false, false, false)]
+		[InlineData(1, false, true, false, true, true)]
 		public async Task AdapterRefreshPreservesOnlyInBoundsQueuedReplacements(
-			int replaceCount, bool removeReplacedRow, bool hasPrefix, bool indexed, bool duplicate)
+			int replaceCount, bool removeReplacedRow, bool hasPrefix, bool indexed, bool duplicate, bool refreshInPlace)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var group = new ObservableEnumerableGroup { duplicate ? "replacement" : "first", "second", "third" };
+				var group = new ObservableEnumerableGroup
+				{
+					duplicate ? "replacement" : "first", "second", refreshInPlace ? "replacement" : "third"
+				};
 				var groups = new ObservableCollection<IEnumerable<string>> { group };
 				if (hasPrefix)
 					groups.Insert(0, new[] { "prefix" });
@@ -5044,7 +5048,9 @@ namespace Microsoft.Maui.DeviceTests
 
 					await collectionView.Dispatcher.DispatchAsync(() =>
 					{
-						if (removeReplacedRow || duplicate)
+						if (refreshInPlace)
+							Assert.Equal((1, 1), Assert.Single(changes.Changes));
+						else if (removeReplacedRow || duplicate)
 							Assert.Empty(changes.Changes);
 						else
 							Assert.Equal(((hasPrefix ? 4 : 3) - replaceCount, replaceCount), Assert.Single(changes.Changes));

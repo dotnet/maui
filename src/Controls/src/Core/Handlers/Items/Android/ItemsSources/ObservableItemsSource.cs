@@ -185,7 +185,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			var index = args.NewStartingIndex;
 			if (index < 0)
-				return GetUnambiguousReplacementIndex(items);
+			{
+				// A single row refreshed in place retains the historical first
+				// match, even if the same instance is present more than once.
+				return items.Count == 1 && ReferenceEquals(items[0], args.OldItems[0])
+					? _itemsSource.IndexOf(items[0])
+					: GetUnambiguousReplacementIndex(items);
+			}
 			if (index > int.MaxValue - items.Count)
 				return -1;
 
