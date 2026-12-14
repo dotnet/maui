@@ -890,9 +890,38 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				if (selectedItems.Count == 0)
 					break;
 
-				var survivingItems = selectedItems.Count == 1
-					? selectedItems.Where(rows.Contains).ToList()
-					: selectedItems.Where(rows.ToHashSet().Contains).ToList();
+				List<object> survivingItems;
+				if (selectedItems is SelectionList { UsesDefaultContains: true })
+				{
+					survivingItems = selectedItems.Count == 1
+						? selectedItems.Where(rows.Contains).ToList()
+						: selectedItems.Where(rows.ToHashSet().Contains).ToList();
+				}
+				else
+				{
+					var survivingRows = new HashSet<object>(PendingRowComparer.Instance);
+					foreach (var row in rows)
+					{
+						if (selectedItems.Contains(row!))
+							survivingRows.Add(row!);
+					}
+
+					survivingItems = new List<object>(selectedItems.Count);
+					for (var i = 0; i < selectedItems.Count; i++)
+					{
+						var item = selectedItems[i];
+						if (survivingRows.Remove(item))
+							survivingItems.Add(item);
+					}
+
+					if (survivingItems.Count == selectedItems.Count)
+						break;
+
+					// A custom list can also accept a surviving row by key rather than by reference.
+					survivingItems.AddRange(survivingRows);
+					itemsView.UpdateSelectedItems(survivingItems);
+					break;
+				}
 				if (survivingItems.Count != selectedItems.Count)
 					itemsView.UpdateSelectedItems(survivingItems);
 				break;

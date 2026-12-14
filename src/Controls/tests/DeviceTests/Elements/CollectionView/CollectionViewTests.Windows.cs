@@ -3007,6 +3007,41 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task UntemplatedGroupingPrunesRemovedReferenceBeforeLoading(bool referenceMembership)
+		{
+			SetupBuilderCollectionView2();
+			var selected = new CountingSelectionRow(1, () => { });
+			var equalButUnselected = new CountingSelectionRow(1, () => { });
+			var selectedGroup = new ObservableCollection<object> { selected };
+			var collectionView = new CollectionView
+			{
+				IsGrouped = true,
+				SelectionMode = SelectionMode.Multiple,
+				ItemsSource = new IEnumerable[] { selectedGroup, new[] { equalButUnselected } },
+				SelectedItems = referenceMembership
+					? new ReferenceSelectionList { selected }
+					: new ValueSelectionList { selected }
+			};
+			collectionView.ItemTapped += (_, _) => { };
+
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				Assert.False(handler.PlatformView.IsLoaded);
+				Assert.Same(selected, Assert.Single(collectionView.SelectedItems));
+				selectedGroup.Clear();
+				if (referenceMembership)
+					Assert.Empty(collectionView.SelectedItems);
+				else
+					Assert.Same(equalButUnselected, Assert.Single(collectionView.SelectedItems));
+			});
+		}
+
+		sealed class ValueSelectionList : List<object> { }
+
 		[Fact]
 		public async Task UntemplatedGroupingRestoresLoadedSelectionWithoutQuadraticComparisons()
 		{
