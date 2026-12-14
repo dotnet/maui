@@ -361,12 +361,37 @@ namespace Microsoft.Maui.Handlers
 			if (PlatformView is not UIKit.UIView native)
 				return false;
 
-			if (this is ShapeViewHandler { IsStockShapeHandler: true, UsedPlatformViewFactory: false }
-				&& native.GetType() == typeof(Platform.MauiShapeView))
-				return !native.IsAccessibilityElement && native.Subviews.Length == 0
+			if (this is ShapeViewHandler)
+				return IsDecorativeStockShape(this, native)
 					&& !Platform.SemanticExtensions.HasCustomContentRoleProvider(native);
 
 			var handlerType = GetType();
+			if (handlerType == typeof(LayoutHandler) && this is LayoutHandler { UsedPlatformViewFactory: false }
+				&& native.GetType() == typeof(Platform.LayoutView) && !native.IsAccessibilityElement
+				&& VirtualView is ILayout layout)
+			{
+				var subviews = native.Subviews;
+				if (subviews.Length != layout.Count || Platform.SemanticExtensions.HasCustomContentRoleProvider(native))
+					return false;
+
+				for (int i = 0; i < layout.Count; i++)
+				{
+					if (layout[i].Handler is not ShapeViewHandler childHandler
+						|| childHandler.PlatformView is not { } shape || !IsDecorativeStockShape(childHandler, shape))
+						return false;
+
+					var root = childHandler.ContainerView as UIKit.UIView ?? shape;
+					if (!ReferenceEquals(root.Superview, native)
+						|| (!ReferenceEquals(root, shape)
+							&& (root.GetType() != typeof(Platform.WrapperView) || root.IsAccessibilityElement
+								|| root.Subviews is not [var wrapped] || !ReferenceEquals(wrapped, shape)))
+						|| Platform.SemanticExtensions.HasCustomContentRoleProvider(shape))
+						return false;
+				}
+
+				return true;
+			}
+
 			if (this is not ViewHandler { UsedPlatformViewFactory: false }
 				|| (handlerType != typeof(BorderHandler) && handlerType != typeof(ContentViewHandler))
 				|| native.GetType() != typeof(Platform.ContentView) || native.IsAccessibilityElement
@@ -381,6 +406,11 @@ namespace Microsoft.Maui.Handlers
 
 			return native.Subviews.Length == 1 && !Platform.SemanticExtensions.HasCustomContentRoleProvider(shape);
 		}
+
+		static bool IsDecorativeStockShape(IElementHandler handler, UIKit.UIView native) =>
+			handler is ShapeViewHandler { IsStockShapeHandler: true, UsedPlatformViewFactory: false, UsesOnlyFrameworkMappings: true }
+			&& native.GetType() == typeof(Platform.MauiShapeView)
+			&& !native.IsAccessibilityElement && native.Subviews.Length == 0;
 
 		bool IsStockControlOutsideAccessibleBranch(IViewHandler handler, UIKit.UIView view) =>
 			(IsStockLabel(view) || (this is ButtonHandler { UsedPlatformViewFactory: false }

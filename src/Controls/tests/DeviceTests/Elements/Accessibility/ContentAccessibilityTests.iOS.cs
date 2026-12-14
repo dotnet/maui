@@ -5392,17 +5392,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(DecorationWrapper.None)]
-	[InlineData(DecorationWrapper.Border)]
-	[InlineData(DecorationWrapper.ContentView)]
-	public Task ExclusionChangesOnStockDecorativeSiblingsDoNotRescanParent(DecorationWrapper wrapper) =>
+	[InlineData(DecorationWrapper.None, false)]
+	[InlineData(DecorationWrapper.Border, false)]
+	[InlineData(DecorationWrapper.ContentView, false)]
+	[InlineData(DecorationWrapper.Grid, false)]
+	[InlineData(DecorationWrapper.Grid, true)]
+	public Task ExclusionChangesOnStockDecorativeSiblingsDoNotRescanParent(DecorationWrapper wrapper, bool clippedShape) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var layout = new Grid { sentinel };
 			for (int i = 0; i < 32; i++)
-				layout.Add(WrapDecoration(new BoxView(), wrapper));
+				layout.Add(WrapDecoration(new BoxView
+				{
+					Clip = clippedShape ? new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) } : null,
+				}, wrapper));
 			var parent = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(parent, "Items");
 			var handler = CreateHandler<CountingContentViewHandler>(parent);
@@ -5429,6 +5434,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				var child = Assert.IsAssignableFrom<View>(layout[1]);
 				if (child is Border border)
 					border.Content = new Button { Text = "Action" };
+				else if (child is Grid grid)
+					grid.Add(new Button { Text = "Action" });
 				else
 					Assert.IsType<ContentView>(child).Content = new Button { Text = "Action" };
 				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
