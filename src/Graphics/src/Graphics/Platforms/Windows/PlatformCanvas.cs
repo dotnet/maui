@@ -430,6 +430,7 @@ namespace Microsoft.Maui.Graphics.Platform
 				}
 			}
 
+			// Moving the layout moves its clip; keep ClipBounds at the caller's rectangle.
 			if (adjustToDrawBounds && textFlow == TextFlow.ClipBounds)
 			{
 				textLayout.Options = CanvasDrawTextOptions.Default;
