@@ -5322,16 +5322,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		});
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public Task ExclusionChangesOnStockDecorativeSiblingsDoNotRescanParent(bool wrapChildren) =>
+	[InlineData(DecorationWrapper.None)]
+	[InlineData(DecorationWrapper.Border)]
+	[InlineData(DecorationWrapper.ContentView)]
+	public Task ExclusionChangesOnStockDecorativeSiblingsDoNotRescanParent(DecorationWrapper wrapper) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var sentinel = new BoxView();
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView!;
 			var layout = new Grid { sentinel };
 			for (int i = 0; i < 32; i++)
-				layout.Add(wrapChildren ? new Border { Content = new BoxView() } : new BoxView());
+				layout.Add(WrapDecoration(new BoxView(), wrapper));
 			var parent = new ContentView { Content = layout };
 			SemanticProperties.SetDescription(parent, "Items");
 			var handler = CreateHandler<CountingContentViewHandler>(parent);
@@ -5353,14 +5354,17 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 
-			if (wrapChildren)
+			if (wrapper is not DecorationWrapper.None)
 			{
-				var border = Assert.IsType<Border>(layout[1]);
-				border.Content = new Button { Text = "Action" };
+				var child = Assert.IsAssignableFrom<View>(layout[1]);
+				if (child is Border border)
+					border.Content = new Button { Text = "Action" };
+				else
+					Assert.IsType<ContentView>(child).Content = new Button { Text = "Action" };
 				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
-				AutomationProperties.SetExcludedWithChildren(border, true);
+				AutomationProperties.SetExcludedWithChildren(child, true);
 				Assert.True(handler.PlatformView.IsAccessibilityElement);
-				AutomationProperties.SetExcludedWithChildren(border, false);
+				AutomationProperties.SetExcludedWithChildren(child, false);
 				Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 			}
 		});

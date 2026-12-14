@@ -366,12 +366,14 @@ namespace Microsoft.Maui.Handlers
 				return !native.IsAccessibilityElement && native.Subviews.Length == 0
 					&& !Platform.SemanticExtensions.HasCustomContentRoleProvider(native);
 
-			if (this is not BorderHandler { UsedPlatformViewFactory: false } || GetType() != typeof(BorderHandler)
+			var handlerType = GetType();
+			if (this is not ViewHandler { UsedPlatformViewFactory: false }
+				|| (handlerType != typeof(BorderHandler) && handlerType != typeof(ContentViewHandler))
 				|| native.GetType() != typeof(Platform.ContentView) || native.IsAccessibilityElement
-				|| VirtualView is not IBorderView border || border.Semantics is not null
-				|| border is Platform.IContentViewAccessibility { HasAccessibleGesture: true }
+				|| VirtualView is not IContentView content || content.Semantics is not null
+				|| content is Platform.IContentViewAccessibility { HasAccessibleGesture: true }
 					or Platform.IContentViewAccessibility { IsInAccessibleTree: true }
-				|| border.PresentedContent is not { Handler: ShapeViewHandler
+				|| content.PresentedContent is not { Handler: ShapeViewHandler
 					{ IsStockShapeHandler: true, UsedPlatformViewFactory: false, UsesOnlyFrameworkMappings: true } child }
 				|| child.PlatformView is not Platform.MauiShapeView shape || shape.GetType() != typeof(Platform.MauiShapeView)
 				|| shape.IsAccessibilityElement || shape.Subviews.Length != 0 || !ReferenceEquals(shape.Superview, native))
