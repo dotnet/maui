@@ -434,6 +434,34 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(1, label.Opacity);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void RemovingBranchDuringDescendantLocalHoverRestyleDoesNotSkipSibling(bool nested)
+		{
+			var trigger = new Label();
+			var remaining = new Label();
+			View removed = nested ? new StackLayout { Children = { trigger } } : trigger;
+			var layout = new StackLayout { Children = { removed, remaining } };
+			var sheet = StyleSheet.FromString("stacklayout:hover label { opacity: 0.5; }");
+			trigger.Resources.Add(sheet);
+			remaining.Resources.Add(sheet);
+			var pointer = Assert.IsType<PointerGestureRecognizer>(Assert.Single(((IGestureController)layout).CompositeGestureRecognizers));
+			trigger.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Label.Opacity) && trigger.Opacity == 0.5)
+					layout.Children.Remove(removed);
+			};
+
+			pointer.SendPointerEntered(layout, null);
+
+			Assert.Null(removed.Parent);
+			Assert.Equal(0.5, remaining.Opacity);
+
+			pointer.SendPointerExited(layout, null);
+			Assert.Equal(1, remaining.Opacity);
+		}
+
 		[Fact]
 		public void ReplacingStylesheetResourcesDuringCssCallbacksHasBoundedReplays()
 		{

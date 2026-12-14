@@ -334,10 +334,30 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				}
 				else if (s_parentsWithScopedStateRules.TryGetValue(child, out _))
 					found |= RestyleStateDependentDescendants(child);
+
+				if (i >= children.Count || !ReferenceEquals(children[i], child))
+				{
+					ReconcileInterruptedChildWalk(element);
+					return true; // Let reconciliation own the scoped-state marker.
+				}
 			}
 			if (!found)
 				s_parentsWithScopedStateRules.Remove(element);
 			return found;
+		}
+
+		static void ReconcileInterruptedChildWalk(Element element)
+		{
+			// A callback shifted the live list. Reconcile even when no sibling selector is in scope.
+			if (s_walking)
+			{
+				(s_interruptedChildWalks ??= new(ReferenceEqualityComparer.Instance)).Add(element);
+				QueueCallbackReplay(element, WalkKind.Children, ref s_childrenReplays);
+			}
+			else
+			{
+				ApplyInScope(element, parentChanged: false);
+			}
 		}
 
 		/// <summary>Restyles an element and its dependent following siblings after a style class change.</summary>
@@ -506,11 +526,7 @@ namespace Microsoft.Maui.Controls.StyleSheets
 				}
 				descendantsUseState |= Walk(childElement, childSheets, state, child is Window window ? StartWindowWalk(window) : context);
 				if (i >= children.Count || !ReferenceEquals(children[i], child))
-				{
-					// A callback shifted the live list. Replay even when no sibling selector is in scope.
-					(s_interruptedChildWalks ??= new(ReferenceEqualityComparer.Instance)).Add(element);
-					QueueCallbackReplay(element, WalkKind.Children, ref s_childrenReplays);
-				}
+					ReconcileInterruptedChildWalk(element);
 			}
 
 			// Recompute on a subtree walk so a removed stylesheet or child cannot permanently enable restyling.
