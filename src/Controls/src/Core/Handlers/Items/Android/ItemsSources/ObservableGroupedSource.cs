@@ -2046,6 +2046,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			var previousCount = CountItemsInGroups(start, groupCount);
+			var previousSnapshot = groupCount == 1 && previousCount == 1
+				&& !_hasGroupHeaders && !_hasGroupFooters && _groupItems[start] is not IList
+				? _groups[start] as ListSource : null;
+			var previousSnapshotRow = previousSnapshot?.GetItem(0);
 			// Compare the historical spans against the published counts before
 			// swapping in the replacements, which may redistribute rows.
 			var legacyReplacementRange = legacyReplacement && MatchesLegacyReplacement(
@@ -2109,9 +2113,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (count == 1 && groupCount == 1 && aliasStart >= 0 && aliasStart < start && snapshotEnd == 0
 				&& !_hasGroupHeaders && !_hasGroupFooters
-				&& _groupItems[aliasStart] is IList && _groupItems[start] is IList
 				&& _groups[aliasStart] is ListSource && _groups[start] is ListSource
 				&& _groupCounts[aliasStart] == 1
+				&& (_groupItems[aliasStart] is IList && _groupItems[start] is IList
+					|| previousSnapshot != null && _groupItems[aliasStart] is not IList && _groupItems[start] is not IList
+						&& ReferenceEquals(previousSnapshotRow, _groups[start].GetItem(0))
+						&& ReferenceEquals(previousSnapshotRow, _groups[aliasStart].GetItem(0)))
 				&& AppContext.TryGetSwitch(LegacyIndexlessGroupRefreshSwitch, out var legacy) && legacy
 				&& _groupSource.IndexOf(args.NewItems[0]) == start
 				&& _groupSource.IndexOf(args.OldItems[0]) == aliasStart

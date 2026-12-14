@@ -4243,13 +4243,18 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true, false, false, 1, 0)]
-		[InlineData(false, false, false, 2, 0)]
-		[InlineData(true, true, false, 0, 1)]
-		[InlineData(true, false, true, 1, 0)]
-		[InlineData(false, false, true, 2, 0)]
-		public async Task IndexlessReplacementOfSingleRowAliasPreservesSharedNonStringIdentity(
-			bool shareRow, bool strict, bool templated, int changedRows, int resetCount)
+		[InlineData(true, false, false, false, false, false, 1, 0)]
+		[InlineData(false, false, false, false, false, false, 2, 0)]
+		[InlineData(true, true, false, false, false, false, 0, 1)]
+		[InlineData(true, false, true, false, false, false, 1, 0)]
+		[InlineData(false, false, true, false, false, false, 2, 0)]
+		[InlineData(true, false, false, true, false, false, 1, 0)]
+		[InlineData(false, false, false, true, false, false, 2, 0)]
+		[InlineData(true, false, false, true, true, false, 2, 0)]
+		[InlineData(true, false, true, true, false, false, 1, 0)]
+		[InlineData(true, false, false, true, false, true, 6, 0)]
+		public async Task IndexlessReplacementOfSingleRowAliasPreservesSharedIdentity(
+			bool shareRow, bool strict, bool templated, bool snapshot, bool priorSnapshotsDiffer, bool decorated, int changedRows, int resetCount)
 		{
 			SetupBuilder();
 
@@ -4260,7 +4265,14 @@ namespace Microsoft.Maui.DeviceTests
 				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
 				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
 				var row = new AliasRow("Shared");
-				var shared = new List<AliasRow> { row };
+				var previousSecondRow = priorSnapshotsDiffer ? new AliasRow("Previously published") : row;
+				var enumerations = 0;
+				IEnumerable<AliasRow> ChangingSnapshot()
+				{
+					yield return ++enumerations == 2 ? previousSecondRow : row;
+				}
+				IEnumerable<AliasRow> shared = !snapshot ? new List<AliasRow> { row }
+					: priorSnapshotsDiffer ? ChangingSnapshot() : new Queue<AliasRow>(new[] { row });
 				var groups = new IndexlessGroupCollection { shared, shared };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView
@@ -4268,6 +4280,8 @@ namespace Microsoft.Maui.DeviceTests
 					IsGrouped = true,
 					ItemsSource = groups,
 					ItemTemplate = templated ? new DataTemplate(() => new Label()) : null,
+					GroupHeaderTemplate = decorated ? new DataTemplate(() => new Label()) : null,
+					GroupFooterTemplate = decorated ? new DataTemplate(() => new Label()) : null,
 				});
 				using var observer = new ChangeObserver();
 				recyclerView.SetAdapter(adapter);
@@ -4276,17 +4290,21 @@ namespace Microsoft.Maui.DeviceTests
 				{
 					System.AppContext.SetSwitch(legacySwitch, true);
 					System.AppContext.SetSwitch(strictSwitch, strict);
+					var firstItemIndex = decorated ? 1 : 0;
+					var secondItemIndex = decorated ? 4 : 1;
+					Assert.Same(previousSecondRow, adapter.ItemsSource.GetItem(secondItemIndex));
 					var replacement = shareRow ? row : new AliasRow("Shared");
-					groups.ReplaceWithoutIndex(1, new List<AliasRow> { replacement });
+					groups.ReplaceWithoutIndex(1, snapshot
+						? new Queue<AliasRow>(new[] { replacement }) : new List<AliasRow> { replacement });
 
 					if (changedRows == 0)
 						Assert.Empty(observer.Changes);
 					else
 						Assert.Equal((0, changedRows), Assert.Single(observer.Changes));
 					Assert.Equal(resetCount, observer.ResetCount);
-					Assert.Equal(2, adapter.ItemCount);
-					Assert.Same(row, adapter.ItemsSource.GetItem(0));
-					Assert.Same(replacement, adapter.ItemsSource.GetItem(1));
+					Assert.Equal(decorated ? 6 : 2, adapter.ItemCount);
+					Assert.Same(row, adapter.ItemsSource.GetItem(firstItemIndex));
+					Assert.Same(replacement, adapter.ItemsSource.GetItem(secondItemIndex));
 				}
 				finally
 				{
