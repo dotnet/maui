@@ -6992,6 +6992,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, true)]
 		[InlineData(false, false, false, true)]
 		[InlineData(true, false, false, true)]
+		[InlineData(false, true, false, true)]
 		public void TypedWritableAncestorSelectionRetainsNotificationOrderWithIndependentItems(bool ancestorContextItems,
 			bool bindIndex = false, bool twoWritableItems = false, bool attachIndependentHandler = false)
 		{
