@@ -888,7 +888,9 @@ namespace Microsoft.Maui.DeviceTests
 		const string ContextBoundFooterDescription = nameof(ContextBoundFooterDescription);
 		const string MemberBoundFooterDescription = nameof(MemberBoundFooterDescription);
 		const string ContextBoundFooterClassId = nameof(ContextBoundFooterClassId);
+		const string MemberBoundFooterClassId = nameof(MemberBoundFooterClassId);
 		const string LiteralTrueFooterVisibility = nameof(LiteralTrueFooterVisibility);
+		const string RightToLeftFooterFlowDirection = nameof(RightToLeftFooterFlowDirection);
 
 		[Theory]
 		[InlineData(null, null, false)]
@@ -1064,6 +1066,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(Element.ClassId), false)]
 		[InlineData(null, ContextBoundFooterClassId, false)]
+		[InlineData(null, MemberBoundFooterClassId, false)]
 		[InlineData(null, ContextBoundFooterClassId, false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(Grid), true)]
@@ -1081,6 +1084,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(Grid.RowSpacing), false)]
 		[InlineData(null, nameof(Grid.ColumnSpacing), false)]
 		[InlineData(null, nameof(VisualElement.FlowDirection), false)]
+		[InlineData(null, RightToLeftFooterFlowDirection, false)]
+		[InlineData(null, nameof(Layout.Padding), false)]
 		[InlineData(null, nameof(RowDefinition.HeightProperty), false)]
 		[InlineData(null, nameof(BindableObject.BindingContext), false)]
 		[InlineData(null, nameof(BindableObject.BindingContext), false, typeof(VerticalStackLayout))]
@@ -1099,6 +1104,7 @@ namespace Microsoft.Maui.DeviceTests
 		{
 			SetupBuilder();
 			var descriptionFooter = footerBinding == MemberBoundFooterDescription ? new { Description = "footer" } : null;
+			var classIdFooter = footerBinding == MemberBoundFooterClassId ? new { Id = "footer" } : null;
 			var empty = new Grid();
 			var allocatedHeights = new List<double>();
 			empty.SizeChanged += (_, _) => allocatedHeights.Add(empty.Height);
@@ -1114,6 +1120,7 @@ namespace Microsoft.Maui.DeviceTests
 					: addPaintOnlyTrigger ? 0.5d
 					: footerBinding is ContextBoundFooterDescription or ContextBoundFooterClassId or LiteralTrueFooterVisibility ||
 						(footerBinding == nameof(SemanticProperties.DescriptionProperty) && footerType == typeof(FooterGrid)) ? "footer"
+					: footerBinding == MemberBoundFooterClassId ? classIdFooter
 					: descriptionFooter,
 				FooterTemplate = new DataTemplate(() =>
 				{
@@ -1209,6 +1216,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(Element.ClassIdProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == ContextBoundFooterClassId)
 						footer.SetBinding(Element.ClassIdProperty, ".");
+					else if (footerBinding == MemberBoundFooterClassId)
+						footer.SetBinding(Element.ClassIdProperty, nameof(classIdFooter.Id));
 					else if (footerBinding == nameof(VisualElement.HeightRequest))
 						footer.SetBinding(VisualElement.HeightRequestProperty, new Binding(".", source: 0d));
 					else if (footerBinding == nameof(VisualElement.WidthRequest))
@@ -1230,10 +1239,18 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(Grid.RowSpacingProperty, new Binding(".", source: 6d));
 					else if (footerBinding == nameof(Grid.ColumnSpacing))
 						footer.SetBinding(Grid.ColumnSpacingProperty, new Binding(".", source: 6d));
-					else if (footerBinding == nameof(VisualElement.FlowDirection))
+					else if (footerBinding is nameof(VisualElement.FlowDirection) or RightToLeftFooterFlowDirection)
 					{
-						footer.SetBinding(VisualElement.FlowDirectionProperty, new Binding(".", source: FlowDirection.LeftToRight));
-						Assert.Equal(FlowDirection.LeftToRight, footer.FlowDirection);
+						var direction = footerBinding == RightToLeftFooterFlowDirection ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+						footer.SetBinding(VisualElement.FlowDirectionProperty, new Binding(".", source: direction));
+						Assert.Equal(direction, footer.FlowDirection);
+					}
+					else if (footerBinding == nameof(Layout.Padding))
+					{
+						var layout = Assert.IsType<Grid>(footer);
+						layout.Padding = new Thickness(1);
+						layout.SetBinding(Layout.PaddingProperty, new Binding(".", source: new Thickness(0)));
+						Assert.True(layout.Padding.IsEmpty);
 					}
 					else if (footerBinding == nameof(RowDefinition.HeightProperty))
 					{
@@ -1264,6 +1281,13 @@ namespace Microsoft.Maui.DeviceTests
 					(footerHeight.GetValueOrDefault() == 0 || recyclerView.FindViewHolderForAdapterPosition(1)?.ItemView.Height > 0));
 				var expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height - footerPixels);
 				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
+				if (footerBinding == MemberBoundFooterClassId)
+				{
+					// The zero-height footer may sit outside the first viewport.
+					var footer = Assert.IsType<Grid>(collectionView.FooterTemplate.CreateContent());
+					footer.BindingContext = collectionView.Footer;
+					Assert.Equal("footer", footer.ClassId);
+				}
 			});
 		}
 
