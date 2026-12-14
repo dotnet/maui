@@ -6514,6 +6514,39 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(outgoingWrites, previous.IndexWrites);
 		}
 
+		[Fact]
+		public void TypedAncestorIndexPreservesNotificationOrderWithStableOuterContextItems()
+		{
+			var previous = new PickerSelectionContext(null, selectedIndex: 0);
+			var next = new PickerSelectionContext(null, selectedIndex: 1);
+			var options = new PickerOptionsContext(["A", "B"]);
+			var picker = new Picker();
+			var inner = new ContentView { BindingContext = previous, Content = picker };
+			var outer = new ContentView { BindingContext = options, Content = inner };
+			picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsContext.Items), BindingMode.OneWay,
+				source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerOptionsContext))));
+			new IndependentPickerHandler(new PropertyMapper<IPicker, IViewHandler>()).SetVirtualView(picker);
+			var observed = new List<(int, object)>();
+			picker.BindingContextChanged += (_, _) => observed.Add((picker.SelectedIndex, picker.SelectedItem));
+			picker.SetBinding(Picker.SelectedIndexProperty, new TypedBinding<PickerSelectionContext, int>(
+				model => (model.SelectedIndex, true), (model, index) => model.SelectedIndex = index, null)
+			{
+				Mode = BindingMode.TwoWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PickerSelectionContext))
+			});
+			var outgoingWrites = previous.IndexWrites;
+
+			inner.BindingContext = next;
+
+			Assert.Equal((0, (object)"A"), Assert.Single(observed));
+			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
+			Assert.Same(options.Items, picker.ItemsSource);
+			picker.SelectedIndex = 0;
+			Assert.Equal(0, next.SelectedIndex);
+			Assert.Equal(outgoingWrites, previous.IndexWrites);
+			GC.KeepAlive(outer);
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
