@@ -174,7 +174,7 @@ namespace Microsoft.Maui.Controls
 							_proxyObject.SetValue(_bpProxies[i], values[i]);
 						else if (sourceFlags == BindableObject.SetValuePrivateFlags.SkipImplicitMultiBindingSourceUpdates
 							? !Bindings[i].HasOutgoingBindingContextSource(_proxyObject)
-							: Bindings[i] is MultiBinding || Bindings[i].UsesBindingContextSource)
+							: Bindings[i] is MultiBinding || ShouldReplayOutputChild(targetObject, Bindings[i]))
 						{
 							var setFlags = SetValueFlags.ClearOneWayBindings | SetValueFlags.ClearDynamicResource;
 							// A nested proxy may already cache this value from updating only its independent children.
@@ -189,6 +189,14 @@ namespace Microsoft.Maui.Controls
 				finally
 				{
 					_applying = false;
+				}
+
+				static bool ShouldReplayOutputChild(BindableObject target, BindingBase child)
+				{
+					while (target is ProxyElement proxy)
+						target = proxy.Parent;
+
+					return target is Picker picker && picker.ShouldReplayOutputItemChild(child);
 				}
 
 			}

@@ -290,7 +290,8 @@ namespace Microsoft.Maui.Controls
 		bool _itemSelectedAfterIndexRequest;
 		bool _handlerItemsPending;
 		bool _suppressedAncestorMultiBindingItemWrite;
-		(MultiBinding Binding, bool OnlyContextSources)? _deferredOutputItemWrite;
+		(MultiBinding Binding, bool OnlyContextSources, HashSet<BindingBase> OutgoingAncestors)? _deferredOutputItemWrite;
+		HashSet<BindingBase> _replayingOutgoingItemAncestors;
 
 		internal bool IsRebindingSelection => IsApplyingBindingContext;
 		IViewHandler _deferredItemsSourceHandler;
@@ -491,7 +492,8 @@ namespace Microsoft.Maui.Controls
 						: SetValuePrivateFlags.SkipSourceUpdate;
 					if (itemBinding is MultiBinding outputItem &&
 						outputItem.GetRealizedMode(property) == BindingMode.OneWayToSource && !Equals(value, SelectedItem))
-						_deferredOutputItemWrite = (outputItem, independentWrite);
+						_deferredOutputItemWrite = (outputItem, independentWrite,
+							independentWrite ? GetOutgoingOutputAncestors(outputItem, null) : null);
 					if (itemBinding is MultiBinding && !Equals(value, SelectedItem) && HasOutgoingTwoWayTypedAncestorItemBinding())
 						_suppressedAncestorMultiBindingItemWrite = true;
 				}
@@ -608,8 +610,17 @@ namespace Microsoft.Maui.Controls
 						HasReattachedSelectionSources(binding, BindingContext, allowIndependentMultiBinding: true))
 					{
 						var context = BindingContext;
-						ApplyBindingFromTarget(binding, deferred.OnlyContextSources
-							? SetValuePrivateFlags.OnlyContextMultiBindingSourceUpdates : SetValuePrivateFlags.Default);
+						var previousAncestors = _replayingOutgoingItemAncestors;
+						_replayingOutgoingItemAncestors = deferred.OutgoingAncestors;
+						try
+						{
+							ApplyBindingFromTarget(binding, deferred.OnlyContextSources
+								? SetValuePrivateFlags.OnlyContextMultiBindingSourceUpdates : SetValuePrivateFlags.Default);
+						}
+						finally
+						{
+							_replayingOutgoingItemAncestors = previousAncestors;
+						}
 						if (!ReferenceEquals(context, BindingContext) || binding != GetContext(property)?.Bindings.GetValue())
 							return;
 					}
@@ -716,6 +727,23 @@ namespace Microsoft.Maui.Controls
 
 			return binding.HasOutgoingBindingContextSource(this) ? (true, false) : (false, true);
 		}
+
+		HashSet<BindingBase> GetOutgoingOutputAncestors(MultiBinding binding, HashSet<BindingBase> ancestors)
+		{
+			for (var i = 0; i < binding.Bindings.Count; i++)
+			{
+				var child = binding.Bindings[i];
+				if (child is MultiBinding nested)
+					ancestors = GetOutgoingOutputAncestors(nested, ancestors);
+				else if (HasAncestorContextSource(child) && child.HasOutgoingBindingContextSource(this))
+					(ancestors ??= []).Add(child);
+			}
+
+			return ancestors;
+		}
+
+		internal bool ShouldReplayOutputItemChild(BindingBase binding) =>
+			IsImplicitBinding(binding) || _replayingOutgoingItemAncestors?.Contains(binding) == true;
 
 		static bool HasOnlyIndependentSources(BindingBase binding, Element target)
 		{

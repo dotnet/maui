@@ -7272,8 +7272,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, true, true)]
 		[InlineData(false, true, true, true)]
 		[InlineData(false, true, true, true, true)]
+		[InlineData(false, true, true, true, false, true)]
 		public void OutputItemSetterCanSelectAnotherItemDuringReattachment(bool typed, bool composite = false, bool twoChildren = false,
-			bool independentChild = false, bool nested = false)
+			bool independentChild = false, bool nested = false, bool ancestorOutput = false)
 		{
 			var picker = new Picker { Items = { "A", "B" } };
 			var previous = new OutputSelection();
@@ -7289,13 +7290,22 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					{ Mode = BindingMode.OneWayToSource }
 				: new Binding(nameof(OutputSelection.Item), BindingMode.OneWayToSource);
 			var independent = new OutputSelection();
+			var parent = ancestorOutput ? new ContentView { Content = picker, BindingContext = independent } : null;
+			var observedOutputs = new List<string>();
+			independent.Changed = observedOutputs.Add;
 			if (composite)
 			{
 				var bindings = new List<BindingBase> { itemBinding };
 				if (twoChildren)
 				{
 					var otherItem = new Binding(nameof(OutputSelection.OtherItem), BindingMode.OneWayToSource);
-					var existingSource = new Binding(nameof(OutputSelection.Item), BindingMode.OneWayToSource, source: independent);
+					BindingBase existingSource = ancestorOutput
+						? new TypedBinding<OutputSelection, string>(model => (model.Item, true), (model, item) => model.Item = item, null)
+						{
+							Mode = BindingMode.OneWayToSource,
+							Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(OutputSelection))
+						}
+						: new Binding(nameof(OutputSelection.Item), BindingMode.OneWayToSource, source: independent);
 					if (nested)
 						bindings.Add(CreateOutputBinding([otherItem, existingSource], independentOutput: true));
 					else
@@ -7311,6 +7321,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			picker.SelectedIndex = 1;
 			var outgoingWrites = previous.Writes;
 			var independentWrites = independent.Writes;
+			observedOutputs.Clear();
 
 			picker.BindingContext = next;
 
@@ -7327,8 +7338,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			if (independentChild)
 			{
 				Assert.StartsWith("A:", independent.Item, StringComparison.Ordinal);
-				Assert.Equal(independentWrites + 1, independent.Writes);
+				if (ancestorOutput)
+					Assert.Equal(independent.Item, Assert.Single(observedOutputs.Distinct()));
+				else
+					Assert.Equal(independentWrites + 1, independent.Writes);
 			}
+			GC.KeepAlive(parent);
 
 			static MultiBinding CreateOutputBinding(IList<BindingBase> bindings, bool independentOutput) => new()
 			{
