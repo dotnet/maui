@@ -6239,6 +6239,45 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task NativeMoveInDisjointGroupPreservesPendingContentCoverage()
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var first = new List<string> { "a", "b", "c" };
+				var second = new List<string> { "d" };
+				var third = new List<string> { "e", "f" };
+				var groups = new ObservableCollection<List<string>> { first, second, third };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView { IsGrouped = true, ItemsSource = groups });
+				using var observer = new RemovalObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					second.AddRange(first.GetRange(1, 2));
+					first.RemoveRange(1, 2);
+					third.Reverse();
+					adapter.NotifyItemChanged(1);
+					adapter.NotifyItemMoved(4, 5);
+					adapter.NotifyItemRangeChanged(2, 2);
+
+					groups.RemoveAt(0);
+
+					Assert.Equal((0, 1), Assert.Single(observer.Removals));
+					Assert.Equal(0, observer.ResetCount);
+					Assert.Equal(5, adapter.ItemCount);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]

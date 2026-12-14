@@ -312,7 +312,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			_pendingNativeRangeChanges?.Clear();
+			if (_pendingNativeGrowth != null || _unreconciledNativeCountChange != null
+				|| _nativeGroupCountsUncertain || _pendingNativeInsertion != null || _pendingNativeMove != null || count != 1)
+				_pendingNativeRangeChanges?.Clear();
 			if (_pendingNativeGrowth is { } growth)
 			{
 				if (count == 1 && TryRebaseGrowthForInGroupMove(growth, fromPosition, toPosition))
@@ -387,6 +389,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (IsCountNeutralNativeMove(fromPosition, toPosition))
 			{
+				// A move within an unchanged group cannot invalidate disjoint content coverage.
+				if (fromPosition != toPosition && _pendingNativeRangeChanges is { Count: > 0 } ranges)
+				{
+					var start = Math.Min(fromPosition, toPosition);
+					var index = FindFirstTouchingNativeRange(ranges, start);
+					if (index < ranges.Count && ranges[index].End == start)
+						index++;
+					if (index < ranges.Count && ranges[index].Start <= Math.Max(fromPosition, toPosition))
+						ranges.Clear();
+				}
 				// Check unrelated groups only when a managed callback needs the published offsets.
 				_checkNativeMoveCounts = true;
 				return;
@@ -394,6 +406,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			// Start at or before both endpoints, including any group ending at
 			// the destination. Counts before this cursor are unchanged by the move.
+			_pendingNativeRangeChanges?.Clear();
 			_nativeChangeGroupEnds = null;
 			var firstPosition = Math.Min(fromPosition, toPosition);
 			var header = HasHeader ? 1 : 0;
