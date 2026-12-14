@@ -541,6 +541,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 0, 0, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, false, EarlyResetRedirect.CurrentItem)]
 		[InlineData(0, 0, 0, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, false, EarlyResetRedirect.Position)]
 		[InlineData(0, 0, 0, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, false, EarlyResetRedirect.PositionThenCurrentItem)]
+		[InlineData(0, 20, 20, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, false, EarlyResetRedirect.ScrollTo)]
 		public async Task FullPageVerticalReplacementPreservesOffsetAndSelectionResetOrder(
 			int itemSpacing, int topPeek, int bottomPeek, bool loop, bool replaceWithMultipleItems,
 			SnapPointsType snapPointsType = SnapPointsType.None, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center,
@@ -604,6 +605,9 @@ namespace Microsoft.Maui.DeviceTests
 									carousel.Position = 3;
 									carousel.CurrentItem = replacement[4];
 									break;
+								case EarlyResetRedirect.ScrollTo:
+									carousel.ScrollTo(0, position: ScrollToPosition.Center, animate: true);
+									break;
 							}
 						}
 					}
@@ -650,13 +654,21 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(items[initialPosition], item);
 					Assert.Equal(initialPosition, position);
 					var collectionView = controller.CollectionView;
-					int selectedPosition = redirect == EarlyResetRedirect.PositionThenCurrentItem ? 4 : 3;
+					int selectedPosition = redirect switch
+					{
+						EarlyResetRedirect.ScrollTo => 0,
+						EarlyResetRedirect.PositionThenCurrentItem => 4,
+						_ => 3
+					};
 					var target = controller.GetScrollToIndexPath(selectedPosition);
 					await AssertEventually(() => carousel.Position == selectedPosition &&
 						ReferenceEquals(carousel.CurrentItem, replacement[selectedPosition]) &&
+						!controller.HasPendingAnimatedScrollTo &&
 						collectionView.CellForItem(target) is { Hidden: false } cell &&
-						Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).GetMidY() -
-							collectionView.Bounds.GetMidY())) <= 1);
+						(redirect == EarlyResetRedirect.ScrollTo
+							? Math.Abs((double)collectionView.ContentOffset.Y) <= 1
+							: Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).GetMidY() -
+								collectionView.Bounds.GetMidY())) <= 1));
 					carousel.CurrentItem = replacement[1];
 					await AssertEventually(() => carousel.Position == 1 && ReferenceEquals(carousel.CurrentItem, replacement[1]));
 					return;
@@ -692,7 +704,8 @@ namespace Microsoft.Maui.DeviceTests
 			None,
 			CurrentItem,
 			Position,
-			PositionThenCurrentItem
+			PositionThenCurrentItem,
+			ScrollTo
 		}
 
 		[Theory]

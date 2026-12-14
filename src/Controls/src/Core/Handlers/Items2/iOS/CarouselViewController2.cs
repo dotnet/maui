@@ -619,6 +619,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					return;
 				}
 
+				if (!IsHorizontal && _scrollToTarget >= 0 && !_scrollToIsSourceReset)
+				{
+					// An animated public request can have reached a clamped edge without an arrival.
+					var target = _scrollToTarget;
+					var alignment = _scrollToAlignment;
+					_scrollToIsSourceReset = true;
+					_scrollToSupersedesSourceResetCurrentItem = true;
+					_isUpdating = false;
+					CollectionView.LayoutIfNeeded();
+					if (ReferenceEquals(ItemsView, carousel) && ReferenceEquals(ItemsSource, resetSource) &&
+						_scrollToIsSourceReset && _scrollToTarget == target && _scrollToAlignment == alignment &&
+						!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment))
+					{
+						CompleteScrollRedirect(target, canSupersedeCurrentItem: true);
+					}
+					return;
+				}
+
 				var scrollTarget = NotifyReset(CarouselView.CurrentItemProperty, null);
 				// The null notification can synchronously start a scroll into the replacement source.
 				// Leave that request (or a selection already committed by UIKit) in control.
