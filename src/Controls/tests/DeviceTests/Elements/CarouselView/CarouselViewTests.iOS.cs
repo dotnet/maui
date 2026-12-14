@@ -538,11 +538,13 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(0, 20, 20, false, false, SnapPointsType.Mandatory, SnapPointsAlignment.Start)]
 		[InlineData(0, 20, 20, false, false, SnapPointsType.Mandatory, SnapPointsAlignment.End)]
 		[InlineData(0, 0, 0, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, true)]
-		[InlineData(0, 0, 0, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, false, true)]
+		[InlineData(0, 0, 0, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, false, EarlyResetRedirect.CurrentItem)]
+		[InlineData(0, 0, 0, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, false, EarlyResetRedirect.Position)]
+		[InlineData(0, 0, 0, false, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, false, EarlyResetRedirect.PositionThenCurrentItem)]
 		public async Task FullPageVerticalReplacementPreservesOffsetAndSelectionResetOrder(
 			int itemSpacing, int topPeek, int bottomPeek, bool loop, bool replaceWithMultipleItems,
 			SnapPointsType snapPointsType = SnapPointsType.None, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center,
-			int oldLoopItemCount = 1, bool orientationHint = false, bool redirectToCurrentItem = false)
+			int oldLoopItemCount = 1, bool orientationHint = false, EarlyResetRedirect redirect = EarlyResetRedirect.None)
 		{
 			SetupCarouselViewHandler2();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -588,9 +590,21 @@ namespace Microsoft.Maui.DeviceTests
 					{
 						events.Add("Scrolled");
 						selectionAtOffsetReset = (carousel.CurrentItem, carousel.Position);
-						if (redirectToCurrentItem && ReferenceEquals(carousel.CurrentItem, items[initialPosition]))
+						if (ReferenceEquals(carousel.CurrentItem, items[initialPosition]))
 						{
-							carousel.CurrentItem = replacement[3];
+							switch (redirect)
+							{
+								case EarlyResetRedirect.CurrentItem:
+									carousel.CurrentItem = replacement[3];
+									break;
+								case EarlyResetRedirect.Position:
+									carousel.Position = 3;
+									break;
+								case EarlyResetRedirect.PositionThenCurrentItem:
+									carousel.Position = 3;
+									carousel.CurrentItem = replacement[4];
+									break;
+							}
 						}
 					}
 				};
@@ -620,15 +634,26 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Equal(boundsSize, controller.CollectionView.Bounds.Size);
 				}
 
-				if (redirectToCurrentItem)
+				if (redirect != EarlyResetRedirect.None)
 				{
-					Assert.Equal(new[] { "Scrolled" }, events);
+					Assert.NotEmpty(events);
+					Assert.Equal("Scrolled", events[0]);
+					if (redirect != EarlyResetRedirect.Position || !OperatingSystem.IsIOSVersionAtLeast(26))
+					{
+						Assert.DoesNotContain("CurrentItem reset", events);
+					}
+					if (redirect == EarlyResetRedirect.CurrentItem)
+					{
+						Assert.Equal(new[] { "Scrolled" }, events);
+					}
 					var (item, position) = selectionAtOffsetReset.GetValueOrDefault();
 					Assert.Same(items[initialPosition], item);
 					Assert.Equal(initialPosition, position);
 					var collectionView = controller.CollectionView;
-					var target = controller.GetScrollToIndexPath(3);
-					await AssertEventually(() => carousel.Position == 3 && ReferenceEquals(carousel.CurrentItem, replacement[3]) &&
+					int selectedPosition = redirect == EarlyResetRedirect.PositionThenCurrentItem ? 4 : 3;
+					var target = controller.GetScrollToIndexPath(selectedPosition);
+					await AssertEventually(() => carousel.Position == selectedPosition &&
+						ReferenceEquals(carousel.CurrentItem, replacement[selectedPosition]) &&
 						collectionView.CellForItem(target) is { Hidden: false } cell &&
 						Math.Abs((double)(cell.ConvertRectToView(cell.Bounds, collectionView).GetMidY() -
 							collectionView.Bounds.GetMidY())) <= 1);
@@ -660,6 +685,14 @@ namespace Microsoft.Maui.DeviceTests
 							collectionView.Bounds.GetMidY())) <= 1);
 				}
 			});
+		}
+
+		public enum EarlyResetRedirect
+		{
+			None,
+			CurrentItem,
+			Position,
+			PositionThenCurrentItem
 		}
 
 		[Theory]

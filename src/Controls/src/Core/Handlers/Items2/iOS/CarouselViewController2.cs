@@ -576,12 +576,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				var resetSource = ItemsSource;
 				var reloadTarget = _gotoPosition;
+				bool reloadFromPosition = _sourceResetTargetFromPosition;
+				var reloadItem = carousel.CurrentItem;
 				if (!IsHorizontal && _scrollDebounce is null && reloadTarget >= 0 &&
-					carousel.CurrentItem is { } reloadItem && !ReferenceEquals(previousCurrentItem, reloadItem) &&
-					IsCurrentSourceResetTarget(carousel, resetSource, reloadTarget))
+					(reloadFromPosition || (reloadItem is not null && !ReferenceEquals(previousCurrentItem, reloadItem))) &&
+					IsCurrentSourceResetTarget(carousel, resetSource, reloadTarget, reloadFromPosition))
 				{
-					// Scrolled can assign CurrentItem during the base offset reset, when native
-					// arrivals are suppressed. Keep the explicit selection rather than resetting it.
+					// Scrolled can request selection while native arrivals are suppressed.
 					_isUpdating = false;
 					if (!_gotoPositionIsAnimated)
 					{
@@ -590,25 +591,30 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 					if (!ReferenceEquals(ItemsView, carousel) || !ReferenceEquals(ItemsSource, resetSource) ||
 						_gotoPosition != reloadTarget || _scrollDebounce is not null ||
-						!ReferenceEquals(carousel.CurrentItem, reloadItem) ||
-						!IsCurrentSourceResetTarget(carousel, resetSource, reloadTarget))
+						_sourceResetTargetFromPosition != reloadFromPosition ||
+						(!reloadFromPosition && !ReferenceEquals(carousel.CurrentItem, reloadItem)) ||
+						!IsCurrentSourceResetTarget(carousel, resetSource, reloadTarget, reloadFromPosition))
 					{
 						return;
 					}
 
 					if (IsAtNativeScrollDestination(reloadTarget))
 					{
-						CompleteScrollRedirect(reloadTarget);
+						CompleteScrollRedirect(reloadTarget, canSupersedeCurrentItem: reloadFromPosition);
 					}
 					else if (_gotoPositionIsAnimated)
 					{
 						_gotoPositionIsSourceReset = true;
-						_lastSyncedPosition = carousel.Position;
+						if (!reloadFromPosition)
+						{
+							_lastSyncedPosition = carousel.Position;
+						}
 					}
 					else
 					{
 						_gotoPosition = -1;
-						ScrollToPosition(reloadTarget, carousel.Position, false, forceScroll: true, sourceReset: true);
+						ScrollToPosition(reloadTarget, carousel.Position, false, forceScroll: true, sourceReset: true,
+							sourceResetFromPosition: reloadFromPosition);
 					}
 					return;
 				}
@@ -1611,7 +1617,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					_gotoPosition == goToPosition && !_gotoPositionIsAnimated &&
 					ReferenceEquals(source, ItemsSource) && ReferenceEquals(carousel, ItemsView);
 
-				if (!animate && (sourceReset || supersedesBoundsRestoration) && IsPendingSelection())
+				if (!animate && !_isReloadingSource && (sourceReset || supersedesBoundsRestoration) && IsPendingSelection())
 				{
 					// A nonanimated jump to a clamped vertical edge need not produce a page callback.
 					if (!IsHorizontal)
@@ -2052,6 +2058,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			ClearSourceResetScrollTarget();
+			bool supersedesReloadPosition = _isReloadingSource && _gotoPosition >= 0 && _sourceResetTargetFromPosition;
 			// Returning to Position must still replace the native animation moving away from it.
 			bool returnsToSourceResetOrigin = currentItemIndex.Row == carousel.Position &&
 				((_gotoPosition >= 0 && (_gotoPositionIsSourceReset || _gotoPositionIsHorizontalSourceReset) &&
@@ -2064,7 +2071,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			CancelAnimatedSourceResetScroll();
-			if (currentItemIndex.Row == _gotoPosition)
+			if (supersedesReloadPosition || currentItemIndex.Row == _gotoPosition)
 			{
 				_gotoPosition = -1;
 			}
@@ -2072,7 +2079,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Keep a Position request mapped during CurrentItemChanged, or followed by a native selection update.
 			bool supersedesPositionDebounce = _scrollDebounce is not null &&
 				currentItemIndex.Row != _positionDebounceCurrentItem && currentItemIndex.Row != _lastSyncedPosition;
-			bool sourceReset = IsCapturingSourceResetScroll || confirmsPendingResetPosition || returnsToSourceResetOrigin;
+			bool sourceReset = IsCapturingSourceResetScroll || confirmsPendingResetPosition ||
+				returnsToSourceResetOrigin || supersedesReloadPosition;
 			bool animate = carousel.AnimateCurrentItemChanges;
 			if (!animate && !sourceReset &&
 				CanScrollSelectionDuringWidthOnlyResize(carousel, carousel.Position, currentItemIndex.Row))
@@ -2145,6 +2153,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				IsCapturingSourceResetScroll && carousel.CurrentItem is null)
 			{
 				// Native offset repair can raise Scrolled after both reset notifications have returned.
+				sourceResetOrigin = 0;
+			}
+			else if (sourceResetOrigin < 0 && _isReloadingSource && !IsHorizontal)
+			{
 				sourceResetOrigin = 0;
 			}
 
@@ -2277,7 +2289,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			else
 			{
 				ScrollToPosition(carouselPosition, currentItemPosition, carousel.AnimatePositionChanges,
-					forceScroll: supersedesPublicSourceReset,
+					forceScroll: supersedesPublicSourceReset || (_isReloadingSource && sourceResetOrigin >= 0),
 					sourceReset: sourceResetOrigin >= 0, sourceResetFromPosition: sourceResetOrigin >= 0);
 			}
 
