@@ -1022,7 +1022,8 @@ namespace Microsoft.Maui.Controls
 				return !_handlerItemsPending && GetContext(ItemsSourceProperty)?.Bindings.GetValue() is TypedBindingBase
 					{ Source: RelativeBindingSource { Mode: RelativeBindingSourceMode.FindAncestorBindingContext } } items &&
 					items.GetRealizedMode(ItemsSourceProperty) == BindingMode.OneWay &&
-					CanReconcileEquivalentItemsInOrder(requireDefaultIndexMapping: requireDefaultIndexMapping);
+					CanReconcileEquivalentItemsInOrder(skipIndexMappingCheck: !requireDefaultIndexMapping,
+						requireDefaultIndexMapping: requireDefaultIndexMapping);
 			}
 		}
 

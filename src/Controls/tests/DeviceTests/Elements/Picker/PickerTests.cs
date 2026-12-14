@@ -863,6 +863,48 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			}));
 		}
+
+		[Fact]
+		public async Task MaterialPickerRetainsAncestorItemsSourceOrderWithCustomIndexMapping()
+		{
+			var previous = new PendingItemsContext(["A", "B"], 0);
+			var next = new PendingItemsContext(["A", "C"], 0);
+			var picker = new Picker();
+			var parent = new ContentView { BindingContext = previous, Content = picker };
+			var observed = new List<System.Collections.IList>();
+			picker.BindingContextChanged += (_, _) => observed.Add(picker.ItemsSource);
+			picker.SetBinding(Picker.ItemsSourceProperty, new TypedBinding<PendingItemsContext, string[]>(
+				model => (model.Items, true), null, null)
+			{
+				Mode = BindingMode.OneWay,
+				Source = new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext, typeof(PendingItemsContext))
+			});
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PendingItemsContext.Item), BindingMode.TwoWay);
+
+			await AttachAndRun<PickerHandler2>(picker, handler => InvokeOnMainThreadAsync(() =>
+			{
+				Assert.Equal("A", picker.SelectedItem);
+				observed.Clear();
+				int indexMappingCalls = 0;
+				var originalMapper = handler._mapper;
+				var mapper = new PropertyMapper<IPicker, PickerHandler2>(originalMapper);
+				mapper.AppendToMapping(nameof(IPicker.SelectedIndex), (_, _) => indexMappingCalls++);
+				handler._mapper = mapper;
+				try
+				{
+					parent.BindingContext = next;
+				}
+				finally
+				{
+					handler._mapper = originalMapper;
+				}
+
+				Assert.Same(previous.Items, Assert.Single(observed));
+				Assert.Same(next.Items, picker.ItemsSource);
+				Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+				Assert.Equal(0, indexMappingCalls);
+			}));
+		}
 #endif
 
 		[Theory]
