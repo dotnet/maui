@@ -36,6 +36,11 @@ namespace Microsoft.Maui.Controls
 			{
 				NavigationBarType = typeof(Handlers.Compatibility.MauiNavigationBar),
 				CreateViewControllerForPage = NavigationViewHandlerToolbarHelper.CreateViewControllerForPage,
+				OnNativePopsReconciled = static (navigationView, poppedPages, nativeRoot) =>
+				{
+					if (navigationView is NavigationPage navPage && nativeRoot is Page page)
+						navPage.ReconcileNativePopsInQueuedNavigation(poppedPages, page);
+				},
 				OnNativePopCompleted = (navigationView, poppedPage) =>
 				{
 					if (navigationView is NavigationPage navPage && poppedPage is Page page)

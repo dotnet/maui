@@ -529,6 +529,10 @@ namespace Microsoft.Maui.Handlers
 					}
 
 					handler.NavigationStack = pendingStack;
+					if (completedNativePops is not null)
+						ControlsConfiguration?.OnNativePopsReconciled?.Invoke(navigationView, completedNativePops, pendingStack[0]);
+					if (((IElementHandler)handler).VirtualView != navigationView)
+						return;
 					navigationView.NavigationFinished(pendingStack);
 				}
 				else
@@ -586,7 +590,11 @@ namespace Microsoft.Maui.Handlers
 					}
 
 					remainingStack = filteredStack.Count == 0 ? handler.NavigationStack : filteredStack;
+					ControlsConfiguration?.OnNativePopsReconciled?.Invoke(navigationView, completedNativePops, handler.NavigationStack[0]);
 				}
+
+				if (((IElementHandler)handler).VirtualView != navigationView)
+					return;
 
 				handler.RequestNavigation(new NavigationRequest(remainingStack, deferredRequest.Animated));
 				// A managed removal reports its own navigation events.
@@ -788,6 +796,11 @@ namespace Microsoft.Maui.Handlers
 		/// via SendNavigatedFromHandler.
 		/// </summary>
 		public required Action<IStackNavigationView, IView> OnNativePopCompleted { get; init; }
+
+		/// <summary>
+		/// Reconciles completed native removals before managed navigation advances its queue.
+		/// </summary>
+		public Action<IStackNavigationView, IReadOnlyList<IView>, IView>? OnNativePopsReconciled { get; init; }
 
 		/// <summary>
 		/// Callback invoked when the UINavigationController's ViewDidAppear fires.

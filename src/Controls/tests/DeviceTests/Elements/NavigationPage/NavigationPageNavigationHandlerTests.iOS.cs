@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
@@ -162,6 +163,65 @@ namespace Microsoft.Maui.DeviceTests
 					Assert.Same(root, Assert.Single(navPage.Navigation.NavigationStack));
 					Assert.Same(root, navPage.CurrentPage);
 					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
+		[Fact]
+		public async Task QueuedPushDoesNotRestoreNativelyPoppedPage()
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var next = new ContentPage();
+			var next2 = new ContentPage();
+			var navPage = new NavigationPage(root);
+			var popped = new List<Page>();
+			var nativeNavigatedFromCount = 0;
+			detail.NavigatedFrom += (_, args) =>
+			{
+				if (args.NavigationType == NavigationType.Pop)
+					nativeNavigatedFromCount++;
+			};
+			navPage.Popped += (_, args) => popped.Add(args.Page);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var navDelegate = navController.Delegate;
+				var rootController = navController.ViewControllers[0];
+				var detailController = navController.ViewControllers[1];
+
+				navController.Delegate = null!;
+				try
+				{
+					Assert.Same(detailController, navController.PopViewController(animated: false));
+					var push = navPage.PushAsync(next, animated: false);
+					var nextController = navController.TopViewController;
+					var queuedPush = navPage.PushAsync(next2, animated: false);
+					Assert.False(push.IsCompleted);
+					Assert.False(queuedPush.IsCompleted);
+					Assert.Same(nextController, navController.TopViewController);
+
+					navDelegate.DidShowViewController(navController, nextController, false);
+					await push.WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => navController.ViewControllers.Length == 3);
+
+					var next2Controller = navController.ViewControllers[2];
+					navDelegate.DidShowViewController(navController, next2Controller, false);
+					await queuedPush.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.Equal(new Page[] { root, next, next2 }, navPage.Navigation.NavigationStack);
+					Assert.Equal(new[] { rootController, nextController, next2Controller }, navController.ViewControllers);
+					Assert.Null(detail.Parent);
+					Assert.Same(detail, Assert.Single(popped));
+					Assert.Equal(1, nativeNavigatedFromCount);
 				}
 				finally
 				{

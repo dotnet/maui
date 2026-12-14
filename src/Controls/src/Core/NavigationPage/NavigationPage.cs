@@ -607,6 +607,30 @@ namespace Microsoft.Maui.Controls
 			}
 		}
 
+#if IOS || MACCATALYST
+		void ReconcileNativePopsInQueuedNavigation(IReadOnlyList<IView> poppedPages, Page nativeRoot)
+		{
+			// NavigationFinished preserves the speculative stack while requests are queued.
+			// Remove only the pages that UIKit popped, not the queued requests' changes.
+			if (_waitingCount <= 1)
+				return;
+
+			for (int i = 0; i < poppedPages.Count; i++)
+			{
+				var poppedPage = (Page)poppedPages[i];
+				if (InternalChildren.Count == 1 && InternalChildren[0] == poppedPage)
+					InternalChildren.Insert(0, nativeRoot);
+
+				RemoveFromInnerChildren(poppedPage);
+			}
+
+			if (!InternalChildren.Contains(RootPage))
+				RootPage = (Page)InternalChildren[0];
+			if (!InternalChildren.Contains(CurrentPage))
+				CurrentPage = (Page)InternalChildren[InternalChildren.Count - 1];
+		}
+#endif
+
 		IView Content => this.CurrentPage;
 
 		IReadOnlyList<IView> NavigationStack => this.Navigation.NavigationStack;
