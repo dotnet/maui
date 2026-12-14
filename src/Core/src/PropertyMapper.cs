@@ -1047,6 +1047,17 @@ namespace Microsoft.Maui
 			}
 		}
 
+		internal static bool IsMapping(IElementHandler handler)
+		{
+			for (int i = t_depth - 1; i >= 0; i--)
+			{
+				if (ReferenceEquals(t_passes![i].Handler, handler))
+					return true;
+			}
+
+			return false;
+		}
+
 		/// <summary>
 		/// Returns <see langword="true"/> when the caller is running as <paramref name="redirectKey"/>'s
 		/// own natural step of a bulk mapping pass for <paramref name="handler"/>, and

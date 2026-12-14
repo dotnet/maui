@@ -219,7 +219,7 @@ namespace Microsoft.Maui.Handlers
 
 		void OnPlatformValueChanged(object? sender, RangeBaseValueChangedEventArgs e)
 		{
-			if (_updatingStepValue)
+			if (_updatingStepValue || IsSteppedValueMappingInProgress())
 				return;
 
 			if (VirtualView is ISteppedSlider stepped && SliderSteps.TryCreate(stepped, out var steps))
@@ -233,6 +233,11 @@ namespace Microsoft.Maui.Handlers
 				VirtualView.Value = e.NewValue;
 			}
 		}
+
+		// Bulk dispatch invokes app mappings directly rather than through UpdateValue.
+		bool IsSteppedValueMappingInProgress() =>
+			(_wasStepped || VirtualView is ISteppedSlider { StepSize: not null }) &&
+			PropertyMapperPassScope.IsMapping(this);
 
 		void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
 		{

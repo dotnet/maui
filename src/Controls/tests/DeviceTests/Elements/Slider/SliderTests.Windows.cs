@@ -160,6 +160,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public Task StandaloneWindowsSliderBulkMappingDoesNotWriteBackWhenStepped()
+		{
+			var source = new Slider(0, 10, 3);
+			var slider = new Slider(0, 10, 3) { StepSize = 1 };
+			slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), mode: BindingMode.TwoWay, source: source));
+			var mapper = slider.GetRendererOverrides<ISlider>();
+			mapper.Chained = [SliderHandler.Mapper];
+			bool customize = false;
+			mapper.AppendToMapping(nameof(ISlider.Value), (handler, view) =>
+			{
+				if (customize && view.Value == 3)
+					((SliderHandler)handler).PlatformView.Value = 4;
+			});
+
+			return CreateHandlerAndAddToWindow<SliderHandler>(slider, handler =>
+			{
+				var native = handler.PlatformView;
+				Assert.True(native.IsLoaded);
+				customize = true;
+
+				mapper.UpdateProperties(handler, slider);
+
+				Assert.Equal(4d, native.Value);
+				Assert.Equal(3d, slider.Value);
+				Assert.Equal(3d, source.Value);
+
+				native.Value = 5;
+				Assert.Equal(5d, slider.Value);
+				Assert.Equal(5d, source.Value);
+			});
+		}
+
+		[Fact]
 		public Task ClearingWindowsStepSizeRestoresCustomizedFrequency()
 		{
 			var slider = new Slider(0, 10, 4);
