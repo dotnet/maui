@@ -5781,6 +5781,10 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(DecorationWrapper.ContentView, true)]
 	[InlineData(DecorationWrapper.Grid, false)]
 	[InlineData(DecorationWrapper.Grid, true)]
+	[InlineData(DecorationWrapper.GridWithBorder, false)]
+	[InlineData(DecorationWrapper.GridWithBorder, true)]
+	[InlineData(DecorationWrapper.GridWithBorderWithGrid, false)]
+	[InlineData(DecorationWrapper.GridWithBorderWithGrid, true)]
 	public Task ExclusionChangesOnStockDecorativeSiblingsDoNotRescanParent(DecorationWrapper wrapper, bool clippedShape) =>
 		InvokeOnMainThreadAsync(() =>
 		{

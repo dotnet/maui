@@ -997,11 +997,7 @@ namespace Microsoft.Maui.Platform
 				var end = ancestor.Superview;
 				for (; next is not null && !ReferenceEquals(next, end); next = next.Superview)
 				{
-					var type = GetObjectClass(next.Handle);
-					GC.KeepAlive(next);
-					if (GetMethodImplementation(type, s_isAccessibilityElementSelector.Handle) != s_defaultViewIsAccessibilityElement
-						|| GetMethodImplementation(type, s_accessibilityElementsSelector.Handle) != s_defaultViewAccessibilityElements
-						|| GetExplicitAccessibilityElements(next) is not null || HasIndexedAccessibilityProvider(next))
+					if (HasCustomAccessibilityProvider(next))
 						return true;
 				}
 			}
@@ -1025,6 +1021,15 @@ namespace Microsoft.Maui.Platform
 				return HasAccessibleElement(platformView, elements, depth, ref scan);
 			if (TryGetAccessibleIndexedChildren(platformView, depth, out bool hasAccessibleChild, ref scan))
 				return hasAccessibleChild;
+
+		internal static bool HasCustomAccessibilityProvider(UIView view)
+		{
+			var type = GetObjectClass(view.Handle);
+			GC.KeepAlive(view);
+			return GetMethodImplementation(type, s_isAccessibilityElementSelector.Handle) != s_defaultViewIsAccessibilityElement
+				|| GetMethodImplementation(type, s_accessibilityElementsSelector.Handle) != s_defaultViewAccessibilityElements
+				|| GetExplicitAccessibilityElements(view) is not null || HasIndexedAccessibilityProvider(view);
+		}
 
 			// The typed Subviews getter marshals every child, even when the first one qualifies.
 			if (platformView.ValueForKey(s_subviewsKey) is NSArray subviews)

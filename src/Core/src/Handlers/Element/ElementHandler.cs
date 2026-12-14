@@ -1,4 +1,7 @@
 ﻿using System;
+#if __IOS__ || MACCATALYST
+using System.Collections.Generic;
+#endif
 #if HANDLER_INSTRUMENTATION
 using Microsoft.Maui.Diagnostics;
 #endif
@@ -330,6 +333,8 @@ namespace Microsoft.Maui.Handlers
 		}
 
 #if __IOS__ || MACCATALYST
+		const int MaxDecorativeExclusionProbeDepth = 16;
+
 		internal bool UsesOnlyFrameworkMappings => _mapper is PropertyMapper { HasOnlyFrameworkMappings: true };
 
 		private protected virtual bool IsDefaultActivityIndicatorRunningMapping(UIKit.UIView view) => false;
@@ -356,58 +361,82 @@ namespace Microsoft.Maui.Handlers
 		bool IsExcludedStockLabel(UIKit.UIView view) =>
 			IsStockLabel(view) && view.AccessibilityElementsHidden;
 
-		bool CanSkipDecorativeExclusionRefresh()
+		bool CanSkipDecorativeExclusionRefresh() =>
+			this is IViewHandler handler && PlatformView is UIKit.UIView native
+			&& IsDecorativeStockBranch(this, native, 0)
+			&& IsDecorativeStockRoot(handler, native)
+			&& !Platform.SemanticExtensions.HasCustomContentRoleProvider(native.Superview);
+
+		static bool IsDecorativeStockBranch(ElementHandler handler, UIKit.UIView native, int depth)
 		{
-			if (PlatformView is not UIKit.UIView native)
+			// Leave unusually deep or customized trees to the normal bounded accessibility scan.
+			if (depth >= MaxDecorativeExclusionProbeDepth || !handler.UsesOnlyFrameworkMappings || native.Handle == IntPtr.Zero)
 				return false;
 
-			if (this is ShapeViewHandler)
-				return IsDecorativeStockShape(this, native)
-					&& !Platform.SemanticExtensions.HasCustomContentRoleProvider(native);
+			if (handler is ShapeViewHandler)
+				return IsDecorativeStockShape(handler, native)
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native);
 
-			var handlerType = GetType();
-			if (handlerType == typeof(LayoutHandler) && this is LayoutHandler { UsedPlatformViewFactory: false }
+			var handlerType = handler.GetType();
+			if (handlerType == typeof(LayoutHandler) && handler is LayoutHandler { UsedPlatformViewFactory: false }
 				&& native.GetType() == typeof(Platform.LayoutView) && !native.IsAccessibilityElement
-				&& VirtualView is ILayout layout)
+				&& handler.VirtualView is ILayout layout)
 			{
 				var subviews = native.Subviews;
-				if (subviews.Length != layout.Count || Platform.SemanticExtensions.HasCustomContentRoleProvider(native))
+				if (subviews.Length != layout.Count || Platform.SemanticExtensions.HasCustomAccessibilityProvider(native))
 					return false;
 
+				HashSet<UIKit.UIView>? unmatched = null;
 				for (int i = 0; i < layout.Count; i++)
 				{
-					if (layout[i].Handler is not ShapeViewHandler childHandler
-						|| !IsDecorativeStockShapeChild(childHandler, native))
+					if (layout[i].Handler is not IViewHandler child || child.PlatformView is not UIKit.UIView childView)
+						return false;
+
+					var childRoot = child.ContainerView as UIKit.UIView ?? childView;
+					// ZIndex can change native order. Still prove that each native root is covered once.
+					if (unmatched is null && !ReferenceEquals(subviews[i], childRoot))
+					{
+						unmatched = new(ReferenceEqualityComparer.Instance);
+						for (int j = i; j < subviews.Length; j++)
+							unmatched.Add(subviews[j]);
+					}
+
+					if ((unmatched is not null && !unmatched.Remove(childRoot))
+						|| !IsDecorativeStockChild(child, native, depth + 1))
 						return false;
 				}
 
 				return true;
 			}
 
-			if (this is not ViewHandler { UsedPlatformViewFactory: false }
+			if (handler is not ViewHandler { UsedPlatformViewFactory: false }
 				|| (handlerType != typeof(BorderHandler) && handlerType != typeof(ContentViewHandler))
 				|| native.GetType() != typeof(Platform.ContentView) || native.IsAccessibilityElement
-				|| VirtualView is not IContentView content || content.Semantics is not null
+				|| handler.VirtualView is not IContentView content || content.Semantics is not null
 				|| content is Platform.IContentViewAccessibility { HasAccessibleGesture: true }
-					or Platform.IContentViewAccessibility { IsInAccessibleTree: true }
-				|| content.PresentedContent is not { Handler: ShapeViewHandler child })
+					or Platform.IContentViewAccessibility { IsInAccessibleTree: true })
 				return false;
 
-			return IsDecorativeStockShapeChild(child, native, requireOnlyChild: true);
+			return native.Subviews.Length == 1 && !Platform.SemanticExtensions.HasCustomAccessibilityProvider(native)
+				&& IsDecorativeStockChild(content.PresentedContent?.Handler, native, depth + 1);
 		}
 
-		static bool IsDecorativeStockShapeChild(ShapeViewHandler handler, UIKit.UIView parent, bool requireOnlyChild = false)
+		static bool IsDecorativeStockChild(IElementHandler? child, UIKit.UIView parent, int depth)
 		{
-			if (handler.PlatformView is not { } shape || !IsDecorativeStockShape(handler, shape))
-				return false;
+			return child is ElementHandler handler && child is IViewHandler viewHandler
+				&& handler.PlatformView is UIKit.UIView native
+				&& ReferenceEquals((viewHandler.ContainerView as UIKit.UIView ?? native).Superview, parent)
+				&& IsDecorativeStockRoot(viewHandler, native)
+				&& IsDecorativeStockBranch(handler, native, depth);
+		}
 
-			var root = handler.ContainerView as UIKit.UIView ?? shape;
-			return ReferenceEquals(root.Superview, parent)
-				&& (ReferenceEquals(root, shape)
-					|| (root.GetType() == typeof(Platform.WrapperView) && !root.IsAccessibilityElement
-						&& root.Subviews is [var wrapped] && ReferenceEquals(wrapped, shape)))
-				&& (!requireOnlyChild || parent.Subviews.Length == 1)
-				&& !Platform.SemanticExtensions.HasCustomContentRoleProvider(shape);
+		static bool IsDecorativeStockRoot(IViewHandler handler, UIKit.UIView native)
+		{
+			var root = handler.ContainerView as UIKit.UIView ?? native;
+			return ReferenceEquals(root, native)
+				|| (root.GetType() == typeof(Platform.WrapperView) && root.Handle != IntPtr.Zero && !root.IsAccessibilityElement
+					&& root.Subviews is [var wrapped] && ReferenceEquals(wrapped, native)
+					&& !Platform.SemanticExtensions.HasCustomAccessibilityProvider(root));
 		}
 
 		static bool IsDecorativeStockShape(IElementHandler handler, UIKit.UIView native) =>
