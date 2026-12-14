@@ -519,6 +519,8 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(8, 20, -20, false, false)]
 		[InlineData(0, 0, 0, true, false)]
 		[InlineData(0, 0, 0, true, true)]
+		[InlineData(0, 0, 0, true, false, SnapPointsType.None, SnapPointsAlignment.Center, 1, true)]
+		[InlineData(0, 0, 0, true, true, SnapPointsType.None, SnapPointsAlignment.Center, 1, true)]
 		[InlineData(0, 0, 0, true, false, SnapPointsType.None, SnapPointsAlignment.Center, 2)]
 		[InlineData(0, 0, 0, true, true, SnapPointsType.None, SnapPointsAlignment.Center, 2)]
 		[InlineData(0, 20, -20, true, false, SnapPointsType.None, SnapPointsAlignment.Center, 2)]
@@ -536,7 +538,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task FullPageVerticalReplacementPreservesOffsetAndSelectionResetOrder(
 			int itemSpacing, int topPeek, int bottomPeek, bool loop, bool replaceWithMultipleItems,
 			SnapPointsType snapPointsType = SnapPointsType.None, SnapPointsAlignment snapPointsAlignment = SnapPointsAlignment.Center,
-			int oldLoopItemCount = 1)
+			int oldLoopItemCount = 1, bool orientationHint = false)
 		{
 			SetupCarouselViewHandler2();
 			var items = new[] { "First", "Second", "Third", "Fourth", "Fifth" };
@@ -595,7 +597,20 @@ namespace Microsoft.Maui.DeviceTests
 						events.Add("Position reset");
 				};
 
+				var boundsSize = controller.CollectionView.Bounds.Size;
+				if (orientationHint)
+				{
+					NSNotificationCenter.DefaultCenter.PostNotificationName(
+						UIDevice.OrientationDidChangeNotification, UIDevice.CurrentDevice);
+					Assert.False(controller.IsRotatingOrResizing());
+					Assert.Equal(boundsSize, controller.CollectionView.Bounds.Size);
+				}
+
 				carousel.ItemsSource = replacement;
+				if (orientationHint)
+				{
+					Assert.Equal(boundsSize, controller.CollectionView.Bounds.Size);
+				}
 
 				if (replaceWithMultipleItems)
 				{
