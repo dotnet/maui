@@ -755,7 +755,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		var managedSelectionVersion = _managedSelectionVersion;
 		var pendingSelection = IsPreservingViewportOnSourceUpdate && _platformSelectionUpdateQueued &&
 			PlatformView is { IsLoaded: true }
-			? ExtractPlatformSelectedItems()
+			? CapturePendingPlatformSelection()
 			: null;
 		var pendingFromNative = _platformSelectionUpdateFromNative;
 
@@ -841,7 +841,7 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 		// Native selection may be newer than the managed selection until the dispatcher runs.
 		var managedSelectionVersion = _managedSelectionVersion;
 		var pendingSelection = platformView.IsLoaded && _platformSelectionUpdateQueued
-			? ExtractPlatformSelectedItems()
+			? CapturePendingPlatformSelection()
 			: null;
 		var pendingFromNative = _platformSelectionUpdateFromNative;
 		_ignorePlatformSelectionChange = true;
@@ -1064,9 +1064,9 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 	/// Extracts the actual data items from the platform's selected items,
 	/// unwrapping <see cref="ItemTemplateContext2"/> wrappers when present.
 	/// </summary>
-	HashSet<object> ExtractPlatformSelectedItems()
+	HashSet<object> ExtractPlatformSelectedItems(IEqualityComparer<object>? comparer = null)
 	{
-		var result = new HashSet<object>();
+		var result = new HashSet<object>(comparer);
 		foreach (var item in PlatformView.SelectedItems)
 		{
 			var selectedItem = item is ItemTemplateContext2 itc ? itc.Item : item;
@@ -1074,6 +1074,23 @@ public partial class CollectionViewHandler2 : ReorderableItemsViewHandler2<Reord
 				result.Add(selectedItem);
 		}
 		return result;
+	}
+
+	HashSet<object> CapturePendingPlatformSelection()
+	{
+		// A custom selection list can distinguish value-equal reference rows.
+		var preserveIdentity = _platformSelectionUpdateFromNative && HasUntemplatedGroupedRows &&
+			PlatformView.SelectionMode == ItemsViewSelectionMode.Multiple &&
+			ItemsView.SelectedItems is not SelectionList { UsesDefaultContains: true };
+		return ExtractPlatformSelectedItems(preserveIdentity ? PendingRowComparer.Instance : null);
+	}
+
+	static class PendingRowComparer
+	{
+		// WinUI can return a new box for the same value.
+		public static readonly IEqualityComparer<object> Instance = EqualityComparer<object>.Create(
+			static (item, other) => ReferenceEquals(item, other) || (item is ValueType && object.Equals(item, other)),
+			static item => item is ValueType ? item.GetHashCode() : ReferenceEqualityComparer.Instance.GetHashCode(item));
 	}
 
 	/// <summary>

@@ -2862,8 +2862,10 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
-		[Fact]
-		public async Task UntemplatedGroupedResetHonorsSelectedItemsContains()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task UntemplatedGroupedResetHonorsSelectedItemsContains(bool queueNativeSelection)
 		{
 			SetupBuilderCollectionView2();
 			var first = new CountingSelectionRow(1, () => { });
@@ -2891,8 +2893,40 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.False(collectionView.SelectedItems.Contains(equalButUnselected));
 				Assert.DoesNotContain(platform.SelectedItems, item => ReferenceEquals(equalButUnselected, item));
 
-				firstSibling.Clear();
-				AssertSelection();
+				if (queueNativeSelection)
+				{
+					var resetFromNativeSelection = false;
+					platform.SelectionChanged += OnNativeSelectionChanged;
+					try
+					{
+						platform.DeselectAll();
+						platform.Select(0);
+						platform.Select(2);
+						await AssertEventually(() => resetFromNativeSelection);
+					}
+					finally
+					{
+						platform.SelectionChanged -= OnNativeSelectionChanged;
+					}
+
+					void OnNativeSelectionChanged(UI.Xaml.Controls.ItemsView sender, UI.Xaml.Controls.ItemsViewSelectionChangedEventArgs args)
+					{
+						if (sender.SelectedItems.Count() != 2)
+							return;
+
+						sender.SelectionChanged -= OnNativeSelectionChanged;
+						AssertSelection();
+						Assert.Equal(2, collectionView.SelectedItems.Count);
+						firstSibling.Clear();
+						AssertSelection();
+						resetFromNativeSelection = true;
+					}
+				}
+				else
+				{
+					firstSibling.Clear();
+					AssertSelection();
+				}
 				secondSibling.Clear();
 				AssertSelection();
 
