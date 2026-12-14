@@ -2437,8 +2437,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		static bool RowsMatchForLegacyAlias(object alias, object replacement, bool allowEqualText) =>
 			ReferenceEquals(alias, replacement)
-			|| allowEqualText && alias is string aliasText && replacement is string replacementText
-				&& string.Equals(aliasText, replacementText, StringComparison.Ordinal);
+			|| allowEqualText && (alias is string && replacement is string
+				|| alias is ValueType && alias.GetType() == replacement?.GetType() && alias.Equals(replacement))
+				&& string.Equals(alias.ToString(), replacement.ToString(), StringComparison.Ordinal);
 
 		static bool ContainsSameGroup(IList groups, object group)
 		{

@@ -4599,6 +4599,53 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(1, false, false, 1)]
+		[InlineData(2, false, false, 2)]
+		[InlineData(1, true, false, 2)]
+		[InlineData(1, false, true, 2)]
+		public async Task LegacyIndexlessReplacementOfValueTypeAliasRequiresAnUnchangedUntemplatedRow(
+			int replacement, bool templated, bool differentDecimalScale, int changedRows)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const string legacySwitch = "Microsoft.Maui.Controls.Android.UseLegacyIndexlessGroupRefresh";
+				const string strictSwitch = "Microsoft.Maui.Controls.Android.UseStrictIndexlessGroupRefresh";
+				System.AppContext.TryGetSwitch(legacySwitch, out var previousLegacy);
+				System.AppContext.TryGetSwitch(strictSwitch, out var previousStrict);
+				IList shared = differentDecimalScale ? new List<decimal> { 1.0m } : new List<int> { 1 };
+				IList replacementGroup = differentDecimalScale ? new List<decimal> { 1.00m } : new List<int> { replacement };
+				var groups = new IndexlessGroupCollection { shared, shared };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = groups,
+					ItemTemplate = templated ? new DataTemplate(static () => new Label()) : null,
+				});
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					System.AppContext.SetSwitch(legacySwitch, true);
+					System.AppContext.SetSwitch(strictSwitch, false);
+					groups.ReplaceWithoutIndex(1, replacementGroup);
+					Assert.Equal((0, changedRows), Assert.Single(observer.Changes));
+					Assert.Equal(0, observer.ResetCount);
+				}
+				finally
+				{
+					System.AppContext.SetSwitch(legacySwitch, previousLegacy);
+					System.AppContext.SetSwitch(strictSwitch, previousStrict);
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
 		sealed class AliasRow(string text)
 		{
 			public override string ToString() => text;
