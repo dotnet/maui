@@ -1432,10 +1432,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (_initialVerticalLoopScrollPending)
 			{
 				if (_initialVerticalLoopIndex >= 0)
-				{
-					_initialVerticalLoopScrollSettled = true;
-					CompleteInitialVerticalLoopScroll();
-				}
+					OnInitialVerticalLoopScrollSettled(itemsView);
 				return;
 			}
 
@@ -1480,6 +1477,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			QueueCenterCarouselItem(centerItemIndexFromScroll, preferCenterItemIndexFromScroll);
+		}
+
+		void OnInitialVerticalLoopScrollSettled(CarouselView itemsView)
+		{
+			if (!_initialVerticalLoopScrollAnimated && ShouldCenterCarouselItem())
+			{
+				// Match centered scroll reconciliation: later native listeners run before PositionChanged.
+				_initialVerticalLoopScrollSettled = false;
+				var scrollViewer = _scrollViewer;
+				var targetIndex = _initialVerticalLoopIndex;
+				var requestVersion = ++_centerRequestVersion;
+				if (scrollViewer.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+				{
+					if (requestVersion != _centerRequestVersion || !ReferenceEquals(scrollViewer, _scrollViewer)
+						|| !IsInitialVerticalLoopSelectionActive(itemsView))
+						return;
+
+					if (!itemsView.Loop)
+					{
+						CancelInitialVerticalLoopScroll();
+						return;
+					}
+
+					if (targetIndex == _initialVerticalLoopIndex)
+					{
+						_initialVerticalLoopScrollSettled = true;
+						CompleteInitialVerticalLoopScroll();
+					}
+				}))
+					return;
+			}
+
+			_initialVerticalLoopScrollSettled = true;
+			CompleteInitialVerticalLoopScroll();
 		}
 
 		static bool AreClose(Point first, Point second) =>
