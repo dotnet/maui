@@ -533,11 +533,13 @@ namespace Microsoft.Maui.Handlers
 
 		static bool IsControlWithoutWindowCallbacks(PlatformView control, int depth) =>
 			control is not Platform.NoCaretField { HasMovedToWindowListeners: true }
+			&& control is not Platform.MauiActivityIndicator { HasMovedToWindowListeners: true }
 			&& !control.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(control, depth);
 
 		static bool IsDecorativeControlCandidateType(Type type) =>
 			type == typeof(UIProgressView) || type == typeof(UISlider)
-			|| type == typeof(Platform.MauiPicker) || type == typeof(NativeDatePicker) || type == typeof(NativeTimePicker);
+			|| type == typeof(Platform.MauiPicker) || type == typeof(NativeDatePicker) || type == typeof(NativeTimePicker)
+			|| type == typeof(Platform.MauiActivityIndicator);
 
 		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth, PlatformView? checkedChild = null)
 		{

@@ -4854,29 +4854,32 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("DatePicker", true)]
 	[InlineData("TimePicker", false)]
 	[InlineData("TimePicker", true)]
-	public Task LayoutReplacementOfHiddenTextInputsDoesNotRescanAncestor(string control, bool clipped)
+	[InlineData("ActivityIndicator", false)]
+	[InlineData("ActivityIndicator", true)]
+	public Task LayoutReplacementOfHiddenControlsDoesNotRescanAncestor(string control, bool clipped)
 	{
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
 			handlers.AddHandler<ContentView, CountingContentViewHandler>()));
 
-		View CreateHiddenInput()
+		View CreateHiddenControl()
 		{
-			View input = control switch
+			View view = control switch
 			{
 				"Editor" => new Editor { Placeholder = "Hidden" },
 				"Picker" => new Picker(),
 				"DatePicker" => new DatePicker(),
 				"TimePicker" => new TimePicker(),
+				"ActivityIndicator" => new ActivityIndicator { IsRunning = true },
 				_ => new Entry(),
 			};
-			input.IsVisible = false;
+			view.IsVisible = false;
 			if (clipped)
-				input.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
-			return input;
+				view.Clip = new Microsoft.Maui.Controls.Shapes.RectangleGeometry { Rect = new(0, 0, 20, 20) };
+			return view;
 		}
 		var layout = new VerticalStackLayout();
 		for (int i = 0; i < 16; i++)
-			layout.Add(CreateHiddenInput());
+			layout.Add(CreateHiddenControl());
 		var host = new ContentView { Content = layout };
 		SemanticProperties.SetDescription(host, "Fields");
 
@@ -4886,16 +4889,16 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			var nativeSentinel = CreateHandler<CountedAccessibilityHandler>(sentinel).PlatformView;
 			layout.Insert(0, sentinel);
 			handler.PlatformView.LayoutIfNeeded();
-			var firstInput = Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView);
-			Assert.NotNull(firstInput.Window);
+			var firstControl = Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView);
+			Assert.NotNull(firstControl.Window);
 			using var plainChild = new UIView { Hidden = true };
-			firstInput.AddSubview(plainChild);
+			firstControl.AddSubview(plainChild);
 			Assert.True(handler.PlatformView.IsAccessibilityElement);
 			int updates = handler.SemanticsUpdates;
 			nativeSentinel.HiddenReads = 0;
 
 			for (int i = 1; i < layout.Count; i++)
-				layout[i] = CreateHiddenInput();
+				layout[i] = CreateHiddenControl();
 
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
@@ -4909,7 +4912,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				lifecycle.MovedToWindow += listener;
 				try
 				{
-					layout[1] = CreateHiddenInput();
+					layout[1] = CreateHiddenControl();
 					Assert.True(handler.SemanticsUpdates > updates);
 				}
 				finally
@@ -4926,7 +4929,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 				placeholder.MovedToWindow += listener;
 				try
 				{
-					layout[1] = CreateHiddenInput();
+					layout[1] = CreateHiddenControl();
 					Assert.True(handler.SemanticsUpdates > updates);
 				}
 				finally
@@ -4943,7 +4946,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			};
 			Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView).AddSubview(customChild);
 			Assert.NotNull(customChild.Window);
-			layout[1] = CreateHiddenInput();
+			layout[1] = CreateHiddenControl();
 			Assert.True(handler.SemanticsUpdates > updates);
 			Assert.True(nativeSentinel.IsAccessibilityElement);
 			Assert.False(handler.PlatformView.IsAccessibilityElement);
