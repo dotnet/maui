@@ -1826,8 +1826,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				return false;
 			}
 
+			bool hasSourceResetPositionDebounce = _sourceResetDebounceOrigin >= 0;
 			bool canSupersedePositionDebounce = _scrollDebounce is not null && _gotoPosition < 0 && _scrollToTarget < 0 &&
-				(_sourceResetDebounceOrigin >= 0 || target == _positionDebounceCurrentItem);
+				(hasSourceResetPositionDebounce || target == _positionDebounceCurrentItem);
 			ClearScrollToRange();
 
 			// Only real items can be replayed after resize; leave loop sentinels to UIKit.
@@ -1841,7 +1842,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				// UIKit need not report arrival when a public scroll takes over a pending
 				// Position request but the requested page is already at its destination.
-				bool alreadyAtDestination = canSupersedePositionDebounce && !IsCapturingSourceResetScroll &&
+				bool alreadyAtDestination = canSupersedePositionDebounce &&
+					(!IsCapturingSourceResetScroll || (IsNotifyingSourceReset && hasSourceResetPositionDebounce)) &&
 					target != carousel.Position && (!IsHorizontal || IsHorizontalCenterAlignment(alignment)) &&
 					!IsScrollInteractionActive() && IsAtNativeScrollDestination(target, alignment);
 				if (args.IsAnimated || alreadyAtDestination)
