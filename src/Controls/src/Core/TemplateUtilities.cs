@@ -17,19 +17,35 @@ namespace Microsoft.Maui.Controls
 			element = await GetRealParentAsync(element);
 			while (!Application.IsApplicationOrNull(element))
 			{
-				var controlTemplated = element as IControlTemplated;
-				if (controlTemplated?.ControlTemplate != null)
-				{
-					if (skipCount == 0)
-						return element;
-					skipCount--;
-				}
-				if (element is ContentPresenter)
-					skipCount++;
+				if (IsTemplatedParent(element, ref skipCount))
+					return element;
 				element = await GetRealParentAsync(element);
 			}
 
 			return null;
+		}
+
+		internal static Element FindAttachedTemplatedParent(Element element)
+		{
+			var skipCount = 0;
+			for (var parent = element.RealParent; !Application.IsApplicationOrNull(parent); parent = parent.RealParent)
+				if (IsTemplatedParent(parent, ref skipCount))
+					return parent;
+
+			return null;
+		}
+
+		static bool IsTemplatedParent(Element element, ref int skipCount)
+		{
+			if (element is IControlTemplated { ControlTemplate: not null })
+			{
+				if (skipCount == 0)
+					return true;
+				skipCount--;
+			}
+			if (element is ContentPresenter)
+				skipCount++;
+			return false;
 		}
 
 		public static Task<Element> GetRealParentAsync(Element element)

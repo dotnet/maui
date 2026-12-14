@@ -6389,10 +6389,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(true, false, false, false, false, false, false, true, true)]
 		[InlineData(false, false, false, false, false, false, false, true, true, true)]
 		[InlineData(false, false, false, false, false, false, false, true, true, false, true)]
+		[InlineData(false, false, false, false, false, false, false, true, true, false, false, true)]
 		public void TypedAncestorTwoWayItemRetainsBindingContextChangedOrderWithUnboundItems(bool mutateItems,
 			bool assignItemsSource = false, bool startWithItemsSource = false, bool bindExplicitItems = false, bool bindSelfItems = false,
 			bool bindAncestorItems = false, bool useItemsMultiBinding = false, bool useItemMultiBinding = false, bool useAuxiliary = false,
-			bool useAncestorAuxiliary = false, bool useAncestorElementAuxiliary = false)
+			bool useAncestorAuxiliary = false, bool useAncestorElementAuxiliary = false, bool useTemplatedAuxiliary = false)
 		{
 			var picker = bindSelfItems
 				? new SelfSelectionPicker { Options = new ObservableCollection<string> { "A", "B" } }
@@ -6421,8 +6422,12 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.Items.Add("B");
 			}
 			var previous = new PickerSelectionContext(null, "A") { Caption = "First" };
-			var parent = new PickerOptionsHost { BindingContext = previous, Content = picker };
-			if (useAncestorElementAuxiliary)
+			var parent = new PickerOptionsHost { BindingContext = previous };
+			if (useTemplatedAuxiliary)
+				parent.ControlTemplate = new ControlTemplate(() => picker);
+			else
+				parent.Content = picker;
+			if (useAncestorElementAuxiliary || useTemplatedAuxiliary)
 				parent.AutomationId = "Stable";
 			if (bindAncestorItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items), BindingMode.OneWay,
@@ -6438,7 +6443,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 			if (useItemMultiBinding)
 			{
-				BindingBase auxiliary = useAncestorElementAuxiliary
+				BindingBase auxiliary = useTemplatedAuxiliary
+					? new Binding(nameof(Element.AutomationId), BindingMode.OneWay, source: RelativeBindingSource.TemplatedParent)
+					: useAncestorElementAuxiliary
 					? new Binding(nameof(Element.AutomationId), BindingMode.OneWay,
 						source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost)))
 					: useAncestorAuxiliary
@@ -6450,7 +6457,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				{
 					Bindings = useAuxiliary ? [auxiliary, itemBinding] : [itemBinding],
 					Converter = new PickerItemConverter(sourceIndex: useAuxiliary ? 1 : 0,
-						skipOtherSources: useAncestorAuxiliary || useAncestorElementAuxiliary),
+						skipOtherSources: useAncestorAuxiliary || useAncestorElementAuxiliary || useTemplatedAuxiliary),
 					Mode = BindingMode.TwoWay
 				};
 			}

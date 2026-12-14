@@ -1132,6 +1132,11 @@ namespace Microsoft.Maui.Controls
 		bool HasIndependentAncestorContextSource(BindingBase binding) =>
 			HasAncestorContextSource(binding) && !binding.HasOutgoingBindingContextSource(this);
 
+		bool HasAppliedTemplatedParentSource(BindingBase binding) =>
+			HasTemplatedParentSource(binding) &&
+			TemplateUtilities.FindAttachedTemplatedParent(binding.RelativeSourceTargetOverride ?? this) is { } parent &&
+			binding.HasAppliedSource(parent);
+
 		bool HasOutgoingTwoWayTypedAncestorItemBinding() =>
 			GetTwoWayTypedAncestorItemBinding(out var binding) is { } ancestor &&
 			(binding is MultiBinding
@@ -1144,7 +1149,7 @@ namespace Microsoft.Maui.Controls
 			return GetTwoWayTypedAncestorSelectionBinding(binding, SelectedItemProperty);
 		}
 
-		static TypedBindingBase GetTwoWayTypedAncestorSelectionBinding(BindingBase binding, BindableProperty property)
+		TypedBindingBase GetTwoWayTypedAncestorSelectionBinding(BindingBase binding, BindableProperty property)
 		{
 			if (binding?.GetRealizedMode(property) != BindingMode.TwoWay)
 				return null;
@@ -1160,7 +1165,7 @@ namespace Microsoft.Maui.Controls
 					ancestor ??= candidate;
 				else if (child.Mode is not (BindingMode.OneWay or BindingMode.OneTime) ||
 					(!HasExplicitSource(child) && !HasAncestorContextSource(child) && !HasSelfSource(child) &&
-					 !HasAncestorElementSource(child)))
+					 !HasAncestorElementSource(child) && !HasAppliedTemplatedParentSource(child)))
 					return null;
 			}
 
