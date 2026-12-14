@@ -126,11 +126,8 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 				wrapper.UpdateAccessibilityView();
 				itemsView.AddLogicalChild(view);
 
-				// Sync the CommonStates VSM group to match actual selection state on every
-				// rebind (new or recycled container). GoToState(Normal) only transitions
-				// within the CommonStates VisualStateGroup and cannot affect states in other
-				// groups, so it will not clobber app-defined custom states. This matches the
-				// Selected : Normal contract that Android and iOS both honour.
+				// Keep the selection flag in sync with the visual state on every bind.
+				// The handler uses the flag to detect when an item must leave Selected.
 				if (view is VisualElement visualElement &&
 					itemsView is SelectableItemsView selectableItemsView)
 				{
@@ -139,10 +136,23 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 							? object.Equals(selectableItemsView.SelectedItem, templateContext.Item)
 							: selectableItemsView.SelectedItems.Contains(templateContext.Item));
 
-					VisualStateManager.GoToState(visualElement,
-						isSelected
+					if (visualElement.IsItemSelected != isSelected)
+					{
+						visualElement.IsItemSelected = isSelected;
+
+						if (!isSelected && !visualElement.IsEnabled)
+						{
+							ResetDisabledSelection(visualElement);
+						}
+					}
+					else
+					{
+						// A new or recycled template can need its CommonStates reset even
+						// when the flag already matches the item.
+						VisualStateManager.GoToState(visualElement, isSelected
 							? VisualStateManager.CommonStates.Selected
 							: VisualStateManager.CommonStates.Normal);
+					}
 				}
 
 			}
@@ -283,6 +293,39 @@ internal partial class ItemFactory(ItemsView view) : IElementFactory
 		}
 
 		itemsView.RemoveLogicalChild(wrapperView);
+	}
+
+	static void ResetDisabledSelection(VisualElement element)
+	{
+		if (!element.HasVisualStateGroups())
+			return;
+
+		// Disabled can be active in another group without replacing Selected.
+		var groups = VisualStateManager.GetVisualStateGroups(element);
+		var hasDisabledState = false;
+		var isDisabledStateActive = false;
+		var hasStaleSelection = false;
+		for (var i = 0; i < groups.Count; i++)
+		{
+			var group = groups[i];
+			var currentState = group.CurrentState?.Name;
+			isDisabledStateActive |= currentState == VisualStateManager.CommonStates.Disabled;
+			for (var j = 0; j < group.States.Count; j++)
+			{
+				var name = group.States[j].Name;
+				hasStaleSelection |= currentState == VisualStateManager.CommonStates.Selected &&
+					name == VisualStateManager.CommonStates.Normal;
+				hasDisabledState |= name == VisualStateManager.CommonStates.Disabled;
+			}
+		}
+
+		if ((hasStaleSelection || !hasDisabledState) &&
+			VisualStateManager.GoToState(element, VisualStateManager.CommonStates.Normal) &&
+			isDisabledStateActive)
+		{
+			// Leaving Selected can clear a setter shared with the already-active Disabled state.
+			VisualStateManager.GoToState(element, VisualStateManager.CommonStates.Disabled, force: true);
+		}
 	}
 
 	/// <summary>

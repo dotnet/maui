@@ -7,3 +7,4 @@ override Microsoft.Maui.Platform.MauiSwipeRefreshLayout.BringChildToFront(Androi
 override Microsoft.Maui.Platform.MauiSwipeRefreshLayout.OnNestedScroll(Android.Views.View? target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed, int type, int[]? consumed) -> void
 override Microsoft.Maui.Animations.PlatformTicker.SystemEnabled.get -> bool
 override Microsoft.Maui.Animations.PlatformTicker.SystemEnabled.set -> void
+~override Microsoft.Maui.Platform.WrapperView.DrawShadow(Android.Graphics.Canvas canvas, int viewWidth, int viewHeight) -> void

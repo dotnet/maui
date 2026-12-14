@@ -37,9 +37,10 @@ namespace UITest.Appium
 			{
 				try
 				{
-					FindElement(app, element).Click();
+					FindElementForInteraction(app, element).Click();
 				}
-				catch (StaleElementReferenceException) when (app is AppiumCatalystApp)
+				// On iOS the click fallback taps the center of the same stale element, so re-find it instead.
+				catch (StaleElementReferenceException) when (app is AppiumCatalystApp || app is AppiumIOSApp)
 				{
 					app.WaitForElement(element).Click();
 				}
@@ -60,7 +61,7 @@ namespace UITest.Appium
 				{
 					app.FindElement(query).Tap();
 				}
-				catch (StaleElementReferenceException) when (app is AppiumCatalystApp)
+				catch (StaleElementReferenceException) when (app is AppiumCatalystApp || app is AppiumIOSApp)
 				{
 					app.WaitForElement(query).Tap();
 				}
@@ -74,8 +75,13 @@ namespace UITest.Appium
 		/// <param name="element">Target Element.</param>
 		public static void Click(this IApp app, string element)
 		{
-			RunWithTimeout(() => FindElement(app, element).Click());
+			RunWithTimeout(() => FindElementForInteraction(app, element).Click());
 		}
+
+		static IUIElement FindElementForInteraction(IApp app, string element) =>
+			app.Config.GetProperty<bool>("DirectLaunch")
+				? app.WaitForElement(element)
+				: FindElement(app, element);
 
 		/// <summary>
 		/// Performs a mouse click on the matched element.
@@ -1831,7 +1837,10 @@ namespace UITest.Appium
 		/// <param name="app">Represents the main gateway to interact with an app.</param>
 		public static void CloseApp(this IApp app)
 		{
-			app.CommandExecutor.Execute("closeApp", ImmutableDictionary<string, object>.Empty);
+			var response = app.CommandExecutor.Execute("closeApp", ImmutableDictionary<string, object>.Empty);
+			if (app.Config.GetProperty<bool>("DirectLaunch") && app.GetTestDevice() != TestDevice.Android &&
+				response.Result != CommandResponseResult.Success)
+				throw new InvalidOperationException("App termination failed.");
 		}
 
 		/// <summary>

@@ -132,6 +132,8 @@ namespace Microsoft.Maui.Controls.Platform
 		/// <see langword="false"/> to <see langword="true"/>. The framework does not poll
 		/// <see cref="IModalNavigationPlatform.IsReady"/>, so a platform that defers readiness must
 		/// notify the framework through this method or queued modals will never be presented.
+		/// A newly created platform instance must also request reconciliation once it is ready,
+		/// including when it is already ready when attached, if retained modal requests need presentation.
 		/// </para>
 		/// <para>
 		/// This is safe to call from any thread. When the caller is not already on the window's UI
