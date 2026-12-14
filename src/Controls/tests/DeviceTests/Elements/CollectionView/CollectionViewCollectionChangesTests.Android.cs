@@ -3611,8 +3611,12 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepScrollOffset)]
 		[InlineData(true, true, ItemsUpdatingScrollMode.KeepItemsInView)]
 		[InlineData(false, true, ItemsUpdatingScrollMode.KeepScrollOffset, ScrollAnchorMode.Start)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start, false)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepItemsInView, ScrollAnchorMode.Start, true)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepLastItemInView, ScrollAnchorMode.Start, false)]
+		[InlineData(false, true, ItemsUpdatingScrollMode.KeepLastItemInView, ScrollAnchorMode.Start, true)]
 		public Task MainThreadGroupRemovalOvertakesOnlyIndependentReplacement(bool sameGroup, bool otherGroup,
-			ItemsUpdatingScrollMode scrollMode, ScrollAnchorMode anchorMode = ScrollAnchorMode.None)
+			ItemsUpdatingScrollMode scrollMode, ScrollAnchorMode anchorMode = ScrollAnchorMode.None, bool synchronous = false)
 		{
 			var first = new ObservableCollection<string> { "a", "b", "c" };
 			var second = new ObservableCollection<string> { "d", "e" };
@@ -3635,13 +3639,26 @@ namespace Microsoft.Maui.DeviceTests
 						if (otherGroup)
 							second[0] = "x";
 					}).GetAwaiter().GetResult();
-					first.RemoveAt(1);
+					const string switchName = ItemsViewCollectionChangedDispatcher.SynchronousAppendSwitch;
+					AppContext.TryGetSwitch(switchName, out var previous);
+					AppContext.SetSwitch(switchName, synchronous);
+					try
+					{
+						first.RemoveAt(1);
+					}
+					finally
+					{
+						AppContext.SetSwitch(switchName, previous);
+					}
 
-					Assert.Equal(sameGroup ? 5 : 4, adapter.ItemCount);
-					Assert.Equal(sameGroup ? 1 : -1, adapter.GetPositionForItem("b"));
-					Assert.Equal(sameGroup ? Array.Empty<string>() : new[] { "remove:1:1|a,c,d,e" }, observer.Events);
+					var inline = !sameGroup &&
+						(anchorMode == ScrollAnchorMode.None || scrollMode == ItemsUpdatingScrollMode.KeepScrollOffset || synchronous);
+					Assert.Equal(inline ? 4 : 5, adapter.ItemCount);
+					Assert.Equal(inline ? -1 : 1, adapter.GetPositionForItem("b"));
+					Assert.Equal(inline ? new[] { "remove:1:1|a,c,d,e" } : Array.Empty<string>(), observer.Events);
 					await DispatchBarrier(view);
-					Assert.Equal(!sameGroup ? new[] { "remove:1:1|a,c,d,e", "change:2:1|a,c,x,e" } :
+					Assert.Equal(inline ? new[] { "remove:1:1|a,c,d,e", "change:2:1|a,c,x,e" } :
+						!sameGroup ? new[] { "change:3:1|a,b,c,x,e", "remove:1:1|a,c,x,e" } :
 						otherGroup ? new[] { "change:1:1|a,y,c,d,e", "change:3:1|a,y,c,x,e", "remove:1:1|a,c,x,e" } :
 						new[] { "change:2:1|a,b,y,d,e", "remove:1:1|a,y,d,e" }, observer.Events);
 					Assert.Equal(first.Concat(second), Items(adapter.ItemsSource));

@@ -1309,7 +1309,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		{
 			if (_collectionView is not { IsGrouped: true } view ||
 				(view.AnchorMode != ScrollAnchorMode.None &&
-				 (!HasScrollAnchor(view) || view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset)) ||
+				 (!HasScrollAnchor(view) ||
+				  (view.ItemsUpdatingScrollMode != ItemsUpdatingScrollMode.KeepScrollOffset && !IsSynchronousAppendEnabled()))) ||
 				snapshot.OriginalCollection is not IList || _pendingMainThreadChangeCount != 0 ||
 				_pending.Count == 0 || _pending.Count != _pendingChangeCount || GroupedSource is not { } grouped)
 				return false;
