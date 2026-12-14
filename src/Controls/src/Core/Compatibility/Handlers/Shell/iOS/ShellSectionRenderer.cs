@@ -730,7 +730,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			}
 		}
 
-		static Task<bool> WaitForNavigationTransitionAsync(UINavigationController navigationController, bool animated, bool hasPoppedViewControllers)
+		internal virtual Task<bool> WaitForNavigationTransitionAsync(UINavigationController navigationController, bool animated, bool hasPoppedViewControllers)
 		{
 			if (!animated || !hasPoppedViewControllers || navigationController.GetTransitionCoordinator() is not { } transitionCoordinator)
 			{

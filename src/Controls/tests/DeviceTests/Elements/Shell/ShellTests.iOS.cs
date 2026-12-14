@@ -2832,6 +2832,67 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DisposedMoreTabCompletesPopToRootAndDisposesRemovedPages()
+		{
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+				handlers.AddHandler(typeof(Shell), typeof(HeldPopShellRenderer))));
+			var shell = await CreateShellAsync(AddMoreTabs);
+
+			await CreateHandlerAndAddToWindow<HeldPopShellRenderer>(shell, async handler =>
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+				var section = shell.CurrentItem.CurrentItem;
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(((IShellContext)handler).CurrentShellItemRenderer.ViewController);
+				var renderer = Assert.IsType<HeldPopSectionRenderer>(tabBar.ViewControllers[5]);
+				var more = tabBar.MoreNavigationController;
+				var root = renderer.ViewControllers[0];
+				await AssertEventually(() => more.TopViewController == root);
+
+				var first = new ContentPage();
+				var second = new ContentPage();
+				await shell.Navigation.PushAsync(first, false).WaitAsync(TimeSpan.FromSeconds(5));
+				var firstHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(first.Handler);
+				await AssertEventually(() => more.TopViewController == firstHandler.ViewController);
+				await shell.Navigation.PushAsync(second, false).WaitAsync(TimeSpan.FromSeconds(5));
+				var secondHandler = Assert.IsAssignableFrom<IPlatformViewHandler>(second.Handler);
+				await AssertEventually(() => more.TopViewController == secondHandler.ViewController);
+				var firstTracker = Assert.Single(handler.Trackers, tracker => ((IShellPageRendererTracker)tracker).Page == first);
+				var secondTracker = Assert.Single(handler.Trackers, tracker => ((IShellPageRendererTracker)tracker).Page == second);
+
+				var transition = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+				var requestStarted = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+				renderer.HeldPopToRootTransition = transition.Task;
+				renderer.HeldPopToRootRequest = requestStarted;
+				int popToRootCalls = renderer.PopToRootCalls;
+				var popToRoot = shell.Navigation.PopToRootAsync(true);
+				var request = await requestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal(popToRootCalls + 1, renderer.PopToRootCalls);
+				Assert.Same(more, renderer.HeldPopToRootNavigationController);
+				Assert.Same(secondHandler.ViewController, more.TopViewController);
+				Assert.Single(section.Stack);
+				Assert.NotNull(request);
+				Assert.False(request.IsCompleted);
+				Assert.False(firstTracker.IsDisposed);
+				Assert.False(secondTracker.IsDisposed);
+				Assert.NotNull(firstHandler.PlatformView);
+				Assert.NotNull(secondHandler.PlatformView);
+
+				((IElementHandler)handler).DisconnectHandler();
+
+				await popToRoot.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(request.IsCompletedSuccessfully);
+				Assert.False(transition.Task.IsCompleted);
+				Assert.Null(renderer.ShellSection);
+				Assert.True(firstTracker.IsDisposed);
+				Assert.True(secondTracker.IsDisposed);
+				Assert.Null(firstHandler.PlatformView);
+				Assert.Null(secondHandler.PlatformView);
+			});
+		}
+
+		[Fact]
 		public async Task DisposedShellSectionCompletesPopAndDisposesRemovedPageTracker()
 		{
 			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
@@ -2899,6 +2960,9 @@ namespace Microsoft.Maui.DeviceTests
 			public bool HandlePopWithoutBase { get; set; }
 			public bool HandlePushWithoutBase { get; set; }
 			public Task PopRequested => _popRequested.Task;
+			public Task<bool>? HeldPopToRootTransition { get; set; }
+			public TaskCompletionSource<Task>? HeldPopToRootRequest { get; set; }
+			public UINavigationController? HeldPopToRootNavigationController { get; private set; }
 			public int PopToRootCalls { get; private set; }
 			public int PopCalls { get; private set; }
 
@@ -2918,7 +2982,26 @@ namespace Microsoft.Maui.DeviceTests
 			public override UIViewController[] PopToRootViewController(bool animated)
 			{
 				PopToRootCalls++;
+				// Skip native navigation so Shell disposal owns completion of the held request.
+				if (HeldPopToRootTransition is not null)
+					return Array.Empty<UIViewController>();
+
 				return base.PopToRootViewController(animated);
+			}
+
+			protected override void OnPopToRootRequested(NavigationRequestedEventArgs e)
+			{
+				base.OnPopToRootRequested(e);
+				HeldPopToRootRequest?.TrySetResult(e.Task);
+			}
+
+			internal override Task<bool> WaitForNavigationTransitionAsync(UINavigationController navigationController, bool animated, bool hasPoppedViewControllers)
+			{
+				if (HeldPopToRootTransition is not { } transition)
+					return base.WaitForNavigationTransitionAsync(navigationController, animated, hasPoppedViewControllers);
+
+				HeldPopToRootNavigationController = navigationController;
+				return transition;
 			}
 
 			public override UIViewController PopViewController(bool animated)
