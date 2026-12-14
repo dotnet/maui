@@ -147,7 +147,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 	protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
 	{
-		if (!_suppressNotifications)
+		if (!_suppressNotifications && !_resetAfterGroupUpdate)
 		{
 			base.OnCollectionChanged(e);
 		}
@@ -1151,9 +1151,22 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 						break;
 				}
 
-				// A subscriber may change the source before all occurrences have been updated.
-				if (--remainingOccurrences == 0 || _resetAfterGroupUpdate || _isCleanedUp)
+				if (--remainingOccurrences == 0 || _isCleanedUp)
 					return;
+
+				// A pending outer edit still needs the captured child change applied to every
+				// retained occurrence. The recovery reset replaces further scoped notifications.
+				if (_resetAfterGroupUpdate)
+				{
+					if (group is IList || _pendingGroupChanges is null)
+						return;
+
+					foreach (var (outerChange, changedGroup) in _pendingGroupChanges)
+					{
+						if (outerChange?.Action == NotifyCollectionChangedAction.Reset || ReferenceEquals(changedGroup, group))
+							return;
+					}
+				}
 			}
 
 			flatIndex += entry.ItemCount;

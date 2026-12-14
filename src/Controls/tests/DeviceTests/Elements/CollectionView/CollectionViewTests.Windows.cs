@@ -1211,6 +1211,64 @@ namespace Microsoft.Maui.DeviceTests
 				}
 			});
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ReentrantOuterAddCompletesRepeatedDeferredGroupUpdate(bool queueAnotherChildEdit) =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				var repeated = new ProjectingNotifyingGroup(1);
+				var unaffected = new ProjectingNotifyingGroup(3);
+				var groups = new ObservableCollection<IEnumerable> { repeated, repeated, unaffected };
+				var owner = new CollectionView();
+				owner.ItemTapped += (_, _) => { };
+				var projection = new GroupedItemTemplateCollection2(groups, null, null, null, owner);
+				try
+				{
+					var firstOccurrence = projection[0];
+					var secondOccurrence = projection[1];
+					var unaffectedRow = projection[2];
+					var actions = new List<NotifyCollectionChangedAction>();
+					projection.CollectionChanged += (_, e) =>
+					{
+						actions.Add(e.Action);
+						if (actions.Count == 1 && e.Action == NotifyCollectionChangedAction.Add)
+						{
+							if (queueAnotherChildEdit)
+							{
+								var worker = new System.Threading.Thread(() => repeated.AddRange(2, [4]));
+								worker.Start();
+								Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+							}
+							groups.Add(new[] { "New group item" });
+						}
+					};
+
+					repeated.AddRange(1, [2]);
+
+					Assert.Equal(new[] { NotifyCollectionChangedAction.Add, NotifyCollectionChangedAction.Reset }, actions);
+					Assert.Equal(new[] { "Item 1", "Item 2", "Item 1", "Item 2", "Item 3", "New group item" },
+						projection.Select(item => item?.ToString()));
+					Assert.Same(firstOccurrence, projection[0]);
+					Assert.Same(secondOccurrence, projection[2]);
+					Assert.Same(unaffectedRow, projection[4]);
+
+					if (queueAnotherChildEdit)
+					{
+						var drained = new TaskCompletionSource();
+						Assert.True(owner.Dispatcher.Dispatch(() => drained.SetResult()));
+						await drained.Task;
+						Assert.Equal(new[] { "Item 1", "Item 2", "Item 4", "Item 1", "Item 2", "Item 4", "Item 3", "New group item" },
+							projection.Select(item => item?.ToString()));
+					}
+				}
+				finally
+				{
+					projection.CleanUp();
+					GC.KeepAlive(owner);
+				}
+			});
+
 		[Fact]
 		public Task ReentrantOuterResetRefreshesDeferredRowsEvenWhenTheGroupIsUnchanged() =>
 			InvokeOnMainThreadAsync(() =>
