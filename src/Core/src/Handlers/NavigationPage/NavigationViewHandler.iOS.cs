@@ -544,7 +544,7 @@ namespace Microsoft.Maui.Handlers
 
 					handler.NavigationStack = pendingStack;
 					if (completedNativePops is not null)
-						ControlsConfiguration?.OnNativePopsReconciled?.Invoke(navigationView, completedNativePops, pendingStack[0]);
+						ControlsConfiguration?.OnNativePopsReconciled?.Invoke(navigationView, completedNativePops, pendingStack[0], false);
 					if (((IElementHandler)handler).VirtualView != navigationView)
 						return;
 					navigationView.NavigationFinished(pendingStack);
@@ -603,7 +603,8 @@ namespace Microsoft.Maui.Handlers
 							filteredStack.Add(view);
 					}
 
-					remainingStack = filteredStack.Count == 0 ? handler.NavigationStack : filteredStack;
+					bool retainedNativeRoot = filteredStack.Count == 0;
+					remainingStack = retainedNativeRoot ? handler.NavigationStack : filteredStack;
 					if (ControlsConfiguration?.OnNativePopsReconciled is { } reconcileNativePops)
 					{
 						// A page already absent from the managed request was removed by
@@ -616,7 +617,7 @@ namespace Microsoft.Maui.Handlers
 						}
 
 						if (nativeOnlyPops is not null)
-							reconcileNativePops(navigationView, nativeOnlyPops, handler.NavigationStack[0]);
+							reconcileNativePops(navigationView, nativeOnlyPops, handler.NavigationStack[0], retainedNativeRoot);
 					}
 				}
 
@@ -826,8 +827,9 @@ namespace Microsoft.Maui.Handlers
 
 		/// <summary>
 		/// Reconciles completed native removals before managed navigation advances its queue.
+		/// The final argument indicates whether the deferred request kept the native root to avoid an empty stack.
 		/// </summary>
-		public Action<IStackNavigationView, IReadOnlyList<IView>, IView>? OnNativePopsReconciled { get; init; }
+		public Action<IStackNavigationView, IReadOnlyList<IView>, IView, bool>? OnNativePopsReconciled { get; init; }
 
 		/// <summary>
 		/// Indicates whether Controls has a speculative stack for requests waiting behind the active request.

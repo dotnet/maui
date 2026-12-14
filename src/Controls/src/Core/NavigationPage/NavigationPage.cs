@@ -616,13 +616,14 @@ namespace Microsoft.Maui.Controls
 				(_pagesAddedDuringNavigation ??= new()).Add(page);
 		}
 
-		void ReconcileNativePopsInQueuedNavigation(IReadOnlyList<IView> poppedPages, Page nativeRoot)
+		void ReconcileNativePopsInQueuedNavigation(IReadOnlyList<IView> poppedPages, Page nativeRoot, bool retainedNativeRoot)
 		{
 			// NavigationFinished preserves the speculative stack while requests are queued.
 			// Remove only the pages that UIKit popped, not the queued requests' changes.
 			if (_waitingCount <= 1)
 				return;
 
+			bool restoreNativeRoot = retainedNativeRoot && !InternalChildren.Contains(nativeRoot);
 			for (int i = 0; i < poppedPages.Count; i++)
 			{
 				var poppedPage = (Page)poppedPages[i];
@@ -630,13 +631,23 @@ namespace Microsoft.Maui.Controls
 				if (_pagesAddedDuringNavigation?.Contains(poppedPage) == true)
 					continue;
 
-				if (InternalChildren.Count == 1 && InternalChildren[0] == poppedPage)
+				int index = restoreNativeRoot ? InternalChildren.IndexOf(poppedPage) : -1;
+				if (index >= 0)
+				{
+					// Replace the popped page in place so queued inserts and pushes keep their order.
+					InternalChildren.Insert(index, nativeRoot);
+					restoreNativeRoot = false;
+				}
+				else if (InternalChildren.Count == 1 && InternalChildren[0] == poppedPage)
 					InternalChildren.Insert(0, nativeRoot);
 
 				RemoveFromInnerChildren(poppedPage);
 			}
 
-			if (!InternalChildren.Contains(RootPage))
+			if (restoreNativeRoot)
+				InternalChildren.Insert(0, nativeRoot);
+
+			if (RootPage != InternalChildren[0])
 				RootPage = (Page)InternalChildren[0];
 			if (!InternalChildren.Contains(CurrentPage))
 				CurrentPage = (Page)InternalChildren[InternalChildren.Count - 1];

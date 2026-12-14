@@ -37,10 +37,10 @@ namespace Microsoft.Maui.Controls
 				NavigationBarType = typeof(Handlers.Compatibility.MauiNavigationBar),
 				CreateViewControllerForPage = NavigationViewHandlerToolbarHelper.CreateViewControllerForPage,
 				HasQueuedNavigation = static navigationView => navigationView is NavigationPage { _waitingCount: > 1 },
-				OnNativePopsReconciled = static (navigationView, poppedPages, nativeRoot) =>
+				OnNativePopsReconciled = static (navigationView, poppedPages, nativeRoot, retainedNativeRoot) =>
 				{
 					if (navigationView is NavigationPage navPage && nativeRoot is Page page)
-						navPage.ReconcileNativePopsInQueuedNavigation(poppedPages, page);
+						navPage.ReconcileNativePopsInQueuedNavigation(poppedPages, page, retainedNativeRoot);
 				},
 				OnNativePopCompleted = (navigationView, poppedPage) =>
 				{

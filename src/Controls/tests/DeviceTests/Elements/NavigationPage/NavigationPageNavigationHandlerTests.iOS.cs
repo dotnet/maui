@@ -81,6 +81,65 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task RemovingRootDuringNativePopPreservesQueuedPages(bool queueInsert)
+		{
+			SetupBuilder();
+			var root = new ContentPage();
+			var detail = new ContentPage();
+			var next = new ContentPage();
+			var inserted = new ContentPage();
+			var navPage = new NavigationPage(root);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				await navPage.PushAsync(detail).WaitAsync(TimeSpan.FromSeconds(5));
+				var navController = (UINavigationController)((IPlatformViewHandler)navPage.Handler).ViewController;
+				var rootController = navController.ViewControllers[0];
+				var detailController = navController.ViewControllers[1];
+				var rootHandler = root.Handler;
+				var navDelegate = navController.Delegate;
+
+				navController.Delegate = null!;
+				try
+				{
+					Assert.Same(detailController, navController.PopViewController(animated: false));
+					navPage.Navigation.RemovePage(root);
+					if (queueInsert)
+						navPage.Navigation.InsertPageBefore(inserted, detail);
+
+					var push = navPage.PushAsync(next, animated: false);
+					Assert.False(push.IsCompleted);
+					Assert.Equal(queueInsert ? new Page[] { inserted, detail, next } : new Page[] { detail, next },
+						navPage.Navigation.NavigationStack);
+
+					navDelegate.DidShowViewController(navController, rootController, false);
+					var expectedStack = queueInsert ? new Page[] { inserted, root, next } : new Page[] { root, next };
+					await AssertEventually(() => navController.ViewControllers.Length == expectedStack.Length);
+					Assert.Equal(expectedStack, navPage.Navigation.NavigationStack);
+					Assert.Same(rootController, navController.ViewControllers[queueInsert ? 1 : 0]);
+
+					navDelegate.DidShowViewController(navController, navController.TopViewController, false);
+					await push.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.Equal(expectedStack, navPage.Navigation.NavigationStack);
+					Assert.Same(expectedStack[0], navPage.RootPage);
+					Assert.Same(next, navPage.CurrentPage);
+					Assert.Same(navPage, root.Parent);
+					Assert.NotNull(rootHandler);
+					Assert.Same(rootHandler, root.Handler);
+					Assert.Null(detail.Parent);
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
 		[Fact]
 		public async Task RemovingNonVisibleRootDisconnectsItsHandler()
 		{
