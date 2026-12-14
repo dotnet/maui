@@ -437,7 +437,7 @@ namespace Microsoft.Maui.Handlers
 					&& !view.IsFirstResponder && !Platform.SemanticExtensions.IsAccessibleBranch(view)
 					&& HasNoCustomWindowCallbacksInSubviews(view, depth);
 
-			if (type == typeof(UIProgressView) || type == typeof(UISlider) || type == typeof(Platform.MauiPicker))
+			if (IsDecorativeControlCandidateType(type))
 				return !Platform.SemanticExtensions.IsAccessibleBranch(view) && IsControlWithoutWindowCallbacks(view, depth);
 
 			if (view is Platform.MauiCheckBox checkBox)
@@ -456,8 +456,7 @@ namespace Microsoft.Maui.Handlers
 					return false;
 
 				var wrapped = wrappedSubviews[0];
-				if ((wrapped.GetType() == typeof(UIProgressView) || wrapped.GetType() == typeof(UISlider)
-						|| wrapped.GetType() == typeof(Platform.MauiPicker))
+				if (IsDecorativeControlCandidateType(wrapped.GetType())
 					&& !Platform.SemanticExtensions.IsAccessibleBranch(wrapper))
 					return IsControlWithoutWindowCallbacks(wrapped, depth + 1);
 
@@ -531,6 +530,10 @@ namespace Microsoft.Maui.Handlers
 		static bool IsControlWithoutWindowCallbacks(PlatformView control, int depth) =>
 			control is not Platform.NoCaretField { HasMovedToWindowListeners: true }
 			&& !control.IsFirstResponder && HasNoCustomWindowCallbacksInSubviews(control, depth);
+
+		static bool IsDecorativeControlCandidateType(Type type) =>
+			type == typeof(UIProgressView) || type == typeof(UISlider)
+			|| type == typeof(Platform.MauiPicker) || type == typeof(NativeDatePicker);
 
 		static bool HasNoCustomWindowCallbacksInSubviews(PlatformView view, int depth, PlatformView? checkedChild = null)
 		{

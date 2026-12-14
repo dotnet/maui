@@ -4785,6 +4785,8 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData("Editor", true)]
 	[InlineData("Picker", false)]
 	[InlineData("Picker", true)]
+	[InlineData("DatePicker", false)]
+	[InlineData("DatePicker", true)]
 	public Task LayoutReplacementOfHiddenTextInputsDoesNotRescanAncestor(string control, bool clipped)
 	{
 		EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(static handlers =>
@@ -4796,6 +4798,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			{
 				"Editor" => new Editor { Placeholder = "Hidden" },
 				"Picker" => new Picker(),
+				"DatePicker" => new DatePicker(),
 				_ => new Entry(),
 			};
 			input.IsVisible = false;
@@ -4829,17 +4832,22 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			Assert.Equal(updates, handler.SemanticsUpdates);
 			Assert.InRange(nativeSentinel.HiddenReads, 0, 4);
 
-			var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(layout[1].Handler!.PlatformView);
 			EventHandler listener = static (_, _) => { };
-			lifecycle.MovedToWindow += listener;
-			try
+#if MACCATALYST
+			if (control != "DatePicker") // Catalyst uses a UIKit UIDatePicker without the MAUI lifecycle event.
+#endif
 			{
-				layout[1] = CreateHiddenInput();
-				Assert.True(handler.SemanticsUpdates > updates);
-			}
-			finally
-			{
-				lifecycle.MovedToWindow -= listener;
+				var lifecycle = Assert.IsAssignableFrom<IUIViewLifeCycleEvents>(layout[1].Handler!.PlatformView);
+				lifecycle.MovedToWindow += listener;
+				try
+				{
+					layout[1] = CreateHiddenInput();
+					Assert.True(handler.SemanticsUpdates > updates);
+				}
+				finally
+				{
+					lifecycle.MovedToWindow -= listener;
+				}
 			}
 
 			if (control == "Editor")
@@ -4860,10 +4868,18 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 			}
 
 			updates = handler.SemanticsUpdates;
-			using var customChild = new AccessibilityWindowCallbackView { Hidden = true };
+			using var customChild = new AccessibilityWindowCallbackView
+			{
+				Hidden = true,
+				OnDetach = () => nativeSentinel.IsAccessibilityElement = true,
+			};
 			Assert.IsAssignableFrom<UIView>(layout[1].Handler!.PlatformView).AddSubview(customChild);
+			Assert.NotNull(customChild.Window);
 			layout[1] = CreateHiddenInput();
 			Assert.True(handler.SemanticsUpdates > updates);
+			Assert.True(nativeSentinel.IsAccessibilityElement);
+			Assert.False(handler.PlatformView.IsAccessibilityElement);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
 		});
 	}
 
