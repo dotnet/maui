@@ -482,6 +482,58 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task HeldPushPoppedAfterWillShowCompletesAtRoot()
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				RegisterCommonHandlers(handlers);
+				handlers.AddHandler(typeof(Toolbar), typeof(ToolbarHandler));
+				handlers.AddHandler(typeof(NavigationPage), typeof(QueuedPushNavigationHandler));
+			}));
+			var root = new ContentPage();
+			var next = new ContentPage();
+			var navPage = new NavigationPage(root);
+
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(navPage), async _ =>
+			{
+				await OnNavigatedToAsync(root);
+				var handler = Assert.IsType<QueuedPushNavigationHandler>(navPage.Handler);
+				var navController = Assert.IsAssignableFrom<UINavigationController>(((IPlatformViewHandler)handler).ViewController);
+				var navDelegate = navController.Delegate;
+				var rootController = Assert.Single(navController.ViewControllers);
+
+				navController.Delegate = null!;
+				try
+				{
+					handler.HoldPush = true;
+					var push = navPage.PushAsync(next, animated: false);
+					var nextController = handler.HeldController;
+					Assert.NotNull(nextController);
+					Assert.DoesNotContain(nextController, navController.ViewControllers);
+					Assert.False(push.IsCompleted);
+
+					handler.ReleasePush(nextController);
+					Assert.Same(nextController, navController.TopViewController);
+					navDelegate.WillShowViewController(navController, nextController, false);
+					Assert.Same(nextController, navController.PopViewController(animated: false));
+					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
+
+					// UIKit never delivers DidShow for the interrupted push.
+					navDelegate.DidShowViewController(navController, rootController, false);
+					await push.WaitAsync(TimeSpan.FromSeconds(5));
+
+					Assert.Same(root, Assert.Single(navPage.Navigation.NavigationStack));
+					Assert.Same(root, navPage.CurrentPage);
+					Assert.Same(rootController, Assert.Single(navController.ViewControllers));
+				}
+				finally
+				{
+					navController.Delegate = navDelegate;
+				}
+			});
+		}
+
+		[Fact]
 		public async Task NativePopsDiscoveredWhilePushIsHeldFireInChronologicalOrder()
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
