@@ -507,8 +507,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				current is { ItemsLayout: LinearItemsLayout } &&
 				(negativePeek
 					? ItemsSource is { ItemCount: 1 } && CollectionView.Window is not null
-					: verticalPeek >= 0 && (!current.Loop || ItemsSource is { ItemCount: 1 } ||
-						(current.PeekAreaInsets.Top == 0 && current.PeekAreaInsets.Bottom == 0))) &&
+					: verticalPeek >= 0 && (!current.Loop || ItemsSource is { ItemCount: 1 } || verticalPeek == 0)) &&
 				!_orientationChangePending && !_isRotating && !_isResizing && _positionBeforeBoundsChange < 0 &&
 				_gotoPosition < 0 && _scrollToTarget < 0 && _scrollDebounce is null && !IsScrollInteractionActive();
 			// Only peek along the paging axis changes the first page's native offset.
