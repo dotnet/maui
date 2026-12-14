@@ -39,7 +39,8 @@ namespace UITest.Appium
 				{
 					FindElementForInteraction(app, element).Click();
 				}
-				catch (StaleElementReferenceException) when (app is AppiumCatalystApp)
+				// On iOS the click fallback taps the center of the same stale element, so re-find it instead.
+				catch (StaleElementReferenceException) when (app is AppiumCatalystApp || app is AppiumIOSApp)
 				{
 					app.WaitForElement(element).Click();
 				}
@@ -60,7 +61,7 @@ namespace UITest.Appium
 				{
 					app.FindElement(query).Tap();
 				}
-				catch (StaleElementReferenceException) when (app is AppiumCatalystApp)
+				catch (StaleElementReferenceException) when (app is AppiumCatalystApp || app is AppiumIOSApp)
 				{
 					app.WaitForElement(query).Tap();
 				}
