@@ -4312,6 +4312,55 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(0, 1, true)]
+		[InlineData(0, 2, false)]
+		[InlineData(2, 1, false)]
+		public Task ObserverRemovalOvertakesOnlyEarlierBackgroundReplacements(int first, int second, bool inline)
+		{
+			var items = new ObservableCollection<object> { "a", "b", "c" };
+			var view = CreateCollectionView(items);
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				int countInObserver = -1;
+				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
+					onFirstChange: _ =>
+					{
+						items.RemoveAt(2);
+						countInObserver = adapter.ItemCount;
+					});
+				recycler.SetAdapter(null);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					Task.Run(() =>
+					{
+						items[first] = "x";
+						items[second] = "y";
+					}).GetAwaiter().GetResult();
+
+					await DispatchBarrier(view);
+					Assert.Equal(inline ? 2 : 3, countInObserver);
+					Assert.Equal(inline
+						? new[] { $"change:{first}:1|count=3", "remove:2:1|count=2", $"change:{second}:1|count=2" }
+						: new[] { $"change:{first}:1|count=3", $"change:{second}:1|count=3", "remove:2:1|count=2" },
+						observer.Events);
+					Assert.Equal(items, Items(adapter.ItemsSource));
+					Layout(recycler);
+					Assert.False(observer.NotifiedDuringLayout);
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(1, true)]
 		[InlineData(2, false)]
 		public Task MainThreadRemovalBehindMoveAlsoRespectsPendingReplacementRange(int replaceAt, bool inline)

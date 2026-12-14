@@ -49,6 +49,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		int _pendingReentrantReplacementCount;
 		bool _deliveringBackgroundChange;
 		bool _deliveringBackgroundInsertion;
+		MarshalingObservableCollection? _backgroundReplacementSnapshot;
+		int _backgroundReplacementEnd;
 		bool _deliveringMainThreadChange;
 		bool _deliveringSelection;
 		bool _reorderingPlainGroup;
@@ -1222,7 +1224,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			if (deliverInline)
 			{
 				reorderRemoval?.Invoke();
-				action();
+				if (_backgroundReplacementSnapshot is { } backgroundReplacement)
+				{
+					// A nested notification may still be visiting observers for a different range.
+					_backgroundReplacementSnapshot = null;
+					try
+					{
+						action();
+					}
+					finally
+					{
+						_backgroundReplacementSnapshot = backgroundReplacement;
+					}
+				}
+				else
+					action();
 				return true;
 			}
 
@@ -1433,10 +1449,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None };
 
 		bool CanDeliverRemovalInline(MarshalingObservableCollection snapshot, NotifyCollectionChangedEventArgs change) =>
-			!_deliveringBackgroundChange && !_deliveringMainThreadChange && !_deliveringSelection && !IsReorderingAhead &&
+			!_deliveringMainThreadChange && !_deliveringSelection && !IsReorderingAhead &&
 			_indexScroll is null &&
 			change is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems.Count: > 0 } &&
 			change.OldStartingIndex <= snapshot.Count - change.OldItems!.Count &&
+			(!_deliveringBackgroundChange ||
+			 (_collectionView is { IsGrouped: false, AnchorMode: ScrollAnchorMode.None,
+				ItemsUpdatingScrollMode: ItemsUpdatingScrollMode.KeepScrollOffset } &&
+			  snapshot.OriginalCollection is IList && ReferenceEquals(snapshot, _backgroundReplacementSnapshot) &&
+			  _backgroundReplacementEnd <= change.OldStartingIndex)) &&
 			((_collectionView is { } view &&
 			  ((view.AnchorMode == ScrollAnchorMode.None &&
 				view.ItemsUpdatingScrollMode is ItemsUpdatingScrollMode.KeepScrollOffset or ItemsUpdatingScrollMode.KeepItemsInView or ItemsUpdatingScrollMode.KeepLastItemInView) ||
@@ -1450,7 +1471,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				  allowKeepLastItemInView: position >= 0 && change.OldStartingIndex > position &&
 					  snapshot.OriginalCollection is IList))) &&
 			((HasOnlyBackgroundReplacements(snapshot) && _replacementMaxEnd <= change.OldStartingIndex) ||
-			 CanRemoveAheadOfBackgroundMoves(snapshot, change.OldStartingIndex) ||
+			 (!_deliveringBackgroundChange && CanRemoveAheadOfBackgroundMoves(snapshot, change.OldStartingIndex)) ||
 			 CanRemoveAheadOfOtherChildReplacements(snapshot));
 
 		bool CanRemoveAheadOfBackgroundMoves(MarshalingObservableCollection snapshot, int index)
@@ -1773,6 +1794,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						_deliveringBackgroundChange = pending.Kind == PendingKind.BackgroundChange;
 						_deliveringBackgroundInsertion = _deliveringBackgroundChange && pending.Change?.Action == NotifyCollectionChangedAction.Add;
+						if (_deliveringBackgroundChange && pending.Change is { } replacement && IsIndexedReplacement(replacement))
+						{
+							_backgroundReplacementSnapshot = pending.Snapshot;
+							_backgroundReplacementEnd = replacement.NewStartingIndex + replacement.NewItems!.Count;
+						}
 						_deliveringMainThreadChange = pending.Kind is PendingKind.MainThreadChange or PendingKind.ReentrantReplacement;
 						_deliveringSelection = pending.Kind == PendingKind.Selection;
 						if (_indexScroll is { Index: >= 0 } scroll && pending.Change is { } change &&
@@ -1787,6 +1813,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					{
 						_deliveringBackgroundChange = false;
 						_deliveringBackgroundInsertion = false;
+						_backgroundReplacementSnapshot = null;
 						_deliveringMainThreadChange = false;
 						_deliveringSelection = false;
 					}
