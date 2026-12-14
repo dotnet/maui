@@ -152,8 +152,7 @@ namespace Microsoft.Maui.Platform
 
 			CrossPlatformArrange(destination);
 
-			// Overlap-based safe-area padding is recomputed on an inset dispatch, a SafeAreaEdges change, or a
-			// config change — never on a plain resize. Re-request insets when an eligible safe-area view resizes. See #36269.
+			// Overlap-based padding otherwise stays stale after a safe-area view resizes. See #36269.
 			if (_isInsetListenerSet &&
 				(_didSafeAreaEdgeConfigurationChange ||
 					(changed && SafeAreaExtensions.ShouldReapplyInsetsForResize(CrossPlatformLayout, this))))

@@ -41,13 +41,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		bool _measureInvalidated;
 		bool _needsArrange;
 		bool _hasArrangedSize;
+		bool _hasNativeBoundsSize;
 		bool _isArranging;
 		bool _invalidatedDuringArrange;
 		bool _requiresSafeAreaReconciliation;
 		Size _measuredSize;
 		Size _cachedConstraints;
 		Size _lastArrangedSize;
-		WeakReference<object> _itemsSource;
+		Size _lastNativeBoundsSize;
+		nfloat _lastArrangedContentWidth;
 
 		// Indicates the cell is being used as a supplementary view (group header/footer)
 		internal bool isSupplementaryView = false;
@@ -82,6 +84,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		[UnconditionalSuppressMessage("Memory", "MEM0002", Justification = "Proven safe in test: MemoryTests.HandlerDoesNotLeak")]
 		internal UIView PlatformView { get; set; }
+
+		MauiView CellSafeAreaView =>
+			PlatformView as MauiView ?? PlatformHandler?.PlatformView as MauiView;
 
 		CollectionViewHandler2 CollectionViewHandler
 		{
@@ -123,14 +128,10 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 				if (_measureInvalidated || constraintsChanged)
 				{
-					// Dynamic content invalidations need an inline arrange so the
-					// updated content is rendered immediately. Constraint changes,
-					// such as rotation, are deferred to LayoutSubviews when the
-					// cell has already been arranged so the final native bounds
-					// are used for the arrange.
-					shouldArrangeInline =
-						!constraintsChanged && !_invalidatedDuringArrange;
-
+					// External invalidations need a synchronous arrange even if the outer
+					// size is unchanged. Arrange-induced invalidations only need another
+					// inline arrange when measurement produces a different size.
+					shouldArrangeInline = !_invalidatedDuringArrange || constraintsChanged;
 					_invalidatedDuringArrange = false;
 
 					// Preserve invalidations raised by Measure or Arrange for the next pass.
@@ -143,22 +144,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 						if (cachedSize != CGSize.Empty)
 						{
 							_measuredSize = cachedSize.ToSize();
-							// For MeasureFirstItem, non-first cells reuse the cached first-item size.
-							// Mirroring CV1 (Items/TemplatedCell.cs): when ConstrainedSize is set, CV1
-							// calls NO virtualView.Measure() from PreferredLayoutAttributesFittingAttributes.
-							// We do the same — only call Measure when the layout constraints actually change
-							// (fresh cell: _cachedConstraints==default, or rotation/resize: new width/height).
-							// Checking the full Size (both width and height) handles both orientations:
-							//   - Vertical list:   constraints=(w, ∞) — width change drives the check.
-							//   - Horizontal list: constraints=(∞, h) — height change drives the check.
-							// Recycled cells at the same constraints skip Measure entirely, eliminating
-							// the per-scroll MeasureOverride invocation that PR #29496 introduced.
-							// The Measure return value is intentionally discarded; _measuredSize comes
-							// from the cache, not from this call.
-							if (_cachedConstraints != constraints)
-							{
-								virtualView.Measure(constraints.Width, constraints.Height);
-							}
+							virtualView.Measure(constraints.Width, constraints.Height);
 						}
 						else
 						{
@@ -171,6 +157,16 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					{
 						// For headers/footers, always measure directly without using or updating the first-item cache
 						_measuredSize = virtualView.Measure(constraints.Width, constraints.Height);
+
+						// A collapsed header/footer does not reserve space, but Measure() still
+						// reports the content size because visibility is not part of a layout
+						// measure pass. Collapse the growing dimension explicitly (#30924).
+						if (virtualView.Visibility == Microsoft.Maui.Visibility.Collapsed)
+						{
+							_measuredSize = ScrollDirection == UICollectionViewScrollDirection.Vertical
+								? new Size(_measuredSize.Width, 0)
+								: new Size(0, _measuredSize.Height);
+						}
 					}
 					_cachedConstraints = constraints;
 					_needsArrange = true;
@@ -188,8 +184,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				preferredAttributes.ZIndex = 2;
 
 				if (_needsArrange &&
-					((shouldArrangeInline && _hasArrangedSize) ||
-						!_hasArrangedSize))
+					(shouldArrangeInline ||
+						!_hasArrangedSize ||
+						!size.ToCGSize().IsCloseTo(_lastArrangedSize)))
 				{
 					ArrangeVirtualView(virtualView, size);
 				}
@@ -231,15 +228,19 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			{
 				var boundsSize = Bounds.Size.ToSize();
 				var needsFinalArrange = _needsArrange;
-				var boundsChanged = _hasArrangedSize && !Bounds.Size.IsCloseTo(_lastArrangedSize);
+				// Preferred sizing can advance _lastArrangedSize before UIKit applies new bounds.
+				var boundsChanged = _hasNativeBoundsSize && !Bounds.Size.IsCloseTo(_lastNativeBoundsSize);
+				_hasNativeBoundsSize = true;
+				_lastNativeBoundsSize = boundsSize;
 				if (_requiresSafeAreaReconciliation ||
 					virtualView is ISafeAreaView2 { HasExplicitSafeAreaEdges: true })
 				{
 					_requiresSafeAreaReconciliation = RequiresSafeAreaReconciliation(virtualView);
 				}
 
+				var mauiView = CellSafeAreaView;
 				var appliesSafeArea = _requiresSafeAreaReconciliation ||
-					PlatformView is MauiView { CellSafeAreaOverride.IsEmpty: false };
+					mauiView is { CellSafeAreaOverride.IsEmpty: false };
 
 				if (!needsFinalArrange && !_hasArrangedSize)
 				{
@@ -256,11 +257,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_needsArrange = false;
 
 				var safeAreaChanged = false;
-				if (appliesSafeArea && PlatformView is MauiView mauiView)
+				if (appliesSafeArea && mauiView is not null)
 				{
 					var previousCellSafeArea = mauiView.CellSafeAreaOverride;
 					MauiView.ApplyCellSafeAreaOverride(this, virtualView, mauiView);
-					safeAreaChanged = !previousCellSafeArea.EqualsAtPixelLevel(mauiView.CellSafeAreaOverride);
+					safeAreaChanged = !previousCellSafeArea.EqualsAtPixelLevel(mauiView.CellSafeAreaOverride, mauiView.GetEffectiveDisplayScale());
 				}
 
 				var measuredConstraintsMatchBounds = Bounds.Size.IsCloseTo(new Size(
@@ -268,10 +269,18 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 					double.IsPositiveInfinity(_cachedConstraints.Height) ? boundsSize.Height : _cachedConstraints.Height));
 
 				if (safeAreaChanged ||
-					needsFinalArrange ||
-					(boundsChanged && measuredConstraintsMatchBounds))
+					(boundsChanged && (needsFinalArrange || measuredConstraintsMatchBounds)))
 				{
 					ArrangeVirtualView(virtualView, boundsSize);
+				}
+				else if (_hasArrangedSize &&
+					ContentView.EffectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirection.RightToLeft &&
+					ContentView.Bounds.Width != _lastArrangedContentWidth)
+				{
+					// Preferred sizing may mirror the root in the old native coordinate space.
+					// Correct its position without another managed arrange of the item subtree.
+					PlatformHandler.PlatformArrange(virtualView.Frame);
+					_lastArrangedContentWidth = ContentView.Bounds.Width;
 				}
 			}
 		}
@@ -310,7 +319,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		void BindVirtualView(View virtualView, object bindingContext, ItemsView itemsView, bool needsContainer)
 		{
 			ResetArrangeState();
-			ResetCachedConstraintsIfItemsSourceChanged(itemsView.ItemsSource);
 
 			var oldElement = PlatformHandler?.VirtualView as View;
 
@@ -369,6 +377,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		void ArrangeVirtualView(IView virtualView, Size size)
 		{
+			_lastArrangedContentWidth = ContentView.Bounds.Width;
 			_isArranging = true;
 			try
 			{
@@ -411,7 +420,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Retain _cachedConstraints so MeasureFirstItem cells can reuse the
 			// first-item measurement when the collection constraints are unchanged.
 
-			if (PlatformView is MauiView mauiView && !mauiView.CellSafeAreaOverride.IsEmpty)
+			if (CellSafeAreaView is MauiView mauiView && !mauiView.CellSafeAreaOverride.IsEmpty)
 			{
 				mauiView.CellSafeAreaOverride = SafeAreaPadding.Empty;
 			}
@@ -445,28 +454,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 			return false;
 		}
-		void ResetCachedConstraintsIfItemsSourceChanged(object itemsSource)
-		{
-			if (itemsSource is null)
-			{
-				if (_itemsSource is not null)
-				{
-					_itemsSource = null;
-					_cachedConstraints = default;
-				}
-
-				return;
-			}
-
-			if (_itemsSource is null ||
-				!_itemsSource.TryGetTarget(out var previousItemsSource) ||
-				!ReferenceEquals(previousItemsSource, itemsSource))
-			{
-				_itemsSource = new(itemsSource);
-				_cachedConstraints = default;
-			}
-		}
-
 		public override bool Selected
 		{
 			get => base.Selected;

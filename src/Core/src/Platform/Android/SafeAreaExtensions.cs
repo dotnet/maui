@@ -16,6 +16,14 @@ internal static class SafeAreaExtensions
 			_ => null
 		};
 
+	internal static ISafeAreaElement? GetSafeAreaElement(object? layout) =>
+		layout switch
+		{
+			ISafeAreaElement safeAreaElement => safeAreaElement,
+			IElementHandler { VirtualView: ISafeAreaElement virtualSafeAreaElement } => virtualSafeAreaElement,
+			_ => null
+		};
+
 	internal static ISafeAreaView? GetSafeAreaView(object? layout) =>
 		layout switch
 		{
@@ -35,13 +43,17 @@ internal static class SafeAreaExtensions
 			return safeAreaView2.GetSafeAreaRegionsForEdge(edge);
 		}
 
+		var safeAreaElement = GetSafeAreaElement(layout);
+		if (safeAreaElement is not null)
+		{
+			return safeAreaElement.SafeAreaEdges.GetEdge(edge);
+		}
+
 		var safeAreaView = GetSafeAreaView(layout);
 		return safeAreaView?.IgnoreSafeArea == false ? SafeAreaRegions.Container : SafeAreaRegions.None;
 	}
 
-	// A view qualifies for resize-triggered inset reapplication only if it explicitly set SafeAreaEdges
-	// to a non-None value, or is already tracked as padded — excluding default (Container) layouts and
-	// explicit "None" views from the hot path. Mirrors the explicit-opt-in gate from #35664. See #36269.
+	// Only explicitly opted-in or already padded views need inset reapplication on resize.
 	internal static bool ShouldReapplyInsetsForResize(ICrossPlatformLayout? crossPlatformLayout, View view)
 	{
 		if (crossPlatformLayout is not null &&
@@ -51,8 +63,7 @@ internal static class SafeAreaExtensions
 			{
 				var region = safeAreaView2.GetSafeAreaRegionsForEdge(edge);
 
-				// SoftInput-only edges pad only for the keyboard, so exclude them from the resize gate; while
-				// the keyboard is open the view is already tracked and the IsViewTracked branch below covers it.
+				// SoftInput-only views are tracked once the keyboard applies padding.
 				if (region != SafeAreaRegions.None && !SafeAreaEdges.IsOnlySoftInput(region))
 				{
 					return true;
@@ -76,9 +87,10 @@ internal static class SafeAreaExtensions
 
 		var layout = crossPlatformLayout;
 		var safeAreaView2 = GetSafeAreaView2(layout);
-		var margins = (safeAreaView2 as IView)?.Margin ?? Thickness.Zero;
+		var safeAreaElement = GetSafeAreaElement(layout);
+		var margins = (safeAreaView2 as IView)?.Margin ?? (safeAreaElement as IView)?.Margin ?? Thickness.Zero;
 
-		if (safeAreaView2 is not null)
+		if (safeAreaView2 is not null || safeAreaElement is not null)
 		{
 			// Apply safe area selectively per edge based on SafeAreaRegions
 			var left = GetSafeAreaForEdge(GetSafeAreaRegionForEdge(0, layout), baseSafeArea.Left, 0, isKeyboardShowing, keyboardInsets);
