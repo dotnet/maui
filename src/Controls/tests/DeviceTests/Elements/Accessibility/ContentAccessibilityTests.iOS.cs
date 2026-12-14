@@ -4958,6 +4958,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 	[InlineData(false, "ContentView")]
 	[InlineData(true, "ContentView")]
 	[InlineData(false, "Button")]
+	[InlineData(false, "ImageButton")]
 	[InlineData(false, "Label")]
 	public async Task RemovingDecorationWithNativeWindowCallbackRefreshesSiblingRole(bool attachToWrapper, string control)
 	{
@@ -4966,6 +4967,7 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		{
 			"ContentView" => new ContentView(),
 			"Button" => new Button { IsVisible = false, Text = "Hidden" },
+			"ImageButton" => new ImageButton { IsVisible = false },
 			"Label" => new Label { IsVisible = false, Text = "Hidden" },
 			_ => new BoxView(),
 		};
