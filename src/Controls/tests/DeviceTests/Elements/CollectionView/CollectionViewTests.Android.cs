@@ -5074,6 +5074,61 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData("AA", "AA", 0, false, 0)]
+		[InlineData("AAAB", "AAB", 1, false, 1)]
+		[InlineData("AAA", "AA", 1, false, -1)]
+		[InlineData("AAB", "AA", 0, true, -1)]
+		public async Task AdapterRefreshReplaysOnlyUniqueIndexlessInPlaceRanges(
+			string rows, string range, int start, bool removeRow, int expectedStart)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var shared = new string('A', 1);
+				var group = new ObservableEnumerableGroup();
+				foreach (var row in rows)
+					group.Add(row == 'A' ? shared : "other");
+				var replacement = new string[range.Length];
+				for (int n = 0; n < range.Length; n++)
+					replacement[n] = range[n] == 'A' ? shared : "other";
+
+				var collectionView = new CollectionView { IsGrouped = true, ItemsSource = new[] { group } };
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var observer = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(observer);
+				try
+				{
+					RunWhileUiQueueIsBlocked(() =>
+					{
+						group.ReplaceWithoutIndex(start, replacement);
+						if (removeRow)
+							group.RemoveAt(start);
+					});
+					adapter.NotifyDataSetChanged();
+					Assert.Equal(1, observer.ResetCount);
+					Assert.Empty(observer.Changes);
+
+					await collectionView.Dispatcher.DispatchAsync(() =>
+					{
+						if (expectedStart < 0)
+							Assert.Empty(observer.Changes);
+						else
+							Assert.Equal((expectedStart, range.Length), Assert.Single(observer.Changes));
+						Assert.Equal(1, observer.ResetCount);
+					}).WaitAsync(System.TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(observer);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task AdapterRefreshReplaysQueuedIndexedReplacementsWithoutReenumeratingForEachRow(bool shrinkAfterRefresh)

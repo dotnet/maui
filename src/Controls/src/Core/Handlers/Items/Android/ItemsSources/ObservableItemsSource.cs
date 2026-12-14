@@ -1,5 +1,6 @@
 ﻿#nullable disable
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Specialized;
 using System.Threading;
@@ -193,11 +194,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			var index = args.NewStartingIndex;
 			if (index < 0)
 			{
-				// A single row refreshed in place retains the historical first
-				// match, even if the same instance is present more than once.
-				return items.Count == 1 && ReferenceEquals(items[0], args.OldItems[0])
-					? _itemsSource.IndexOf(items[0])
-					: GetUnambiguousReplacementIndex(items);
+				for (int n = 0; n < items.Count; n++)
+				{
+					if (!ReferenceEquals(items[n], args.OldItems[n]))
+						return GetUnambiguousReplacementIndex(items);
+				}
+
+				// A single in-place row refresh retains the historical first match.
+				return items.Count == 1 ? _itemsSource.IndexOf(items[0]) : GetInPlaceRangeIndex(items);
 			}
 
 			if (_itemsSource is ICollection collection)
@@ -234,6 +238,52 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			return start >= 0 && index - start >= items.Count ? start : -1;
+		}
+
+		int GetInPlaceRangeIndex(IList items)
+		{
+			// Only a second complete match makes the range ambiguous. Track overlapping
+			// prefixes without re-enumerating the child source.
+			var prefixes = ArrayPool<int>.Shared.Rent(items.Count);
+			try
+			{
+				prefixes[0] = 0;
+				for (int n = 1; n < items.Count; n++)
+					prefixes[n] = AdvanceRangeMatch(items, prefixes, prefixes[n - 1], items[n]);
+
+				var start = -1;
+				var matched = 0;
+				var index = 0;
+				foreach (var item in _itemsSource)
+				{
+					matched = AdvanceRangeMatch(items, prefixes, matched, item);
+					if (matched == items.Count)
+					{
+						if (start >= 0)
+							return -1;
+
+						start = index - matched + 1;
+						matched = prefixes[matched - 1];
+					}
+					index++;
+				}
+				return start;
+			}
+			finally
+			{
+				ArrayPool<int>.Shared.Return(prefixes);
+			}
+		}
+
+		static int AdvanceRangeMatch(IList items, int[] prefixes, int matched, object item)
+		{
+			while (!IsSameItem(item, items[matched]))
+			{
+				if (matched == 0)
+					return 0;
+				matched = prefixes[matched - 1];
+			}
+			return matched + 1;
 		}
 
 		int GetReplacementIndex(NotifyCollectionChangedEventArgs args) =>
