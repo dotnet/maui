@@ -4917,6 +4917,61 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public Task QueuedGroupedIndexScrollRejectsNewDuplicateAfterReset()
+		{
+			var group = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(i => i.ToString()));
+			var groups = new RangeObservableCollection<IEnumerable<string>> { group, new[] { "middle" } };
+			var view = CreateCollectionView(groups);
+			view.IsGrouped = true;
+			view.AnchorMode = ScrollAnchorMode.None;
+			view.ItemsUpdatingScrollMode = ItemsUpdatingScrollMode.KeepScrollOffset;
+
+			return WithRecyclerView(view, async (handler, adapter) =>
+			{
+				var recycler = handler.PlatformView;
+				var source = adapter.ItemsSource;
+				var target = source.GetGroupItemsViewSource(0);
+				var insertions = 0;
+				var manager = new ReentrantLayoutManager(recycler.Context, null);
+				using var recordingObserver = new RecordingObserver(recycler, source, 3, recordItems: false);
+				using var observer = new RecordingObserver(recycler, source, 3, recordItems: false,
+					onInsert: _ =>
+					{
+						if (++insertions == 2)
+						{
+							Assert.Equal(2, recordingObserver.Events.Count);
+							groups.InsertWithReset(0, group);
+						}
+					});
+				recycler.SetAdapter(null);
+				recycler.SetLayoutManager(manager);
+				adapter.RegisterAdapterDataObserver(observer);
+				adapter.RegisterAdapterDataObserver(recordingObserver);
+				try
+				{
+					recycler.SetAdapter(adapter);
+					Layout(recycler);
+					var jumps = manager.JumpCount;
+					Task.Run(() => groups.Add(new[] { "background" })).GetAwaiter().GetResult();
+					groups.Add(new[] { "appended" });
+					view.ScrollTo(60, 0, ScrollToPosition.Start, animate: false);
+
+					await DispatchBarrier(view);
+					Assert.Equal(new[] { "insert:101:1|count=102", "insert:102:1|count=103", "reset|count=203" }, observer.Events);
+					Assert.Same(target, source.GetGroupItemsViewSource(0));
+					Layout(recycler);
+					Assert.Equal(jumps, manager.JumpCount);
+					Assert.Equal(0, manager.FindFirstVisibleItemPosition());
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(recordingObserver);
+					adapter.UnregisterAdapterDataObserver(observer);
+				}
+			});
+		}
+
 		[Theory]
 		[InlineData(false, 60)]
 		[InlineData(true, 0)]
@@ -6733,6 +6788,13 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				CheckReentrancy();
 				Items.RemoveAt(index);
+				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+			}
+
+			public void InsertWithReset(int index, T item)
+			{
+				CheckReentrancy();
+				Items.Insert(index, item);
 				OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 			}
 
