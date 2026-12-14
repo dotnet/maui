@@ -662,6 +662,83 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(TabBarDisplayMode.TabBar)]
+		[InlineData(TabBarDisplayMode.Automatic)]
+		[InlineData(TabBarDisplayMode.Sidebar)]
+		public async Task AdaptiveTopTabsKeepNativeBackgroundBindingWhenManagedBackgroundIsUnset(TabBarDisplayMode mode)
+		{
+			(bool Brush, bool Color) mapped = default;
+			SetupBuilder(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler<TabbedPage>(_ =>
+				{
+					var mapper = new PropertyMapper<ITabbedView, ITabbedViewHandler>(TabbedViewHandler.Mapper);
+					mapper.AppendToMapping(nameof(TabbedPage.BarBackground), (_, _) => mapped.Brush = true);
+					mapper.AppendToMapping(nameof(TabbedPage.BarBackgroundColor), (_, _) => mapped.Color = true);
+					return new TabbedViewHandler(mapper);
+				});
+			}));
+			var tabs = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(tabs), async handler =>
+			{
+				const string key = "NavigationViewTopPaneBackground";
+				var nav = GetMauiNavigationView(handler.MauiContext);
+				nav.Width = nav.MinWidth = nav.MaxWidth = 800;
+				await AssertEventually(() => nav.ActualWidth == 800 && nav.TopNavArea is not null && nav.PaneContentGrid is not null);
+				var top = nav.TopNavArea;
+				var pane = nav.PaneContentGrid;
+				var paneBackground = pane.Background = new WSolidColorBrush(Colors.Blue.ToWindowsColor());
+				var property = UI.Xaml.Controls.StackPanel.BackgroundProperty;
+				var native = new WSolidColorBrush(Colors.Green.ToWindowsColor());
+				var fallback = new WSolidColorBrush(Colors.Purple.ToWindowsColor());
+				var binding = new UI.Xaml.Data.Binding { Source = native };
+				var resources = UI.Xaml.Application.Current.Resources;
+				object previousFallback = null;
+				foreach (var entry in resources)
+				{
+					if (Equals(entry.Key, key))
+					{
+						previousFallback = entry.Value;
+						break;
+					}
+				}
+				try
+				{
+					resources[key] = fallback;
+					top.SetBinding(property, binding);
+
+					mapped = default;
+					tabs.TabBarDisplayMode = mode;
+
+					Assert.Equal((true, true), mapped);
+					Assert.Equal(mode == TabBarDisplayMode.Sidebar ? UI.Xaml.Controls.NavigationViewPaneDisplayMode.Left :
+						UI.Xaml.Controls.NavigationViewPaneDisplayMode.Top, nav.PaneDisplayMode);
+					Assert.Same(binding, top.GetBindingExpression(property)?.ParentBinding);
+					Assert.Same(native, top.Background);
+					Assert.Same(paneBackground, pane.Background);
+
+					top.Background = new WSolidColorBrush(Colors.Pink.ToWindowsColor());
+					var liveBackground = top.Background;
+					tabs.TabBarDisplayMode = TabBarDisplayMode.Default;
+					Assert.Same(liveBackground, top.Background);
+
+					tabs.TabBarDisplayMode = mode;
+					tabs.BarBackgroundColor = Colors.Orange;
+					Assert.Equal(Colors.Orange.ToWindowsColor(), Assert.IsType<WSolidColorBrush>(top.Background).Color);
+					tabs.BarBackgroundColor = null;
+					Assert.Same(fallback, top.Background);
+				}
+				finally
+				{
+					if (previousFallback is not null)
+						resources[key] = previousFallback;
+					else
+						resources.Remove(key);
+				}
+			});
+		}
+
 		[Fact]
 		public async Task ReturningToDefaultPreservesLivePaneAndOriginalTopForeground()
 		{

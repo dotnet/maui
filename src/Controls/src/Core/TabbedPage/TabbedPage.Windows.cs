@@ -698,6 +698,10 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			bool replaying = property == nameof(BarBackground) && _replayingAdaptiveBackground;
+			if (replaying)
+				_replayingAdaptiveBackground = false;
+
 			if (DeferTabAppearanceMapping(property))
 				return;
 
@@ -705,21 +709,24 @@ namespace Microsoft.Maui.Controls
 			if (navigationView is null)
 				return;
 
-			if (!_replayingAdaptiveBackground)
+			if (!replaying)
 				_topBackgroundBeforeOptIn = null;
 
 			var brush = BarBackground;
 			var color = brush is null ? BarBackgroundColor : null;
 			var background = brush ?? color?.AsPaint();
-			var topSnapshot = _topBackgroundBeforeOptIn is { } prior &&
-				ReferenceEquals(prior.Area, navigationView.TopNavArea) ? prior.Background : null;
-			topSnapshot?.PreserveLiveValue();
-			navigationView.UpdateTopNavAreaBackground(background);
-			// A synchronous native callback can map a newer background on the same view.
-			if (!ReferenceEquals(BarBackground, brush) || (brush is null && !Equals(BarBackgroundColor, color)))
-				return;
-			if (topSnapshot is not null && ReferenceEquals(_topBackgroundBeforeOptIn?.Background, topSnapshot))
-				topSnapshot.RecordAppliedValue();
+			if (!replaying || background is not null)
+			{
+				var topSnapshot = _topBackgroundBeforeOptIn is { } prior &&
+					ReferenceEquals(prior.Area, navigationView.TopNavArea) ? prior.Background : null;
+				topSnapshot?.PreserveLiveValue();
+				navigationView.UpdateTopNavAreaBackground(background);
+				// A synchronous native callback can map a newer background on the same view.
+				if (!ReferenceEquals(BarBackground, brush) || (brush is null && !Equals(BarBackgroundColor, color)))
+					return;
+				if (topSnapshot is not null && ReferenceEquals(_topBackgroundBeforeOptIn?.Background, topSnapshot))
+					topSnapshot.RecordAppliedValue();
+			}
 			if (TabBarDisplayMode != TabBarDisplayMode.Default && GetActiveTabNavigationView() == navigationView)
 				navigationView.UpdateTabSidebarBackground(background, _sidebarAppearanceBeforeOptIn);
 		}
@@ -814,7 +821,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var snapshot = _topBackgroundBeforeOptIn;
 			_topBackgroundBeforeOptIn = null;
-			if (snapshot is { } prior && ReferenceEquals(prior.Area, navigationView.TopNavArea) &&
+			if (snapshot is { } prior && prior.Background.HasOverride && ReferenceEquals(prior.Area, navigationView.TopNavArea) &&
 				ReferenceEquals(prior.Paint, BarBackground) && prior.Color == BarBackgroundColor)
 				prior.Background.Restore();
 		}
