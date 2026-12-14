@@ -1098,6 +1098,7 @@ namespace Microsoft.Maui.Controls
 				var ancestorIndex = indexBinding is MultiBinding { Bindings.Count: 1 } multi ? multi.Bindings[0] : indexBinding;
 				return (itemsBinding is null || IsContextIndependentItemsSource(itemsBinding) ||
 					 IsIndependentItemsSourceMultiBinding(itemsBinding) ||
+					 HasIndependentAncestorContextSource(itemsBinding) ||
 					 HasTemplatedParentSource(itemsBinding) ||
 					 IsImplicitBinding(itemsBinding)) &&
 					indexBinding?.GetRealizedMode(SelectedIndexProperty) is BindingMode.OneWay or BindingMode.OneTime &&

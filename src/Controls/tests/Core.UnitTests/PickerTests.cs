@@ -6002,10 +6002,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, false, true)]
 		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, false, false, true)]
 		[InlineData(true, false, false, false, false, BindingMode.OneWay, false, false, false, false, true)]
+		[InlineData(false, false, false, false, false, BindingMode.OneWay, false, false, false, false, false, true)]
 		public void MixedTypedAncestorSelectionPreservesObserverOrderWithFixedItems(bool indexFirst, bool assignItemsSource,
 			bool bindExplicitItems = false, bool bindSelfItems = false, bool bindImplicitItems = false,
 			BindingMode indexMode = BindingMode.OneWay, bool bindTemplatedItems = false, bool bindItemsLast = false,
-			bool compositeIndex = false, bool bindAncestorItems = false, bool bindCompositeItems = false)
+			bool compositeIndex = false, bool bindAncestorItems = false, bool bindCompositeItems = false, bool bindAncestorContextItems = false)
 		{
 			string[] sharedItems = ["A", "B"];
 			var previous = new PickerSelectionContext(sharedItems, "A", selectedIndex: 0);
@@ -6034,6 +6035,10 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			else if (bindAncestorItems)
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsHost.Items),
 					BindingMode.OneWay, source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestor, typeof(PickerOptionsHost))));
+			else if (bindAncestorContextItems)
+				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(nameof(PickerOptionsContext.Items),
+					BindingMode.OneWay, source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
+						typeof(PickerOptionsContext))));
 			else if (!bindImplicitItems)
 			{
 				picker.Items.Add("A");
@@ -6047,6 +6052,9 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 					ControlTemplate = new ControlTemplate(() => picker)
 				}
 				: new PickerOptionsHost { Content = picker, BindingContext = previous };
+			var optionsOwner = bindAncestorContextItems
+				? new ContentView { BindingContext = new PickerOptionsContext(new ObservableCollection<string>(sharedItems)), Content = parent }
+				: null;
 			var observed = new List<(int, object)>();
 			void BindItems() => picker.SetBinding(Picker.ItemsSourceProperty, nameof(PickerSelectionContext.Items), BindingMode.OneWay);
 			if (bindImplicitItems && !bindItemsLast)
@@ -6084,6 +6092,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal((1, (object)"B"), (picker.SelectedIndex, picker.SelectedItem));
 			Assert.Equal(outgoingWrites, previous.ItemWrites);
 			Assert.Equal("B", next.SelectedItem);
+			GC.KeepAlive(optionsOwner);
 		}
 
 		[Theory]
