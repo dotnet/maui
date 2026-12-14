@@ -1972,6 +1972,44 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task ReplacedScrollViewerIgnoresObsoleteViewChangedCallback()
+		{
+			SetupBuilder();
+			var carouselView = CreateCarouselView(CreateItems(), SnapPointsType.MandatorySingle, loop: false);
+			carouselView.RemainingItemsThreshold = 100;
+
+			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
+			{
+				var scrollViewer = handler.PlatformView.GetChildren<WScrollViewer>().Single();
+				await WaitForInitialPositionAsync(handler, scrollViewer);
+				var callbackField = typeof(ItemsViewHandler<CarouselView>).GetField(
+					"_scrollViewerViewChanged",
+					BindingFlags.Instance | BindingFlags.NonPublic);
+				Assert.NotNull(callbackField);
+				var obsoleteCallback = Assert.IsType<EventHandler<Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs>>(
+					callbackField.GetValue(handler));
+				var replacementViewer = new WScrollViewer();
+				InvokePrivateMethod(handler, "OnScrollViewerFound", replacementViewer);
+				var currentCallback = Assert.IsType<EventHandler<Microsoft.UI.Xaml.Controls.ScrollViewerViewChangedEventArgs>>(
+					callbackField.GetValue(handler));
+				Assert.NotSame(obsoleteCallback, currentCallback);
+
+				int scrolled = 0;
+				int thresholdReached = 0;
+				carouselView.Scrolled += (_, _) => scrolled++;
+				carouselView.RemainingItemsThresholdReached += (_, _) => thresholdReached++;
+
+				obsoleteCallback(scrollViewer, null);
+				Assert.Equal(0, scrolled);
+				Assert.Equal(0, thresholdReached);
+
+				currentCallback(replacementViewer, null);
+				Assert.Equal(1, scrolled);
+				Assert.Equal(1, thresholdReached);
+			});
+		}
+
+		[Fact]
 		public async Task NewNativeScrollOverridesPendingRecentering()
 		{
 			SetupBuilder();
