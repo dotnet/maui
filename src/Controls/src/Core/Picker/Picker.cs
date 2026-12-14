@@ -870,9 +870,7 @@ namespace Microsoft.Maui.Controls
 			    !_itemsSourceChangedSinceBindingsCompleted && !_itemsChangedBeforeAbortedBindingContext)) &&
 			  GetContext(SelectedIndexProperty)?.Bindings.GetValue() is { } indexBinding &&
 			  indexBinding.GetRealizedMode(SelectedIndexProperty) is BindingMode.TwoWay or BindingMode.OneWayToSource &&
-			  (HasAppliedExplicitSource(indexBinding) || (HasSelfSource(indexBinding) && indexBinding.HasAppliedSource(this)) ||
-			   HasAppliedAncestorElementSource(indexBinding) || HasAppliedTemplatedParentSource(indexBinding) ||
-			   HasIndependentAncestorContextSource(indexBinding))));
+			  HasOnlyAppliedIndependentSources(indexBinding)));
 
 		bool CanApplyItemBeforeIndependentIndex =>
 			_itemBindingApplied && _indexRequest is null && !_itemsChangedWhileApplyingBindingContext &&

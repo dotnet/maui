@@ -2336,15 +2336,16 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 
 		[Theory]
 		[InlineData("CompositeIndex")]
+		[InlineData("CompositeIndex", BindingMode.TwoWay)]
 		[InlineData("CompositeItems")]
 		[InlineData("AncestorContextItems")]
-		public void ItemBindingUpdatesIndexBeforeTitleWithIndependentBindingSources(string sourceKind)
+		public void ItemBindingUpdatesIndexBeforeTitleWithIndependentBindingSources(string sourceKind, BindingMode itemMode = BindingMode.OneWay)
 		{
 			var picker = new SelfSelectionPicker();
 			var owner = new PickerOptionsHost { Content = picker };
 			owner.BindingContext = owner.Items;
-			picker.SetBinding(Picker.SelectedItemProperty, "Choice", BindingMode.OneWay);
-			picker.SetBinding(Picker.TitleProperty, "Caption");
+			picker.SetBinding(Picker.SelectedItemProperty, nameof(PickerSelectionContext.SelectedItem), itemMode);
+			picker.SetBinding(Picker.TitleProperty, nameof(PickerSelectionContext.Caption));
 			var indexBinding = new Binding(nameof(PickerOptionsHost.Index), BindingMode.TwoWay,
 				source: sourceKind == "AncestorContextItems" ? RelativeBindingSource.Self : owner);
 			picker.SetBinding(Picker.SelectedIndexProperty, sourceKind == "CompositeIndex"
@@ -2366,8 +2367,11 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				picker.SetBinding(Picker.ItemsSourceProperty, new Binding(".", BindingMode.OneWay,
 					source: new RelativeBindingSource(RelativeBindingSourceMode.FindAncestorBindingContext,
 						typeof(ObservableCollection<string>))));
-			picker.BindingContext = new { Choice = "A", Caption = "First" };
+			var previous = new PickerSelectionContext(null, "A") { Caption = "First" };
+			var next = new PickerSelectionContext(null, "B") { Caption = "Second" };
+			picker.BindingContext = previous;
 			Assert.Equal((0, (object)"A"), (picker.SelectedIndex, picker.SelectedItem));
+			var previousWrites = previous.ItemWrites;
 
 			int SourceIndex() => sourceKind == "AncestorContextItems" ? picker.Index : owner.Index;
 			(int Index, object Item, int SourceIndex)? atTitle = null;
@@ -2376,10 +2380,13 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 				if (args.PropertyName == nameof(Picker.Title))
 					atTitle = (picker.SelectedIndex, picker.SelectedItem, SourceIndex());
 			};
-			picker.BindingContext = new { Choice = "B", Caption = "Second" };
+			picker.BindingContext = next;
 
 			Assert.Equal((1, (object)"B", 1), atTitle);
 			Assert.Equal((1, (object)"B", 1), (picker.SelectedIndex, picker.SelectedItem, SourceIndex()));
+			Assert.Equal(previousWrites, previous.ItemWrites);
+			Assert.Equal("B", next.SelectedItem);
+			Assert.Equal(0, next.ChangedItemWrites);
 			GC.KeepAlive(owner);
 		}
 
