@@ -43,6 +43,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 	bool _resetAfterGroupUpdate;
 	volatile bool _hasObservedTaps;
 	List<(NotifyCollectionChangedEventArgs? OuterChange, object? ChangedGroup)>? _pendingGroupChanges;
+	List<(object Group, NotifyCollectionChangedEventArgs Change, long ChangeId)>? _pendingIndexedGroupChanges;
 	List<object?>? _pendingOuterGroups;
 	Dictionary<object, List<object>>? _pendingGroupRows;
 
@@ -858,6 +859,18 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				return;
 		}
 
+		if (_updatingGroupItems && replacement is null && group is not IList && updateProjectedRows &&
+			CanApplyGroupItemsChange(e, updateProjectedRows, group) &&
+			(rowsCaptured || TryCaptureProjectedRows((IEnumerable)group, ref e)))
+		{
+			// Finish the current edit across all occurrences before applying the nested indices.
+			(_pendingIndexedGroupChanges ??= new()).Add((group, e, changeId));
+			if (!_resetAfterGroupUpdate)
+				_pendingGroupChanges = new();
+			_resetAfterGroupUpdate = true;
+			return;
+		}
+
 		if (_updatingGroupItems || replacement is not null ||
 			(!CanApplyGroupItemsChange(e, updateProjectedRows, group) && !TryResolveTemplatedAppend(group, ref e) &&
 				!TryResolveTemplatedFirstRemoval(group, ref e) && !TryResolveTemplatedFirstReplacement(group, ref e)) ||
@@ -896,10 +909,13 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 					restoreTemplatedSelection: group is not IList && updateProjectedRows);
 			else
 				ApplyGroupItemsChange(group, subscription.Occurrences, e, changeId);
+
+			ApplyPendingIndexedGroupChanges();
 		}
 		finally
 		{
 			_updatingGroupItems = false;
+			_pendingIndexedGroupChanges = null;
 			resetAfterUpdate = _resetAfterGroupUpdate;
 			_resetAfterGroupUpdate = false;
 			pendingChanges = _pendingGroupChanges;
@@ -912,6 +928,40 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 
 		if (resetAfterUpdate)
 			Reset(pendingChanges: pendingChanges, outerGroups: outerGroups, replacementGroupRows: replacementGroupRows);
+	}
+
+	void ApplyPendingIndexedGroupChanges()
+	{
+		if (_pendingIndexedGroupChanges is not { } changes)
+			return;
+
+		for (var i = 0; i < changes.Count; i++)
+		{
+			if (_isCleanedUp)
+				return;
+			var (group, change, changeId) = changes[i];
+			if (!CanRetainUpdatedOccurrences(group))
+				continue;
+
+			if (CanApplyDeferredGroupChange(group, change, changeId))
+				ApplyGroupItemsChange(group, _groupSubscriptions[group].Occurrences, change, changeId);
+			else
+				Reset(changedGroup: group);
+		}
+	}
+
+	bool CanRetainUpdatedOccurrences(object group)
+	{
+		if (group is IList || _pendingGroupChanges is null)
+			return false;
+
+		foreach (var (outerChange, changedGroup) in _pendingGroupChanges)
+		{
+			if (outerChange?.Action == NotifyCollectionChangedAction.Reset || ReferenceEquals(changedGroup, group))
+				return false;
+		}
+
+		return true;
 	}
 
 	bool TryResolveTemplatedAppend(object group, ref NotifyCollectionChangedEventArgs change)
@@ -1154,19 +1204,10 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 				if (--remainingOccurrences == 0 || _isCleanedUp)
 					return;
 
-				// A pending outer edit still needs the captured child change applied to every
+				// A pending reset still needs the captured child change applied to every
 				// retained occurrence. The recovery reset replaces further scoped notifications.
-				if (_resetAfterGroupUpdate)
-				{
-					if (group is IList || _pendingGroupChanges is null)
-						return;
-
-					foreach (var (outerChange, changedGroup) in _pendingGroupChanges)
-					{
-						if (outerChange?.Action == NotifyCollectionChangedAction.Reset || ReferenceEquals(changedGroup, group))
-							return;
-					}
-				}
+				if (_resetAfterGroupUpdate && !CanRetainUpdatedOccurrences(group))
+					return;
 			}
 
 			flatIndex += entry.ItemCount;
@@ -1360,7 +1401,7 @@ internal class GroupedItemTemplateCollection2 : ObservableCollection<object?>
 		{
 			_suppressNotifications = true;
 			var childOnly = outerChange is null &&
-				(changedGroup is not null || pendingChanges is { Count: > 0 }) &&
+				(changedGroup is not null || pendingChanges is not null) &&
 				(pendingChanges is null || pendingChanges.TrueForAll(change => change.OuterChange is null && change.ChangedGroup is not null));
 			// Leave queued outer edits to their own reset, and retain deferred outer snapshots.
 			var outerChangePending = Volatile.Read(ref _queuedOuterChanges) != 0;

@@ -2679,6 +2679,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task ReentrantProjectedGroupEditsKeepSelectionBeforeLoaded(bool replace)
+		{
+			SetupBuilderCollectionView2();
+			return InvokeOnMainThreadAsync(() =>
+			{
+				var group = new ProjectingNotifyingGroup(0);
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					SelectionMode = SelectionMode.Multiple,
+					ItemsSource = new[] { group, group }
+				};
+				collectionView.ItemTapped += (_, _) => { };
+				var handler = CreateHandler<CollectionViewHandler2>(collectionView);
+				Assert.False(handler.PlatformView.IsLoaded);
+				var rows = Assert.IsType<GroupedItemTemplateCollection2>(handler.GroupedRows);
+				var first = rows[0];
+				var second = rows[1];
+				collectionView.SelectedItems.Add(second);
+				rows.CollectionChanged += OnRowsChanged;
+				try
+				{
+					group.AddRange(1, [1]);
+				}
+				finally
+				{
+					rows.CollectionChanged -= OnRowsChanged;
+				}
+
+				var expected = replace
+					? new[] { "Item 0", "Item 3", "Item 4", "Item 2" }
+					: new[] { "Item 0", "Item 1", "Item 2" };
+				Assert.Equal(expected.Concat(expected), rows.Select(row => row?.ToString()));
+				Assert.Same(first, rows[0]);
+				Assert.Same(second, rows[expected.Length]);
+				Assert.Same(second, Assert.Single(collectionView.SelectedItems));
+
+				void OnRowsChanged(object? sender, NotifyCollectionChangedEventArgs args)
+				{
+					if (args.Action != NotifyCollectionChangedAction.Add)
+						return;
+
+					rows.CollectionChanged -= OnRowsChanged;
+					group.AddRange(2, [2]);
+					if (replace)
+						group.ReplaceRange(1, 1, [3, 4]);
+				}
+			});
+		}
+
 		[Fact]
 		public Task UntemplatedProjectedRangeMoveKeepsSelectionBeforeLoaded()
 		{
