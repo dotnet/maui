@@ -893,10 +893,19 @@ namespace Microsoft.Maui.Controls
 
 		private protected void NotifyWhenPropertySetSettles(BindableProperty property)
 		{
-			if (GetContext(property) is { } context && (context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
-				context.Attributes |= BindableContextAttributes.NotifyWhenSetSettles;
-			else
+			if (!TryDeferUntilPropertySetSettles(property))
 				OnPropertySetSettled(property);
+		}
+
+		private protected bool TryDeferUntilPropertySetSettles(BindableProperty property)
+		{
+			if (GetContext(property) is { } context && (context.Attributes & BindableContextAttributes.IsBeingSet) != 0)
+			{
+				context.Attributes |= BindableContextAttributes.NotifyWhenSetSettles;
+				return true;
+			}
+
+			return false;
 		}
 
 		static bool EndPropertySet(BindablePropertyContext context)

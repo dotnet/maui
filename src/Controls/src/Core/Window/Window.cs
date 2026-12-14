@@ -274,8 +274,18 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Restyles the window when an enhanced CSS <c>@media</c> condition changes with its size or the app theme.</summary>
 		internal void EvaluateCssMediaQueries()
 		{
-			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled)
+			// Start outside both size setters so CSS callback writes share one cascade replay budget.
+			if (RuntimeFeature.IsCssEnabled && RuntimeFeature.IsEnhancedCssEnabled
+				&& !TryDeferUntilPropertySetSettles(WidthProperty)
+				&& !TryDeferUntilPropertySetSettles(HeightProperty))
 				StyleSheets.CssCascade.OnWindowChanged(this);
+		}
+
+		private protected override void OnPropertySetSettled(BindableProperty property)
+		{
+			base.OnPropertySetSettled(property);
+			if (_batchFrameUpdate == 0 && (property == WidthProperty || property == HeightProperty))
+				EvaluateCssMediaQueries();
 		}
 
 		void IWindow.FrameChanged(Rect frame)

@@ -1081,24 +1081,59 @@ namespace Microsoft.Maui.Controls.StyleSheets.UnitTests
 			Assert.Equal(1, label.Opacity);
 		}
 
-		[Fact]
-		public void WindowMediaRefreshBoundsRepeatingWidthChanges()
+		[Theory]
+		[InlineData("width", false, false)]
+		[InlineData("width", true, false)]
+		[InlineData("height", false, false)]
+		[InlineData("height", true, false)]
+		[InlineData("width", false, true)]
+		public void WindowMediaRefreshBoundsRepeatingSizeChanges(string dimension, bool fromHandler, bool echoFrame)
 		{
+			bool isWidth = dimension == "width";
 			var label = new Label();
-			var (window, _) = CreateWindow("@media (min-width: 768px) { label { opacity: 0.5; } }",
-				label, width: 500);
+			var (window, _) = CreateWindow($"@media (min-{dimension}: 768px) {{ label {{ opacity: 0.5; }} }}",
+				label, width: 500, height: 500);
 			Assert.Equal(1, label.Opacity);
+			if (echoFrame)
+			{
+				window.SizeChanged += (_, _) =>
+				{
+					if (window.Height != window.Width)
+						((IWindow)window).FrameChanged(new Rect(0, 0, window.Width, window.Width));
+				};
+			}
+
+			Resize(1024);
+			Assert.Equal(0.5, label.Opacity);
+			Resize(500);
+			Assert.Equal(1, label.Opacity);
+
 			var changes = 0;
 			// Stop the feedback in the fixture too, so the unfixed cascade returns and fails.
 			label.PropertyChanged += (_, e) =>
 			{
 				if (e.PropertyName == nameof(Label.Opacity) && ++changes <= 12)
-					window.Width = label.Opacity == 0.5 ? 500 : 1024;
+					SetSize(label.Opacity == 0.5 ? 500 : 1024);
 			};
 
-			((IWindow)window).FrameChanged(new Rect(0, 0, 1024, 768));
-
+			Resize(1024);
 			Assert.InRange(changes, 2, 5);
+
+			void Resize(double size)
+			{
+				if (fromHandler)
+					((IWindow)window).FrameChanged(new Rect(0, 0, isWidth ? size : 500, isWidth ? 500 : size));
+				else
+					SetSize(size);
+			}
+
+			void SetSize(double size)
+			{
+				if (isWidth)
+					window.Width = size;
+				else
+					window.Height = size;
+			}
 		}
 
 		[Fact]
