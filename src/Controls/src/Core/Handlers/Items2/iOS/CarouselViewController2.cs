@@ -2000,6 +2000,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			}
 
 			ClearSourceResetScrollTarget();
+			// Returning to Position must still replace the native animation moving away from it.
+			bool returnsToSourceResetOrigin = _gotoPosition >= 0 && _gotoPositionIsHorizontalSourceReset &&
+				_gotoPosition != currentItemIndex.Row && currentItemIndex.Row == carousel.Position;
 			bool confirmsPendingResetPosition = _sourceResetDebounceOrigin >= 0 && currentItemIndex.Row == carousel.Position;
 			if (_sourceResetDebounceOrigin >= 0)
 			{
@@ -2015,7 +2018,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			// Keep a Position request mapped during CurrentItemChanged, or followed by a native selection update.
 			bool supersedesPositionDebounce = _scrollDebounce is not null &&
 				currentItemIndex.Row != _positionDebounceCurrentItem && currentItemIndex.Row != _lastSyncedPosition;
-			bool sourceReset = IsCapturingSourceResetScroll || confirmsPendingResetPosition;
+			bool sourceReset = IsCapturingSourceResetScroll || confirmsPendingResetPosition || returnsToSourceResetOrigin;
 			bool animate = carousel.AnimateCurrentItemChanges;
 			if (!animate && !sourceReset &&
 				CanScrollSelectionDuringWidthOnlyResize(carousel, carousel.Position, currentItemIndex.Row))
