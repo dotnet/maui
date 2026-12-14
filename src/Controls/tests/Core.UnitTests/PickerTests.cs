@@ -2703,14 +2703,17 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
-		public void EqualNullBoundSelectionDoesNotSelectReplacementItem(bool bindSelectionFirst)
+		[InlineData(false, true)]
+		[InlineData(true, true)]
+		public void EqualNullBoundSelectionDoesNotSelectReplacementItem(bool bindSelectionFirst, bool shrinkPastNullSlot = false)
 		{
 			var picker = CreatePickerWithSelectionBindings(Picker.SelectedItemProperty, bindSelectionFirst);
-			var previous = new PickerSelectionContext(new[] { null, "A" });
+			var previous = new PickerSelectionContext(shrinkPastNullSlot ? new[] { "A", "B", null } : new[] { null, "A" });
 			var next = new PickerSelectionContext(new[] { "B" });
 			picker.BindingContext = previous;
-			picker.SelectedIndex = 0;
-			Assert.Equal(0, picker.SelectedIndex);
+			var nullIndex = shrinkPastNullSlot ? 2 : 0;
+			picker.SelectedIndex = nullIndex;
+			Assert.Equal(nullIndex, picker.SelectedIndex);
 			Assert.Null(picker.SelectedItem);
 			var previousWrites = previous.ItemWrites;
 			var itemNotifications = new List<object>();
