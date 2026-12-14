@@ -740,6 +740,8 @@ namespace Microsoft.Maui.Controls
 				return;
 
 			_hasAppeared = false;
+			// Disappearing callbacks can detach the page before the application is notified.
+			var application = FindApplication(this);
 
 #pragma warning disable CS0618 // TODO: Remove this API in a future release. Issue Link: https://github.com/dotnet/maui/issues/30155
 			if (IsBusy)
@@ -752,7 +754,7 @@ namespace Microsoft.Maui.Controls
 			OnDisappearing();
 			Disappearing?.Invoke(this, EventArgs.Empty);
 
-			FindApplication(this)?.OnPageDisappearing(this);
+			application?.OnPageDisappearing(this);
 		}
 
 		Application FindApplication(Element element)
@@ -862,7 +864,7 @@ namespace Microsoft.Maui.Controls
 			set => ToolbarElement.SetValue(ref _toolbar, value, Handler);
 		}
 
-		internal void SendNavigatedTo(NavigatedToEventArgs args)
+		internal void SendNavigatedTo(NavigatedToEventArgs args, Func<bool, bool> shouldResetNavigationState = null)
 		{
 			// Prevent duplicate OnNavigatedTo during a single navigation burst (fixes #23902).
 			if (HasNavigatedTo)
@@ -871,22 +873,39 @@ namespace Microsoft.Maui.Controls
 			}
 
 			HasNavigatedTo = true;
-			NavigatedTo?.Invoke(this, args);
-			OnNavigatedTo(args);
-
-			// Cascade to child page (e.g. TabbedPage → CurrentPage).
-			// On Pop, reset the child flag first — a prior tab change while a modal was open
-			// can leave it true, which would incorrectly block the pop-return (fixes #35756).
-			// PopToRoot is excluded: SendNavigatedFrom already resets all flags before PopToRoot cascades.
-			var containerChild = (this as IPageContainer<Page>)?.CurrentPage;
-			if (containerChild is not null)
+			try
 			{
-				if (args.NavigationType == NavigationType.Pop)
+				NavigatedTo?.Invoke(this, args);
+				OnNavigatedTo(args);
+
+				if (shouldResetNavigationState?.Invoke(false) == true)
 				{
-					containerChild.HasNavigatedTo = false;
+					HasNavigatedTo = false;
+					return;
 				}
 
-				containerChild.SendNavigatedTo(args);
+				// Cascade to child page (e.g. TabbedPage → CurrentPage).
+				// On Pop, reset the child flag first — a prior tab change while a modal was open
+				// can leave it true, which would incorrectly block the pop-return (fixes #35756).
+				// PopToRoot is excluded: SendNavigatedFrom already resets all flags before PopToRoot cascades.
+				var containerChild = (this as IPageContainer<Page>)?.CurrentPage;
+				if (containerChild is not null)
+				{
+					if (args.NavigationType == NavigationType.Pop)
+					{
+						containerChild.HasNavigatedTo = false;
+					}
+
+					containerChild.SendNavigatedTo(args, shouldResetNavigationState);
+				}
+
+				if (shouldResetNavigationState?.Invoke(false) == true)
+					HasNavigatedTo = false;
+			}
+			catch when (shouldResetNavigationState?.Invoke(true) == true)
+			{
+				HasNavigatedTo = false;
+				throw;
 			}
 		}
 

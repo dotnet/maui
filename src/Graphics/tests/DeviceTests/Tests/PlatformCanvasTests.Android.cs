@@ -1,4 +1,5 @@
 #if ANDROID
+using System.Numerics;
 using Microsoft.Maui.Graphics.Platform;
 using Xunit;
 using AColor = Android.Graphics.Color;
@@ -7,6 +8,25 @@ namespace Microsoft.Maui.Graphics.DeviceTests;
 
 public class PlatformCanvasTests
 {
+	[Theory]
+	[InlineData(90, 0)]
+	[InlineData(0, 90)]
+	[InlineData(50, 20)]
+	[InlineData(-40, 0)]
+	[InlineData(0, -40)]
+	public void ConcatenateTransformTranslatesAlongCorrectAxes(int tx, int ty)
+	{
+		using var context = new PlatformBitmapExportContext(200, 200);
+		var canvas = context.Canvas;
+		canvas.FillColor = Colors.Red;
+		canvas.ConcatenateTransform(Matrix3x2.CreateTranslation(tx, ty));
+		canvas.FillRectangle(60, 60, 20, 20);
+
+		Assert.Equal(AColor.Red, context.Bitmap.GetPixel(70 + tx, 70 + ty));
+		Assert.Equal(AColor.Transparent, context.Bitmap.GetPixel(70 + ty, 70 + tx));
+		Assert.Equal(AColor.Transparent, context.Bitmap.GetPixel(70, 70));
+	}
+
 	[Theory]
 	[InlineData("Rectangle")]
 	[InlineData("RoundedRectangle")]

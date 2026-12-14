@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.Xaml.Diagnostics;
@@ -322,6 +323,88 @@ namespace Microsoft.Maui.Controls
 		private bool DismissScroll()
 		{
 			return Handler is null || ItemsSource is null;
+		}
+
+		List<WeakReference<View>> _templatedItemViews;
+		ConditionalWeakTable<IVisualTreeElement, View> _unboundTemplateRoots;
+
+		internal void TrackTemplatedItemView(View view)
+		{
+			_templatedItemViews ??= new();
+
+			if (_templatedItemViews.Count == _templatedItemViews.Capacity)
+				_templatedItemViews.RemoveAll(reference => !reference.TryGetTarget(out _));
+
+			_templatedItemViews.Add(new(view));
+		}
+
+		internal void PreserveUnboundTemplateRoot(View root)
+		{
+			if (_templatedItemViews is null)
+				return;
+
+			PreserveForDescendants(root, root);
+
+			void PreserveForDescendants(IVisualTreeElement element, View root)
+			{
+				var children = element.GetVisualChildren();
+				for (var i = 0; i < children.Count; i++)
+				{
+					var child = children[i];
+					var roots = _unboundTemplateRoots ??= new();
+					// A surviving descendant must keep its detached root reachable, but
+					// a template tree with no surviving members should still be collectible.
+					if (!roots.TryGetValue(child, out var previousRoot) || !ReferenceEquals(previousRoot, root))
+					{
+						roots.Remove(child);
+						roots.Add(child, root);
+					}
+
+					PreserveForDescendants(child, root);
+				}
+			}
+		}
+
+		internal void DisconnectSupersededTemplatedItemView(View view)
+		{
+			if (_templatedItemViews is not { } references)
+				return;
+
+			var wasTracked = false;
+			for (var i = references.Count - 1; i >= 0; i--)
+			{
+				if (references[i].TryGetTarget(out var target) && ReferenceEquals(target, view))
+				{
+					references.RemoveAt(i);
+					wasTracked = true;
+				}
+			}
+
+			// A retired weak root may die before teardown even while a descendant survives.
+			if (wasTracked && view.Parent is null)
+				view.DisconnectHandlers();
+		}
+
+		internal void DisconnectTemplatedItemViews(Maui.ViewExtensions.HandlerDisconnectTraversal traversal = null)
+		{
+			if (_templatedItemViews is null)
+				return;
+
+			var references = _templatedItemViews;
+			_templatedItemViews = null;
+			var unboundRoots = _unboundTemplateRoots;
+			_unboundTemplateRoots = null;
+
+			foreach (var reference in references)
+			{
+				// Leave cells in the original tree snapshot to its ordered traversal,
+				// even if native teardown has already removed them from our logical children.
+				if (reference.TryGetTarget(out var view) && (view.Parent is null || view.Parent == this) &&
+					traversal?.Contains(view) != true)
+					view.DisconnectHandlers();
+			}
+
+			GC.KeepAlive(unboundRoots);
 		}
 	}
 }

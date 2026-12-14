@@ -23,6 +23,8 @@ namespace Microsoft.Maui.Maps.Platform
 
 		UILongPressGestureRecognizer? _mapLongClickedGestureRecognizer;
 		HashSet<IMapElement>? _trackedMapElements;
+		readonly Dictionary<IMapPin, long> _pinImageSourceVersions = new(ReferenceEqualityComparer.Instance);
+		long _nextPinImageSourceVersion;
 		const int MaxIconCacheSize = 64;
 		readonly IconCache<UIImage> _iconCache = new(MaxIconCacheSize, image => image.Dispose());
 		WeakReference<IMap>? _clusterImageOwner;
@@ -117,6 +119,8 @@ namespace Microsoft.Maui.Maps.Platform
 
 			// Find the IMapPin associated with this annotation
 			IMapPin? pin = GetPinForAnnotation(annotation);
+			if (pin is not null)
+				EnsurePinImageSourceVersion(pin);
 
 			// Determine if we need a custom image view or the default marker view
 			bool hasCustomImage = pin?.ImageSource != null;
@@ -344,7 +348,13 @@ namespace Microsoft.Maui.Maps.Platform
 		// applies the current ImageSource when they appear.
 		internal void UpdatePinImage(IMapPin pin)
 		{
-			if (pin.MarkerId is not IMKAnnotation annotation || ViewForAnnotation(annotation) is not MKAnnotationView view)
+			var annotation = pin.MarkerId as IMKAnnotation;
+			var view = annotation is null ? null : ViewForAnnotation(annotation);
+			// An incremental mapper and a custom annotation delegate can both skip our registration.
+			if (view is not null || _pinImageSourceVersions.ContainsKey(pin))
+				_pinImageSourceVersions[pin] = ++_nextPinImageSourceVersion;
+
+			if (annotation is null || view is null)
 				return;
 
 			bool hasCustomImage = pin.ImageSource is not null;
@@ -383,20 +393,24 @@ namespace Microsoft.Maui.Maps.Platform
 		async System.Threading.Tasks.Task ApplyCustomImageAsync(MKAnnotationView annotationView, IMapPin pin)
 		{
 			_handlerRef.TryGetTarget(out IMapHandler? handler);
-			if (handler?.MauiContext == null || pin.ImageSource == null)
+			if (handler?.MauiContext == null ||
+				pin.ImageSource is not { } requestedSource ||
+				!_pinImageSourceVersions.TryGetValue(pin, out var requestedVersion))
 				return;
 
 			// Capture the annotation and requested source before the async operation, to detect both
 			// view reuse and a newer ImageSource change that started while this load was in flight.
 			var targetAnnotation = annotationView.Annotation;
-			var requestedSource = pin.ImageSource;
-
 			try
 			{
 				using var result = await requestedSource.GetPlatformImageAsync(handler.MauiContext);
 
 				// Drop this load if the view was disposed/released, reused, or the pin's ImageSource changed since.
-				if (annotationView.Handle == IntPtr.Zero || annotationView.Annotation != targetAnnotation || !ReferenceEquals(pin.ImageSource, requestedSource))
+				if (annotationView.Handle == IntPtr.Zero ||
+					annotationView.Annotation != targetAnnotation ||
+					!ReferenceEquals(pin.ImageSource, requestedSource) ||
+					!_pinImageSourceVersions.TryGetValue(pin, out var currentVersion) ||
+					requestedVersion != currentVersion)
 					return;
 
 				if (result?.Value is UIImage image)
@@ -537,6 +551,13 @@ namespace Microsoft.Maui.Maps.Platform
 			if (handler?.MauiContext == null)
 				return;
 
+			// Don't recycle generations: MapKit can reuse the view for the same annotation.
+			_pinImageSourceVersions.Clear();
+			foreach (IMapPin pin in pins)
+			{
+				EnsurePinImageSourceVersion(pin);
+			}
+
 			UpdateClusterImageVersion(handler.VirtualView);
 
 			if (Annotations?.Length > 0)
@@ -550,6 +571,12 @@ namespace Microsoft.Maui.Maps.Platform
 					AddAnnotation(annotation);
 				}
 			}
+		}
+
+		void EnsurePinImageSourceVersion(IMapPin pin)
+		{
+			if (!_pinImageSourceVersions.ContainsKey(pin))
+				_pinImageSourceVersions.Add(pin, ++_nextPinImageSourceVersion);
 		}
 
 		internal void ClearMapElements()
@@ -576,6 +603,7 @@ namespace Microsoft.Maui.Maps.Platform
 
 		internal void PrepareForReuse()
 		{
+			_pinImageSourceVersions.Clear();
 			ClearMapElements();
 
 			if (Annotations?.Length > 0)

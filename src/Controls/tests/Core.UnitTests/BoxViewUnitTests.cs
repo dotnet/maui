@@ -38,5 +38,33 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(40, request.Width);
 			Assert.Equal(40, request.Height);
 		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void LegacyBackgroundLayeringRestoresBackgroundBehindFill(bool useFill)
+		{
+			const string switchName = "Microsoft.Maui.Controls.BoxView.UseLegacyBackgroundLayering";
+			AppContext.TryGetSwitch(switchName, out var previous);
+			try
+			{
+				var box = new BoxView { BackgroundColor = Colors.Blue, CornerRadius = 20 };
+				if (useFill)
+					box.Fill = Brush.Red;
+				else
+					box.Color = Colors.Red;
+				IView view = box;
+
+				AppContext.SetSwitch(switchName, false);
+				Assert.Null(view.Background);
+
+				AppContext.SetSwitch(switchName, true);
+				Assert.Equal(Colors.Blue, Assert.IsType<SolidPaint>(view.Background).Color);
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
+		}
 	}
 }

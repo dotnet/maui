@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Handlers.Compatibility;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
@@ -19,6 +20,24 @@ namespace Microsoft.Maui.Controls.Platform
 		// the background so we don't care if it becomes inactive
 		bool _platformActivated;
 		bool _waitForModalToFinish;
+		int _pendingRootPromotionDismissals;
+		int _modalRootPromotionVersion;
+		// Pops leave both stacks before UIKit releases their wrappers.
+		readonly Dictionary<Page, Task> _modalDismissals = new();
+		readonly Dictionary<Page, ControlsModalWrapper> _pendingRootPromotionWrappers = new();
+		readonly List<Page> _startingModalPushes = new();
+
+		partial void CaptureModalOperationVersion(ref int version) => version = _modalRootPromotionVersion;
+
+		partial void CheckModalOperationInvalidated(int version, bool requirePendingModal, ref bool invalidated) =>
+			invalidated = version != _modalRootPromotionVersion || (requirePendingModal && _modalPages.Count == 0);
+
+		partial void CheckModalPushAbandoned(NavigationStepRequest request, int operationVersion, ref bool abandoned) =>
+			abandoned = operationVersion != _modalRootPromotionVersion && !_modalPages.Contains(request);
+
+		partial void TrackStartingModalPush(Page modal) => _startingModalPushes.Add(modal);
+
+		partial void UntrackStartingModalPush(Page modal) => _startingModalPushes.Remove(modal);
 
 		partial void InitializePlatform()
 		{
@@ -49,10 +68,150 @@ namespace Microsoft.Maui.Controls.Platform
 			}
 		}
 
+		internal void PrepareModalPageForRoot(Page page)
+		{
+			if (_platformOverride is not null)
+				return;
+
+			bool isPlatformModal = _platformModalPages.Contains(page);
+			var wrapper = (page.Handler as IPlatformViewHandler)?.ViewController?.ParentViewController as ControlsModalWrapper;
+			bool isBeingDismissed = wrapper is not null && _modalDismissals.ContainsKey(page);
+			bool isAwaitingRootDismissal = wrapper is not null &&
+				_pendingRootPromotionWrappers.TryGetValue(page, out var pendingWrapper) &&
+				ReferenceEquals(wrapper, pendingWrapper);
+			if (!isPlatformModal && !isBeingDismissed && !isAwaitingRootDismissal &&
+				!_startingModalPushes.Contains(page) && !_modalPages.TryGetValue(page, out _))
+				return;
+
+			var modalPages = new List<Page>(_modalPages.Pages);
+			var visibleModal = modalPages.Count > 0 ? modalPages[modalPages.Count - 1] : null;
+			// A pop can remove the top request before notifying the still-presented page.
+			var outgoingModal = _platformModalPages.Count > 0 && !modalPages.Contains(CurrentPlatformModalPage)
+				? CurrentPlatformModalPage
+				: null;
+			var platformPages = new List<(Page Page, IElementHandler? Handler)>();
+			foreach (var modal in _platformModalPages)
+			{
+				platformPages.Add((modal, modal.Handler));
+				if (!modalPages.Contains(modal))
+					modalPages.Add(modal);
+			}
+
+			var pendingTransitions = new List<Task> { _waitForModalToFinishTask };
+			foreach (var (modal, dismissal) in _modalDismissals)
+			{
+				platformPages.Add((modal, modal.Handler));
+				if (!modalPages.Contains(modal))
+					modalPages.Add(modal);
+				pendingTransitions.Add(dismissal);
+			}
+
+			var trackedPages = new List<Page>();
+			var wrappers = new List<ControlsModalWrapper>();
+			foreach (var (modal, handler) in platformPages)
+			{
+				if ((handler as IPlatformViewHandler)?.ViewController?.ParentViewController is ControlsModalWrapper modalWrapper)
+				{
+					if (_pendingRootPromotionWrappers.TryAdd(modal, modalWrapper))
+						trackedPages.Add(modal);
+					if (!wrappers.Contains(modalWrapper))
+						wrappers.Add(modalWrapper);
+				}
+			}
+
+			if (wrapper is not null && !wrappers.Contains(wrapper))
+				wrappers.Add(wrapper);
+
+			var pendingTransition = Task.WhenAll(pendingTransitions);
+			var dismissalFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			_pendingRootPromotionDismissals++;
+			_modalRootPromotionVersion++;
+			_waitForModalToFinishTask = Task.WhenAll(pendingTransition, dismissalFinished.Task);
+
+			try
+			{
+				ClearModalPages(xplat: true, platform: true);
+				if (outgoingModal?.Window == _window)
+					SendDisappearingToAbandonedModal(outgoingModal, page);
+				SendDisappearingToAbandonedModal(visibleModal, page);
+				wrapper?.DetachModal();
+
+				foreach (var modal in modalPages)
+					_window.RemoveModalPageForRootChange(modal);
+			}
+			catch
+			{
+				foreach (var modal in trackedPages)
+					_pendingRootPromotionWrappers.Remove(modal);
+				_pendingRootPromotionDismissals--;
+				dismissalFinished.TrySetResult();
+				throw;
+			}
+
+			var logger = _window.FindMauiContext(true)?.Services?.CreateLogger<ModalNavigationManager>();
+			DismissModalsForRootChangeAsync(page, wrapper, wrappers, platformPages, trackedPages, pendingTransition, dismissalFinished)
+				.FireAndForget(logger);
+		}
+
+		async Task DismissModalsForRootChangeAsync(
+			Page page,
+			ControlsModalWrapper? wrapper,
+			List<ControlsModalWrapper> wrappers,
+			List<(Page Page, IElementHandler? Handler)> platformPages,
+			List<Page> trackedPages,
+			Task pendingTransition,
+			TaskCompletionSource dismissalFinished)
+		{
+			bool succeeded = false;
+			try
+			{
+				// Finish any native transition before dismissing or disposing its wrappers.
+				await pendingTransition;
+
+				// A detached root can still present an upper modal, so dismiss each captured wrapper
+				// through its current presenter rather than only dismissing the original root wrapper.
+				for (int i = wrappers.Count - 1; i >= 0; i--)
+				{
+					var modalWrapper = wrappers[i];
+					if (modalWrapper.Handle != IntPtr.Zero &&
+						modalWrapper.PresentingViewController is UIViewController presenter &&
+						presenter.Handle != IntPtr.Zero &&
+						presenter.PresentedViewController == modalWrapper)
+						await presenter.DismissViewControllerAsync(false);
+				}
+
+				wrapper?.Dispose();
+				foreach (var (modal, handler) in platformPages)
+				{
+					if (modal != page && modal.RealParent is null && modal.Handler == handler)
+						DisposeHelpers.DisposeModalAndChildHandlers(modal);
+				}
+
+				succeeded = true;
+			}
+			finally
+			{
+				// Always release waiting modal operations, so a failed cleanup cannot block navigation.
+				foreach (var modal in trackedPages)
+					_pendingRootPromotionWrappers.Remove(modal);
+				_pendingRootPromotionDismissals--;
+				dismissalFinished.TrySetResult();
+
+				if (succeeded)
+					SyncModalStackWhenPlatformIsReady();
+			}
+		}
+
+		static void SendDisappearingToAbandonedModal(Page? visibleModal, Page promotedPage)
+		{
+			if (visibleModal is not null && visibleModal != promotedPage)
+				visibleModal.SendDisappearing();
+		}
+
 		Task SyncModalStackWhenPlatformIsReadyCoreAsync() =>
 			SyncPlatformModalStackAsync();
 
-		bool IsModalPlatformReadyCore => _platformActivated && !_waitForModalToFinish;
+		bool IsModalPlatformReadyCore => _platformActivated && !_waitForModalToFinish && _pendingRootPromotionDismissals == 0;
 
 		void OnPlatformWindowHandlerChanging(object? sender, HandlerChangingEventArgs e)
 		{
@@ -90,22 +249,35 @@ namespace Microsoft.Maui.Controls.Platform
 			var isFinalModal = _platformModalPages.Count == 1;
 			_platformModalPages.Remove(modal);
 
-			var controller = (modal.Handler as IPlatformViewHandler)?.ViewController;
+			var handler = modal.Handler;
+			var controller = (handler as IPlatformViewHandler)?.ViewController;
 
 			if (controller?.ParentViewController is ModalWrapper modalWrapper &&
 				modalWrapper.PresentingViewController is not null)
 			{
-				if (isFinalModal &&
-					_window.Page is Shell shell &&
-					shell.Navigation.ModalStack.Count == 0 &&
-					shell.GetCurrentShellPage() is Page shellPage)
+				var dismissalFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				_modalDismissals.Add(modal, dismissalFinished.Task);
+				try
 				{
-					// A Shell item change under the modal can leave its toolbar appearance stale.
-					((IShellController)shell).AppearanceChanged(shellPage, false);
-				}
+					if (isFinalModal &&
+						_window.Page is Shell shell &&
+						shell.Navigation.ModalStack.Count == 0 &&
+						shell.GetCurrentShellPage() is Page shellPage)
+					{
+						// A Shell item change under the modal can leave its toolbar appearance stale.
+						((IShellController)shell).AppearanceChanged(shellPage, false);
+					}
 
-				await modalWrapper.PresentingViewController.DismissViewControllerAsync(animated);
-				DisposeHelpers.DisposeModalAndChildHandlers(modal);
+					await modalWrapper.PresentingViewController.DismissViewControllerAsync(animated);
+					// A root promotion transfers ownership of the detached handler to Window.
+					if (modalWrapper is not ControlsModalWrapper { IsModalDetached: true } && modal.Handler == handler)
+						DisposeHelpers.DisposeModalAndChildHandlers(modal);
+				}
+				finally
+				{
+					_modalDismissals.Remove(modal);
+					dismissalFinished.TrySetResult();
+				}
 				return modal;
 			}
 
@@ -139,7 +311,13 @@ namespace Microsoft.Maui.Controls.Platform
 				_waitForModalToFinishTask = presentFinished.Task;
 				_waitForModalToFinish = true;
 
-				var wrapper = new ControlsModalWrapper(modal.ToHandler(WindowMauiContext));
+				var modalHandler = modal.ToHandler(WindowMauiContext);
+
+				// The modal became the window root while its handler was being created.
+				if (!_platformModalPages.Contains(modal))
+					return;
+
+				var wrapper = new ControlsModalWrapper(modalHandler);
 
 				if (_platformModalPages.Count > 1)
 				{
