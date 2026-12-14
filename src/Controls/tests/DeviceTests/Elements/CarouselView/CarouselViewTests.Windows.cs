@@ -1120,16 +1120,19 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task NonCenteredAttachmentScrollUsesSizedVerticalLoopSource(bool byItem)
+		[InlineData(false, false, false)]
+		[InlineData(true, false, false)]
+		[InlineData(false, true, false)]
+		[InlineData(false, true, true)]
+		public async Task NonCenteredAttachmentScrollUsesSizedVerticalLoopSource(bool byItem, bool animate, bool issueLaterRequest)
 		{
 			SetupBuilder();
 			var items = CreateItems();
 			var carouselView = CreateCarouselView(items, SnapPointsType.None, loop: true, ItemsLayoutOrientation.Vertical);
 			carouselView.PeekAreaInsets = new Thickness(0, 20);
-			carouselView.IsScrollAnimated = false;
+			carouselView.IsScrollAnimated = animate;
 			carouselView.CurrentItem = items[1];
+			var expectedPosition = issueLaterRequest ? 4 : 3;
 			var redirected = false;
 			carouselView.ScrollToRequested += (_, _) =>
 			{
@@ -1137,11 +1140,30 @@ namespace Microsoft.Maui.DeviceTests
 					return;
 
 				redirected = true;
+				if (animate)
+					Assert.False(Assert.IsType<CarouselViewHandler>(carouselView.Handler).PlatformView.IsLoaded);
 				if (byItem)
-					carouselView.ScrollTo(items[3], position: ScrollToPosition.Start, animate: false);
+					carouselView.ScrollTo(items[3], position: ScrollToPosition.Start, animate: animate);
 				else
-					carouselView.ScrollTo(3, position: ScrollToPosition.Start, animate: false);
+				{
+					carouselView.ScrollTo(3, position: ScrollToPosition.Start, animate: animate);
+					if (animate)
+						Assert.Equal(3, carouselView.Position);
+				}
 			};
+
+			if (issueLaterRequest)
+			{
+				carouselView.HandlerChanged += (_, _) =>
+				{
+					if (carouselView.Handler is CarouselViewHandler)
+					{
+						Assert.True(redirected);
+						carouselView.ScrollTo(expectedPosition, position: ScrollToPosition.Start, animate: true);
+						Assert.Equal(expectedPosition, carouselView.Position);
+					}
+				};
+			}
 
 			await CreateHandlerAndAddToWindow<CarouselViewHandler>(carouselView, async handler =>
 			{
@@ -1150,14 +1172,14 @@ namespace Microsoft.Maui.DeviceTests
 				Assert.True(await Wait(() =>
 				{
 					handler.PlatformView.UpdateLayout();
-					if (carouselView.Position != 3 || !ReferenceEquals(carouselView.CurrentItem, items[3])
+					if (carouselView.Position != expectedPosition || !ReferenceEquals(carouselView.CurrentItem, items[expectedPosition])
 						|| handler.PlatformView.ItemsPanelRoot is not Microsoft.UI.Xaml.Controls.ItemsStackPanel panel
 						|| viewer.Content is not WUIElement content)
 						return false;
 
 					for (int index = panel.FirstVisibleIndex; index <= panel.LastVisibleIndex; index++)
 					{
-						if (index >= items.Length && index % items.Length == 3
+						if (index >= items.Length && index % items.Length == expectedPosition
 							&& handler.PlatformView.ContainerFromIndex(index) is WFrameworkElement container
 							&& viewer.ViewportHeight - container.ActualHeight > 2
 							&& Math.Abs(container.TransformToVisual(content).TransformPoint(new WPoint()).Y - viewer.VerticalOffset) <= 1)

@@ -465,20 +465,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 			}
 
-			if ((InitialPositionSet || _initialVerticalLoopScrollRequest is not null)
+			var deferNativeScroll = false;
+			if ((InitialPositionSet || _initialVerticalLoopScrollRequest is not null
+					|| _deferredInitialVerticalLoopScroll is not null)
 				&& _initialVerticalLoopScrollPending && CollectionViewSource is not null
 				&& IsValidStartupScrollRequest(args))
 			{
-				if (!InitialPositionSet && itemsView.Loop && !args.IsAnimated)
+				if (!InitialPositionSet && itemsView.Loop)
 				{
 					// Resolve against the sized source, not the template contexts from attachment.
 					_deferredInitialVerticalLoopScroll = args;
-					return;
+					_initialVerticalLoopCenteredRedirect = null;
+					deferNativeScroll = true;
+					if (!args.IsAnimated)
+						return;
 				}
-
-				// Requests made by a startup observer take over from native loop initialization.
-				InitialPositionSet = true;
-				CancelInitialVerticalLoopScroll();
+				else
+				{
+					// Requests made by a startup observer take over from native loop initialization.
+					InitialPositionSet = true;
+					CancelInitialVerticalLoopScroll();
+				}
 			}
 
 			// Requests that leave startup in charge must not invalidate its queued settlement.
@@ -489,18 +496,21 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				: null;
 			var previousCenterMode = loopableCollectionView?.CenterMode ?? false;
 
-			if (args.IsAnimated && args.Mode == ScrollToMode.Position)
-			{
-				_gotoPosition = args.Index;
-
-				// Commit position before animation so PreviousPosition/PreviousItem are correct immediately.
-				SetCarouselViewPosition(_gotoPosition);
-				if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
-					return;
-			}
-
 			try
 			{
+				if (args.IsAnimated && args.Mode == ScrollToMode.Position)
+				{
+					_gotoPosition = args.Index;
+
+					// Commit position before animation so PreviousPosition/PreviousItem are correct immediately.
+					SetCarouselViewPosition(_gotoPosition);
+					if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+						return;
+				}
+
+				if (deferNativeScroll)
+					return;
+
 				Task scrollTask;
 				try
 				{
@@ -1010,6 +1020,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				_deferredInitialVerticalLoopScroll = null;
 				if (IsValidStartupScrollRequest(request))
 				{
+					// Animation looks up the target again after awaiting native view changes.
+					if (request.IsAnimated)
+						_loopableCollectionView.CenterMode = true;
 					ScrollTo(request).FireAndForget(this);
 					return;
 				}
