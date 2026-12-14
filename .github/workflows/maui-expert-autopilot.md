@@ -1514,6 +1514,9 @@ safe-outputs:
     title-prefix: "[autopilot] "
     labels: [agentic-workflows]
     max: 1
+    # A follow-up PR carries the contributor's whole change; UI-test PRs often update hundreds of screenshot
+    # baselines (the default limit of 100 files turned #40922's 294-file follow-up into a review issue).
+    max-patch-files: 1000
     # The patch is diffed against base-branch (the agent job reads pre_activation, safe_outputs reads
     # publication_context), so it follows the PR's lane; a net11 PR diffed against main overflows (ENOBUFS).
     base-branch: "${{ needs.publication_context.outputs.pr_base || needs.pre_activation.outputs.autopilot_pr_base || 'main' }}"
