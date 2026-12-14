@@ -1497,6 +1497,12 @@ namespace Microsoft.Maui.Controls
 				var itemBinding = GetContext(SelectedItemProperty)?.Bindings.GetValue();
 				bool reattachedInputOnlyItem = _itemBindingApplied && !_hasPendingSelectedIndex &&
 					itemBinding == _reattachedItemBinding && IsInputOnlySelectionBinding(SelectedItemProperty);
+				bool appliedExplicitItemWithDirectItems = ItemsSource is not null && itemsBinding is null &&
+					!_itemsSourceChangedSinceBindingsCompleted && IsImplicitBinding(indexBinding) &&
+					CanReconcileWithReattachedIndex(indexBinding) &&
+					indexBinding.HasAppliedSource(BindingContext) &&
+					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.TwoWay &&
+					HasAppliedExplicitSource(itemBinding);
 				bool appliedIndependentItem = !_hasPendingSelectedIndex &&
 					indexMode is BindingMode.OneWay or BindingMode.OneTime or BindingMode.TwoWay &&
 					itemsBinding == _reattachedItemsSourceBinding && IsImplicitBinding(itemsBinding) &&
@@ -1507,6 +1513,7 @@ namespace Microsoft.Maui.Controls
 					  (HasAppliedTemplatedParentSource(itemBinding) ||
 					   (HasSelfSource(itemBinding) &&
 					    itemBinding.HasAppliedSource(itemBinding.RelativeSourceTargetOverride ?? this)))));
+				appliedIndependentItem |= appliedExplicitItemWithDirectItems;
 				bool reattachedOutputItem = !_hasPendingSelectedIndex && itemBinding == _reattachedItemBinding &&
 					itemBinding?.GetRealizedMode(SelectedItemProperty) == BindingMode.OneWayToSource &&
 					(HasAppliedExplicitSource(itemBinding) ||
@@ -1522,9 +1529,9 @@ namespace Microsoft.Maui.Controls
 					  HasReattachedSelectionSources(indexBinding, BindingContext, allowIndependentMultiBinding: true) &&
 					  (appliedIndependentItem || (reattachedOutputItem && HasAppliedExplicitSource(itemBinding)) ||
 					   HasReattachedSelectionSources(itemBinding, BindingContext, allowIndependentMultiBinding: true)))) &&
-					(_indexRequest is null || (_indexRequest is { AppliedImmediately: false } request &&
-					 request.Binding == indexBinding &&
-					 (request.Index == SelectedIndex ||
+					(_indexRequest is not { } request || (request.Binding == indexBinding &&
+					 (request.AppliedImmediately ? appliedExplicitItemWithDirectItems :
+					  request.Index == SelectedIndex ||
 					  (_selectedItemChangedWhileApplyingBindingContext && request.MatchesSelection)))) &&
 					((_itemBindingApplied && CanReconcileWithReattachedItem) || reattachedInputOnlyItem ||
 					 reattachedOutputItem || appliedIndependentItem);
