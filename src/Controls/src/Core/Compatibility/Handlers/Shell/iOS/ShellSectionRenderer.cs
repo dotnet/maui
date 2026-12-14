@@ -1074,7 +1074,7 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 					var updatedViewControllers = viewControllers.Insert(index, viewController);
 					SetPendingMoreViewControllers(navigationController, updatedViewControllers);
 					navigationController.ViewControllers = updatedViewControllers;
-					SetMoreNavigationBackAction(viewController);
+					SetMoreNavigationBackAction(viewController, preserveExisting: true);
 					return;
 				}
 			}
@@ -1089,16 +1089,20 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 			_pendingViewControllers = activeViewControllers.Insert(activeIndex, viewController);
 			ViewControllers = _pendingViewControllers;
 			if (!ReferenceEquals(navigationController, this))
-				SetMoreNavigationBackAction(viewController);
+				SetMoreNavigationBackAction(viewController, preserveExisting: true);
 		}
 
-		void SetMoreNavigationBackAction(UIViewController viewController)
+		void SetMoreNavigationBackAction(UIViewController viewController, bool preserveExisting = false)
 		{
 			// UINavigationItem.BackAction requires iOS 16.0+; UIAction.Create requires iOS 14.0+.
 			if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
 			{
+				var navigationItem = viewController.NavigationItem;
+				if (preserveExisting && navigationItem.BackAction is not null)
+					return;
+
 				var owner = new WeakReference<ShellSectionRenderer>(this);
-				viewController.NavigationItem.BackAction = UIAction.Create(_ =>
+				navigationItem.BackAction = UIAction.Create(_ =>
 				{
 					if (owner.TryGetTarget(out var renderer) && !renderer._disposed && renderer._shellSection != null)
 						renderer.SendPop(renderer.ActiveNavigationController().TopViewController);

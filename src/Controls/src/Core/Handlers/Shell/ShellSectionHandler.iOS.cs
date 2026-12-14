@@ -615,12 +615,16 @@ namespace Microsoft.Maui.Controls.Handlers
             }
         }
 
-        void SetMoreNavigationBackAction(UIViewController viewController)
+        void SetMoreNavigationBackAction(UIViewController viewController, bool preserveExisting = false)
         {
             if (OperatingSystem.IsIOSVersionAtLeast(16) || OperatingSystem.IsMacCatalystVersionAtLeast(16))
             {
+                var navigationItem = viewController.NavigationItem;
+                if (preserveExisting && navigationItem.BackAction is not null)
+                    return;
+
                 var owner = new WeakReference<ShellSectionHandler>(this);
-                viewController.NavigationItem.BackAction = UIAction.Create(_ =>
+                navigationItem.BackAction = UIAction.Create(_ =>
                 {
                     if (owner.TryGetTarget(out var handler))
                         handler.SendPop();
@@ -1817,7 +1821,7 @@ namespace Microsoft.Maui.Controls.Handlers
                     var updatedViewControllers = viewControllers.Insert(indexInNavigationStack, viewController);
                     SetMoreNavigationViewControllers(navigationController, updatedViewControllers);
                     navigationController.ViewControllers = updatedViewControllers;
-                    SetMoreNavigationBackAction(viewController);
+                    SetMoreNavigationBackAction(viewController, preserveExisting: true);
                     return;
                 }
             }
@@ -1830,7 +1834,7 @@ namespace Microsoft.Maui.Controls.Handlers
 
             _navManager?.InsertViewController(index, viewController);
             if (!ReferenceEquals(navigationController, _navigationController))
-                SetMoreNavigationBackAction(viewController);
+                SetMoreNavigationBackAction(viewController, preserveExisting: true);
         }
 
         void RemoveViewController(UIViewController viewController)

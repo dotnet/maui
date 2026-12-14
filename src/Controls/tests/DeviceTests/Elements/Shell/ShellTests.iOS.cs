@@ -2559,6 +2559,101 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(false, false, false)]
+		[InlineData(false, false, true)]
+		[InlineData(false, true, false)]
+		[InlineData(false, true, true)]
+		[InlineData(true, false, false)]
+		[InlineData(true, false, true)]
+		[InlineData(true, true, false)]
+		[InlineData(true, true, true)]
+		public async Task MoreTabInsertionPreservesCustomBackActionOrInstallsDefault(
+			bool useShellHandler, bool selectMoreTab, bool useCustomBackAction)
+		{
+			if (!OperatingSystem.IsIOSVersionAtLeast(16))
+				return;
+
+			if (useShellHandler)
+				SetupShellHandlerHierarchy();
+			else
+				SetupBuilder();
+
+			var shell = await CreateShellAsync(AddMoreTabs);
+			var tabs = shell.CurrentItem;
+			var section = tabs.Items[5];
+			var detail = new ContentPage();
+			if (!selectMoreTab)
+				await InvokeOnMainThreadAsync(() => section.Navigation.PushAsync(detail, false));
+
+			if (useShellHandler)
+				await CreateHandlerAndAddToWindow<Controls.Handlers.ShellHandler>(shell, handler => VerifyAsync(handler));
+			else
+				await CreateHandlerAndAddToWindow<ShellRenderer>(shell, handler => VerifyAsync(handler));
+
+			async Task VerifyAsync(IShellContext context)
+			{
+				await OnLoadedAsync(shell.CurrentPage);
+				var tabBar = Assert.IsAssignableFrom<UITabBarController>(context.CurrentShellItemRenderer.ViewController);
+				var sectionController = Assert.IsAssignableFrom<UINavigationController>(tabBar.ViewControllers[5]);
+				var more = tabBar.MoreNavigationController;
+				var root = sectionController.ViewControllers[0];
+				var targetController = selectMoreTab ? more : sectionController;
+
+				if (selectMoreTab)
+				{
+					await shell.GoToAsync("//MoreTabs/Tab6", false).WaitAsync(TimeSpan.FromSeconds(5));
+					Assert.Same(section, tabs.CurrentItem);
+					await AssertEventually(() => more.TopViewController == root && more.GetTransitionCoordinator() is null);
+					await section.Navigation.PushAsync(detail, false).WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				else
+				{
+					Assert.Same(tabs.Items[0], tabs.CurrentItem);
+					Assert.Same(tabBar, sectionController.ParentViewController);
+					Assert.True(useShellHandler
+						? Assert.IsType<Controls.Handlers.ShellSectionHandler>(section.Handler).IsInMoreTab
+						: Assert.IsAssignableFrom<ShellSectionRenderer>(sectionController).IsInMoreTab);
+					Assert.DoesNotContain(root, more.ViewControllers);
+				}
+
+				var detailController = ((IPlatformViewHandler)detail.Handler).ViewController;
+				await AssertEventually(() => targetController.TopViewController == detailController &&
+					targetController.GetTransitionCoordinator() is null);
+
+				var inserted = new ContentPage();
+				using var customAction = useCustomBackAction
+					? UIAction.Create("Confirm", null, null, static _ => { })
+					: null;
+				if (useCustomBackAction)
+					inserted.HandlerChanged += SetCustomAction;
+				try
+				{
+					section.Navigation.InsertPageBefore(inserted, detail);
+				}
+				finally
+				{
+					inserted.HandlerChanged -= SetCustomAction;
+				}
+
+				var insertedController = ((IPlatformViewHandler)inserted.Handler).ViewController;
+				await AssertEventually(() => targetController.ViewControllers.Contains(insertedController));
+				if (selectMoreTab)
+				{
+					await section.Navigation.PopAsync(false).WaitAsync(TimeSpan.FromSeconds(5));
+					await AssertEventually(() => more.TopViewController == insertedController &&
+						more.GetTransitionCoordinator() is null);
+				}
+
+				var action = Assert.IsAssignableFrom<UIAction>(insertedController.NavigationItem.BackAction);
+				if (useCustomBackAction)
+					Assert.Equal(customAction.Title, action.Title);
+
+				void SetCustomAction(object sender, EventArgs args) =>
+					((IPlatformViewHandler)inserted.Handler).ViewController.NavigationItem.BackAction = customAction;
+			}
+		}
+
+		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
 		public async Task ShellFallbackInsertionBackActionDoesNotRetainOwner(bool useShellHandler)
