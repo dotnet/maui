@@ -231,7 +231,6 @@ namespace Microsoft.Maui.Controls.Platform
 			if (platformView is LayoutViewGroup layoutViewGroup)
 			{
 				layoutViewGroup.ChildTouch = null;
-				var handled = base.DispatchTouchEvent(e);
 			}
 
 
@@ -359,7 +358,7 @@ namespace Microsoft.Maui.Controls.Platform
 				layout.TouchReceived = true;
 			}
 
-			if (e.Event?.ActionMasked is MotionEventActions.Down or MotionEventActions.Up or MotionEventActions.Cancel)
+			if (e.Event?.ActionMasked is MotionEventActions.Down or MotionEventActions.Up or MotionEventActions.PointerDown or MotionEventActions.PointerUp or MotionEventActions.Cancel)
 			{
 				_childSwipeStart = null;
 			}
@@ -397,7 +396,7 @@ namespace Microsoft.Maui.Controls.Platform
 						_childSwipeStart = null;
 					}
 					break;
-				case MotionEventActions.Cancel:
+				case MotionEventActions.PointerDown or MotionEventActions.PointerUp or MotionEventActions.Cancel:
 					_childSwipeStart = null;
 					break;
 			}

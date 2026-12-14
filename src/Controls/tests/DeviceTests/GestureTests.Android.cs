@@ -81,6 +81,59 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task TwoStationaryFingersOnScrollViewDoNotRaiseParentSwipe()
+		{
+			EnsureHandlerCreated(builder =>
+			{
+				builder.ConfigureMauiHandlers(handlers =>
+				{
+					handlers.AddHandler<Grid, LayoutHandler>();
+					handlers.AddHandler<ScrollView, ScrollViewHandler>();
+					handlers.AddHandler<Label, LabelHandler>();
+				});
+			});
+
+			var scrollView = new ScrollView { Content = new Label { Text = "Touch target", HeightRequest = 1000 } };
+			var layout = new Grid { WidthRequest = 300, HeightRequest = 300, Children = { scrollView } };
+			var swipeCount = 0;
+			var swipe = new SwipeGestureRecognizer { Direction = SwipeDirection.Right };
+			swipe.Swiped += (_, _) => swipeCount++;
+			layout.GestureRecognizers.Add(swipe);
+
+			await CreateHandlerAndAddToWindow<LayoutHandler>(layout, async handler =>
+			{
+				var (platformLayout, x, y) = await GetDispatchTarget(layout);
+				var childTouch = Assert.IsType<LayoutViewGroup>(platformLayout).ChildTouch;
+				Assert.NotNull(childTouch);
+				x -= 250;
+				var secondX = x + 400;
+				var downTime = global::Android.OS.SystemClock.UptimeMillis();
+
+				using (var down = MotionEvent.Obtain(downTime, downTime, MotionEventActions.Down, x, y, 0))
+					childTouch(down);
+				using (var pointerDown = CreateMultiPointerEvent(downTime, downTime + 20,
+					(MotionEventActions)((int)MotionEventActions.PointerDown | (1 << 8)), x, secondX, y))
+					childTouch(pointerDown);
+				using (var pointerUp = CreateMultiPointerEvent(downTime, downTime + 40,
+					MotionEventActions.PointerUp, x, secondX, y))
+					childTouch(pointerUp);
+				using (var up = MotionEvent.Obtain(downTime, downTime + 60, MotionEventActions.Up, secondX, y, 0))
+					childTouch(up);
+
+				Assert.Equal(0, swipeCount);
+
+				downTime += 100;
+				using (var down = MotionEvent.Obtain(downTime, downTime, MotionEventActions.Down, x, y, 0))
+					childTouch(down);
+				using (var move = MotionEvent.Obtain(downTime, downTime + 20, MotionEventActions.Move, secondX, y, 0))
+					childTouch(move);
+				using (var up = MotionEvent.Obtain(downTime, downTime + 40, MotionEventActions.Up, secondX, y, 0))
+					childTouch(up);
+				Assert.Equal(1, swipeCount);
+			});
+		}
+
 		[Fact(DisplayName = "Removing The View When A Pan Starts Does Not Throw")]
 		public async Task RemovingViewWhenPanStartsDoesNotThrow()
 		{
@@ -406,6 +459,23 @@ namespace Microsoft.Maui.DeviceTests
 			var motionEvent = MotionEvent.Obtain(downTime, eventTime, action, x, y, 0);
 			view.DispatchTouchEvent(motionEvent);
 			motionEvent.Recycle();
+		}
+
+		static MotionEvent CreateMultiPointerEvent(long downTime, long eventTime, MotionEventActions action, float firstX, float secondX, float y)
+		{
+			var properties = new[]
+			{
+				new MotionEvent.PointerProperties { Id = 0, ToolType = MotionEventToolType.Finger },
+				new MotionEvent.PointerProperties { Id = 1, ToolType = MotionEventToolType.Finger }
+			};
+			var coordinates = new[]
+			{
+				new MotionEvent.PointerCoords { X = firstX, Y = y, Pressure = 1, Size = 1 },
+				new MotionEvent.PointerCoords { X = secondX, Y = y, Pressure = 1, Size = 1 }
+			};
+			return MotionEvent.Obtain(downTime, eventTime, action, 2, properties, coordinates,
+				MetaKeyStates.None, (MotionEventButtonState)0, 1, 1, 0, (Edge)0,
+				InputSourceType.Touchscreen, MotionEventFlags.None)!;
 		}
 	}
 }
