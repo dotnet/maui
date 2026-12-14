@@ -81,8 +81,9 @@ namespace Microsoft.Maui.Platform
 
 		internal static void RecordContentRoleWrite(UIView target, bool value)
 		{
-			// Bulk passes also map Semantics and automation; only Content writes belong to this replay.
+			// A nested Semantics update is replayed separately, not as a Content override.
 			if (ReferenceEquals(s_contentRoleWriteTarget, target)
+				&& s_roleMappingProperty != nameof(IView.Semantics)
 				&& (s_bulkContentRoleWriteHandler is null
 					|| (PropertyMapperPassScope.Current is { Keys: { } keys, CurrentKeyIndex: >= 0 } pass
 						&& ReferenceEquals(pass.Handler, s_bulkContentRoleWriteHandler)

@@ -7291,6 +7291,37 @@ public class ContentAccessibilityTests : ControlsHandlerTestBase, IDisposable
 		}
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task NestedSemanticsUpdateDoesNotPinContentRole(bool explicitOverride) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var mapper = new PropertyMapper<IContentView, IContentViewHandler>(ContentViewHandler.Mapper);
+			mapper.AppendToMapping(nameof(IContentView.Content), (handler, view) =>
+			{
+				if (view.Content is Grid)
+				{
+					handler.UpdateValue(nameof(IView.Semantics));
+					if (explicitOverride)
+						handler.PlatformView.IsAccessibilityElement = true;
+				}
+			});
+			var host = new ContentView { Content = new Button { Text = "Before" } };
+			SemanticProperties.SetDescription(host, "Actions");
+			var handler = new ContentViewHandler(mapper);
+			InitializeViewHandler(host, handler, MauiContext);
+			Assert.True(handler.PlatformView.ShouldGroupAccessibilityChildren);
+
+			var grid = new Grid();
+			host.Content = grid;
+			Assert.True(handler.PlatformView.IsAccessibilityElement);
+
+			grid.Add(new Button { Text = "After" });
+			Assert.Equal(explicitOverride, handler.PlatformView.IsAccessibilityElement);
+			Assert.Equal(!explicitOverride, handler.PlatformView.ShouldGroupAccessibilityChildren);
+		});
+
 	[Fact]
 	public Task GestureChangeUsesFinalSemanticsUpdateOverride() =>
 		InvokeOnMainThreadAsync(() =>
