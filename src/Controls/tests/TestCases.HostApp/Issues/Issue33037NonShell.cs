@@ -142,8 +142,12 @@ class Issue33037ListPage : ContentPage
 		}
 		else if (scenario == "NestedExplicit")
 		{
+			content.Remove(close);
 			content.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container);
-			Content = new Grid { Children = { content } };
+			var grid = new Grid { RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) } };
+			grid.Add(content);
+			grid.Add(close, 0, 1);
+			Content = grid;
 		}
 		else
 		{
