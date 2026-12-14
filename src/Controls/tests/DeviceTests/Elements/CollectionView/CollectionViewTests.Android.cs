@@ -2417,9 +2417,10 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(true)]
-		[InlineData(false)]
-		public async Task PrefixNotificationPreservesPendingDecoratedNativeChanges(bool insertManagedItem)
+		[InlineData("managed insert")]
+		[InlineData("native insert")]
+		[InlineData("native change")]
+		public async Task PrefixNotificationPreservesPendingDecoratedNativeChanges(string edit)
 		{
 			SetupBuilder();
 
@@ -2428,7 +2429,7 @@ namespace Microsoft.Maui.DeviceTests
 				var prefix = new ObservableCollection<string> { "m" };
 				var plainPrefix = new List<string> { "m" };
 				var last = new List<string> { "a" };
-				var groups = new ObservableCollection<IEnumerable<string>> { insertManagedItem ? prefix : plainPrefix, last };
+				var groups = new ObservableCollection<IEnumerable<string>> { edit == "managed insert" ? prefix : plainPrefix, last };
 				using var recyclerView = new RecyclerView(MauiContext.Context);
 				using var adapter = new StableIdGroupedAdapter(new CollectionView
 				{
@@ -2446,14 +2447,19 @@ namespace Microsoft.Maui.DeviceTests
 					last.AddRange(["x", "y"]);
 					last.RemoveAt(2);
 					adapter.NotifyItemRangeInserted(5, 2);
-					if (insertManagedItem)
+					if (edit == "managed insert")
 						prefix.Add("n");
+					else if (edit == "native insert")
+					{
+						plainPrefix.Add("n");
+						adapter.NotifyItemInserted(2);
+					}
 					else
 					{
 						plainPrefix[0] = "n";
 						adapter.NotifyItemChanged(1);
 					}
-					var prefixSize = insertManagedItem ? 4 : 3;
+					var prefixSize = edit == "native change" ? 3 : 4;
 					adapter.NotifyItemRemoved(prefixSize + 3);
 					observer.Removals.Clear();
 
