@@ -5360,13 +5360,18 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(false, false, true, false, 61)]
 		[InlineData(true, false, true, false, 0)]
 		[InlineData(false, true, true, true, 0)]
-		public Task QueuedGroupedIndexScrollRetainsOnlyUniqueNonObservableGroupAcrossAmbiguousRootChange(
-			bool repeated, bool insert, bool materialized, bool duplicateTarget, int expectedPosition)
+		[InlineData(false, true, false, false, 160, true)]
+		public Task QueuedGroupedIndexScrollRetainsIdentifiableNonObservableGroupAcrossAmbiguousRootChange(
+			bool repeated, bool insert, bool materialized, bool duplicateTarget, int expectedPosition,
+			bool repeatUnrelatedTarget = false)
 		{
 			var rows = Enumerable.Range(0, 100).Select(i => i.ToString()).ToList();
 			IEnumerable<string> first = materialized ? rows.Where(_ => true) : rows;
 			var second = new List<string> { "second" };
 			var groups = new RangeObservableCollection<IEnumerable<string>> { first, second };
+			var targetGroup = repeatUnrelatedTarget ? 1 : 0;
+			if (repeatUnrelatedTarget)
+				groups.Insert(targetGroup, first);
 			if (repeated)
 				groups.Add(first);
 			if (insert && !duplicateTarget)
@@ -5381,7 +5386,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				var recycler = handler.PlatformView;
 				var source = (ObservableGroupedSource)adapter.ItemsSource;
-				var originalGroup = source.GetGroupItemsViewSource(0);
+				var originalGroup = source.GetGroupItemsViewSource(targetGroup);
 				var initialCount = adapter.ItemCount;
 				var insertions = 0;
 				using var observer = new RecordingObserver(recycler, adapter.ItemsSource, 3, recordItems: false,
@@ -5392,7 +5397,7 @@ namespace Microsoft.Maui.DeviceTests
 						if (duplicateTarget)
 							groups.InsertWithoutIndex(0, first);
 						else if (insert)
-							groups.InsertWithoutIndex(1, second);
+							groups.InsertWithoutIndex(targetGroup + 1, second);
 						else
 						{
 							if (materialized)
@@ -5408,13 +5413,13 @@ namespace Microsoft.Maui.DeviceTests
 					Layout(recycler);
 					Task.Run(() => groups.Add(new List<string> { "background" })).GetAwaiter().GetResult();
 					groups.Add(new List<string> { "appended" });
-					view.ScrollTo(60, 0, ScrollToPosition.Start, animate: false);
+					view.ScrollTo(60, targetGroup, ScrollToPosition.Start, animate: false);
 
 					await DispatchBarrier(view);
 					Assert.Equal(new[] { $"insert:{initialCount}:1|count={initialCount + 1}",
 						$"insert:{initialCount + 1}:1|count={initialCount + 2}",
 						$"reset|count={initialCount + 2 + (duplicateTarget ? rows.Count : insert ? 1 : 0)}" }, observer.Events);
-					var currentGroup = source.GetGroupItemsViewSource(insert ? 0 : 1);
+					var currentGroup = source.GetGroupItemsViewSource(insert ? targetGroup : 1);
 					if (repeated || duplicateTarget)
 						Assert.Equal(-1, source.IndexOfGroupSource(originalGroup));
 					else

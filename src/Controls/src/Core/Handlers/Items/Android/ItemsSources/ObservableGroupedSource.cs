@@ -896,15 +896,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 						if (group is ObservableItemsSource child && excludedGroups.Contains(child.SourceCollection))
 							child.GroupOccurrenceVersion++;
 				}
-				// Without the old index, a repeated reference doesn't identify a specific occurrence.
-				var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
-				for (int n = 0; n < _groups.Count; n++)
-					if (_groups[n] is ListSource list && !seen.Add(list.OriginalSource))
-						(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(list.OriginalSource);
-				seen.Clear();
-				for (int n = 0; n < _groupSource.Count; n++)
-					if (_groupSource[n] is IEnumerable and not INotifyCollectionChanged && !seen.Add(_groupSource[n]))
-						(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(_groupSource[n]);
+				if (logicalChange is { Action: NotifyCollectionChangedAction.Add, NewStartingIndex: < 0, NewItems: { } added })
+				{
+					// Only references being inserted can have ambiguous occurrence identities.
+					foreach (var item in added)
+						if (item is IEnumerable and not string and not INotifyCollectionChanged)
+							(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(item);
+				}
+				else
+				{
+					// Without the old index, a repeated reference doesn't identify a specific occurrence.
+					var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+					for (int n = 0; n < _groups.Count; n++)
+						if (_groups[n] is ListSource list && !seen.Add(list.OriginalSource))
+							(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(list.OriginalSource);
+					seen.Clear();
+					for (int n = 0; n < _groupSource.Count; n++)
+						if (_groupSource[n] is IEnumerable and not INotifyCollectionChanged && !seen.Add(_groupSource[n]))
+							(excludedGroups ??= new(ReferenceEqualityComparer.Instance)).Add(_groupSource[n]);
+				}
 			}
 			var snapshots = CaptureGroupSnapshots(0, _groups.Count, includePlainLists: preserveNonObservableGroups,
 				excludedGroups, includeMaterializedGroups: preserveNonObservableGroups, includeLiveObservables: preserveNonObservableGroups);
