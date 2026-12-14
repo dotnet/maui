@@ -5728,6 +5728,49 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
+		[InlineData(0, 3)]
+		[InlineData(2, 2)]
+		public async Task AdapterRefreshPreservesInBoundsLegacyIndexedReplacementRange(int start, int expectedCount)
+		{
+			SetupBuilder();
+
+			await InvokeOnMainThreadAsync(async () =>
+			{
+				var group = new ObservableEnumerableGroup { "A", "B", "C", "D" };
+				var collectionView = new CollectionView
+				{
+					IsGrouped = true,
+					ItemsSource = new IEnumerable<string>[] { new[] { "Prefix" }, group },
+				};
+				using var recyclerView = new RecyclerView(MauiContext.Context);
+				using var adapter = new StableIdGroupedAdapter(collectionView);
+				using var changes = new ChangeObserver();
+				recyclerView.SetAdapter(adapter);
+				adapter.RegisterAdapterDataObserver(changes);
+				try
+				{
+					RunWhileUiQueueIsBlocked(() => group.ReplaceRange(start, "Replacement 1", "Replacement 2"));
+					adapter.NotifyDataSetChanged();
+					Assert.Equal(1, changes.ResetCount);
+					Assert.Empty(changes.Changes);
+
+					await collectionView.Dispatcher.DispatchAsync(() =>
+					{
+						Assert.Equal((1 + start, expectedCount), Assert.Single(changes.Changes));
+						Assert.Equal(1, changes.ResetCount);
+						Assert.Equal(5, adapter.ItemCount);
+						Assert.Equal("Replacement 2", adapter.ItemsSource.GetItem(2 + start));
+					}).WaitAsync(System.TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					adapter.UnregisterAdapterDataObserver(changes);
+					recyclerView.SetAdapter(null);
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData("AA", "AA", 0, false, 0, false, false)]
 		[InlineData("AAAB", "AAB", 1, false, 1, false, false)]
 		[InlineData("AAA", "AA", 1, false, 0, false, false)]
