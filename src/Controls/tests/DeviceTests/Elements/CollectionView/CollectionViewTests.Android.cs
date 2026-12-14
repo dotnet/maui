@@ -887,6 +887,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		const string ContextBoundFooterDescription = nameof(ContextBoundFooterDescription);
 		const string MemberBoundFooterDescription = nameof(MemberBoundFooterDescription);
+		const string ContextBoundFooterAutomationId = nameof(ContextBoundFooterAutomationId);
 		const string ContextBoundFooterZIndex = nameof(ContextBoundFooterZIndex);
 		const string ContextBoundFooterHeadingLevel = nameof(ContextBoundFooterHeadingLevel);
 		const string ContextBoundFooterClassId = nameof(ContextBoundFooterClassId);
@@ -1020,14 +1021,17 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(Grid), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterAutomationId, false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(VerticalStackLayout), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterStack))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterStack), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(ContentView))]
+		[InlineData(null, ContextBoundFooterAutomationId, false, typeof(ContentView))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(FooterContentView))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, ContextBoundFooterAutomationId, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(Element.AutomationId), false, typeof(HorizontalFooterStack))]
 		[InlineData(null, nameof(VisualElement.HeightRequest), false)]
@@ -1085,7 +1089,9 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(ContentView), true)]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(ContentView), true, false, false, 0, false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(VerticalStackLayout))]
+		[InlineData(null, ContextBoundFooterHeadingLevel, false, typeof(VerticalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(HorizontalStackLayout))]
+		[InlineData(null, ContextBoundFooterHeadingLevel, false, typeof(HorizontalStackLayout))]
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(Element.ClassId), false)]
 		[InlineData(null, ContextBoundFooterClassId, false)]
@@ -1149,7 +1155,7 @@ namespace Microsoft.Maui.DeviceTests
 					: addPaintOnlyTrigger || footerBinding == ContextBoundFooterOpacity ? 0.5d
 					: footerBinding == ContextBoundFooterInputTransparent ? false
 					: footerBinding == ContextBoundFooterBackgroundColor ? Colors.Red
-					: footerBinding is ContextBoundFooterDescription or ContextBoundFooterClassId or LiteralTrueFooterVisibility ||
+					: footerBinding is ContextBoundFooterAutomationId or ContextBoundFooterDescription or ContextBoundFooterClassId or LiteralTrueFooterVisibility ||
 						(footerBinding == nameof(SemanticProperties.DescriptionProperty) && footerType == typeof(FooterGrid)) ? "footer"
 					: footerBinding == MemberBoundFooterClassId ? classIdFooter
 					: descriptionFooter,
@@ -1254,6 +1260,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(VisualElement.ZIndexProperty, ".");
 					else if (footerBinding == ContextBoundFooterHeadingLevel)
 						footer.SetBinding(SemanticProperties.HeadingLevelProperty, ".");
+					else if (footerBinding == ContextBoundFooterAutomationId)
+						footer.SetBinding(Element.AutomationIdProperty, ".");
 					else if (footerBinding == nameof(Element.AutomationId))
 						footer.SetBinding(Element.AutomationIdProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == nameof(Element.ClassId))
@@ -1326,7 +1334,7 @@ namespace Microsoft.Maui.DeviceTests
 				var expectedHeight = recyclerView.Context.FromPixels(recyclerView.Height - footerPixels);
 				Assert.InRange(allocatedHeights[0], expectedHeight - 1, expectedHeight + 1);
 				if (footerBinding is MemberBoundFooterClassId or ContextBoundFooterClassId or ContextBoundFooterOpacity or
-					ContextBoundFooterBackgroundColor or ContextBoundFooterDescription or ContextBoundFooterZIndex or
+					ContextBoundFooterAutomationId or ContextBoundFooterBackgroundColor or ContextBoundFooterDescription or ContextBoundFooterZIndex or
 					ContextBoundFooterHeadingLevel)
 				{
 					// The zero-height footer may sit outside the first viewport.
@@ -1340,6 +1348,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.Equal("footer", SemanticProperties.GetDescription(footer));
 					else if (footerBinding == ContextBoundFooterZIndex)
 						Assert.Equal(1, footer.ZIndex);
+					else if (footerBinding == ContextBoundFooterAutomationId)
+						Assert.Equal("footer", footer.AutomationId);
 					else if (footerBinding == ContextBoundFooterHeadingLevel)
 						Assert.Equal(SemanticHeadingLevel.Level1, SemanticProperties.GetHeadingLevel(footer));
 					else
