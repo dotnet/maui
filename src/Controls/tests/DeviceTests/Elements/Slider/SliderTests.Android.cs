@@ -215,6 +215,52 @@ namespace Microsoft.Maui.DeviceTests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public Task DisabledSteppedSliderConsumesDirectionalKeyWithoutMoving(bool material) =>
+			InvokeOnMainThreadAsync(() =>
+			{
+				var source = new Slider(0, 10, 3);
+				var slider = new Slider(0, 10, 3) { StepSize = 3, IsEnabled = false };
+				slider.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value), mode: BindingMode.TwoWay, source: source));
+				NativeView native = material ? CreateHandler<SliderHandler2>(slider).PlatformView : CreateHandler<SliderHandler>(slider).PlatformView;
+				// A native fallback must not be able to move the managed disabled slider.
+				native.Enabled = true;
+				native.LayoutDirection = LayoutDirection.Ltr;
+				var changes = 0;
+				slider.ValueChanged += (_, _) => changes++;
+				using var right = new KeyEvent(KeyEventActions.Down, Keycode.DpadRight);
+
+				Assert.True(native.OnKeyDown(Keycode.DpadRight, right));
+				AssertSelection(3, 0);
+
+				using var unrelated = new KeyEvent(KeyEventActions.Down, Keycode.A);
+				Assert.False(native.OnKeyDown(Keycode.A, unrelated));
+				AssertSelection(3, 0);
+
+				slider.IsEnabled = true;
+				Assert.True(native.OnKeyDown(Keycode.DpadRight, right));
+				AssertSelection(6, 1);
+
+				slider.StepSize = null;
+				slider.Value = 3;
+				Assert.True(native.OnKeyDown(Keycode.DpadRight, right));
+				Assert.True(slider.Value > 3);
+				Assert.Equal(slider.Value, source.Value);
+
+				void AssertSelection(double expected, int expectedChanges)
+				{
+					Assert.Equal(expected, slider.Value);
+					Assert.Equal(expected, source.Value);
+					Assert.Equal(expectedChanges, changes);
+					double position = native is Google.Android.Material.Slider.Slider materialSlider
+						? materialSlider.Value
+						: (double)((global::Android.Widget.SeekBar)native).Progress / ((global::Android.Widget.SeekBar)native).Max;
+					Assert.Equal(expected / 10, position, 3);
+				}
+			});
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public Task RetainedNativeAccessibilityDoesNotActOnReconnectedHandler(bool material) =>
 			InvokeOnMainThreadAsync(() =>
 			{

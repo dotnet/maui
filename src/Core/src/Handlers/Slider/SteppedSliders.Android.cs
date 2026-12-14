@@ -106,7 +106,9 @@ namespace Microsoft.Maui.Handlers
 				Keycode.Plus or Keycode.Equals => 1,
 				_ => 0
 			};
-			return direction != 0 && SliderSteps.TryMove(slider, direction);
+			return direction != 0 && (slider is { IsEnabled: false }
+				? SliderSteps.TryCreate(slider, out _)
+				: SliderSteps.TryMove(slider, direction));
 		}
 
 		// Null delegates to native handling; false rejects a stepped action without falling through.
