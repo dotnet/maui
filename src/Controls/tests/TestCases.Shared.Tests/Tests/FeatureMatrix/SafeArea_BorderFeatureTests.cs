@@ -55,12 +55,12 @@ namespace Microsoft.Maui.TestCases.Tests
 		/// </summary>
 		public void ClickBorderSafeAreaButton()
 		{
-			var isButtonPresent = App.FindElement("BorderSafeAreaButton");
-			if (isButtonPresent != null)
-			{
-				App.WaitForElement("BorderSafeAreaButton");
-				App.Tap("BorderSafeAreaButton");
-			}
+			const string entryButtonId = "BorderSafeAreaButton";
+			IUIElement? entryButton = null;
+			App.WaitForElement(() => App.FindElement("SafeAreaNoneButton") ?? (entryButton = App.FindElement(entryButtonId)),
+				"Timed out waiting for the SafeArea gallery or its Border page");
+			if (entryButton is not null)
+				App.Tap(entryButtonId);
 		}
 
 		private (int Width, int Height) GetScreenSize()
