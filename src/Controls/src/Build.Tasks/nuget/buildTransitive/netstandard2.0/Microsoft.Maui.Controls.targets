@@ -282,6 +282,7 @@
       <UseMaterial3 Condition="'$(UseMaterial3)' == ''">false</UseMaterial3>
       <UseAppCompatLabel Condition="'$(UseAppCompatLabel)' == ''">false</UseAppCompatLabel>
       <MauiCssEnabled Condition="'$(MauiCssEnabled)' == ''">true</MauiCssEnabled>
+      <MauiEnhancedCssEnabled Condition="'$(MauiEnhancedCssEnabled)' == ''">false</MauiEnhancedCssEnabled>
       <MauiNamescopesSupported Condition="'$(MauiNamescopesSupported)' == ''">true</MauiNamescopesSupported>
       <UseWindowsCollectionView2Handler Condition="'$(UseWindowsCollectionView2Handler)' == ''">true</UseWindowsCollectionView2Handler>
       <UseiOSShellHandler Condition="'$(UseiOSShellHandler)' == ''">false</UseiOSShellHandler>
@@ -321,6 +322,10 @@
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsCssEnabled"
                                       Condition="'$(MauiCssEnabled)' != ''"
                                       Value="$(MauiCssEnabled)"
+                                      Trim="true" />
+      <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.IsEnhancedCssEnabled"
+                                      Condition="'$(MauiEnhancedCssEnabled)' != ''"
+                                      Value="$(MauiEnhancedCssEnabled)"
                                       Trim="true" />
       <RuntimeHostConfigurationOption Include="Microsoft.Maui.RuntimeFeature.AreNamescopesSupported"
                                       Condition="'$(MauiNamescopesSupported)' != ''"

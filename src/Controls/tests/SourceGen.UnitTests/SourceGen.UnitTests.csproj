@@ -22,6 +22,8 @@
              Link="BuildTargets\Core\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\src\Build.Tasks\nuget\buildTransitive\netstandard2.0\*.targets"
              Link="BuildTargets\Controls\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(MSBuildToolsPath)/ref/netstandard.dll"
+             Link="ReferenceAssemblies/netstandard.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -14,6 +14,8 @@ Microsoft.Maui.Controls.StructuredItemsView.AnchorMode.set -> void
 Microsoft.Maui.Controls.StructuredItemsView.IsAnchored.get -> bool
 Microsoft.Maui.Controls.StructuredItemsView.ScrollToEnd(bool animate = true) -> void
 Microsoft.Maui.Controls.StructuredItemsView.ScrollToStart(bool animate = true) -> void
+Microsoft.Maui.Controls.GroupableItemsView.ScrollToGroup(int groupIndex, bool animate = true) -> void
+Microsoft.Maui.Controls.GroupableItemsView.ScrollToGroup(object! group, bool animate = true) -> void
 override Microsoft.Maui.Controls.Handlers.Items2.ItemsViewController2<TItemsView>.ViewDidLayoutSubviews() -> void
 ~override Microsoft.Maui.Controls.Handlers.Items2.ItemsViewDelegator2<TItemsView, TViewController>.DecelerationEnded(UIKit.UIScrollView scrollView) -> void
 ~override Microsoft.Maui.Controls.Handlers.Items2.ItemsViewDelegator2<TItemsView, TViewController>.DraggingEnded(UIKit.UIScrollView scrollView, bool willDecelerate) -> void
@@ -430,6 +432,7 @@ static Microsoft.Maui.Controls.Xaml.XamlLineInfo.operator ==(Microsoft.Maui.Cont
 ~Microsoft.Maui.Controls.Xaml.XamlParseException.XamlParseException(string message, Microsoft.Maui.Controls.Xaml.XamlLineInfo xamlInfo, System.Exception innerException = null) -> void
 ~override Microsoft.Maui.Controls.Xaml.XamlLineInfo.Equals(object obj) -> bool
 ~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromResource(string resourcePath, System.Reflection.Assembly assembly, Microsoft.Maui.Controls.Xaml.XamlLineInfo lineInfo) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet
+~static Microsoft.Maui.Controls.EventTrigger.Create<TTarget, TEventHandler>(string eventName, System.Action<TTarget, TEventHandler> addHandler, System.Action<TTarget, TEventHandler> removeHandler, System.Func<System.Action, TEventHandler> createHandler, bool isStaticEvent = false) -> Microsoft.Maui.Controls.EventTrigger
 ~Microsoft.Maui.Controls.Style.Style(string assemblyQualifiedTargetTypeName) -> void
 Microsoft.Maui.Controls.Picker.PresentationMode.get -> Microsoft.Maui.PickerPresentationMode
 Microsoft.Maui.Controls.Picker.PresentationMode.set -> void
@@ -547,6 +550,18 @@ static readonly Microsoft.Maui.Controls.BottomSheet.SelectedDetentProperty -> Mi
 Microsoft.Maui.Controls.Picker.IsClearButtonVisible.get -> bool
 Microsoft.Maui.Controls.Picker.IsClearButtonVisible.set -> void
 ~static readonly Microsoft.Maui.Controls.Picker.IsClearButtonVisibleProperty -> Microsoft.Maui.Controls.BindableProperty
+Microsoft.Maui.Controls.StyleSheets.CompiledCssRule
+~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.CompiledCssRule(string selector, System.Collections.Generic.KeyValuePair<string, string>[] declarations) -> void
+~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.Declarations.get -> System.Collections.Generic.KeyValuePair<string, string>[]
+~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.Selector.get -> string
+~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiled(Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[] rules) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet
+~static Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiled(System.Reflection.Assembly assembly, string resourcePath, System.Func<Microsoft.Maui.Controls.StyleSheets.CompiledCssRule[]> rules) -> void
+static Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledCssEnabled.get -> bool
+static Microsoft.Maui.Controls.StyleSheets.StyleSheet.IsCompiledEnhancedCssEnabled.get -> bool
+~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.CompiledCssRule(string selector, System.Collections.Generic.KeyValuePair<string, string>[] declarations, string media) -> void
+~Microsoft.Maui.Controls.StyleSheets.CompiledCssRule.Media.get -> string
+static Microsoft.Maui.Controls.StyleSheets.StyleSheet.CreateCompiledEnhancedCss(Microsoft.Maui.Controls.StyleSheets.CompiledCssRule![]! rules, string! css) -> Microsoft.Maui.Controls.StyleSheets.StyleSheet!
+static Microsoft.Maui.Controls.StyleSheets.StyleSheet.RegisterCompiledEnhancedCss(System.Reflection.Assembly! assembly, string! resourcePath, System.Func<Microsoft.Maui.Controls.StyleSheets.CompiledCssRule![]!>! rules, string![]! imports) -> void
 Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility
 Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.set -> void
 ~static readonly Microsoft.Maui.Controls.SearchBar.ClearButtonVisibilityProperty -> Microsoft.Maui.Controls.BindableProperty

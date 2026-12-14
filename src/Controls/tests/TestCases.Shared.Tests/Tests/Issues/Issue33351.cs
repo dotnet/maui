@@ -16,9 +16,6 @@ public class Issue33351 : _IssuesUITest
     [ShardedTestCategory(UITestCategories.Shell, shard: 1)]
     public void TabBarVisibilityAfterMultiLevelPopToRoot()
     {
-        App.WaitForElement("Tab 1");
-        App.Tap("Tab 1");
-
         App.WaitForElement("PushPage1Button");
         App.Tap("PushPage1Button");
 
