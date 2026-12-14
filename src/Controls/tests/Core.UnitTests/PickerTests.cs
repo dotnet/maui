@@ -2255,6 +2255,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[InlineData(false, false, false, false, false, false, false, false, BindingMode.TwoWay, BindingMode.OneWayToSource)]
 		[InlineData(true, false, false, false, false, false, false, false, BindingMode.TwoWay, BindingMode.TwoWay)]
 		[InlineData(false, false, false, true, false, false, false, false, BindingMode.TwoWay)]
+		[InlineData(false, false, true, false, false, false, false, false, BindingMode.TwoWay)]
 		public void ItemBindingUpdatesIndependentIndexSourceBeforeLaterTitleBinding(bool bindItems, bool useAncestor = false,
 			bool useSelf = false, bool bindSelfItems = false, bool useTemplatedParent = false, bool bindAncestorItems = false,
 			bool bindTemplatedItems = false, bool bindCompositeItems = false, BindingMode itemMode = BindingMode.OneWay,
