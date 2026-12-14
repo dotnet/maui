@@ -142,10 +142,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				return;
 
 			var afterRefresh = epoch != Volatile.Read(ref _changeEpoch);
+			var replacementIndex = args.NewStartingIndex;
 			// Replaying Reset only republishes the current state; unlike queued
 			// structural edits, it never applies a stale position or count delta.
-			if (afterRefresh && args.Action != NotifyCollectionChangedAction.Reset && !IsValidReplacementAfterRefresh(args))
-				return;
+			if (afterRefresh && args.Action != NotifyCollectionChangedAction.Reset)
+			{
+				replacementIndex = GetReplacementIndexAfterRefresh(args);
+				if (replacementIndex < 0)
+					return;
+			}
 
 			switch (args.Action)
 			{
@@ -156,7 +161,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 					Remove(args);
 					break;
 				case NotifyCollectionChangedAction.Replace:
-					Replace(args, afterRefresh);
+					Replace(args, replacementIndex, afterRefresh);
 					break;
 				case NotifyCollectionChangedAction.Move:
 					Move(args);
@@ -170,18 +175,50 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			CollectionItemsSourceChanged?.Invoke(this, args);
 		}
 
-		bool IsValidReplacementAfterRefresh(NotifyCollectionChangedEventArgs args)
+		int GetReplacementIndexAfterRefresh(NotifyCollectionChangedEventArgs args)
 		{
-			// A refresh absorbs pending count changes, but an indexed, count-neutral
+			// A refresh absorbs pending count changes, but a count-neutral
 			// replacement can still invalidate an existing range without shifting positions.
 			if (args.Action != NotifyCollectionChangedAction.Replace
-				|| args.NewItems is not { Count: > 0 } items || items.Count != args.OldItems?.Count
-				|| args.NewStartingIndex < 0 || args.NewStartingIndex > int.MaxValue - items.Count)
-				return false;
+				|| args.NewItems is not { Count: > 0 } items || items.Count != args.OldItems?.Count)
+				return -1;
 
-			var end = args.NewStartingIndex + items.Count;
-			return CountItemsUpTo(end) == end;
+			var index = args.NewStartingIndex;
+			if (index < 0)
+				return GetUnambiguousReplacementIndex(items);
+			if (index > int.MaxValue - items.Count)
+				return -1;
+
+			var end = index + items.Count;
+			return CountItemsUpTo(end) == end ? index : -1;
 		}
+
+		int GetUnambiguousReplacementIndex(IList items)
+		{
+			// Don't guess which occurrence changed, or replay a range that a later
+			// edit already removed or split.
+			var first = items[0];
+			var start = -1;
+			var index = 0;
+			foreach (var item in _itemsSource)
+			{
+				if (IsSameItem(item, first))
+				{
+					if (start >= 0)
+						return -1;
+					start = index;
+				}
+				else if (start >= 0 && index - start < items.Count && !IsSameItem(item, items[index - start]))
+					return -1;
+
+				index++;
+			}
+
+			return start >= 0 && index - start >= items.Count ? start : -1;
+		}
+
+		int GetReplacementIndex(NotifyCollectionChangedEventArgs args) =>
+			args.NewStartingIndex >= 0 ? args.NewStartingIndex : _itemsSource.IndexOf(args.NewItems[0]);
 
 		void Move(NotifyCollectionChangedEventArgs args)
 		{
@@ -240,10 +277,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			_notifier.NotifyItemRangeRemoved(this, startIndex, count);
 		}
 
-		void Replace(NotifyCollectionChangedEventArgs args, bool afterRefresh)
+		void Replace(NotifyCollectionChangedEventArgs args, int replacementIndex, bool afterRefresh)
 		{
-			var startIndex = args.NewStartingIndex > -1 ? args.NewStartingIndex : _itemsSource.IndexOf(args.NewItems[0]);
-			startIndex = AdjustPositionForHeader(startIndex);
+			var startIndex = AdjustPositionForHeader(afterRefresh ? replacementIndex : GetReplacementIndex(args));
 			var newCount = args.NewItems.Count;
 
 			if (newCount == args.OldItems.Count)

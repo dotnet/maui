@@ -4920,6 +4920,8 @@ namespace Microsoft.Maui.DeviceTests
 
 			public void Replace(int index, string item) => _items[index] = item;
 
+			public void ReplaceWithoutIndex(int index, params string[] items) => _items.ReplaceRange(index, items, indexed: false);
+
 			public void ReplaceRange(int index, params string[] items) => _items.ReplaceRange(index, items);
 
 			public void Refresh() => _items.Refresh();
@@ -4932,7 +4934,7 @@ namespace Microsoft.Maui.DeviceTests
 			{
 				public void Refresh() => OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
 
-				public void ReplaceRange(int index, string[] items)
+				public void ReplaceRange(int index, string[] items, bool indexed = true)
 				{
 					var oldItems = new string[items.Length];
 					for (int i = 0; i < items.Length; i++)
@@ -4941,7 +4943,7 @@ namespace Microsoft.Maui.DeviceTests
 						Items[index + i] = items[i];
 					}
 
-					OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, items, oldItems, index));
+					OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, items, oldItems, indexed ? index : -1));
 				}
 			}
 		}
@@ -4982,18 +4984,24 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Theory]
-		[InlineData(1, false, false)]
-		[InlineData(1, true, false)]
-		[InlineData(2, false, false)]
-		[InlineData(2, false, true)]
-		[InlineData(2, true, true)]
-		public async Task AdapterRefreshPreservesOnlyInBoundsQueuedReplacements(int replaceCount, bool removeReplacedRow, bool hasPrefix)
+		[InlineData(1, false, false, true, false)]
+		[InlineData(1, true, false, true, false)]
+		[InlineData(2, false, false, true, false)]
+		[InlineData(2, false, true, true, false)]
+		[InlineData(2, true, true, true, false)]
+		[InlineData(1, false, true, false, false)]
+		[InlineData(1, true, true, false, false)]
+		[InlineData(1, false, true, false, true)]
+		[InlineData(2, false, true, false, false)]
+		[InlineData(2, true, true, false, false)]
+		public async Task AdapterRefreshPreservesOnlyInBoundsQueuedReplacements(
+			int replaceCount, bool removeReplacedRow, bool hasPrefix, bool indexed, bool duplicate)
 		{
 			SetupBuilder();
 
 			await InvokeOnMainThreadAsync(async () =>
 			{
-				var group = new ObservableEnumerableGroup { "first", "second", "third" };
+				var group = new ObservableEnumerableGroup { duplicate ? "replacement" : "first", "second", "third" };
 				var groups = new ObservableCollection<IEnumerable<string>> { group };
 				if (hasPrefix)
 					groups.Insert(0, new[] { "prefix" });
@@ -5010,7 +5018,10 @@ namespace Microsoft.Maui.DeviceTests
 					RunWhileUiQueueIsBlocked(() =>
 					{
 						var start = 3 - replaceCount;
-						if (replaceCount == 1)
+						if (!indexed)
+							group.ReplaceWithoutIndex(start, replaceCount == 1
+								? ["replacement"] : ["replacement", "another replacement"]);
+						else if (replaceCount == 1)
 							group.Replace(start, "replacement");
 						else
 							group.ReplaceRange(start, "replacement", "another replacement");
@@ -5023,7 +5034,7 @@ namespace Microsoft.Maui.DeviceTests
 
 					await collectionView.Dispatcher.DispatchAsync(() =>
 					{
-						if (removeReplacedRow)
+						if (removeReplacedRow || duplicate)
 							Assert.Empty(changes.Changes);
 						else
 							Assert.Equal(((hasPrefix ? 4 : 3) - replaceCount, replaceCount), Assert.Single(changes.Changes));
