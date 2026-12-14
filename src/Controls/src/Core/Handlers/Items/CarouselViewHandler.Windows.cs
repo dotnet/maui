@@ -189,6 +189,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 
 			base.UpdateItemsSource();
+
+			if (_isCarouselViewReady && !InitialPositionSet && !_initialVerticalLoopScrollPending
+				&& ((IElementHandler)this).VirtualView is CarouselView { Loop: true, CurrentItem: not null } carousel
+				&& carousel.ItemsLayout.Orientation == ItemsLayoutOrientation.Vertical)
+			{
+				UpdateCurrentItem();
+			}
 		}
 
 		protected override void UpdateItemTemplate()
@@ -1154,7 +1161,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (!InitialPositionSet && itemsView.Loop && CarouselItemsLayout.Orientation == ItemsLayoutOrientation.Vertical)
 			{
-				if (!_isCarouselViewReady && itemsView.AnimateCurrentItemChanges && itemsView.Position != currentItemPosition)
+				if (_isCarouselViewReady)
+				{
+					// The first layout had no items; the current source can now start in the middle copy.
+					UpdateInitialPosition();
+				}
+				else if (itemsView.AnimateCurrentItemChanges && itemsView.Position != currentItemPosition)
 				{
 					PublishInitialVerticalLoopPosition(itemsView, CollectionViewSource, currentItem, currentItemPosition, beforeLayout: true);
 				}
