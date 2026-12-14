@@ -175,7 +175,8 @@ The items come from:
   code review, on any head, outdated or not. Each one is checked against the current code: it's fixed, answered
   "✅ Already addressed" or "✅ No longer applies" and resolved, or answered "❌ Not changed" with why and left
   open for a maintainer. Unanswered threads start a fix round before the tests run, and a round that pushes nothing
-  but answers every thread moves the loop on. **Each `/review autopilot` starts fresh**: replies from an earlier run don't
+  but answers every thread moves the loop on. A round answers at most 100 threads; with more, it takes the oldest
+  100 and the next round continues with the rest. **Each `/review autopilot` starts fresh**: replies from an earlier run don't
   count, so every open thread is reconsidered and answered again,
 - open maintainer requests.
 
