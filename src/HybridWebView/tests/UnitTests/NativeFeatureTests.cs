@@ -365,6 +365,20 @@ public sealed class NativeFeatureTests
 		var received = new List<NativeEvent>();
 		hub.NativeEventReceived += received.Add;
 		notifications.Publish("menu.test", new Ack(true), ProtocolJsonContext.Default.Ack);
+	[Fact]
+	public void DesktopGuestMapsAgainstThePrimaryViewport()
+	{
+		var primary = new HybridWebView();
+		using var layout = new HybridViewLayout(primary);
+		((IView)layout).Arrange(new(0, 0, 500, 450));
+		((IView)primary).Arrange(new(0, 0, 500, 400));
+		layout.Show(new Uri("https://dot.net/maui"), _ => { });
+		var id = layout.Read(true).Id!;
+		layout.Place(new(id, 0, 100, 50, 50, 0, 100, 50, 50, 500, 400, true));
+		var guest = Assert.IsAssignableFrom<AbsoluteLayout>(layout.Children[1]);
+		Assert.Equal(new Microsoft.Maui.Graphics.Rect(0, 100, 50, 50), AbsoluteLayout.GetLayoutBounds(guest));
+	}
+
 		Assert.Empty(received);
 		await Call("core.subscribe", "{\"topic\":\"menu.test\"}");
 		notifications.Publish("menu.test", new Ack(true), ProtocolJsonContext.Default.Ack);

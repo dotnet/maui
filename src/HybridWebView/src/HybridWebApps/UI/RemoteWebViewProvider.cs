@@ -79,6 +79,7 @@ public sealed class RemoteWebViewProvider(HybridViewContext context, IDeviceInfo
 /// <remarks>Native composition is not a DOM element. Geometry is measured in CSS coordinates and scaled to the actual host layout, including zoom/DPI changes.</remarks>
 public sealed class HybridViewLayout : AbsoluteLayout, IDisposable
 {
+	readonly View _primary;
 	AbsoluteLayout? _clip;
 	WebView? _web;
 	Action<RemoteState>? _changed;
@@ -93,6 +94,7 @@ public sealed class HybridViewLayout : AbsoluteLayout, IDisposable
 	/// <param name="primary">The trusted caller-owned view.</param>
 	public HybridViewLayout(View primary)
 	{
+		_primary = primary;
 		Add(primary);
 		SetLayoutBounds((BindableObject)primary, new Microsoft.Maui.Graphics.Rect(0, 0, 1, 1));
 		SetLayoutFlags((BindableObject)primary, AbsoluteLayoutFlags.All);
@@ -145,13 +147,13 @@ public sealed class HybridViewLayout : AbsoluteLayout, IDisposable
 			args.ClipX + args.ClipWidth > args.X + args.Width + 1 ||
 			args.ClipY + args.ClipHeight > args.Y + args.Height + 1)
 			throw new CommandException("invalid_arguments", "Supply finite viewport-clipped DOM geometry within 20000 CSS pixels.");
-		if (!args.Visible || args.ClipWidth < 2 || args.ClipHeight < 2 || Width <= 0 || Height <= 0)
+		if (args.ClipWidth < 2 || args.ClipHeight < 2 || _primary.Width <= 0 || _primary.Height <= 0)
 		{
 			_clip!.IsVisible = false;
 			return;
 		}
-		var sx = Width / args.ViewportWidth;
-		var sy = Height / args.ViewportHeight;
+		var sx = _primary.Width / args.ViewportWidth;
+		var sy = _primary.Height / args.ViewportHeight;
 		SetLayoutBounds((BindableObject)_clip!, new Microsoft.Maui.Graphics.Rect(args.ClipX * sx, args.ClipY * sy, args.ClipWidth * sx, args.ClipHeight * sy));
 		SetLayoutBounds((BindableObject)_web!, new Microsoft.Maui.Graphics.Rect((args.X - args.ClipX) * sx, (args.Y - args.ClipY) * sy, args.Width * sx, args.Height * sy));
 		_clip!.IsVisible = true;
@@ -235,17 +237,17 @@ public sealed class HybridViewLayout : AbsoluteLayout, IDisposable
 			Remove(_clip);
 		_clip = null;
 		_web = null;
+		var retiredId = _id;
 		_id = null;
 		_url = null;
-		var retiredId = _id;
 		_status = BrowserStatus.Closed;
 		_error = null;
 		_navigationResult = null;
 		var changed = _changed;
 		_changed = null;
+		changed?.Invoke(Read(supported: true) with { Id = retiredId });
 	}
 
-		changed?.Invoke(Read(supported: true) with { Id = retiredId });
 	/// <summary>Disconnects the guest and detaches resize notifications.</summary>
 	public void Dispose()
 	{
