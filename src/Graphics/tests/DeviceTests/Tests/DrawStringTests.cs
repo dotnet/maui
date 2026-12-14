@@ -36,6 +36,22 @@ public class DrawStringTests
 		Assert.InRange(gap, 0, 35);
 	}
 
+#if WINDOWS
+	[Fact]
+	public void CenterClipBoundsStaysAtCallersRectangle()
+	{
+		const int frameY = 60;
+		const int frameHeight = 60;
+
+		var (top, bottom) = RenderAndGetInkBounds(canvas =>
+			canvas.DrawString("14", 0, frameY, Width, frameHeight, HorizontalAlignment.Center, VerticalAlignment.Center, TextFlow.ClipBounds));
+
+		Assert.True(top >= frameY, $"Ink was drawn above the caller's rectangle: {top}");
+		Assert.True(bottom <= frameY + frameHeight - 1, $"Ink was drawn below the caller's rectangle: {bottom}");
+		Assert.True(bottom >= frameY + frameHeight - 2, $"Ink was clipped inside the caller's rectangle: {bottom}");
+	}
+#endif
+
 	static (float Top, float Bottom) RenderAndGetInkBounds(Action<ICanvas> draw)
 	{
 		var top = Height;
