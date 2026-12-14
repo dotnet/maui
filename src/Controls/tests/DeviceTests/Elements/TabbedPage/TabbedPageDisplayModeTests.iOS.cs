@@ -135,6 +135,39 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		[Fact]
+		public async Task DefaultDisplayModeRestoresCustomizedHorizontalSizeClass()
+		{
+			if (!OperatingSystem.IsMacCatalystVersionAtLeast(18) &&
+				(!OperatingSystem.IsIOSVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Pad))
+				return;
+
+			SetupBuilder();
+			var page = CreateBasicTabbedPage();
+			await CreateHandlerAndAddToWindow<WindowHandlerStub>(new Window(page), _ =>
+			{
+				var controller = Assert.IsAssignableFrom<UITabBarController>(
+					Assert.IsAssignableFrom<IPlatformViewHandler>(page.Handler).ViewController);
+				var legacyMode = controller.Mode;
+				controller.TraitOverrides.HorizontalSizeClass = UIUserInterfaceSizeClass.Regular;
+
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				Assert.False(controller.TraitOverrides.ContainsTrait<UITraitHorizontalSizeClass>());
+				page.TabBarDisplayMode = TabBarDisplayMode.TabBar;
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+
+				Assert.Equal(legacyMode, controller.Mode);
+				Assert.True(controller.TraitOverrides.ContainsTrait<UITraitHorizontalSizeClass>());
+				Assert.Equal(UIUserInterfaceSizeClass.Regular, controller.TraitOverrides.HorizontalSizeClass);
+
+				controller.TraitOverrides.RemoveTrait<UITraitHorizontalSizeClass>();
+				page.TabBarDisplayMode = TabBarDisplayMode.Sidebar;
+				page.TabBarDisplayMode = TabBarDisplayMode.Default;
+				Assert.False(controller.TraitOverrides.ContainsTrait<UITraitHorizontalSizeClass>());
+				return Task.CompletedTask;
+			});
+		}
+
+		[Fact]
 		public async Task TabDisplayModeRuntimeChangesPreserveControllersAndRestoreLegacyTraits()
 		{
 			SetupBuilder();

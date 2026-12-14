@@ -9,9 +9,9 @@ namespace Microsoft.Maui.Platform
 	internal sealed class TabBarControllerDisplayMode
 	{
 		bool _initialized;
-		bool _hadHorizontalSizeClassOverride;
-		UIUserInterfaceSizeClass _horizontalSizeClass;
-		UITabBarControllerMode _defaultMode;
+		UIUserInterfaceSizeClass? _originalHorizontalSizeClassOverride;
+		UIUserInterfaceSizeClass? _defaultHorizontalSizeClassOverride;
+		UITabBarControllerMode _legacyMode;
 		bool _showSidebar;
 		bool _sidebarWasVisible;
 		bool _hidden;
@@ -26,12 +26,11 @@ namespace Microsoft.Maui.Platform
 			_initialized = true;
 			if (OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18))
 			{
-				_defaultMode = controller.Mode;
-				_hadHorizontalSizeClassOverride = controller.TraitOverrides.ContainsTrait<UITraitHorizontalSizeClass>();
-				_horizontalSizeClass = controller.TraitOverrides.HorizontalSizeClass;
+				_originalHorizontalSizeClassOverride = GetHorizontalSizeClassOverride(controller);
+				controller.DisableiOS18ToolbarTabs();
+				// The legacy workaround also sets the controller mode on Mac Catalyst.
+				_legacyMode = controller.Mode;
 			}
-
-			controller.DisableiOS18ToolbarTabs();
 		}
 
 		[SupportedOSPlatform("ios18.0")]
@@ -45,6 +44,9 @@ namespace Microsoft.Maui.Platform
 			_ = controller.View;
 			Initialize(controller);
 
+			bool managesHorizontalSizeClass = OperatingSystem.IsMacCatalystVersionAtLeast(18) ||
+				UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Pad;
+
 			if (mode is null)
 			{
 				if (!UsingAdaptiveTabs)
@@ -52,20 +54,19 @@ namespace Microsoft.Maui.Platform
 
 				UsingAdaptiveTabs = false;
 				controller.Sidebar.Hidden = true;
-				controller.Mode = _defaultMode;
-				controller.DisableiOS18ToolbarTabs();
+				controller.Mode = _legacyMode;
+				if (managesHorizontalSizeClass)
+					SetHorizontalSizeClassOverride(controller, _defaultHorizontalSizeClassOverride);
 			}
 			else
 			{
 				if (UsingAdaptiveTabs && controller.Mode == mode.Value && _showSidebar == showSidebar)
 					return;
 
-				if (!UsingAdaptiveTabs && (OperatingSystem.IsMacCatalystVersionAtLeast(18) || UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Pad))
+				if (!UsingAdaptiveTabs && managesHorizontalSizeClass)
 				{
-					if (_hadHorizontalSizeClassOverride)
-						controller.TraitOverrides.HorizontalSizeClass = _horizontalSizeClass;
-					else
-						controller.TraitOverrides.RemoveTrait<UITraitHorizontalSizeClass>();
+					_defaultHorizontalSizeClassOverride = GetHorizontalSizeClassOverride(controller);
+					SetHorizontalSizeClassOverride(controller, _originalHorizontalSizeClassOverride);
 				}
 
 				UsingAdaptiveTabs = true;
@@ -76,6 +77,25 @@ namespace Microsoft.Maui.Platform
 			}
 
 			controller.View?.SetNeedsLayout();
+		}
+
+		[SupportedOSPlatform("ios18.0")]
+		[SupportedOSPlatform("maccatalyst18.0")]
+		static UIUserInterfaceSizeClass? GetHorizontalSizeClassOverride(UITabBarController controller)
+		{
+			var overrides = controller.TraitOverrides;
+			return overrides.ContainsTrait<UITraitHorizontalSizeClass>() ? overrides.HorizontalSizeClass : null;
+		}
+
+		[SupportedOSPlatform("ios18.0")]
+		[SupportedOSPlatform("maccatalyst18.0")]
+		static void SetHorizontalSizeClassOverride(UITabBarController controller, UIUserInterfaceSizeClass? sizeClass)
+		{
+			var overrides = controller.TraitOverrides;
+			if (sizeClass is { } value)
+				overrides.HorizontalSizeClass = value;
+			else
+				overrides.RemoveTrait<UITraitHorizontalSizeClass>();
 		}
 
 		internal void UpdateVisibility(UITabBarController controller, bool visible)
