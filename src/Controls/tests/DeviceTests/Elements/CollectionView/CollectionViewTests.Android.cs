@@ -886,6 +886,7 @@ namespace Microsoft.Maui.DeviceTests
 		}
 
 		const string ContextBoundFooterDescription = nameof(ContextBoundFooterDescription);
+		const string MemberBoundFooterDescription = nameof(MemberBoundFooterDescription);
 		const string ContextBoundFooterClassId = nameof(ContextBoundFooterClassId);
 		const string LiteralTrueFooterVisibility = nameof(LiteralTrueFooterVisibility);
 
@@ -1028,6 +1029,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(FooterGrid))]
 		[InlineData(null, ContextBoundFooterDescription, false)]
 		[InlineData(null, ContextBoundFooterDescription, false, typeof(Grid), false, false, false, 0, true)]
+		[InlineData(null, MemberBoundFooterDescription, false)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), true)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(Grid), true, false, false, 1)]
 		[InlineData(null, nameof(SemanticProperties.DescriptionProperty), false, typeof(ContentView))]
@@ -1062,6 +1064,7 @@ namespace Microsoft.Maui.DeviceTests
 		[InlineData(null, nameof(SemanticProperties.HeadingLevelProperty), false, typeof(HorizontalStackLayout), true)]
 		[InlineData(null, nameof(Element.ClassId), false)]
 		[InlineData(null, ContextBoundFooterClassId, false)]
+		[InlineData(null, ContextBoundFooterClassId, false, typeof(Grid), false, false, false, 0, true)]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(FooterGrid))]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(Grid), true)]
 		[InlineData(null, nameof(Element.ClassId), false, typeof(Grid), true, false, false, 0, true)]
@@ -1095,6 +1098,7 @@ namespace Microsoft.Maui.DeviceTests
 		public async Task VerticalEmptyViewStartsWithSpaceReservedForFooterTemplate(double? footerHeight, string footerBinding, bool bindDescendantHeight, Type footerType = null, bool addEmptyChild = false, bool addPaintOnlyTrigger = false, bool bindZeroHeight = false, int additionalEmptyChildren = 0, bool addAutoRow = false, Type emptyChildType = null)
 		{
 			SetupBuilder();
+			var descriptionFooter = footerBinding == MemberBoundFooterDescription ? new { Description = "footer" } : null;
 			var empty = new Grid();
 			var allocatedHeights = new List<double>();
 			empty.SizeChanged += (_, _) => allocatedHeights.Add(empty.Height);
@@ -1110,7 +1114,7 @@ namespace Microsoft.Maui.DeviceTests
 					: addPaintOnlyTrigger ? 0.5d
 					: footerBinding is ContextBoundFooterDescription or ContextBoundFooterClassId or LiteralTrueFooterVisibility ||
 						(footerBinding == nameof(SemanticProperties.DescriptionProperty) && footerType == typeof(FooterGrid)) ? "footer"
-					: null,
+					: descriptionFooter,
 				FooterTemplate = new DataTemplate(() =>
 				{
 					View footer = footerType == typeof(ContentView) ? new ContentView()
@@ -1216,6 +1220,8 @@ namespace Microsoft.Maui.DeviceTests
 						footer.SetBinding(SemanticProperties.DescriptionProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == ContextBoundFooterDescription)
 						footer.SetBinding(SemanticProperties.DescriptionProperty, ".");
+					else if (footerBinding == MemberBoundFooterDescription)
+						footer.SetBinding(SemanticProperties.DescriptionProperty, nameof(descriptionFooter.Description));
 					else if (footerBinding == nameof(SemanticProperties.HintProperty))
 						footer.SetBinding(SemanticProperties.HintProperty, new Binding(".", source: "footer"));
 					else if (footerBinding == nameof(SemanticProperties.HeadingLevelProperty))
