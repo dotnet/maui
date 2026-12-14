@@ -4,6 +4,12 @@
         "LanguageSet": "VS_Main_Languages",
         "LocItems": [
             {
+                "SourceFile": "src\\Core\\src\\Resources\\AccessibilityResources.resx",
+                "LclFile": "loc\\{Lang}\\src\\Core\\src\\Resources\\AccessibilityResources.resx.lcl",
+                "CopyOption": "LangIDOnName",
+                "OutputPath": "src\\Core\\src\\Resources\\"
+            },
+            {
                 "SourceFile": "src\\Controls\\src\\Core\\Compatibility\\iOS\\Resources\\StringResources.resx",
                 "LclFile": "loc\\{Lang}\\src\\Controls\\src\\Core\\Compatibility\\iOS\\Resources\\StringResources.resx.lcl",
                 "CopyOption": "LangIDOnName",

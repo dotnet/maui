@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Resources;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -105,6 +106,8 @@ namespace Microsoft.Maui.Platform
 			if (_plus != null)
 			{
 				AutomationProperties.SetAutomationId(_plus, mauiStepperAutomationId + "Plus");
+				if (string.IsNullOrEmpty(AutomationProperties.GetName(_plus)))
+					AutomationProperties.SetName(_plus, AccessibilityResources.StepperIncreaseValue);
 				_plus.Click += OnPlusClicked;
 			}
 
@@ -112,6 +115,8 @@ namespace Microsoft.Maui.Platform
 			if (_minus != null)
 			{
 				AutomationProperties.SetAutomationId(_minus, mauiStepperAutomationId + "Minus");
+				if (string.IsNullOrEmpty(AutomationProperties.GetName(_minus)))
+					AutomationProperties.SetName(_minus, AccessibilityResources.StepperDecreaseValue);
 				_minus.Click += OnMinusClicked;
 			}
 			UpdateEnabled(Value);

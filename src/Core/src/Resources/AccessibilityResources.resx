@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="StepperIncreaseValue" xml:space="preserve">
+    <value>Increase value</value>
+    <comment>Accessible name for the button that increases a Stepper's numeric value.</comment>
+  </data>
+  <data name="StepperDecreaseValue" xml:space="preserve">
+    <value>Decrease value</value>
+    <comment>Accessible name for the button that decreases a Stepper's numeric value.</comment>
+  </data>
+</root>
